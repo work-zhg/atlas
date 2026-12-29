@@ -1,9 +1,14 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
+
+from atlas_base import LOCALES, SOURCE_LOCALE
+from atlas_base import spelled as spelled_fields
 
 from ..common import require_text
 from ..errors import Invalid
+from ..i18n import t
 
 __all__ = [
     "MENU_CODE_RE",
@@ -15,7 +20,11 @@ __all__ = [
     "op_code",
     "op_text",
     "role_code",
+    "spelled",
+    "translations",
 ]
+
+type Names = dict[str, dict[str, str]]
 
 
 OP_CODE_RE = re.compile(r"^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*$")
@@ -28,15 +37,15 @@ DATA_CODE_RE = re.compile(r"^[A-Z][A-Za-z0-9]{1,31}$")
 
 
 def op_text(module: str, name: str) -> tuple[str, str]:
-    return require_text(module, "module", "模块", 32), require_text(name, "name", "操作名称", 64)
+    return require_text(module, "module", t("operation.module"), 32), require_text(
+        name, "name", t("operation.name"), 64
+    )
 
 
 def op_code(code: str | None) -> str:
     code = (code or "").strip()
     if not OP_CODE_RE.match(code) or len(code) > 64:
-        raise Invalid(
-            "OP_CODE_INVALID", "操作码格式：资源:动作（小写字母、数字、下划线）", field="code"
-        )
+        raise Invalid("OP_CODE_INVALID", t("operation.codeFormat"), field="code")
     return code
 
 
@@ -45,7 +54,7 @@ def role_code(code: str | None) -> str:
     if not ROLE_CODE_RE.match(code):
         raise Invalid(
             "VALIDATION_FAILED",
-            "编码格式：大写字母开头，大写字母、数字、下划线，2–32 位",
+            t("role.codeFormat"),
             field="code",
         )
     return code
@@ -54,9 +63,7 @@ def role_code(code: str | None) -> str:
 def data_code(code: str | None) -> str:
     code = (code or "").strip()
     if not DATA_CODE_RE.match(code):
-        raise Invalid(
-            "VALIDATION_FAILED", "数据编码格式：大写字母开头，字母和数字，2–32 位", field="code"
-        )
+        raise Invalid("VALIDATION_FAILED", t("dataType.codeFormat"), field="code")
     return code
 
 
@@ -65,7 +72,7 @@ def app_code(code: str | None) -> str | None:
     if code is not None and not APP_CODE_RE.match(code):
         raise Invalid(
             "APP_CODE_INVALID",
-            "应用编码：小写字母开头，小写字母、数字、短横线，2–32 位",
+            t("app.codeFormat"),
             field="code",
         )
     return code
@@ -76,10 +83,29 @@ def home_url(url: str | None) -> str | None:
     if url is not None and (len(url) > 500 or not HOME_URL_RE.match(url)):
         raise Invalid(
             "APP_HOME_URL_INVALID",
-            "入口地址：以 / 开头的站内路径，或 http(s):// 开头的完整地址",
+            t("app.homeUrlFormat"),
             field="home_url",
         )
     return url
+
+
+def spelled(item: object, *fields: str) -> Names:
+    return spelled_fields(**{f: getattr(item, f) for f in fields})
+
+
+def translations(raw: Mapping[str, Mapping[str, str]] | None, *fields: str) -> Names | None:
+    out: Names = {}
+    for locale, said in (raw or {}).items():
+        if locale == SOURCE_LOCALE or locale not in LOCALES:
+            raise Invalid(
+                "VALIDATION_FAILED",
+                t("catalog.unknownLocale", locale=locale),
+                field="translations",
+            )
+        kept = {f: text[:300] for f in fields if (text := (said.get(f) or "").strip())}
+        if kept:
+            out[locale] = kept
+    return out or None
 
 
 def describe(text: str | None) -> str | None:

@@ -87,6 +87,7 @@ def _json(status: int, value: object, **headers: str) -> Resp:
 class Services:
     def __init__(self) -> None:
         self.jwks: str | None = None
+        self.locales: list[str] | None = None
         self.fetches = 0
 
     def handle(
@@ -99,6 +100,8 @@ class Services:
             if self.jwks is None:
                 return _json(404, {"detail": "还没有公钥"})
             return Resp(200, {}, self.jwks.encode())
+        if name == "uc" and path == "/api/v1/auth/locales" and self.locales is not None:
+            return _json(200, {"locales": [{"code": c, "name": c} for c in self.locales]})
         if name == "uc" and path in ("/api/v1/auth/login", "/api/v1/auth/token"):
             if b"good" in body:
                 return _json(200, {"ok": True}, **{"set-cookie": "uc_access=tok; Path=/; HttpOnly"})
@@ -301,6 +304,11 @@ class _Request:
         for d in items:
             if d.name == "set":
                 self.vars[d.args[0].removeprefix("$")] = conf.expand(d.args[1], self.vars)
+            elif d.name == "set_by_lua_block":
+                self.vars[d.args[0].removeprefix("$")] = self.gateway.lua.value(d.lua)
+                for m in conf.every(self.gateway.http, "map"):
+                    if m.args[0] == d.args[0]:
+                        self.vars[m.args[1].removeprefix("$")] = conf.map_value(m, self.vars)
             elif d.name == "return":
                 return self._return(d)
             elif d.name == "if":

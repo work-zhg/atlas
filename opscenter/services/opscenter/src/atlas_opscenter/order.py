@@ -21,7 +21,7 @@ class SystemOrder:
         for code, deps in self._after.items():
             missing = [d for d in deps if d not in self._after]
             if missing:
-                raise ValueError(f"系统登记里 {code} 依赖了没登记的系统：{', '.join(missing)}")
+                raise ValueError(f"系统登记里 {code} 依赖了没登记的系统：{list(missing)}")
         self._before = {
             c: tuple(o for o in self._codes if c in self._after[o]) for c in self._codes
         }
@@ -34,7 +34,7 @@ class SystemOrder:
         while left:
             ready = next((c for c in left if all(d in out for d in waits[c])), None)
             if ready is None:
-                raise ValueError(f"系统登记里的依赖有环：{', '.join(left)}")
+                raise ValueError(f"系统登记里的依赖有环：{list(left)}")
             out.append(ready)
             left.remove(ready)
         return out

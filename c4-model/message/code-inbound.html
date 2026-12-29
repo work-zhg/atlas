@@ -552,6 +552,12 @@
           "description": "上一次没成的原因"
         },
         {
+          "name": "error_text",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "error 的词条和变量，按看的人的语言重新拼出来。空就显示 error 的原文"
+        },
+        {
           "name": "tenant_uuid",
           "type": "uuid",
           "description": "所属企业，写入时自动填，查询自动按它过滤"

@@ -6,6 +6,7 @@ import { ErrorBox, PageHead, RowActions } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { CallersTab } from "@/components/key/CallersTab";
 import { SampleDrawer } from "@/components/key/SampleDrawer";
 import { VersionsTab } from "@/components/key/VersionsTab";
@@ -32,23 +33,23 @@ export default function KeyDetailPage() {
       <PageHead
         back="/keys"
         title={k.code}
-        tags={enabled ? <Tag color="success">启用</Tag> : <Tag>停用</Tag>}
+        tags={enabled ? <Tag color="success">{t("key.on")}</Tag> : <Tag>{t("key.off")}</Tag>}
         extra={
           <>
-            <Button onClick={() => setPanel("sample")}>接入示例</Button>
+            <Button onClick={() => setPanel("sample")}>{t("key.sample")}</Button>
             {enabled ? (
               <Button type="primary" disabled={write.disabled} title={write.title} onClick={() => actions.rotate(k)}>
-                轮换
+                {t("key.rotate")}
               </Button>
             ) : (
               <Button type="primary" disabled={owner.disabled} title={owner.title} onClick={() => void actions.enable(k)}>
-                启用
+                {t("common.enable")}
               </Button>
             )}
             <RowActions
               items={[
-                { key: "edit", label: "编辑", disabled: write.disabled, hint: write.title, onClick: () => setPanel("edit") },
-                enabled && { key: "disable", label: "停用", danger: true, disabled: owner.disabled, hint: owner.title, onClick: () => actions.disable(k) },
+                { key: "edit", label: t("common.edit"), disabled: write.disabled, hint: write.title, onClick: () => setPanel("edit") },
+                enabled && { key: "disable", label: t("common.disable"), danger: true, disabled: owner.disabled, hint: owner.title, onClick: () => actions.disable(k) },
               ]}
             />
           </>
@@ -56,23 +57,23 @@ export default function KeyDetailPage() {
       />
       <Tabs
         items={[
-          { key: "versions", label: "版本", children: <VersionsTab k={k} actions={actions} /> },
-          { key: "callers", label: "授权应用", children: <CallersTab k={k} /> },
+          { key: "versions", label: t("key.versions"), children: <VersionsTab k={k} actions={actions} /> },
+          { key: "callers", label: t("key.callers"), children: <CallersTab k={k} /> },
           {
             key: "info",
-            label: "基本信息",
+            label: t("common.basicInfo"),
             children: (
               <Card>
                 <Descriptions
                   column={2}
                   items={[
-                    { key: "code", label: "密钥编码", children: <span className="ops-mono">{k.code}</span> },
-                    { key: "purpose", label: "用途", children: k.purpose || "—" },
-                    { key: "primary", label: "主版本", children: `v${k.primary_version}` },
-                    { key: "rotation", label: "自动轮换", children: `每 ${k.rotation_days} 天` },
-                    { key: "next", label: "下次轮换", children: date(k.next_rotation) },
-                    { key: "by", label: "创建人", children: k.created_by ?? "—" },
-                    { key: "at", label: "创建日期", children: date(k.created_at) },
+                    { key: "code", label: t("key.code"), children: <span className="ops-mono">{k.code}</span> },
+                    { key: "purpose", label: t("key.purpose"), children: k.purpose || "—" },
+                    { key: "primary", label: t("key.primary"), children: `v${k.primary_version}` },
+                    { key: "rotation", label: t("key.autoRotate"), children: t("key.everyDays", { count: k.rotation_days }) },
+                    { key: "next", label: t("key.nextRotation"), children: date(k.next_rotation) },
+                    { key: "by", label: t("key.createdBy"), children: k.created_by ?? "—" },
+                    { key: "at", label: t("key.createdOn"), children: date(k.created_at) },
                   ]}
                 />
               </Card>

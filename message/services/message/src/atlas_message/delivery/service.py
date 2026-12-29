@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..access.systems import SystemRegistry
 from ..bots import Bot
 from ..db.queue import retry_at
+from ..i18n import t
 from ..notices import WORK_READY
 from .client import SystemClient
 from .model import Delivery, DeliveryKind, DeliveryStatus
@@ -79,13 +80,13 @@ class DeliveryService:
         body = {"id": str(d.delivery_uuid), "type": d.kind, **(d.body or {})}
         await self._session.commit()
 
-        error = await self._client.post(url, tenant, uid, body) if url else "所属应用已取消接入"
+        error = await self._client.post(url, tenant, uid, body) if url else t("system.disconnected")
 
         d = await self._get(delivery_uuid)
         if d is None or d.status != DeliveryStatus.WAITING:
             return
         now = utcnow()
-        d.error = error
+        d.problem = error
         if error is None:
             d.status, d.delivered_at = DeliveryStatus.DELIVERED.value, now
             self._notices.after_commit(self._session, WORK_READY)
@@ -120,5 +121,5 @@ class BotStateSink:
             bot.owner_system,
             "bot_state",
             f"bot:{bot.bot_uuid}",
-            {"bot_id": str(bot.bot_uuid), "status": str(bot.status), "reason": bot.reason},
+            {"bot_id": str(bot.bot_uuid), "status": str(bot.status), "reason": bot.problem},
         )

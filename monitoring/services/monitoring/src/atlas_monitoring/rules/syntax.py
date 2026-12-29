@@ -4,6 +4,8 @@ import re
 from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass
 
+from ..i18n import t
+
 __all__ = [
     "Arith",
     "Column",
@@ -89,7 +91,7 @@ def constant(node: Node) -> float | None:
 
 def parse(source: str, columns: Collection[str]) -> Node:
     if len(source) > MAX_LENGTH:
-        raise ExpressionError(f"触发条件最多 {MAX_LENGTH} 个字符")
+        raise ExpressionError(t("expression.tooLong", count=MAX_LENGTH))
     return _Parser(_TOKEN.findall(source), frozenset(columns)).run()
 
 
@@ -102,17 +104,17 @@ class _Parser:
 
     def run(self) -> Node:
         if not self._tokens:
-            raise ExpressionError("请输入触发条件")
+            raise ExpressionError(t("expression.empty"))
         node = self._any()
         left = self._peek()
         if left == "=":
-            raise ExpressionError("判断相等请使用 ==")
+            raise ExpressionError(t("expression.doubleEquals"))
         if left == ")":
-            raise ExpressionError("缺少左括号")
+            raise ExpressionError(t("expression.noOpening"))
         if left:
-            raise ExpressionError(f"「{left}」前缺少运算符，或无法识别")
+            raise ExpressionError(t("expression.noOperator", left=left))
         if not isinstance(node, Compare | Logic):
-            raise ExpressionError("缺少比较运算，例如 > 8000")
+            raise ExpressionError(t("expression.noComparison"))
         return node
 
     def _peek(self) -> str:
@@ -140,9 +142,9 @@ class _Parser:
         op = self._take()
         node = Compare(op, _amount(left), _amount(self._sum()))
         if self._peek() in _COMPARE:
-            raise ExpressionError("不支持连续比较，请用 and 连接")
+            raise ExpressionError(t("expression.chained"))
         if not any(columns_of(node)):
-            raise ExpressionError("每个比较至少包含一个数值字段")
+            raise ExpressionError(t("expression.noValue"))
         return node
 
     def _sum(self) -> Node:
@@ -154,14 +156,14 @@ class _Parser:
             op = self._take()
             left, right = _amount(node), _amount(deeper())
             if op == "/" and not any(columns_of(right)) and not constant(right):
-                raise ExpressionError("不能除以 0")
+                raise ExpressionError(t("expression.divideByZero"))
             node = Arith(op, left, right)
         return node
 
     def _atom(self) -> Node:
         token = self._take()
         if not token or token.lower() in ("and", "or"):
-            raise ExpressionError("条件不完整")
+            raise ExpressionError(t("expression.unfinished"))
         if token == "(":
             return self._bracket()
         if token == "-" and _NUMBER.match(self._peek()):
@@ -170,32 +172,32 @@ class _Parser:
             return Number(float(token))
         if _NAME.match(token):
             if token not in self._columns:
-                raise ExpressionError(f"数值字段「{token}」不存在，请先添加")
+                raise ExpressionError(t("expression.noField", token=token))
             return Column(token)
         if token == "=":
-            raise ExpressionError("判断相等请使用 ==")
+            raise ExpressionError(t("expression.doubleEquals"))
         if token in _COMPARE or token in ("+", "-", "*", "/", ")"):
-            raise ExpressionError(f"「{token}」的位置不正确")
-        raise ExpressionError(f"无法识别「{token}」")
+            raise ExpressionError(t("expression.misplaced", token=token))
+        raise ExpressionError(t("expression.unknown", token=token))
 
     def _bracket(self) -> Node:
         self._depth += 1
         if self._depth > MAX_DEPTH:
-            raise ExpressionError("括号嵌套过多")
+            raise ExpressionError(t("expression.tooDeep"))
         node = self._any()
         if self._take() != ")":
-            raise ExpressionError("缺少右括号")
+            raise ExpressionError(t("expression.noClosing"))
         self._depth -= 1
         return node
 
 
 def _condition(node: Node) -> Node:
     if not isinstance(node, Compare | Logic):
-        raise ExpressionError("and、or 两侧须为完整条件，例如 a > 1 and b > 2")
+        raise ExpressionError(t("expression.wholeSides"))
     return node
 
 
 def _amount(node: Node) -> Node:
     if isinstance(node, Compare | Logic):
-        raise ExpressionError("比较结果不能参与计算，多个条件请用 and 或 or 连接")
+        raise ExpressionError(t("expression.noMathOnResult"))
     return node

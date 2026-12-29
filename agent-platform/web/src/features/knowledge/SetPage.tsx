@@ -1,6 +1,6 @@
 "use client";
 
-import { DataTable, errorText, Icon, PageHead, useDebounced, useLeaveGuard } from "@atlas/ui";
+import { DataTable, errorText, Icon, PageHead, Rich, useDebounced, useLeaveGuard } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import {
   Alert,
@@ -23,6 +23,7 @@ import {
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { useCatalogPreview } from "@/api/meta";
 import { PageFrame } from "@/components/PageFrame";
 import { relativeTime } from "@/lib/format";
@@ -60,13 +61,12 @@ export function SetPage({ setId }: { setId: string }) {
           back="/knowledge"
           icon={<span style={ICON_BOX}>{set.icon}</span>}
           title={set.name}
-          tags={<Tag color={set.can_manage ? "blue" : undefined}>{set.can_manage ? "我维护" : "可查阅"}</Tag>}
+          tags={<Tag color={set.can_manage ? "blue" : undefined}>{set.can_manage ? t("knowledgeSet.iMaintain") : t("knowledgeSet.available")}</Tag>}
           sub={
             <>
               <div style={{ color: set.description ? "var(--fg-2)" : "var(--warning)" }}>{set.description || NO_DESCRIPTION}</div>
               <div>
-                {maintainerLine(set)} · {set.dataset_count} 个知识库 · {set.document_count} 份文档 · 更新于{" "}
-                {relativeTime(set.updated_at)}
+                {t("knowledgeSet.header", { maintainers: maintainerLine(set), bases: set.dataset_count, docs: set.document_count, time: relativeTime(set.updated_at) })}
               </div>
             </>
           }
@@ -74,7 +74,7 @@ export function SetPage({ setId }: { setId: string }) {
             set.can_manage &&
             can(me, "kb:create") && (
               <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>
-                新建知识库
+                {t("knowledgeSet.newDataset")}
               </Button>
             )
           }
@@ -87,12 +87,12 @@ export function SetPage({ setId }: { setId: string }) {
         items={[
           {
             key: "datasets",
-            label: `知识库 ${rows.length}`,
+            label: t("knowledgeSet.datasets", { count: rows.length }),
             children: <DatasetsTab rows={rows} query={datasets} />,
           },
-          { key: "hit", label: "检索测试", children: <SetHitTab set={set} rows={rows} /> },
+          { key: "hit", label: t("dataset.searchTest"), children: <SetHitTab set={set} rows={rows} /> },
           ...(set.can_manage
-            ? [{ key: "settings", label: "设置", children: <SetSettingsTab set={set} rows={rows} /> }]
+            ? [{ key: "settings", label: t("common.settings"), children: <SetSettingsTab set={set} rows={rows} /> }]
             : []),
         ]}
       />
@@ -113,7 +113,7 @@ export const ICON_BOX: React.CSSProperties = {
 };
 
 export function VisibilityTag({ v }: { v: Visibility }) {
-  return v === "public" ? <Tag color="success">公有</Tag> : <Tag color="warning">私有</Tag>;
+  return v === "public" ? <Tag color="success">{t("key.public")}</Tag> : <Tag color="warning">{t("key.private")}</Tag>;
 }
 
 function DatasetsTab({ rows, query }: { rows: Dataset[]; query: ReturnType<typeof useDatasets> }) {
@@ -126,11 +126,11 @@ function DatasetsTab({ rows, query }: { rows: Dataset[]; query: ReturnType<typeo
         error={query.error}
         onRetry={() => void query.refetch()}
         dataSource={rows}
-        empty="这个知识集里还没有你能查阅的知识库"
+        empty={t("knowledgeSet.noneReadable")}
         onOpen={(d) => router.push(`/knowledge/${d.id}`)}
         columns={[
           {
-            title: "知识库",
+            title: t("common.knowledgeBase"),
             render: (_, d) => (
               <Space>
                 <span style={{ fontSize: 18 }}>{d.icon}</span>
@@ -141,13 +141,13 @@ function DatasetsTab({ rows, query }: { rows: Dataset[]; query: ReturnType<typeo
               </Space>
             ),
           },
-          { title: "文档", width: 80, render: (_, d) => d.document_count },
-          { title: "可见性", width: 90, render: (_, d) => <VisibilityTag v={d.visibility} /> },
-          { title: "更新", width: 110, render: (_, d) => relativeTime(d.updated_at ?? d.created_at) },
+          { title: t("dataset.documents"), width: 80, render: (_, d) => d.document_count },
+          { title: t("service.visibility"), width: 90, render: (_, d) => <VisibilityTag v={d.visibility} /> },
+          { title: t("market.update"), width: 110, render: (_, d) => relativeTime(d.updated_at ?? d.created_at) },
         ]}
       />
       <Typography.Text type="secondary" style={{ fontSize: 12, display: "block", marginTop: 8 }}>
-        公有的库大家都能用；私有的库要有数据权限才能用，你没有权限的私有库不会列在这里。知识集只是分组，不改变权限。
+        {t("knowledgeSet.scopeNote")}
       </Typography.Text>
     </>
   );
@@ -177,12 +177,12 @@ function SetHitTab({ set, rows }: { set: KnowledgeSet; rows: Dataset[] }) {
       <div style={{ width: 380, flex: "none" }}>
         <Input.TextArea
           rows={3}
-          placeholder="输入一个问题，看看智能体能查到什么"
+          placeholder={t("knowledgeSet.tryQuestion")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           maxLength={2000}
         />
-        <div style={{ fontSize: 12.5, color: "var(--fg-2)", margin: "12px 0 6px" }}>只查这几个库（不选就查整个知识集）</div>
+        <div style={{ fontSize: 12.5, color: "var(--fg-2)", margin: "12px 0 6px" }}>{t("knowledgeSet.onlyThese")}</div>
         <Checkbox.Group value={picked} onChange={(v) => setPicked(v as string[])} style={{ display: "grid", gap: 4 }}>
           {rows.map((d) => (
             <Checkbox key={d.id} value={d.id}>
@@ -191,31 +191,29 @@ function SetHitTab({ set, rows }: { set: KnowledgeSet; rows: Dataset[] }) {
           ))}
         </Checkbox.Group>
         <Button type="primary" block style={{ marginTop: 12 }} onClick={run} loading={hit.isPending} disabled={!rows.length}>
-          测试
+          {t("dataset.test")}
         </Button>
         <div style={{ fontSize: 12, color: "var(--fg-3)", marginTop: 10 }}>
-          智能体调用时等同于：
-          <code>
-            knowledge_search(知识集=&quot;{set.name}&quot;, 检索词=…{names.length ? `, 知识库=[${names.join(", ")}]` : ""})
-          </code>
-          ，最多带回 {set.top_k} 段
+          <Rich>{t.rich("knowledgeSet.equivalentCall", { code: <code>
+            knowledge_search(knowledge_set=&quot;{set.name}&quot;, query=…{names.length ? `, knowledge_bases=[${names.join(", ")}]` : ""})
+          </code>, topK: set.top_k })}</Rich>
         </div>
       </div>
       <div style={{ flex: 1, minWidth: 0 }}>
         {!result ? (
-          <Empty description="命中的分段会显示在这里" style={{ marginTop: 60 }} />
+          <Empty description={t("dataset.resultsHere")} style={{ marginTop: 60 }} />
         ) : !result.records.length ? (
-          <Empty description="没有命中任何分段（换个问法，或去库的检索测试里看检索过程）" style={{ marginTop: 60 }} />
+          <Empty description={t("knowledgeSet.noHits")} style={{ marginTop: 60 }} />
         ) : (
           <>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {result.records.length} 个分段 · {result.elapsed_ms}ms
+              {t("dataset.hitCount", { count: result.records.length, ms: result.elapsed_ms })}
             </Typography.Text>
             {result.records.map((r) => (
               <div key={r.segment_uuid} style={{ border: "1px solid var(--line)", borderRadius: 6, padding: 12, margin: "8px 0" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "var(--fg-3)" }}>
                   <span>
-                    <Tag color="blue">库：{r.dataset_name}</Tag>
+                    <Tag color="blue">{t("knowledgeSet.fromDataset", { name: r.dataset_name })}</Tag>
                     {r.document_name}
                     {r.title_path?.length > 0 && <span style={{ marginLeft: 8 }}>{pathLabel(r.title_path)}</span>}
                   </span>
@@ -258,7 +256,7 @@ function SetSettingsTab({ set, rows }: { set: KnowledgeSet; rows: Dataset[] }) {
     try {
       await save.mutateAsync(v);
       setDirty(false);
-      message.success("已保存");
+      message.success(t("common.saved"));
     } catch (e) {
       message.error(errorText(e));
     }
@@ -266,9 +264,9 @@ function SetSettingsTab({ set, rows }: { set: KnowledgeSet; rows: Dataset[] }) {
 
   const confirmDelete = () =>
     modal.confirm({
-      title: `删除知识集「${set.name}」？`,
-      content: "选了它的智能体将不再能查到这些内容。",
-      okText: "删除",
+      title: t("knowledgeSet.confirmDelete", { name: set.name }),
+      content: t("knowledgeSet.deleteWarning"),
+      okText: t("common.delete"),
       okButtonProps: { danger: true },
       onOk: () =>
         del.mutateAsync(undefined).then(
@@ -292,15 +290,15 @@ function SetSettingsTab({ set, rows }: { set: KnowledgeSet; rows: Dataset[] }) {
         }}
       >
         <div style={{ display: "flex", gap: 12 }}>
-          <Form.Item name="icon" label="图标" style={{ width: 80 }}>
+          <Form.Item name="icon" label={t("dataset.icon")} style={{ width: 80 }}>
             <Input maxLength={4} />
           </Form.Item>
-          <Form.Item name="name" label="名称" rules={[{ required: true, message: "请填写名称" }]} style={{ flex: 1 }}>
+          <Form.Item name="name" label={t("common.name")} rules={[{ required: true, message: t("mcp.nameRequired") }]} style={{ flex: 1 }}>
             <Input maxLength={40} />
           </Form.Item>
         </div>
         <Form.Item name="description" label={<DescriptionLabel />} extra={DESCRIPTION_HELP} style={{ marginBottom: 6 }}>
-          <Input.TextArea rows={3} maxLength={200} showCount placeholder="写清里面有什么、能回答哪类问题" />
+          <Input.TextArea rows={3} maxLength={200} showCount placeholder={t("knowledgeSet.introRequired")} />
         </Form.Item>
         <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}>
           <Button
@@ -310,62 +308,62 @@ function SetSettingsTab({ set, rows }: { set: KnowledgeSet; rows: Dataset[] }) {
               form.setFieldValue(
                 "description",
                 rows
-                  .map((d) => (d.description ? `${d.name}（${d.description.replace(/\s+/g, " ").trim()}）` : d.name))
-                  .join("；")
+                  .map((d) => (d.description ? t("knowledgeSet.datasetWithNote", { name: d.name, description: d.description.replace(/\s+/g, " ").trim() }) : d.name))
+                  .join(t("common.clauseSeparator"))
                   .slice(0, 200),
               );
               setDirty(true);
             }}
           >
-            按知识库生成初稿
+            {t("knowledgeSet.draftIntro")}
           </Button>
         </div>
         <Card size="small" style={{ background: "var(--bg-2, #fafafa)", marginBottom: 4 }}>
           <code style={{ fontSize: 12, whiteSpace: "pre-wrap" }}>
-            {preview.data?.lines[0] ?? (preview.error ? "暂时生成不了预览" : "…")}
+            {preview.data?.lines[0] ?? (preview.error ? t("knowledgeSet.previewUnavailable") : "…")}
           </code>
         </Card>
         <Typography.Text type="secondary" style={{ fontSize: 12, display: "block", marginBottom: 16 }}>
-          ↑ 智能体在提示词的「可查的知识」里看到的样子
+          {t("knowledgeSet.previewNote")}
         </Typography.Text>
         <Form.Item
           name="top_k"
-          label="每次最多引用几段"
-          extra="智能体在这个知识集里查一次，最多带回几段。检索方式和相关度门槛由各知识库的所有者在库的设置里定"
+          label={t("knowledgeSet.topK")}
+          extra={t("knowledgeSet.topKHint")}
         >
           <InputNumber min={1} max={20} />
         </Form.Item>
         <Form.Item
           name="maintainers"
-          label="维护人"
-          rules={[{ required: true, message: "至少要有一个维护人" }]}
-          extra="维护人可以改介绍和检索设置、在里面新建知识库。不改变谁能用（按各知识库的公有 / 私有）"
+          label={t("knowledgeSet.maintainers")}
+          rules={[{ required: true, message: t("knowledgeSet.maintainerRequired") }]}
+          extra={t("knowledgeSet.maintainersHint")}
         >
           <Select
             mode="multiple"
             showSearch
             filterOption={false}
             onSearch={setQ}
-            placeholder="搜索同事"
+            placeholder={t("knowledgeSet.searchPeople")}
             options={[...known].map(([id, n]) => ({ value: id, label: n }))}
           />
         </Form.Item>
         <Button type="primary" onClick={submit} loading={save.isPending}>
-          保存
+          {t("common.save")}
         </Button>
       </Form>
       <Card size="small" style={{ marginTop: 24, borderColor: "#f5c2c2" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
           <div style={{ flex: 1 }}>
-            <b>删除知识集</b>
+            <b>{t("knowledgeSet.delete")}</b>
             <div style={{ fontSize: 12.5, color: "var(--fg-3)" }}>
               {set.dataset_count
-                ? `还有 ${set.dataset_count} 个知识库：先把它们移到别的知识集或删除`
-                : "选了它的智能体将不再能查到这些内容"}
+                ? t("knowledgeSet.notEmpty", { count: set.dataset_count })
+                : t("knowledgeSet.deleteEffect")}
             </div>
           </div>
           <Button danger disabled={set.dataset_count > 0} onClick={confirmDelete}>
-            删除
+            {t("common.delete")}
           </Button>
         </div>
       </Card>
@@ -375,14 +373,14 @@ function SetSettingsTab({ set, rows }: { set: KnowledgeSet; rows: Dataset[] }) {
 
 const FORMS: Record<DocForm, { desc: string; eg: string; tech: string }> = {
   hierarchical_model: {
-    desc: "用小段去匹配，返回它所在的整节或整条，上下文完整。适合制度、法规、手册、技术文档这类有标题或条款的长文档",
-    eg: "问「年假几天」→ 返回整条「第三条 职工累计工作已满1年不满10年的，年休假5天；已满10年……」",
-    tech: "即父子分段：节（条）是父块，节里的款、项、段落是子块",
+    desc: t("docForm.sectionHint"),
+    eg: t("docForm.sectionExample"),
+    tech: t("docForm.sectionTech"),
   },
   text_model: {
-    desc: "每段独立，返回最相关的几段。适合 FAQ、问答对、产品短文、通知公告",
-    eg: "问「专业版多少钱」→ 返回「专业版每月 199 元，含 20 个席位」这一段",
-    tech: "即普通分段：每段一个向量，没有父子",
+    desc: t("docForm.paragraphHint"),
+    eg: t("docForm.paragraphExample"),
+    tech: t("docForm.paragraphTech"),
   },
 };
 
@@ -406,8 +404,8 @@ function CreateDatasetModal({ set, onClose }: { set: KnowledgeSet; onClose: () =
   return (
     <Modal
       open
-      title={`在「${set.name}」里新建知识库`}
-      okText="创建并上传文档"
+      title={t("knowledgeSet.newDatasetIn", { name: set.name })}
+      okText={t("knowledgeSet.createAndUpload")}
       onOk={submit}
       onCancel={onClose}
       confirmLoading={create.isPending}
@@ -419,35 +417,35 @@ function CreateDatasetModal({ set, onClose }: { set: KnowledgeSet; onClose: () =
         initialValues={{ icon: "📚", visibility: "private" as Visibility, doc_form: "hierarchical_model" as DocForm }}
       >
         <div style={{ display: "flex", gap: 12 }}>
-          <Form.Item name="icon" label="图标" style={{ width: 80 }}>
+          <Form.Item name="icon" label={t("dataset.icon")} style={{ width: 80 }}>
             <Input maxLength={4} />
           </Form.Item>
-          <Form.Item name="name" label="名称" rules={[{ required: true, message: "请填写名称" }]} style={{ flex: 1 }}>
-            <Input maxLength={255} placeholder="例：员工手册" />
+          <Form.Item name="name" label={t("common.name")} rules={[{ required: true, message: t("mcp.nameRequired") }]} style={{ flex: 1 }}>
+            <Input maxLength={255} placeholder={t("knowledgeSet.datasetNameExample")} />
           </Form.Item>
         </div>
-        <Form.Item name="description" label="介绍" extra="知识集里库多时，智能体看库的介绍挑出相关的几个">
-          <Input.TextArea rows={2} maxLength={2000} placeholder="这个库里有什么" />
+        <Form.Item name="description" label={t("dataset.intro")} extra={t("knowledgeSet.datasetIntroHint")}>
+          <Input.TextArea rows={2} maxLength={2000} placeholder={t("knowledgeSet.datasetIntroPlaceholder")} />
         </Form.Item>
-        <Form.Item name="visibility" label="可见性">
+        <Form.Item name="visibility" label={t("service.visibility")}>
           <Radio.Group>
             <Space direction="vertical">
-              <Radio value="public">公有：大家都能用</Radio>
-              <Radio value="private">私有：有数据权限的人才能用；创建后在「共享」里授权给人或部门</Radio>
+              <Radio value="public">{t("knowledgeSet.publicOption")}</Radio>
+              <Radio value="private">{t("knowledgeSet.privateOption")}</Radio>
             </Space>
           </Radio.Group>
         </Form.Item>
-        <Form.Item name="doc_form" label="引用方式" extra="查到之后返回多大一块；上传文档后不能改">
+        <Form.Item name="doc_form" label={t("dataset.citation")} extra={t("knowledgeSet.formHint")}>
           <Radio.Group>
             <Space direction="vertical" size={10}>
               {(["hierarchical_model", "text_model"] as DocForm[]).map((f) => (
                 <Radio key={f} value={f}>
                   <b>
                     {DOC_FORM_LABEL[f]}
-                    {f === "hierarchical_model" && "（推荐）"}
+                    {f === "hierarchical_model" && t("account.recommended")}
                   </b>
                   <div style={{ fontSize: 12.5, color: "var(--fg-2)" }}>{FORMS[f].desc}</div>
-                  <div style={{ fontSize: 12, color: "var(--fg-3)" }}>例：{FORMS[f].eg}</div>
+                  <div style={{ fontSize: 12, color: "var(--fg-3)" }}>{t("knowledgeSet.example", { eg: FORMS[f].eg })}</div>
                   <div style={{ fontSize: 12, color: "var(--fg-4)" }}>{FORMS[f].tech}</div>
                 </Radio>
               ))}

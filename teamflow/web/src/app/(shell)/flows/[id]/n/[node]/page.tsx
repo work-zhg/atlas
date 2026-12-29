@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathParams } from "@atlas/site";
-import { errorText } from "@atlas/ui";
+import { errorText, Rich } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Drawer, Input } from "antd";
 import Link from "next/link";
@@ -10,17 +10,18 @@ import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { AtlasChatTheme, ThreadConversation, type ConversationStreamState, type Message, type SubmitRun } from "@atlas/chat-ui";
 import { ApiError } from "@atlas/web-core";
 
+import { t } from "@/i18n";
 import { Decide, Delivered, History, Submit, Workspace, type PanelProps } from "@/components/NodePanel";
 import { AgentChip, Empty, Icon, type IconName, LoadError, Loading, NodeStatusTag, StepNo, Who } from "@/components/ui";
 import { api } from "@/lib/api";
-import { MATERIALS_DIR, STAGE } from "@/lib/format";
+import { STAGE } from "@/lib/format";
 import { useFlow } from "@/lib/flow";
 import { useNode } from "@/lib/queries";
 import { isRoot, nodeIds, stepNos } from "@/lib/structure";
 import type { NodeDetail, ProcessDetail, ProcessNode } from "@/lib/types";
 
 type DrawerKey = "submit" | "out" | "space" | "history";
-const DRAWER: Record<DrawerKey, string> = { submit: "提交评审", out: "交付", space: "工作空间", history: "评审记录" };
+const DRAWER: Record<DrawerKey, string> = { submit: t("node.submitReview"), out: t("node.deliver"), space: t("node.space"), history: t("node.reviews") };
 
 export default function StepPage() {
   const { id, node: nid } = usePathParams("/flows/[id]/n/[node]");
@@ -38,7 +39,7 @@ export default function StepPage() {
   if (!proc.data) return <Loading />;
   const p = proc.data;
   const node = p.nodes.find((n) => n.id === nid);
-  if (!node) return <LoadError error={new ApiError(404, "NOT_FOUND", "没有这一步")} />;
+  if (!node) return <LoadError error={new ApiError(404, "NOT_FOUND", t("node.missing"))} />;
   const s = p.structure;
   const no = stepNos(s);
   const agent = agentOf(node);
@@ -63,7 +64,7 @@ export default function StepPage() {
             {p.title}
           </Link>
           <span className="faint">|</span>
-          <nav className="stepper" aria-label="步骤">
+          <nav className="stepper" aria-label={t("node.steps")}>
             {nodeIds(s).map((x, i) => {
               const n = p.nodes.find((y) => y.id === x);
               return (
@@ -81,13 +82,13 @@ export default function StepPage() {
         <div className="row" style={{ marginTop: 10, flexWrap: "wrap" }}>
           <h2 style={{ whiteSpace: "nowrap" }}>{node.name}</h2>
           <NodeStatusTag status={node.status} />
-          {node.round > 1 && <span className="rtag">第 {node.round} 轮</span>}
+          {node.round > 1 && <span className="rtag">{t("node.round", { round: node.round })}</span>}
           <span className="sm muted row" style={{ gap: 6, marginLeft: 6 }}>
-            负责：
+            {t("node.owners")}
             {node.executors.map((u) => (
               <Who key={u} name={nameOf(u)} size={18} />
             ))}
-            {!node.executors.length && <span className="faint">没配人</span>}
+            {!node.executors.length && <span className="faint">{t("node.noOwner")}</span>}
             {agent && (
               <>
                 +
@@ -101,7 +102,7 @@ export default function StepPage() {
           {tool("history", "clock", !!nReviews && <span className="badge">{nReviews}</span>)}
           {canSubmit && (
             <Button size="small" type="primary" icon={<Icon name="send" size={13} />} onClick={() => show("submit")}>
-              提交评审
+              {t("node.submitReview")}
             </Button>
           )}
         </div>
@@ -109,7 +110,7 @@ export default function StepPage() {
           <div className="banner danger" style={{ marginTop: 10 }}>
             <Icon name="retry" size={15} />
             <div>
-              <b>被退回</b>：{nameOf(lastReturn.actor)} 在「{s.nodes[String(lastReturn.data.by)]?.name}」准入时退回 —{" "}
+              <Rich>{t.rich("node.returnedBanner", { b: (said) => <b>{said}</b>, actor: nameOf(lastReturn.actor), name: s.nodes[String(lastReturn.data.by)]?.name })}</Rich>
               {String(lastReturn.data.comment ?? "")}
             </div>
           </div>
@@ -119,8 +120,8 @@ export default function StepPage() {
       {review && !review.i_can_vote && (
         <div className="ready wait">
           <Icon name="clock" size={15} />
-          {STAGE[review.stage]}评审中：等 {review.reviewers.map(nameOf).join("、") || "评审人"}
-          {review.stage === "exit" && "；评审期间数字员工暂停"}
+          {t("node.reviewing", { stage: STAGE[review.stage], names: review.reviewers.map(nameOf).join(t("common.listSeparator")) || t("panel.reviewers") })}
+          {review.stage === "exit" && t("node.reviewingPaused")}
         </div>
       )}
       {review?.i_can_vote && (
@@ -142,12 +143,12 @@ export default function StepPage() {
             <span className="row" style={{ gap: 8 }}>
               <Link href={`/flows/${p.id}/space`} className="row sm" style={{ gap: 4 }}>
                 <Icon name="folder" size={14} />
-                在「文件」页打开
+                {t("node.openInFiles")}
               </Link>
-              <Button size="small" type="text" aria-label="刷新" icon={<Icon name="refresh" size={14} />} onClick={() => void qc.invalidateQueries({ queryKey: ["process", p.id, "space"] })} />
+              <Button size="small" type="text" aria-label={t("common.refresh")} icon={<Icon name="refresh" size={14} />} onClick={() => void qc.invalidateQueries({ queryKey: ["process", p.id, "space"] })} />
             </span>
           ) : drawer === "submit" && node.round > 1 ? (
-            <span className="rtag">第 {node.round} 轮</span>
+            <span className="rtag">{t("node.round", { round: node.round })}</span>
           ) : null
         }
       >
@@ -186,17 +187,17 @@ function Paused({ process: p, node, nameOf, agent }: { process: ProcessDetail; n
     <div className="banner warn" style={{ marginTop: 10 }}>
       <Icon name="stop" size={15} />
       <div className="grow">
-        <b>{nameOf(node.session.taken_by)} 暂停了{agent ?? "数字员工"}</b>
+        <b>{t("node.paused", { who: nameOf(node.session.taken_by), agent: agent ?? t("common.digitalEmployee") })}</b>
         {node.i_am_executor ? (
           <>
-            ：你可以直接改文件（到 <Link href={`/flows/${p.id}/space?dir=${encodeURIComponent(node.name)}`}>文件</Link> 里上传新版本），改完让它继续
+            <Rich>{t.rich("node.pausedMine", { a: (said) => <Link href={`/flows/${p.id}/space?dir=${encodeURIComponent(node.name)}`}>{said}</Link> })}</Rich>
             <div className="row" style={{ marginTop: 8 }}>
               <Input
                 size="small"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 maxLength={2000}
-                placeholder="给它留一句话（可选）：改了什么、接下来做什么"
+                placeholder={t("node.handbackHint")}
               />
               <Button
                 size="small"
@@ -205,12 +206,12 @@ function Paused({ process: p, node, nameOf, agent }: { process: ProcessDetail; n
                 loading={busy}
                 onClick={() => void act(() => api.post(`/processes/${p.id}/nodes/${node.id}/handback`, { note }).then(() => setNote("")))}
               >
-                让它继续
+                {t("node.handback")}
               </Button>
             </div>
           </>
         ) : (
-          "，改完会让它继续"
+          t("node.pausedOther")
         )}
       </div>
     </div>
@@ -222,8 +223,8 @@ function RoundLine({ round, note }: { round: number; note: string | null }) {
     <div className="syscard">
       <div className="row" style={{ gap: 6 }}>
         <Icon name="retry" size={13} />
-        <b>第 {round} 轮</b>
-        {note ? <span className="grow">· 退回意见：{note}</span> : <span className="faint">· 按退回意见重做</span>}
+        <b>{t("node.round", { round })}</b>
+        {note ? <span className="grow">{t("node.returnNote", { note })}</span> : <span className="faint">{t("node.redoNote")}</span>}
       </div>
     </div>
   );
@@ -280,14 +281,14 @@ function Conversation({
     };
   }, [instructions]);
 
-  const reviewers = (node.open_review?.reviewers ?? []).map(nameOf).join("、");
+  const reviewers = (node.open_review?.reviewers ?? []).map(nameOf).join(t("common.listSeparator"));
   const hint = (() => {
-    if (p.status !== "running") return `流程${p.status === "completed" ? "已完成" : "已终止"}，对话只能看`;
-    if (node.status === "exit_review") return `等 ${reviewers || "评审人"} 评审`;
-    if (node.status === "exited" || node.status === "passed") return "这一步已完成";
-    if (node.status === "returned") return "被退回了：等前面的步骤重做后再开始";
-    if (node.session.state === "taken_over") return `${nameOf(node.session.taken_by)} 暂停了数字员工，让它继续后才能下指令`;
-    if (!mine) return `负责人是 ${node.executors.map(nameOf).join("、") || "—"}，你可以看，不能下指令`;
+    if (p.status !== "running") return t("chat.closed", { state: p.status === "completed" ? t("common.completed") : t("flow.isTerminated") });
+    if (node.status === "exit_review") return t("node.waitReview", { reviewers: reviewers || t("panel.reviewers") });
+    if (node.status === "exited" || node.status === "passed") return t("node.done");
+    if (node.status === "returned") return t("node.waitRedo");
+    if (node.session.state === "taken_over") return t("node.pausedByNote", { who: nameOf(node.session.taken_by) });
+    if (!mine) return t("node.viewOnly", { names: node.executors.map(nameOf).join(t("common.listSeparator")) || "—" });
     return undefined;
   })();
 
@@ -304,35 +305,34 @@ function Conversation({
           submitRun={submitRun}
           renderUserMessage={renderUserMessage}
           onStreamState={onStreamState}
-          placeholder={`给「${agent ?? "数字员工"}」下指令、回答它的问题…`}
+          placeholder={t("chat.placeholder", { agent: agent ?? t("common.digitalEmployee") })}
           denied={
-            <Empty icon="lock" title="你没有权限看这一步的对话">
-              只有在这条流程里担任角色的人能看；文件和评审记录可以从右上角打开。需要看对话的话，请团队管理员给你分配角色
+            <Empty icon="lock" title={t("chat.noAccess")}>
+              {t("chat.noAccessNote")}
             </Empty>
           }
-          failureHint="数字员工用哪个模型由团队管理员在 Agent 平台里配；一直失败的话请联系团队管理员"
+          failureHint={t("chat.modelNote")}
         />
       </AtlasChatTheme>
     );
   if (node.status === "pending") {
     if (!isRoot(p.structure, node.id))
-      return <Empty icon="clock" title="还没开始">上一步准出{p.structure.nodes[node.id]?.admit ? "、你们审过它交付的文件" : ""}后，{agent ?? "数字员工"}会自动开始</Empty>;
+      return <Empty icon="clock" title={t("node.notStarted")}>{t("node.startsAfter", { extra: p.structure.nodes[node.id]?.admit ? t("node.andYouApproved") : "", agent: agent ?? t("common.digitalEmployee") })}</Empty>;
     return (
-      <Empty icon="play" title="还没开始">
-        先把资料传到 <Link href={`/flows/${p.id}/space?dir=${encodeURIComponent(MATERIALS_DIR)}`}>文件 · 资料</Link>
-        ，开始后{agent ?? "数字员工"}会先读这些，有不清楚的会在这里问
+      <Empty icon="play" title={t("node.notStarted")}>
+        <Rich>{t.rich("node.uploadFirst", { a: (said) => <Link href={`/flows/${p.id}/space?dir=${encodeURIComponent(p.materials_dir)}`}>{said}</Link>, agent: agent ?? t("common.digitalEmployee") })}</Rich>
         {mine && p.status === "running" ? (
           <div style={{ marginTop: 12 }}>
             <Button type="primary" loading={busy} onClick={() => void act(() => api.post(`/processes/${p.id}/nodes/${node.id}/begin`))}>
-              开始这一步
+              {t("node.start")}
             </Button>
           </div>
         ) : (
-          <div style={{ marginTop: 8 }}>等 {node.executors.map(nameOf).join("、") || "负责人"} 开始</div>
+          <div style={{ marginTop: 8 }}>{t("node.waitStart", { names: node.executors.map(nameOf).join(t("common.listSeparator")) || t("node.theOwner") })}</div>
         )}
       </Empty>
     );
   }
-  if (node.status === "admit_review") return <Empty icon="shield" title="等准入评审">审过上一步交付的文件后开始</Empty>;
-  return <Empty icon="chat" title="这一步还没有对话" />;
+  if (node.status === "admit_review") return <Empty icon="shield" title={t("node.waitEntry")}>{t("node.startsAfterEntry")}</Empty>;
+  return <Empty icon="chat" title={t("chat.none")} />;
 }

@@ -6,7 +6,14 @@ from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from atlas_base import utcnow
-from atlas_servicekit import JSONType, UTCDateTime, UUIDType
+from atlas_servicekit import (
+    JSONType,
+    JSONTypeNullable,
+    SpokenJSON,
+    SpokenText,
+    UTCDateTime,
+    UUIDType,
+)
 from sqlalchemy import (
     BigInteger,
     Boolean,
@@ -166,14 +173,17 @@ class OperationStep(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     next_attempt_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
     last_error: Mapped[str | None] = mapped_column(Text)
+    last_error_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable)
     rejected: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    result: Mapped[dict[str, Any] | None] = mapped_column(JSONType)
+    result: Mapped[dict[str, Any] | None] = mapped_column(SpokenJSON)
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
     __table_args__ = (
         CheckConstraint("status IN ('PENDING','DONE','FAILED')", name="status_enum"),
         Index("ix_ops_operation_step_due", "status", "next_attempt_at"),
     )
+
+    problem = SpokenText("last_error", "last_error_text")
 
 
 class SignupSettingsRow(Base):

@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 from uuid import UUID
 
 from atlas_base import uuid7
-from atlas_servicekit import UTCDateTime, UUIDType
+from atlas_servicekit import JSONTypeNullable, SpokenText, UTCDateTime, UUIDType
 from atlas_tenancy import TenantOwned
 from sqlalchemy import CheckConstraint, Index, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
@@ -96,6 +97,8 @@ class Live(TenantOwned, Timestamps, Base):
     chat_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable)
+    problem = SpokenText("error", "error_text")
 
 
 class Recipient(TenantOwned, Timestamps, Base):
@@ -111,6 +114,8 @@ class Recipient(TenantOwned, Timestamps, Base):
     batch: Mapped[int] = mapped_column(Integer, nullable=False)
     external_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable)
+    problem = SpokenText("error", "error_text")
 
 
 class Match(TenantOwned, Timestamps, Base):
@@ -127,3 +132,5 @@ class Match(TenantOwned, Timestamps, Base):
     external_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
     miss: Mapped[Miss | None] = mapped_column(String(16), nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable)
+    problem = SpokenText("error", "error_text")

@@ -5,11 +5,12 @@ from collections.abc import Sequence
 from datetime import timedelta
 from uuid import UUID
 
-from atlas_base import utcnow
+from atlas_base import SOURCE_LOCALE, speaking, utcnow
 from atlas_servicekit import Sessions
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..auth.service import language_of
 from ..bots import MessageClient, MessageRejected, MessageUnavailable, message_client
 from ..db.models import Agent, AgentBot, Approval, Reminder, ReminderReason, Run, Thread
 from ..db.session import fetch_one
@@ -43,7 +44,8 @@ class ReminderDelivery:
             if row is None or row.status != "pending":
                 return
             try:
-                skipped = await self._send(session, row)
+                with speaking(await language_of(session, row.user_uuid) or SOURCE_LOCALE):
+                    skipped = await self._send(session, row)
             except MessageUnavailable:
                 self._put_off(row)
             except MessageRejected as exc:

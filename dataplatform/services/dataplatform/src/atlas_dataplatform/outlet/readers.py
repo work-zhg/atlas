@@ -6,11 +6,13 @@ from typing import Protocol
 from uuid import UUID
 
 import httpx
+from atlas_base import LOCALES, SOURCE_LOCALE, localize
 from atlas_opsapi import sign
 from atlas_servicekit import internal_client
 from pydantic import SecretStr
 
 from ..errors import Unavailable
+from ..i18n import t
 
 __all__ = ["ReaderConnection", "ReaderRegistry", "ReportConnections"]
 
@@ -54,7 +56,7 @@ class ReportConnections:
 
     async def _call(self, method: str, tenant_uuid: UUID, body: bytes = b"") -> httpx.Response:
         if self._key is None:
-            raise Unavailable("READER_KEY_MISSING", "未配置报表平台的登记密钥")
+            raise Unavailable("READER_KEY_MISSING", t("report.noKey"))
         path = f"/ops/v1/tenants/{tenant_uuid}/provided-connections/{self._provider}"
         headers = sign(self._key.get_secret_value().encode(), method, path, body)
         if body:
@@ -62,16 +64,28 @@ class ReportConnections:
         try:
             response = await self._http.request(method, path, content=body, headers=headers)
         except httpx.HTTPError as exc:
-            raise Unavailable("REPORT_UNREACHABLE", f"报表平台连接失败：{exc}") from exc
+            raise Unavailable("REPORT_UNREACHABLE", t("report.unreachable", exc=exc)) from exc
         if response.is_error:
             raise Unavailable(
                 "REPORT_REFUSED",
-                f"报表平台拒绝了请求（{response.status_code}）：{response.text[:300]}",
+                t("report.refused", status=response.status_code, response=response.text[:300]),
             )
         return response
 
     async def register(self, tenant_uuid: UUID, connection: ReaderConnection) -> UUID:
-        body = json.dumps({"kind": "starrocks", **asdict(connection)}, ensure_ascii=False).encode()
+        name = connection.name
+        body = json.dumps(
+            {
+                "kind": "starrocks",
+                **asdict(connection),
+                "translations": {
+                    locale: {"name": localize(name, locale)}
+                    for locale in LOCALES
+                    if locale != SOURCE_LOCALE
+                },
+            },
+            ensure_ascii=False,
+        ).encode()
         response = await self._call("PUT", tenant_uuid, body)
         return UUID(response.json()["uuid"])
 

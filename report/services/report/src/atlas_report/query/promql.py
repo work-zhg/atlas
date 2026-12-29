@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 from ..connections import Series
 from ..datasets import TIME_FIELD, DatasetDef, DataType, PromExpr
+from ..i18n import t
 from .model import Condition, FailureCode, QueryFailure, ResultColumn, Scalar, StructuredQuery
 
 __all__ = ["Grid", "PromCompiler", "PromPlan"]
@@ -158,7 +159,9 @@ class PromCompiler:
         if extra is not None:
             exprs.append(extra)
             columns.append(
-                ResultColumn(key="m0", kind="metric", label="试算", data_type=DataType.DECIMAL)
+                ResultColumn(
+                    key="m0", kind="metric", label=t("query.trial"), data_type=DataType.DECIMAL
+                )
             )
         dims = tuple(None if d.field == TIME_FIELD else d.field for d in q.dims)
         labels = ", ".join(d for d in dims if d is not None)
@@ -191,7 +194,7 @@ def _window(ranges: Sequence[Condition], now: datetime) -> tuple[datetime, datet
     end = min([*highs, now])
     start = max(lows) if lows else end - DEFAULT_SPAN
     if start >= end:
-        raise QueryFailure(FailureCode.BAD_QUERY, "开始时间必须早于结束时间")
+        raise QueryFailure(FailureCode.BAD_QUERY, t("query.badRange"))
     return start, end
 
 

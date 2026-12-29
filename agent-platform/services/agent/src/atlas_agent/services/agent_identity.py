@@ -5,6 +5,7 @@ from uuid import UUID
 
 from ..auth.uc import UCError
 from ..db.models import Agent, AgentVersion
+from ..i18n import t
 from ..providers.knowledge import KnowledgeService, KnowledgeUnavailable
 from ..schemas.agent import AgentIdentityOut, AgentSpecIn, DigitalEmployeeOut, KnowledgeAccessOut
 
@@ -31,10 +32,10 @@ class IdentityView:
                 except UCError as exc:
                     if exc.status_code != 404:
                         raise
-                    out.notices.append("用户中心里找不到这个数字员工（可能被删除），请联系管理员")
+                    out.notices.append(t("agent.identityGone"))
             out.digital_employee = DigitalEmployeeOut(**de)
         elif agent.acts_as_itself:
-            out.notices.append("还没有数字员工：依赖授权的工具都不可用，请联系管理员回填")
+            out.notices.append(t("agent.identityMissing"))
         set_ids = AgentSpecIn.model_validate(version.spec).knowledge.selected_set_ids()
         out.knowledge = [KnowledgeAccessOut(id=d) for d in set_ids]
         if agent.acts_as_itself and agent.digital_employee_uid is not None and set_ids:
@@ -49,10 +50,7 @@ class IdentityView:
                     for d in set_ids
                 ]
                 if any(k.readable is False for k in out.knowledge):
-                    out.notices.append(
-                        "数字员工用不了部分知识集（里面没有它能读的库，或已删除）："
-                        "运行时这些知识集不可用，请库的所有者共享给它"
-                    )
+                    out.notices.append(t("agent.identityKnowledge"))
         return out
 
     async def _readable(self, auth_uid: UUID, set_ids: list[str]) -> list[dict] | None:

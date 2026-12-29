@@ -7,7 +7,8 @@ import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { relativeTime } from "@atlas/chat-ui/src/lib/format";
-import { send } from "@atlas/web-core";
+import { byName, send } from "@atlas/web-core";
+import { t } from "@/i18n";
 import { previewFileUrl, usePreviewSession, useWorkspaceDir, useWorkspaceOverview } from "@/api/queries";
 import { Empty, Header, Icon, IconButton, Loading, Sheet, SheetRow, useToast } from "@/components/ui";
 import { openWithOtherApp, saveToDevice, shareFile } from "@/features/files/actions";
@@ -41,7 +42,7 @@ export function Workspace({ dir }: { dir: string }) {
     const d = dirQ.data;
     if (!d) return [];
     const cmp = (a: Entry, b: Entry) =>
-      sort === "time" ? (b.time ?? "").localeCompare(a.time ?? "") : a.name.localeCompare(b.name, "zh-CN", { numeric: true });
+      sort === "time" ? (b.time ?? "").localeCompare(a.time ?? "") : byName(a.name, b.name);
     const dirs = d.dirs.map((x) => ({ name: x.name, path: x.path, isDir: true, size: x.size, time: x.modified_at, files: x.files }));
     const files = d.files.map((x) => ({ name: x.name, path: x.path, isDir: false, size: x.size, time: x.modified_at }));
     return [...dirs.sort(cmp), ...files.sort(cmp)];
@@ -59,7 +60,7 @@ export function Workspace({ dir }: { dir: string }) {
     setBusy(true);
     try {
       const r = await fn();
-      if (ok) toast(typeof r === "string" ? `${ok}：${r}` : ok);
+      if (ok) toast(typeof r === "string" ? t("preview.savedTo", { done: ok, path: r }) : ok);
     } catch (e) {
       const msg = (e as Error).message;
       if (!/cancel/i.test(msg)) toast(msg);
@@ -72,23 +73,23 @@ export function Workspace({ dir }: { dir: string }) {
     const res = await send(client, "/v1/workspace/zip", { query: { path } });
     const cache = new Directory(Paths.cache, "files");
     if (!cache.exists) cache.create({ intermediates: true });
-    const target = new File(cache, `${baseName(path) || "工作空间"}.zip`);
+    const target = new File(cache, `${baseName(path) || t("workspace.title")}.zip`);
     await target.write(new Uint8Array(await res.arrayBuffer()));
     await Sharing.shareAsync(target.uri, { mimeType: "application/zip" });
   };
 
   const header = dir ? (
     <Header
-      left={<IconButton name="back" label="返回" onPress={() => (router.canGoBack() ? router.back() : router.navigate("/workspace"))} />}
+      left={<IconButton name="back" label={t("common.back")} onPress={() => (router.canGoBack() ? router.back() : router.navigate("/workspace"))} />}
       title={segs[segs.length - 1]}
-      subtitle={segs.length > 1 ? segs.slice(0, -1).join(" / ") : "工作空间"}
-      right={<IconButton name="search" label="搜索" onPress={() => router.push("/search")} />}
+      subtitle={segs.length > 1 ? segs.slice(0, -1).join(" / ") : t("workspace.title")}
+      right={<IconButton name="search" label={t("common.search")} onPress={() => router.push("/search")} />}
     />
   ) : (
     <Header
-      left={<IconButton name="menu" label="菜单" onPress={() => navigation.dispatch(DrawerActions.openDrawer())} />}
-      title="工作空间"
-      right={<IconButton name="search" label="搜索" onPress={() => router.push("/search")} />}
+      left={<IconButton name="menu" label={t("chat.menu")} onPress={() => navigation.dispatch(DrawerActions.openDrawer())} />}
+      title={t("workspace.title")}
+      right={<IconButton name="search" label={t("common.search")} onPress={() => router.push("/search")} />}
     />
   );
 
@@ -98,7 +99,7 @@ export function Workspace({ dir }: { dir: string }) {
       {dir ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.crumbs} contentContainerStyle={{ alignItems: "center", paddingHorizontal: 10 }}>
           <Pressable onPress={() => router.navigate("/workspace")} hitSlop={6}>
-            <Text style={s.crumb}>工作空间</Text>
+            <Text style={s.crumb}>{t("workspace.title")}</Text>
           </Pressable>
           {segs.map((seg, i) => (
             <View key={i} style={{ flexDirection: "row", alignItems: "center" }}>
@@ -117,7 +118,7 @@ export function Workspace({ dir }: { dir: string }) {
       {dirQ.isPending ? (
         <Loading />
       ) : dirQ.isError ? (
-        <Empty icon="alert" title="打不开">{(dirQ.error as Error).message}</Empty>
+        <Empty icon="alert" title={t("preview.cantOpen")}>{(dirQ.error as Error).message}</Empty>
       ) : (
         <FlatList
           data={entries}
@@ -129,8 +130,8 @@ export function Workspace({ dir }: { dir: string }) {
               {!dir && quotaPct !== null && ov ? (
                 <View style={s.quota}>
                   <View style={{ flexDirection: "row" }}>
-                    <Text style={{ fontSize: F.sm, fontWeight: "700", color: C.ink }}>{`已用 ${fmtSize(ov.used_bytes)}`}</Text>
-                    <Text style={{ marginLeft: "auto", fontSize: F.xs, color: C.ink3 }}>{`共 ${fmtSize(ov.quota_bytes)}`}</Text>
+                    <Text style={{ fontSize: F.sm, fontWeight: "700", color: C.ink }}>{t("workspace.used", { size: fmtSize(ov.used_bytes) })}</Text>
+                    <Text style={{ marginLeft: "auto", fontSize: F.xs, color: C.ink3 }}>{t("workspace.quota", { size: fmtSize(ov.quota_bytes) })}</Text>
                   </View>
                   <View style={s.bar}>
                     <View style={[s.barFill, { width: `${quotaPct}%` }]} />
@@ -139,18 +140,18 @@ export function Workspace({ dir }: { dir: string }) {
               ) : null}
               {entries.length > 0 && (
                 <View style={s.sortRow}>
-                  <Text style={{ fontSize: F.xs, color: C.ink3 }}>{`${entries.length} 项${dirQ.data?.truncated ? "（只列出了一部分）" : ""}`}</Text>
+                  <Text style={{ fontSize: F.xs, color: C.ink3 }}>{t("workspace.items", { count: entries.length, note: dirQ.data?.truncated ? t("search.partial") : "" })}</Text>
                   <Pressable style={s.sortBtn} onPress={() => setSort(sort === "name" ? "time" : "name")} hitSlop={8}>
                     <Icon name="sort" size={15} />
-                    <Text style={{ fontSize: F.sm, color: C.ink2 }}>{sort === "name" ? "按名称" : "按修改时间"}</Text>
+                    <Text style={{ fontSize: F.sm, color: C.ink2 }}>{sort === "name" ? t("workspace.byName") : t("workspace.byTime")}</Text>
                   </Pressable>
                 </View>
               )}
             </>
           }
           ListEmptyComponent={
-            <Empty icon="folder" title={dir ? "这个文件夹是空的" : "还没有文件"}>
-              {dir ? "在这里新建对话，智能体生成的文件会放进来" : "开始一个对话，智能体生成的文件都会出现在这里"}
+            <Empty icon="folder" title={dir ? t("workspace.emptyFolder") : t("files.empty")}>
+              {dir ? t("workspace.emptyFolderHint") : t("workspace.emptyHint")}
             </Empty>
           }
           renderItem={({ item: e }) => (
@@ -161,10 +162,10 @@ export function Workspace({ dir }: { dir: string }) {
                   {e.name}
                 </Text>
                 <Text style={s.meta} numberOfLines={1}>
-                  {[e.isDir ? `${e.files ?? 0} 个文件` : fmtSize(e.size), e.time ? relativeTime(e.time) : ""].filter(Boolean).join(" · ")}
+                  {[e.isDir ? t("workspace.files", { count: e.files ?? 0 }) : fmtSize(e.size), e.time ? relativeTime(e.time) : ""].filter(Boolean).join(" · ")}
                 </Text>
               </View>
-              <IconButton name="more" label="更多" color={C.ink3} onPress={() => setMenu(e)} />
+              <IconButton name="more" label={t("common.more")} color={C.ink3} onPress={() => setMenu(e)} />
             </Pressable>
           )}
         />
@@ -172,7 +173,7 @@ export function Workspace({ dir }: { dir: string }) {
       {dir ? (
         <Pressable style={[s.fab, { bottom: insets.bottom + 20 }]} onPress={() => router.navigate({ pathname: "/", params: { dir } })}>
           <Icon name="chat" size={18} color="#fff" />
-          <Text style={s.fabText}>在这里新建对话</Text>
+          <Text style={s.fabText}>{t("workspace.newChatHere")}</Text>
         </Pressable>
       ) : null}
       {busy && (
@@ -180,31 +181,31 @@ export function Workspace({ dir }: { dir: string }) {
           <Loading />
         </View>
       )}
-      <Sheet open={Boolean(menu)} onClose={() => setMenu(null)} title={menu?.name} subtitle={menu ? dirName(menu.path) || "工作空间" : undefined}>
+      <Sheet open={Boolean(menu)} onClose={() => setMenu(null)} title={menu?.name} subtitle={menu ? dirName(menu.path) || t("workspace.title") : undefined}>
         {menu && (
           <View style={{ paddingHorizontal: 12, paddingBottom: 8 }}>
             {menu.isDir ? (
               <>
                 <SheetRow
                   icon="chat"
-                  title="在这个目录新建对话"
-                  sub="新对话以它为工作目录，建好后不能换"
+                  title={t("workspace.newChatInDir")}
+                  sub={t("workspace.newChatHint")}
                   onPress={() => {
                     setMenu(null);
                     router.navigate({ pathname: "/", params: { dir: menu.path } });
                   }}
                 />
-                <SheetRow icon="share" title="打包分享（zip）" onPress={() => void run(() => shareZip(menu.path))} />
+                <SheetRow icon="share" title={t("workspace.shareZip")} onPress={() => void run(() => shareZip(menu.path))} />
               </>
             ) : (
               <>
-                <SheetRow icon="eye" title="预览" onPress={() => { setMenu(null); open(menu); }} />
-                <SheetRow icon="share" title="分享" sub="发给微信、邮件等，不生成公开链接" onPress={() => { const u = fileUrl(menu.path); if (u) void run(() => shareFile(u, menu.path)); }} />
-                <SheetRow icon="external" title="用其他应用打开" onPress={() => { const u = fileUrl(menu.path); if (u) void run(() => openWithOtherApp(u, menu.path)); }} />
-                <SheetRow icon="download" title="保存到手机" onPress={() => { const u = fileUrl(menu.path); if (u) void run(() => saveToDevice(u, menu.path), "已保存到"); }} />
+                <SheetRow icon="eye" title={t("common.preview")} onPress={() => { setMenu(null); open(menu); }} />
+                <SheetRow icon="share" title={t("preview.share")} sub={t("workspace.shareHint")} onPress={() => { const u = fileUrl(menu.path); if (u) void run(() => shareFile(u, menu.path)); }} />
+                <SheetRow icon="external" title={t("preview.openWith")} onPress={() => { const u = fileUrl(menu.path); if (u) void run(() => openWithOtherApp(u, menu.path)); }} />
+                <SheetRow icon="download" title={t("preview.save")} onPress={() => { const u = fileUrl(menu.path); if (u) void run(() => saveToDevice(u, menu.path), t("preview.saved")); }} />
               </>
             )}
-            <Text style={s.foot}>重命名、移动、删除、上传请到电脑上</Text>
+            <Text style={s.foot}>{t("workspace.useComputer")}</Text>
           </View>
         )}
       </Sheet>

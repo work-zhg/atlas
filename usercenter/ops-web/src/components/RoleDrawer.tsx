@@ -6,12 +6,15 @@ import { useQuery } from "@tanstack/react-query";
 import { Checkbox, Form, Input, Skeleton, Tabs } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { useAct } from "@/lib/act";
+import { editable as withNames, english } from "@/lib/names";
 import type { RoleInfo } from "@/lib/types";
 
 interface RoleForm {
   name: string;
-  description?: string;
+  description?: string | null;
+  translations?: RoleInfo["translations"];
   operation_ids: string[];
   menu_ids: string[];
 }
@@ -30,6 +33,7 @@ export function RoleDrawer({ appId, role, editable, hint, onClose }: { appId: st
   const ops = useQuery({ queryKey: ["app-ops", appId], queryFn: () => uc.get(`/apps/${appId}/operations`) });
   const menus = useQuery({ queryKey: ["app-menus", appId], queryFn: () => uc.get(`/apps/${appId}/menus`) });
   const [busy, setBusy] = useState(false);
+  const { name, description, translations } = withNames(role);
   const modules = [...new Set((ops.data ?? []).map((o) => o.module))];
   const pickable = (menus.data ?? []).filter((m) => m.type === "menu" && !m.is_public);
   const ready = detail.data && ops.data && menus.data;
@@ -38,11 +42,11 @@ export function RoleDrawer({ appId, role, editable, hint, onClose }: { appId: st
     setBusy(true);
     const ok = await act(
       async () => {
-        await uc.patch(`/roles/${role.id}`, { name: v.name, description: v.description });
+        await uc.patch(`/roles/${role.id}`, { name: v.name, description: v.description, translations: v.translations });
         await uc.put(`/roles/${role.id}/operations`, { ids: v.operation_ids });
         await uc.put(`/roles/${role.id}/menus`, { ids: v.menu_ids });
       },
-      "已保存，对所有企业生效",
+      t("role.saved"),
       [["app-roles", appId], ["role", role.id], ["app-ops", appId]],
     );
     setBusy(false);
@@ -51,7 +55,7 @@ export function RoleDrawer({ appId, role, editable, hint, onClose }: { appId: st
 
   return (
     <FormDrawer
-      title={editable ? "编辑角色" : role.name}
+      title={editable ? t("role.edit") : role.name}
       width={680}
       busy={busy}
       disabled={!editable || !ready}
@@ -68,29 +72,36 @@ export function RoleDrawer({ appId, role, editable, hint, onClose }: { appId: st
           layout="vertical"
           disabled={!editable}
           initialValues={{
-            name: role.name,
-            description: role.description ?? "",
+            name,
+            description,
+            translations,
             operation_ids: detail.data.operation_ids,
             menu_ids: detail.data.menu_ids,
           }}
           onFinish={(v) => void save(v)}
         >
           <div className="ops-cols-2">
-            <Form.Item name="name" label="名称" rules={[{ required: true, whitespace: true, message: "请输入名称" }]}>
+            <Form.Item name="name" label={t("field.name")} rules={[{ required: true, whitespace: true, message: t("common.enterName") }]}>
               <Input />
             </Form.Item>
-            <Form.Item label="编码">
-              <Input className="ops-mono" disabled value={role.code} />
+            <Form.Item name={english("name")} label={t("field.nameEnglish")}>
+              <Input placeholder={t("field.englishHint")} />
+            </Form.Item>
+            <Form.Item name="description" label={t("field.description")}>
+              <Input />
+            </Form.Item>
+            <Form.Item name={english("description")} label={t("field.descriptionEnglish")}>
+              <Input />
             </Form.Item>
           </div>
-          <Form.Item name="description" label="描述">
-            <Input />
+          <Form.Item label={t("field.code")}>
+            <Input className="ops-mono" disabled value={role.code} />
           </Form.Item>
           <Tabs
             items={[
               {
                 key: "ops",
-                label: "操作权限",
+                label: t("role.operations"),
                 forceRender: true,
                 children: modules.length ? (
                   <Form.Item name="operation_ids" noStyle>
@@ -108,12 +119,12 @@ export function RoleDrawer({ appId, role, editable, hint, onClose }: { appId: st
                     </Checkbox.Group>
                   </Form.Item>
                 ) : (
-                  <span className="ops-muted">暂无操作码</span>
+                  <span className="ops-muted">{t("operation.none")}</span>
                 ),
               },
               {
                 key: "menus",
-                label: "菜单权限",
+                label: t("role.menus"),
                 forceRender: true,
                 children: pickable.length ? (
                   <Form.Item name="menu_ids" noStyle>
@@ -124,7 +135,7 @@ export function RoleDrawer({ appId, role, editable, hint, onClose }: { appId: st
                     </Checkbox.Group>
                   </Form.Item>
                 ) : (
-                  <span className="ops-muted">暂无按角色控制的菜单</span>
+                  <span className="ops-muted">{t("role.noMenus")}</span>
                 ),
               },
             ]}

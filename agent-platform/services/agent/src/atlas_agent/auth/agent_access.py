@@ -9,6 +9,7 @@ from sqlalchemy import and_, false, or_, true
 
 from ..db.models import Agent
 from ..errors import AgentIsArchived, Forbidden, NotFound
+from ..i18n import t
 from .catalog import AGENT_DATA
 from .principal import LEVEL_RANK, Principal
 from .uc import UCClient
@@ -78,7 +79,9 @@ class AgentAccess:
     async def require(self, principal: Principal, agent: Agent, need: str | None = None) -> str:
         level = await self.level(principal, agent)
         if not can_see(agent, level):
-            raise NotFound(f"智能体 {agent.agent_uuid} 不存在", agent_id=str(agent.agent_uuid))
+            raise NotFound(
+                t("agent.missingUuid", agent_uuid=agent.agent_uuid), agent_id=str(agent.agent_uuid)
+            )
         if need is not None and LEVEL_RANK[level] < LEVEL_RANK[need]:
             raise Forbidden(_DENIED[need])
         return level
@@ -86,7 +89,7 @@ class AgentAccess:
     async def require_use(self, principal: Principal, agent: Agent) -> None:
         level = await self.level(principal, agent)
         if not can_see(agent, level):
-            raise Forbidden("没有使用这个智能体的权限（可能已被收回），请联系它的所有者")
+            raise Forbidden(t("agent.noUseWithdrawn"))
         self.require_open(agent)
 
     @staticmethod
@@ -103,7 +106,7 @@ def _uuid(raw: str) -> UUID | None:
 
 
 _DENIED = {
-    "READ": "没有使用这个智能体的权限",
-    "WRITE": "没有编辑这个智能体的权限",
-    "OWNER": "只有智能体的所有者可以执行这个操作",
+    "READ": t("agent.noUse"),
+    "WRITE": t("agent.noEdit"),
+    "OWNER": t("agent.ownerOnly"),
 }

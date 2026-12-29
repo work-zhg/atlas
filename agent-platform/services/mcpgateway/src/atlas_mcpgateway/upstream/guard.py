@@ -5,6 +5,7 @@ from contextlib import contextmanager
 
 from atlas_netguard import AddressBlocked, AddressError, AddressGuard, AddressPolicy
 
+from ..i18n import t
 from . import UpstreamUnavailable
 
 __all__ = ["UpstreamBlocked", "address_guard", "as_upstream_error", "upstream_errors"]
@@ -20,8 +21,8 @@ def address_guard(allow_cidrs: Iterable[str] = ()) -> AddressGuard:
 
 def as_upstream_error(exc: AddressError) -> UpstreamUnavailable:
     if isinstance(exc, AddressBlocked):
-        return UpstreamBlocked(f"上游地址 {exc}")
-    return UpstreamUnavailable(f"上游地址 {exc}")
+        return UpstreamBlocked(t("upstream.badAddress", exc=exc))
+    return UpstreamUnavailable(t("upstream.badAddress", exc=exc))
 
 
 @contextmanager

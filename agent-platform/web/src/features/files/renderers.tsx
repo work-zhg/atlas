@@ -4,6 +4,7 @@ import { Alert, Empty, Skeleton } from "antd";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 
+import { t } from "@/i18n";
 import { fetchPreviewText, PreviewFetchError, type PreviewText } from "@/api/threads";
 import { Markdown } from "@/components/Markdown";
 import chatStyles from "@atlas/chat-ui/src/chat/chat.module.css";
@@ -40,7 +41,7 @@ export function ImageView({ url, alt }: { url: string; alt: string }) {
         referrerPolicy="no-referrer"
         className={`${styles.image} ${actual ? styles.actual : ""}`}
         onClick={() => setActual((v) => !v)}
-        title={actual ? "适应宽度" : "原始尺寸"}
+        title={actual ? t("file.fitWidth") : t("file.originalSize")}
       />
     </div>
   );
@@ -63,7 +64,7 @@ function TruncatedNote({ data }: { data: PreviewText }) {
       type="warning"
       showIcon
       banner
-      message={`只显示前 ${formatBytes(TEXT_MAX_BYTES)}，文件共 ${formatBytes(data.total)}。完整内容请下载。`}
+      message={t("file.partial", { limit: formatBytes(TEXT_MAX_BYTES), total: formatBytes(data.total) })}
     />
   );
 }

@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from atlas_base import utcnow, uuid7
+from atlas_base import dump_text, load_text, utcnow, uuid7
 from prometheus_client.core import GaugeMetricFamily, Metric
 from prometheus_client.registry import Collector
 from sqlalchemy import func, or_, select, update
@@ -29,6 +29,7 @@ from ..configs import (
     routes_for,
 )
 from ..db.session import Sessions
+from ..i18n import t
 from ..settings import MonitoringSettings, day_hours
 from .model import Channel, Delivery, MessageStatus, Outgoing, SystemAlerts
 from .senders import Sender, SendFailed
@@ -241,8 +242,8 @@ class NotifyService:
                     config_uuid=batch.alerts[0].config_uuid,
                     level=batch.level.value,
                     recovery=recovered,
-                    title=message.title,
-                    body=message.body,
+                    heading=message.title,
+                    words=message.body,
                     objects=len(batch.alerts),
                     next_try_at=now,
                 )
@@ -253,8 +254,8 @@ class NotifyService:
         link = f"{page}/alerts" if page else ""
         if batch.definition is None:
             return compose_system(
-                batch.alerts[0].name,
-                [SystemFiring(a.summary, a.started_at) for a in batch.alerts],
+                batch.alerts[0].title,
+                [SystemFiring(a.said, a.started_at) for a in batch.alerts],
                 batch.level,
                 timezone=ZoneInfo(self._settings.timezone),
                 link=link,
@@ -288,13 +289,14 @@ class NotifyService:
         await self._report()
 
     async def _send(self, row: Outgoing, channel: Channel | None) -> None:
-        error, partial, final, refused = None, False, False, False
+        error: str | None = None
+        partial, final, refused = False, False, False
         if channel is None:
-            error = "通知渠道已经删除"
+            error = t("delivery.channelGone")
         else:
             try:
                 key = f"{row.message_uuid}:{row.round}"
-                await self._sender.send(channel, Message(row.title, row.body), key)
+                await self._sender.send(channel, Message(row.heading, row.words), key)
             except SendFailed as exc:
                 if exc.pending:
                     await self._ask_later(row, exc.reason)
@@ -303,7 +305,7 @@ class NotifyService:
                 refused = exc.refused
             except Exception:
                 logger.exception("通知「%s」没发出去", row.title)
-                error = "平台内部出错，请看日志"
+                error = t("system.internal")
         now = self._clock()
         attempts = row.attempts + 1
         status, again = MessageStatus.SENT, now
@@ -324,13 +326,15 @@ class NotifyService:
                     round=Outgoing.round + (1 if refused else 0),
                     next_try_at=again,
                     error=error,
+                    error_text=dump_text(error),
                     sent_at=now if out else None,
                     updated_at=now,
                 )
             )
             if channel is not None:
-                told = {"failures": 0, "last_error": error, "last_sent_at": now}
-                missed = {"failures": Channel.failures + 1, "last_error": error}
+                failed = {"last_error": error, "last_error_text": dump_text(error)}
+                told = {"failures": 0, "last_sent_at": now, **failed}
+                missed = {"failures": Channel.failures + 1, **failed}
                 await s.execute(
                     update(Channel)
                     .where(Channel.channel_uuid == channel.channel_uuid)
@@ -345,7 +349,12 @@ class NotifyService:
             await s.execute(
                 update(Outgoing)
                 .where(Outgoing.message_uuid == row.message_uuid)
-                .values(next_try_at=now + ASK_AGAIN, error=reason, updated_at=now)
+                .values(
+                    next_try_at=now + ASK_AGAIN,
+                    error=reason,
+                    error_text=dump_text(reason),
+                    updated_at=now,
+                )
             )
 
     async def _report(self) -> None:
@@ -358,7 +367,11 @@ class NotifyService:
     ) -> tuple[list[Outgoing], int]:
         stmt = select(Outgoing)
         if search:
-            stmt = stmt.where(Outgoing.title.icontains(search, autoescape=True))
+            name = Outgoing.title_text["params"]["name"].as_string()
+            stmt = stmt.where(
+                Outgoing.title.icontains(search, autoescape=True)
+                | name.icontains(search, autoescape=True)
+            )
         if status:
             stmt = stmt.where(Outgoing.status.in_([x.value for x in status]))
         async with self._sessions() as s:
@@ -386,14 +399,15 @@ class NotifyService:
     async def told(self, alert_uuids: Sequence[UUID]) -> dict[UUID, list[Told]]:
         async with self._sessions() as s:
             rows = await s.execute(
-                select(Delivery, Outgoing.status, Outgoing.error)
+                select(Delivery, Outgoing.status, Outgoing.error, Outgoing.error_text)
                 .outerjoin(Outgoing, Outgoing.message_uuid == Delivery.message_uuid)
                 .where(Delivery.alert_uuid.in_(alert_uuids))
                 .order_by(Delivery.id)
             )
             found: dict[UUID, list[Told]] = {}
-            for delivery, status, error in rows:
-                one = Told(delivery, MessageStatus(status or MessageStatus.SENT), error)
+            for delivery, status, error, error_text in rows:
+                why = load_text(error_text, error)
+                one = Told(delivery, MessageStatus(status or MessageStatus.SENT), why)
                 found.setdefault(delivery.alert_uuid, []).append(one)
             return found
 

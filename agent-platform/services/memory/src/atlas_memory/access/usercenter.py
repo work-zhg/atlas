@@ -4,6 +4,7 @@ import httpx
 from atlas_ucclient import Fault, UserCenterClient, UserCenterFault
 
 from ..errors import Conflict, Forbidden, Invalid, NotFound, Unavailable
+from ..i18n import t
 from ..settings import MemorySettings
 from .identity import outbound_headers
 
@@ -19,7 +20,7 @@ _ERRORS = {
 
 def _error(fault: UserCenterFault) -> Exception:
     if fault.kind is Fault.UNAVAILABLE:
-        return Unavailable("用户中心暂不可用，暂时无法校验权限")
+        return Unavailable(t("access.cannotCheck"))
     return _ERRORS.get(fault.kind, Invalid)(fault.message, code=fault.code or None)
 
 
@@ -28,7 +29,7 @@ def user_center(
 ) -> UserCenterClient:
     return UserCenterClient(
         lambda: settings.uc_base_url,
-        app_name="Agent 平台",
+        app_name=t("app.name"),
         identity=outbound_headers,
         to_error=_error,
         transport=transport,

@@ -101,6 +101,12 @@ jobs:
           pnpm install --frozen-lockfile --filter @atlas/api-types
           uv run python scripts/api_types.py check
 
+      # 界面文字：代码里的 key 和中英文词条对得上，两种语言的变量、标签一致，用词照 scripts/i18n-terms.json
+      - name: Texts in every language
+        run: |
+          pnpm install --frozen-lockfile --filter @atlas/ui
+          uv run python scripts/i18n.py
+
       # 每个服务从空库迁移到最新，建出来的表要和代码里的模型一样
       - name: Migrations match models
         env:

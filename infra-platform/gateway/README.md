@@ -56,3 +56,14 @@ uv run pytest -q infra-platform/gateway/tests
 - 公钥集：`GET /api/v1/auth/jwks`（经内部 Ingress，Host = `uc.internal…`），OKP 公钥。换钥时先发布、过一个刷新周期（5 分钟）再用新私钥签。
 - Cookie：`uc_access`（访问 JWT，Path=/）、`uc_csrf`（可读，写请求带进 `X-UC-CSRF`）、`uc_refresh`（Path=/uc/api/v1/auth）。
 - 登录接口 `/api/v1/auth/login`、`/api/v1/auth/token`：凭据不对一律 401（网关按 IP 数）。
+- 语言名单：`GET /api/v1/auth/locales`，每分钟拉一次，拉不到就用上一次的。
+
+## 用什么语言
+
+网关给每个请求定一个语言，写进转给服务的 `Accept-Language`，服务只认这个头：
+
+1. 有 `uc_locale` Cookie（登录时和换语言时由用户中心写）就用它；它不在已开放的语言里就用中文。
+2. 没有 Cookie 就按浏览器的 `Accept-Language` 挑一个已开放的。
+3. 浏览器的语言都没开放时用英文；英文也没开放就用中文。
+
+网关自己回的错误也用这个语言，词条在 `src/atlas_gateway/locales/`。自带登录的站点（如 Langfuse）不改它们的请求头。

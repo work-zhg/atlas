@@ -5,6 +5,7 @@ import { copyText, errorText } from "@atlas/ui";
 import { Button } from "antd";
 import { type RefObject, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
+import { t } from "../i18n";
 import { useBrowserClipboard, useBrowserViewUrl } from "../api/browser";
 import { useAtlasClient } from "../client";
 import styles from "./chat.module.css";
@@ -119,18 +120,18 @@ export function BrowserView({ threadId, interactive, height = 480 }: Props) {
     frame.current
       ?.requestFullscreen()
       .then(() => rfbRef.current?.focus())
-      .catch(() => notify("这个浏览器不让全屏"));
+      .catch(() => notify(t("browser.noFullscreen")));
   };
 
   return (
     <div ref={frame} className={styles.browserView} style={{ height }}>
       <div className={styles.browserBar}>
-        <span className={styles.browserBadge}>{interactive ? "可以操作" : "只看"}</span>
+        <span className={styles.browserBadge}>{interactive ? t("browser.interactive") : t("browser.viewOnly")}</span>
         <span className={styles.browserHint}>
-          {notice ?? (interactive ? "复制粘贴用 Ctrl / ⌘ + C、V" : "智能体在这里操作网页")}
+          {notice ?? (interactive ? t("browser.clipboardHint") : t("browser.agentWorking"))}
         </span>
         <Button size="small" type="text" onClick={toggleFull}>
-          {full ? "退出全屏" : "全屏"}
+          {full ? t("browser.exitFullscreen") : t("browser.fullscreen")}
         </Button>
       </div>
       <div className={styles.browserStage}>
@@ -138,12 +139,12 @@ export function BrowserView({ threadId, interactive, height = 480 }: Props) {
         {state.phase !== "connected" && (
           <div className={styles.browserOverlay}>
             {state.phase === "connecting" ? (
-              <span>正在连接浏览器画面…</span>
+              <span>{t("browser.connecting")}</span>
             ) : (
               <>
                 <span>{state.message}</span>
                 <Button size="small" onClick={() => setAttempt((n) => n + 1)}>
-                  重新连接
+                  {t("browser.reconnect")}
                 </Button>
               </>
             )}
@@ -174,14 +175,14 @@ function useRemoteKeys(
       try {
         text = await clipboard.read();
       } catch (err) {
-        notify(errorText(err, "没复制出来："));
+        notify(errorText(err, t("browser.copyFailed")));
         return;
       }
       if (!text) return;
       if (await copyText(text)) {
-        notify("已复制到你的剪贴板");
+        notify(t("browser.copied"));
       } else {
-        notify("浏览器不让写剪贴板：请在地址栏旁允许剪贴板权限");
+        notify(t("browser.clipboardBlocked"));
       }
     };
 
@@ -235,7 +236,7 @@ function useRemoteKeys(
         pressPaste();
         return;
       }
-      clipboard.write(text).then(pressPaste, (err: unknown) => notify(errorText(err, "没粘贴进去：")));
+      clipboard.write(text).then(pressPaste, (err: unknown) => notify(errorText(err, t("browser.pasteFailed"))));
     };
     const onBlur = () => {
       if (ctrlDown) rfb.current?.sendKey(XK_CONTROL_L, "ControlLeft", false);
@@ -262,6 +263,6 @@ const isControl = (code: string) => code === "ControlLeft" || code === "ControlR
 
 function closeText(e: CloseEvent): string {
   if (e.reason) return e.reason;
-  if (e.code === 1006) return "画面连不上（浏览器可能没在运行）";
-  return "画面断开了";
+  if (e.code === 1006) return t("browser.cantConnect");
+  return t("browser.disconnected");
 }

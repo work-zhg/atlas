@@ -6,6 +6,7 @@ import { App, Input, Modal } from "antd";
 import Link from "next/link";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { dt } from "@/lib/format";
 import { useProject } from "@/lib/queries";
@@ -44,9 +45,9 @@ export function FlowHeader({
   };
 
   const tabs: [FlowTab, string, string][] = [
-    ["overview", "概览", `/flows/${p.id}`],
-    ["files", "文件", `/flows/${p.id}/space`],
-    ["records", "记录", `/flows/${p.id}/trace`],
+    ["overview", t("flow.overview"), `/flows/${p.id}`],
+    ["files", t("common.files"), `/flows/${p.id}/space`],
+    ["records", t("flow.history"), `/flows/${p.id}/trace`],
   ];
   return (
     <>
@@ -56,44 +57,44 @@ export function FlowHeader({
         tags={<ProcessStatusTag status={p.status} />}
         sub={
           <span className="row" style={{ flexWrap: "wrap" }}>
-            <Link href={`/projects/${p.project_id}`}>{project.data?.name ?? "项目"}</Link>
+            <Link href={`/projects/${p.project_id}`}>{project.data?.name ?? t("common.project")}</Link>
             <span>·</span>
             <span className="mono">{p.code}</span>
             <span>·</span>
             <span>
-              {template ?? "流程模板"}
+              {template ?? t("template.title")}
               {version ? ` v${version}` : ""}
             </span>
             <span>·</span>
             <span>
-              {nameOf(p.started_by)} {dt(p.started_at)} 发起
+              {t("flow.startedByAt", { user: nameOf(p.started_by), time: dt(p.started_at) })}
             </span>
             {p.finished_at && (
               <>
                 <span>·</span>
                 <span>
-                  {dt(p.finished_at)} {p.status === "completed" ? "完成" : "终止"}
+                  {p.status === "completed" ? t("flow.completedAt", { time: dt(p.finished_at) }) : t("flow.terminatedAt", { time: dt(p.finished_at) })}
                 </span>
               </>
             )}
           </span>
         }
         extra={
-          <RowActions items={[p.can_terminate && { key: "terminate", label: "终止流程", danger: true, onClick: () => setTerminating(true) }]} />
+          <RowActions items={[p.can_terminate && { key: "terminate", label: t("flow.terminateTitle"), danger: true, onClick: () => setTerminating(true) }]} />
         }
       />
-      <nav className="tabs" aria-label="流程">
+      <nav className="tabs" aria-label={t("flow.flow")}>
         {tabs.map(([key, label, href]) => (
           <Link key={key} href={href} aria-current={key === tab ? "page" : undefined}>
             {label}
           </Link>
         ))}
       </nav>
-      <Modal open={terminating} title="终止流程" onCancel={() => setTerminating(false)} onOk={() => void terminate()} okText="终止" okButtonProps={{ danger: true }}>
+      <Modal open={terminating} title={t("flow.terminateTitle")} onCancel={() => setTerminating(false)} onOk={() => void terminate()} okText={t("flow.terminate")} okButtonProps={{ danger: true }}>
         <div className="sm muted" style={{ marginBottom: 8 }}>
-          数字员工都会停下，还没结束的评审取消。文件保留，只能看不能改
+          {t("flow.terminateEffect")}
         </div>
-        <Input.TextArea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="原因（可选）" maxLength={200} autoSize={{ minRows: 2 }} />
+        <Input.TextArea value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t("flow.reasonOptional")} maxLength={200} autoSize={{ minRows: 2 }} />
       </Modal>
     </>
   );

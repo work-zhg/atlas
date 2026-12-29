@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>多语言（i18n）方案设计</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --head: #f6f8fa;
+    --accent: #0969da; --ok: #1a7f37; --ok-bg: #dafbe1; --warn: #9a6700; --warn-bg: #fff8c5;
+    --bad: #cf222e; --bad-bg: #ffebe9; --code-bg: #f6f8fa;
+    --b1: #ddf4ff; --b1d: #54aeff; --b2: #fbefff; --b2d: #c297ff; --b3: #dafbe1; --b3d: #4ac26b;
+    --b4: #fff8c5; --b4d: #d4a72c; --b5: #ffebe9; --b5d: #ff8182;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --head: #151b23;
+      --accent: #4493f8; --ok: #3fb950; --ok-bg: #12261e; --warn: #d29922; --warn-bg: #2b2111;
+      --bad: #f85149; --bad-bg: #2d1214; --code-bg: #151b23;
+      --b1: #12263f; --b1d: #1f6feb; --b2: #271a36; --b2d: #8957e5; --b3: #12261e; --b3d: #2ea043;
+      --b4: #2b2111; --b4d: #9e6a03; --b5: #2d1214; --b5d: #da3633;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px; background: var(--bg); color: var(--fg);
+         font: 14px/1.75 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 44px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  h3 { font-size: 15.5px; margin: 24px 0 8px; }
+  h4 { font-size: 14px; margin: 18px 0 6px; }
+  a { color: var(--accent); }
+  .sub { color: var(--muted); margin: 0 0 14px; }
+  code { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; }
+  th, td { border: 1px solid var(--border); padding: 7px 10px; vertical-align: top; text-align: left; }
+  th { background: var(--head); white-space: nowrap; }
+  td.c { text-align: center; }
+  tr.hl td { background: var(--ok-bg); }
+  tr.miss td { background: var(--bad-bg); }
+  .tag { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 12px; font-weight: 600; border: 1px solid; white-space: nowrap; }
+  .tag.ok { color: var(--ok); background: var(--ok-bg); border-color: var(--ok); }
+  .tag.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn); }
+  .toc { columns: 2; padding-left: 18px; }
+  .fig { border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow-x: auto; margin: 10px 0 6px; }
+  .cap { color: var(--muted); font-size: 12.5px; margin: 0 0 16px; text-align: center; }
+  svg text { fill: var(--fg); font-size: 12px; font-family: -apple-system, "PingFang SC", sans-serif; }
+  svg .s { font-size: 11px; fill: var(--muted); }
+  svg .b { font-weight: 600; }
+  svg .c1 { fill: var(--b1); stroke: var(--b1d); } svg .c2 { fill: var(--b2); stroke: var(--b2d); }
+  svg .c3 { fill: var(--b3); stroke: var(--b3d); } svg .c4 { fill: var(--b4); stroke: var(--b4d); }
+  svg .c5 { fill: var(--b5); stroke: var(--b5d); }
+  svg .inner { fill: var(--bg); stroke: var(--border); }
+  svg .ln { stroke: var(--fg); stroke-width: 1.3; fill: none; }
+  svg .no { stroke: var(--bad); stroke-width: 1.3; fill: none; stroke-dasharray: 5 4; }
+  svg .life { stroke: var(--border); stroke-width: 1.2; stroke-dasharray: 4 4; fill: none; }
+  svg .dash { stroke-dasharray: 5 4; }
+  svg .frame { fill: none; stroke: var(--muted); stroke-dasharray: 5 4; }
+  svg .halo { paint-order: stroke; stroke: var(--bg); stroke-width: 5px; stroke-linejoin: round; }
+  svg .dot { fill: var(--accent); }
+  svg .arw { fill: var(--fg); }
+  svg .bad { fill: var(--bad); }
+  svg .ok { fill: var(--ok); }
+  .ok { color: var(--ok); } .bad { color: var(--bad); } .muted { color: var(--muted); }
+  svg .c6 { fill: #fce7f3; stroke: #db2777; }
+  @media (prefers-color-scheme: dark) { svg .c6 { fill: #4a1f38; stroke: #f472b6; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="arw" d="M0,0 L8,4 L0,8 z"/></marker>
+</defs></svg>
+<main>
+<h1>多语言（i18n）方案设计</h1>
+<p class="sub">日期：2026-12-29 · 范围：全部系统的网页（包括平台运维用的页面）、手机 App、后端服务、智能体的回答和发出去的消息；第一期支持简体中文和英文 · 状态：<span class="tag warn">评审通过，正在写代码</span> · 原型和 C4 图：随代码一起补</p>
+
+<ol class="toc" start="0">
+  <li><a href="#s0">方案概览</a></li>
+  <li><a href="#s1">背景与目标</a></li>
+  <li><a href="#s2">先认识几个词</a></li>
+  <li><a href="#s3">文字分六类，各有各的办法</a></li>
+  <li><a href="#s4">用户的语言怎么定、怎么传</a></li>
+  <li><a href="#s5">网页和手机 App</a></li>
+  <li><a href="#s6">报错和提示</a></li>
+  <li><a href="#s7">存下来以后再看的文字</a></li>
+  <li><a href="#s8">平台自带的名字</a></li>
+  <li><a href="#s9">智能体用什么语言</a></li>
+  <li><a href="#s10">发出去的消息</a></li>
+  <li><a href="#s11">时间、数字、排序、搜索</a></li>
+  <li><a href="#s12">词条怎么翻译，怎么保证不漏</a></li>
+  <li><a href="#s13">页面</a></li>
+  <li><a href="#s14">涉及的系统</a></li>
+  <li><a href="#s15">第一期怎么做</a></li>
+</ol>
+
+<h2 id="s0">0. 方案概览</h2>
+<p>一句话：<b>代码和数据库里只写这句话的编号（key），每种语言各有一份「编号 → 文字」的词条文件，走到用户面前的最后一刻才换成他的语言。</b></p>
+<p>打个比方：仓库里的货只贴编号，每个柜台放几本册子，一种语言一本，写着每个编号叫什么。顾客胸前的牌子写着「English」，店员就翻英文那本念给他听。以后来了说日语的顾客，柜台上多放一本册子就行，货和编号都不用动。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 430" width="100%" role="img" aria-label="方案总览">
+  <text x="140" y="22" text-anchor="middle" class="b">话从哪来</text>
+  <text x="530" y="22" text-anchor="middle" class="b">谁来翻译</text>
+  <text x="940" y="22" text-anchor="middle" class="b">谁看到</text>
+  <rect x="16" y="40" width="250" height="66" rx="7" class="c1"/>
+  <text x="141" y="68" text-anchor="middle" class="b">页面上的字</text>
+  <text x="141" y="86" text-anchor="middle" class="s">按钮、标题、提示</text>
+  <rect x="16" y="122" width="250" height="66" rx="7" class="c1"/>
+  <text x="141" y="150" text-anchor="middle" class="b">服务说的话</text>
+  <text x="141" y="168" text-anchor="middle" class="s">报错、失败原因、通知</text>
+  <rect x="16" y="204" width="250" height="66" rx="7" class="c1"/>
+  <text x="141" y="232" text-anchor="middle" class="b">平台自带的名字</text>
+  <text x="141" y="250" text-anchor="middle" class="s">应用、菜单、权限、内置角色</text>
+  <rect x="16" y="286" width="250" height="66" rx="7" class="inner"/>
+  <text x="141" y="314" text-anchor="middle" class="b">用户自己写的</text>
+  <text x="141" y="332" text-anchor="middle" class="s">智能体名字、文档、部门</text>
+  <rect x="16" y="364" width="250" height="52" rx="7" class="c2"/>
+  <text x="141" y="385" text-anchor="middle" class="b">智能体的回答</text>
+  <text x="141" y="403" text-anchor="middle" class="s">模型直接用用户的语言写</text>
+  <rect x="390" y="40" width="280" height="66" rx="7" class="c3"/>
+  <text x="530" y="68" text-anchor="middle" class="b">浏览器</text>
+  <text x="530" y="86" text-anchor="middle" class="s">显示的时候查词条文件</text>
+  <rect x="390" y="122" width="280" height="66" rx="7" class="c3"/>
+  <text x="530" y="150" text-anchor="middle" class="b">说这句话的服务</text>
+  <text x="530" y="168" text-anchor="middle" class="s">返回之前查词条文件</text>
+  <rect x="390" y="204" width="280" height="66" rx="7" class="c3"/>
+  <text x="530" y="232" text-anchor="middle" class="b">起名字的系统</text>
+  <text x="530" y="250" text-anchor="middle" class="s">返回之前查，或登记时写全</text>
+  <rect x="390" y="286" width="280" height="66" rx="7" class="inner"/>
+  <text x="530" y="314" text-anchor="middle" class="b">不翻译</text>
+  <text x="530" y="332" text-anchor="middle" class="s">原样显示</text>
+  <path class="ln" d="M266 73H386" marker-end="url(#ar)"/>
+  <path class="ln" d="M670 73H796" marker-end="url(#ar)"/>
+  <path class="ln" d="M266 155H386" marker-end="url(#ar)"/>
+  <path class="ln" d="M670 155H796" marker-end="url(#ar)"/>
+  <path class="ln" d="M266 237H386" marker-end="url(#ar)"/>
+  <path class="ln" d="M670 237H796" marker-end="url(#ar)"/>
+  <path class="ln" d="M266 319H386" marker-end="url(#ar)"/>
+  <path class="ln" d="M670 319H796" marker-end="url(#ar)"/>
+  <path class="ln" d="M266 390H796" marker-end="url(#ar)"/>
+  <text x="530" y="384" text-anchor="middle" class="s">语言、时区跟着这次对话走</text>
+  <rect x="800" y="40" width="264" height="376" rx="7" class="c4"/>
+  <rect x="818" y="62" width="228" height="146" rx="7" class="inner"/>
+  <text x="932" y="112" text-anchor="middle" class="b">小王　简体中文</text>
+  <text x="932" y="130" text-anchor="middle">「智能体 小助手 不存在」</text>
+  <text x="932" y="148" text-anchor="middle" class="s"></text>
+  <text x="932" y="166" text-anchor="middle">2026-12-29 14:30</text>
+  <rect x="818" y="246" width="228" height="146" rx="7" class="inner"/>
+  <text x="932" y="296" text-anchor="middle" class="b">Alex　English</text>
+  <text x="932" y="314" text-anchor="middle">“Agent 小助手 not found”</text>
+  <text x="932" y="332" text-anchor="middle" class="s"></text>
+  <text x="932" y="350" text-anchor="middle">2026-12-29 06:30</text>
+</svg>
+</div>
+<p class="cap">图 1　代码里只写 key，走到谁面前，才换成谁的语言</p>
+<table>
+  <tr><th>决定</th><th>为什么</th></tr>
+  <tr><td><b>代码里写 key</b>，中文和英文各在自己的词条文件里</td><td>几种语言地位一样；改文案只动词条文件；同一个中文在两个地方意思不同时，各有各的 key</td></tr>
+  <tr><td><b>语言是每个人自己的设置</b>，存在用户中心</td><td>换一台电脑、从手机登录，都是同一种语言；所有应用一起变</td></tr>
+  <tr><td><b>谁说的话谁翻译</b></td><td>知识库的报错只有知识库自己知道有哪些句子。让页面去翻别人的报错，每加一句就要改两边</td></tr>
+  <tr><td><b>数据库里存 key 和变量</b>，不只存一句翻译好的话</td><td>同一条记录，中国同事和外国同事都会来看</td></tr>
+  <tr><td><b>用户写的内容一个字不动</b></td><td>名字、文档是他的，不是平台的</td></tr>
+</table>
+
+<h2 id="s1">1. 背景与目标</h2>
+<p>平台现在只有中文，而且是写死的：17 个网页应用和手机 App 里约有 5400 处中文，后端约有 2000 处报错是写好的中文整句。用户没有「语言」「时区」这两项设置，智能体眼里的「今天」一律按北京时间算。</p>
+<h3>目标</h3>
+<ul>
+  <li>用户选了英文，从登录页到每个应用，看到的界面、报错、通知都是英文。</li>
+  <li>智能体用用户的语言回答，按用户的时区理解「今天」「明天上午」。</li>
+  <li>以后加一门语言，只加一份翻译，不改代码。</li>
+  <li>中文用户看到的和现在一个字不差，也不变慢。</li>
+</ul>
+<h3>不做</h3>
+<ul>
+  <li><b>翻译用户写的内容</b>：智能体的名字、文档、部门名称照原样显示。</li>
+  <li><b>给日志、接口文档、命令行工具的运维输出做多语言</b>：只有我们自己看，一直用中文。</li>
+  <li><b>从右往左写的语言</b>（阿拉伯语、希伯来语）：要把整个版面左右翻过来，是另一件事。</li>
+  <li><b>货币换算</b>：金额是多少就显示多少，币种不变。</li>
+  <li><b>官网</b>：那是一篇写给人看的故事，英文版要重写，不是逐句翻译。</li>
+  <li><b>企业默认语言</b>：每个人第一次登录时语言就定下来了，没有哪个地方还需要用它。</li>
+</ul>
+<h3>分期</h3>
+<table>
+  <tr><th>期</th><th>范围</th></tr>
+  <tr class="hl"><td><b>第一期</b></td><td>全部系统，简体中文和英文。包括企业员工用的、平台运维用的、手机 App 和装在电脑上的连接器</td></tr>
+  <tr><td>以后</td><td>加别的语言。只加翻译，不再改各个系统</td></tr>
+</table>
+<p><b>全部做完才对用户开放英文。</b>否则用户从 Agent 平台点进 Wiki，界面就从英文变回中文。做的过程中，每个系统做完就照常合并、上线，用户那边没有变化。先后顺序见<a href="#s15">第 15 章</a>。</p>
+
+<h2 id="s2">2. 先认识几个词</h2>
+<table>
+  <tr><th>词</th><th>意思</th><th>例子</th></tr>
+  <tr><td><b>i18n</b></td><td>多语言的通用简称，来自英文 internationalization：首尾字母之间有 18 个字母</td><td></td></tr>
+  <tr><td><b>key</b></td><td>一句话的编号，写在代码里。按「模块.意思」起名</td><td><code>model.deleteTitle</code></td></tr>
+  <tr><td><b>变量</b></td><td>句子里每次不一样的部分，写成花括号占个位置</td><td>{name} 这次是 qwen-max</td></tr>
+  <tr><td><b>词条</b></td><td>一个 key 和它在某种语言里的文字</td><td>中文：删除模型 {name}；英文：Delete model {name}</td></tr>
+  <tr><td><b>词条文件</b></td><td>一种语言一份，里面是全部词条。就是比方里的「册子」</td><td><code>zh-CN.json</code>、<code>en-US.json</code></td></tr>
+  <tr><td><b>单复数</b></td><td>有的语言，数量不同写法也不同。中文没有这回事</td><td>1 file、2 files</td></tr>
+  <tr><td><b>Cookie</b></td><td>网站存在浏览器里的一张小纸条，之后每次访问都自动带上</td><td>「这个人用 English」</td></tr>
+  <tr><td><b>请求头</b></td><td>每个请求附带的说明，不属于正文</td><td>「请用 English 回答我」</td></tr>
+  <tr><td><b>时区</b></td><td>同一时刻，各地的钟点不同</td><td>北京 14:30，伦敦是 06:30</td></tr>
+</table>
+
+<h2 id="s3">3. 文字分六类，各有各的办法</h2>
+<p>难的不是把中文译成英文，而是一句话<b>什么时候、由谁来翻译</b>。先问两件事：写这句话的时候，知不知道谁会看？这句话是平台写的，还是用户写的？答案不同，办法就不同。</p>
+<table>
+  <tr><th>哪一类</th><th>例子</th><th>谁翻译</th><th>什么时候</th><th>数据库里存什么</th></tr>
+  <tr><td><b>① 页面上的字</b></td><td>「新建项目」按钮</td><td>浏览器</td><td>显示的时候</td><td>不存</td></tr>
+  <tr><td><b>② 当场说的话</b></td><td>「智能体 小助手 不存在」</td><td>说这句话的服务</td><td>返回之前</td><td>不存</td></tr>
+  <tr><td><b>③ 存下来以后再看的话</b></td><td>运行失败的原因、站内通知、操作记录</td><td>存它的服务</td><td>读出来的时候</td><td>key + 变量，再留一份当时的中文</td></tr>
+  <tr><td><b>④ 平台自带的名字</b></td><td>应用、菜单、权限、内置角色、智能体模板、系统参数的说明</td><td>起这个名字的系统</td><td>自己返回的，返回之前；登记到别处的，登记时写全</td><td>自己返回的写 key；登记到别处的，每种语言一个名字</td></tr>
+  <tr><td><b>⑤ 用户写的内容</b></td><td>智能体的名字、文档、部门</td><td>不翻译</td><td></td><td>原样</td></tr>
+  <tr><td><b>⑥ 智能体说的话</b></td><td>回答、对话标题、写出来的文件</td><td>模型直接用那种语言写</td><td>生成的时候</td><td>原样，之后和用户写的一样对待</td></tr>
+</table>
+<p>④ 和 ⑤ 会出现在同一张列表里，例如内置的「审计员」和企业自己建的「知识运营岗」。区别是数据自己带着的：平台自带的标着「自带」，才去找译文；用户建的只有一个名字，直接显示。页面不用判断。</p>
+
+<h2 id="s4">4. 用户的语言怎么定、怎么传</h2>
+<h3>怎么定：猜一次，之后听他的</h3>
+<div class="fig">
+<svg viewBox="0 0 1080 284" width="100%" role="img" aria-label="语言怎么定">
+  <rect x="16" y="20" width="210" height="74" rx="7" class="c1"/>
+  <text x="121" y="52" text-anchor="middle" class="b">打开登录页</text>
+  <text x="121" y="70" text-anchor="middle" class="s">还不知道是谁</text>
+  <rect x="280" y="20" width="250" height="74" rx="7" class="c3"/>
+  <text x="405" y="43" text-anchor="middle" class="b">看浏览器</text>
+  <text x="405" y="61" text-anchor="middle" class="s">上次在这里用过的语言，</text>
+  <text x="405" y="79" text-anchor="middle" class="s">没有就看浏览器设的语言</text>
+  <rect x="584" y="20" width="210" height="74" rx="7" class="c3"/>
+  <text x="689" y="52" text-anchor="middle" class="b">按它显示登录页</text>
+  <text x="689" y="70" text-anchor="middle" class="s">右上角可以改</text>
+  <rect x="848" y="20" width="216" height="74" rx="7" class="c1"/>
+  <text x="956" y="52" text-anchor="middle" class="b">登录成功</text>
+  <text x="956" y="70" text-anchor="middle" class="s">知道是谁了</text>
+  <path class="ln" d="M226 57H276" marker-end="url(#ar)"/>
+  <path class="ln" d="M530 57H580" marker-end="url(#ar)"/>
+  <path class="ln" d="M794 57H844" marker-end="url(#ar)"/>
+  <path class="ln" d="M956 94V146" marker-end="url(#ar)"/>
+  <rect x="848" y="150" width="216" height="64" rx="7" class="c4"/>
+  <text x="956" y="186" text-anchor="middle" class="b">账号里有语言吗？</text>
+  <path class="ln" d="M848 182H798" marker-end="url(#ar)"/>
+  <text x="823" y="174" text-anchor="middle" class="s">没有</text>
+  <rect x="524" y="148" width="270" height="68" rx="7" class="c2"/>
+  <text x="659" y="177" text-anchor="middle" class="b">把登录页上的语言存进账号</text>
+  <text x="659" y="195" text-anchor="middle" class="s">时区取浏览器的，一起存下</text>
+  <path class="ln" d="M524 182H290" marker-end="url(#ar)"/>
+  <rect x="16" y="148" width="270" height="68" rx="7" class="c2"/>
+  <text x="151" y="177" text-anchor="middle" class="b">以账号里的为准</text>
+  <text x="151" y="195" text-anchor="middle" class="s">换电脑、换手机都一样</text>
+  <path class="ln" d="M956 214V256H151V220" marker-end="url(#ar)"/>
+  <text x="972" y="240" text-anchor="middle" class="s">有</text>
+</svg>
+</div>
+<p class="cap">图 2　只在第一次登录时猜一次，之后以账号里存的为准</p>
+<ul>
+  <li><b>登录页看到什么语言，进去就是什么语言。</b>登录前不知道是谁，只能看浏览器；浏览器的语言我们不支持，就用英文。</li>
+  <li><b>没有「跟随浏览器」这个选项。</b>每个人的语言始终是一个确定的值。否则半夜给他发通知时，没有浏览器可以跟随，就不知道该用什么语言。</li>
+  <li><b>上线时已有的账号，全部设为简体中文、北京时间。</b>有的同事浏览器是英文的，不这样做，他会突然看到一个英文的平台。</li>
+</ul>
+<h3>怎么传：网关写一次，后面自动带下去</h3>
+<div class="fig">
+<svg viewBox="0 0 1080 330" width="100%" role="img" aria-label="语言怎么传到每个服务">
+  <rect x="16" y="40" width="170" height="96" rx="7" class="c1"/>
+  <text x="101" y="74" text-anchor="middle" class="b">浏览器</text>
+  <text x="101" y="92" text-anchor="middle" class="s">Cookie 里记着</text>
+  <text x="101" y="110" text-anchor="middle" class="s">English</text>
+  <rect x="16" y="206" width="170" height="96" rx="7" class="c1"/>
+  <text x="101" y="240" text-anchor="middle" class="b">手机 App、命令行</text>
+  <text x="101" y="258" text-anchor="middle" class="s">自己在请求头里</text>
+  <text x="101" y="276" text-anchor="middle" class="s">写上 English</text>
+  <rect x="270" y="40" width="170" height="96" rx="7" class="c4"/>
+  <text x="355" y="65" text-anchor="middle" class="b">API 网关</text>
+  <text x="355" y="83" text-anchor="middle" class="s">把 Cookie 里的语言</text>
+  <text x="355" y="101" text-anchor="middle" class="s">写进请求头；</text>
+  <text x="355" y="119" text-anchor="middle" class="s">没开放的改成中文</text>
+  <rect x="524" y="40" width="190" height="96" rx="7" class="c2"/>
+  <text x="619" y="74" text-anchor="middle" class="b">Agent 服务</text>
+  <text x="619" y="92" text-anchor="middle" class="s">拿到 English</text>
+  <text x="619" y="110" text-anchor="middle" class="s">再往下带</text>
+  <rect x="798" y="6" width="264" height="56" rx="7" class="c2"/>
+  <text x="930" y="29" text-anchor="middle" class="b">知识库服务</text>
+  <text x="930" y="47" text-anchor="middle" class="s">同样拿到 English</text>
+  <rect x="798" y="78" width="264" height="56" rx="7" class="c2"/>
+  <text x="930" y="101" text-anchor="middle" class="b">用户中心</text>
+  <text x="930" y="119" text-anchor="middle" class="s">同样拿到 English</text>
+  <path class="ln" d="M186 88H266" marker-end="url(#ar)"/>
+  <path class="ln" d="M440 88H520" marker-end="url(#ar)"/>
+  <path class="ln" d="M714 76L794 38" marker-end="url(#ar)"/>
+  <path class="ln" d="M714 100L794 106" marker-end="url(#ar)"/>
+  <text x="480" y="78" text-anchor="middle" class="s">请求头</text>
+  <text x="226" y="78" text-anchor="middle" class="s">自动带上</text>
+  <path class="ln" d="M186 254H355V140" marker-end="url(#ar)"/>
+  <text x="270" y="246" text-anchor="middle" class="s">请求头</text>
+  <rect x="524" y="206" width="538" height="96" rx="7" class="inner"/>
+  <text x="793" y="240" text-anchor="middle" class="b">不经过请求的时候（定时任务、发通知）</text>
+  <text x="793" y="258" text-anchor="middle" class="s">没有人在等，也就没有请求头可看；</text>
+  <text x="793" y="276" text-anchor="middle" class="s">按收件人去用户中心批量查语言和时区</text>
+</svg>
+</div>
+<p class="cap">图 3　语言和请求编号走同一条路：网关写一次，后面自动带下去</p>
+<ul>
+  <li><b>为什么用 Cookie。</b>所有应用在同一个域名下，一张 Cookie 全都认。页面请求、看智能体逐字输出、点链接下载文件，浏览器都会自动带上，各个页面不用改请求代码。</li>
+  <li><b>为什么由网关转成请求头。</b>请求头是通用的标准（<code>Accept-Language</code>），手机 App、命令行、别的公司的程序都会用。后端只认这一个，不用管请求从哪来。</li>
+  <li><b>服务之间怎么带。</b>每个请求本来就有一个编号，服务之间互相调用时自动带下去，语言跟着它一起走，写业务代码的人不用操心。</li>
+  <li><b>为什么不写进登录令牌。</b>令牌是「你是谁」的证明，15 分钟才换一次。写进去，换了语言要等令牌过期才生效。</li>
+  <li><b>别的设备什么时候跟上。</b>换语言的这台马上变。其他设备在令牌续期时由用户中心顺带更新 Cookie，最多晚 15 分钟。</li>
+  <li><b>没开放的语言过不了网关。</b>网关先看 Cookie 或 App 里选定的语言，没有才看浏览器带来的，两样都要在「开放的语言」里才算数。选定的语言没开放就用中文；浏览器的语言都没开放就用英文，英文也没开放就用中文。这样在英文开放之前，不会有人因为电脑是英文系统，突然看到一句英文报错。网关从用户中心定时取这份名单，和取验证登录用的公钥走同一条路。</li>
+  <li><b>Cookie 被改了怎么办。</b>语言不涉及权限，改成什么都只影响他自己看到的文字。</li>
+</ul>
+
+<h2 id="s5">5. 网页和手机 App</h2>
+<h3>一份页面，词条文件按需取</h3>
+<p>用业界最常用的 <b>i18next</b>。它不依赖某一个网页框架，网页、手机 App 和两边共用的代码都能用同一套写法、同一种词条文件。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 250" width="100%" role="img" aria-label="打开一个页面">
+  <text x="16" y="26" text-anchor="start" class="b">用户看到</text>
+  <text x="16" y="96" text-anchor="start" class="b">检查登录</text>
+  <text x="16" y="156" text-anchor="start" class="b">取词条</text>
+  <rect x="130" y="8" width="330" height="34" rx="7" class="inner"/>
+  <text x="295" y="29" text-anchor="middle">转圈（现在就有）</text>
+  <rect x="466" y="8" width="596" height="34" rx="7" class="c3"/>
+  <text x="764" y="29" text-anchor="middle">English 界面，一次到位，不闪中文</text>
+  <rect x="130" y="76" width="330" height="34" rx="7" class="c1"/>
+  <text x="295" y="97" text-anchor="middle">问服务：我是谁、能用什么</text>
+  <rect x="130" y="136" width="220" height="34" rx="7" class="c2"/>
+  <text x="240" y="157" text-anchor="middle">取 English 词条文件</text>
+  <text x="478" y="157" text-anchor="start" class="s">中文用户没有这一步</text>
+  <path class="life" d="M463 50V186"/>
+  <text x="463" y="204" text-anchor="middle" class="s">两件事都好了才显示页面</text>
+  <text x="130" y="236" text-anchor="start" class="s">浏览器每次先问一声词条改过没有：没改过就用自己存着的那份，不用再下载</text>
+</svg>
+</div>
+<p class="cap">图 4　取词条和检查登录同时进行，用户不会多等</p>
+<p>每个应用、每个公共组件包各有自己的词条文件，key 只在自己的包里算数，不会互相顶掉；「保存」「取消」这类到处都用的，放在公共的那份里，key 以 <code>common.</code> 开头。中文随页面一起打包；英文在页面脚本运行之前取，一个应用连同它用到的公共组件只取一个文件。日期选择器这类现成组件自带各国语言，跟着一起切换。</p>
+<p><b>换语言以后，页面整个刷新一次。</b>页面上已经取回来的报错、菜单都是旧语言的，逐个更新容易漏；刷新一次就全对了。还有没保存的内容时，会和平时离开页面一样先提醒。</p>
+<p>考虑过、没有选的做法：</p>
+<table>
+  <tr><th>做法</th><th>为什么不选</th></tr>
+  <tr><td>网址里带语言，如 <code>/en/wiki-ui/…</code></td><td>我们的页面是一批静态文件，用这种做法每个地址都必须带语言。现有的收藏、消息里的链接都得另做跳转；同事把链接发给你，你看到的是他的语言。它的好处是方便搜索引擎收录，而这些页面都要登录，用不上</td></tr>
+  <tr><td>每种语言各构建一份页面</td><td>17 个应用乘以语言数，每加一门语言，构建时间和镜像大小就多一份</td></tr>
+  <tr><td>直接拿中文原文当 key，如 <code>t("删除模型")</code></td><td>省了起名字，但改一个错别字，英文就对不上了；同一个中文在两个地方意思不同时会打架，例如「停用」在按钮上是 Disable，在「系统租户不能停用」里是 be disabled</td></tr>
+</table>
+<h3>怎么写才翻译得了</h3>
+<p>中文里拼接句子很方便，换一种语言语序就变了。规则只有一条：<b>一整句是一个 key，变的部分用变量。</b></p>
+<table>
+  <tr><th>情况</th><th>不要</th><th>要</th></tr>
+  <tr><td>句子里有名字</td><td>「删除」+ 名字 +「吗」</td><td>删除「{name}」？</td></tr>
+  <tr><td>一句话两种说法</td><td>已 +（启用 或 停用）+ 该模型</td><td>写成两整句：该模型已启用；该模型已停用</td></tr>
+  <tr><td>有数量</td><td>在英文后面自己加 s</td><td>共 {count} 个文件。英文写两条：<code>file.total_one</code> 是 {count} file，<code>file.total_other</code> 是 {count} files，按数量自动选</td></tr>
+  <tr><td>句子中间有链接、加粗</td><td>把一句拆成三段</td><td>整句一条，用记号标出链接在哪：请先&lt;a&gt;添加模型&lt;/a&gt;</td></tr>
+  <tr><td>同一个中文，两个意思</td><td>共用一个 key</td><td>各起各的 key：「打开」（文件）<code>file.open</code> 是 Open，「打开」（开关）<code>switch.on</code> 是 On</td></tr>
+</table>
+<p>译文里只认事先约定的几个记号（链接、加粗），其余一律当成普通文字显示。译文写错了，或者有人在里面夹带网页代码，都不会被执行。</p>
+<h3>英文更长，版面要留得下</h3>
+<p>「保存」两个字，英文 Save 差不多宽；「重置密码」是 Reset password，宽了近一倍。按钮、标签、表头不写死宽度，侧边栏的菜单放不下就省略，鼠标移上去显示全文。怎么提前发现放不下的地方，见<a href="#s12">第 12 章</a>的「假英文」。</p>
+<h3>手机 App</h3>
+<p>写法和词条文件的格式跟网页一样，公共部分直接共用。登录前跟随手机系统的语言，登录后以账号为准。请求摄像头、相册权限时，弹窗是手机系统显示的，说明文字要打包进 App，跟着系统语言走。装着旧版 App 的人，界面还是中文，所以新版本要先上架，再开放英文。</p>
+
+<h2 id="s6">6. 报错和提示</h2>
+<div class="fig">
+<svg viewBox="0 0 1080 372" width="100%" role="img" aria-label="一次报错">
+  <rect x="16" y="30" width="330" height="132" rx="7" class="c1"/>
+  <text x="28" y="73" text-anchor="start" class="b">业务代码抛出错误</text>
+  <text x="28" y="91" text-anchor="start">错误码　AGENT_NOT_FOUND</text>
+  <text x="28" y="109" text-anchor="start">key　　 agent.notFound</text>
+  <text x="28" y="127" text-anchor="start">变量　　name = 小助手</text>
+  <rect x="420" y="30" width="280" height="132" rx="7" class="c4"/>
+  <text x="432" y="82" text-anchor="start" class="b">服务底座（每个服务都有）</text>
+  <text x="432" y="100" text-anchor="start">看这次请求的语言：English</text>
+  <text x="432" y="118" text-anchor="start">按 key 查词条，再把变量填进去</text>
+  <rect x="774" y="30" width="290" height="132" rx="7" class="c3"/>
+  <text x="786" y="73" text-anchor="start" class="b">返回给用户</text>
+  <text x="786" y="91" text-anchor="start">错误码　AGENT_NOT_FOUND</text>
+  <text x="786" y="109" text-anchor="start">说明　　Agent 小助手 not found</text>
+  <text x="786" y="127" text-anchor="start">细节　　name = 小助手</text>
+  <path class="ln" d="M346 96H416" marker-end="url(#ar)"/>
+  <path class="ln" d="M700 96H770" marker-end="url(#ar)"/>
+  <path class="ln" d="M560 162V214" marker-end="url(#ar)"/>
+  <rect x="420" y="218" width="280" height="66" rx="7" class="inner"/>
+  <text x="560" y="246" text-anchor="middle" class="b">日志</text>
+  <text x="560" y="264" text-anchor="middle">智能体 小助手 不存在</text>
+  <path class="ln" d="M919 162V214" marker-end="url(#ar)"/>
+  <rect x="774" y="218" width="290" height="66" rx="7" class="inner"/>
+  <text x="919" y="246" text-anchor="middle" class="b">页面直接显示「说明」</text>
+  <text x="919" y="264" text-anchor="middle" class="s">按情况分别处理时看错误码</text>
+  <text x="560" y="312" text-anchor="middle" class="s">请求编号相同，凭它就能从用户的截图找到这条日志</text>
+  <rect x="16" y="218" width="330" height="66" rx="7" class="inner"/>
+  <text x="181" y="246" text-anchor="middle" class="b">英文词条里查不到</text>
+  <text x="181" y="264" text-anchor="middle" class="s">返回中文，不会空白，也不会报错</text>
+  <path class="ln dash" d="M420 140L346 236" marker-end="url(#ar)"/>
+  <text x="16" y="350" text-anchor="start" class="s">机器人、命令行这些没有页面的调用方，拿到的同样是一句能直接用的话。</text>
+</svg>
+</div>
+<p class="cap">图 5　同一个错误，日志里是中文，用户看到自己的语言</p>
+<p>代码里现在是「错误码 + 一句中文 + 细节」。改动只有一处：那句中文换成 key 和变量，等返回之前再取出文字、把变量填进去。日志里照旧是中文。什么时候翻译、翻译成什么，由每个服务共用的底座处理，业务代码不出现「语言」二字。</p>
+<h3>为什么不让页面按错误码翻译</h3>
+<ul>
+  <li><b>错误码分得没有那么细。</b>抛错时用到的 400 个错误码里，有 108 个各自对应好几句话，光「参数不正确」这一个就有 57 种说法。只翻译错误码，用户看到的就是一句空泛的「参数不正确」。</li>
+  <li><b>18 个服务的报错，17 个网页和手机 App 都要认识一遍。</b>加一句报错，要改好几处。</li>
+  <li><b>有的调用方没有页面</b>：钉钉机器人、命令行工具、别的公司的程序。</li>
+</ul>
+<h3>几种特别的情况</h3>
+<table>
+  <tr><th>情况</th><th>怎么办</th></tr>
+  <tr><td>框架自带的检查提示，如「必填」「太长」</td><td>这些提示原本就是英文，中文用户现在看到的也是英文。按检查的种类给一张中英对照表，中文这边也一起变好</td></tr>
+  <tr><td>报错是下游服务给的</td><td>语言一路带了下去，下游返回时已经是用户的语言，直接转给用户</td></tr>
+  <tr><td>系统出错（用户处理不了的）</td><td>和现在一样，只说「系统忙」加一个编号，这几句各服务共用</td></tr>
+  <tr><td>网关自己说的话，如「登录失败次数太多」</td><td>只有几句，网关带一张自己的小对照表</td></tr>
+  <tr><td>由后端给页面的表单，如「添加钉钉机器人要填哪几项、每一步怎么做」</td><td>和报错一样，返回之前翻译，页面拿到就能显示</td></tr>
+  <tr><td>电脑上的连接器，在命令行里显示的话</td><td>跟随电脑系统的语言，词条打包在程序里。配对之前还不知道他是谁，查不到账号里的设置</td></tr>
+  <tr><td>导出的表格</td><td>表头按导出的人的语言，内容不变</td></tr>
+</table>
+
+<h2 id="s7">7. 存下来以后再看的文字</h2>
+<div class="fig">
+<svg viewBox="0 0 1080 300" width="100%" role="img" aria-label="存下来以后再看">
+  <rect x="16" y="96" width="250" height="92" rx="7" class="c1"/>
+  <text x="141" y="128" text-anchor="middle" class="b">昨天夜里，文档处理失败</text>
+  <text x="141" y="146" text-anchor="middle" class="s">没有人在看</text>
+  <text x="141" y="164" text-anchor="middle" class="s">不知道以后谁会来看</text>
+  <rect x="350" y="82" width="320" height="120" rx="7" class="c4"/>
+  <text x="510" y="119" text-anchor="middle" class="b">数据库里存一条</text>
+  <text x="510" y="137" text-anchor="middle">key　 document.tooManyPages</text>
+  <text x="510" y="155" text-anchor="middle">变量　max = 500</text>
+  <text x="510" y="173" text-anchor="middle">当时的中文，备用</text>
+  <path class="ln" d="M266 142H346" marker-end="url(#ar)"/>
+  <rect x="760" y="20" width="304" height="96" rx="7" class="c3"/>
+  <text x="912" y="63" text-anchor="middle" class="b">小王打开</text>
+  <text x="912" y="81" text-anchor="middle">文档超过 500 页，没有处理</text>
+  <rect x="760" y="172" width="304" height="96" rx="7" class="c3"/>
+  <text x="912" y="215" text-anchor="middle" class="b">Alex 打开</text>
+  <text x="912" y="233" text-anchor="middle">Not processed: over 500 pages</text>
+  <path class="ln" d="M670 122L756 72" marker-end="url(#ar)"/>
+  <path class="ln" d="M670 162L756 216" marker-end="url(#ar)"/>
+  <text x="712" y="60" text-anchor="middle" class="s">读出来</text>
+  <text x="712" y="74" text-anchor="middle" class="s">再翻译</text>
+  <text x="510" y="236" text-anchor="middle" class="s">要是只存一句中文，Alex 看到的就只能是中文</text>
+</svg>
+</div>
+<p class="cap">图 6　存的是「哪句话 + 哪几个数」，不只是一句翻译好的话</p>
+<ul>
+  <li><b>一条记录，几个人看，各看各的语言。</b>团队对话里，两个人同时看着智能体干活，系统提示也是各翻各的：服务把话送到每个人的连接上时才翻译。</li>
+  <li><b>下游的原话只当技术细节。</b>运行失败时，主句是自己的词条，例如「模型服务拒绝了这次请求」；模型厂商返回的原话附在后面折叠起来，是什么语言就是什么语言。</li>
+  <li><b>以后改了措辞，老记录跟着用新措辞；key 改名或删掉了，老记录怎么办。</b>存的时候除了 key 和变量，还留了一份当时的中文。key 查不到，就显示那句中文，不用回头改历史数据。</li>
+  <li><b>已经存在的记录不处理。</b>它们没有 key，照原样显示中文。</li>
+  <li><b>查找和筛选看编号，不看文字。</b>「只看失败的」按状态筛，不去搜「失败」两个字。</li>
+</ul>
+
+<h2 id="s8">8. 平台自带的名字</h2>
+<p>写在代码里、不是用户起的名字，看它最后由谁返回给页面，分两种情况。</p>
+<table>
+  <tr><th>情况</th><th>有哪些</th><th>怎么办</th></tr>
+  <tr><td><b>自己起的名字，自己返回</b></td><td>系统参数的说明（三百多条）、智能体模板、自带技能的名称和介绍、图表类型、数据平台的表名和字段名</td><td>代码里写 key，返回之前查词条，和报错一样</td></tr>
+  <tr><td><b>自己起的名字，登记到别处，由别处返回</b></td><td>应用、菜单、权限、内置角色，都登记在用户中心</td><td>登记时把每种语言的名字一起交上去</td></tr>
+</table>
+<div class="fig">
+<svg viewBox="0 0 1080 270" width="100%" role="img" aria-label="平台自带的名字">
+  <rect x="16" y="30" width="280" height="196" rx="7" class="c1"/>
+  <text x="156" y="78" text-anchor="middle" class="b">Wiki 登记自己的菜单和权限</text>
+  <text x="156" y="96" text-anchor="middle" class="s"></text>
+  <text x="156" y="114" text-anchor="middle">菜单「项目」</text>
+  <text x="156" y="132" text-anchor="middle">English　Projects</text>
+  <text x="156" y="150" text-anchor="middle" class="s"></text>
+  <text x="156" y="168" text-anchor="middle">权限「管理成员」</text>
+  <text x="156" y="186" text-anchor="middle">English　Manage members</text>
+  <rect x="394" y="30" width="300" height="196" rx="7" class="c4"/>
+  <text x="544" y="78" text-anchor="middle" class="b">用户中心存下</text>
+  <text x="544" y="96" text-anchor="middle" class="s"></text>
+  <text x="544" y="114" text-anchor="middle">项目　｜　Projects</text>
+  <text x="544" y="132" text-anchor="middle">管理成员　｜　Manage members</text>
+  <text x="544" y="150" text-anchor="middle" class="s"></text>
+  <text x="544" y="168" text-anchor="middle">知识运营岗（企业自己建的角色）</text>
+  <text x="544" y="186" text-anchor="middle" class="s">只有一个名字，不翻译</text>
+  <path class="ln" d="M296 128H390" marker-end="url(#ar)"/>
+  <text x="343" y="118" text-anchor="middle" class="s">登记</text>
+  <rect x="792" y="30" width="272" height="84" rx="7" class="c3"/>
+  <text x="928" y="67" text-anchor="middle" class="b">小王看到</text>
+  <text x="928" y="85" text-anchor="middle">项目、管理成员、知识运营岗</text>
+  <rect x="792" y="142" width="272" height="84" rx="7" class="c3"/>
+  <text x="928" y="170" text-anchor="middle" class="b">Alex 看到</text>
+  <text x="928" y="188" text-anchor="middle">Projects、Manage members、</text>
+  <text x="928" y="206" text-anchor="middle">知识运营岗</text>
+  <path class="ln" d="M694 100L788 74" marker-end="url(#ar)"/>
+  <path class="ln" d="M694 156L788 184" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 7　登记到用户中心的名字：由登记它的系统写全，用户中心只管存和挑</p>
+<ul>
+  <li><b>为什么不让用户中心翻译。</b>它是底层，不应该知道 Wiki 有哪些菜单。再接一个新系统，用户中心也不用改。</li>
+  <li><b>缺了哪种语言，就显示中文</b>，不拦着登记。</li>
+  <li><b>搜索时每种语言的名字都能搜到。</b>同事在中文界面里说「审计员」，你在英文界面里搜「审计员」也找得到 Auditor。</li>
+</ul>
+<h3>抄了一份以后，就是用户的东西</h3>
+<ul>
+  <li><b>模板。</b>从「数据分析师」模板新建智能体时，名字和介绍按创建人当时的语言抄一份，之后和他自己写的一样，不再随界面变。</li>
+  <li><b>报表的字段名。</b>建数据集时从数据表抄来，用户可以改。计算公式里写的就是这个名字，例如 <code>SUM([费用])</code>。要是换成英文界面它就变成 Cost，公式会立刻算不出来，所以不翻译。</li>
+</ul>
+
+<h2 id="s9">9. 智能体用什么语言</h2>
+<p>界面是英文，智能体却用中文回答，等于没做。智能体的回答不查词条，而是告诉模型用什么语言写。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 330" width="100%" role="img" aria-label="智能体用什么语言">
+  <rect x="16" y="24" width="300" height="72" rx="7" class="c2"/>
+  <text x="166" y="55" text-anchor="middle" class="b">① 智能体自己的要求</text>
+  <text x="166" y="73" text-anchor="middle" class="s">例：作者写了「一律用日文回答」</text>
+  <rect x="16" y="122" width="300" height="72" rx="7" class="c2"/>
+  <text x="166" y="153" text-anchor="middle" class="b">② 用户这次用的语言</text>
+  <text x="166" y="171" text-anchor="middle" class="s">例：Alex 用中文提问，就用中文答</text>
+  <rect x="16" y="220" width="300" height="72" rx="7" class="c2"/>
+  <text x="166" y="251" text-anchor="middle" class="b">③ 用户设置的语言</text>
+  <text x="166" y="269" text-anchor="middle" class="s">例：只丢来一个文件，没有说话</text>
+  <path class="ln" d="M166 96V118" marker-end="url(#ar)"/>
+  <path class="ln" d="M166 194V216" marker-end="url(#ar)"/>
+  <text x="214" y="112" text-anchor="middle" class="s">没写</text>
+  <text x="222" y="210" text-anchor="middle" class="s">看不出来</text>
+  <rect x="400" y="24" width="270" height="268" rx="7" class="c4"/>
+  <text x="535" y="99" text-anchor="middle" class="b">这一次运行</text>
+  <text x="535" y="117" text-anchor="middle" class="s"></text>
+  <text x="535" y="135" text-anchor="middle">开始时记下③和时区</text>
+  <text x="535" y="153" text-anchor="middle" class="s"></text>
+  <text x="535" y="171" text-anchor="middle" class="s">换机器、重启、等审批以后</text>
+  <text x="535" y="189" text-anchor="middle" class="s">接着用同一个，不会说着说着变了</text>
+  <text x="535" y="207" text-anchor="middle" class="s"></text>
+  <text x="535" y="225" text-anchor="middle" class="s">交给子智能体时一起带过去</text>
+  <path class="ln" d="M316 60H396" marker-end="url(#ar)"/>
+  <path class="ln" d="M316 158H396" marker-end="url(#ar)"/>
+  <path class="ln" d="M316 256H396" marker-end="url(#ar)"/>
+  <rect x="754" y="24" width="310" height="58" rx="7" class="c3"/>
+  <text x="909" y="57" text-anchor="middle" class="b">回答、对话标题</text>
+  <path class="ln" d="M670 53H750" marker-end="url(#ar)"/>
+  <rect x="754" y="94" width="310" height="58" rx="7" class="c3"/>
+  <text x="909" y="127" text-anchor="middle" class="b">审批说明、待办清单</text>
+  <path class="ln" d="M670 123H750" marker-end="url(#ar)"/>
+  <rect x="754" y="164" width="310" height="58" rx="7" class="c3"/>
+  <text x="909" y="197" text-anchor="middle" class="b">写出来的文件</text>
+  <path class="ln" d="M670 193H750" marker-end="url(#ar)"/>
+  <rect x="754" y="234" width="310" height="58" rx="7" class="c3"/>
+  <text x="909" y="258" text-anchor="middle" class="b">沙箱里的浏览器</text>
+  <text x="909" y="276" text-anchor="middle" class="s">打开网站时固定用③</text>
+  <path class="ln" d="M670 263H750" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 8　从上往下看，先满足的算数</p>
+<ul>
+  <li><b>只在提示词里加一行</b>：「用户的语言是 English。用户用别的语言提问，就用那种语言回答；上面对语言另有要求的，按要求来」。放在写着今天日期的那一行旁边，前面一大段不变，模型厂商对相同开头的缓存照样有效，不会变贵。</li>
+  <li><b>平台自己的提示词不翻译</b>，仍然是一份中文。用户看不到它，模型看得懂。译成几种语言，每次修改都要把每一种重新评测一遍。</li>
+  <li><b>工具返回给模型看的结果也不翻译</b>；显示给用户看的步骤名称（「正在搜索知识库」）是页面上的字，照第一类处理。</li>
+  <li><b>自带技能的介绍，要把英文说法也写进去。</b>模型看介绍决定什么时候用这个技能，Wiki 技能现在写的是「说到制度、规范时使用」。用户说的是 policy、handbook，模型可能就想不起来去查 Wiki。</li>
+  <li><b>「今天」按用户的时区算。</b>伦敦的同事说「整理今天的会议」，不能算成北京的明天。</li>
+  <li><b>TeamFlow 的流程只用一种语言</b>：发起人的语言，发起时定下，整条流程不变。产出要交给下一个人接着做，不能一段中文一段英文。</li>
+  <li><b>要评测。</b>模型有时会忘，尤其是查到的资料全是中文、用户却用英文提问的时候。评测里加一组英文题：看回答的语言对不对，再看答得有没有变差。</li>
+</ul>
+
+<h2 id="s10">10. 发出去的消息</h2>
+<p>发通知时，收件人没有在访问网页，没有请求头可看，要去用户中心查。一次把所有收件人查完，不一个一个地问。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 280" width="100%" role="img" aria-label="给三个人发通知">
+  <rect x="16" y="84" width="230" height="110" rx="7" class="c1"/>
+  <text x="131" y="125" text-anchor="middle" class="b">流程走到评审</text>
+  <text x="131" y="143" text-anchor="middle" class="s">要通知三个人</text>
+  <text x="131" y="161" text-anchor="middle" class="s">key + 变量</text>
+  <rect x="322" y="20" width="260" height="72" rx="7" class="c4"/>
+  <text x="452" y="51" text-anchor="middle" class="b">用户中心</text>
+  <text x="452" y="69" text-anchor="middle" class="s">三个人一次查完：语言、时区</text>
+  <rect x="322" y="150" width="260" height="100" rx="7" class="c2"/>
+  <text x="452" y="186" text-anchor="middle" class="b">TeamFlow 写好文字</text>
+  <text x="452" y="204" text-anchor="middle" class="s">中文一份：小王、小李</text>
+  <text x="452" y="222" text-anchor="middle" class="s">English 一份：Alex</text>
+  <path class="ln" d="M246 116L318 62" marker-end="url(#ar)"/>
+  <path class="ln" d="M452 92V146" marker-end="url(#ar)"/>
+  <path class="ln" d="M246 160L318 196" marker-end="url(#ar)"/>
+  <rect x="658" y="150" width="170" height="100" rx="7" class="c4"/>
+  <text x="743" y="186" text-anchor="middle" class="b">消息服务</text>
+  <text x="743" y="204" text-anchor="middle" class="s">只管送到</text>
+  <text x="743" y="222" text-anchor="middle" class="s">不看内容是什么语言</text>
+  <path class="ln" d="M582 200H654" marker-end="url(#ar)"/>
+  <rect x="904" y="20" width="160" height="60" rx="7" class="c3"/>
+  <text x="984" y="45" text-anchor="middle" class="b">小王</text>
+  <text x="984" y="63" text-anchor="middle" class="s">请评审「退款流程」</text>
+  <rect x="904" y="110" width="160" height="60" rx="7" class="c3"/>
+  <text x="984" y="135" text-anchor="middle" class="b">小李</text>
+  <text x="984" y="153" text-anchor="middle" class="s">请评审「退款流程」</text>
+  <rect x="904" y="200" width="160" height="60" rx="7" class="c3"/>
+  <text x="984" y="225" text-anchor="middle" class="b">Alex</text>
+  <text x="984" y="243" text-anchor="middle" class="s">Please review “退款流程”</text>
+  <path class="ln" d="M828 176L900 56" marker-end="url(#ar)"/>
+  <path class="ln" d="M828 196L900 146" marker-end="url(#ar)"/>
+  <path class="ln" d="M828 214L900 230" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 9　一次查清所有收件人的语言，每种语言只写一份</p>
+<ul>
+  <li><b>写文字的是业务系统，消息服务只管送。</b>和报错一样，谁说的话谁翻译。</li>
+  <li><b>发到群里的</b>，群里什么人都有。在设置这条群通知的地方选一种语言，默认是设置人自己的语言。</li>
+  <li><b>用户在钉钉里发的指令</b>，如「停止」「新对话」，每种语言的说法都认，不看他设置的是什么语言。</li>
+</ul>
+<h3>告警</h3>
+<p>平台自己的告警（服务不可用、磁盘快满）故意不经过我们的服务，直接发到运维群，免得服务全挂了，告警也发不出来。这条路上没有人能帮忙翻译，所以<b>规则里每种语言各写一句</b>，具体的数由监控系统一起填好。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 300" width="100%" role="img" aria-label="告警的两条路">
+  <rect x="16" y="96" width="280" height="108" rx="7" class="c1"/>
+  <text x="156" y="136" text-anchor="middle" class="b">一条告警规则</text>
+  <text x="156" y="154" text-anchor="middle" class="s">中文一句、English 一句</text>
+  <text x="156" y="172" text-anchor="middle" class="s">里面的数由监控系统填好</text>
+  <rect x="394" y="24" width="260" height="84" rx="7" class="c4"/>
+  <text x="524" y="52" text-anchor="middle" class="b">直接发出</text>
+  <text x="524" y="70" text-anchor="middle" class="s">不经过我们的任何服务，</text>
+  <text x="524" y="88" text-anchor="middle" class="s">服务全挂了也发得出去</text>
+  <rect x="394" y="186" width="260" height="84" rx="7" class="c2"/>
+  <text x="524" y="214" text-anchor="middle" class="b">监控告警平台</text>
+  <text x="524" y="232" text-anchor="middle" class="s">两句都收下，</text>
+  <text x="524" y="250" text-anchor="middle" class="s">给谁看就用谁的那一句</text>
+  <path class="ln" d="M296 132L390 70" marker-end="url(#ar)"/>
+  <path class="ln" d="M296 168L390 224" marker-end="url(#ar)"/>
+  <rect x="752" y="24" width="312" height="84" rx="7" class="c3"/>
+  <text x="908" y="61" text-anchor="middle" class="b">运维群</text>
+  <text x="908" y="79" text-anchor="middle" class="s">部署时选定一种语言，默认中文</text>
+  <rect x="752" y="166" width="312" height="52" rx="7" class="c3"/>
+  <text x="908" y="196" text-anchor="middle">小王的钉钉：服务不可用</text>
+  <rect x="752" y="232" width="312" height="52" rx="7" class="c3"/>
+  <text x="908" y="262" text-anchor="middle">Alex 打开告警页面：Service unavailable</text>
+  <path class="ln" d="M654 66H748" marker-end="url(#ar)"/>
+  <path class="ln" d="M654 216L748 194" marker-end="url(#ar)"/>
+  <path class="ln" d="M654 240L748 256" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 10　直接发运维群的只有一种语言；经过监控告警平台的，各看各的</p>
+<p>运维自己配的业务告警，名称和说明是他写的，不翻译；「已恢复」「触发条件」这些平台加上去的字，按收件人的语言。</p>
+
+<h2 id="s11">11. 时间、数字、排序、搜索</h2>
+<table>
+  <tr><th>什么</th><th>怎么显示</th></tr>
+  <tr><td><b>日期和时间</b></td><td>每种语言都写成 <code>2026-12-29 14:30</code>。不换成各国习惯的写法：<code>03/04/2026</code> 在美国是 3 月 4 日，在英国是 4 月 3 日，跨国的团队一定会看错</td></tr>
+  <tr><td><b>「3 分钟前」、星期几</b></td><td>跟随语言：3 minutes ago、Tuesday</td></tr>
+  <tr><td><b>大数字</b></td><td>中文用万、亿，英文用 K、M、B：12 万 → 120K，3 亿 → 300M</td></tr>
+  <tr><td><b>金额</b></td><td>币种和数值不变</td></tr>
+  <tr><td><b>按名称排序</b></td><td>用当前语言的规则：中文界面里汉字按拼音排</td></tr>
+  <tr><td><b>搜索</b></td><td>看内容是什么语言，和界面无关。英文界面里照样能搜中文文档</td></tr>
+</table>
+<h3>时区：显示跟着人走，统计按平台的</h3>
+<div class="fig">
+<svg viewBox="0 0 1080 250" width="100%" role="img" aria-label="时区">
+  <rect x="16" y="70" width="250" height="100" rx="7" class="c4"/>
+  <text x="141" y="106" text-anchor="middle" class="b">数据库里</text>
+  <text x="141" y="124" text-anchor="middle">2026-12-29 16:30（UTC）</text>
+  <text x="141" y="142" text-anchor="middle" class="s">全世界统一的时间</text>
+  <rect x="370" y="20" width="300" height="84" rx="7" class="c3"/>
+  <text x="520" y="57" text-anchor="middle" class="b">小王　北京时间</text>
+  <text x="520" y="75" text-anchor="middle">显示　2026-12-30 00:30</text>
+  <rect x="370" y="140" width="300" height="84" rx="7" class="c3"/>
+  <text x="520" y="177" text-anchor="middle" class="b">Alex　伦敦时间</text>
+  <text x="520" y="195" text-anchor="middle">显示　2026-12-29 16:30</text>
+  <path class="ln" d="M266 104L366 64" marker-end="url(#ar)"/>
+  <path class="ln" d="M266 138L366 180" marker-end="url(#ar)"/>
+  <rect x="774" y="20" width="290" height="84" rx="7" class="c2"/>
+  <text x="919" y="57" text-anchor="middle" class="b">对智能体说「整理今天的会议」</text>
+  <text x="919" y="75" text-anchor="middle">今天是 12 月 30 日</text>
+  <rect x="774" y="140" width="290" height="84" rx="7" class="c2"/>
+  <text x="919" y="177" text-anchor="middle" class="b">对智能体说「整理今天的会议」</text>
+  <text x="919" y="195" text-anchor="middle">今天是 12 月 29 日</text>
+  <path class="ln" d="M670 62H770" marker-end="url(#ar)"/>
+  <path class="ln" d="M670 182H770" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 11　存的是同一个时刻，显示时换成各人的钟点；「今天」也跟着人走</p>
+<p>存进数据库的一直是全世界统一的时间，不用改。时区只有两种用法：</p>
+<table>
+  <tr><th>时区</th><th>用在哪</th><th>为什么</th></tr>
+  <tr><td><b>自己的</b></td><td>智能体说的「今天」、发给个人的消息里的时间，按账号里设的时区；页面上显示的时间，按打开页面的那台电脑的时区</td><td>给一个人看的，按他的钟点。页面上选时间也用电脑的时区，显示和选择要一致，所以页面不看账号里的设置；人在哪、电脑就是哪的时间，一般两边相同</td></tr>
+  <tr><td><b>平台的</b>（北京时间）</td><td>报表里「每天」的数据、每月预算、告警的免打扰时段</td><td>大家要对同一个数。每人各切一刀，两个人看到的「昨天的费用」就不一样。这些地方写明「按北京时间统计」</td></tr>
+</table>
+
+<h2 id="s12">12. 词条怎么翻译，怎么保证不漏</h2>
+<div class="fig">
+<svg viewBox="0 0 1080 300" width="100%" role="img" aria-label="一句话从写出来到翻译好">
+  <rect x="16" y="30" width="184" height="92" rx="7" class="c1"/>
+  <text x="108" y="62" text-anchor="middle" class="b">① 写代码</text>
+  <text x="108" y="80" text-anchor="middle" class="s">代码里写 key，</text>
+  <text x="108" y="98" text-anchor="middle" class="s">中文写进词条文件</text>
+  <rect x="232" y="30" width="184" height="92" rx="7" class="c2"/>
+  <text x="324" y="62" text-anchor="middle" class="b">② 提取</text>
+  <text x="324" y="80" text-anchor="middle" class="s">工具扫一遍代码，</text>
+  <text x="324" y="98" text-anchor="middle" class="s">找出还缺英文的 key</text>
+  <rect x="448" y="30" width="184" height="92" rx="7" class="c2"/>
+  <text x="540" y="62" text-anchor="middle" class="b">③ AI 起草</text>
+  <text x="540" y="80" text-anchor="middle" class="s">对照术语表，</text>
+  <text x="540" y="98" text-anchor="middle" class="s">译成每种语言</text>
+  <rect x="664" y="30" width="184" height="92" rx="7" class="c1"/>
+  <text x="756" y="71" text-anchor="middle" class="b">④ 人看一遍</text>
+  <text x="756" y="89" text-anchor="middle" class="s">和代码一起评审</text>
+  <rect x="880" y="30" width="184" height="92" rx="7" class="c4"/>
+  <text x="972" y="62" text-anchor="middle" class="b">⑤ 合并前检查</text>
+  <text x="972" y="80" text-anchor="middle" class="s">漏译、变量对不上，</text>
+  <text x="972" y="98" text-anchor="middle" class="s">不让合并</text>
+  <path class="ln" d="M200 76H228" marker-end="url(#ar)"/>
+  <path class="ln" d="M416 76H444" marker-end="url(#ar)"/>
+  <path class="ln" d="M632 76H660" marker-end="url(#ar)"/>
+  <path class="ln" d="M848 76H876" marker-end="url(#ar)"/>
+  <rect x="16" y="176" width="400" height="92" rx="7" class="inner"/>
+  <text x="216" y="208" text-anchor="middle" class="b">以后改了中文</text>
+  <text x="216" y="226" text-anchor="middle" class="s">只动词条文件，代码不用改。</text>
+  <text x="216" y="244" text-anchor="middle" class="s">检查时列出「中文改了、英文没动」的，提醒看一眼</text>
+  <rect x="448" y="176" width="616" height="92" rx="7" class="inner"/>
+  <text x="756" y="208" text-anchor="middle" class="b">以后加一门语言</text>
+  <text x="756" y="226" text-anchor="middle" class="s">多一份词条文件，再把它加进「开放的语言」，代码不用改</text>
+  <text x="756" y="244" text-anchor="middle" class="s">缺的句子先显示英文，英文也没有就显示中文</text>
+</svg>
+</div>
+<p class="cap">图 12　翻译和代码在同一次改动里完成，漏了就合并不进去</p>
+<p>写代码的人起一个 key，写好中文；不需要自己会英文，但要看一眼 AI 起草的译文有没有译错意思。不依赖外部的翻译平台。</p>
+<h3>key 怎么起</h3>
+<ul>
+  <li><b>模块.意思</b>，小写字母开头，用驼峰：<code>user.notFound</code>、<code>login.passwordWrong</code>。看到 key 大致知道是哪句话。</li>
+  <li><b>按意思起，不按位置起。</b>不用 <code>page1.button2</code> 这种名字，页面一改就对不上。</li>
+  <li><b>代码里要写完整的 key</b>，不拼接。拼出来的 key 工具查不到，漏了也发现不了。</li>
+  <li>到处都用的词放公共词条，以 <code>common.</code> 开头。</li>
+</ul>
+<h3>术语表</h3>
+<p>平台里有不少自己的叫法，同一个词不能这页叫 Agent、那页叫 Assistant。全平台共用一张术语表，AI 起草时照着用，检查时也按它查。</p>
+<table>
+  <tr><th>中文</th><th>英文</th><th>说明</th></tr>
+  <tr><td>智能体</td><td>Agent</td><td></td></tr>
+  <tr><td>技能</td><td>Skill</td><td></td></tr>
+  <tr><td>知识库</td><td>Knowledge base</td><td></td></tr>
+  <tr><td>数字员工</td><td>Digital employee</td><td></td></tr>
+  <tr><td>企业</td><td>Organization</td><td>不用 Tenant，那是代码里的叫法</td></tr>
+  <tr><td>沙箱</td><td>Sandbox</td><td></td></tr>
+  <tr><td>Wiki、TeamFlow</td><td>Wiki、TeamFlow</td><td>产品名不翻译</td></tr>
+</table>
+<h3>检查</h3>
+<table>
+  <tr><th>查什么</th><th>不查会怎样</th></tr>
+  <tr><td>有没有中文直接写在页面上，外面没有包</td><td>英文界面里冒出一句中文</td></tr>
+  <tr><td>代码里用到的 key，中文、英文是不是都有</td><td>页面上直接显示出一串 key</td></tr>
+  <tr><td>改了中文，英文有没有跟着看一遍</td><td>中文改了，英文还是老意思</td></tr>
+  <tr><td>中文、英文、代码三边的变量是不是一样</td><td>用户看到 <code>{name}</code> 这样的占位符</td></tr>
+  <tr><td>词条文件里有没有代码已经不用的 key</td><td>文件越来越大</td></tr>
+  <tr><td>术语有没有照术语表译</td><td>同一个东西几种叫法</td></tr>
+</table>
+<p>英文缺一条就不让合并。以后加的其他语言可以晚一点补，缺的先显示英文，不耽误发布。</p>
+<h3>用现有的测试检查英文界面</h3>
+<p>现有的集成测试是照着中文找按钮的：点「新建项目」、看有没有「已保存」。测试工具先在中文词条文件里查出「新建项目」是哪个 key，再用这个 key 的英文 New project 去英文页面上找。同一批用例，中文跑一遍，英文再跑一遍，不用另写一套；少数照着拼出来的整句去找的，要改一下找法。跑英文的时候顺便检查页面上有没有剩下的中文，用户自己写的内容除外。</p>
+<h3>假英文：不用懂英文也能看出问题</h3>
+<p>测试环境里多一种「假英文」：由程序把每句英文译文自动换成更长的怪字，例如 Save 显示成 <code>[Šåávé~~]</code>。打开页面扫一眼：还是中文的，就是漏包的；字挤出去、换行难看的，就是版面留得不够。它只有测试环境有，用户选不到。</p>
+
+<h2 id="s13">13. 页面</h2>
+<div class="fig">
+<svg viewBox="0 0 1080 336" width="100%" role="img" aria-label="页面示意">
+  <rect x="16" y="34" width="320" height="284" rx="7" class="inner"/>
+  <text x="176" y="22" text-anchor="middle" class="b">登录页</text>
+  <rect x="226" y="46" width="98" height="28" rx="7" class="c1"/>
+  <text x="275" y="64" text-anchor="middle">English ▾</text>
+  <rect x="56" y="96" width="240" height="34" rx="7" class="c4"/>
+  <text x="176" y="117" text-anchor="middle">Sign in</text>
+  <rect x="56" y="146" width="240" height="34" rx="7" class="inner"/>
+  <text x="176" y="167" text-anchor="middle" class="s">Account</text>
+  <rect x="56" y="192" width="240" height="34" rx="7" class="inner"/>
+  <text x="176" y="213" text-anchor="middle" class="s">Password</text>
+  <rect x="56" y="244" width="240" height="36" rx="7" class="c1"/>
+  <text x="176" y="266" text-anchor="middle" class="b">Sign in</text>
+  <rect x="380" y="34" width="320" height="284" rx="7" class="inner"/>
+  <text x="540" y="22" text-anchor="middle" class="b">用户菜单（每个应用都有）</text>
+  <rect x="490" y="50" width="196" height="176" rx="7" class="c4"/>
+  <text x="506" y="76" text-anchor="start" class="b">小王</text>
+  <text x="506" y="94" text-anchor="start" class="s">研发部</text>
+  <path class="life" d="M490 106H686"/>
+  <text x="506" y="130" text-anchor="start" class="">个人中心</text>
+  <text x="506" y="160" text-anchor="start" class="b">语言 / Language</text>
+  <text x="672" y="160" text-anchor="end" class="b">›</text>
+  <text x="506" y="196" text-anchor="start" class="">退出登录</text>
+  <path class="life" d="M490 176H686"/>
+  <rect x="392" y="150" width="94" height="88" rx="7" class="c1"/>
+  <text x="439" y="189" text-anchor="middle">✓ 简体中文</text>
+  <text x="439" y="207" text-anchor="middle">English</text>
+  <text x="540" y="268" text-anchor="middle" class="s">菜单项同时写两种语言：</text>
+  <text x="540" y="286" text-anchor="middle" class="s">看不懂当前语言的人也找得到</text>
+  <rect x="744" y="34" width="320" height="284" rx="7" class="inner"/>
+  <text x="904" y="22" text-anchor="middle" class="b">个人中心</text>
+  <text x="764" y="74" text-anchor="start" class="b">语言</text>
+  <rect x="764" y="86" width="280" height="34" rx="7" class="c1"/>
+  <text x="776" y="107" text-anchor="start">简体中文 ▾</text>
+  <text x="764" y="142" text-anchor="start" class="s">保存后刷新页面</text>
+  <text x="764" y="186" text-anchor="start" class="b">时区</text>
+  <rect x="764" y="198" width="280" height="34" rx="7" class="c1"/>
+  <text x="776" y="219" text-anchor="start">(UTC+08:00) 上海 ▾</text>
+  <text x="764" y="254" text-anchor="start" class="s">用于显示时间，以及智能体判断「今天」</text>
+</svg>
+</div>
+<p class="cap">图 13　主要的三处：登录页、用户菜单、个人中心</p>
+<table>
+  <tr><th>在哪</th><th>改什么</th><th>谁能改</th></tr>
+  <tr><td>登录页、注册页</td><td>右上角选语言</td><td>任何人</td></tr>
+  <tr><td>用户菜单</td><td>多一项「语言 / Language」。各应用用的是同一个组件，在哪里换都一样</td><td>本人</td></tr>
+  <tr><td>个人中心</td><td>语言、时区</td><td>本人</td></tr>
+  <tr><td>设置群通知的地方</td><td>多一项「语言」，默认是设置人自己的语言</td><td>能改这条通知的人</td></tr>
+  <tr><td>运营中心的系统参数</td><td>「开放的语言」：用户能选到哪些语言。译好一种，开放一种</td><td>平台管理员</td></tr>
+</table>
+<p>只开放了中文的时候，前四处的语言选项都不出现。管理员不能替员工改语言，也看不到这一项：语言只影响他自己。</p>
+
+<h2 id="s14">14. 涉及的系统</h2>
+<p>处数是扫描代码得来的：页面文字是引号里或标签之间带中文的，报错是抛出时带中文的。报错里有一部分只进日志、不给用户看，动手时会再少一些。数字都是约数。</p>
+<table>
+  <tr><th>系统</th><th>页面文字</th><th>报错</th><th>除了翻译词条，还要做什么</th></tr>
+  <tr><td><b>公共部分</b>：服务底座、网关、前端公共组件</td><td>570</td><td>80</td><td>记住每个请求的语言并带给下游，返回之前翻译；「key + 变量」的存法和读法；加载词条、语言菜单、时间和数字的显示；网关只放行开放的语言</td></tr>
+  <tr><td><b>用户中心</b></td><td>430</td><td>200</td><td>存每个人的语言和时区，提供批量查询；登录和续期时更新 Cookie；存下各系统登记的多语言名字</td></tr>
+  <tr><td><b>Agent 平台</b>：对话、知识库、技能、记忆、模型、MCP</td><td>1900</td><td>1030</td><td>每次运行记下语言和时区；提示词加一行；自带技能的介绍补英文说法；机器人的回话按对方的语言；沙箱里的浏览器用用户的语言；评测加英文题；每月预算改按平台的时区清零，现在按 UTC，北京时间每月 1 日早上 8 点才清零</td></tr>
+  <tr><td><b>TeamFlow</b></td><td>440</td><td>110</td><td>流程记下发起人的语言，去掉写死的「全程用中文说话」；站内通知存 key 和变量</td></tr>
+  <tr><td><b>报表平台</b></td><td>470</td><td>120</td><td>图表里的万、亿在英文界面换成 K、M；数据集的字段名不翻译</td></tr>
+  <tr><td><b>代码仓库</b></td><td>190</td><td>130</td><td>同步失败的原因存 key 和变量</td></tr>
+  <tr><td><b>Wiki</b></td><td>180</td><td>40</td><td>同上；提交说明是用户的内容，不翻译</td></tr>
+  <tr><td><b>消息服务</b></td><td>110</td><td>40</td><td>渠道的填写说明返回之前翻译；收发消息不用改，它不看内容是什么语言</td></tr>
+  <tr><td><b>运营中心</b></td><td>310</td><td>50</td><td>「开放的语言」；各系统参数的说明由各系统译好再给它</td></tr>
+  <tr><td><b>监控告警</b></td><td>230</td><td>100</td><td>自带的告警规则每种语言写一句；群通知加「语言」</td></tr>
+  <tr><td><b>KMS</b></td><td>130</td><td>40</td><td>没有别的</td></tr>
+  <tr><td><b>数据平台</b></td><td>110</td><td>40</td><td>表名、字段名返回之前翻译</td></tr>
+  <tr><td><b>日志查询</b></td><td>40</td><td>10</td><td>只翻译界面，日志内容不动</td></tr>
+  <tr><td><b>手机 App</b></td><td>280</td><td></td><td>权限弹窗的说明按系统语言打包；先上架新版本，再开放英文</td></tr>
+  <tr><td><b>电脑上的连接器</b></td><td></td><td>30</td><td>命令行里显示的话跟随系统语言，词条打包进程序</td></tr>
+  <tr class="hl"><td><b>合计</b></td><td><b>5400</b></td><td><b>2000</b></td><td></td></tr>
+</table>
+
+<h2 id="s15">15. 第一期怎么做</h2>
+<p>最怕的是改了几千处以后，中文界面反而出错。所以拆成八步，每一步都能单独合并、上线，英文开放之前用户那边没有变化。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 400" width="100%" role="img" aria-label="先后顺序">
+  <rect x="16" y="150" width="170" height="100" rx="7" class="c4"/>
+  <text x="101" y="186" text-anchor="middle" class="b">1. 打底</text>
+  <text x="101" y="204" text-anchor="middle" class="s">语言怎么定、怎么传</text>
+  <text x="101" y="222" text-anchor="middle" class="s">提取和检查的工具</text>
+  <rect x="232" y="150" width="190" height="100" rx="7" class="c4"/>
+  <text x="327" y="186" text-anchor="middle" class="b">2. 走通一个</text>
+  <text x="327" y="204" text-anchor="middle" class="s">公共组件 + 用户中心</text>
+  <text x="327" y="222" text-anchor="middle" class="s">几种情况都走一遍</text>
+  <path class="ln" d="M186 200H228" marker-end="url(#ar)"/>
+  <rect x="496" y="20" width="290" height="58" rx="7" class="c2"/>
+  <text x="641" y="44" text-anchor="middle" class="b">3. Agent 平台</text>
+  <text x="641" y="62" text-anchor="middle" class="s">网页、运维页面、后端</text>
+  <path class="ln" d="M422 188L492 49" marker-end="url(#ar)"/>
+  <path class="ln" d="M786 49L856 188" marker-end="url(#ar)"/>
+  <rect x="496" y="92" width="290" height="58" rx="7" class="c2"/>
+  <text x="641" y="116" text-anchor="middle" class="b">4. 业务系统</text>
+  <text x="641" y="134" text-anchor="middle" class="s">TeamFlow、Wiki、代码仓库、报表、消息</text>
+  <path class="ln" d="M422 194L492 121" marker-end="url(#ar)"/>
+  <path class="ln" d="M786 121L856 194" marker-end="url(#ar)"/>
+  <rect x="496" y="164" width="290" height="58" rx="7" class="c2"/>
+  <text x="641" y="188" text-anchor="middle" class="b">5. 运维系统</text>
+  <text x="641" y="206" text-anchor="middle" class="s">运营中心、监控、KMS、数据平台、日志</text>
+  <path class="ln" d="M422 200L492 193" marker-end="url(#ar)"/>
+  <path class="ln" d="M786 193L856 200" marker-end="url(#ar)"/>
+  <rect x="496" y="236" width="290" height="58" rx="7" class="c2"/>
+  <text x="641" y="260" text-anchor="middle" class="b">6. 手机 App、连接器</text>
+  <text x="641" y="278" text-anchor="middle" class="s">App 要先上架新版本</text>
+  <path class="ln" d="M422 206L492 265" marker-end="url(#ar)"/>
+  <path class="ln" d="M786 265L856 206" marker-end="url(#ar)"/>
+  <rect x="496" y="308" width="290" height="58" rx="7" class="c2"/>
+  <text x="641" y="332" text-anchor="middle" class="b">7. 智能体的回答</text>
+  <text x="641" y="350" text-anchor="middle" class="s">提示词、时区、评测</text>
+  <path class="ln" d="M422 212L492 337" marker-end="url(#ar)"/>
+  <path class="ln" d="M786 337L856 212" marker-end="url(#ar)"/>
+  <rect x="860" y="150" width="204" height="100" rx="7" class="c3"/>
+  <text x="962" y="186" text-anchor="middle" class="b">8. 开放英文</text>
+  <text x="962" y="204" text-anchor="middle" class="s">全部系统走一遍英文，</text>
+  <text x="962" y="222" text-anchor="middle" class="s">改一个系统参数</text>
+  <text x="118" y="280" text-anchor="middle" class="s">用户感觉不到变化</text>
+  <text x="962" y="280" text-anchor="middle" class="s">出问题就改回去，不用重新部署</text>
+</svg>
+</div>
+<p class="cap">图 14　前两步必须先做；中间五块互不依赖，可以同时做；全部做完才开放英文</p>
+<table>
+  <tr><th>步骤</th><th>做什么</th><th>做完怎么验</th></tr>
+  <tr><td><b>1. 打底</b></td><td>语言设置、Cookie、网关、服务底座、网页加载词条、提取和检查的工具。只开放中文</td><td>界面没有任何变化；中文用户打开页面时，没有多出取词条的请求</td></tr>
+  <tr><td><b>2. 走通一个</b></td><td>先做公共组件，后面每个系统都要用；再把用户中心整个做完。它不大，但登录页、列表、表单、报错、权限名字几种情况都有</td><td>测试环境里，从登录到改密码全是英文</td></tr>
+  <tr><td><b>3～6. 其余系统</b></td><td>一个系统一个系统地做。能机械处理的由脚本改：把句子搬进中文词条文件、代码里换成 key，拼进去的变量换成占位。拼接出来的句子列成清单，由人改写</td><td>见下面的「一个系统怎样算做完」</td></tr>
+  <tr><td><b>7. 智能体的回答</b></td><td>提示词加一行，按用户的时区算「今天」，自带技能的介绍补上英文说法</td><td>英文评测题回答的语言正确；中文题的得分不下降</td></tr>
+  <tr><td><b>8. 开放英文</b></td><td>全部系统用英文走一遍，请懂英文的同事通读主要页面，再改「开放的语言」</td><td>全部集成测试中文、英文各跑一遍，都通过</td></tr>
+</table>
+<h3>一个系统怎样算做完</h3>
+<ol>
+  <li>现有的集成测试在中文界面上全部通过，预期的文字一个字不改。</li>
+  <li>同一批用例在英文界面上也通过，页面上没有剩下的中文，用户自己写的内容除外。</li>
+  <li>用「假英文」看过主要页面，没有挤出去的字、难看的换行。</li>
+  <li>存进数据库的失败原因、通知、操作记录，两种语言的人看到的都对。</li>
+  <li>之后这个系统里再出现没包的中文，就合并不进去。全部系统都已经在检查范围里。</li>
+</ol>
+<h3>开放以后出了问题</h3>
+<p>把英文从「开放的语言」里去掉，最多 15 分钟，所有人都回到中文界面，不用重新部署。各人选过的语言还留着，修好再开放，他们看到的又是英文。</p>
+</main>
+</body>
+</html>

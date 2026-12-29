@@ -6,6 +6,7 @@ import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-qu
 import { Spin } from "antd";
 import { type ReactNode, useMemo, useState } from "react";
 
+import { t } from "../i18n";
 import type { Touched } from "./changed";
 import { usePageLink } from "./chat";
 import { Marks } from "./Marks";
@@ -33,12 +34,12 @@ function Cite({ target, references }: { target: ChatRef; references: References 
   if (!references) return null;
   const { refs, add, remove } = references;
   const held = heldAs(refs, target);
-  if (held === "above") return <span className={styles.included}>已包含</span>;
+  if (held === "above") return <span className={styles.included}>{t("reference.included")}</span>;
   const mine = refs.find((r) => r.system === target.system && r.item === target.item && !r.quote);
   return (
-    <button type="button" className={styles.cite} aria-pressed={!!mine} aria-label={`${mine ? "取消引用" : "引用"} ${target.name}`} onClick={() => (mine ? remove(mine) : add(target))}>
+    <button type="button" className={styles.cite} aria-pressed={!!mine} aria-label={mine ? t("reference.remove", { name: target.name }) : t("reference.add", { name: target.name })} onClick={() => (mine ? remove(mine) : add(target))}>
       {mine && <Icon name="check" size={13} />}
-      {mine ? "已引用" : "引用"}
+      {mine ? t("reference.added") : t("reference.reference")}
     </button>
   );
 }
@@ -64,7 +65,7 @@ function Toggle({ open, onToggle, icon, name }: { open: boolean; onToggle: () =>
   );
 }
 
-const Dot = () => <i className={styles.dot} role="img" aria-label="有改动" title="这次对话改过" />;
+const Dot = () => <i className={styles.dot} role="img" aria-label={t("change.changed")} title={t("change.changedInChat")} />;
 
 interface BranchProps {
   source: ReferenceSource;
@@ -77,10 +78,10 @@ interface BranchProps {
 
 function FileRow({ file, depth, source, references, project, touched }: BranchProps & { file: SourceFile; depth: number }) {
   const pageLink = usePageLink();
-  const change = touched.find((t) => t.file.path === file.path);
+  const change = touched.find((x) => x.file.path === file.path);
   return (
     <Row target={source.refOf(project, file.path)} references={references} depth={depth} meta={change && <Marks file={change.file} />}>
-      <a className={styles.what} title={`在 ${source.name} 中查看 ${file.path}`} {...pageLink(source.link(project.id, file.path, change?.commit))}>
+      <a className={styles.what} title={t("reference.viewIn", { source: source.name, path: file.path })} {...pageLink(source.link(project.id, file.path, change?.commit))}>
         <FileIcon kind={file.kind} path={file.path} size={15} />
         <span className={styles.cut}>{baseOf(file.path)}</span>
       </a>
@@ -94,7 +95,7 @@ function Branch({ folder, depth, few, ...rest }: BranchProps & { folder: Folder<
     <>
       {folder.folders.map((f) => {
         const target = source.refOf(project, `${f.path}/`);
-        const changed = touched.some((t) => t.file.path.startsWith(`${f.path}/`));
+        const changed = touched.some((x) => x.file.path.startsWith(`${f.path}/`));
         const open = isOpen(target.item, few || changed);
         return (
           <div key={f.path}>
@@ -127,7 +128,7 @@ function ProjectFiles(props: BranchProps) {
   }, [files.data]);
   if (files.isLoadingError) return <ErrorBox error={files.error} onRetry={() => void files.refetch()} />;
   if (!files.data) return <Spin size="small" className={styles.loading} />;
-  if (!files.data.files.length) return <div className={styles.nothing}>暂无文件</div>;
+  if (!files.data.files.length) return <div className={styles.nothing}>{t("reference.emptyProject")}</div>;
   return (
     <>
       {tree.home && <FileRow {...props} file={tree.home} depth={2} />}
@@ -150,7 +151,7 @@ function ProjectNode({ first, ...props }: BranchProps & { first: boolean }) {
         meta={
           <>
             {!open && touched.length > 0 && <Dot />}
-            {!project.editable && "只读"}
+            {!project.editable && t("common.readOnly")}
           </>
         }
       >
@@ -184,7 +185,7 @@ function Tree({ source, references, used, touched, actsAs }: DirectoryProps) {
 
   const top = first.flatMap((id) => recent.data?.items.find((p) => p.id === id) ?? []);
   const projects = [...top, ...all.data.pages.flatMap((p) => p.items).filter((p) => !first.includes(p.id))];
-  if (!projects.length) return <EmptyState>暂无 {source.name} 项目</EmptyState>;
+  if (!projects.length) return <EmptyState>{t("reference.noProjects", { source: source.name })}</EmptyState>;
   return (
     <>
       {projects.map((project) => (
@@ -193,10 +194,10 @@ function Tree({ source, references, used, touched, actsAs }: DirectoryProps) {
           source={source}
           references={references}
           project={project}
-          touched={touched.filter((t) => t.project === project.id && t.file.change !== "deleted")}
+          touched={touched.filter((x) => x.project === project.id && x.file.change !== "deleted")}
           first={projects.length === 1 || first.includes(project.id)}
           isOpen={(item, otherwise) => toggled[item] ?? otherwise}
-          onToggle={(item, open) => setToggled((t) => ({ ...t, [item]: open }))}
+          onToggle={(item, open) => setToggled((was) => ({ ...was, [item]: open }))}
         />
       ))}
       <LoadMore query={all} />
@@ -221,18 +222,18 @@ function Hits({ source, references, actsAs, text }: DirectoryProps & { text: str
   const projects = found.data.pages[0]?.projects ?? [];
   const files = found.data.pages.flatMap((p) => p.files);
   const indexing = found.data.pages.at(-1)?.indexing;
-  if (!projects.length && !files.length) return <EmptyState>{indexing ? "正在建立搜索，请稍后再试" : "没有符合条件的文件"}</EmptyState>;
+  if (!projects.length && !files.length) return <EmptyState>{indexing ? t("reference.building") : t("reference.noFiles")}</EmptyState>;
   return (
     <>
-      {indexing && <div className={styles.nothing}>正在建立搜索，结果不完整</div>}
+      {indexing && <div className={styles.nothing}>{t("reference.partial")}</div>}
       {projects.map((p) => (
-        <Row key={p.id} target={source.refOf(p)} references={references} depth={0} meta={!p.editable && "只读"}>
+        <Row key={p.id} target={source.refOf(p)} references={references} depth={0} meta={!p.editable && t("common.readOnly")}>
           <a className={styles.what} {...pageLink(source.link(p.id))}>
             <Icon name={source.icon} size={15} />
             <span className={styles.cut}>
               <Highlight text={p.name} q={text} />
             </span>
-            <span className={styles.faint}>项目</span>
+            <span className={styles.faint}>{t("common.project")}</span>
           </a>
         </Row>
       ))}
@@ -265,7 +266,7 @@ export function Directory(props: DirectoryProps) {
   return (
     <>
       <div className={styles.search}>
-        <SearchInput value={typed} onChange={setTyped} width="100%" placeholder="搜索项目、文件" aria-label="搜索项目、文件" />
+        <SearchInput value={typed} onChange={setTyped} width="100%" placeholder={t("reference.searchAll")} aria-label={t("reference.searchAll")} />
       </div>
       {text && <Hits {...props} text={text} />}
       <div hidden={text !== ""}>

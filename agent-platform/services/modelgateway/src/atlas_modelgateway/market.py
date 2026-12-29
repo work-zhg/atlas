@@ -6,7 +6,8 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
-from atlas_opsapi import SetupContext, SetupItem, SetupOutcome
+from atlas_base import listed
+from atlas_opsapi import OPENED_BY_CENTER, SetupContext, SetupItem, SetupOutcome
 from atlas_tenancy import TenantScope
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +23,7 @@ from .db.models import (
     Visibility,
 )
 from .errors import Conflict, Invalid, NotFound
+from .i18n import t
 from .kms import KmsSecret, ModelSecrets
 from .market_repository import MarketRepository
 from .notify import ConfigNotifier
@@ -51,9 +53,9 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 STATUS_TEXT: dict[MarketStatus, str] = {
-    "listed": "上架中",
-    "delisted": "已下架",
-    "disabled": "已停用",
+    "listed": t("market.listed"),
+    "delisted": t("market.delisted"),
+    "disabled": t("market.disabled"),
 }
 
 
@@ -140,13 +142,13 @@ class MarketNames:
 
     async def check_market_name(self, name: str) -> None:
         if await self.market(name) is not None:
-            raise Conflict(f"模型市场里已经有 {name} 了")
+            raise Conflict(t("market.nameTaken", name=name))
         if await self.repo.used_by_tenants(name):
-            raise Conflict(f"有企业自己登记了叫 {name} 的模型：模型名全平台唯一，换一个名字")
+            raise Conflict(t("market.nameUsedByTenant", name=name))
 
     async def check_tenant_name(self, name: str) -> None:
         if await self.market(name) is not None:
-            raise Conflict(f"{name} 是模型市场里的模型名：模型名全平台唯一，换一个名字")
+            raise Conflict(t("market.nameReserved", name=name))
 
 
 @dataclass(frozen=True)
@@ -188,7 +190,7 @@ class MarketService:
     async def model(self, uuid: UUID) -> GwMarketModel:
         row = await self.repo.model(uuid)
         if row is None:
-            raise NotFound("市场里没有这个模型")
+            raise NotFound(t("market.notFound"))
         return row
 
     async def adoptions(self) -> list[GwMarketAdoption]:
@@ -220,15 +222,19 @@ class MarketService:
         model = await self.model(model_uuid)
         if not model.adoptable:
             raise Conflict(
-                f"{model.display_name or model.name} {STATUS_TEXT[model.status]}，不能添加"
+                t(
+                    "market.cannotAdd",
+                    name=model.display_name or model.name,
+                    status=STATUS_TEXT[model.status],
+                )
             )
         if visibility not in ("public", "private"):
-            raise Invalid("谁能选只能是全员可选或授权后可选")
+            raise Invalid(t("market.badVisibility"))
         found = await self.repo.adoption(model_uuid=model_uuid)
         if found is not None:
-            raise Conflict("本企业已经添加过这个模型了")
+            raise Conflict(t("market.alreadyAdded"))
         if model.name in await self.repo.own_names():
-            raise Conflict(f"本企业已经有叫 {model.name} 的模型了：先把自己那个改掉或删掉")
+            raise Conflict(t("market.ownNameTaken", name=model.name))
         (row,) = await self._add([model], visibility=visibility, source=source, actor=actor)
         if visibility == "private" and self.perms is not None:
             await self.perms.register(model.name, model.display_name or model.name, actor)
@@ -267,7 +273,7 @@ class MarketService:
     async def adoption(self, uuid: UUID) -> tuple[GwMarketAdoption, GwMarketModel]:
         row = await self.repo.adoption(uuid=uuid)
         if row is None:
-            raise NotFound("本企业没有添加这个模型")
+            raise NotFound(t("market.notAdded"))
         model = await self.model(row.market_model_uuid)
         return row, model
 
@@ -282,7 +288,7 @@ class MarketService:
         row, model = await self.adoption(uuid)
         if visibility is not None:
             if visibility not in ("public", "private"):
-                raise Invalid("谁能选只能是全员可选或授权后可选")
+                raise Invalid(t("market.badVisibility"))
             if visibility == "private" and row.visibility != "private" and self.perms is not None:
                 await self.perms.register(model.name, model.display_name or model.name, actor)
             row.visibility = visibility
@@ -334,7 +340,7 @@ class MarketService:
     async def create(self, name: str, data: MarketInput, *, actor: str) -> GwMarketModel:
         name = name.strip()
         if not MODEL_NAME_PATTERN.match(name):
-            raise Invalid("模型名只能用字母、数字和 . _ : / -，以字母或数字开头，最长 128 个字符")
+            raise Invalid(t("market.badName"))
         await self.names.check_market_name(name)
         endpoints = self._validate(data, creating=True)
         await StyleService(self.session).check_exists(
@@ -380,7 +386,7 @@ class MarketService:
     ) -> GwMarketModel:
         row = await self.model(uuid)
         if status not in STATUS_TEXT:
-            raise Invalid("状态只能是上架中、已下架、已停用")
+            raise Invalid(t("market.badStatus"))
         row.mark(status, reason)
         row.updated_by = actor
         _platform_log(actor, f"market.{status}", row.name, reason=reason)
@@ -390,14 +396,20 @@ class MarketService:
     async def delete(self, uuid: UUID, *, actor: str) -> None:
         row = await self.model(uuid)
         if await self.adopters(uuid):
-            raise Conflict("还有企业添加了这个模型：先撤回或等企业移除，再删除")
+            raise Conflict(t("market.stillUsed"))
         await self.session.delete(row)
         _platform_log(actor, "market.delete", row.name)
 
     async def offer(self, uuid: UUID, tenants: Sequence[UUID], *, actor: str) -> int:
         model = await self.model(uuid)
         if not model.adoptable:
-            raise Conflict(f"{model.name} {STATUS_TEXT[model.status]}，不能提供给企业")
+            raise Conflict(
+                t(
+                    "market.cannotOffer",
+                    name=model.name,
+                    status=STATUS_TEXT[model.status],
+                )
+            )
         added = 0
         # 逐个：每个企业进入自己的租户上下文、各自一个保存点，一家撞名不影响别家
         for tenant in dict.fromkeys(tenants):
@@ -450,11 +462,7 @@ class MarketService:
         from datetime import UTC, datetime
 
         row.checked_at = datetime.now(UTC)
-        row.check_error = (
-            ""
-            if result.ok
-            else "；".join(f"{s.name}：{s.message}" for s in result.steps if not s.ok)[:1000]
-        )
+        row.check_problem = result.problem
         if result.ok:
             await self._clear_issue(row)
         return result
@@ -486,13 +494,13 @@ class MarketService:
     def _validate(self, data: MarketInput, *, creating: bool) -> dict[str, str]:
         _check_limit(data.limit)
         if not data.upstream_model.strip():
-            raise Invalid("上游模型名不能为空")
+            raise Invalid(t("market.upstreamRequired"))
         if data.egress not in ("direct", "proxy"):
-            raise Invalid("出网方式只能是直连或经出网代理")
+            raise Invalid(t("account.badEgress"))
         assert self.accounts is not None, "上架、编辑市场模型要带上账号服务（校验上游）"
         return self.accounts._validate(
             AccountInput(
-                name=data.display_name or "市场模型",
+                name=data.display_name or data.upstream_model,
                 provider=data.provider,
                 endpoints=data.endpoints,
                 secret=data.secret,
@@ -533,7 +541,7 @@ def _platform_log(actor: str, action: str, target: str, **detail: Any) -> None:
 def _check_limit(limit: TenantLimit) -> None:
     for v in (limit.rpm, limit.concurrency):
         if v is not None and v < 1:
-            raise Invalid("上限至少是 1（不限就留空）")
+            raise Invalid(t("market.limitTooSmall"))
 
 
 async def keys_to_refresh(session: AsyncSession) -> list[GwApiKey]:
@@ -549,8 +557,8 @@ async def keys_to_refresh(session: AsyncSession) -> list[GwApiKey]:
 
 class DefaultAdoption(SetupItem):
     code = "default_models"
-    name = "默认模型"
-    description = "添加模型市场里标了「开通时默认添加」的模型，全员可选"
+    name = t("market.defaults")
+    description = t("market.defaultsAbout")
 
     def __init__(self, sessions: Any) -> None:
         self._sessions = sessions
@@ -558,15 +566,15 @@ class DefaultAdoption(SetupItem):
     async def run(self, ctx: SetupContext) -> SetupOutcome:
         async with self._sessions() as session:
             svc = MarketService(session)
-            added = await svc.adopt_defaults(source="OPEN_DEFAULT", actor="运营中心（开通租户）")
+            added = await svc.adopt_defaults(source="OPEN_DEFAULT", actor=OPENED_BY_CENTER)
             await session.commit()
             await ConfigNotifier.flush(session)
         if not added:
             done = await _adopted_defaults(self._sessions)
             if done:
-                return SetupOutcome.done(self.code, "、".join(done))
-            return SetupOutcome.skipped(self.code, "模型市场里没有开通时默认添加的模型")
-        return SetupOutcome.done(self.code, "、".join(m.display_name or m.name for m in added))
+                return SetupOutcome.done(self.code, listed(done))
+            return SetupOutcome.skipped(self.code, t("market.noDefaults"))
+        return SetupOutcome.done(self.code, listed(m.display_name or m.name for m in added))
 
 
 async def _adopted_defaults(sessions: Any) -> list[str]:

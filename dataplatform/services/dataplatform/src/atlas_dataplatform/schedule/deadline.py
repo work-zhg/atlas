@@ -5,7 +5,9 @@ from datetime import date, datetime
 from ..alerts import AlertKind, Alerts
 from ..calendar import BizCalendar
 from ..catalog import CatalogService
+from ..catalog.names import title_of, topic_title
 from ..db.session import Sessions
+from ..i18n import t
 from ..release import ReleaseService
 from .repository import BatchRepository
 from .service import ScheduleService
@@ -57,8 +59,13 @@ class DeadlineWatch:
             late.append(topic.code)
             await self._alerts.add(
                 AlertKind.LATE,
-                f"「{topic.title}」{biz_date} 的数据超过截止时间 {topic.deadline:%H:%M} 仍未发布，"
-                f"未完成：{', '.join(t.title for t, _ in missing)}",
+                t(
+                    "alert.late",
+                    topic=topic_title(topic.code, topic.title),
+                    biz_date=biz_date,
+                    deadline=f"{topic.deadline:%H:%M}",
+                    missing=[title_of(table) for table, _ in missing],
+                ),
                 dedupe_key=f"{topic.code}:{biz_date}",
                 biz_date=biz_date,
             )

@@ -4,15 +4,16 @@ import { Icon } from "@atlas/ui";
 import { Alert, Tag } from "antd";
 import type { ReactNode } from "react";
 
+import { t } from "../i18n";
 import { durationMs } from "../lib/format";
 import type { RunState, SubagentRun } from "../lib/run-reducer";
 import { avatarBackground, avatarLetter } from "../lib/avatar";
 import styles from "./chat.module.css";
 
 const STATUS: Record<SubagentRun["status"], { color: string; label: string }> = {
-  running: { color: "processing", label: "执行中" },
-  ok: { color: "success", label: "已完成" },
-  error: { color: "error", label: "失败" },
+  running: { color: "processing", label: t("subAgent.running") },
+  ok: { color: "success", label: t("common.completed") },
+  error: { color: "error", label: t("common.failed") },
 };
 
 export function SubAgentCard({
@@ -55,21 +56,21 @@ export function SubAgentCard({
           {status.label}
         </Tag>
         <span className={styles.toolCost} style={{ marginLeft: "auto" }}>
-          {run.status === "running" ? "执行中" : durationMs(run.durationMs)}
+          {run.status === "running" ? t("subAgent.running") : durationMs(run.durationMs)}
         </span>
       </summary>
 
       <div className={styles.saBody}>
         {(run.task || !hasProcess) && (
           <>
-            <p className={styles.saLabel}>委派任务</p>
-            <p className={styles.saText}>{run.task || "（未提供任务描述）"}</p>
+            <p className={styles.saLabel}>{t("subAgent.delegate")}</p>
+            <p className={styles.saText}>{run.task || t("subAgent.noDescription")}</p>
           </>
         )}
 
         {hasProcess && (
           <>
-            <p className={styles.saLabel}>过程</p>
+            <p className={styles.saLabel}>{t("subAgent.process")}</p>
             <div className={styles.saProcess}>{children}</div>
           </>
         )}
@@ -79,17 +80,17 @@ export function SubAgentCard({
             type="error"
             showIcon
             style={{ marginTop: "var(--s-3)" }}
-            message="没有完成"
+            message={t("subAgent.incomplete")}
             description={sub.error.message}
           />
         )}
         {sub?.status === "cancelled" && (
-          <Alert type="info" showIcon style={{ marginTop: "var(--s-3)" }} message="已取消" />
+          <Alert type="info" showIcon style={{ marginTop: "var(--s-3)" }} message={t("common.canceled")} />
         )}
 
         {run.result && !spoke && (
           <>
-            <p className={styles.saLabel}>返回结果</p>
+            <p className={styles.saLabel}>{t("subAgent.returned")}</p>
             <p className={styles.saText}>{run.result}</p>
           </>
         )}

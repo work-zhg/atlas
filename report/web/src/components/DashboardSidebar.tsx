@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { useDashboardFeed, useDashboards, useDashboardSummary } from "@/lib/hooks";
 import type { DashboardBrief } from "@/lib/types";
@@ -22,7 +23,7 @@ export function DashboardSidebar({ onCollapse }: { onCollapse: () => void }) {
   const groups = useMemo(() => {
     const m = new Map<string, DashboardBrief[]>();
     for (const d of feed.data?.pages.flatMap((p) => p.items) ?? []) {
-      const g = d.group || "未分组";
+      const g = d.group_title || t("sidebar.ungrouped");
       m.set(g, [...(m.get(g) ?? []), d]);
     }
     return [...m.entries()];
@@ -38,28 +39,28 @@ export function DashboardSidebar({ onCollapse }: { onCollapse: () => void }) {
     >
       <Icon name="board" size={15} />
       <span className="n">{d.name}</span>
-      {d.status === "draft" && <span className="rp-pill" data-tone="warn">草稿</span>}
+      {d.status === "draft" && <span className="rp-pill" data-tone="warn">{t("common.draft")}</span>}
     </Link>
   );
   return (
-    <aside className="rp-side" aria-label="看板">
+    <aside className="rp-side" aria-label={t("dashboard.title")}>
       <div className="rp-side-head">
         <div className="rp-row" style={{ justifyContent: "space-between" }}>
           <Link href="/dashboards" prefetch={false} className="rp-side-title">
-            全部看板
+            {t("sidebar.all")}
           </Link>
-          <Tooltip title="收起">
-            <button type="button" className="rp-icon-btn" onClick={onCollapse} aria-label="收起侧栏">
+          <Tooltip title={t("common.collapse")}>
+            <button type="button" className="rp-icon-btn" onClick={onCollapse} aria-label={t("sidebar.collapse")}>
               <Icon name="panelLeft" size={16} />
             </button>
           </Tooltip>
         </div>
-        <SearchInput size="small" style={{ width: "100%" }} placeholder="搜索" value={typed} onChange={setTyped} />
+        <SearchInput size="small" style={{ width: "100%" }} placeholder={t("common.search")} value={typed} onChange={setTyped} />
       </div>
       <nav className="rp-side-list">
         {starred.length > 0 && (
           <>
-            <div className="rp-side-group">收藏</div>
+            <div className="rp-side-group">{t("dashboard.favorites")}</div>
             {starred.map((d) => item(d, `s-${d.dashboard_uuid}`))}
           </>
         )}
@@ -71,7 +72,7 @@ export function DashboardSidebar({ onCollapse }: { onCollapse: () => void }) {
         ))}
         {feed.hasNextPage && (
           <Button type="text" size="small" block loading={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}>
-            显示更多
+            {t("sidebar.showMore")}
           </Button>
         )}
       </nav>
@@ -102,21 +103,21 @@ export function NewDashboardModal({ open, onClose }: { open: boolean; onClose: (
     }
   };
   return (
-    <Modal title="新建看板" open={open} onCancel={onClose} onOk={submit} okText="创建" confirmLoading={saving} destroyOnHidden>
+    <Modal title={t("dashboard.new")} open={open} onCancel={onClose} onOk={submit} okText={t("common.create")} confirmLoading={saving} destroyOnHidden>
       <Form form={form} layout="vertical" requiredMark={false} style={{ marginTop: 12 }}>
-        <Form.Item name="name" label="名称" rules={[{ required: true, message: "请输入名称" }]}>
+        <Form.Item name="name" label={t("common.name")} rules={[{ required: true, message: t("common.enterName") }]}>
           <Input maxLength={100} autoFocus />
         </Form.Item>
-        <Form.Item name="group" label="分组">
+        <Form.Item name="group" label={t("dashboard.group")}>
           <AutoComplete
-            options={summary?.groups.map((g) => ({ value: g.name }))}
-            placeholder="可选"
+            options={summary?.groups.map((g) => ({ value: g.name, label: g.title }))}
+            placeholder={t("text.optional")}
             maxLength={50}
             filterOption={(input, o) => String(o?.value ?? "").includes(input)}
           />
         </Form.Item>
-        <Form.Item name="description" label="描述">
-          <Input.TextArea maxLength={500} rows={2} placeholder="可选" />
+        <Form.Item name="description" label={t("common.description")}>
+          <Input.TextArea maxLength={500} rows={2} placeholder={t("text.optional")} />
         </Form.Item>
       </Form>
     </Modal>

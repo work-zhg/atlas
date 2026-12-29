@@ -5,13 +5,14 @@ import { DataTable, ListToolbar, LOCAL_PAGING, NameCell, PageHead, RowActions, S
 import { Segmented, Select } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { AlertTag, KIND, lasted, logsUrl } from "@/components/alert";
 import { AlertDrawer } from "@/components/AlertDrawer";
 import { SilenceModal } from "@/components/SilenceModal";
 import { monitoring, useCan } from "@/lib/api";
 import { type Alert, useAct, useAlerts, useHistory } from "@/lib/monitoring";
 
-const DAYS = [1, 7, 30, 180].map((d) => ({ value: d, label: `最近 ${d} 天` }));
+const DAYS = [1, 7, 30, 180].map((d) => ({ value: d, label: t("range.days", { count: d }) }));
 
 export default function AlertsPage() {
   const can = useCan();
@@ -33,18 +34,18 @@ export default function AlertsPage() {
 
   return (
     <>
-      <PageHead title="告警列表" />
+      <PageHead title={t("alert.title")} />
       <ListToolbar>
         <Segmented<boolean>
           value={past}
           onChange={setPast}
           options={[
-            { value: false, label: "未恢复" },
-            { value: true, label: "已恢复" },
+            { value: false, label: t("alert.open") },
+            { value: true, label: t("alert.resolved") },
           ]}
         />
-        <SearchInput value={search} onChange={setSearch} placeholder={past ? "搜索告警名称" : "搜索告警名称、对象"} />
-        {past && <Select value={days} onChange={setDays} options={DAYS} style={{ width: 130 }} aria-label="时间范围" />}
+        <SearchInput value={search} onChange={setSearch} placeholder={past ? t("alert.searchName") : t("alert.search")} />
+        {past && <Select value={days} onChange={setDays} options={DAYS} style={{ width: 130 }} aria-label={t("range.title")} />}
       </ListToolbar>
       <DataTable<Alert>
         rowKey="alert_uuid"
@@ -54,25 +55,25 @@ export default function AlertsPage() {
         dataSource={rows}
         pagination={past ? paging.pagination(history.data?.total) : LOCAL_PAGING}
         onOpen={setOpened}
-        empty={kw ? "没有符合条件的告警" : "暂无告警"}
+        empty={kw ? t("alert.noMatch") : t("alert.none")}
         columns={[
-          { title: "告警", minWidth: 220, render: (_, a) => <NameCell name={a.name} sub={a.object} /> },
-          { title: "类型", width: 100, render: (_, a) => KIND[a.kind] },
+          { title: t("alert.alert"), minWidth: 220, render: (_, a) => <NameCell name={a.name} sub={a.object} /> },
+          { title: t("common.type"), width: 100, render: (_, a) => KIND[a.kind] },
           {
-            title: past ? "恢复前的值" : "当前值",
+            title: past ? t("alert.valueBefore") : t("alert.value"),
             minWidth: 220,
             render: (_, a) => (
               <>
-                {a.values.join("，")}
+                {a.values.join(t("text.join"))}
                 <div className={a.values.length ? "ops-sub" : undefined}>{a.condition || a.summary}</div>
               </>
             ),
           },
-          { title: "状态", width: 100, render: (_, a) => <AlertTag alert={a} /> },
-          { title: "触发时间", width: 180, render: (_, a) => dateTime(a.started_at) },
-          { title: "持续时间", width: 140, render: (_, a) => lasted(a) },
+          { title: t("common.status"), width: 100, render: (_, a) => <AlertTag alert={a} /> },
+          { title: t("alert.firedAt"), width: 180, render: (_, a) => dateTime(a.started_at) },
+          { title: t("alert.lasted"), width: 140, render: (_, a) => lasted(a) },
           {
-            title: "操作",
+            title: t("common.actions"),
             width: 150,
             hidden: past,
             render: (_, a) => (
@@ -81,14 +82,14 @@ export default function AlertsPage() {
                   a.silence
                     ? {
                         key: "unsilence",
-                        label: "取消静默",
+                        label: t("alert.unsilence"),
                         primary: true,
                         disabled: !can.write,
                         hint: can.hint,
-                        onClick: () => void act(() => monitoring.post("/monitoring/alerts/unsilence", { alert_uuids: [a.alert_uuid] }), "已取消静默"),
+                        onClick: () => void act(() => monitoring.post("/monitoring/alerts/unsilence", { alert_uuids: [a.alert_uuid] }), t("alert.unsilenced")),
                       }
-                    : { key: "silence", label: "静默", primary: true, disabled: !can.write, hint: can.hint, onClick: () => setSilencing(a) },
-                  !!a.service && { key: "logs", label: "日志", primary: true, onClick: () => window.location.assign(logsUrl(a)!) },
+                    : { key: "silence", label: t("alert.silence"), primary: true, disabled: !can.write, hint: can.hint, onClick: () => setSilencing(a) },
+                  !!a.service && { key: "logs", label: t("alert.logs"), primary: true, onClick: () => window.location.assign(logsUrl(a)!) },
                 ]}
               />
             ),

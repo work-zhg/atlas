@@ -205,6 +205,8 @@ async def test_directory_outside_the_roots_is_refused(tmp_path: Path) -> None:
         notice = next(m for m in probe.inbox if m["method"] == "device.rejected")
         assert notice["params"]["reason"] == "dir_not_allowed"
         assert "不在这台电脑允许的范围内" in notice["params"]["message"]
+        english = notice["params"]["translations"]["en-US"]["message"]
+        assert "isn't in the folders this computer allows" in english
         assert env.host.bridges.running == []
 
 

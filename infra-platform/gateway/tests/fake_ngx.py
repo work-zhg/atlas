@@ -193,6 +193,9 @@ class LuaWorker:
         headers = {k.decode().lower(): _text(v) for k, v in self._ngx[b"header"].items()}
         return int(self._ngx[b"status"]) or self._exited, headers, b"".join(self._said)
 
+    def value(self, code: str) -> str:
+        return _text(self._lua.execute(code.encode()))
+
     def log_phase(self, code: str, status: int, headers: Mapping[str, str]) -> None:
         self._ngx[b"header"] = self._table(
             {k.replace("-", "_"): v.encode() for k, v in headers.items()}

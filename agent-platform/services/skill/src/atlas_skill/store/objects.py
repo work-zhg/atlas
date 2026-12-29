@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
+from ..i18n import t
 from ..settings import SkillSettings
 
 __all__ = ["S3SkillStorage", "SkillStorage", "StorageNotConfigured", "make_storage"]
@@ -73,7 +74,7 @@ class S3SkillStorage:
 
 def make_storage(settings: SkillSettings) -> S3SkillStorage:
     if not settings.storage_configured:
-        raise StorageNotConfigured("没有配置对象存储（OSS_BUCKET / ATLAS_SKILL_OSS_BUCKET）")
+        raise StorageNotConfigured(t("store.notConfigured"))
 
     from atlas_objectstore import make_s3_client
 

@@ -7,6 +7,7 @@ import struct
 from dataclasses import dataclass
 
 from ..errors import Invalid
+from ..i18n import t
 
 __all__ = ["OpenSshPublicKey"]
 
@@ -50,24 +51,23 @@ class OpenSshPublicKey:
         if any(marker in raw for marker in _PRIVATE_MARKERS):
             raise Invalid(
                 "PRIVATE_KEY_REJECTED",
-                "这是私钥，不是公钥：私钥不能交给任何人。"
-                "请贴 .pub 文件里的那一行（ssh-ed25519 AAAA… 开头）",
+                t("key.isPrivate"),
             )
         if not raw:
-            raise Invalid("INVALID_PUBLIC_KEY", "没有贴公钥")
+            raise Invalid("INVALID_PUBLIC_KEY", t("key.required"))
         parts = raw.split()
         if len(parts) < 2:
-            raise Invalid("INVALID_PUBLIC_KEY", "公钥格式不对：应该是「类型 正文 备注」一行")
+            raise Invalid("INVALID_PUBLIC_KEY", t("key.badFormat"))
         kind, body, comment = parts[0], parts[1], " ".join(parts[2:])
         if kind not in _TYPES:
-            raise Invalid("UNSUPPORTED_KEY_TYPE", f"不认识的公钥类型：{kind}", type=kind)
+            raise Invalid("UNSUPPORTED_KEY_TYPE", t("key.unknownType", kind=kind), type=kind)
         try:
             blob = base64.b64decode(body, validate=True)
             fields = _ssh_strings(blob)
         except (binascii.Error, ValueError) as exc:
-            raise Invalid("INVALID_PUBLIC_KEY", "公钥正文残缺或被改过") from exc
+            raise Invalid("INVALID_PUBLIC_KEY", t("key.damaged")) from exc
         if not fields or fields[0].decode(errors="replace") != kind:
-            raise Invalid("INVALID_PUBLIC_KEY", "公钥正文和类型对不上")
+            raise Invalid("INVALID_PUBLIC_KEY", t("key.typeMismatch"))
         return cls(type=kind, body=body, comment=comment, blob=blob)
 
     @classmethod

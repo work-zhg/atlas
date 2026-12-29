@@ -32,6 +32,7 @@ from ...deps import (
 from ...device.files import ChangeList, DeviceFiles, DirPage
 from ...device.gateway import DeviceGateway
 from ...errors import Forbidden, NotFound
+from ...i18n import t
 from ...redisx import shared_events_redis
 from ...reminders import Viewing
 from ...repositories.feedback import FeedbackRepository
@@ -219,7 +220,7 @@ async def download_file(
             await files.target(principal.uid, thread),
             path,
             limit_mb=limits.download_max_mb,
-            what="下载",
+            download=True,
         )
         assert fetched.body is not None
         return StreamingResponse(
@@ -268,7 +269,7 @@ async def device_file_list(
 async def _thread(session: AsyncSession, thread_id: UUID) -> Thread:
     thread = await session.scalar(select(Thread).where(Thread.thread_uuid == thread_id))
     if thread is None:
-        raise NotFound("会话不存在")
+        raise NotFound(t("chat.missing"))
     return thread
 
 
@@ -392,7 +393,7 @@ async def create_run(
         select(Thread.app_workspace_uuid).where(Thread.thread_uuid == thread_id)
     )
     if space is not None and await AppWorkspaces(session, settings).released(space):
-        raise SpaceReleased("会话用的应用工作空间已释放", app_workspace=str(space))
+        raise SpaceReleased(t("chat.appWorkspaceReleased"), app_workspace=str(space))
     version_id = None
     preview = await session.scalar(select(Thread.status).where(Thread.thread_uuid == thread_id))
     if preview == "preview" and agent is not None:
@@ -405,6 +406,7 @@ async def create_run(
         initiator=principal.uid,
         auth_uid=principal.auth_uid,
         agent_version_id=version_id,
+        timezone=principal.timezone,
     )
 
 
@@ -505,7 +507,7 @@ async def put_feedback(
     repo = FeedbackRepository(session)
     message = await repo.assistant_message(thread_id, message_id)
     if message is None:
-        raise NotFound("这条回答不存在", message_id=str(message_id))
+        raise NotFound(t("chat.noAnswer"), message_id=str(message_id))
     row = await repo.upsert(
         message,
         user_id=principal.uid,

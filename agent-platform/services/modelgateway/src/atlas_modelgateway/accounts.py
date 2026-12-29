@@ -9,6 +9,7 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from atlas_base import clipped, joined, said
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .audit import AuditLog
 from .db.models import GwAccount, GwModel, GwRoute
 from .errors import Conflict, Invalid, NotFound
+from .i18n import t
 from .kms import ModelSecrets
 from .notify import ConfigNotifier
 from .provider import Op, ProviderCatalog
@@ -74,6 +76,12 @@ class ProbeResult:
     upstream_models: list[str] | None = None
     balance: Decimal | None = None
 
+    @property
+    def problem(self) -> str:
+        return joined(
+            t("probe.failure", kind=s.name, problem=s.message) for s in self.steps if not s.ok
+        )
+
 
 class AccountService:
     def __init__(
@@ -97,7 +105,7 @@ class AccountService:
     async def get(self, uuid: UUID) -> GwAccount:
         row = await self.session.scalar(select(GwAccount).where(GwAccount.uuid == uuid))
         if row is None:
-            raise NotFound("账号不存在")
+            raise NotFound(t("account.notFound"))
         return row
 
     async def route_counts(self) -> dict[UUID, int]:
@@ -145,26 +153,32 @@ class AccountService:
 
     def _validate(self, data: AccountInput, *, creating: bool) -> dict[str, str]:
         if not data.name.strip():
-            raise Invalid("账号名不能为空")
+            raise Invalid(t("account.nameRequired"))
         if not self.catalog.known(data.provider):
-            raise Invalid(f"不认识的供应商：{data.provider}")
+            raise Invalid(t("account.unknownVendor", provider=data.provider))
         spec = self.catalog.spec(data.provider)
         if data.egress not in ("direct", "proxy"):
-            raise Invalid("出网方式只能是直连或经出网代理")
+            raise Invalid(t("account.badEgress"))
         endpoints = {k: v.strip() for k, v in data.endpoints.items() if v and v.strip()}
         if not endpoints:
-            raise Invalid("至少登记一个地址")
+            raise Invalid(t("account.endpointRequired"))
         for fmt, url in endpoints.items():
             if fmt not in {f.value for f in spec.formats}:
-                raise Invalid(f"{spec.display_name} 不提供 {fmt} 格式的接口")
+                raise Invalid(
+                    t(
+                        "account.noFormat",
+                        provider=spec.display_name,
+                        format=str(fmt),
+                    )
+                )
             parts = urlsplit(url.replace("{model}", "m"))
             if parts.scheme not in ("http", "https") or not parts.hostname:
-                raise Invalid(f"地址不对：{url}")
+                raise Invalid(t("account.badAddress", url=url))
             reason = self.guard.validate_static(url.replace("{model}", "m"))
             if reason:
                 raise Invalid(f"{url}：{reason}")
         if creating and not data.secret and not spec.key_optional:
-            raise Invalid("密钥不能为空")
+            raise Invalid(t("account.secretRequired"))
         return endpoints
 
     async def create(self, data: AccountInput, *, actor: str) -> GwAccount:
@@ -197,7 +211,7 @@ class AccountService:
 
     async def update(self, row: GwAccount, data: AccountInput, *, actor: str) -> GwAccount:
         if data.provider != row.provider:
-            raise Invalid("账号建好后不能换供应商，换供应商请新建账号")
+            raise Invalid(t("account.vendorFixed"))
         endpoints = self._validate(data, creating=False)
         if data.name.strip() != row.name:
             await self._ensure_name_free(data.name.strip())
@@ -238,7 +252,13 @@ class AccountService:
             select(func.count()).select_from(GwRoute).where(GwRoute.account_uuid == row.uuid)
         )
         if used:
-            raise Conflict(f"还有 {used} 条线路用着「{row.name}」，先在这些模型里移除线路再删除")
+            raise Conflict(
+                t(
+                    "account.inUse",
+                    count=used,
+                    name=row.name,
+                )
+            )
         tenant_uuid = row.tenant_uuid
         AuditLog.record(
             self.session,
@@ -297,7 +317,7 @@ class AccountService:
         try:
             ref = replace(ref, secret=PlainSecret(await ref.secret.reveal()))
         except SecretUnavailable as exc:
-            return ProbeResult(ok=False, steps=[ProbeStep("取密钥", False, str(exc))])
+            return ProbeResult(ok=False, steps=[ProbeStep(t("probe.readSecret"), False, said(exc))])
         dialect = self.catalog.dialect(ref.provider)
         result = ProbeResult(ok=True)
         http = client.client(ref.egress)
@@ -305,10 +325,12 @@ class AccountService:
             models = await dialect.list_models(ref, http)
             result.upstream_models = models
             if models is not None:
-                result.steps.append(ProbeStep("拉模型列表", True, f"{len(models)} 个模型"))
+                result.steps.append(
+                    ProbeStep(t("probe.listModels"), True, t("probe.models", count=len(models)))
+                )
         except Exception as exc:
             result.ok = False
-            result.steps.append(ProbeStep("拉模型列表", False, _brief(exc)))
+            result.steps.append(ProbeStep(t("probe.listModels"), False, _brief(exc)))
 
         cfg_model, cfg_interface = (
             await self._configured_target(ref.uuid) if not upstream_model else (None, None)
@@ -324,17 +346,25 @@ class AccountService:
             balance = await dialect.balance(ref, http)
             if balance is not None:
                 result.balance = balance
-                result.steps.append(ProbeStep("查余额", balance > 0, f"余额 {balance}"))
+                result.steps.append(
+                    ProbeStep(
+                        t("probe.checkBalance"),
+                        balance > 0,
+                        t("probe.balance", balance=str(balance)),
+                    )
+                )
                 if balance <= 0:
                     result.ok = False
         except Exception as exc:
-            result.steps.append(ProbeStep("查余额", False, _brief(exc)))
+            result.steps.append(ProbeStep(t("probe.checkBalance"), False, _brief(exc)))
 
         if not result.steps:
             result.ok = False
             result.steps.append(
                 ProbeStep(
-                    "检查凭据", False, "这家供应商不支持拉模型列表，请指定上游模型或先配线路再测试"
+                    t("probe.credentials"),
+                    False,
+                    t("probe.needsModel"),
                 )
             )
         return result
@@ -346,21 +376,21 @@ class AccountService:
         body: dict[str, Any]
         if interface in (Interface.EMBEDDING, Interface.RERANK):
             if not ref.endpoints.get(Format.OPENAI):
-                return ProbeStep(f"探测 {model}", False, "向量与重排需要登记 OpenAI 格式地址")
+                return ProbeStep(t("probe.model", model=model), False, t("probe.needsOpenai"))
             fmt = Format.OPENAI
             if interface is Interface.EMBEDDING:
-                step_name = f"用 {model} 探测向量接口"
+                step_name = t("probe.embedding", model=model)
                 op, body = Op.EMBEDDINGS, {"model": model, "input": "hi"}
             else:
-                step_name = f"用 {model} 探测重排接口"
+                step_name = t("probe.reranking", model=model)
                 op, body = Op.RERANK, {"model": model, "query": "hi", "documents": ["hi"]}
         else:
             order = (Format.ANTHROPIC, Format.OPENAI, Format.GOOGLE)
             registered = [f for f in order if ref.endpoints.get(f)]
             if not registered:
-                return ProbeStep("发 1 token 的请求", False, "没有登记地址")
+                return ProbeStep(t("probe.sendOne"), False, t("probe.noAddress"))
             fmt = registered[0]
-            step_name = f"用 {model} 发 1 token 的请求"
+            step_name = t("probe.oneToken", model=model)
             hello = [{"role": "user", "content": "hi"}]
             match fmt:
                 case Format.ANTHROPIC:
@@ -392,16 +422,16 @@ class AccountService:
             return ProbeStep(step_name, False, exc.failure.message)
         if resp.status_code >= 400:
             failure = dialect.classify(resp.status_code, resp.headers, resp.content)
-            return ProbeStep(step_name, False, f"{failure.kind.value}：{failure.message}")
-        return ProbeStep(step_name, True, "正常")
+            return ProbeStep(
+                step_name,
+                False,
+                t("probe.failure", kind=failure.kind.value, problem=failure.message),
+            )
+        return ProbeStep(step_name, True, t("probe.fine"))
 
     async def record_check(self, row: GwAccount, result: ProbeResult) -> None:
         row.checked_at = datetime.now(UTC)
-        row.check_error = (
-            ""
-            if result.ok
-            else "；".join(f"{s.name}：{s.message}" for s in result.steps if not s.ok)[:1000]
-        )
+        row.check_problem = result.problem
         if result.balance is not None:
             row.balance, row.balance_at = result.balance, row.checked_at
         if result.ok:
@@ -416,8 +446,7 @@ def probe_interface(caps: ModelCaps) -> Interface:
 
 
 def _brief(exc: Exception) -> str:
-    text = str(exc) or type(exc).__name__
-    return text[:200]
+    return clipped(said(exc) or type(exc).__name__, 200)
 
 
 def account_fields(data: dict[str, Any]) -> AccountInput:
@@ -437,4 +466,4 @@ def account_fields(data: dict[str, Any]) -> AccountInput:
 
 
 def _name_taken(name: str) -> Conflict:
-    return Conflict(f"已经有叫「{name}」的账号了")
+    return Conflict(t("account.nameTaken", name=name))

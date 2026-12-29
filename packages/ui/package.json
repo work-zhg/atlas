@@ -11,6 +11,10 @@
   "scripts": {
     "typecheck": "tsc --noEmit"
   },
+  "dependencies": {
+    "@atlas/web-core": "workspace:*",
+    "dayjs": "^1.11.13"
+  },
   "peerDependencies": {
     "antd": "^5.22.0",
     "next": "^15.1.0",

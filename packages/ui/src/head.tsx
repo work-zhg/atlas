@@ -4,6 +4,7 @@ import { Input, type InputProps, Segmented } from "antd";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { t } from "./i18n";
 import { BackGlyph, SearchGlyph } from "./glyphs";
 import styles from "./ui.module.css";
 
@@ -20,7 +21,7 @@ export function PageHead({ title, tags, sub, extra, back, icon }: PageHeadProps)
   return (
     <div className={styles.head}>
       {back && (
-        <Link href={back} aria-label="返回" className={styles.back}>
+        <Link href={back} aria-label={t("common.back")} className={styles.back}>
           <BackGlyph />
         </Link>
       )}

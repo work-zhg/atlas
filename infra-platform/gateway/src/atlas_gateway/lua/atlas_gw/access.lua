@@ -8,7 +8,7 @@ local _M = {}
 function _M.run()
   local s = config.get()
   if not keyring.ready() then
-    return errors.exit(503, "KEYS_UNAVAILABLE", "登录服务暂时不可用，请稍后再试")
+    return errors.exit(503, "KEYS_UNAVAILABLE", "login.unavailable")
   end
   local id, status, code, message = auth.authenticate(s)
   if not id then
@@ -17,7 +17,7 @@ function _M.run()
   ngx.var.gw_carrier = id.carrier
   local route = s.routes[ngx.var.gw_route] or {}
   if id.mcp and not route.pending_password_ok then
-    return errors.exit(403, "PASSWORD_CHANGE_REQUIRED", "请先修改密码")
+    return errors.exit(403, "PASSWORD_CHANGE_REQUIRED", "login.changePasswordFirst")
   end
   ngx.var.gw_uid = id.uid
   ngx.var.gw_tenant = id.tenant

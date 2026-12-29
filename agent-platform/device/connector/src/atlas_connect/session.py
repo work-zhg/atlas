@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from atlas_base.texts import localize, said
 from atlas_devicelink import INTERNAL_ERROR, NORMAL, Channel, ChannelClosed
 from atlas_host import SUBPROTOCOL_V1, CloseCode, methods
 from websockets.asyncio.client import ClientConnection, connect
@@ -23,6 +24,7 @@ from websockets.exceptions import ConnectionClosed
 
 from .audit import AuditLog
 from .config import BASE_ENV, LocalPolicy, Paths, Rejection
+from .i18n import t, told
 from .launch import SessionOpen
 
 __all__ = ["BridgeSupervisor", "ProjectDir", "Rejected", "SessionHost", "Splice"]
@@ -52,24 +54,20 @@ class ProjectDir:
     @staticmethod
     def resolve(raw: str, policy: LocalPolicy, *, create: bool) -> Path:
         if not raw.strip():
-            raise Rejected("dir_not_allowed", "没有给项目目录")
+            raise Rejected("dir_not_allowed", t("dir.missing"))
         path = Path(raw.strip()).expanduser()
         if not path.is_absolute():
             path = Path.home() / path
         real = path.resolve()
         if not policy.within_roots(real):
-            roots = "、".join(policy.allowed_roots) or "（没有配置）"
-            raise Rejected(
-                "dir_not_allowed",
-                f"目录 {raw} 不在这台电脑允许的范围内（{roots}）。"
-                "要用它，先在电脑上把它加进本机策略的 allowed_roots",
-            )
+            roots = list(policy.allowed_roots) or t("dir.noRoots")
+            raise Rejected("dir_not_allowed", t("dir.notAllowed", path=raw, roots=roots))
         if not real.exists():
             if not create:
-                raise Rejected("dir_not_found", f"这台电脑上没有目录 {raw}")
+                raise Rejected("dir_not_found", t("dir.notFound", path=raw))
             real.mkdir(parents=True, exist_ok=True)
         if not real.is_dir():
-            raise Rejected("dir_not_found", f"{raw} 不是目录")
+            raise Rejected("dir_not_found", t("dir.notDir", path=raw))
         return real
 
 
@@ -194,7 +192,7 @@ class BridgeSupervisor:
         except BridgeStartFailed:
             await bridge.stop(grace_s=2)
             raise
-        logger.info("会话 %s 的 bridge 已就绪（pid %s，端口 %s）", thread, proc.pid, port)
+        logger.info(localize(t("bridge.ready", thread=thread, pid=proc.pid, port=port)))
         return bridge
 
     async def stop(self, thread: str) -> bool:
@@ -302,13 +300,13 @@ async def _await_ready(bridge: BridgeProcess) -> None:
     while True:
         if not bridge.alive():
             raise BridgeStartFailed(
-                f"bridge 退出了（{bridge.proc.returncode}）：\n{bridge.log_tail()}"
+                t("bridge.exited", code=bridge.proc.returncode, log=bridge.log_tail())
             )
         status, session = await _probe(bridge.port)
         if status == 200 and session == bridge.thread:
             return
         if time.monotonic() > deadline:
-            raise BridgeStartFailed(f"bridge 在时限内没有就绪：\n{bridge.log_tail()}")
+            raise BridgeStartFailed(t("bridge.slow", log=bridge.log_tail()))
         await asyncio.sleep(0.3)
 
 
@@ -316,11 +314,11 @@ async def reject(channel: Channel, reason: str, message: str) -> None:
     notice = {
         "jsonrpc": "2.0",
         "method": methods.DEVICE_REJECTED,
-        "params": {"reason": reason, "message": message},
+        "params": {"reason": reason, **told(message)},
     }
     with contextlib.suppress(ChannelClosed):
         await channel.send(json.dumps(notice, ensure_ascii=False))
-    await channel.close(DEVICE_REJECTED, message[:1000])
+    await channel.close(DEVICE_REJECTED, localize(message)[:1000])
 
 
 class Splice:
@@ -342,7 +340,7 @@ class Splice:
                 proxy=None,
             )
         except Exception as exc:
-            await channel.close(INTERNAL_ERROR, f"接不上本机的 bridge：{exc}")
+            await channel.close(INTERNAL_ERROR, localize(t("bridge.unreachable", reason=exc)))
             return
         bridge.splices += 1
         rejected: list[Rejection] = []
@@ -386,7 +384,7 @@ class Splice:
         if code in (SESSION_GONE, SUPERSEDED, NORMAL):
             await channel.close(code, reason)
         else:
-            await channel.close(INTERNAL_ERROR, reason or "本机的 bridge 断开了")
+            await channel.close(INTERNAL_ERROR, reason or localize(t("bridge.lost")))
 
     def _mode_check(self, message: str) -> Rejection | None:
         try:
@@ -431,17 +429,17 @@ class SessionHost:
                     bridge = await self.bridges.ensure(launch, project)
                 except BridgeStartFailed as exc:
                     cli = self._policy.clis[launch.cli_type]
-                    hint = (
-                        f"。检查：atlas-connect doctor；安装：{cli.install}" if cli.install else ""
-                    )
-                    raise Rejected(
-                        "cli_failed", f"{launch.cli_type} 在这台电脑上起不来{hint}\n{exc}"
-                    ) from exc
-                self._audit.record("开会话", f"{thread}  {launch.cli_type}  {project}")
+                    name, why, how = launch.cli_type, said(exc), cli.install
+                    message = t("cli.failed", cli=name, reason=why)
+                    if how:
+                        message = t("cli.failedInstall", cli=name, reason=why, install=how)
+                    raise Rejected("cli_failed", message) from exc
+                self._audit.record(t("log.opened"), f"{thread}  {launch.cli_type}  {project}")
             else:
                 bridge = existing
         except Rejected as exc:
-            self._audit.record("拒绝开会话", f"{thread}  {exc.message.splitlines()[0]}")
+            why = localize(exc.message).splitlines()[0]
+            self._audit.record(t("log.refused"), f"{thread}  {why}")
             await reject(channel, exc.reason, exc.message)
             return
         with contextlib.suppress(ChannelClosed):
@@ -464,7 +462,7 @@ class SessionHost:
         matched = [b.thread for b in self.bridges.running if b.thread.startswith(prefix)]
         for thread in matched:
             await self.bridges.stop(thread)
-            self._audit.record("结束会话", f"{thread}（在本机结束）")
+            self._audit.record(t("log.ended"), t("log.endedHere", thread=thread))
         return matched
 
     async def shutdown(self) -> None:

@@ -8,6 +8,7 @@ from atlas_jobs import Job, JobContext, NoParams
 from atlas_servicekit import Sessions
 from atlas_tenancy import SystemReason, TenantScope, TenantSweep
 
+from ..i18n import t
 from ..projects import ProjectRepository
 from ..repo import RepoHost
 from .repository import IndexRepository
@@ -23,7 +24,7 @@ PAGE = 500
 
 class UpdateIndexJob(Job):
     type = "wiki.update_index"
-    description = "把搜索更新到最新的提交"
+    description = t("job.updateSearch")
 
     def __init__(self, sessions: Sessions, updater: IndexUpdater) -> None:
         self._sessions = sessions
@@ -39,7 +40,7 @@ class UpdateIndexJob(Job):
 
 class PollHeadsJob(Job):
     type = "wiki.poll_heads"
-    description = "问全部仓库的最新提交，补上漏掉的推送通知"
+    description = t("job.checkCommits")
 
     def __init__(self, sessions: Sessions, host: RepoHost) -> None:
         self._sessions = sessions

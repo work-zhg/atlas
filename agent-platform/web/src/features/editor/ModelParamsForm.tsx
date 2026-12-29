@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/i18n";
 import type { ModelInfo, ModelSpecIn } from "@/api/types";
 import { Input, InputNumber, Select, Space, Tooltip } from "antd";
 
@@ -10,9 +11,9 @@ type Params = ModelSpecIn["params"];
 type Scalar = Params[string];
 
 function defaultText(p: Param): string {
-  if (p.default === undefined || p.default === null) return "不设（用厂商的默认）";
+  if (p.default === undefined || p.default === null) return t("param.unset");
   const raw = String(p.default);
-  return `默认（${p.choice_labels?.[raw] ?? (typeof p.default === "boolean" ? (p.default ? "开" : "关") : raw)}）`;
+  return t("param.default", { value: p.choice_labels?.[raw] ?? (typeof p.default === "boolean" ? (p.default ? t("param.on") : t("param.off")) : raw) });
 }
 
 function ParamInput({
@@ -50,8 +51,8 @@ function ParamInput({
         value={value === undefined ? undefined : String(value)}
         onChange={(v: string | undefined) => onChange(v === undefined ? undefined : v === "true")}
         options={[
-          { value: "true", label: "开" },
-          { value: "false", label: "关" },
+          { value: "true", label: t("param.on") },
+          { value: "false", label: t("param.off") },
         ]}
       />
     );
@@ -94,7 +95,7 @@ export function ModelParamsForm({
 }) {
   const params = info?.params ?? [];
   if (!params.length) {
-    return <p className={styles.hint}>这个模型没有登记可调的参数（思考、温度这类参数一律用厂商的默认）。</p>;
+    return <p className={styles.hint}>{t("param.none")}</p>;
   }
   const set = (key: string, v: Scalar | undefined) => {
     const next = { ...value };

@@ -7,6 +7,7 @@ from uuid import UUID
 from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.mcp_naming import parse_tool_id
 
+from ...i18n import t
 from .admission import McpAdmission
 from .catalog import McpCatalog, McpUnavailable
 from .gateway import AgentAccess
@@ -47,7 +48,7 @@ async def cli_mcp_servers(
     for name in sorted(wanted):
         config = catalog.server(name)
         if config is None:
-            raise McpUnavailable(f"MCP 服务 {name!r} 未在 MCP 网关注册或已停用")
+            raise McpUnavailable(t("mcp.notRegistered", name=repr(name)))
         if not admission.whole_server(name, wanted[name]):
             continue
         assert access.key is not None

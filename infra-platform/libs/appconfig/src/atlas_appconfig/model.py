@@ -7,17 +7,21 @@ from uuid import UUID
 
 from atlas_base import utcnow, uuid7
 
+from .i18n import t
 from .key import ConfigScope
 from .types import ValueType
 
-__all__ = ["SYSTEM", "ConfigItem", "ConfigRevision", "VersionConflict"]
+__all__ = ["DEPLOY", "SYSTEM", "ConfigItem", "ConfigRevision", "VersionConflict"]
 
 SYSTEM = "system"
+DEPLOY = "部署"
 
 
 class VersionConflict(RuntimeError):
     def __init__(self, name: str, expected: int, current: int) -> None:
-        super().__init__(f"配置 {name} 已经是第 {current} 版，不是期望的第 {expected} 版")
+        super().__init__(
+            t("config.changedMeanwhile", name=name, current=current, expected=expected)
+        )
         self.name, self.expected, self.current = name, expected, current
 
 

@@ -9,6 +9,7 @@ from sqlalchemy import delete, select
 
 from ..alerts import Alert
 from ..db.session import Sessions
+from ..i18n import t
 from ..notify import Delivery, Outgoing
 from ..release import Release
 
@@ -19,7 +20,7 @@ BATCH = 2000
 
 class CleanupJob(Job):
     type = "monitoring.cleanup"
-    description = "删掉太久以前的告警历史、通知记录、发布记录"
+    description = t("job.cleanup")
 
     def __init__(
         self,

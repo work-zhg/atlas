@@ -10,6 +10,7 @@ import httpx
 from atlas_servicekit import internal_client
 
 from ..errors import Invalid, Unavailable
+from ..i18n import t
 
 __all__ = ["PrometheusClient", "RuleGroup", "Sample"]
 
@@ -46,7 +47,7 @@ class PrometheusClient:
     async def instant(self, query: str) -> list[Sample]:
         data = await self._get("query", {"query": query, "timeout": f"{self._timeout:g}s"})
         if data["resultType"] != "vector":
-            raise Invalid("PROMQL_REFUSED", "查询须返回瞬时向量（instant vector）")
+            raise Invalid("PROMQL_REFUSED", t("promql.instantOnly"))
         return [Sample(_labels(r["metric"]), float(r["value"][1])) for r in data["result"]]
 
     async def matrix(
@@ -84,14 +85,12 @@ class PrometheusClient:
             body = response.json()
         except (httpx.HTTPError, ValueError) as exc:
             logger.warning("Prometheus 连接失败：%r", exc)
-            raise Unavailable(
-                "PROMETHEUS_UNREACHABLE", "指标库（Prometheus）暂时不可用，请稍后重试"
-            ) from exc
+            raise Unavailable("PROMETHEUS_UNREACHABLE", t("promql.unavailable")) from exc
         if body.get("status") != "success":
             message = str(body.get("error") or f"HTTP {response.status_code}")
             if response.status_code in (400, 422):
-                raise Invalid("PROMQL_REFUSED", f"PromQL 错误：{message}")
-            raise Unavailable("PROMETHEUS_UNREACHABLE", f"Prometheus 异常：{message}")
+                raise Invalid("PROMQL_REFUSED", t("promql.refused", message=message))
+            raise Unavailable("PROMETHEUS_UNREACHABLE", t("promql.broken", message=message))
         data: dict[str, Any] = body["data"]
         return data
 

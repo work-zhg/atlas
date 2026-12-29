@@ -3,15 +3,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 from uuid import UUID
 
 from atlas_base import uuid7
-from atlas_servicekit import UTCDateTime, UUIDType
+from atlas_servicekit import JSONTypeNullable, SpokenText, UTCDateTime, UUIDType
 from atlas_tenancy import TenantOwned
 from sqlalchemy import BigInteger, Boolean, CheckConstraint, Index, Integer, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Timestamps, pk
+from ..i18n import t
 from .credential import HostCredential
 from .kinds import Capability, HostKind, HumanUsernameRule
 
@@ -25,9 +27,9 @@ class Health(StrEnum):
 
 
 HEALTH_TEXT = {
-    Health.OK: "正常",
-    Health.UNAUTHORIZED: "令牌失效",
-    Health.UNREACHABLE: "连不上",
+    Health.OK: t("health.ok"),
+    Health.UNAUTHORIZED: t("health.unauthorized"),
+    Health.UNREACHABLE: t("health.unreachable"),
 }
 
 
@@ -61,6 +63,8 @@ class Instance(TenantOwned, Timestamps, Base):
     agent_mail_domain: Mapped[str] = mapped_column(Text, nullable=False, default="")
     health: Mapped[str] = mapped_column(Text, nullable=False, default=Health.OK.value)
     health_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    health_reason_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable)
+    problem = SpokenText("health_reason", "health_reason_text")
     health_since: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     row_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_by: Mapped[str] = mapped_column(Text, nullable=False)
@@ -121,6 +125,10 @@ class Instance(TenantOwned, Timestamps, Base):
             agent_prefix=self.agent_prefix,
             agent_mail_domain=self.agent_mail_domain,
         )
+
+    @property
+    def title(self) -> str:
+        return t("instance.provided") if self.provided else self.name
 
     @property
     def health_state(self) -> Health:

@@ -5,6 +5,7 @@ import logging
 from typing import Any
 
 from ..errors import Invalid, ModelUnavailable
+from ..i18n import t
 from ..index.vdb import Hit
 from ..models.embedding import ModelHub
 from ..ragdoc import Document
@@ -104,7 +105,7 @@ class Ranking:
         spec = cfg.get("reranking_model") or {}
         model = spec.get("model") or ""
         if not model:
-            raise Invalid("重排模型未配置")
+            raise Invalid(t("retrieval.noReranker"))
         provider = spec.get("provider") or "fastembed"
         reranker = await asyncio.to_thread(self._registry.reranker, model, provider)
         return await model_rerank(reranker, query, docs)

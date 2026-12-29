@@ -1,10 +1,11 @@
 "use client";
 
-import { CardGrid, EmptyState, errorText, Icon, ItemCard, PageHead, RowActions } from "@atlas/ui";
+import { CardGrid, EmptyState, errorText, Icon, ItemCard, PageHead, Rich, RowActions } from "@atlas/ui";
 import { cliModeLabel } from "@atlas/chat-ui/src/lib/labels";
 import { Alert, App as AntdApp, Button, Input, Modal, Skeleton, Tag, Typography } from "antd";
 import { useCallback, useEffect, useState } from "react";
 
+import { t } from "@/i18n";
 import {
   type Device,
   type PairingCode,
@@ -27,16 +28,15 @@ export function DevicesPage() {
 
   const revoke = (d: Device) =>
     modal.confirm({
-      title: `吊销「${d.name}」？`,
+      title: t("device.confirmRevoke", { name: d.name }),
       content:
-        "吊销后这台电脑立即断开，令牌作废；在它上面进行中的对话会中断，已有对话的文件也看不到了。" +
-        "以后要再用，需要重新配对。",
-      okText: "吊销",
+        t("device.revokeWarning"),
+      okText: t("device.revoke"),
       okButtonProps: { danger: true },
-      cancelText: "取消",
+      cancelText: t("common.cancel"),
       onOk: () =>
         actions.revoke.mutateAsync(d.id).then(
-          () => message.success("已吊销"),
+          () => message.success(t("device.revoked")),
           (e: Error) => {
             message.error(errorText(e));
           },
@@ -47,11 +47,11 @@ export function DevicesPage() {
     <PageFrame
       head={
         <PageHead
-          title="我的设备"
-          sub="让智能体用你电脑上的文件和工具：在电脑上装好连接器、配对后，就能在网页上让它改你电脑上的项目"
+          title={t("nav.myDevices")}
+          sub={t("device.intro")}
           extra={
             <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setPairing(true)}>
-              添加设备
+              {t("device.add")}
             </Button>
           }
         />
@@ -63,11 +63,11 @@ export function DevicesPage() {
         <EmptyState
           action={
             <Button type="primary" onClick={() => setPairing(true)}>
-              添加设备
+              {t("device.add")}
             </Button>
           }
         >
-          还没有配对电脑
+          {t("device.empty")}
         </EmptyState>
       )}
       <CardGrid>
@@ -78,7 +78,7 @@ export function DevicesPage() {
             onRename={() => setRenaming({ id: d.id, name: d.name })}
             onDefault={() =>
               actions.setDefault.mutate(d.id, {
-                onSuccess: () => message.success(`「${d.name}」已设为默认设备`),
+                onSuccess: () => message.success(t("device.madeDefault", { name: d.name })),
                 onError: (e) => message.error(errorText(e)),
               })
             }
@@ -91,9 +91,9 @@ export function DevicesPage() {
 
       <Modal
         open={renaming !== null}
-        title="重命名设备"
-        okText="保存"
-        cancelText="取消"
+        title={t("device.rename")}
+        okText={t("common.save")}
+        cancelText={t("common.cancel")}
         confirmLoading={actions.rename.isPending}
         onCancel={() => setRenaming(null)}
         onOk={() =>
@@ -137,33 +137,33 @@ function DeviceCard({
         </span>
       }
       title={d.name}
-      tags={d.is_default && <Tag color="purple">默认</Tag>}
+      tags={d.is_default && <Tag color="purple">{t("agent.default")}</Tag>}
       sub={
         <>
           <StatusDot online={online} />
-          {online ? deviceStatusText(d.status) : `不在线 · 最近在线 ${relativeTime(d.last_seen_at)}`}
+          {online ? deviceStatusText(d.status) : t("device.offlineSince", { time: relativeTime(d.last_seen_at) })}
         </>
       }
-      foot={`配对于 ${relativeTime(d.paired_at)}${online ? " · 本机策略在电脑上改" : ""}`}
+      foot={t("device.pairedAt", { time: relativeTime(d.paired_at), note: online ? t("device.policyNote") : "" })}
       actions={
         <RowActions
           items={[
-            { key: "rename", label: "重命名", onClick: onRename },
-            !d.is_default && { key: "default", label: "设为默认", onClick: onDefault },
-            { key: "revoke", label: "吊销", danger: true, onClick: onRevoke },
+            { key: "rename", label: t("common.rename"), onClick: onRename },
+            !d.is_default && { key: "default", label: t("device.makeDefault"), onClick: onDefault },
+            { key: "revoke", label: t("device.revoke"), danger: true, onClick: onRevoke },
           ]}
         />
       }
     >
       <dl style={{ margin: 0, display: "grid", gridTemplateColumns: "84px 1fr", rowGap: 6, fontSize: 12.5 }}>
-        <dt style={{ color: "var(--fg-3)" }}>系统</dt>
+        <dt style={{ color: "var(--fg-3)" }}>{t("device.os")}</dt>
         <dd style={{ margin: 0 }}>{d.os || "—"}</dd>
-        <dt style={{ color: "var(--fg-3)" }}>连接器</dt>
+        <dt style={{ color: "var(--fg-3)" }}>{t("device.connector")}</dt>
         <dd style={{ margin: 0 }}>{d.connector_version || "—"}</dd>
-        <dt style={{ color: "var(--fg-3)" }}>可用的助手</dt>
+        <dt style={{ color: "var(--fg-3)" }}>{t("device.assistants")}</dt>
         <dd style={{ margin: 0 }}>
           {!online ? (
-            <span style={{ color: "var(--fg-3)" }}>电脑在线时显示</span>
+            <span style={{ color: "var(--fg-3)" }}>{t("device.shownWhenOnline")}</span>
           ) : clis.length ? (
             clis.map(([name, version]) => (
               <Tag key={name} style={{ marginBottom: 2 }}>
@@ -171,32 +171,30 @@ function DeviceCard({
               </Tag>
             ))
           ) : (
-            <span style={{ color: "var(--warning, #b45309)" }}>一个都没装：在电脑上运行 atlas-connect doctor</span>
+            <span style={{ color: "var(--warning, #b45309)" }}>{t("device.noneInstalled")}</span>
           )}
         </dd>
         {online && (
           <>
-            <dt style={{ color: "var(--fg-3)" }}>允许的目录</dt>
+            <dt style={{ color: "var(--fg-3)" }}>{t("device.allowedDirectories")}</dt>
             <dd style={{ margin: 0, fontFamily: "var(--mono)", wordBreak: "break-all" }}>
-              {(policy.allowed_roots ?? []).join("、") || "—"}
+              {(policy.allowed_roots ?? []).join(t("common.listSeparator")) || "—"}
             </dd>
-            <dt style={{ color: "var(--fg-3)" }}>本机上限</dt>
+            <dt style={{ color: "var(--fg-3)" }}>{t("device.localLimits")}</dt>
             <dd style={{ margin: 0 }}>
-              权限模式最高「{cliModeLabel(policy.max_mode, "—")}」 · 同时{" "}
-              {policy.max_sessions ?? "—"} 个对话 · 远程查看文件{policy.remote_files === false ? "已关闭" : "已开启"}
+              {t("device.limitsSummary", { mode: cliModeLabel(policy.max_mode, "—"), max: policy.max_sessions ?? "—", files: policy.remote_files === false ? t("device.remoteFilesOff") : t("device.remoteFilesOn") })}
             </dd>
-            <dt style={{ color: "var(--fg-3)" }}>浏览器</dt>
+            <dt style={{ color: "var(--fg-3)" }}>{t("device.browser")}</dt>
             <dd style={{ margin: 0 }}>
               {browser.installed === undefined ? (
-                <span style={{ color: "var(--fg-3)" }}>连接器版本太旧，不报告浏览器</span>
+                <span style={{ color: "var(--fg-3)" }}>{t("device.connectorTooOld")}</span>
               ) : browser.installed ? (
                 <>
-                  已安装 {browser.version ?? ""} · {browser.running ? "在跑" : "没在用（用时自动拉起）"} · 远程查看画面
-                  {browser.remote_view === false ? "已关闭" : "已开启"}
+                  {t("device.browserSummary", { version: browser.version ?? "", state: browser.running ? t("device.browserRunning") : t("device.browserIdle"), view: browser.remote_view === false ? t("device.remoteViewOff") : t("device.remoteViewOn") })}
                 </>
               ) : (
                 <span style={{ color: "var(--fg-3)" }}>
-                  没装（要用浏览器时在电脑上运行 atlas-connect browser install）
+                  {t("device.browserMissing")}
                 </span>
               )}
             </dd>
@@ -247,26 +245,25 @@ function PairingModal({ devices, onClose }: { devices: Device[]; onClose: () => 
   const command = code ? `atlas-connect pair ${platformUrl()} --code ${code.code}` : "";
 
   return (
-    <Modal open title="添加设备" footer={<Button onClick={onClose}>{paired ? "完成" : "关闭"}</Button>} onCancel={onClose} width={560}>
+    <Modal open title={t("device.add")} footer={<Button onClick={onClose}>{paired ? t("device.done") : t("common.close")}</Button>} onCancel={onClose} width={560}>
       {paired ? (
         <Alert
           type="success"
           showIcon
-          message={`「${paired.name}」已配对${paired.is_default ? "，并设为默认设备" : ""}`}
+          message={t("device.paired", { name: paired.name, note: paired.is_default ? t("device.alsoDefault") : "" })}
           description={
             paired.status === "online"
-              ? "电脑已经连上，可以新建用这台电脑的对话了。"
-              : "在电脑上运行 atlas-connect run 让它连上平台（之后开机运行它即可）。"
+              ? t("device.connectedHint")
+              : t("device.runHint")
           }
         />
       ) : (
         <ol style={{ paddingLeft: 18, margin: 0, display: "grid", gap: 14, fontSize: 13 }}>
           <li>
-            在电脑上安装连接器 <b>atlas-connect</b>（macOS、Linux；Windows 请在 WSL 里装），以及要用的助手（如 Claude Code）
-            和它的适配器。装好后运行 <code>atlas-connect doctor</code> 检查缺什么。
+            <Rich>{t.rich("device.installStep", { b: <b>atlas-connect</b>, code: <code>atlas-connect doctor</code> })}</Rich>
           </li>
           <li>
-            在电脑上运行下面的命令配对，然后运行 <code>atlas-connect run</code> 连上平台：
+            <Rich>{t.rich("device.pairStep", { code: <code>atlas-connect run</code> })}</Rich>
             {start.isPending && <Skeleton active paragraph={{ rows: 1 }} />}
             {start.error && <Alert type="error" showIcon message={errorText(start.error)} style={{ marginTop: 8 }} />}
             {code && (
@@ -285,15 +282,14 @@ function PairingModal({ devices, onClose }: { devices: Device[]; onClose: () => 
                   {command}
                 </Typography.Paragraph>
                 <div style={{ color: "var(--fg-3)", fontSize: 12 }}>
-                  配对码 <b style={{ fontFamily: "var(--mono)", color: "var(--fg-1)" }}>{code.code}</b>
+                  <Rich>{t.rich("device.pairingCode", { code: <b style={{ fontFamily: "var(--mono)", color: "var(--fg-1)" }}>{code.code}</b> })}</Rich>
                   {left > 0 ? (
-                    <> · {Math.floor(left / 60)} 分 {left % 60} 秒内有效，只能用一次</>
+                    <> {t("device.codeValidFor", { mins: Math.floor(left / 60), secs: left % 60 })}</>
                   ) : (
                     <>
-                      {" "}
-                      · 已过期{" "}
+                      {t("device.codeExpired")}
                       <Button size="small" type="link" onClick={issue}>
-                        换一个
+                        {t("device.newCode")}
                       </Button>
                     </>
                   )}
@@ -302,7 +298,7 @@ function PairingModal({ devices, onClose }: { devices: Device[]; onClose: () => 
             )}
           </li>
           <li style={{ color: "var(--fg-3)" }}>
-            <Icon name="clock" size={13} style={{ verticalAlign: -2 }} /> 等电脑配对……配对成功后这里会自动更新。
+            <Icon name="clock" size={13} style={{ verticalAlign: -2 }} /> {t("device.waitingForPairing")}
           </li>
         </ol>
       )}

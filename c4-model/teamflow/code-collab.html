@@ -620,6 +620,12 @@
           "description": "最近一次投递失败的原因"
         },
         {
+          "name": "last_error_text",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "last_error 的词条和变量，按看的人的语言重新拼出来。空就显示 last_error 的原文"
+        },
+        {
           "name": "created_at",
           "type": "timestamptz",
           "default": "now()"

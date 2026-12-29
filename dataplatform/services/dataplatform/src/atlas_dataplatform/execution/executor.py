@@ -7,6 +7,7 @@ from typing import Protocol
 
 from ..catalog import SourceError, TaskDef
 from ..errors import link_reason
+from ..i18n import t
 from ..release import Filled
 from ..runs import FailureKind, Lease, PriorAttempt
 from ..warehouse import Staging, WarehouseError, WarehouseErrorKind
@@ -37,10 +38,8 @@ def failure_of(exc: Exception) -> TaskFailure:
         kind = FailureKind.TRANSIENT if exc.retryable else FailureKind.CONFIG
         return TaskFailure(kind, exc.message)
     if isinstance(exc, OSError):
-        return TaskFailure(FailureKind.TRANSIENT, f"任务执行中断：{link_reason(exc)}")
-    return TaskFailure(
-        FailureKind.TRANSIENT, f"任务执行异常（{type(exc).__name__}），详细原因请查看服务日志"
-    )
+        return TaskFailure(FailureKind.TRANSIENT, t("run.interrupted", reason=link_reason(exc)))
+    return TaskFailure(FailureKind.TRANSIENT, t("run.crashed", name=type(exc).__name__))
 
 
 class Progress:
@@ -65,7 +64,7 @@ class Progress:
         elif now - self._since > self._stall_after:
             raise TaskFailure(
                 FailureKind.STALLED,
-                f"{waiting_for}，已 {int((now - self._since) // 60)} 分钟无进展",
+                t("run.stalled", waiting_for=waiting_for, count=int((now - self._since) // 60)),
             )
 
 

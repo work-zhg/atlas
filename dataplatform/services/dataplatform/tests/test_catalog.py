@@ -7,6 +7,7 @@ from typing import Any
 
 import asyncpg
 import pytest
+from atlas_base import localize
 from atlas_dataexport import ExportColumn
 from atlas_dataplatform.calendar import BizCalendar
 from atlas_dataplatform.catalog import (
@@ -20,6 +21,7 @@ from atlas_dataplatform.catalog import (
 )
 from atlas_dataplatform.catalog.definitions import parse
 from atlas_dataplatform.catalog.model import Column
+from atlas_dataplatform.catalog.names import about, title_of, topic_title
 from atlas_dataplatform.catalog.policy import warehouse_type
 from atlas_dataplatform.errors import Invalid
 from business import VIEWS
@@ -232,3 +234,14 @@ def test_calendar() -> None:
     assert c.due(beijing("2026-12-23 01:59")) == date(2026, 12, 21)
     assert c.due(beijing("2026-12-23 02:00")) == date(2026, 12, 22)
     assert c.deadline(date(2026, 12, 22), time(7)) == beijing("2026-12-23 07:00")
+
+
+def test_built_in_tables_and_topics_have_english_names() -> None:
+    topics = load_topics()
+    for table in topics.files:
+        named = (title_of(table), about(table))  # type: ignore[arg-type]
+        assert named == (table.title, table.description)
+        assert all(localize(words, "en-US") != words for words in named), table.code
+    for topic in topics.topics:
+        title = topic_title(topic.code, topic.title)
+        assert title == topic.title and localize(title, "en-US") != title

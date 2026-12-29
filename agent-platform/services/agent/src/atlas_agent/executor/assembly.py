@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from atlas_base import LOCALES
 from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.spec import resolve_summarizer_model
 from atlas_engine.runtime.assemble import Capabilities
@@ -19,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from atlas_agent.errors import CapabilityUnavailable
 from atlas_agent.executor.segment_data import Segment, attached_services
+from atlas_agent.i18n import t
 from atlas_agent.providers.knowledge import KnowledgeService
 from atlas_agent.providers.mcp import McpToolset
 from atlas_agent.sandbox.component import SandboxComponent
@@ -148,7 +150,8 @@ class CapabilityAssembly:
             credentials=tools.credentials_hint,
             prompt_cache_ttl=await self._prompt_cache_ttl(segment),
             workdir=ws.layout().workdir,
-            today=datetime.now(ZoneInfo(self._settings.prompt_timezone)).date(),
+            today=datetime.now(ZoneInfo(segment.timezone or self._settings.prompt_timezone)).date(),
+            language=LOCALES[segment.locale],
             prior_tokens=segment.prior_tokens,
             redact=tools.redact,
         )
@@ -157,7 +160,7 @@ class CapabilityAssembly:
     async def _memory_turn(self, segment: Segment, *, run_id: UUID) -> MemoryTurn | None:
         wants_write = MEMORY_TOOL in segment.spec.tool_names
         if wants_write and self._memory is None and segment.thread.memory != "off":
-            raise MemoryNotConfigured("勾选了「记忆」但服务端未接入记忆服务（MEMORY_BASE_URL）")
+            raise MemoryNotConfigured(t("memory.selectedNotConnected"))
         if self._memory is None:
             return None
         return await self._memory.turn(
@@ -221,7 +224,7 @@ class CapabilityAssembly:
         if not spec.browser:
             return segment
         if not self._settings.sandbox_enabled:
-            raise BrowserNotConfigured("开了浏览器，但服务端没有开启沙箱（SANDBOX_ENABLED=false）")
+            raise BrowserNotConfigured(t("browser.sandboxOff"))
         config = await RuntimeConfig(self._settings, self._sessionmaker).browser_config()
         plan = BrowserPlan.of(spec, config)
         if plan is None:

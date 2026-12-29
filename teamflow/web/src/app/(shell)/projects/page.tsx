@@ -4,6 +4,7 @@ import { Button } from "antd";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { t } from "@/i18n";
 import { NewProjectModal, NewTeamModal } from "@/components/shell/AppShell";
 import { Empty, LoadError, Loading, Page } from "@/components/ui";
 import { useProjects } from "@/lib/queries";
@@ -27,23 +28,23 @@ export default function ProjectsHome() {
     <Page>
       <div className="card">
         {!team ? (
-          <Empty icon="users" title="你还不在任何团队里">
-            {can.createTeam ? "新建一个团队，把成员和数字员工拉进来" : "请团队管理员把你加进团队"}
+          <Empty icon="users" title={t("team.notInAny")}>
+            {can.createTeam ? t("team.createNote") : t("team.askToJoin")}
             {can.createTeam && (
               <div style={{ marginTop: 12 }}>
                 <Button type="primary" onClick={() => setCreating("team")}>
-                  新建团队
+                  {t("team.new")}
                 </Button>
               </div>
             )}
           </Empty>
         ) : (
-          <Empty title={`「${team.name}」还没有项目`}>
-            {can.configFlow ? "新建项目，绑定流程模板、分配角色后就能发起流程" : "等团队管理员建好项目"}
+          <Empty title={t("project.none", { name: team.name })}>
+            {can.configFlow ? t("project.newNote") : t("project.waitCreate")}
             {can.configFlow && (
               <div style={{ marginTop: 12 }}>
                 <Button type="primary" onClick={() => setCreating("project")}>
-                  新建项目
+                  {t("project.new")}
                 </Button>
               </div>
             )}

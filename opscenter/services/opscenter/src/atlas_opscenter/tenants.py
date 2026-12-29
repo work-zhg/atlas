@@ -9,14 +9,14 @@ from datetime import datetime, timedelta
 from typing import Any, TypedDict
 from uuid import UUID, uuid4
 
-from atlas_base import iso, utcnow
+from atlas_base import iso, localize, said, utcnow
 from atlas_jobs import Job, JobContext, NoParams
 from atlas_opsapi import OperatorStamp
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from .access import TENANT_MODULE
-from .audit import AuditLog, Who
+from .audit import AuditLog, Who, who_shown
 from .db.models import (
     Initiator,
     OperationKind,
@@ -37,6 +37,7 @@ from .gateway_api import (
     TenantInfo,
     UserCenterOpsApi,
 )
+from .i18n import t
 from .operation_repository import OperationRepository
 from .setup import Quota, Selection, SetupCatalog, parse_selection
 
@@ -148,7 +149,7 @@ def operation_view(op: TenantOperation, steps: list[OperationStep]) -> Operation
         "status": op.status,
         "initiator": Initiator(op.initiator),
         "reason": op.reason,
-        "requested_by": op.requested_by_name,
+        "requested_by": who_shown(op.requested_by_name, op.requested_by),
         "created_at": op.created_at.isoformat(),
         "finished_at": iso(op.finished_at),
         "stuck": any(s.status == StepStatus.FAILED for s in steps),
@@ -161,7 +162,7 @@ def operation_view(op: TenantOperation, steps: list[OperationStep]) -> Operation
                 "status": StepStatus(s.status),
                 "attempts": s.attempts,
                 "next_attempt_at": s.next_attempt_at.isoformat(),
-                "last_error": s.last_error,
+                "last_error": s.problem,
                 "rejected": s.rejected,
                 "result": s.result,
                 "finished_at": iso(s.finished_at),
@@ -191,13 +192,13 @@ class StepRunner:
             try:
                 done, result = await self._execute(op, step, steps)
             except _Voided as exc:
-                await self._void(session, op, step, str(exc))
+                await self._void(session, op, step, said(exc))
                 return True
             except CallFailed as exc:
                 step.status = StepStatus.FAILED
                 step.attempts += 1
                 step.rejected = not exc.retryable
-                step.last_error = exc.message[:2000]
+                step.problem = exc.message
                 step.next_attempt_at = now + backoff(step.attempts, rejected=step.rejected)
                 await session.commit()
                 logger.warning(
@@ -211,7 +212,7 @@ class StepRunner:
                 )
                 return False
             step.result = _merge(step.result, result)
-            step.last_error, step.rejected = None, False
+            step.problem, step.rejected = None, False
             if done:
                 step.status = StepStatus.DONE
                 step.finished_at = now
@@ -238,7 +239,7 @@ class StepRunner:
         step.status = StepStatus.FAILED
         step.attempts += 1
         step.rejected = True
-        step.last_error = why
+        step.problem = why
         op.void()
         if op.audit_uuid is not None:
             await AuditLog.complete(session, op.audit_uuid, "FAILED")
@@ -254,7 +255,7 @@ class StepRunner:
             operation=op.operation_uuid,
             idempotency_key=step.step_uuid,
         )
-        t = op.tenant_uuid
+        tenant = op.tenant_uuid
         gateway = OpsGateway(self.client)
         params = op.params or {}
         match StepAction(step.action):
@@ -263,15 +264,15 @@ class StepRunner:
                     opened = await gateway.user_center(stamp).create_tenant(params["create"])
                 except CallFailed as exc:
                     if exc.code == "TENANT_CODE_EXISTS":
-                        raise _Voided("企业代码已经被别的企业用了：这次开通作废") from exc
+                        raise _Voided(t("operation.codeTaken")) from exc
                     raise
                 return True, _admin_result(opened)
             case StepAction.CONFIRM_TENANT:
                 try:
-                    got = await gateway.user_center(stamp).tenant(t)
+                    got = await gateway.user_center(stamp).tenant(tenant)
                 except CallFailed as exc:
                     if exc.status == 404:
-                        raise _Voided("用户中心没有建成这个企业：这次自助注册作废") from exc
+                        raise _Voided(t("operation.neverCreated")) from exc
                     raise
                 return True, {"confirmed": True, "admin_uuid": got["admin_id"]}
             case StepAction.CREATE:
@@ -280,26 +281,26 @@ class StepRunner:
                     "setup": (params.get("setup") or {}).get(step.system) or {},
                     "basics": await self._basics(op, steps, stamp),
                 }
-                out = await gateway.lifecycle(step.system, stamp).create(t, body)
+                out = await gateway.lifecycle(step.system, stamp).create(tenant, body)
                 return True, {"setup": out.get("setup") or []}
             case StepAction.BLOCK | StepAction.UNBLOCK:
                 blocked = step.action == StepAction.BLOCK
-                await gateway.user_center(stamp).set_blocked(t, blocked)
+                await gateway.user_center(stamp).set_blocked(tenant, blocked)
                 return True, None
             case StepAction.DELETE | StepAction.PURGE:
-                out = await gateway.lifecycle(step.system, stamp).delete(t)
+                out = await gateway.lifecycle(step.system, stamp).delete(tenant)
                 return not out.get("remaining", False), {"deleted": out.get("deleted") or {}}
             case StepAction.SET_QUOTA:
                 quota = (params.get("quotas") or {}).get(step.system) or {}
-                await gateway.lifecycle(step.system, stamp).create(t, {"params": quota})
+                await gateway.lifecycle(step.system, stamp).create(tenant, {"params": quota})
                 return True, None
             case StepAction.INSTALL_SKILLS:
-                await gateway.lifecycle(step.system, stamp).create(t, {})
+                await gateway.lifecycle(step.system, stamp).create(tenant, {})
                 return True, None
             case StepAction.SUSPEND | StepAction.RESUME:
-                return True, {"skipped": "业务系统不再参与停用、恢复"}
+                return True, {"skipped": t("operation.skipped")}
             case StepAction.DELETE_TENANT:
-                out = await gateway.user_center(stamp).delete_tenant(t)
+                out = await gateway.user_center(stamp).delete_tenant(tenant)
                 return True, {"deleted": out.get("deleted") or {}}
 
     async def _basics(
@@ -397,7 +398,7 @@ class TenantOps:
             return await asked
         except CallFailed as exc:
             if exc.status == 404:
-                raise NotFound("TENANT_NOT_FOUND", "企业不存在") from exc
+                raise NotFound("TENANT_NOT_FOUND", t("tenant.notFound")) from exc
             if exc.retryable:
                 raise Upstream("UPSTREAM_UNAVAILABLE", exc.message) from exc
             raise OpsError("UPSTREAM_REJECTED", exc.message) from exc
@@ -497,16 +498,14 @@ class TenantOps:
                 ) from exc
             first.status = StepStatus.FAILED
             first.attempts = 1
-            first.last_error = exc.message[:2000]
+            first.problem = exc.message
             if req.admin_password is not None:
                 first.action = StepAction.CONFIRM_TENANT
                 first.next_attempt_at = utcnow() + _CONFIRM_AFTER
-                message = "正在确认企业有没有建好"
+                message = t("open.confirming")
             else:
                 first.next_attempt_at = utcnow() + backoff(1, rejected=False)
-                message = (
-                    "用户中心暂时连不上，后台会接着建；建好后用「补发临时密码」拿首个管理员的密码"
-                )
+                message = t("open.willContinue")
             return {
                 "operation": operation_view(op, steps),
                 "tenant": None,
@@ -537,53 +536,61 @@ class TenantOps:
         for code in out:
             entry = self.registry.get(code)
             if entry is None or not entry.has(Capability.LIFECYCLE):
-                raise Invalid("VALIDATION_FAILED", f"系统 {code} 无需创建企业数据", field="params")
+                raise Invalid(
+                    "VALIDATION_FAILED", t("tenant.noDataNeededFor", code=code), field="params"
+                )
         for code, quota in req.quotas.items():
             entry = self.registry.get(code)
             if entry is None or not entry.has(Capability.CAPACITY):
-                raise Invalid("VALIDATION_FAILED", f"系统 {code} 不支持配额", field="quotas")
+                raise Invalid(
+                    "VALIDATION_FAILED", t("quota.notSupported", code=code), field="quotas"
+                )
             out.setdefault(code, {}).update(quota)
         return out
 
     async def setup(self, tenant_uuid: UUID, raw: Any, by: Who) -> OperationOut:
-        t = await self.get(tenant_uuid, by)
-        if t["is_system"]:
-            raise Conflict("SYSTEM_TENANT", "平台企业不支持初始化")
+        info = await self.get(tenant_uuid, by)
+        if info["is_system"]:
+            raise Conflict("SYSTEM_TENANT", t("tenant.platformNoSetup"))
         selection = await SetupCatalog(self.client).check(parse_selection(raw), complete=False)
         selection = {k: v for k, v in selection.items() if any(v.values())}
         if not selection:
-            raise Invalid("VALIDATION_FAILED", "至少选一项要补做的初始化", field="setup")
-        params = {"setup": selection, "basics": {"admin_uuid": t["admin_id"]}}
-        op, steps = await self._start(tenant_uuid, t["code"], "SETUP", by, params, None)
+            raise Invalid("VALIDATION_FAILED", t("setup.chooseOne"), field="setup")
+        params = {"setup": selection, "basics": {"admin_uuid": info["admin_id"]}}
+        op, steps = await self._start(tenant_uuid, info["code"], "SETUP", by, params, None)
         return operation_view(op, steps)
 
     async def suspend(self, tenant_uuid: UUID, reason: str | None, by: Who) -> OperationOut:
-        t = await self.get(tenant_uuid, by)
-        _guard_system(t, "停用")
-        op, steps = await self._start(tenant_uuid, t["code"], "SUSPEND", by, {}, reason or "停用")
+        info = await self.get(tenant_uuid, by)
+        _guard_system(info, t("tenant.platformNoSuspend"))
+        op, steps = await self._start(
+            tenant_uuid, info["code"], "SUSPEND", by, {}, reason or localize(t("tenant.suspended"))
+        )
         return operation_view(op, steps)
 
     async def resume(self, tenant_uuid: UUID, by: Who) -> OperationOut:
-        t = await self.get(tenant_uuid, by)
-        if t["status"] == "active" and not await self._was_suspended(tenant_uuid):
-            raise Conflict("TENANT_ACTIVE", "企业未停用")
-        op, steps = await self._start(tenant_uuid, t["code"], "RESUME", by, {}, None)
+        info = await self.get(tenant_uuid, by)
+        if info["status"] == "active" and not await self._was_suspended(tenant_uuid):
+            raise Conflict("TENANT_ACTIVE", t("tenant.notSuspended"))
+        op, steps = await self._start(tenant_uuid, info["code"], "RESUME", by, {}, None)
         return operation_view(op, steps)
 
     async def close(self, tenant_uuid: UUID, confirm_code: str, by: Who) -> OperationOut:
-        t = await self.get(tenant_uuid, by)
-        _guard_system(t, "关闭")
-        if t["status"] != "suspended":
-            raise Conflict("TENANT_NOT_SUSPENDED", "请先停用企业，再关闭")
-        if (confirm_code or "").strip().lower() != t["code"]:
-            raise Invalid("CONFIRM_MISMATCH", "企业代码不一致", field="confirm_code")
-        op, steps = await self._start(tenant_uuid, t["code"], "CLOSE", by, {}, None)
+        info = await self.get(tenant_uuid, by)
+        _guard_system(info, t("tenant.platformNoClose"))
+        if info["status"] != "suspended":
+            raise Conflict("TENANT_NOT_SUSPENDED", t("tenant.suspendFirst"))
+        if (confirm_code or "").strip().lower() != info["code"]:
+            raise Invalid("CONFIRM_MISMATCH", t("tenant.codeMismatch"), field="confirm_code")
+        op, steps = await self._start(tenant_uuid, info["code"], "CLOSE", by, {}, None)
         return operation_view(op, steps)
 
     async def backfill(self, system: str, by: Who) -> BackfillOut:
         entry = self.registry.get(system)
         if entry is None or not entry.has(Capability.LIFECYCLE):
-            raise Invalid("VALIDATION_FAILED", f"系统 {system} 无需创建企业数据", field="system")
+            raise Invalid(
+                "VALIDATION_FAILED", t("tenant.noDataNeeded", system=system), field="system"
+            )
         tenants = await self._ask(self._directory(by).tenants())
         wanted = {UUID(t["id"]): t["code"] for t in tenants if t["status"] != "closed"}
         started = await self._start_many(wanted, "BACKFILL", by, {"system": system}, None)
@@ -690,7 +697,7 @@ class TenantOps:
     async def retry_now(self, operation_uuid: UUID, by: Who) -> OperationOut:
         op = await self.repo.get(operation_uuid)
         if op is None:
-            raise NotFound("OPERATION_NOT_FOUND", "操作不存在")
+            raise NotFound("OPERATION_NOT_FOUND", t("operation.notFound"))
         steps = (await self.repo.steps_of([op.operation_uuid]))[op.operation_uuid]
         for s in steps:
             if s.status == StepStatus.FAILED:
@@ -721,7 +728,7 @@ class TenantOps:
 
     async def reissue_admin_password(self, tenant_uuid: UUID, by: Who) -> TenantAdminPassword:
         if (await self._sources([tenant_uuid])).get(tenant_uuid) == Initiator.SIGNUP:
-            raise Conflict("SIGNUP_TENANT", "自助注册的企业由管理员自行设置密码，不支持重置")
+            raise Conflict("SIGNUP_TENANT", t("tenant.signupPassword"))
         out = await self._ask(self._directory(by).reissue_admin_password(tenant_uuid))
         AuditLog.record(
             self.session,
@@ -736,12 +743,12 @@ class TenantOps:
 
 
 def _running() -> Conflict:
-    return Conflict("OPERATION_RUNNING", "该企业有进行中的操作，请稍后再试")
+    return Conflict("OPERATION_RUNNING", t("operation.running"))
 
 
-def _guard_system(t: TenantInfo, what: str) -> None:
-    if t["is_system"]:
-        raise Conflict("SYSTEM_TENANT", f"平台企业不能{what}")
+def _guard_system(info: TenantInfo, refusal: str) -> None:
+    if info["is_system"]:
+        raise Conflict("SYSTEM_TENANT", refusal)
 
 
 def _audit_detail(params: dict[str, Any], reason: str | None) -> dict[str, Any] | None:
@@ -774,7 +781,7 @@ def _instance() -> str:
 
 class OperationSweeper(Job):
     type = "opscenter.operation_sweep"
-    description = "推进租户操作（开通、停用、恢复、关闭、补建、补做初始化）的下一步"
+    description = t("job.operationSweep")
 
     def __init__(
         self, sessions: async_sessionmaker[AsyncSession], runner: StepRunner, lease_s: float

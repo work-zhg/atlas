@@ -121,7 +121,7 @@ async def test_ingest_limits_are_system_params(client: Any) -> None:
         await put(MAX_DOCUMENTS, 1)
         assert (await client.get("/v1/meta", headers=ALICE)).json()["upload_max_bytes"] == 1024**2
         r = await _upload(client, ds, 1024**2 + 1)
-        assert r.status_code == 400 and "1MB" in r.text, r.text
+        assert r.status_code == 400 and "1 MB" in r.text, r.text
         assert (await _upload(client, ds, 10)).status_code == 201
         r = await _upload(client, ds, 10)
         assert r.status_code == 400 and "最多 1 份" in r.text, r.text

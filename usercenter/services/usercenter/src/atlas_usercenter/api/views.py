@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TypedDict
 
-from atlas_base import iso
+from atlas_base import iso, load_text, localize
 
 from ..catalog.platform import PLATFORM_APPS
 from ..common import person_status
@@ -79,7 +79,7 @@ def login_log_view(log: LoginLog) -> LoginLogOut:
         "time": iso(log.occurred_at),
         "ip": log.ip,
         "ok": log.ok,
-        "reason": log.reason,
+        "reason": localize(load_text(log.reason_text, log.reason) or "") or None,
         "app": log.app_name,
     }
 
@@ -100,15 +100,16 @@ class AppOut(TypedDict):
     tenant_admin_role_id: str | None
     created_at: str
     version: int
+    translations: dict[str, dict[str, str]]
 
 
 def app_view(a: App) -> AppOut:
     return {
         "id": str(a.uuid),
-        "name": a.name,
+        "name": a.said("name"),
         "code": a.code,
         "icon": a.icon,
-        "description": a.description,
+        "description": a.said("description") or None,
         "app_key": a.app_key,
         "secret_tail": a.secret_tail,
         "status": Status(a.status),
@@ -119,6 +120,7 @@ def app_view(a: App) -> AppOut:
         "tenant_admin_role_id": str(a.tenant_admin_role_uuid) if a.tenant_admin_role_uuid else None,
         "created_at": iso(a.created_at),
         "version": a.version,
+        "translations": a.in_every_locale("name", "description"),
     }
 
 
@@ -128,15 +130,17 @@ class OperationOut(TypedDict):
     code: str
     name: str
     source: CatalogSource
+    translations: dict[str, dict[str, str]]
 
 
 def op_view(o: Operation) -> OperationOut:
     return {
         "id": str(o.uuid),
-        "module": o.module,
+        "module": o.said("module"),
         "code": o.code,
-        "name": o.name,
+        "name": o.said("name"),
         "source": CatalogSource(o.source),
+        "translations": o.in_every_locale("module", "name"),
     }
 
 
@@ -151,6 +155,7 @@ class MenuOut(TypedDict):
     is_public: bool
     sort: int
     source: CatalogSource
+    translations: dict[str, dict[str, str]]
 
 
 def menu_view(m: Menu) -> MenuOut:
@@ -159,12 +164,13 @@ def menu_view(m: Menu) -> MenuOut:
         "parent_id": str(m.parent_uuid) if m.parent_uuid else None,
         "type": MenuType(m.type),
         "code": m.code,
-        "name": m.name,
+        "name": m.said("name"),
         "icon": m.icon,
         "path": m.path,
         "is_public": m.is_public,
         "sort": m.sort,
         "source": CatalogSource(m.source),
+        "translations": m.in_every_locale("name"),
     }
 
 
@@ -185,6 +191,7 @@ class RoleOut(TypedDict):
     is_builtin: bool
     shared: bool
     version: int
+    translations: dict[str, dict[str, str]]
 
 
 def role_view(r: Role) -> RoleOut:
@@ -192,11 +199,12 @@ def role_view(r: Role) -> RoleOut:
         "id": str(r.uuid),
         "app_id": str(r.app_uuid),
         "code": r.code,
-        "name": r.name,
-        "description": r.description,
+        "name": r.said("name"),
+        "description": r.said("description") or None,
         "is_builtin": r.is_builtin,
         "shared": r.tenant_uuid is None,
         "version": r.version,
+        "translations": r.in_every_locale("name", "description"),
     }
 
 
@@ -211,6 +219,7 @@ class DataTypeOut(TypedDict):
     code: str
     name: str
     description: str | None
+    translations: dict[str, dict[str, str]]
 
 
 def data_type_view(d: DataType) -> DataTypeOut:
@@ -218,8 +227,9 @@ def data_type_view(d: DataType) -> DataTypeOut:
         "id": str(d.uuid),
         "app_id": str(d.app_uuid),
         "code": d.code,
-        "name": d.name,
-        "description": d.description,
+        "name": d.said("name"),
+        "description": d.said("description") or None,
+        "translations": d.in_every_locale("name", "description"),
     }
 
 

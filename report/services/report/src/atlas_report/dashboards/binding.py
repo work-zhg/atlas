@@ -5,33 +5,35 @@ from datetime import date, datetime, timedelta
 from typing import Any, TypedDict
 
 from ..datasets import DatasetDef, FieldKind, TimeGrain
+from ..i18n import t
+from ..naming import PRESETS
 from ..query import Condition
 from .model import BoardFilter, FilterKind
 
 __all__ = ["Binding", "FilterBinding", "SkippedFilter", "time_range"]
 
 MONTH_PRESETS = {
-    "ytd": "今年",
-    "l12": "近 12 个月",
-    "l6": "近 6 个月",
-    "lm": "上个月",
-    "tm": "本月",
-    "ly": "去年",
-    "all": "全部",
+    "ytd": t("time.thisYear"),
+    "l12": t("time.last12Months"),
+    "l6": t("time.last6Months"),
+    "lm": t("time.lastMonth"),
+    "tm": t("time.thisMonth"),
+    "ly": t("time.lastYear"),
+    "all": t("time.all"),
 }
 DAY_PRESETS = {
-    "l7": "近 7 天",
-    "l14": "近 14 天",
-    "l30": "近 30 天",
-    "yd": "昨天",
-    "td": "今天",
-    "all": "全部",
+    "l7": t("time.last7Days"),
+    "l14": t("time.last14Days"),
+    "l30": t("time.last30Days"),
+    "yd": t("time.yesterday"),
+    "td": t("time.today"),
+    "all": t("time.all"),
 }
 MINUTE_PRESETS = {
-    "1h": "最近 1 小时",
-    "24h": "最近 24 小时",
-    "7d": "最近 7 天",
-    "15d": "最近 15 天",
+    "1h": t("time.past1Hour"),
+    "24h": t("time.past24Hours"),
+    "7d": t("time.past7Days"),
+    "15d": t("time.past15Days"),
 }
 _SPANS = {
     "1h": timedelta(hours=1),
@@ -39,7 +41,11 @@ _SPANS = {
     "7d": timedelta(days=7),
     "15d": timedelta(days=15),
 }
-_GRAIN_TEXT = {TimeGrain.MINUTE: "分钟", TimeGrain.DAY: "日", TimeGrain.MONTH: "月"}
+_GRAIN_CLASH = {
+    TimeGrain.MINUTE: t("filter.minuteData"),
+    TimeGrain.DAY: t("filter.dayData"),
+    TimeGrain.MONTH: t("filter.monthData"),
+}
 
 
 def _month_start(d: date, add: int = 0) -> date:
@@ -137,33 +143,31 @@ class FilterBinding:
         chart_key: str | None,
         defn: DatasetDef,
         now: datetime,
+        preset: str | None = None,
     ) -> Binding:
         out = Binding()
         for f in filters:
-            fid = str(f.filter_uuid)
+            fid, title = str(f.filter_uuid), PRESETS.shown(f.title, preset)
             value = values.get(fid, (f.props or {}).get("default"))
             links = f.links or {}
             target = links.get(chart_key) if chart_key is not None else None
             if chart_key is not None and chart_key in links and target is None:
-                out.skipped.append(
-                    {"filter": fid, "title": f.title, "reason": "图表未关联该筛选器"}
-                )
+                out.skipped.append({"filter": fid, "title": title, "reason": t("filter.notLinked")})
                 continue
             if f.kind == FilterKind.TIME.value:
                 grain = (f.props or {}).get("grain", "month")
                 code = target or defn.time_field
                 if code is None or code not in defn.fields:
                     out.skipped.append(
-                        {"filter": fid, "title": f.title, "reason": "数据集没有时间字段"}
+                        {"filter": fid, "title": title, "reason": t("filter.noTimeField")}
                     )
                     continue
                 if target is None and defn.time_grain and defn.time_grain != grain:
-                    text = _GRAIN_TEXT[defn.time_grain]
                     out.skipped.append(
                         {
                             "filter": fid,
-                            "title": f.title,
-                            "reason": f"数据粒度为{text}，与筛选器不一致",
+                            "title": title,
+                            "reason": _GRAIN_CLASH[defn.time_grain],
                         }
                     )
                     continue
@@ -182,7 +186,11 @@ class FilterBinding:
             fd = defn.fields.get(code or "")
             if fd is None or fd.kind == FieldKind.NUMBER.value:
                 out.skipped.append(
-                    {"filter": fid, "title": f.title, "reason": f"数据集没有「{f.title}」字段"}
+                    {
+                        "filter": fid,
+                        "title": title,
+                        "reason": t("filter.noField", field=title),
+                    }
                 )
                 continue
             picked = (

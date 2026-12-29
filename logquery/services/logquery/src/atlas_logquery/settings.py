@@ -7,6 +7,8 @@ from atlas_servicekit import ServiceSettings
 from pydantic import SecretStr
 from pydantic_settings import SettingsConfigDict
 
+from .i18n import t
+
 __all__ = ["LogQuerySettings", "get_settings"]
 
 
@@ -25,19 +27,17 @@ class LogQuerySettings(ServiceSettings):
         "http://127.0.0.1:9428",
         name="logs.base_url",
         restart=True,
-        description="日志库 VictoriaLogs 的地址（只在集群内；它没有登录，只让本服务连）",
+        description=t("param.storeUrl"),
     )
     query_timeout_s: int = param(
-        15, name="query.timeout_s", ge=1, le=120, description="单次查询的超时时间（秒）"
+        15, name="query.timeout_s", ge=1, le=120, description=t("param.queryTimeout")
     )
-    query_max_hours: int = param(
-        168, name="query.max_hours", ge=1, description="单次查询的最大时间范围（小时）"
-    )
+    query_max_hours: int = param(168, name="query.max_hours", ge=1, description=t("param.maxHours"))
     query_max_rows: int = param(
-        500, name="query.max_rows", ge=50, le=5000, description="单次查询返回的最大行数"
+        500, name="query.max_rows", ge=50, le=5000, description=t("param.maxRows")
     )
     record_keep_days: int = param(
-        180, name="records.keep_days", ge=30, description="查询记录的保留天数"
+        180, name="records.keep_days", ge=30, description=t("param.recordDays")
     )
 
 

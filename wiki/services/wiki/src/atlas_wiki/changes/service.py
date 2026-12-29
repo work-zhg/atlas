@@ -6,11 +6,13 @@ from pathlib import PurePosixPath
 from urllib.parse import quote
 from uuid import UUID
 
+from atlas_base import localize
 from atlas_gitdoc import CommitMessage, LinkRewriter
 
 from ..access import Caller
 from ..content import ContentService, Tree, extension_of, kind_of
 from ..errors import Invalid
+from ..i18n import t
 from ..params import Limiter, Limits
 from ..projects import Project
 from ..repo import Change, ChangeKind, FileWrite, RepoHost
@@ -68,7 +70,7 @@ class ChangeService:
         self, caller: Caller, project: Project, folder: str, files: Sequence[StagedUse]
     ) -> Done:
         if not files or len(files) > MAX_UPLOADS:
-            raise Invalid("UPLOAD_COUNT", f"一次上传 1 到 {MAX_UPLOADS} 个文件")
+            raise Invalid("UPLOAD_COUNT", t("file.uploadCount", max_uploads=MAX_UPLOADS))
         at = FilePolicy.folder(folder)
         limits = await self._limits.load()
         wanted: dict[str, StagedUse] = {}
@@ -77,7 +79,7 @@ class ChangeService:
             FilePolicy.size(name, self._uploads.size_of(f.id), limits)
             path = f"{at}/{name}" if at else name
             if path in wanted:
-                raise Invalid("UPLOAD_TWICE", f"「{name}」选了两次")
+                raise Invalid("UPLOAD_TWICE", t("file.selectedTwice", name=name))
             wanted[path] = f
 
         def check(tree: Tree) -> None:
@@ -89,7 +91,11 @@ class ChangeService:
             FilePolicy.count(tree, sum(f.expected is None for f in wanted.values()), limits)
 
         names = [PurePosixPath(p).name for p in wanted]
-        title = f"上传：{names[0]}" if len(names) == 1 else f"上传 {len(names)} 个文件"
+        title = (
+            t("commit.upload", name=names[0])
+            if len(names) == 1
+            else t("commit.uploadMany", count=len(names))
+        )
         return await self._save_uploads(caller, project, title, wanted, check)
 
     async def replace(self, caller: Caller, project: Project, path: str, file: StagedUse) -> Done:
@@ -99,7 +105,7 @@ class ChangeService:
         def check(tree: Tree) -> None:
             FilePolicy.current(tree, path, file.expected or "")
 
-        title = f"上传新版本：{PurePosixPath(path).name}"
+        title = t("commit.uploadVersion", name=PurePosixPath(path).name)
         return await self._save_uploads(caller, project, title, {path: file}, check)
 
     async def _save_uploads(
@@ -120,7 +126,7 @@ class ChangeService:
             check(tree)
             writes = await self._uploads.writes(caller, uuid, tree, staged, stored)
             only = next(iter(files)) if len(files) == 1 else None
-            return Draft(CommitMessage(title), writes, only)
+            return Draft(CommitMessage(localize(title)), writes, only)
 
         done = await self._saver.save(caller, project, plan)
         await self._uploads.drop(caller, [f.id for f in files.values()])
@@ -135,11 +141,11 @@ class ChangeService:
             clean = f"{clean}{before.suffix}"
         to = str(before.with_name(clean))
         if to == path:
-            raise Invalid("FILE_NAME_INVALID", "请输入新的名称")
+            raise Invalid("FILE_NAME_INVALID", t("file.nameRequired"))
 
         async def plan(tree: Tree) -> Draft:
             entry = FilePolicy.current(tree, path, expected)
-            FilePolicy.not_home(tree, entry, "重命名")
+            FilePolicy.not_home(tree, entry, t("file.homeRename"))
             FilePolicy.free(tree, to)
             linked = await self._mentioning(project.project_uuid, tree, before.name)
             changed = await asyncio.to_thread(LinkRewriter.moved, linked, path, to)
@@ -148,8 +154,8 @@ class ChangeService:
                 FileWrite(to, own.encode() if own is not None else None, expected, path),
                 *self._linked(tree, changed),
             ]
-            message = CommitMessage(f"重命名：{before.name} 改为 {clean}")
-            return Draft(message, writes, to, sorted(changed))
+            title = t("commit.rename", before=before.name, after=clean)
+            return Draft(CommitMessage(localize(title)), writes, to, sorted(changed))
 
         return await self._saver.save(caller, project, plan)
 
@@ -158,11 +164,12 @@ class ChangeService:
 
         async def plan(tree: Tree) -> Draft:
             entry = FilePolicy.current(tree, path, expected)
-            FilePolicy.not_home(tree, entry, "删除")
+            FilePolicy.not_home(tree, entry, t("file.homeDelete"))
             linked = await self._mentioning(project.project_uuid, tree, name)
             changed = await asyncio.to_thread(LinkRewriter.removed, linked, path)
             writes = [FileWrite(path, None, expected), *self._linked(tree, changed)]
-            return Draft(CommitMessage(f"删除：{name}"), writes, None, sorted(changed))
+            title = t("commit.delete", name=name)
+            return Draft(CommitMessage(localize(title)), writes, None, sorted(changed))
 
         return await self._saver.save(caller, project, plan)
 
@@ -200,7 +207,7 @@ class ChangeService:
             return HistoryPage([], None)
         at = Cursor(head or "", path) if cursor is None else Cursor.load(cursor)
         if at is None:
-            raise Invalid("CURSOR_INVALID", "翻页的位置不对，请重新打开修改记录")
+            raise Invalid("CURSOR_INVALID", t("history.badCursor"))
         log = await self._host.log(project, at.start, path=at.path, page=at.page)
         items = [HistoryEntry.of(c, at.path) for c in log.items]
         if log.more:

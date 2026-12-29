@@ -6,10 +6,11 @@ from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
-from atlas_base import utcnow
+from atlas_base import said, utcnow
 
 from ..db.models import AnyService, AnyTool, McpTool
 from ..errors import Invalid, TooSoon
+from ..i18n import t
 from ..params import DISCOVERY_TIMEOUT_S, MANUAL_REFRESH_MIN_S, REFRESH_INTERVAL_S, gateway_config
 from ..upstream import DiscoveryFailed
 from ..upstream.gateway import UpstreamGateway
@@ -51,27 +52,27 @@ class DefinitionSync:
 
     async def refresh(self, row: AnyService, *, manual: bool = False) -> list[str]:
         if row.kind != ServiceKind.MCP:
-            raise Invalid("只有 MCP 代理的服务从上游拉取工具定义")
+            raise Invalid(t("refresh.proxyOnly"))
         config = gateway_config()
         if manual and row.fetched_at is not None:
             since = (utcnow() - row.fetched_at).total_seconds()
             least = await config.get(MANUAL_REFRESH_MIN_S)
             if since < least:
-                raise TooSoon(f"{least} 秒内只能刷新一次", service=row.name)
+                raise TooSoon(t("refresh.tooSoon", count=least), service=row.name)
         timeout = await config.get(DISCOVERY_TIMEOUT_S)
         try:
             found = await self._upstream.discover(row.upstream_spec(), timeout_s=timeout)
             error = None
         except DiscoveryFailed as exc:
-            found, error = None, str(exc)
+            found, error = None, said(exc)
         await self._repo.lock(row)
         row.fetched_at = utcnow()
         row.refresh_claimed_at = None
         if found is None:
             logger.warning("MCP 服务 %s 刷新失败，继续使用旧定义：%s", row.name, error)
-            row.fetch_error = error
+            row.fetch_problem = error
             return []
-        row.fetch_error = None
+        row.fetch_problem = None
         return await self.apply(row, [normalize(row.name, t) for t in found.tools])
 
     async def apply(self, svc: AnyService, defs: Sequence[ToolDefinition]) -> list[str]:

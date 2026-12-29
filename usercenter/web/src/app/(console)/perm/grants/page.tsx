@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
 
+import { t } from "@/i18n";
 import {
   buildDeptTree,
   SquareIcon,
@@ -57,7 +58,7 @@ function BySubject() {
   );
   return (
     <>
-      <PageHead title="授权" sub="按对象授权：选一个部门或人，看它有哪些岗位、角色，以及从哪来。" />
+      <PageHead title={t("grant.title")} sub={t("grant.byTarget")} />
       <div className="uc-split">
         <div className="uc-panel">
           <div className="uc-panel-head">
@@ -67,8 +68,8 @@ function BySubject() {
               value={mode}
               onChange={(v) => (setMode(v as "dept" | "user"), setSubject(null))}
               options={[
-                { value: "dept", label: "组织" },
-                { value: "user", label: "人员" },
+                { value: "dept", label: t("grant.org") },
+                { value: "user", label: t("grant.people") },
               ]}
             />
           </div>
@@ -89,7 +90,7 @@ function BySubject() {
               <div style={{ padding: 4 }}>
                 <UserSelect digital value={current?.type === "user" ? current.id : undefined} onChange={(v) => v && setSubject({ type: "user", id: v as string })} />
                 <div className="uc-sub" style={{ marginTop: 8 }}>
-                  可以搜到数字员工（智能体的身份）。
+                  {t("grant.searchHint")}
                 </div>
               </div>
             )}
@@ -98,7 +99,7 @@ function BySubject() {
         {current ? (
           <SubjectPanel subject={current} onJump={(s) => (setMode(s.type), setSubject(s))} />
         ) : (
-          <Card>{mode === "user" ? <Empty description="先在左边搜一个人" /> : <Empty description="先在左边选一个部门" />}</Card>
+          <Card>{mode === "user" ? <Empty description={t("grant.pickPerson")} /> : <Empty description={t("grant.pickDept")} />}</Card>
         )}
       </div>
     </>
@@ -140,10 +141,10 @@ function SubjectPanel({ subject, onJump }: { subject: Subject; onJump: (s: Subje
         error={data.error}
         onRetry={() => void data.refetch()}
         dataSource={rows}
-        empty={kind === "role" ? "没有角色" : "没有岗位"}
+        empty={kind === "role" ? t("grant.noRoles") : t("grant.noPositions")}
         columns={[
           {
-            title: kind === "role" ? "角色" : "岗位",
+            title: kind === "role" ? t("common.role") : t("position.one"),
             render: (_, g) => (
               <>
                 <b>{g.target.name}</b>
@@ -152,25 +153,25 @@ function SubjectPanel({ subject, onJump }: { subject: Subject; onJump: (s: Subje
             ),
           },
           {
-            title: "来源",
+            title: t("common.source"),
             render: (_, g) => (
               <>
                 <span>
                   {own.includes(g) ? (
                     subject.type === "dept" ? (
-                      `本部门 · ${g.include_sub ? "含下级部门" : "仅本部门"}`
+                      t("grant.thisDept", { scope: g.include_sub ? t("grant.includeChildren") : t("data.onlyThis") })
                     ) : (
-                      "直接授权"
+                      t("grant.direct")
                     )
                   ) : (
                     <>
-                      继承自 <a onClick={() => onJump({ type: "dept", id: g.subject.id })}>{g.subject.name}</a>
-                      {g.include_sub ? "（含下级）" : ""}
+                      {t("grant.inheritedFrom")} <a onClick={() => onJump({ type: "dept", id: g.subject.id })}>{g.subject.name}</a>
+                      {g.include_sub ? t("grant.withChildren") : ""}
                     </>
                   )}
                 </span>
                 <div className="uc-sub">
-                  {g.granted_by ?? "系统"} · {fmtTime(g.granted_at)}
+                  {g.granted_by ?? t("app.system")} · {fmtTime(g.granted_at)}
                 </div>
               </>
             ),
@@ -185,15 +186,15 @@ function SubjectPanel({ subject, onJump }: { subject: Subject; onJump: (s: Subje
                     items={[
                       g.subject.type === "dept" && {
                         key: "sub",
-                        label: g.include_sub ? "改为仅本部门" : "改为含下级部门",
+                        label: g.include_sub ? t("grant.toOnlyThis") : t("grant.toWithChildren"),
                         onClick: () => actions.toggleSub(g),
                       },
-                      { key: "revoke", label: "撤销", danger: true, onClick: () => actions.revoke(g) },
+                      { key: "revoke", label: t("common.revoke"), danger: true, onClick: () => actions.revoke(g) },
                     ]}
                   />
                 )
               ) : (
-                <span className="uc-sub uc-nw">在来源处管理</span>
+                <span className="uc-sub uc-nw">{t("grant.manageAtSource")}</span>
               ),
           },
         ]}
@@ -203,10 +204,10 @@ function SubjectPanel({ subject, onJump }: { subject: Subject; onJump: (s: Subje
 
   const hint =
     subject.type === "dept"
-      ? "授予本部门的岗位和角色，部门成员自动获得；选「含下级」时下级部门的成员也获得。"
+      ? t("grant.deptNote")
       : digital
-        ? "数字员工只认直接授给它的角色和岗位，授给部门的对它不生效。"
-        : "有效授权 = 直接授给本人的 + 所在部门的 + 上级部门「含下级」的。";
+        ? t("grant.digitalNote")
+        : t("grant.userNote");
 
   return (
     <Space direction="vertical" size={14} style={{ width: "100%", minWidth: 0 }}>
@@ -216,7 +217,7 @@ function SubjectPanel({ subject, onJump }: { subject: Subject; onJump: (s: Subje
             <>
               <SquareIcon icon="building" size={40} />
               <div className="uc-grow">
-                <div className="uc-sub">{deptPath.join(" / ") || "根部门"}</div>
+                <div className="uc-sub">{deptPath.join(" / ") || t("org.root")}</div>
                 <h2 style={{ margin: 0, fontSize: 18 }}>{dept?.name}</h2>
               </div>
             </>
@@ -225,11 +226,11 @@ function SubjectPanel({ subject, onJump }: { subject: Subject; onJump: (s: Subje
               <PersonAvatar name={user.data?.name ?? "?"} size={40} digital={digital} />
               <div className="uc-grow">
                 <div className="uc-row">
-                  <h2 style={{ margin: 0, fontSize: 18 }}>{user.data?.name ?? "用户"}</h2>
+                  <h2 style={{ margin: 0, fontSize: 18 }}>{user.data?.name ?? t("common.user")}</h2>
                   {user.data && <StatusTag status={user.data.status} />}
                 </div>
                 <div className="uc-sub">
-                  {user.data?.account} · {digital ? `负责人 ${user.data?.owner?.name ?? "—"}` : user.data?.dept_path?.join(" / ")}
+                  {user.data?.account} · {digital ? t("org.leaderIs", { name: user.data?.owner?.name ?? "—" }) : user.data?.dept_path?.join(" / ")}
                 </div>
               </div>
             </>
@@ -237,10 +238,10 @@ function SubjectPanel({ subject, onJump }: { subject: Subject; onJump: (s: Subje
           {can("grant:manage") && (
             <Space>
               <Button icon={<Icon name="briefcase" size={14} />} onClick={() => setAdding("position")}>
-                授予岗位
+                {t("grant.addPosition")}
               </Button>
               <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setAdding("role")}>
-                授予角色
+                {t("grant.addRole")}
               </Button>
             </Space>
           )}
@@ -249,15 +250,15 @@ function SubjectPanel({ subject, onJump }: { subject: Subject; onJump: (s: Subje
           {hint}
         </div>
       </Card>
-      <Card size="small" title="岗位" extra={<span className="uc-sub">岗位的默认角色随岗位一起生效</span>} styles={{ body: { padding: 0 } }}>
+      <Card size="small" title={t("position.title")} extra={<span className="uc-sub">{t("grant.defaultRolesNote")}</span>} styles={{ body: { padding: 0 } }}>
         {table("position")}
       </Card>
-      <Card size="small" title="角色" styles={{ body: { padding: 0 } }}>
+      <Card size="small" title={t("role.title")} styles={{ body: { padding: 0 } }}>
         {table("role")}
       </Card>
       {subject.type === "user" && can("user:view") && (
         <div style={{ textAlign: "right" }}>
-          <Link href={`/${digital ? "digital" : "users"}/${subject.id}`}>查看在各应用的有效角色与来源 →</Link>
+          <Link href={`/${digital ? "digital" : "users"}/${subject.id}`}>{t("grant.seeEffective")}</Link>
         </div>
       )}
       {adding && (
@@ -294,18 +295,18 @@ function GrantItemsModal({
   const [includeSub, setIncludeSub] = useState(true);
   const positions = usePositions(kind === "position");
   async function ok() {
-    if (!ids.length) return message.warning(`请选择要授予的${kind === "role" ? "角色" : "岗位"}`);
+    if (!ids.length) return message.warning(kind === "role" ? t("grant.chooseRoles") : t("grant.choosePositions"));
     try {
       const r = await api.post("/grants", { kind, target_ids: ids, subjects: [subject], include_sub: includeSub });
       onDone();
-      message.success(`已授予 ${r.added} 项；应用刷新授权后生效`);
+      message.success(t("grant.added", { count: r.added }));
       onClose();
     } catch (e) {
       message.error(errorText(e));
     }
   }
   return (
-    <Modal open title={`${kind === "role" ? "授予角色" : "授予岗位"} · ${subjectName}`} onCancel={onClose} onOk={ok} okText="授权" width={600}>
+    <Modal open title={`${kind === "role" ? t("grant.addRole") : t("grant.addPosition")} · ${subjectName}`} onCancel={onClose} onOk={ok} okText={t("grant.title")} width={600}>
       {subject.type === "dept" && (
         <Alert
           style={{ marginBottom: 12 }}
@@ -313,9 +314,9 @@ function GrantItemsModal({
           message={
             <span className="uc-row">
               <span className="uc-grow">
-                <b>含下级部门</b>
+                <b>{t("grant.includeChildren")}</b>
                 <span className="uc-sub" style={{ marginLeft: 8 }}>
-                  下级部门的成员也获得
+                  {t("grant.includeChildrenNote")}
                 </span>
               </span>
               <Switch size="small" checked={includeSub} onChange={setIncludeSub} />
@@ -334,10 +335,10 @@ function GrantItemsModal({
               granted={granted.includes(p.id)}
               onChange={(on) => setIds(on ? [...ids, p.id] : ids.filter((x) => x !== p.id))}
               name={p.name}
-              desc={`默认角色：${p.roles.map((r) => `${r.app} · ${r.name}`).join("、") || "无"}`}
+              desc={t("position.defaultRolesAre", { roles: p.roles.map((r) => `${r.app} · ${r.name}`).join(t("common.listSeparator")) || t("common.none") })}
             />
           ))}
-          {!positions.data?.length && <Empty description="还没有岗位" />}
+          {!positions.data?.length && <Empty description={t("position.noneYet")} />}
         </div>
       )}
     </Modal>

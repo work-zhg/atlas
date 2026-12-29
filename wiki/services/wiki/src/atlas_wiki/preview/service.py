@@ -8,6 +8,7 @@ from atlas_lifecycle import Background
 
 from ..content import ContentKeys, ContentService, FileKind, StoredFile, kind_of
 from ..errors import NotFound, WikiError
+from ..i18n import t
 from ..locks import Locks
 from ..params import Limiter, Limits
 from ..repo import TreeEntry
@@ -60,7 +61,7 @@ class PreviewService:
         limits = await self._limits.load()
         if entry.size > limits.file_bytes:
             most = limits.file_bytes // (1024 * 1024)
-            return Preview.failed(previewer.view, f"文件超过 {most} MB，请下载后查看")
+            return Preview.failed(previewer.view, t("preview.tooLarge", most=most))
         source = self._source(project, commit, entry)
         if not previewer.keep:
             return (await previewer.make(source, limits))[0]
@@ -70,7 +71,7 @@ class PreviewService:
         if not previewer.slow:
             return await self._make(previewer, source, key, entry, limits)
         if not await previewer.ready():
-            return Preview.failed(previewer.view, "预览服务暂不可用，请稍后再试")
+            return Preview.failed(previewer.view, t("preview.unavailable"))
         self._start(previewer, source, key, entry, limits)
         return Preview.running(previewer.view)
 
@@ -117,7 +118,7 @@ class PreviewService:
     async def converted(self, entry: TreeEntry) -> StoredFile:
         found = await self._content.store.open(ContentKeys.blob(entry.blob_id, _PDF))
         if found is None:
-            raise NotFound("PREVIEW_NOT_READY", "预览还没有生成，请重新打开这个文件")
+            raise NotFound("PREVIEW_NOT_READY", t("preview.notReady"))
         return found
 
     async def warm(self, project: UUID, commit: str, entries: Sequence[TreeEntry]) -> None:

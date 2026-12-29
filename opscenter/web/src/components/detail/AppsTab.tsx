@@ -5,6 +5,7 @@ import { DataTable, errorText, NameCell } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Switch, Tag } from "antd";
 
+import { t } from "@/i18n";
 import type { TenantApp } from "@/lib/types";
 
 export function AppsTab({ tenantId, admin }: { tenantId: string; admin: boolean }) {
@@ -16,7 +17,7 @@ export function AppsTab({ tenantId, admin }: { tenantId: string; admin: boolean 
     try {
       await uc.put(`/tenants/${tenantId}/apps/${appId}`, { enabled });
       await qc.invalidateQueries({ queryKey: ["tenant-apps", tenantId] });
-      message.success(enabled ? "已启用" : "已停用");
+      message.success(enabled ? t("common.enabled") : t("common.disabled"));
     } catch (e) {
       message.error(errorText(e));
     }
@@ -29,22 +30,22 @@ export function AppsTab({ tenantId, admin }: { tenantId: string; admin: boolean 
       error={q.error}
       onRetry={() => void q.refetch()}
       dataSource={q.data}
-      empty="暂无应用"
+      empty={t("apps.none")}
       columns={[
         {
-          title: "应用",
+          title: t("common.app"),
           minWidth: 200,
-          render: (_, r) => <NameCell name={r.app.name} sub={r.app.code} mono tags={r.app.status !== "active" && <Tag>应用已停用</Tag>} />,
+          render: (_, r) => <NameCell name={r.app.name} sub={r.app.code} mono tags={r.app.status !== "active" && <Tag>{t("apps.disabled")}</Tag>} />,
         },
         {
-          title: "启用",
+          title: t("common.enable"),
           width: 90,
           render: (_, r) => (
             <Switch
               checked={r.enabled}
               disabled={!admin}
               title={admin ? undefined : NO_WRITE}
-              aria-label={`启用 ${r.app.name}`}
+              aria-label={t("apps.enable", { name: r.app.name })}
               onChange={(on) => void toggle(r.app.id, on)}
             />
           ),

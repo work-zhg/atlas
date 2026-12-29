@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 
 import "@ant-design/v5-patch-for-react-19";
+import { LanguageScript } from "@atlas/site";
 
 import { AuthGate } from "@/components/AuthGate";
 import { AppShell } from "@/components/shell/AppShell";
@@ -20,8 +21,9 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="zh-CN">
+    <html lang="zh-CN" suppressHydrationWarning>
       <body>
+        <LanguageScript />
         <Providers>
           <AuthGate>
             <AppShell>{children}</AppShell>

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..i18n import t
 from ..instances import HostKind
 
 __all__ = ["Role", "RoleSet"]
@@ -57,35 +58,39 @@ _SETS = {
         HostKind.GITLAB,
         (
             Role(
-                "minimal_access", "最小访问", "Minimal Access", "只能看到项目存在", grantable=False
+                "minimal_access",
+                t("role.minimalAccess"),
+                "Minimal Access",
+                t("role.minimalAccessHint"),
+                grantable=False,
             ),
-            Role("guest", "访客", "Guest", "只能看议题、Wiki"),
-            Role("planner", "规划者", "Planner", "能管议题和规划", grantable=False),
-            Role("reporter", "报告者", "Reporter", "能拉代码、看合并请求"),
-            Role("developer", "开发者", "Developer", "能推分支、提合并请求"),
-            Role("maintainer", "维护者", "Maintainer", "能管理成员、保护分支"),
-            Role("owner", "所有者", "Owner", "能删除、转移"),
+            Role("guest", t("role.guest"), "Guest", t("role.guestHint")),
+            Role("planner", t("role.planner"), "Planner", t("role.plannerHint"), grantable=False),
+            Role("reporter", t("role.reporter"), "Reporter", t("role.reporterHint")),
+            Role("developer", t("role.developer"), "Developer", t("role.developerHint")),
+            Role("maintainer", t("role.maintainer"), "Maintainer", t("role.maintainerHint")),
+            Role("owner", t("role.owner"), "Owner", t("role.ownerHint")),
         ),
         manage="maintainer",
     ),
     HostKind.GITHUB: RoleSet(
         HostKind.GITHUB,
         (
-            Role("read", "读取", "Read", "能拉代码、提议题"),
-            Role("triage", "分类", "Triage", "能管理议题和 PR"),
-            Role("write", "写入", "Write", "能推代码"),
-            Role("maintain", "维护", "Maintain", "能改仓库设置（不含危险操作）"),
-            Role("admin", "管理", "Admin", "完全控制，能管理成员"),
+            Role("read", t("role.read"), "Read", t("role.readIssuesHint")),
+            Role("triage", t("role.triage"), "Triage", t("role.triageHint")),
+            Role("write", t("role.write"), "Write", t("role.writeHint")),
+            Role("maintain", t("role.maintain"), "Maintain", t("role.maintainHint")),
+            Role("admin", t("role.manage"), "Admin", t("role.manageHint")),
         ),
         manage="admin",
     ),
     HostKind.GITEA: RoleSet(
         HostKind.GITEA,
         (
-            Role("read", "读取", "Read", "能拉代码"),
-            Role("write", "写入", "Write", "能推代码"),
-            Role("admin", "管理员", "Admin", "能管理仓库和成员"),
-            Role("owner", "所有者", "Owner", "仓库的主人", grantable=False),
+            Role("read", t("role.read"), "Read", t("role.readHint")),
+            Role("write", t("role.write"), "Write", t("role.writeHint")),
+            Role("admin", t("role.admin"), "Admin", t("role.adminHint")),
+            Role("owner", t("role.owner"), "Owner", t("role.repoOwnerHint"), grantable=False),
         ),
         manage="admin",
     ),

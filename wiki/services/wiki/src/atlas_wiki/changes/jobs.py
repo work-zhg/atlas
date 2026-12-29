@@ -9,6 +9,7 @@ from atlas_servicekit import Sessions
 from atlas_tenancy import TenantSweep
 
 from ..content import ContentKeys, ContentStore
+from ..i18n import t
 from ..projects import ProjectRepository
 
 __all__ = ["CleanStagedJob"]
@@ -18,7 +19,7 @@ KEEP = timedelta(days=1)
 
 class CleanStagedJob(Job):
     type = "wiki.clean_staged"
-    description = "删掉传了一半没提交的临时文件"
+    description = t("job.dropUnfinishedUploads")
 
     def __init__(self, sessions: Sessions, store: ContentStore) -> None:
         self._sessions = sessions

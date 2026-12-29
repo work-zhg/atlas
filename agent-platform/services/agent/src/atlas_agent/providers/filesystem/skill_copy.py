@@ -9,6 +9,7 @@ from atlas_engine.contracts import SkillRef
 
 from ...domain.workspace_layout import WorkspaceLayout
 from ...errors import CapabilityUnavailable
+from ...i18n import t
 from .objects import head_or_none
 
 if TYPE_CHECKING:
@@ -75,7 +76,7 @@ class SkillResolver:
                 found = known.get((ref.slug, ref.version))
                 if found is None:
                     raise SkillUnavailable(
-                        f"技能 {ref.slug}@v{ref.version} 在技能目录里不存在或未发布"
+                        t("skill.notInCatalog", slug=ref.slug, version=ref.version)
                     )
                 storage_key = found.storage_key
                 if with_descriptions:
@@ -141,7 +142,7 @@ def _copy_one(fs: Any, meta: SkillMeta) -> None:
             break
 
     if not keys:
-        msg = f"技能 {meta.slug}@v{meta.version} 在技能区不存在"
+        msg = t("skill.notInStore", slug=meta.slug, version=meta.version)
         raise SkillUnavailable(msg)
 
     for key in keys:

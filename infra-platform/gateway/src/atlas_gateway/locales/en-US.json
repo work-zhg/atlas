@@ -1,0 +1,15 @@
+{
+  "login.accountBlocked": "Too many failed sign-ins for this account. Try again in about {minutes} min.",
+  "login.changePasswordFirst": "Please change your password first",
+  "login.expired": "Your session has expired",
+  "login.invalid": "Your sign-in is no longer valid. Please sign in again.",
+  "login.malformed": "The sign-in credentials are in the wrong format",
+  "login.networkBlocked": "Too many failed sign-ins from this network. Try again in about {minutes} min.",
+  "login.required": "Please sign in",
+  "login.unavailable": "Sign-in is temporarily unavailable. Please try again later.",
+  "request.csrfFailed": "Request verification failed. Refresh the page and try again.",
+  "request.invalidPath": "The request path is invalid",
+  "request.notFound": "This address doesn't exist",
+  "request.systemBusy": "The system is busy. Please try again later.",
+  "request.tooLarge": "The upload is too large"
+}

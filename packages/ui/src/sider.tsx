@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+import { t } from "./i18n";
 import { usePhone } from "./hooks";
 import { Icon } from "./icon";
 import styles from "./sider.module.css";
@@ -34,7 +35,7 @@ export function useSider(key: string, tight = false): Sider {
 }
 
 export function SiderButton({ sider }: { sider: Sider }) {
-  const label = sider.min ? "展开菜单" : "收起菜单";
+  const label = sider.min ? t("common.expandMenu") : t("common.collapseMenu");
   return (
     <button type="button" className={styles.button} title={label} aria-label={label} aria-expanded={!sider.min} onClick={sider.toggle}>
       <Icon name="menu" size={18} />

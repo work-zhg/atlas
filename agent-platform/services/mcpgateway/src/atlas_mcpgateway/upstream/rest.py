@@ -9,10 +9,12 @@ from urllib.parse import quote
 
 import httpx
 import yaml
+from atlas_base import joined, localize
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind
 
 from ..errors import Invalid
+from ..i18n import t
 from . import DiscoveryFailed, UpstreamUnavailable, describe_error, tool_result, trace_headers
 from .kinds import Effect
 from .spec import Discovered, ToolBinding, UpstreamAuth, UpstreamSpec
@@ -84,9 +86,9 @@ async def fetch_spec(
     try:
         r = await http.get(url, headers=dict(headers), params=dict(query), timeout=timeout_s)
     except httpx.HTTPError as exc:
-        raise DiscoveryFailed(f"取不到接口定义：{describe_error(exc)}") from exc
+        raise DiscoveryFailed(t("rest.definitionFailed", exc=describe_error(exc))) from exc
     if r.status_code >= 400:
-        raise DiscoveryFailed(f"取接口定义返回 HTTP {r.status_code}")
+        raise DiscoveryFailed(t("rest.definitionStatus", status=r.status_code))
     return load_spec(r.text)
 
 
@@ -97,9 +99,9 @@ def load_spec(text: str) -> dict[str, Any]:
         try:
             doc = yaml.safe_load(text)
         except yaml.YAMLError as exc:
-            raise DiscoveryFailed("接口定义既不是 JSON 也不是 YAML") from exc
+            raise DiscoveryFailed(t("rest.unreadable")) from exc
     if not isinstance(doc, dict) or not isinstance(doc.get("paths"), dict):
-        raise DiscoveryFailed("不是 OpenAPI 文档（没有 paths）")
+        raise DiscoveryFailed(t("rest.notOpenApi"))
     return doc
 
 
@@ -201,9 +203,9 @@ def _operation(
         elif loc == "body":
             _body_params(doc, _deref(doc, p.get("schema") or {}), seen)
         elif loc == "formData":
-            problems.append("表单参数（formData）")
+            problems.append(t("rest.formParams"))
         elif loc == "cookie":
-            problems.append("cookie 参数")
+            problems.append(t("rest.cookieParams"))
     if not swagger2 and raw.get("requestBody"):
         body = _deref(doc, raw["requestBody"])
         content = body.get("content") or {}
@@ -213,10 +215,10 @@ def _operation(
         if json_type is not None:
             _body_params(doc, _deref(doc, content[json_type].get("schema") or {}), seen)
         elif content:
-            problems.append(f"请求体是 {next(iter(content))}")
+            problems.append(t("rest.bodyKind", kind=next(iter(content))))
     response_types = _response_types(doc, raw, swagger2=swagger2)
     if response_types and not any(_textual(t) for t in response_types):
-        problems.append(f"响应是 {response_types[0]}，不是 JSON 或文本")
+        problems.append(t("rest.responseKind", kind=response_types[0]))
     names: set[str] = set()
     for (pname, loc), p in seen.items():
         tool_name = pname if pname not in names else f"{loc}_{pname}"
@@ -229,7 +231,7 @@ def _operation(
         name=name,
         description=description,
         params=params,
-        unsupported="；".join(problems) or None,
+        unsupported=joined(problems) or None,
     )
 
 
@@ -254,7 +256,7 @@ def _body_params(
             "in": "body",
             "type": _type(schema),
             "required": True,
-            "description": "请求体",
+            "description": localize(t("rest.body")),
             "whole": True,
         }
 
@@ -277,27 +279,25 @@ def _textual(content_type: str) -> bool:
 def validate(mapping: Mapping[str, Any]) -> dict[str, Any]:
     method = str(mapping.get("method") or "").upper()
     if method not in METHODS:
-        raise Invalid(f"Method 只能是 {'、'.join(METHODS)}")
+        raise Invalid(t("rest.badMethod", methods=list(METHODS)))
     path = str(mapping.get("path") or "").strip()
     if not path.startswith("/"):
-        raise Invalid("路径要以 / 开头")
+        raise Invalid(t("rest.badPath"))
     params: list[dict[str, Any]] = []
     names: set[str] = set()
     for raw in mapping.get("params") or []:
         name = str(raw.get("name") or "").strip()
         if not _PARAM_NAME.match(name):
-            raise Invalid(
-                f"参数名 {name!r} 不合规（字母、数字、下划线、点、连字符，字母或下划线开头）"
-            )
+            raise Invalid(t("rest.badParamName", name=repr(name)))
         if name in names:
-            raise Invalid(f"参数名重复：{name}")
+            raise Invalid(t("rest.paramRepeated", name=name))
         names.add(name)
         loc = str(raw.get("in") or "")
         if loc not in _LOCATIONS:
-            raise Invalid(f"参数 {name} 的位置只能是 {'、'.join(_LOCATIONS)}")
+            raise Invalid(t("rest.badParamPlace", name=name, locations=list(_LOCATIONS)))
         ptype = str(raw.get("type") or "string")
         if ptype not in PARAM_TYPES:
-            raise Invalid(f"参数 {name} 的类型只能是 {'、'.join(PARAM_TYPES)}")
+            raise Invalid(t("rest.badParamType", name=name, param_types=list(PARAM_TYPES)))
         params.append(
             {
                 "name": name,
@@ -313,22 +313,22 @@ def validate(mapping: Mapping[str, Any]) -> dict[str, Any]:
     path_fields = [p["field"] for p in params if p["in"] == "path"]
     missing = [h for h in holes if h not in path_fields]
     if missing:
-        raise Invalid(f"路径里的 {{{missing[0]}}} 没有对应的 path 参数")
+        raise Invalid(t("rest.pathParamMissing", name=f"{{{missing[0]}}}"))
     extra = [f for f in path_fields if f not in holes]
     if extra:
-        raise Invalid(f"path 参数 {extra[0]} 没出现在路径里")
+        raise Invalid(t("rest.pathParamUnused", extra=extra[0]))
     limit = int(mapping.get("limit_kb") or _DEFAULT_LIMIT_KB)
     if not 1 <= limit <= _MAX_LIMIT_KB:
-        raise Invalid(f"结果上限要在 1–{_MAX_LIMIT_KB} KB 之间")
+        raise Invalid(t("rest.badLimit", max_limit_kb=_MAX_LIMIT_KB))
     pick = str(mapping.get("pick") or "").strip()
     if pick and not re.match(r"^\$(\.[A-Za-z0-9_-]+|\[\d+\])*$", pick):
-        raise Invalid("只取响应里的字段：写成 $.items、$.data.list[0] 这样")
+        raise Invalid(t("rest.badPick"))
     return {"method": method, "path": path, "params": params, "pick": pick, "limit_kb": limit}
 
 
 def check_name(name: str) -> None:
     if not _TOOL_NAME.match(name):
-        raise Invalid("工具名：小写字母开头，只能有小写字母、数字、下划线，不超过 64 个字符")
+        raise Invalid(t("rest.badToolName"))
 
 
 def _pick(data: Any, expr: str) -> Any:
@@ -349,7 +349,7 @@ def _limit(text: str, limit_kb: int) -> str:
     cap = limit_kb * 1024
     if len(text) <= cap:
         return text
-    return text[:cap] + f"\n…（结果超过 {limit_kb} KB，已截断）"
+    return text[:cap] + localize(t("result.cut", limit_kb=limit_kb))
 
 
 async def call(

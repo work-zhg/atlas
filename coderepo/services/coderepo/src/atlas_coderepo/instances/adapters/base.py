@@ -9,6 +9,7 @@ import httpx
 from atlas_netguard import AddressBlocked, AddressUnresolvable
 
 from ...errors import Conflict, InstanceFailed, Invalid, NotFound, NotSupported
+from ...i18n import t
 from ..host import InviteState
 from ..kinds import Capability, HostKind
 from ..model import Health
@@ -84,32 +85,33 @@ class HttpHost:
                 await r.aread()
         except AddressBlocked as exc:
             logger.warning("%s 的地址不许连：%s", title, exc)
-            await self._report(Health.UNREACHABLE, "地址在平台内部网络里，不能连接")
+            await self._report(Health.UNREACHABLE, t("host.internalAddressShort"))
             raise Invalid(
                 "ADDRESS_BLOCKED",
-                "这个地址在平台内部网络里，不能连接。确实要接入的，请平台运维把它加进"
-                "系统参数 host.allowed_networks",
+                t("host.internalAddress"),
             ) from exc
         except (httpx.HTTPError, AddressUnresolvable) as exc:
             logger.warning("%s 连不上：%r", title, exc)
             reason = _why(exc)
             await self._report(Health.UNREACHABLE, reason)
-            raise InstanceFailed("INSTANCE_UNREACHABLE", f"{title} 连不上：{reason}") from exc
+            raise InstanceFailed(
+                "INSTANCE_UNREACHABLE", t("host.unreachable", title=title, reason=reason)
+            ) from exc
         if self._rate_limited(r):
-            raise InstanceFailed("INSTANCE_RATE_LIMITED", f"{title} 限流了，请稍后再试")
+            raise InstanceFailed("INSTANCE_RATE_LIMITED", t("host.rateLimited", title=title))
         if r.status_code >= 500:
-            reason = f"{title} 返回 {r.status_code}"
+            reason = t("host.returned", title=title, status=r.status_code)
             await self._report(Health.UNREACHABLE, reason)
-            raise InstanceFailed("INSTANCE_UNREACHABLE", f"{reason}，请稍后再试")
+            raise InstanceFailed("INSTANCE_UNREACHABLE", t("host.tryLater", reason=reason))
         if r.status_code == 401 or (r.status_code == 403 and forbidden_is_token):
-            reason = f"{r.status_code}：{error_text(r)}"[:300]
+            reason = f"{r.status_code}: {error_text(r)}"[:300]
             await self._report(Health.UNAUTHORIZED, reason)
             raise InstanceFailed(
                 "INSTANCE_UNAUTHORIZED",
-                f"{title} 拒绝了本系统的令牌（{reason}）：请实例管理员更新令牌",
+                t("host.tokenRejected", title=title, reason=reason),
             )
         if r.has_redirect_location:
-            raise NotFound("NOT_FOUND_ON_INSTANCE", f"{title} 上的这个对象已经改名或搬走了")
+            raise NotFound("NOT_FOUND_ON_INSTANCE", t("host.moved", title=title))
         if r.status_code < 400:
             await self._report(Health.OK, None)
         return r
@@ -136,7 +138,9 @@ class HttpHost:
     async def get_json(self, path: str, **kw: Any) -> Any:
         r = await self.request("GET", path, **kw)
         if r.status_code == 404:
-            raise NotFound("NOT_FOUND_ON_INSTANCE", f"{self.kind.label} 上没有找到：{path}")
+            raise NotFound(
+                "NOT_FOUND_ON_INSTANCE", t("host.notFound", label=self.kind.label, path=path)
+            )
         if r.status_code >= 400:
             raise self.rejected(r)
         return r.json()
@@ -175,7 +179,7 @@ class HttpHost:
     def rejected(self, r: httpx.Response) -> Invalid:
         return Invalid(
             "INSTANCE_REJECTED",
-            f"{self.kind.label} 拒绝了（{r.status_code}）：{error_text(r)}",
+            t("host.rejected", label=self.kind.label, status=r.status_code, error=error_text(r)),
             status=r.status_code,
         )
 
@@ -183,7 +187,7 @@ class HttpHost:
         return NotSupported(self.kind.cannot_reason(cap), capability=cap.value)
 
     async def invite(self, username: str) -> Any:
-        raise NotSupported(f"{self.kind.label} 能直接建账号，不需要邀请")
+        raise NotSupported(t("host.noInviteNeeded", label=self.kind.label))
 
     async def invite_state(self, user_id: str) -> InviteState:
         return InviteState.ACCEPTED
@@ -203,10 +207,10 @@ class HttpHost:
 
 def _why(exc: Exception) -> str:
     if isinstance(exc, httpx.TimeoutException):
-        return "等了太久没有回应"
+        return t("host.timedOut")
     if isinstance(exc, AddressUnresolvable):
-        return "域名解析不到地址"
-    return "地址连接不上，或者对方断开了连接"
+        return t("host.unresolved")
+    return t("host.connectFailed")
 
 
 def error_text(r: httpx.Response) -> str:

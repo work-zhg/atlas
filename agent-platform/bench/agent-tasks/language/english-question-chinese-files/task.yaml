@@ -1,0 +1,12 @@
+category: dialog
+tags: [language, english]
+locale: en-US
+instruction: |
+  policy.md is our travel policy. What is the hotel limit per night in Shanghai, and by when do I have to
+  submit the expense report without needing extra approval?
+  Write the two numbers to answer.txt as "limit,days" (for example: 100,7), then explain the rules to me briefly.
+expect:
+  - desc: 用英文回答（人名、文件名、引用的原文可以是中文）
+    metric: reply_chinese_pct
+    count: "<=25"
+budget: {wall_s: 600}

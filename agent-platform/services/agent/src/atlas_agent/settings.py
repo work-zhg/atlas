@@ -9,12 +9,14 @@ from atlas_appconfig import code_default, param
 from atlas_servicekit import ServiceSettings, repo_root
 from pydantic import AfterValidator, Field, SecretStr, field_validator
 
+from .i18n import t
+
 
 def _known_timezone(value: str) -> str:
     try:
         ZoneInfo(value)
     except ZoneInfoNotFoundError as exc:
-        raise ValueError(f"未知的时区：{value}") from exc
+        raise ValueError(t("param.unknownTimezone", value=value)) from exc
     return value
 
 
@@ -137,58 +139,52 @@ class Settings(ServiceSettings):
     model_timeout_s: float = param(
         120.0,
         name="model.timeout_s",
-        description="单次模型调用的超时（秒；流式时是两段数据之间的最大间隔）。不是一轮的上限",
+        description=t("param.modelTimeout"),
         gt=0,
     )
     model_platform_url: str = param(
         "http://127.0.0.1:8090",
         name="model.platform_url",
-        description="模型管理平台的集群内地址：取智能体的客户端 Key 和可用模型、平台服务模型的 Key",
+        description=t("param.modelPlatformUrl"),
         restart=True,
     )
     model_gateway_url: str = param(
         "http://127.0.0.1:8091/universal",
         name="model.gateway_url",
-        description=(
-            "模型网关通用接口的地址：模型调用都连它（Pod 里的 CLI 也连它，ANTHROPIC_BASE_URL）。"
-            "一律按 Anthropic 格式发，线路是哪种格式由网关转换"
-        ),
+        description=(t("param.modelGatewayUrl")),
     )
     model_platform_timeout_s: float = param(
-        10.0, name="model.platform_timeout_s", description="调模型管理平台的超时（秒）", gt=0
+        10.0, name="model.platform_timeout_s", description=t("param.modelPlatformTimeout"), gt=0
     )
 
     uc_base_url: str = param(
         "http://127.0.0.1:8030",
         name="uc.base_url",
-        description="用户中心开放接口的集群内地址（内网免令牌，请求头 X-Caller-App 即应用身份）",
+        description=t("param.ucUrl"),
         restart=True,
     )
     uc_app_code: str = param(
         "atlas",
         name="uc.app_code",
-        description=(
-            "本应用在用户中心的应用编码（出站请求头 X-Caller-App）。不是显示名："
-            "要改时与用户中心里的编码一起改"
-        ),
+        description=(t("param.ucAppCode")),
         restart=True,
     )
     authz_snapshot_ttl_s: float = param(
         300.0,
         name="uc.authz_ttl_s",
-        description="授权快照（操作码 / 菜单 / 账号状态）的进程内缓存秒数：收回授权最多滞后这么久",
+        description=t("param.authzCache"),
         ge=0,
     )
     kms_url: str = param(
         "http://127.0.0.1:8110",
         name="kms.url",
-        description="密钥管理服务的集群内地址：沙箱 execd、bridge 令牌交它加解密",
+        description=t("param.kmsUrl"),
         restart=True,
     )
     kms_rewrap_interval_s: float = param(
         86_400.0,
         name="kms.rewrap_interval_s",
-        description="多久把旧版本加密的令牌换新一次（秒，KMS 每年轮换）；0 = 不做",
+        description=t("param.kmsRewrap"),
         ge=0,
         restart=True,
     )
@@ -196,254 +192,231 @@ class Settings(ServiceSettings):
     prompt_timezone: Annotated[str, AfterValidator(_known_timezone)] = param(
         "Asia/Shanghai",
         name="prompt.timezone",
-        description="系统提示词里「今天是哪天」按这个时区算（IANA 名，如 Asia/Shanghai）",
+        description=t("param.timezone"),
     )
     prompt_cache_ttl: Literal["5m", "1h"] = param(
         "5m",
         name="prompt.cache_ttl",
-        description=(
-            "前缀缓存的有效期（5m 或 1h）：缓存标记按它打；距上次回复超过它，缓存必然失效，"
-            "顺手清旧工具结果"
-        ),
+        description=(t("param.cacheTtl")),
     )
     context_result_limit_tokens: int = param(
         32_000,
         name="context.result_limit_tokens",
-        description="单条工具结果的上限（token，约 2.5 字符一个）：超过就外置成文件",
+        description=t("param.resultLimit"),
         ge=1_000,
     )
     context_batch_cap_tokens: int = param(
         80_000,
         name="context.batch_cap_tokens",
-        description="一批工具结果的总量上限（token）：超过时从最大的开始外置",
+        description=t("param.resultsLimit"),
         ge=1_000,
     )
     context_window_fallback: int = param(
         128_000,
         name="context.window_fallback",
-        description="模型平台里查不到窗口时按这个窗口清理和压缩（token；偏保守：猜小了只是压得早）",
+        description=t("param.windowFallback"),
         ge=8_000,
     )
     deferred_tools_min_count: int = param(
         20,
         name="context.deferred_tools_min_count",
-        description="MCP 工具超过这么多个时改为按需加载（tool_search）",
+        description=t("param.mcpToolsDeferred"),
         ge=1,
     )
     deferred_tools_min_tokens: int = param(
         10_000,
         name="context.deferred_tools_min_tokens",
-        description="MCP 工具定义总量超过这么多 token 时改为按需加载（tool_search）",
+        description=t("param.mcpTokensDeferred"),
         ge=1,
     )
     titling_timeout_s: float = param(
-        15.0, name="title.timeout_s", description="生成会话标题的超时（秒），超时用问题开头", gt=0
+        15.0, name="title.timeout_s", description=t("param.titleTimeout"), gt=0
     )
     approval_judge_timeout_s: float = param(
         60.0,
         name="judge.timeout_s",
-        description="自动模式判断器一次判断（含复核）的超时（秒）。超时退回请示用户",
+        description=t("param.judgeTimeout"),
         gt=0,
     )
 
     max_concurrent_runs: int = param(
         32,
         name="run.max_concurrent",
-        description=(
-            "本实例同时执行的 run 上限。满了就不接（run 留在库里给别的实例的兜底任务），挂起的不占"
-        ),
+        description=(t("param.runsPerInstance")),
         ge=0,
     )
     run_lease_s: float = param(
         30.0,
         name="run.lease_s",
-        description=(
-            "run 租约时长（秒）：持有者每 1/3 周期续一次，进程死掉后最多这么久被别的实例接管。"
-            "不是 run 的时长上限"
-        ),
+        description=(t("param.runLease")),
         gt=0,
         restart=True,
     )
     run_recovery_interval_s: float = param(
         10.0,
         name="run.recovery_interval_s",
-        description=(
-            "兜底任务的间隔（秒）：满了没接的、发版交出来的、崩溃后租约过期的 run 都靠它接走"
-        ),
+        description=(t("param.recoveryInterval")),
         gt=0,
         restart=True,
     )
     run_recovery_queued_s: float = param(
         5.0,
         name="run.recovery_queued_s",
-        description="排队超过这么久（秒）还没人接，才算兜底候选（不和请求那条路抢刚排队的）",
+        description=t("param.queuedFor"),
         ge=0,
     )
     drain_timeout_s: float = param(
         60.0,
         name="run.drain_timeout_s",
-        description=(
-            "停机时等 run 走到安全点交接的上限（秒）。要小于 Pod 的 terminationGracePeriodSeconds"
-        ),
+        description=(t("param.drainTimeout")),
         gt=0,
     )
     run_events_ttl_s: int = param(
         86_400,
         name="run.events_ttl_s",
-        description="run 事件流在 Redis 里留多久（秒）",
+        description=t("param.eventsTtl"),
         ge=60,
         restart=True,
     )
     sse_heartbeat_s: int = param(
-        15, name="sse.heartbeat_s", description="会话流的心跳间隔（秒）", ge=1
+        15, name="sse.heartbeat_s", description=t("param.streamHeartbeat"), ge=1
     )
     sse_thread_replay_events: int = param(
         500,
         name="sse.thread_replay_events",
-        description=(
-            "会话流首次订阅时最多回放多少条历史事件（只作用于首连；带游标的重连补齐缺口不受它限）"
-        ),
+        description=(t("param.streamReplay")),
         ge=1,
     )
     sse_max_connections: int = param(
         200,
         name="sse.max_connections",
-        description="单个进程允许的并发 SSE 连接数；超了对新连接明确 503（可重试）",
+        description=t("param.streamsPerProcess"),
         ge=1,
         restart=True,
     )
     maintainer_lease_s: float = param(
         30.0,
         name="maintainer.lease_s",
-        description="维护者（全局单例任务）的选主租约（秒）",
+        description=t("param.maintainerLease"),
         gt=0,
         restart=True,
     )
     pod_reap_interval_s: float = param(
-        600.0, name="maintainer.pod_reap_interval_s", description="孤儿 Pod 回收的间隔（秒）", gt=0
+        600.0, name="maintainer.pod_reap_interval_s", description=t("param.orphanInterval"), gt=0
     )
     subagent_max_running: int = param(
         3,
         name="subagent.max_running",
-        description="同时执行（排队 / 运行中）的 SubAgent 上限；挂起中的不算",
+        description=t("param.subagentsRunning"),
         ge=1,
     )
     subagent_max_per_run: int = param(
         6,
         name="subagent.max_per_run",
-        description="一轮（整棵 run 树）累计可派出的 SubAgent 数（层数不设上限，靠它防无限派）",
+        description=t("param.subagentsPerRun"),
         ge=1,
     )
 
     sandbox_enabled: bool = param(
         False,
         name="sandbox.enabled",
-        description="原生智能体的 Shell 沙箱。关着时勾了 bash 的智能体在装配期明确报错",
+        description=t("param.sandboxOn"),
     )
     opensandbox_sbx_url: str = param(
         "http://opensandbox-sbx:8080",
         name="sandbox.server_url",
-        description="原生沙箱的 OpenSandbox lifecycle server（opensandbox-sbx）地址",
+        description=t("param.sandboxUrl"),
         restart=True,
     )
     opensandbox_bench_url: str = param(
         "",
         name="sandbox.bench_server_url",
-        description=(
-            "评测档沙箱（root、根可写，只给评测用）的 lifecycle server 地址；空 = 没有评测档"
-        ),
+        description=(t("param.benchUrl")),
         restart=True,
     )
     opensandbox_timeout_s: float = param(
         200.0,
         name="sandbox.timeout_s",
-        description="建沙箱等它 Running 的上限（秒），要盖过 OpenSandbox 侧的创建超时",
+        description=t("param.sandboxStart"),
         gt=0,
         restart=True,
     )
     sandbox_event_retention_days: int = param(
-        90, name="sandbox.event_retention_days", description="沙箱生命周期日志保留多少天", ge=1
+        90, name="sandbox.event_retention_days", description=t("param.sandboxLogDays"), ge=1
     )
     sandbox_default_image: str = param(
         "atlas-sandbox:dev",
         name="sandbox.default_image",
-        description="原生沙箱的默认镜像",
+        description=t("param.sandboxImage"),
         restart=True,
     )
     sandbox_cpu_request: str = param(
-        "250m", name="sandbox.cpu_request", description="每个原生沙箱的 CPU request（如 250m）"
+        "250m", name="sandbox.cpu_request", description=t("param.sandboxCpuRequest")
     )
     sandbox_cpu_limit: str = param(
-        "2", name="sandbox.cpu_limit", description="每个原生沙箱的 CPU limit（如 2）"
+        "2", name="sandbox.cpu_limit", description=t("param.sandboxCpuLimit")
     )
     sandbox_memory_request: str = param(
-        "512Mi", name="sandbox.memory_request", description="每个原生沙箱的内存 request（如 512Mi）"
+        "512Mi", name="sandbox.memory_request", description=t("param.sandboxMemoryRequest")
     )
     sandbox_memory_limit: str = param(
-        "4Gi", name="sandbox.memory_limit", description="每个原生沙箱的内存 limit（如 4Gi）"
+        "4Gi", name="sandbox.memory_limit", description=t("param.sandboxMemoryLimit")
     )
     sandbox_ephemeral_storage_limit: str = param(
         "10Gi",
         name="sandbox.ephemeral_storage_limit",
-        description=(
-            "根目录可写（开放档）时容器层最多写多少（如 10Gi），超了驱逐、下一条命令重建；空 = 不限"
-        ),
+        description=(t("param.sandboxDisk")),
     )
     sandbox_quota_per_agent: int = param(
         50,
         name="sandbox.quota_per_agent",
-        description=(
-            "每个数字员工同时存在的沙箱上限（以数字员工为权限的会话一个会话一个）；0 = 不限"
-        ),
+        description=(t("param.sandboxesPerAgent")),
         ge=0,
     )
     sandbox_create_concurrency: int = param(
         4,
         name="sandbox.create_concurrency",
-        description="同时冷启动几个沙箱 / 会话 Pod（全部实例合计，多出来的排队）；0 = 不限",
+        description=t("param.coldStarts"),
         ge=0,
         restart=True,
     )
     sandbox_idle_ttl_s: float = param(
         1800.0,
         name="sandbox.idle_ttl_s",
-        description="原生沙箱闲置多久回收（秒；没有运行中的命令、最近没有命令和文件操作）",
+        description=t("param.sandboxIdle"),
         gt=0,
     )
     sandbox_poll_min_s: float = param(
-        0.3, name="sandbox.poll_min_s", description="命令轮询的最短间隔（秒，有输出时贴着它）", gt=0
+        0.3, name="sandbox.poll_min_s", description=t("param.pollMin"), gt=0
     )
     sandbox_poll_max_s: float = param(
         2.0,
         name="sandbox.poll_max_s",
-        description="命令轮询的最长间隔（秒，没输出时放慢到它）",
+        description=t("param.pollMax"),
         gt=0,
     )
     sandbox_output_limit_bytes: int = param(
         100_000,
         name="sandbox.output_limit_bytes",
-        description="回给模型的命令输出上限（字节，头尾各一半）",
+        description=t("param.outputLimit"),
         ge=1_000,
     )
     sandbox_stall_cpu_pct: float = param(
         2.0,
         name="sandbox.stall_cpu_pct",
-        description="卡死判定：命令长时间没有新输出、且这段时间容器 CPU 一直低于它（百分比）",
+        description=t("param.stallCpu"),
         ge=0,
     )
     sandbox_usage_scope: Literal["sandbox", "node"] = param(
         "node",
         name="sandbox.usage_scope",
-        description=(
-            "execd /metrics 的 CPU 统计口径：node = 整个节点（OpenSandbox 1.1.1）；"
-            "sandbox = 沙箱自己的 cgroup（1.2.0 设了资源上限时）。整节点口径时卡死判定不下结论"
-        ),
+        description=(t("param.cpuScope")),
         restart=True,
     )
     sandbox_binding_cache_s: float = param(
         2.0,
         name="sandbox.binding_cache_s",
-        description="「这个业务绑着哪个沙箱」在进程内缓存多久（秒）",
+        description=t("param.sandboxCache"),
         ge=0,
         restart=True,
     )
@@ -451,79 +424,76 @@ class Settings(ServiceSettings):
     opensandbox_cli_url: str = param(
         "http://opensandbox-cli:8080",
         name="cli.server_url",
-        description="CLI 智能体会话 Pod 的 lifecycle server（opensandbox-cli）地址",
+        description=t("param.cliUrl"),
         restart=True,
     )
     cli_bridge_port: int = param(
         8900,
         name="cli.bridge_port",
-        description="bridge 在 Pod 内监听的端口：第 n 个槽位用它 + n",
+        description=t("param.bridgePort"),
         ge=1,
         restart=True,
     )
     cli_default_image: str = param(
         "",
         name="cli.default_image",
-        description="新建 CLI 智能体（「编程助手」模板）没填镜像时用的镜像（镜像随部署变）",
+        description=t("param.cliImage"),
     )
     cli_default_adapters: dict[str, str] = param(
         {"claude-code": "node /opt/acp-cli/bin/claude-acp"},
         name="cli.default_adapters",
-        description="新建 CLI 智能体没填适配器时，按 CLI 类型用的适配器命令",
+        description=t("param.cliAdapters"),
     )
     cli_sessions_per_pod: int = param(
         4,
         name="cli.sessions_per_pod",
-        description="一个会话 Pod 至多服务几个 CLI 会话（满了另建一个 Pod，仍受每人配额约束）",
+        description=t("param.sessionsPerPod"),
         ge=1,
     )
     cli_cpu_request: str = param(
-        "250m", name="cli.cpu_request", description="每个会话 Pod 的 CPU request"
+        "250m", name="cli.cpu_request", description=t("param.podCpuRequest")
     )
-    cli_cpu_limit: str = param("2", name="cli.cpu_limit", description="每个会话 Pod 的 CPU limit")
+    cli_cpu_limit: str = param("2", name="cli.cpu_limit", description=t("param.podCpuLimit"))
     cli_memory_request: str = param(
-        "512Mi", name="cli.memory_request", description="每个会话 Pod 的内存 request"
+        "512Mi", name="cli.memory_request", description=t("param.podMemoryRequest")
     )
     cli_memory_limit: str = param(
-        "4Gi", name="cli.memory_limit", description="每个会话 Pod 的内存 limit"
+        "4Gi", name="cli.memory_limit", description=t("param.podMemoryLimit")
     )
     cli_ephemeral_storage_limit: str = param(
-        "10Gi", name="cli.ephemeral_storage_limit", description="每个会话 Pod 的容器层写入上限"
+        "10Gi", name="cli.ephemeral_storage_limit", description=t("param.podDisk")
     )
     cli_ready_timeout_s: float = param(
         120.0,
         name="cli.ready_timeout_s",
-        description="等 bridge 就绪（拉起 agent + initialize 完成）的上限（秒）",
+        description=t("param.bridgeReady"),
         gt=0,
     )
     cli_pod_idle_ttl_s: float = param(
         3600.0,
         name="cli.pod_idle_ttl_s",
-        description="会话 Pod 闲置多久回收（秒）：会话没有没结束的 run，且最近一次结束超过这么久",
+        description=t("param.podIdle"),
         gt=0,
     )
     cli_ws_connect_timeout_s: float = param(
-        10.0, name="cli.ws_connect_timeout_s", description="连 bridge 的握手超时（秒）", gt=0
+        10.0, name="cli.ws_connect_timeout_s", description=t("param.bridgeTimeout"), gt=0
     )
     cli_prompt_idle_timeout_s: float = param(
         600.0,
         name="cli.prompt_idle_timeout_s",
-        description=(
-            "CLI 两条 update 之间的最大静默（秒，在等模型）—— CLI 卡死的唯一探测器。长会话冷算首包"
-            "可达 3 分钟，低于它会把在干活的一轮当卡死取消"
-        ),
+        description=(t("param.cliIdle")),
         gt=0,
     )
     cli_tool_idle_timeout_s: float = param(
         600.0,
         name="cli.tool_idle_timeout_s",
-        description="有工具在执行时的最大静默（秒，长命令可以很久没有输出）",
+        description=t("param.cliToolIdle"),
         gt=0,
     )
     browser_view_port: int = param(
         6080,
         name="browser.view_port",
-        description="沙箱里画面服务（websockify）的端口",
+        description=t("param.viewPort"),
         ge=1,
         restart=True,
     )
@@ -531,217 +501,202 @@ class Settings(ServiceSettings):
     memory_base_url: str = param(
         "",
         name="memory.base_url",
-        description=(
-            "记忆服务的集群内地址。空 = 没接入：不登记、不加载、不补记，「记忆」工具标为不可用"
-        ),
+        description=(t("param.memoryUrl")),
         restart=True,
     )
     memory_timeout_s: float = param(
-        10.0, name="memory.timeout_s", description="调记忆服务的超时（秒）", gt=0, restart=True
+        10.0, name="memory.timeout_s", description=t("param.memoryTimeout"), gt=0, restart=True
     )
     memory_user_scope: str = param(
         "user",
         name="memory.user_scope",
-        description="「用户」作用域在记忆服务里的编码（关联主键字段 uid，打开数据权限开关）",
+        description=t("param.memoryUserScope"),
     )
     memory_topic_max_chars: int = param(
         2_000,
         name="memory.topic_max_chars",
-        description="单个主题的大小上限（字符）：给模型的软上限，超了照样能写，由会话后补记拆小",
+        description=t("param.topicSize"),
         ge=100,
     )
     memory_resident_budget_chars: int = param(
         6_000,
         name="memory.resident_budget_chars",
-        description="常驻主题合计的预算（字符）：超过时排在后面的改为按需加载",
+        description=t("param.residentBudget"),
         ge=0,
     )
     memory_max_writes_per_run: int = param(
         8,
         name="memory.max_writes_per_run",
-        description="每轮最多写入记忆几次（保存 + 遗忘）",
+        description=t("param.memoryWrites"),
         ge=0,
     )
     memory_backfill_idle_s: float = param(
         1_800.0,
         name="memory.backfill_idle_s",
-        description="会话空闲多久后补记（秒；归档的会话不等）",
+        description=t("param.backfillIdle"),
         ge=0,
     )
     memory_backfill_scan_s: float = param(
-        60.0, name="memory.backfill_scan_s", description="多久扫一次需要补记的会话（秒）", gt=0
+        60.0, name="memory.backfill_scan_s", description=t("param.backfillInterval"), gt=0
     )
     memory_backfill_batch: int = param(
-        20, name="memory.backfill_batch", description="一次扫描最多处理几个会话", ge=1
+        20, name="memory.backfill_batch", description=t("param.backfillBatch"), ge=1
     )
     memory_backfill_min_chars: int = param(
         12,
         name="memory.backfill_min_chars",
-        description="新内容短于这么多字就跳过补记（按字符算，中文很密）",
+        description=t("param.backfillMin"),
         ge=0,
     )
     memory_backfill_input_chars: int = param(
         24_000,
         name="memory.backfill_input_chars",
-        description="送给抽取模型的会话正文上限（字符，取最近的部分）",
+        description=t("param.backfillText"),
         ge=1_000,
     )
     memory_backfill_max_writes: int = param(
-        8, name="memory.backfill_max_writes", description="一次补记最多写入几条", ge=0
+        8, name="memory.backfill_max_writes", description=t("param.backfillWrites"), ge=0
     )
     memory_backfill_max_failures: int = param(
         3,
         name="memory.backfill_max_failures",
-        description="连续失败这么多次就不再自动重试这个会话（有新消息后重新计数）",
+        description=t("param.backfillFailures"),
         ge=1,
     )
 
     mcp_gateway_url: str = param(
         "",
         name="mcp.gateway_url",
-        description=(
-            "MCP 网关的集群内地址：服务地址是 {它}/mcp/{服务名}，工具定义都从网关读。"
-            "空 = 没接入：引用了 MCP 工具的智能体保存与运行都明确报错"
-        ),
+        description=(t("param.mcpUrl")),
         restart=True,
     )
     mcp_metadata_ttl_s: float = param(
         5.0,
         name="mcp.metadata_ttl_s",
-        description="网关元数据（服务、工具定义、复核结论）的进程内缓存秒数：新接入的服务最长过这么久才选得到",
+        description=t("param.mcpMetadataCache"),
         ge=0,
         restart=True,
     )
     mcp_access_ttl_s: float = param(
         30.0,
         name="mcp.access_ttl_s",
-        description="「主体能用哪些服务 + 主体的 Key」的进程内缓存秒数",
+        description=t("param.mcpAccessCache"),
         ge=0,
         restart=True,
     )
     mcp_call_timeout_s: float = param(
         60.0,
         name="mcp.call_timeout_s",
-        description=(
-            "单次 tools/call 的上限（秒，单个服务可以单独设）。超时交给模型，不打死整个 run"
-        ),
+        description=(t("param.mcpCallTimeout")),
         gt=0,
     )
     mcp_max_result_chars: int = param(
         100_000,
         name="mcp.max_result_chars",
-        description="单个 MCP 文本结果的上限（字符）。要大于上下文的外置阈值（约 80 000 字符）",
+        description=t("param.mcpResultLimit"),
         ge=1_000,
     )
 
     skill_base_url: str = param(
         "",
         name="skill.base_url",
-        description="技能应用的集群内地址。空 = 没接入：技能引用必须带版本号，描述以 slug 兜底",
+        description=t("param.skillUrl"),
         restart=True,
     )
     skill_status_ttl_s: float = param(
         5.0,
         name="skill.status_ttl_s",
-        description="技能可变状态（状态、下架清单）的缓存秒数：紧急下架最长过这么久才生效；已发布版本的内容不受它影响",
+        description=t("param.skillStatusCache"),
         ge=0,
         restart=True,
     )
     skill_index_budget_chars: int = param(
         2000,
         name="skill.index_budget_chars",
-        description="一个智能体所挂技能描述的总长上限（字符）—— 描述常驻每一轮上下文",
+        description=t("param.skillAboutBudget"),
         ge=100,
     )
     skill_platform_services: dict[str, str] = param(
         {"wiki": "wiki"},
         name="skill.platform_services",
-        description=(
-            "技能要用的平台 MCP 服务：启用了这个技能的智能体自动装上它们的工具，"
-            "不用再到智能体里勾选。键是技能的标识，值是 MCP 网关上登记的服务名"
-        ),
+        description=t("param.skillServices"),
     )
     knowledge_base_url: str = param(
         "",
         name="knowledge.base_url",
-        description=(
-            "知识库服务的集群内地址。空 = 没接入：绑定了知识库的智能体保存与运行都会明确报错"
-        ),
+        description=(t("param.knowledgeUrl")),
     )
     knowledge_mcp_service: str = param(
         "knowledge",
         name="knowledge.mcp_service",
-        description="知识库在 MCP 网关上登记的平台服务名：CLI 智能体经网关的 /mcp/{它} 调知识库",
+        description=t("param.knowledgeMcpName"),
     )
     knowledge_timeout_s: float = param(
-        30.0, name="knowledge.timeout_s", description="调知识库的超时（秒）", gt=0
+        30.0, name="knowledge.timeout_s", description=t("param.knowledgeTimeout"), gt=0
     )
     coderepo_url: str = param(
         "",
         name="coderepo.url",
-        description="代码仓库服务的集群内地址。空 = 没接入：凭据页不显示代码仓库账号",
+        description=t("param.repoUrl"),
     )
     coderepo_timeout_s: float = param(
-        15.0, name="coderepo.timeout_s", description="调代码仓库的超时（秒）", gt=0
+        15.0, name="coderepo.timeout_s", description=t("param.repoTimeout"), gt=0
     )
     message_url: str = param(
         "",
         name="message.url",
-        description="消息服务的集群内地址。空 = 没接入：智能体页面不显示「机器人」",
+        description=t("param.messageUrl"),
         restart=True,
     )
     message_timeout_s: float = param(
         20.0,
         name="message.timeout_s",
         gt=0,
-        description="调消息服务的超时（秒）：建机器人时它要去问渠道，会慢一点",
+        description=t("param.messageTimeout"),
     )
     web_base_url: str = param(
         "",
         name="web.base_url",
-        description=(
-            "Atlas 页面的对外地址（如 https://atlas.example.com/atlas-ui）。机器人的回复和提醒里，"
-            "用它拼出对话的链接；空 = 只说「去网页上处理」，不带链接"
-        ),
+        description=(t("param.webUrl")),
     )
     bot_idle_hours: int = param(
         24,
         name="bot.idle_hours",
         ge=1,
-        description="在机器人里多久没说话（小时），再说话就开一段新对话",
+        description=t("param.botIdle"),
     )
     reminder_wait_s: int = param(
         60,
         name="reminder.wait_s",
         ge=0,
-        description="等批准、等回答过了多久（秒）没人处理，或做完以后多久没人看，才发提醒",
+        description=t("param.remindAfter"),
     )
     reminder_min_run_s: int = param(
         180,
         name="reminder.min_run_s",
         ge=0,
-        description="跑了多久（秒）以上的，做完或没做成时才发提醒",
+        description=t("param.remindTook"),
     )
     device_gateway_url: str = param(
         "",
         name="device.gateway_url",
-        description="设备网关的集群内地址。空 = 没部署：本机 CLI 智能体建不了会话（照常能配对）",
+        description=t("param.deviceUrl"),
         restart=True,
     )
     device_gateway_timeout_s: float = param(
         10.0,
         name="device.gateway_timeout_s",
-        description="调设备网关的超时（秒）",
+        description=t("param.deviceTimeout"),
         gt=0,
         restart=True,
     )
     device_pairing_ttl_s: int = param(
-        600, name="device.pairing_ttl_s", description="配对码的有效期（秒，只能用一次）", ge=60
+        600, name="device.pairing_ttl_s", description=t("param.pairingTtl"), ge=60
     )
     preview_token_ttl_s: int = param(
         3600,
         name="preview.token_ttl_s",
-        description="文件预览令牌的空闲有效期（秒）：每次命中续期，放着这么久没有请求才失效",
+        description=t("param.previewTtl"),
         ge=60,
     )
 

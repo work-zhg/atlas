@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 from atlas_netguard import IPAddress, pin
 
+from ...i18n import t
 from ..model import ConnectionSpec, DbKind, SslMode
 from .base import DbError, DbErrorKind, Driver, Probe
 
@@ -49,7 +50,7 @@ class PromSession:
     async def instant(self, promql: str, *, at: float, timeout_s: float) -> list[Series]:
         data = await self._post("query", {"query": promql, "time": str(at)}, timeout_s)
         if data.get("resultType") != "vector":
-            raise DbError(DbErrorKind.BAD_QUERY, "查询结果必须是带标签的序列")
+            raise DbError(DbErrorKind.BAD_QUERY, t("db.needSeries"))
         return [
             Series(r["metric"], [(float(r["value"][0]), _number(r["value"][1]))])
             for r in data["result"]
@@ -89,23 +90,23 @@ class PromSession:
                 async for chunk in r.aiter_bytes():
                     body += chunk
                     if len(body) > MAX_BYTES:
-                        raise DbError(DbErrorKind.TOO_LARGE, "返回数据过多")
+                        raise DbError(DbErrorKind.TOO_LARGE, t("db.tooMuch"))
         except httpx.ConnectTimeout as exc:
-            raise DbError(DbErrorKind.UNREACHABLE, "连接失败：超时") from exc
+            raise DbError(DbErrorKind.UNREACHABLE, t("db.connectTimeout")) from exc
         except httpx.TimeoutException as exc:
-            raise DbError(DbErrorKind.TIMEOUT, "查询超时") from exc
+            raise DbError(DbErrorKind.TIMEOUT, t("db.queryTimeout")) from exc
         except httpx.HTTPError as exc:
             raise DbError(
-                DbErrorKind.UNREACHABLE, f"连接失败：{exc or type(exc).__name__}"
+                DbErrorKind.UNREACHABLE, t("db.connectError", exc=exc or type(exc).__name__)
             ) from exc
         if r.status_code in (401, 403):
-            raise DbError(DbErrorKind.AUTH_FAILED, "认证失败：账号或密码错误，或无查询权限")
+            raise DbError(DbErrorKind.AUTH_FAILED, t("db.authFailed"))
         try:
             answer = json.loads(body)
             status = answer["status"]
         except (ValueError, KeyError, TypeError) as exc:
             raise DbError(
-                DbErrorKind.FAILED, f"响应异常，请确认地址为 Prometheus 服务（{r.status_code}）"
+                DbErrorKind.FAILED, t("db.notPrometheus", status_code=r.status_code)
             ) from exc
         if status == "success":
             return answer["data"]
@@ -118,9 +119,9 @@ def _translate(answer: dict[str, Any]) -> DbError:
         case "bad_data" | "execution":
             return DbError(DbErrorKind.BAD_QUERY, message)
         case "timeout" | "canceled":
-            return DbError(DbErrorKind.TIMEOUT, "查询超时")
+            return DbError(DbErrorKind.TIMEOUT, t("db.queryTimeout"))
         case _:
-            return DbError(DbErrorKind.FAILED, message or "Prometheus 返回未知错误")
+            return DbError(DbErrorKind.FAILED, message or t("db.prometheusUnknown"))
 
 
 class _Pool:

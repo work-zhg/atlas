@@ -14,6 +14,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Timestamps, pk
 from ..db.session import Sessions
+from ..i18n import t
 from .model import WarehouseError, WarehouseErrorKind, WarehouseRole
 
 __all__ = ["AccountStore", "Accounts", "FixedAccounts", "WarehouseAccount"]
@@ -64,13 +65,13 @@ class AccountStore:
         if row is None:
             raise WarehouseError(
                 WarehouseErrorKind.AUTH,
-                "分析库未初始化，请先执行 python -m atlas_dataplatform bootstrap",
+                t("warehouse.notReady"),
             )
         try:
             password = (await self._kms.decrypt(row.password_kms)).get_secret_value()
         except KmsError as exc:
             raise WarehouseError(
-                WarehouseErrorKind.UNREACHABLE, "分析库账号的密码解密失败（密钥管理不可用）"
+                WarehouseErrorKind.UNREACHABLE, t("warehouse.passwordFailed")
             ) from exc
         return WarehouseAccount(row.account, password)
 

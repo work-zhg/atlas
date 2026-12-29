@@ -2,13 +2,11 @@
 
 import { AntdRegistry } from "@ant-design/nextjs-registry";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { App as AntdApp, ConfigProvider } from "antd";
-import zhCN from "antd/locale/zh_CN";
+import { App as AntdApp } from "antd";
 import { useState, type ReactNode } from "react";
 
-import { atlasTheme } from "@atlas/ui";
+import { LocalizedConfig } from "@atlas/ui";
 import { requestDefaults } from "@atlas/web-core";
-
 
 export function Providers({ children }: { children: ReactNode }) {
   const [client] = useState(
@@ -22,11 +20,11 @@ export function Providers({ children }: { children: ReactNode }) {
   );
   return (
     <AntdRegistry>
-      <ConfigProvider locale={zhCN} theme={atlasTheme}>
+      <LocalizedConfig>
         <QueryClientProvider client={client}>
           <AntdApp>{children}</AntdApp>
         </QueryClientProvider>
-      </ConfigProvider>
+      </LocalizedConfig>
     </AntdRegistry>
   );
 }

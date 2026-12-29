@@ -10,6 +10,7 @@ from atlas_tenancy import TenantSweep
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from ..i18n import t
 from ..params import Params
 from .service import DatasetService
 
@@ -37,7 +38,7 @@ _CLAIM = text(
 
 class SchemaCheckJob(Job):
     type = "report.schema_check"
-    description = "数据集表结构核对"
+    description = t("job.schemaCheck")
 
     def __init__(
         self,

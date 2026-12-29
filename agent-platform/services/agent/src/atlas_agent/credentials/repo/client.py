@@ -10,6 +10,7 @@ from atlas_servicekit import ErrorBody, internal_client
 from pydantic import SecretStr
 
 from ...errors import AppError, DependencyUnavailable
+from ...i18n import t
 from ...outbound import outbound_headers
 from ..sites.values import GitToken, RepoInstance
 
@@ -100,9 +101,9 @@ class CodeRepoClient:
                 )
         except httpx.HTTPError as exc:
             logger.warning("代码仓库不可达：%s %s：%s", method, path, exc)
-            raise CodeRepoUnavailable("代码仓库服务暂时连不上，请稍后再试") from exc
+            raise CodeRepoUnavailable(t("repo.unreachable")) from exc
         if r.status_code >= 500:
-            raise CodeRepoUnavailable("代码仓库服务暂时不可用，请稍后再试")
+            raise CodeRepoUnavailable(t("repo.unavailable"))
         if r.status_code >= 400:
             said = ErrorBody.read(r)
             raise CodeRepoRejected(r.status_code, said.code, said.message)

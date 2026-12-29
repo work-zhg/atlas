@@ -10,6 +10,8 @@
 | `typed.ts` | `typedHttp<paths, 前缀>(client)`：同样的方法，返回值、请求体、查询参数的类型按路径从后端的接口说明推出来 |
 | `errors.ts` | `ApiError`：`status`、`code`（按它判断怎么做）、`message`（直接给人看）、`details`、`requestId` |
 | `session.ts` | `webClient(apiBase)`：带登录 Cookie、CSRF 头，401 时续期一次再重发；`loginUrl`、`logout` |
+| `translate.ts` | `translator(包名, 中文词条)` 得到 `t`、`t.rich`；`clauses` 把几句话用分号连成一行；`common.*` 是各处共用的词条，在本包的 `src/locales/` |
+| `language.ts` | `locale()` 现在的语言，`chooseLocale` 换语言，`byName` 按当前语言给名字排序 |
 | `level.ts` | 数据级别 `Level` 的比较：`atLeast`、`higher` |
 | `chat-draft.ts` | 带着引用和文字打开对话页：`chatDraftUrl` 拼地址，`readChatDraft` 在对话页读出来；引用的形状 `ChatRef`、最多几项 `MAX_REFS` |
 | `chat-link.ts` | 从对话打开的页面引用回原来的对话：对话页用 `withChat` 拼链接、`listenForRefs` 收；别的页面用 `takeFromChat` 认出来自哪段对话、`sendToChat` 送回去 |

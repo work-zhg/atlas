@@ -3,8 +3,11 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
+from atlas_base import said
+
 from ..browser.host import session_env
 from ..domain.cli_adapters import CliImageMissing
+from ..i18n import t
 from ..sandbox.base.execution.values import agent_env
 
 if TYPE_CHECKING:
@@ -39,7 +42,7 @@ class PodHost:
         self._pods = pods
 
     async def ensure(self, thread: Thread, cli: CliSpec, caps: CliCapabilities) -> HostAccess:
-        env = agent_env(caps.agent_name, thread.thread_uuid)
+        env = agent_env(caps.agent_name, thread.thread_uuid, caps.locale)
         extra: dict[str, Any] = {}
         if caps.browser is not None:
             cli = replace(cli, image=caps.browser.image)
@@ -50,7 +53,7 @@ class PodHost:
                 thread, cli, model=caps.model, credentials=caps.credentials, agent_env=env, **extra
             )
         except CliImageMissing as exc:
-            raise HostUnavailable(str(exc), kind="cli_image_missing") from exc
+            raise HostUnavailable(said(exc), kind="cli_image_missing") from exc
         return HostAccess(endpoint.url, endpoint.token, caps, outlives_link=True)
 
 
@@ -63,7 +66,5 @@ class HostRouter:
         if not cli.on_device:
             return await self._pods.ensure(thread, cli, caps)
         if self._devices is None:
-            raise HostUnavailable(
-                "这个部署没有设备网关，本机 CLI 智能体用不了", kind="device_unavailable"
-            )
+            raise HostUnavailable(t("cli.noGateway"), kind="device_unavailable")
         return await self._devices.ensure(thread, cli, caps)

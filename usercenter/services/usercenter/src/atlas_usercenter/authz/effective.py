@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any, TypedDict
 from uuid import UUID
 
+from atlas_base import Text
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,10 +15,17 @@ from ..catalog.menus import MenuNode, visible_menus
 from ..catalog.roles import RoleService
 from ..db.models import App, Dept, Grant, Position, PositionRole, Role, User
 from ..directory.subjects import SubjectResolver, path_uuids
+from ..i18n import t
 from ..kernel.audit import Actor
 from ..states import GrantKind, Status, SubjectType
 
 __all__ = ["AuthzSnapshot", "EffectivePermissions", "EffectiveRole", "RoleSource"]
+
+
+def dept_source(name: str, include_sub: bool) -> Text:
+    if include_sub:
+        return t("source.deptWithSub", name=name)
+    return t("source.dept", name=name)
 
 
 @dataclass
@@ -136,13 +144,13 @@ class EffectivePermissions:
         for g in loaded.hits[user.uuid]:
             if g.kind == GrantKind.ROLE and g.role_uuid is not None:
                 if g.subject_type == SubjectType.USER:
-                    add(g.role_uuid, RoleSource("user", "直接授权", g.uuid))
+                    add(g.role_uuid, RoleSource("user", t("source.direct"), g.uuid))
                 else:
                     name = loaded.dept_names.get(g.dept_uuid, "")  # type: ignore[arg-type]
-                    label = f"部门：{name}{'（含下级）' if g.include_sub else ''}"
+                    label = dept_source(name, g.include_sub)
                     add(g.role_uuid, RoleSource("dept", label, g.uuid))
             elif g.kind == GrantKind.POSITION and g.position_uuid is not None:
-                label = f"岗位：{loaded.positions[g.position_uuid].name}"
+                label = t("source.position", name=loaded.positions[g.position_uuid].name)
                 for rid in loaded.position_roles.get(g.position_uuid, ()):
                     if rid not in out or all(s.label != label for s in out[rid].sources):
                         add(rid, RoleSource("position", label, g.uuid))
@@ -162,7 +170,7 @@ class EffectivePermissions:
         for u in users:
             held = {g.position_uuid for g in loaded.hits[u.uuid] if g.position_uuid is not None}
             out[u.uuid] = (
-                [e.role.name for e in self._roles(u, loaded).values() if e.role.is_builtin],
+                [e.role.said("name") for e in self._roles(u, loaded).values() if e.role.is_builtin],
                 [p.name for p in sorted((loaded.positions[i] for i in held), key=lambda p: p.sort)],
             )
         return out

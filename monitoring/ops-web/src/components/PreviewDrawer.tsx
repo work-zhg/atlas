@@ -2,8 +2,10 @@
 
 import { dateTime } from "@atlas/ops-ui";
 import { DataTable, ErrorBox, LOCAL_PAGING } from "@atlas/ui";
+import { clauses } from "@atlas/web-core";
 import { Alert, Descriptions, Drawer, Skeleton, Tag } from "antd";
 
+import { t } from "@/i18n";
 import { type Preview, useChannels } from "@/lib/monitoring";
 
 import styles from "./edit.module.css";
@@ -31,7 +33,7 @@ export function PreviewDrawer({
   onClose: () => void;
 }) {
   return (
-    <Drawer open width={820} title="试运行" onClose={onClose}>
+    <Drawer open width={820} title={t("rule.tryRun")} onClose={onClose}>
       {busy ? <Skeleton active /> : <ErrorBox error={error} onRetry={onRetry} />}
       {!busy && result && <Result draft={draft} result={result} />}
     </Drawer>
@@ -41,46 +43,46 @@ export function PreviewDrawer({
 function Result({ draft, result }: { draft: Draft; result: Preview }) {
   const { data: channels } = useChannels();
   const firing = new Set(result.rules.flatMap((r) => r.firing));
-  const channel = (id: string | null) => channels?.data.find((c) => (id ? c.channel_uuid === id : c.fixed))?.name ?? "默认渠道";
+  const channel = (id: string | null) => channels?.data.find((c) => (id ? c.channel_uuid === id : c.fixed))?.name ?? t("rule.defaultChannel");
   const past = result.rules.filter((r) => r.past_week !== null);
   return (
     <>
-      {result.problems.length > 0 && <Alert type="warning" showIcon style={{ marginBottom: 16 }} message={result.problems.map((p) => p.message).join("；")} />}
+      {result.problems.length > 0 && <Alert type="warning" showIcon style={{ marginBottom: 16 }} message={clauses(result.problems.map((p) => p.message))} />}
       <Descriptions
         column={3}
         items={[
-          { key: "rows", label: "行数", children: result.total_rows },
-          { key: "cost", label: "耗时", children: `${result.elapsed_ms} 毫秒` },
-          { key: "firing", label: "触发", children: firing.size },
-          ...(result.data_at ? [{ key: "at", label: "数据时间", children: dateTime(result.data_at) }] : []),
-          ...(result.series > 0 ? [{ key: "series", label: "时间序列", children: `${result.series_of_others + result.series} / ${result.max_series}` }] : []),
+          { key: "rows", label: t("preview.rows"), children: result.total_rows },
+          { key: "cost", label: t("common.duration"), children: t("preview.milliseconds", { value: result.elapsed_ms }) },
+          { key: "firing", label: t("preview.fires"), children: firing.size },
+          ...(result.data_at ? [{ key: "at", label: t("preview.dataTime"), children: dateTime(result.data_at) }] : []),
+          ...(result.series > 0 ? [{ key: "series", label: t("preview.series"), children: `${result.series_of_others + result.series} / ${result.max_series}` }] : []),
         ]}
       />
-      <div className="ops-subhead">查询结果</div>
+      <div className="ops-subhead">{t("preview.result")}</div>
       <DataTable<Line>
         inset
         rowKey="at"
         dataSource={result.rows.map((cells, at) => ({ at, cells }))}
         pagination={LOCAL_PAGING}
         scroll={{ x: "max-content" }}
-        empty="查询无结果"
+        empty={t("preview.empty")}
         columns={[
           ...result.columns.map((c) => ({ title: c.name, render: (_: unknown, r: Line) => String(r.cells[c.name] ?? "—") })),
-          { title: "结果", width: 90, render: (_: unknown, r: Line) => (firing.has(r.at) ? <Tag color="error">触发</Tag> : <Tag>未触发</Tag>) },
+          { title: t("common.result"), width: 90, render: (_: unknown, r: Line) => (firing.has(r.at) ? <Tag color="error">{t("preview.fires")}</Tag> : <Tag>{t("preview.notFiring")}</Tag>) },
         ]}
       />
-      {result.total_rows > result.rows.length && <div className="ops-sub">仅显示前 {result.rows.length} 行</div>}
+      {result.total_rows > result.rows.length && <div className="ops-sub">{t("preview.firstRows", { count: result.rows.length })}</div>}
       {past.length > 0 && (
         <>
-          <div className="ops-subhead">最近 7 天模拟触发次数</div>
+          <div className="ops-subhead">{t("preview.pastWeek")}</div>
           <Descriptions
             column={1}
-            items={past.map((r) => ({ key: r.rule_id, label: draft.rules.find((x) => x.id === r.rule_id)?.name || r.text, children: `${r.past_week} 次` }))}
+            items={past.map((r) => ({ key: r.rule_id, label: draft.rules.find((x) => x.id === r.rule_id)?.name || r.text, children: t("preview.times", { count: r.past_week }) }))}
           />
         </>
       )}
-      <div className="ops-subhead">通知预览</div>
-      {result.routes.length === 0 && <div className="ops-muted">当前无触发，不发送通知</div>}
+      <div className="ops-subhead">{t("preview.notification")}</div>
+      {result.routes.length === 0 && <div className="ops-muted">{t("preview.nothingToSend")}</div>}
       {result.routes.map((r) => (
         <div key={`${r.channel_uuid}:${r.level}`} className={styles.message}>
           <div className="ops-row">

@@ -7,6 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Drawer, Tag } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { agent, KEY, type McpService, type McpServiceDraft, SAVED, useCan, useMcp } from "./api";
 import { McpServiceDrawer } from "./McpServiceDrawer";
 
@@ -40,12 +41,12 @@ export function McpDrawer({ onClose }: { onClose: () => void }) {
   return (
     <Drawer
       open
-      title="默认 MCP 服务"
+      title={t("template.mcp")}
       width={900}
       onClose={onClose}
       extra={
         <Button icon={<Icon name="plus" size={14} />} disabled={!can.write || !q.data} title={hint} onClick={() => setEditing(NEW)}>
-          添加服务
+          {t("mcp.addService")}
         </Button>
       }
     >
@@ -56,35 +57,35 @@ export function McpDrawer({ onClose }: { onClose: () => void }) {
         error={q.error}
         onRetry={() => void q.refetch()}
         dataSource={services}
-        empty="暂无默认服务"
+        empty={t("mcp.none")}
         columns={[
-          { title: "服务", minWidth: 180, render: (_, s) => <NameCell name={s.display_name || s.name} sub={s.name} mono /> },
-          { title: "接入方式", width: 110, render: (_, s) => <KindTag kind={s.kind} /> },
-          { title: "可见范围", width: 90, render: (_, s) => (s.visibility === "public" ? <Tag color="success">公开</Tag> : <Tag>私有</Tag>) },
+          { title: t("mcp.service"), minWidth: 180, render: (_, s) => <NameCell name={s.display_name || s.name} sub={s.name} mono /> },
+          { title: t("mcp.kind"), width: 110, render: (_, s) => <KindTag kind={s.kind} /> },
+          { title: t("common.visibility"), width: 90, render: (_, s) => (s.visibility === "public" ? <Tag color="success">{t("mcp.public")}</Tag> : <Tag>{t("mcp.private")}</Tag>) },
           {
-            title: "工具",
+            title: t("agent.tools"),
             minWidth: 160,
-            render: (_, s) => (s.kind === "mcp" ? "全部" : (s.tools.length ? s.tools.map((t) => t.name) : s.selected).join("、") || "—"),
+            render: (_, s) => (s.kind === "mcp" ? t("common.all") : (s.tools.length ? s.tools.map((t) => t.name) : s.selected).join(t("common.listSeparator")) || "—"),
           },
-          { title: "密钥", width: 90, render: (_, s) => s.secret_tail || "—" },
+          { title: t("common.key"), width: 90, render: (_, s) => s.secret_tail || "—" },
           {
-            title: "操作",
+            title: t("common.actions"),
             width: 110,
             render: (_, s, i) => (
               <RowActions
                 items={[
-                  { key: "edit", label: "编辑", primary: true, disabled: !can.write, hint, onClick: () => setEditing(i) },
+                  { key: "edit", label: t("common.edit"), primary: true, disabled: !can.write, hint, onClick: () => setEditing(i) },
                   {
                     key: "remove",
-                    label: "移除",
+                    label: t("common.remove"),
                     danger: true,
                     disabled: !can.write,
                     hint,
                     onClick: () =>
                       modal.confirm({
-                        title: `移除「${s.display_name || s.name}」？`,
-                        content: "已开通的企业不受影响。",
-                        okText: "移除",
+                        title: t("models.confirmRemove", { name: s.display_name || s.name }),
+                        content: t("template.existingUnaffected"),
+                        okText: t("common.remove"),
                         okButtonProps: { danger: true },
                         onOk: () => save(services.filter((_s, j) => j !== i)),
                       }),

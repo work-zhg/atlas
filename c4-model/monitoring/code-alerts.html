@@ -366,6 +366,12 @@
           "description": "告警的名字"
         },
         {
+          "name": "name_text",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "name 的词条和变量，按看的人的语言重新拼出来。空就显示 name 的原文"
+        },
+        {
           "name": "config_uuid",
           "type": "uuid",
           "nullable": true,
@@ -391,6 +397,12 @@
           "name": "summary",
           "type": "text",
           "description": "基础告警自带的说明"
+        },
+        {
+          "name": "summary_text",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "summary 的词条和变量，按看的人的语言重新拼出来。空就显示 summary 的原文"
         },
         {
           "name": "open_key",

@@ -2,6 +2,7 @@ import { listenForRefs, MAX_REFS, readChatDraft, type ChatDraft, type ChatRef } 
 import { App } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { t } from "../i18n";
 import { readDraft, saveDraft } from "../lib/draft";
 import { withRef } from "./refs";
 
@@ -40,7 +41,7 @@ export function useReferences(draftKey: string | undefined): References {
     (ref: ChatRef) => {
       const next = withRef(now.current, ref);
       if (next.length > MAX_REFS) {
-        message.warning(`最多引用 ${MAX_REFS} 项，更多内容请引用上一级文件夹或整个项目`);
+        message.warning(t("reference.limit", { max: MAX_REFS }));
         return false;
       }
       if (next !== now.current) replace(next);

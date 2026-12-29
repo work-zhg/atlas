@@ -4,6 +4,7 @@ import { errorText, useLeaveGuard } from "@atlas/ui";
 import { Alert, App, Button, Input } from "antd";
 import { useEffect, useState } from "react";
 
+import { t } from "@/i18n";
 import { useInstruction, useSaveInstruction } from "@/api/context";
 
 export function InstructionEditor({
@@ -26,7 +27,7 @@ export function InstructionEditor({
   const dirty = !!q.data && text !== q.data.content;
   useLeaveGuard(dirty);
 
-  if (q.error) return <Alert type="error" showIcon message={errorText(q.error, "读取失败：")} />;
+  if (q.error) return <Alert type="error" showIcon message={errorText(q.error, t("capacity.loadFailed"))} />;
   return (
     <>
       <Input.TextArea
@@ -47,11 +48,11 @@ export function InstructionEditor({
           onClick={() =>
             save
               .mutateAsync(text)
-              .then(() => message.success("已保存，下一轮对话生效"))
+              .then(() => message.success(t("memory.savedNextTurn")))
               .catch((e: Error) => message.error(errorText(e)))
           }
         >
-          保存
+          {t("common.save")}
         </Button>
       </div>
     </>

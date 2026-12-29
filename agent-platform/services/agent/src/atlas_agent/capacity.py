@@ -10,6 +10,7 @@ from atlas_tenancy import TenantScope
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .db.models import TenantCapacityRow
+from .i18n import t
 from .repositories.capacity import CapacityRepository, UsageMeter
 
 if TYPE_CHECKING:
@@ -27,9 +28,9 @@ class ResourceKind(StrEnum):
 
 
 _WHAT = {
-    ResourceKind.RUN: "同时运行的任务",
-    ResourceKind.SANDBOX: "沙箱和会话 Pod",
-    ResourceKind.STORAGE: "工作空间存储",
+    ResourceKind.RUN: t("capacity.runs"),
+    ResourceKind.SANDBOX: t("capacity.sandboxes"),
+    ResourceKind.STORAGE: t("capacity.storage"),
 }
 
 
@@ -65,8 +66,8 @@ class Admission:
     def message(self) -> str:
         if self.allowed:
             return ""
-        who = "本租户" if self.layer == "tenant" else "你"
-        return f"{who}的{_WHAT[self.kind]}已满（上限 {self.limit}，已用 {self.used}）"
+        who = t("capacity.organization") if self.layer == "tenant" else t("capacity.you")
+        return t("capacity.full", who=who, what=_WHAT[self.kind], limit=self.limit, used=self.used)
 
 
 @dataclass(frozen=True)

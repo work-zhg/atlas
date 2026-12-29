@@ -1,9 +1,12 @@
 "use client";
 
+import { useLocales } from "@atlas/ops-ui";
 import { FormDrawer, useDebounced } from "@atlas/ui";
+import { locale } from "@atlas/web-core";
 import { Form, Input, Segmented, Select } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { monitoring } from "@/lib/api";
 import { type Channel, useAct, useBots, usePeople } from "@/lib/monitoring";
 
@@ -18,28 +21,30 @@ interface Values {
   bot_uuid?: string;
   people?: PersonOption[];
   system_alerts: Channel["system_alerts"];
+  locale?: string;
 }
 
-export const KIND: Record<Channel["kind"], string> = { bot: "群机器人", mail: "邮件", person: "个人" };
-export const SYSTEM_ALERTS: Record<Channel["system_alerts"], string> = { none: "不接收", critical: "仅严重", all: "全部" };
+export const KIND: Record<Channel["kind"], string> = { bot: t("channel.groupBot"), mail: t("channel.email"), person: t("channel.person") };
+export const SYSTEM_ALERTS: Record<Channel["system_alerts"], string> = { none: t("channel.receiveNone"), critical: t("channel.receiveCritical"), all: t("common.all") };
 
 export function ChannelForm({ channel, onClose }: { channel: Channel | null; onClose: () => void }) {
   const [kind, setKind] = useState(channel?.kind ?? "bot");
   const [form] = Form.useForm<Values>();
   const [saving, setSaving] = useState(false);
   const act = useAct();
+  const locales = useLocales();
   const oldWebhook = channel?.kind === "bot" && !channel.bot && !!channel.url_hint;
 
   const submit = async (v: Values) => {
-    const body = { name: v.name, kind, bot_uuid: v.bot_uuid ?? null, addresses: v.addresses ?? [], people: v.people?.map((p) => p.value) ?? [], system_alerts: v.system_alerts };
+    const body = { name: v.name, kind, bot_uuid: v.bot_uuid ?? null, addresses: v.addresses ?? [], people: v.people?.map((p) => p.value) ?? [], system_alerts: v.system_alerts, locale: v.locale ?? channel?.locale ?? null };
     setSaving(true);
-    const ok = await act(() => (channel ? monitoring.put(`/monitoring/channels/${channel.channel_uuid}`, body) : monitoring.post("/monitoring/channels", body)), "已保存");
+    const ok = await act(() => (channel ? monitoring.put(`/monitoring/channels/${channel.channel_uuid}`, body) : monitoring.post("/monitoring/channels", body)), t("common.saved"));
     setSaving(false);
     if (ok) onClose();
   };
 
   return (
-    <FormDrawer title={channel ? "编辑渠道" : "新建渠道"} busy={saving} onClose={onClose} onSubmit={() => form.submit()}>
+    <FormDrawer title={channel ? t("channel.edit") : t("channel.new")} busy={saving} onClose={onClose} onSubmit={() => form.submit()}>
       <Form
         form={form}
         layout="vertical"
@@ -49,13 +54,14 @@ export function ChannelForm({ channel, onClose }: { channel: Channel | null; onC
           bot_uuid: channel?.bot?.uuid,
           people: channel?.people.map((p) => ({ value: p.uid, label: p.name })),
           system_alerts: channel?.system_alerts ?? "none",
+          locale: channel?.locale ?? locale(),
         }}
         onFinish={(v) => void submit(v)}
       >
-        <Form.Item name="name" label="名称" rules={[{ required: true, whitespace: true, message: "请输入名称" }]}>
-          <Input maxLength={60} placeholder="例如：财务群" />
+        <Form.Item name="name" label={t("common.name")} rules={[{ required: true, whitespace: true, message: t("common.enterName") }]}>
+          <Input maxLength={60} placeholder={t("channel.nameExample")} />
         </Form.Item>
-        <Form.Item label="类型">
+        <Form.Item label={t("common.type")}>
           <Segmented
             value={kind}
             onChange={(next) => {
@@ -69,24 +75,29 @@ export function ChannelForm({ channel, onClose }: { channel: Channel | null; onC
         {kind !== "mail" && (
           <Form.Item
             name="bot_uuid"
-            label="机器人"
-            extra={oldWebhook ? `当前使用已保存的 Webhook 地址（${channel.url_hint}），选择机器人后替换` : undefined}
-            rules={[{ required: !oldWebhook, message: "请选择机器人" }]}
+            label={t("common.bot")}
+            extra={oldWebhook ? t("channel.webhookNote", { hint: channel.url_hint }) : undefined}
+            rules={[{ required: !oldWebhook, message: t("channel.enterBot") }]}
           >
             <BotSelect kind={kind} current={channel?.bot ?? null} />
           </Form.Item>
         )}
         {kind === "mail" && (
-          <Form.Item name="addresses" label="收件人" rules={[{ required: true, message: "请输入收件人" }]}>
-            <Select mode="tags" open={false} suffixIcon={null} tokenSeparators={[",", " ", "，", ";"]} placeholder="输入邮箱地址后按回车" />
+          <Form.Item name="addresses" label={t("channel.emails")} rules={[{ required: true, message: t("channel.enterEmails") }]}>
+            <Select mode="tags" open={false} suffixIcon={null} tokenSeparators={[",", " ", "，", ";"]} placeholder={t("channel.emailsHint")} />
           </Form.Item>
         )}
         {kind === "person" && (
-          <Form.Item name="people" label="接收人" tooltip="按手机号匹配对应平台的账号" rules={[{ required: true, message: "请选择接收人" }]}>
+          <Form.Item name="people" label={t("channel.people")} tooltip={t("channel.peopleNote")} rules={[{ required: true, message: t("channel.enterPeople") }]}>
             <PeopleSelect />
           </Form.Item>
         )}
-        <Form.Item name="system_alerts" label="系统告警" tooltip="服务不可用、磁盘快满等平台自身的告警。严重告警每小时重复通知；警告仅白天通知，每天一次">
+        {locales.length > 0 && (
+          <Form.Item name="locale" label={t("channel.language")} tooltip={kind === "person" ? t("channel.languagePerson") : undefined}>
+            <Select options={locales.map(({ code, name }) => ({ value: code, label: name }))} />
+          </Form.Item>
+        )}
+        <Form.Item name="system_alerts" label={t("channel.systemAlerts")} tooltip={t("channel.systemNote")}>
           <Segmented options={(["none", "critical", "all"] as const).map((value) => ({ value, label: SYSTEM_ALERTS[value] }))} />
         </Form.Item>
       </Form>
@@ -107,9 +118,9 @@ function BotSelect({
 }) {
   const [typed, setTyped] = useState("");
   const found = useBots(kind, useDebounced(typed.trim(), 300));
-  const rows = found.data?.data.map((b) => ({ value: b.uuid, label: `${b.name}（${b.channel_name}）` })) ?? [];
-  const held = current && !typed && !rows.some((r) => r.value === current.uuid) ? [{ value: current.uuid, label: current.name ?? "机器人不可用" }] : [];
-  const none = found.data?.open === false ? "未接入消息服务" : typed ? "没有符合条件的机器人" : "暂无可用机器人，请先在消息服务创建，所属应用选择监控告警";
+  const rows = found.data?.data.map((b) => ({ value: b.uuid, label: t("channel.botOption", { name: b.name, channel: b.channel_name }) })) ?? [];
+  const held = current && !typed && !rows.some((r) => r.value === current.uuid) ? [{ value: current.uuid, label: current.name ?? t("channel.botUnavailable") }] : [];
+  const none = found.data?.open === false ? t("channel.noMessaging") : typed ? t("channel.noBotMatch") : t("channel.noBots");
   return (
     <Select
       {...control}
@@ -117,8 +128,8 @@ function BotSelect({
       filterOption={false}
       onSearch={setTyped}
       loading={found.isFetching}
-      placeholder="搜索机器人名称"
-      notFoundContent={found.isError ? "加载失败，请重试" : found.isFetching ? "加载中" : none}
+      placeholder={t("channel.searchBots")}
+      notFoundContent={found.isError ? t("channel.loadFailed") : found.isFetching ? t("channel.loading") : none}
       options={[...held, ...rows]}
     />
   );
@@ -138,8 +149,8 @@ function PeopleSelect({ id, value, onChange }: { id?: string; value?: PersonOpti
       filterOption={false}
       optionLabelProp="label"
       loading={found.isFetching}
-      placeholder="搜索姓名或账号"
-      notFoundContent={found.isError ? "加载失败，请重试" : found.isFetching ? "加载中" : "没有符合条件的用户"}
+      placeholder={t("channel.searchPeople")}
+      notFoundContent={found.isError ? t("channel.loadFailed") : found.isFetching ? t("channel.loading") : t("channel.noPeople")}
       options={found.data?.data.map((p) => ({ value: p.uid, label: p.name, account: p.account }))}
       optionRender={(o) => (
         <>

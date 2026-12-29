@@ -10,6 +10,7 @@ from pydantic import AfterValidator, Field, SecretStr
 from pydantic_settings import SettingsConfigDict
 
 from .access.catalog import ReportCatalog
+from .i18n import t
 
 __all__ = ["ReportSettings", "get_settings"]
 
@@ -18,7 +19,7 @@ def _known_timezone(value: str) -> str:
     try:
         ZoneInfo(value)
     except ZoneInfoNotFoundError as exc:
-        raise ValueError(f"未知的时区：{value}") from exc
+        raise ValueError(t("param.unknownZone", value=value)) from exc
     return value
 
 
@@ -56,46 +57,43 @@ class ReportSettings(ServiceSettings):
         "http://127.0.0.1:8030",
         name="uc.base_url",
         restart=True,
-        description="用户中心的地址（授权快照、私有数据集的数据权限）",
+        description=t("param.ucUrl"),
     )
     uc_app_code: str = param(
         "report",
         name="uc.app_code",
         restart=True,
-        description="本应用在用户中心的编码：调开放接口、KMS 时 X-Caller-App 写它",
+        description=t("param.appCode"),
     )
     authz_ttl_s: float = param(
         30.0,
         name="uc.authz_ttl_s",
         restart=True,
         ge=0,
-        description="授权快照缓存多久（秒）：授权、收回最多这么久生效",
+        description=t("param.accessTtl"),
     )
     uc_timeout_s: float = param(
-        10.0, name="uc.timeout_s", restart=True, gt=0, description="调用户中心的超时（秒）"
+        10.0, name="uc.timeout_s", restart=True, gt=0, description=t("param.ucTimeout")
     )
 
     kms_url: str = param(
         "http://127.0.0.1:8110",
         name="kms.url",
         restart=True,
-        description="KMS 的地址（只在集群内）",
+        description=t("param.kmsUrl"),
     )
 
     timezone: Annotated[str, AfterValidator(_known_timezone)] = param(
         "Asia/Shanghai",
         name="dashboard.timezone",
-        description="看板时间筛选「今年」「近 12 个月」按哪个时区算（IANA 时区名）",
+        description=t("param.timezone"),
     )
     schema_check_every_s: float = param(
         600.0,
         name="schema_check.interval_s",
         restart=True,
         ge=0,
-        description=(
-            "表结构核对任务多久跑一轮（秒；每个数据集多久核对一次是 schema_check.due_minutes）。"
-            "0 = 不跑"
-        ),
+        description=(t("param.schemaCheckEvery")),
     )
 
 

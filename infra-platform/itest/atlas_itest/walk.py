@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from playwright.sync_api import Error, Page, expect
 
 from .browser import PageProblems, Screens
+from .language import WORDS
 
 PHONE = {"width": 390, "height": 844}
 SLOW_S = 6
@@ -60,6 +61,8 @@ class Walk:
             self.note(where, "页面是空的")
         for odd in sorted(set(ODD.findall(text))):
             self.note(where, f"出现了 {odd}")
+        for line in WORDS.left(text) if WORDS else ():
+            self.note(where, f"还是中文：{line}")
         for out in self.page.evaluate(OUTSIDE):
             self.note(where, out)
         for problem in self.seen.take():

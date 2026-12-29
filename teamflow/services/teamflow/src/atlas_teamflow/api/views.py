@@ -460,7 +460,7 @@ def instruction_out(i: Instruction) -> InstructionOut:
         "status": i.status,
         "run_id": i.atlas_run_id,
         "sent_at": iso(i.sent_at),
-        "last_error": i.last_error,
+        "last_error": i.problem,
         "created_at": iso(i.created_at),
     }
 
@@ -497,7 +497,7 @@ class NotificationOut(TypedDict):
 def notification_out(n: Notification) -> NotificationOut:
     return {
         "id": str(n.uuid),
-        "text": n.text,
+        "text": n.said,
         "link": n.link,
         "read": n.read_at is not None,
         "at": iso(n.updated_at),

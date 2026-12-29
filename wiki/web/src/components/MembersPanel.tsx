@@ -1,10 +1,11 @@
 "use client";
 
-import { DataTable, errorText, Icon, PersonAvatar, RowActions, useDebounced } from "@atlas/ui";
+import { DataTable, errorText, Icon, PersonAvatar, Rich, RowActions, useDebounced } from "@atlas/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Select } from "antd";
 import { useMemo, useState, type ReactNode } from "react";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { LEVELS, useDepts, useGitMembers, useMembers, usePeople } from "@/lib/hooks";
 import type { GrantLevel, Member, Project, SyncIssue } from "@/lib/types";
@@ -59,10 +60,10 @@ function AddMember({ project, taken }: { project: Project; taken: Set<string> })
     const found = (depts.data ?? []).filter((d) => d.name.toLowerCase().includes(q.toLowerCase())).slice(0, DEPTS_SHOWN);
     const groups = [
       {
-        label: "用户",
-        options: users.map((u) => ({ value: `user:${u.id}`, label: `${u.name}（${u.type === "digital" ? "数字员工" : u.account}）`, disabled: taken.has(u.id) })),
+        label: t("common.user"),
+        options: users.map((u) => ({ value: `user:${u.id}`, label: t("member.option", { name: u.name, account: u.type === "digital" ? t("common.digitalEmployee") : u.account }), disabled: taken.has(u.id) })),
       },
-      { label: "部门", options: found.map((d) => ({ value: `dept:${d.id}`, label: d.name, disabled: taken.has(d.id) })) },
+      { label: t("common.department"), options: found.map((d) => ({ value: `dept:${d.id}`, label: d.name, disabled: taken.has(d.id) })) },
     ];
     return groups.filter((g) => g.options.length > 0);
   }, [q, people.data, depts.data, taken]);
@@ -75,21 +76,21 @@ function AddMember({ project, taken }: { project: Project; taken: Set<string> })
         showSearch
         filterOption={false}
         className="wk-grow"
-        placeholder="搜索用户、部门、数字员工"
-        aria-label="成员"
+        placeholder={t("member.search")}
+        aria-label={t("common.members")}
         value={picked}
         options={options}
         loading={people.isFetching}
-        notFoundContent={failed ? errorText(failed) : q ? "没有符合条件的成员" : "输入姓名或账号"}
+        notFoundContent={failed ? errorText(failed) : q ? t("member.noMatch") : t("member.placeholder")}
         onSearch={setTyped}
         onChange={(next) => {
           setPicked(next);
           setTyped("");
         }}
       />
-      <Select<GrantLevel> value={level} options={LEVEL_OPTIONS} onChange={setLevel} aria-label="角色" style={{ width: 96 }} />
+      <Select<GrantLevel> value={level} options={LEVEL_OPTIONS} onChange={setLevel} aria-label={t("common.role")} style={{ width: 96 }} />
       <Button type="primary" disabled={!picked.length} loading={add.isPending} onClick={() => add.mutate()}>
-        添加
+        {t("common.add")}
       </Button>
     </div>
   );
@@ -102,8 +103,8 @@ function InGit({ project, shown }: { project: Project; shown: Set<string> }) {
   const unlinked = git.data?.unlinked ?? [];
   const drop = (username: string) =>
     modal.confirm({
-      title: `从仓库中移除账号「${username}」？`,
-      okText: "移除",
+      title: t("member.confirmRemoveAccount", { username }),
+      okText: t("common.remove"),
       okButtonProps: { danger: true },
       onOk: async () => {
         try {
@@ -118,33 +119,33 @@ function InGit({ project, shown }: { project: Project; shown: Set<string> }) {
     <>
       {above.length > 0 && (
         <>
-          <h3 className="wk-h3">上级群组中的人员</h3>
+          <h3 className="wk-h3">{t("member.inherited")}</h3>
           {above.map((m) => (
             <div key={m.uid}>
-              {m.name} <span className="wk-sub">Git 角色为 {LEVELS[m.level]}</span>
+              {m.name} <span className="wk-sub">{t("member.gitRoleIs", { level: LEVELS[m.level] })}</span>
             </div>
           ))}
-          <div className="wk-sub">以上人员的 Git 角色继承自上级群组，高于此处的授权，请在代码仓库的群组中调整</div>
+          <div className="wk-sub">{t("member.inheritedNote")}</div>
         </>
       )}
       {unlinked.length > 0 && (
         <>
-          <h3 className="wk-h3">未关联的账号</h3>
+          <h3 className="wk-h3">{t("member.unlinked")}</h3>
           <DataTable
             inset
             rowKey="username"
             dataSource={unlinked}
             columns={[
-              { title: "Git 账号", dataIndex: "username" },
-              { title: "Git 角色", width: 160, render: (_, m) => `${m.role}${m.inherited ? "（上级群组）" : ""}` },
+              { title: t("member.gitAccount"), dataIndex: "username" },
+              { title: t("member.gitRole"), width: 160, render: (_, m) => `${m.role}${m.inherited ? t("member.fromParent") : ""}` },
               {
-                title: "操作",
+                title: t("common.actions"),
                 width: 80,
-                render: (_, m) => !m.inherited && <RowActions items={[{ key: "remove", label: "移除", danger: true, onClick: () => drop(m.username) }]} />,
+                render: (_, m) => !m.inherited && <RowActions items={[{ key: "remove", label: t("common.remove"), danger: true, onClick: () => drop(m.username) }]} />,
               },
             ]}
           />
-          <div className="wk-sub">在「代码仓库」中关联用户后，可添加为成员</div>
+          <div className="wk-sub">{t("member.linkFirst")}</div>
         </>
       )}
     </>
@@ -159,11 +160,11 @@ function PushLimit({ project }: { project: Project }) {
       type="warning"
       showIcon
       style={{ marginBottom: 14 }}
-      message={project.push_rule === "owner" ? "默认分支限制了推送，读写成员无法修改" : "默认分支不允许直接推送，成员无法修改"}
+      message={project.push_rule === "owner" ? t("member.branchLimited") : t("member.branchClosed")}
       action={
         git.data?.rules_url && (
           <a href={git.data.rules_url} target="_blank" rel="noreferrer">
-            仓库设置
+            {t("repo.settings")}
           </a>
         )
       }
@@ -190,8 +191,8 @@ export function MembersPanel({ project }: { project: Project }) {
   const retry = () => void run(() => api.post(`/projects/${project.id}/members/sync`));
   const remove = (row: Row) =>
     modal.confirm({
-      title: `移除「${row.name}」？`,
-      okText: "移除",
+      title: t("member.confirmRemove", { name: row.name }),
+      okText: t("common.remove"),
       okButtonProps: { danger: true },
       onOk: () => run(() => api.del(`/projects/${project.id}/members/${row.id}`)),
     });
@@ -200,10 +201,10 @@ export function MembersPanel({ project }: { project: Project }) {
     <div className={`${styles.issue} ${issue.error ? styles.bad : ""}`}>
       {issue.error ? (
         <>
-          Git 同步失败：{issue.error} <a onClick={retry}>重试</a>
+          <Rich>{t.rich("member.syncFailed", { error: issue.error, a: (said) => <a onClick={retry}>{said}</a> })}</Rich>
         </>
       ) : (
-        "Git 同步中"
+        t("member.syncing")
       )}
     </div>
   );
@@ -211,7 +212,7 @@ export function MembersPanel({ project }: { project: Project }) {
   const others = issues.filter((i) => !shown.has(i.uid));
   const rows: Row[] = [
     ...(project.visibility === "public"
-      ? [{ id: EVERYONE, type: "user" as const, subject_id: EVERYONE, name: "企业全部成员", level: "READ" as const, digital: false }]
+      ? [{ id: EVERYONE, type: "user" as const, subject_id: EVERYONE, name: t("member.everyone"), level: "READ" as const, digital: false }]
       : []),
     ...items.map((m) => ({ ...m, digital: m.user_type === "digital" })),
   ];
@@ -228,22 +229,22 @@ export function MembersPanel({ project }: { project: Project }) {
         onRetry={() => void members.refetch()}
         columns={[
           {
-            title: "成员",
+            title: t("common.member"),
             minWidth: 200,
             render: (_, row) => {
               const issue = issues.find((i) => i.uid === row.subject_id);
               const above = git.data?.inherited.some((m) => m.uid === row.subject_id);
-              const note = issue ? state(issue) : above && <div className={styles.issue}>Git 角色继承自上级群组</div>;
+              const note = issue ? state(issue) : above && <div className={styles.issue}>{t("member.gitInherited")}</div>;
               return <Who row={row} note={note} />;
             },
           },
           {
-            title: "类型",
+            title: t("common.type"),
             width: 96,
-            render: (_, row) => (row.id === EVERYONE ? "公开项目" : row.type === "dept" ? "部门" : row.digital ? "数字员工" : "用户"),
+            render: (_, row) => (row.id === EVERYONE ? t("project.publicProject") : row.type === "dept" ? t("common.department") : row.digital ? t("common.digitalEmployee") : t("common.user")),
           },
           {
-            title: "角色",
+            title: t("common.role"),
             width: 116,
             render: (_, row) =>
               row.id === EVERYONE ? (
@@ -252,26 +253,26 @@ export function MembersPanel({ project }: { project: Project }) {
                 <Select<GrantLevel>
                   value={row.level}
                   options={LEVEL_OPTIONS}
-                  aria-label={`${row.name}的角色`}
+                  aria-label={t("member.roleOf", { name: row.name })}
                   style={{ width: 92 }}
                   onChange={(level) => void run(() => api.patch(`/projects/${project.id}/members/${row.id}`, { level }))}
                 />
               ),
           },
           {
-            title: "操作",
+            title: t("common.actions"),
             width: 80,
-            render: (_, row) => row.id !== EVERYONE && <RowActions items={[{ key: "remove", label: "移除", danger: true, onClick: () => remove(row) }]} />,
+            render: (_, row) => row.id !== EVERYONE && <RowActions items={[{ key: "remove", label: t("common.remove"), danger: true, onClick: () => remove(row) }]} />,
           },
         ]}
       />
       {others.length > 0 && (
         <>
-          <h3 className="wk-h3">未同步到 Git 的人员</h3>
+          <h3 className="wk-h3">{t("member.notSynced")}</h3>
           {others.map((i) => (
             <div key={i.uid}>
               {i.name}
-              {i.leaving && <span className="wk-sub">（已移除）</span>}
+              {i.leaving && <span className="wk-sub">{t("member.removedMark")}</span>}
               {state(i)}
             </div>
           ))}

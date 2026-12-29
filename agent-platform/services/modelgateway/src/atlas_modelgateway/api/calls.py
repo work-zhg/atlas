@@ -10,6 +10,7 @@ from ..auth import OperatorDep
 from ..calls import CallFilter
 from ..db.models import CallStatus
 from ..errors import Forbidden
+from ..i18n import t
 from ..keys import KeyService
 from .deps import (
     CallsDep,
@@ -38,7 +39,7 @@ async def _call_filter(
 ) -> CallFilter:
     if scope == "all":
         if not operator.can_manage:
-            raise Forbidden("看全部调用记录要模型管理权限（model:manage）")
+            raise Forbidden(t("call.needManager"))
         key_uuids = [key_id] if key_id else None
     else:
         mine = [k.uuid for k in await keys.user_keys(UUID(operator.uid))]

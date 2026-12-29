@@ -6,6 +6,7 @@ import { Alert, App as AntdApp, Button, Dropdown, Input, Modal } from "antd";
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 
+import { t } from "@/i18n";
 import { type ThreadDevice, deviceStatusText, useDeviceChanges } from "@/api/devices";
 import { qk } from "@/api/keys";
 import { uploadThreadFile, useDeleteThread, useRenameThread, useThread } from "@/api/threads";
@@ -64,16 +65,16 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
 
   const remove = () =>
     modal.confirm({
-      title: "删除这个对话？",
-      content: "对话记录删除后不能恢复。工作目录里的文件不删，还在工作空间里。",
-      okText: "删除",
+      title: t("thread.confirmDelete"),
+      content: t("thread.deleteWarning"),
+      okText: t("common.delete"),
       okButtonProps: { danger: true },
-      cancelText: "取消",
+      cancelText: t("common.cancel"),
       onOk: () =>
         del.mutateAsync(threadId).then(
           () => router.push("/"),
           (e: Error) => {
-            message.error(errorText(e, "没有删除成功："));
+            message.error(errorText(e, t("thread.deleteFailed")));
           },
         ),
     });
@@ -92,9 +93,9 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
         readOnly={!!thread?.source_app || Boolean((deviceDown || archived) && !live.running)}
         readOnlyHint={
           thread?.source_app
-            ? `这个对话来自 ${appName(thread.source_app)}，请回到 ${appName(thread.source_app)} 里继续`
+            ? t("thread.fromApp", { app: appName(thread.source_app) })
             : archived
-              ? `智能体「${thread.agent_name}」已归档，不能再发起新的对话，这里只能查看记录`
+              ? t("thread.agentArchived", { name: thread.agent_name })
               : device && deviceDownHint(device)
         }
         notice={
@@ -105,8 +106,8 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
                 type="info"
                 showIcon
                 style={{ marginBottom: 8 }}
-                message={`和你的电脑「${device.name}」的连接断了：这一轮还在电脑上进行，连上后接着显示`}
-                description="不用做什么，电脑重新连上平台后自动接上；也可以点停止结束这一轮。"
+                message={t("thread.deviceLost", { name: device.name })}
+                description={t("thread.deviceLostHint")}
               />
             )}
           </>
@@ -123,13 +124,13 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
                 href={`${BASE_PATH}/browser/${threadId}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                title="在新标签看智能体操作浏览器"
+                title={t("thread.watchBrowser")}
               >
-                浏览器
+                {t("device.browser")}
               </Button>
             )}
             <Button size="small" type="text" icon={<Icon name="folder" size={15} />} onClick={() => setFilesOpen(true)}>
-              文件{fileCount > 0 && <span style={{ color: "var(--fg-3)" }}> {fileCount}</span>}
+              {t("common.files")}{fileCount > 0 && <span style={{ color: "var(--fg-3)" }}> {fileCount}</span>}
             </Button>
             {sources}
             <Dropdown
@@ -137,9 +138,9 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
               placement="bottomRight"
               menu={{
                 items: [
-                  { key: "rename", icon: <Icon name="pencil" size={14} />, label: "重命名" },
+                  { key: "rename", icon: <Icon name="pencil" size={14} />, label: t("common.rename") },
                   { type: "divider" },
-                  { key: "delete", icon: <Icon name="trash" size={14} />, label: "删除", danger: true },
+                  { key: "delete", icon: <Icon name="trash" size={14} />, label: t("common.delete"), danger: true },
                 ],
                 onClick: ({ key }) => {
                   if (key === "rename") setRenaming(thread?.title ?? "");
@@ -147,7 +148,7 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
                 },
               }}
             >
-              <Button size="small" type="text" icon={<Icon name="more" size={16} />} aria-label="更多" />
+              <Button size="small" type="text" icon={<Icon name="more" size={16} />} aria-label={t("common.more")} />
             </Dropdown>
           </span>
         )}
@@ -175,15 +176,15 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
 
       <Modal
         open={renaming !== null}
-        title="重命名对话"
-        okText="保存"
-        cancelText="取消"
+        title={t("thread.rename")}
+        okText={t("common.save")}
+        cancelText={t("common.cancel")}
         confirmLoading={rename.isPending}
         onCancel={() => setRenaming(null)}
         onOk={() =>
           rename.mutate((renaming ?? "").trim() || (thread?.title ?? ""), {
             onSuccess: () => setRenaming(null),
-            onError: (e) => message.error(errorText(e, "没有保存成功：")),
+            onError: (e) => message.error(errorText(e, t("thread.saveFailed"))),
           })
         }
       >
@@ -197,7 +198,7 @@ function DeviceChip({ device }: { device: ThreadDevice }) {
   const online = device.status === "online";
   return (
     <span
-      title={`跑在「${device.name}」的 ${device.project_dir}（${deviceStatusText(device.status)}；建好后不能换）`}
+      title={t("thread.runsOnDevice", { name: device.name, dir: device.project_dir, status: deviceStatusText(device.status) })}
       style={{
         display: "inline-flex",
         alignItems: "center",
@@ -241,6 +242,6 @@ function DeviceChip({ device }: { device: ThreadDevice }) {
 
 function deviceDownHint(device: ThreadDevice): string {
   return device.status === "revoked"
-    ? `这个对话所在的电脑「${device.name}」已被吊销，只能查看对话记录`
-    : `你的电脑「${device.name}」不在线：在电脑上启动连接器（atlas-connect run）后就能接着对话`;
+    ? t("thread.deviceRevoked", { name: device.name })
+    : t("thread.deviceOffline", { name: device.name });
 }

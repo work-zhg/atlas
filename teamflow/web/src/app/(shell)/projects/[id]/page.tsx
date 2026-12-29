@@ -6,6 +6,7 @@ import { Button, Checkbox, Select } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { StartFlowModal } from "@/components/StartFlowModal";
 import {
   AgentChip,
@@ -20,7 +21,7 @@ import {
   useNameOf,
   Who,
 } from "@/components/ui";
-import { dt, since, STAGE } from "@/lib/format";
+import { dt, since, STAGE_INLINE } from "@/lib/format";
 import { useProcesses, useProject, useTeamAgents, type ProcessFilter } from "@/lib/queries";
 import { useCan, useFollowTeam } from "@/lib/team";
 import type { ProcessRow } from "@/lib/types";
@@ -63,26 +64,26 @@ export default function ProjectFlows() {
 
   const columns = [
     {
-      title: "流程",
+      title: t("flow.flow"),
       width: 300,
       render: (_: unknown, r: ProcessRow) => (
         <>
           <span className="mono muted">{r.code}</span> <b>{r.title}</b>
           <div className="row" style={{ gap: 6, marginTop: 3, flexWrap: "wrap" }}>
-            {r.todos.map((t) => (
-              <span key={t.node_id + t.kind} className="rtag exit">
-                待你{STAGE[t.kind]}评审
+            {r.todos.map((todo) => (
+              <span key={todo.node_id + todo.kind} className="rtag exit">
+                {t("project.waitYouReview", { stage: STAGE_INLINE[todo.kind] })}
               </span>
             ))}
             <span className="xs faint">
-              {nameOf(r.started_by)} 发起 · {tplName[r.template_id] ?? "—"}
+              {t("project.startedBy", { user: nameOf(r.started_by), template: tplName[r.template_id] ?? "—" })}
             </span>
           </div>
         </>
       ),
     },
     {
-      title: "进展",
+      title: t("project.progress"),
       render: (_: unknown, r: ProcessRow) => {
         if (r.status !== "running") return <ProcessStatusTag status={r.status} />;
         const passed = r.nodes.filter((n) => n.status === "passed").length;
@@ -91,7 +92,7 @@ export default function ProjectFlows() {
           return (
             <span className="row" style={{ gap: 6 }}>
               <NodeStatusTag status="pending" />
-              <span className="sm muted">等上传资料、开始第一步</span>
+              <span className="sm muted">{t("project.waitFirst")}</span>
             </span>
           );
         return (
@@ -113,7 +114,7 @@ export default function ProjectFlows() {
       },
     },
     {
-      title: "负责",
+      title: t("project.owners"),
       width: 220,
       render: (_: unknown, r: ProcessRow) => {
         if (r.status !== "running") return <span className="faint sm">—</span>;
@@ -133,7 +134,7 @@ export default function ProjectFlows() {
       },
     },
     {
-      title: "更新",
+      title: t("project.updated"),
       width: 100,
       render: (_: unknown, r: ProcessRow) => (
         <span className="xs muted" title={dt(r.updated_at ?? r.started_at)}>
@@ -151,21 +152,21 @@ export default function ProjectFlows() {
         extra={
           can.run && (
             <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setStarting(true)}>
-              发起流程
+              {t("flow.new")}
             </Button>
           )
         }
       />
       <ListToolbar>
-        <SearchInput value={keyword} onChange={setKeyword} placeholder="搜索标题" />
+        <SearchInput value={keyword} onChange={setKeyword} placeholder={t("flow.searchTitle")} />
         <CountFilter
           value={status}
           onChange={setStatus}
           options={[
-            { value: "running", label: "进行中" },
-            { value: "completed", label: "已完成" },
-            { value: "terminated", label: "已终止" },
-            { value: "all", label: "全部" },
+            { value: "running", label: t("common.inProgress") },
+            { value: "completed", label: t("common.completed") },
+            { value: "terminated", label: t("flow.isTerminated") },
+            { value: "all", label: t("common.all") },
           ]}
         />
         {p.bindings.length > 1 && (
@@ -173,32 +174,32 @@ export default function ProjectFlows() {
             style={{ width: 180 }}
             value={tpl}
             onChange={setTpl}
-            options={[{ value: "all", label: "全部模板" }, ...p.bindings.map((b) => ({ value: b.template.id, label: b.template.name }))]}
+            options={[{ value: "all", label: t("flow.allTemplates") }, ...p.bindings.map((b) => ({ value: b.template.id, label: b.template.name }))]}
           />
         )}
         <Checkbox checked={mineOnly} onChange={(e) => setMineOnly(e.target.checked)}>
-          只看与我有关
+          {t("flow.mineOnly")}
         </Checkbox>
       </ListToolbar>
       {rows.error ? (
         <LoadError error={rows.error} onRetry={() => void rows.refetch()} />
       ) : rows.data && !list.length ? (
         <div className="card">
-          <Empty icon="share" title={q ? "没有找到这个标题的流程" : mineOnly ? "没有与你有关的流程" : "没有这类流程"}>
+          <Empty icon="share" title={q ? t("flow.noTitleMatch") : mineOnly ? t("flow.noneMine") : t("flow.noneOfKind")}>
             {p.bindings.length ? (
               can.run ? (
                 <Button type="primary" style={{ marginTop: 8 }} onClick={() => setStarting(true)}>
-                  发起流程
+                  {t("flow.new")}
                 </Button>
               ) : (
-                "读写成员可以发起流程"
+                t("flow.writersCanStart")
               )
             ) : can.configFlow ? (
               <Button style={{ marginTop: 8 }} onClick={() => router.push(`/projects/${p.id}/config`)}>
-                去配置流程模板
+                {t("project.goLink")}
               </Button>
             ) : (
-              "项目还没配流程模板，等团队管理员配"
+              t("project.waitTemplates")
             )}
           </Empty>
         </div>

@@ -17,6 +17,7 @@ A = {"tenant_name": "企业甲", "model": "模型 A"}
 class Ops:
     def __init__(self, http: httpx.AsyncClient) -> None:
         self.http = http
+        self.locale = "zh-CN"
 
     async def __call__(
         self, method: str, path: str, body: Any = None, *, status: int = 200, key: str = OPS_KEY
@@ -25,7 +26,14 @@ class Ops:
         full = f"/ops/v1/monitoring{path}"
         headers = sign(key.encode(), method, full, raw, stamp=OperatorStamp(operator_name="小李"))
         r = await self.http.request(
-            method, full, content=raw, headers=headers | {"Content-Type": "application/json"}
+            method,
+            full,
+            content=raw,
+            headers={
+                **headers,
+                "Content-Type": "application/json",
+                "Accept-Language": self.locale,
+            },
         )
         assert r.status_code == status, r.text
         return r.json() if r.content else None

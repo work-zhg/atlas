@@ -1,11 +1,12 @@
+import { t } from "../i18n";
 import type { FieldKind } from "./types";
 
 export const AGG_FNS: Record<string, string> = {
-  SUM: "求和",
-  AVG: "求平均",
-  COUNT: "计数",
-  MIN: "求最小值",
-  MAX: "求最大值",
+  SUM: t("promql.sum"),
+  AVG: t("agg.avg"),
+  COUNT: t("agg.count"),
+  MIN: t("agg.min"),
+  MAX: t("agg.max"),
 };
 
 export interface ExprField {
@@ -48,9 +49,9 @@ export function lex(src: string): Token[] {
     if (isNum(ch)) {
       let j = i;
       while (j < src.length && isNum(src[j]!)) j++;
-      const t = src.slice(i, j);
-      if (!/^([0-9０-９]+(\.[0-9０-９]+)?|\.[0-9０-９]+)$/.test(t)) throw new ExprError(`数字「${t}」格式错误`, i);
-      toks.push({ t: "num", pos: i, end: j, v: t });
+      const one = src.slice(i, j);
+      if (!/^([0-9０-９]+(\.[0-9０-９]+)?|\.[0-9０-９]+)$/.test(one)) throw new ExprError(t("expr.badNumber", { number: one }), i);
+      toks.push({ t: "num", pos: i, end: j, v: one });
       i = j;
       continue;
     }
@@ -63,7 +64,7 @@ export function lex(src: string): Token[] {
     }
     if (ch === "[" || ch === "【") {
       const rel = src.slice(i + 1).search(/[\]】]/);
-      if (rel < 0) throw new ExprError("字段缺少右方括号「]」", i);
+      if (rel < 0) throw new ExprError(t("expr.missingBracket"), i);
       toks.push({ t: "fld", pos: i, end: i + rel + 2, v: src.slice(i + 1, i + 1 + rel).trim() });
       i = i + rel + 2;
       continue;
@@ -81,7 +82,7 @@ export function lex(src: string): Token[] {
       i++;
       continue;
     }
-    throw new ExprError(`不支持的字符「${ch}」，仅支持 [字段]、数字、函数、+ − × ÷ 和括号`, i);
+    throw new ExprError(t("expr.badCharacter", { character: ch }), i);
   }
   toks.push({ t: "end", pos: src.length, end: src.length, v: "" });
   return toks;
@@ -97,7 +98,7 @@ export interface Parsed {
 
 export function check(src: string, fields: ExprField[]): Parsed {
   const out: Parsed = { ok: false, warnings: [], cols: [] };
-  if (!src.trim()) return { ...out, error: "请输入表达式", pos: 0 };
+  if (!src.trim()) return { ...out, error: t("expr.empty"), pos: 0 };
   const byName = (v: string) => fields.find((f) => f.code === v) ?? fields.find((f) => f.label === v);
   try {
     const toks = lex(src);
@@ -105,24 +106,27 @@ export function check(src: string, fields: ExprField[]): Parsed {
     let inAgg: string | null = null;
     let nAgg = 0;
     const peek = (a = 0) => toks[Math.min(k + a, toks.length - 1)]!;
-    const take = (t?: string) => {
+    const take = (one?: string) => {
       const x = peek();
-      if (t && x.t !== t) throw new ExprError(t === ")" ? "缺少右括号「)」" : `此处应为「${t}」`, x.pos);
+      if (one && x.t !== one) throw new ExprError(one === ")" ? t("expr.missingParen") : t("expr.expected", { token: one }), x.pos);
       k++;
       return x;
     };
     type N = { t: string; kind?: FieldKind };
     const col = (x: Token): N => {
       const f = byName(x.v);
-      if (!f) throw new ExprError(`数据集中没有字段「${x.v}」`, x.pos);
+      if (!f) throw new ExprError(t("expr.noField", { name: x.v }), x.pos);
       if (!out.cols.includes(f.code)) out.cols.push(f.code);
       return { t: "col", kind: f.kind };
     };
     const numeric = (cols: FieldKind[], fn: string, pos: number, names: string[]) => {
       cols.forEach((kind, i) => {
         if (kind !== "number") {
-          const hint = kind === "dimension" ? `；去重计数请使用 COUNT(DISTINCT [${names[i]}])` : "";
-          throw new ExprError(`[${names[i]}] 不是数值，不能${AGG_FNS[fn]}${hint}`, pos);
+          const field = names[i];
+          throw new ExprError(
+            kind === "dimension" ? t("expr.useCountDistinct", { field, fn }) : t("expr.notNumber", { field, fn }),
+            pos,
+          );
         }
       });
     };
@@ -162,8 +166,8 @@ export function check(src: string, fields: ExprField[]): Parsed {
       }
       if (x.t === "id" && peek(1).t === "(") {
         const fn = x.v.toUpperCase();
-        if (!AGG_FNS[fn]) throw new ExprError(`不支持函数「${x.v}」，可用：${Object.keys(AGG_FNS).join("、")}`, x.pos);
-        if (inAgg) throw new ExprError(`函数不能嵌套（${inAgg}(…) 中使用了 ${fn}）`, x.pos);
+        if (!AGG_FNS[fn]) throw new ExprError(t("expr.badFunction", { name: x.v, functions: Object.keys(AGG_FNS).join(t("common.listSeparator")) }), x.pos);
+        if (inAgg) throw new ExprError(t("expr.nested", { outer: inAgg, inner: fn }), x.pos);
         take();
         take("(");
         nAgg++;
@@ -174,16 +178,16 @@ export function check(src: string, fields: ExprField[]): Parsed {
         }
         if (fn === "COUNT" && peek().t === "id" && peek().v.toUpperCase() === "DISTINCT") {
           take();
-          const t = peek();
-          if (t.t !== "id" && t.t !== "fld") throw new ExprError("DISTINCT 后缺少字段", t.pos);
+          const one = peek();
+          if (one.t !== "id" && one.t !== "fld") throw new ExprError(t("expr.distinctField"), one.pos);
           take();
-          col(t);
+          col(one);
           take(")");
           return { t: "agg" };
         }
         if (peek().t === ")") {
-          const first = fields.find((f) => f.kind === "number")?.label ?? "字段";
-          throw new ExprError(`${fn}( ) 中缺少字段，例如 ${fn}([${first}])`, peek().pos);
+          const first = fields.find((f) => f.kind === "number")?.label ?? t("dataset.fields");
+          throw new ExprError(t("expr.missingField", { fn, field: first }), peek().pos);
         }
         inAgg = fn;
         colsInAgg = [];
@@ -199,38 +203,36 @@ export function check(src: string, fields: ExprField[]): Parsed {
             colsInAgg.map((c) => c.name),
           );
         if ((fn === "AVG" || fn === "SUM") && divInAgg) {
-          out.warnings.push(
-            `${fn}( … / … ) 会先逐行计算比率再${fn === "AVG" ? "求平均" : "求和"}，各行权重相同。比率建议写为 SUM([分子]) / SUM([分母])。`,
-          );
+          out.warnings.push(fn === "AVG" ? t("expr.averageOfRatio") : t("expr.sumOfRatio"));
         }
         return { t: "agg" };
       }
       if (x.t === "id" || x.t === "fld") {
         const up = x.v.toUpperCase();
-        if (x.t === "id" && up === "DISTINCT") throw new ExprError("DISTINCT 只能用于 COUNT( )", x.pos);
-        if (x.t === "id" && AGG_FNS[up]) throw new ExprError(`${up} 后缺少括号，例如 ${up}([字段])`, x.pos);
+        if (x.t === "id" && up === "DISTINCT") throw new ExprError(t("expr.distinctOnly"), x.pos);
+        if (x.t === "id" && AGG_FNS[up]) throw new ExprError(t("expr.needsParen", { fn: up }), x.pos);
         const f = byName(x.v);
         if (!f)
           throw new ExprError(
-            x.t === "fld" ? `数据集中没有字段「${x.v}」` : `「${x.v}」不是函数，也不是该数据集的字段`,
+            x.t === "fld" ? t("expr.noField", { name: x.v }) : t("expr.unknownName", { name: x.v }),
             x.pos,
           );
         if (!inAgg) {
           const ex = f.kind !== "number" ? `COUNT(DISTINCT [${f.label}])` : `SUM([${f.label}])`;
-          throw new ExprError(`[${f.label}] 需要使用聚合函数，例如 ${ex}`, x.pos);
+          throw new ExprError(t("expr.needsAgg", { field: f.label, example: ex }), x.pos);
         }
         take();
         colsInAgg.push({ kind: f.kind, name: f.label });
         return col(x);
       }
-      throw new ExprError(x.t === "end" ? "表达式不完整" : `此处不能使用「${x.v}」`, x.pos);
+      throw new ExprError(x.t === "end" ? t("expr.incomplete") : t("expr.unexpected", { token: x.v }), x.pos);
     };
     expr();
     const x = peek();
     if (x.t !== "end") {
-      throw new ExprError(`「${x.v}」前缺少运算符（+ − × ÷）`, x.pos);
+      throw new ExprError(t("expr.missingOperator", { token: x.v }), x.pos);
     }
-    if (!nAgg) throw new ExprError("至少需要一个聚合函数，例如 SUM([销售额])", 0);
+    if (!nAgg) throw new ExprError(t("expr.needsOne"), 0);
     return { ...out, ok: true };
   } catch (e) {
     if (e instanceof ExprError) return { ...out, ok: false, error: e.message, pos: e.pos, warnings: [] };

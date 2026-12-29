@@ -7,6 +7,7 @@ from uuid import UUID
 from atlas_tenancy import parse_tenant
 
 from ..errors import Forbidden, Unauthorized
+from ..i18n import t
 from .caller import Caller, DatasetRef, GrantSnapshot
 from .usercenter import UserCenterGateway
 
@@ -15,10 +16,11 @@ __all__ = ["AccessControl", "NoDataPermission"]
 
 class NoDataPermission(Forbidden):
     def __init__(self, dataset_name: str, ask: list[str]) -> None:
-        who = f"，请联系 {'、'.join(ask[:3])} 授权" if ask else "，请联系管理员授权"
         super().__init__(
             "NO_DATA_PERMISSION",
-            f"无数据集「{dataset_name}」的查看权限{who}",
+            t("access.askPeople", dataset=dataset_name, people=ask[:3])
+            if ask
+            else t("access.askAdmin", dataset=dataset_name),
             dataset=dataset_name,
             ask=ask,
         )
@@ -36,10 +38,10 @@ class AccessControl:
         auth_uid = (headers.get("x-auth-uid") or "").strip() or operator
         tenant = parse_tenant(headers.get("x-tenant-id"))
         if not operator or tenant is None:
-            raise Unauthorized("NOT_LOGGED_IN", "请先登录")
+            raise Unauthorized("NOT_LOGGED_IN", t("common.signInFirst"))
         snap = await self._snapshot(auth_uid, tenant)
         if not snap.can_access:
-            raise Forbidden("APP_FORBIDDEN", "无「报表平台」访问权限，请联系管理员授权")
+            raise Forbidden("APP_FORBIDDEN", t("access.noApp"))
         return Caller(
             tenant_uuid=tenant,
             auth_uid=auth_uid,
@@ -62,11 +64,11 @@ class AccessControl:
         self._cache.pop((uid, tenant), None)
 
     @staticmethod
-    def require_manager(caller: Caller, *, what: str = "") -> None:
+    def require_manager(caller: Caller) -> None:
         if not caller.manager:
             raise Forbidden(
                 "MANAGER_ONLY",
-                f"{what or '该操作'}需要报表管理员权限",
+                t("access.managerOnly"),
             )
 
     async def can_read(self, caller: Caller, ref: DatasetRef) -> None:

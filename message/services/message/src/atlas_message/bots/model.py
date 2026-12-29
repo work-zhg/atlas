@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 from uuid import UUID
 
 from atlas_base import uuid7
-from atlas_servicekit import UTCDateTime, UUIDType
+from atlas_servicekit import JSONTypeNullable, SpokenText, UTCDateTime, UUIDType
 from atlas_tenancy import TenantOwned
 from sqlalchemy import CheckConstraint, Index, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
@@ -40,6 +41,8 @@ class Bot(TenantOwned, Timestamps, Base):
         String(16), nullable=False, default=BotStatus.READY.value
     )
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reason_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable)
+    problem = SpokenText("reason", "reason_text")
     credential_kms: Mapped[str] = mapped_column(Text, nullable=False)
     last_in_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     options: Mapped[dict[str, str]] = mapped_column(JSONB, nullable=False, default=dict)

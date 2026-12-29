@@ -4,6 +4,7 @@ import { errorText, Icon } from "@atlas/ui";
 import { App as AntdApp, Button, Drawer, Empty, Segmented, Skeleton, Tag } from "antd";
 import { type ReactNode, useEffect, useState } from "react";
 
+import { t } from "@/i18n";
 import { type ThreadDevice, useDeviceChanges, useDeviceDir } from "@/api/devices";
 import { downloadThreadFile } from "@/api/threads";
 import { compactNumber, relativeTime } from "@/lib/format";
@@ -13,10 +14,10 @@ import styles from "@atlas/chat-ui/src/chat/chat.module.css";
 type Tab = "changes" | "all";
 
 const STATUS: Record<string, [string, string]> = {
-  A: ["新增", "green"],
-  M: ["修改", "blue"],
-  D: ["删除", "red"],
-  R: ["改名", "purple"],
+  A: [t("change.added"), "green"],
+  M: [t("change.modified"), "blue"],
+  D: [t("common.delete"), "red"],
+  R: [t("change.renamed"), "purple"],
 };
 
 const STEP = 19;
@@ -73,7 +74,7 @@ export function DeviceFilesDrawer({
           href={`${BASE_PATH}/files/${threadId}?path=${encodeURIComponent(path)}`}
           target="_blank"
           rel="noopener noreferrer"
-          title={`在新标签预览 ${path}`}
+          title={t("files.previewInTab", { path })}
         >
           {label}
         </a>
@@ -87,7 +88,7 @@ export function DeviceFilesDrawer({
         <Button
           size="small"
           type="text"
-          aria-label={`下载 ${path}`}
+          aria-label={t("files.download", { path })}
           loading={busy === path}
           icon={<Icon name="download" size={13} />}
           onClick={() => void download(path)}
@@ -103,12 +104,12 @@ export function DeviceFilesDrawer({
       open={open}
       onClose={onClose}
       width={460}
-      title="文件"
+      title={t("common.files")}
       extra={
         <Button
           size="small"
           type="text"
-          aria-label="刷新"
+          aria-label={t("common.refresh")}
           loading={changesQ.isFetching}
           icon={<Icon name="refresh" size={14} />}
           onClick={() => void changesQ.refetch()}
@@ -118,7 +119,7 @@ export function DeviceFilesDrawer({
         <span style={{ fontSize: 12, color: "var(--fg-3)" }}>
           <Icon name="laptop" size={13} style={{ verticalAlign: -2 }} /> {device.name}{" "}
           <span style={{ fontFamily: "var(--mono)" }}>{device.project_dir}</span>
-          ：文件在你的电脑上，打开时现读，只读
+          {t("files.onDeviceNote")}
         </span>
       }
     >
@@ -128,7 +129,7 @@ export function DeviceFilesDrawer({
           description={
             changesQ.error
               ? errorText(changesQ.error)
-              : `你的电脑「${device.name}」不在线，文件暂时看不到；启动连接器后自动恢复`
+              : t("files.deviceOffline", { name: device.name })
           }
         />
       ) : (
@@ -140,8 +141,8 @@ export function DeviceFilesDrawer({
               value={tab}
               onChange={setTab}
               options={[
-                { value: "changes", label: `改动${changesQ.data ? ` ${changesQ.data.entries.length}` : ""}` },
-                { value: "all", label: "全部" },
+                { value: "changes", label: t("files.changes", { count: changesQ.data ? ` ${changesQ.data.entries.length}` : "" }) },
+                { value: "all", label: t("common.all") },
               ]}
             />
           )}
@@ -149,10 +150,10 @@ export function DeviceFilesDrawer({
           {tab === "changes" && changesQ.data && (
             <>
               <p style={{ fontSize: 12, color: "var(--fg-3)", margin: "0 0 8px" }}>
-                还没提交的改动，包括你自己改的，不一定都是这个对话做的
+                {t("files.changesNote")}
               </p>
               {changesQ.data.entries.length === 0 ? (
-                <Empty description="没有还没提交的改动" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+                <Empty description={t("files.noChanges")} image={Empty.PRESENTED_IMAGE_SIMPLE} />
               ) : (
                 changesQ.data.entries.map((e) => {
                   const [label, color] = STATUS[e.status] ?? [e.status, "default"];
@@ -209,7 +210,7 @@ function DirLevel({
     return <p style={{ color: "var(--danger)", fontSize: 12.5, paddingLeft: indent(depth) }}>{errorText(dirQ.error)}</p>;
   const entries = dirQ.data.entries;
   if (depth === 0 && entries.length === 0)
-    return <Empty description="项目目录是空的" image={Empty.PRESENTED_IMAGE_SIMPLE} />;
+    return <Empty description={t("files.projectEmpty")} image={Empty.PRESENTED_IMAGE_SIMPLE} />;
   return (
     <>
       {entries.map((e) => {
@@ -255,7 +256,7 @@ function DirLevel({
       })}
       {dirQ.data.truncated && (
         <p style={{ fontSize: 12, color: "var(--fg-3)", paddingLeft: indent(depth) + STEP }}>
-          这一层太多，只列出了前面一部分；要找的文件请到电脑上打开。
+          {t("files.levelTruncated")}
         </p>
       )}
     </>

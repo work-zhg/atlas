@@ -1,19 +1,21 @@
+import { t } from "../i18n";
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 export function relativeTime(iso: string | null | undefined): string {
   if (!iso) return "—";
-  const t = new Date(iso).getTime();
-  if (Number.isNaN(t)) return "—";
+  const one = new Date(iso).getTime();
+  if (Number.isNaN(one)) return "—";
 
-  const diff = Date.now() - t;
-  if (diff < MINUTE) return "刚刚";
-  if (diff < HOUR) return `${Math.floor(diff / MINUTE)} 分钟前`;
-  if (diff < DAY) return `${Math.floor(diff / HOUR)} 小时前`;
-  if (diff < 2 * DAY) return "昨天";
+  const diff = Date.now() - one;
+  if (diff < MINUTE) return t("common.justNow");
+  if (diff < HOUR) return t("ago.minutes", { count: Math.floor(diff / MINUTE) });
+  if (diff < DAY) return t("ago.hours", { count: Math.floor(diff / HOUR) });
+  if (diff < 2 * DAY) return t("common.yesterday");
 
-  const d = new Date(t);
+  const d = new Date(one);
   const sameYear = d.getFullYear() === new Date().getFullYear();
   const mm = String(d.getMonth() + 1).padStart(2, "0");
   const dd = String(d.getDate()).padStart(2, "0");
@@ -35,9 +37,9 @@ export function durationMs(ms: number | null | undefined): string {
 }
 
 export function thinkingDuration(ms: number | null | undefined): string {
-  if (ms === null || ms === undefined || ms < 1000) return "不到 1 秒";
+  if (ms === null || ms === undefined || ms < 1000) return t("span.underSecond");
   const secs = Math.round(ms / 1000);
-  if (secs < 60) return `${secs} 秒`;
+  if (secs < 60) return t("span.seconds", { secs });
   const rest = secs % 60;
-  return rest ? `${Math.floor(secs / 60)} 分 ${rest} 秒` : `${Math.floor(secs / 60)} 分钟`;
+  return rest ? t("span.minutesSeconds", { mins: Math.floor(secs / 60), secs: rest }) : t("span.minutes", { mins: Math.floor(secs / 60) });
 }

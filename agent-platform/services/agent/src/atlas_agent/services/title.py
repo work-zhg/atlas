@@ -4,10 +4,12 @@ import asyncio
 import logging
 from typing import Any
 
+from atlas_base import localize
 from atlas_engine.contracts.spec import ModelSpec
 from atlas_engine.runtime.models import complete
 
 from ..domain.model_builder import ModelBuilder
+from ..i18n import t
 from ..services.model_access import ModelResolver
 from ..settings import Settings
 
@@ -16,7 +18,8 @@ logger = logging.getLogger(__name__)
 _PROMPT = """为下面这段对话起一个标题。
 
 要求：
-- 不超过 20 个字
+- 用这段对话使用的语言写
+- 中文不超过 20 个字，英文不超过 6 个单词
 - 名词短语，不要动词开头
 - 不要标点符号
 - 不要"关于""如何""讨论"这类虚词
@@ -54,7 +57,8 @@ def _truncate(text: str, budget: float = _TITLE_WIDTH) -> str:
     for i, ch in enumerate(text):
         used += _width(ch)
         if used > budget:
-            return text[:i]
+            cut_word = ch.isascii() and ch.isalnum() and text[i - 1 : i].isascii()
+            return text[:i].rsplit(" ", 1)[0] if cut_word else text[:i].rstrip()
     return text
 
 
@@ -65,7 +69,7 @@ def _clean(raw: str) -> str:
 
 def fallback_title(question: str) -> str:
     text = " ".join(question.split())
-    return text[:_FALLBACK_LIMIT] or "新对话"
+    return text[:_FALLBACK_LIMIT] or localize(t("bot.newChat"))
 
 
 class TitleService:

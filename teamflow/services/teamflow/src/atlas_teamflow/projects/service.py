@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..audit import record
 from ..errors import Conflict, Invalid, NotFound, TFError
+from ..i18n import t
 from ..structure import FlowStructure
 from ..teams.service import TeamService
 from ..templates.models import FlowTemplate, TemplateVersion
@@ -99,7 +100,7 @@ class ProjectService:
     async def get(self, project_uuid: UUID) -> Project:
         p = await self.repo.get(project_uuid)
         if p is None:
-            raise NotFound("PROJECT_NOT_FOUND", "项目不存在")
+            raise NotFound("PROJECT_NOT_FOUND", t("project.missing"))
         return p
 
     async def of_team(self, team_uuid: UUID, *, include_archived: bool = False) -> list[Project]:
@@ -108,9 +109,9 @@ class ProjectService:
     async def _check_name(self, team_uuid: UUID, name: str, exclude: UUID | None = None) -> str:
         name = (name or "").strip()
         if not name or len(name) > 64:
-            raise Invalid("VALIDATION_FAILED", "项目名称必填，最多 64 个字")
+            raise Invalid("VALIDATION_FAILED", t("project.badName"))
         if await self.repo.by_name(team_uuid, name, exclude=exclude):
-            raise Conflict("NAME_CONFLICT", "团队里已经有同名的项目")
+            raise Conflict("NAME_CONFLICT", t("project.nameTaken"))
         return name
 
     async def create(
@@ -149,7 +150,7 @@ class ProjectService:
     async def binding(self, project_uuid: UUID, template_uuid: UUID) -> TemplateBinding:
         b = await self.repo.binding(project_uuid, template_uuid)
         if b is None:
-            raise NotFound("BINDING_NOT_FOUND", "项目没有绑定这个模板")
+            raise NotFound("BINDING_NOT_FOUND", t("project.notBound"))
         return b
 
     async def projects_using(self, template_uuids: list[UUID]) -> dict[UUID, list[str]]:
@@ -159,17 +160,19 @@ class ProjectService:
         self, project_uuid: UUID, template_uuid: UUID, *, actor: UUID
     ) -> TemplateBinding:
         p = await self.get(project_uuid)
-        t = await self.templates.get(template_uuid)
-        if t.team_uuid != p.team_uuid:
-            raise Invalid("TEMPLATE_OTHER_TEAM", "只能绑定本团队的模板")
-        if t.latest_version_no == 0:
-            raise Invalid("TEMPLATE_NOT_PUBLISHED", "模板还没发布过，发布后才能绑定")
-        existing = await self.repo.binding(p.uuid, t.uuid)
+        template = await self.templates.get(template_uuid)
+        if template.team_uuid != p.team_uuid:
+            raise Invalid("TEMPLATE_OTHER_TEAM", t("project.otherTeam"))
+        if template.latest_version_no == 0:
+            raise Invalid("TEMPLATE_NOT_PUBLISHED", t("project.notPublished"))
+        existing = await self.repo.binding(p.uuid, template.uuid)
         if existing:
             return existing
-        b = TemplateBinding(project_uuid=p.uuid, template_uuid=t.uuid)
+        b = TemplateBinding(project_uuid=p.uuid, template_uuid=template.uuid)
         self.repo.add(b)
-        record(self.session, actor, "project.bind", "project", p.uuid, p.name, template=t.name)
+        record(
+            self.session, actor, "project.bind", "project", p.uuid, p.name, template=template.name
+        )
         await self.session.flush()
         return b
 
@@ -202,17 +205,17 @@ class ProjectService:
         b = await self.binding(p.uuid, template_uuid)
         v = await self.templates.latest_published(template_uuid)
         if v is None or role_key not in (v.structure.get("roles") or {}):
-            raise Invalid("ROLE_NOT_IN_TEMPLATE", "模板最新发布版里没有这个角色")
+            raise Invalid("ROLE_NOT_IN_TEMPLATE", t("project.noRole"))
         writers = (
             {m.uid for m in await self.teams.members(p.team_uuid, "WRITE")} if members else set()
         )
         bad = [str(u) for u in members if u not in writers]
         if bad:
-            raise Invalid("NOT_TEAM_WRITER", "只能选本团队读写以上的成员", users=bad)
+            raise Invalid("NOT_TEAM_WRITER", t("project.onlyWriters"), users=bad)
         if agent is not None:
             ta = await self.teams.agent(p.team_uuid, agent)
             if not ta.available:
-                raise Invalid("AGENT_UNAVAILABLE", f"数字员工「{ta.name}」现在不能用")
+                raise Invalid("AGENT_UNAVAILABLE", t("project.agentUnavailable", agent=ta.name))
         await self.repo.clear_role(b.uuid, role_key, change.replaces())
         for i, uid in enumerate(dict.fromkeys(members)):
             self.repo.add(
@@ -250,9 +253,7 @@ class ProjectService:
             await self.grant_use(p.uuid, template_uuid, v.structure)
         except TFError as exc:
             log.warning("分配角色后授使用权失败：%s", exc.message)
-            return [
-                f"给数字员工授使用权失败：{exc.message}（请让接入人确认他还是数字员工的 Owner）"
-            ]
+            return [t("project.grantFailed", message=exc.message)]
         return []
 
     async def resolve_many(

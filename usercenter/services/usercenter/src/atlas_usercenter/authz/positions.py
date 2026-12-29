@@ -13,6 +13,7 @@ from ..common import require_text
 from ..db.models import App, Grant, Position, PositionRole, Role
 from ..directory.subjects import SubjectResolver
 from ..errors import Conflict, Invalid, NotFound
+from ..i18n import t
 from ..kernel.audit import Actor, record
 from .grants import GrantOut, GrantService
 from .super_admin import SuperAdminGuard
@@ -52,7 +53,7 @@ class PositionService:
             await self.session.execute(select(Position).where(Position.uuid == uuid))
         ).scalar_one_or_none()
         if p is None:
-            raise NotFound("POSITION_NOT_FOUND", "岗位不存在")
+            raise NotFound("POSITION_NOT_FOUND", t("position.notFound"))
         return p
 
     async def roles_of(self, position_uuid: UUID) -> list[Role]:
@@ -68,7 +69,7 @@ class PositionService:
         positions = list(
             await self.session.scalars(select(Position).order_by(Position.sort, Position.id))
         )
-        apps = {a.uuid: a.name for a in await self.session.scalars(select(App))}
+        apps = {a.uuid: a.said("name") for a in await self.session.scalars(select(App))}
         gs = GrantService(self.session, self.actor)
         ids = [p.uuid for p in positions]
         roles: dict[UUID, list[Role]] = defaultdict(list)
@@ -95,7 +96,7 @@ class PositionService:
                 "roles": [
                     {
                         "id": str(r.uuid),
-                        "name": r.name,
+                        "name": r.said("name"),
                         "code": r.code,
                         "app": apps.get(r.app_uuid),
                     }
@@ -114,7 +115,7 @@ class PositionService:
             else []
         )
         if len(roles) != len(set(role_uuids)):
-            raise Invalid("TARGET_NOT_FOUND", "角色不存在")
+            raise Invalid("TARGET_NOT_FOUND", t("role.notFound"))
         return roles
 
     async def create(self, code: str, name: str, role_uuids: builtins.list[UUID]) -> Position:
@@ -122,14 +123,14 @@ class PositionService:
         if not POSITION_CODE_RE.match(code):
             raise Invalid(
                 "VALIDATION_FAILED",
-                "岗位编码格式：大写字母开头，大写字母、数字、下划线",
+                t("position.codeFormat"),
                 field="code",
             )
-        name = require_text(name, "name", "岗位名称", 32)
+        name = require_text(name, "name", t("position.name"), 32)
         if await self.session.scalar(select(Position.uuid).where(Position.code == code)):
-            raise Conflict("POSITION_CODE_EXISTS", "岗位编码已存在")
+            raise Conflict("POSITION_CODE_EXISTS", t("position.codeExists"))
         if await self.session.scalar(select(Position.uuid).where(Position.name == name)):
-            raise Conflict("POSITION_NAME_EXISTS", "岗位名称已存在")
+            raise Conflict("POSITION_NAME_EXISTS", t("position.nameExists"))
         roles = await self._check_roles(role_uuids)
         sort = await self.session.scalar(select(func.coalesce(func.max(Position.sort), 0) + 1))
         p = Position(
@@ -160,15 +161,15 @@ class PositionService:
     ) -> Position:
         p = await self.get(uuid)
         if version is not None and version != p.version:
-            raise Conflict("VERSION_CONFLICT", "该岗位已被他人修改，请刷新后重试")
+            raise Conflict("VERSION_CONFLICT", t("position.changed"))
         changes: dict[str, Any] = {}
         if "name" in data:
-            name = require_text(data["name"], "name", "岗位名称", 32)
+            name = require_text(data["name"], "name", t("position.name"), 32)
             if name != p.name:
                 if await self.session.scalar(
                     select(Position.uuid).where(Position.name == name, Position.uuid != p.uuid)
                 ):
-                    raise Conflict("POSITION_NAME_EXISTS", "岗位名称已存在")
+                    raise Conflict("POSITION_NAME_EXISTS", t("position.nameExists"))
                 changes["name"] = [p.name, name]
                 p.name = name
         if "role_uuids" in data:
@@ -210,9 +211,7 @@ class PositionService:
             or 0
         )
         if n:
-            raise Conflict(
-                "POSITION_IN_USE", f"该岗位还有 {n} 条授权，请先在角色授权中撤销", grants=n
-            )
+            raise Conflict("POSITION_IN_USE", t("position.hasGrants", n=n), grants=n)
         await self.session.delete(p)
         record(self.session, self.actor, "position.delete", "position", p.uuid, p.name)
         await self.session.flush()

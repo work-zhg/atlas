@@ -7,9 +7,16 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
+    "locales": {
+      "zh-Hans": "./languages/zh-Hans.json",
+      "en": "./languages/en.json"
+    },
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.techstz.atlas"
+      "bundleIdentifier": "com.techstz.atlas",
+      "infoPlist": {
+        "CFBundleAllowMixedLocalizations": true
+      }
     },
     "android": {
       "package": "com.techstz.atlas",

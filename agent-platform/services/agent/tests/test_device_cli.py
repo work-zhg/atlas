@@ -137,6 +137,7 @@ class Env:
             cli_bridge_instance=None,
             cli_acked_seq=0,
             approval_mode=None,
+            locale="zh-CN",
         )
         out: list[TraceEvent] = []
         gen = self.runtime.run_turn(

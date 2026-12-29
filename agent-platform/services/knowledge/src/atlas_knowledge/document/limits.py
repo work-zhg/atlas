@@ -4,6 +4,8 @@ from dataclasses import dataclass
 
 from atlas_appconfig import AppConfig, ConfigKey
 
+from ..i18n import t
+
 __all__ = [
     "CONTEXTUAL_DOC_CHARS",
     "LLM_CONCURRENCY",
@@ -15,34 +17,30 @@ __all__ = [
 
 MB = 1024 * 1024
 
-UPLOAD_MAX_MB = ConfigKey(
-    "ingest.upload_max_mb", int, default=50, description="上传的单个文件最大多少 MB"
-)
+UPLOAD_MAX_MB = ConfigKey("ingest.upload_max_mb", int, default=50, description=t("param.uploadMax"))
 MAX_DOCUMENTS = ConfigKey(
     "ingest.max_documents_per_dataset",
     int,
     default=5000,
-    description="单个知识库最多多少份文档",
+    description=t("param.documentMax"),
 )
 MAX_SEGMENT_LENGTH = ConfigKey(
     "ingest.max_segment_length",
     int,
     default=4000,
-    description="自定义分段长度的上限（字符）",
+    description=t("param.segmentMax"),
 )
 LLM_CONCURRENCY = ConfigKey(
     "ingest.llm_concurrency",
     int,
     default=4,
-    description="入库时 LLM 增强（上下文补全、表格摘要）同时调用几次",
+    description=t("param.enhanceConcurrency"),
 )
 CONTEXTUAL_DOC_CHARS = ConfigKey(
     "ingest.contextual_doc_chars",
     int,
     default=30_000,
-    description=(
-        "上下文补全时整篇文档作为前缀送给模型的正文上限（字符）；超出的长文档改用分段所在的邻近内容"
-    ),
+    description=(t("param.contextChars")),
 )
 
 

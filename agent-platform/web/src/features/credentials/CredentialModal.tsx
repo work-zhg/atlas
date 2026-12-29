@@ -1,10 +1,11 @@
 "use client";
 
-import { errorText, Icon } from "@atlas/ui";
+import { errorText, Icon, Rich } from "@atlas/ui";
 import { ApiError } from "@atlas/web-core";
 import { Alert, Button, Input, Modal, Segmented, Switch, Typography } from "antd";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
+import { t } from "@/i18n";
 import {
   type Credential,
   type CredentialKind,
@@ -132,7 +133,7 @@ export function CredentialModal(props: CredentialModalProps) {
 
   const addCustom = () => {
     const v = normalizeAddress(custom.value, kind === "ssh");
-    if (!v) return setCustom({ ...custom, error: kind === "ssh" ? "填主机名，例如 git.example.com 或 git.example.com:2222" : "填主机名，例如 api.example.com" });
+    if (!v) return setCustom({ ...custom, error: kind === "ssh" ? t("credential.sshHostHint") : t("credential.hostHint") });
     const site = customSite(v.address, v.host);
     const key = siteKey(site);
     setExtraSites((cur) => (cur.some((s) => siteKey(s) === key) ? cur : [...cur, site]));
@@ -265,7 +266,7 @@ export function CredentialModal(props: CredentialModalProps) {
   const T = KINDS[kind];
   const title = (
     <span>
-      {edit ? "编辑" : "添加"}
+      {edit ? t("common.edit") : t("common.add")}
       {/^[A-Za-z]/.test(T.title) ? " " : ""}
       {T.title}
       <span style={{ fontWeight: 500, color: "var(--fg-3)" }}>{ownerLabel ? ` · ${ownerLabel}` : ""}</span>
@@ -274,7 +275,7 @@ export function CredentialModal(props: CredentialModalProps) {
 
   const sitePicker = (
     <div className={styles.field}>
-      <span className={styles.label}>{single ? "网站" : "用于哪些网站"}</span>
+      <span className={styles.label}>{single ? t("credential.sites") : t("credential.whichSites")}</span>
       <div className={styles.pick}>
         {allSites.map((s) => {
           const key = siteKey(s);
@@ -286,19 +287,19 @@ export function CredentialModal(props: CredentialModalProps) {
             <span
               key={key}
               className={`${styles.opt} ${on ? styles.optOn : ""} ${dis ? styles.optDis : ""}`}
-              title={dis ? (off ? "实例暂时连不上" : `已在用「${taken}」`) : s.ssh ?? s.hosts.join("、")}
+              title={dis ? (off ? t("credential.instanceDown") : t("credential.usedBy", { name: taken })) : s.ssh ?? s.hosts.join(t("common.listSeparator"))}
               onClick={() => !dis && toggleSite(s)}
             >
               <Icon name={on ? "check" : s.source === "coderepo" ? "book" : "globe"} size={13} />
               {s.name}
-              {taken && !on && <span style={{ fontSize: 11, color: "var(--fg-4)" }}>已占用</span>}
+              {taken && !on && <span style={{ fontSize: 11, color: "var(--fg-4)" }}>{t("credential.taken")}</span>}
             </span>
           );
         })}
         {!custom.open && (
           <span className={styles.opt} onClick={() => setCustom({ open: true, value: "" })}>
             <Icon name="plus" size={13} />
-            其他地址
+            {t("credential.otherAddress")}
           </span>
         )}
       </div>
@@ -308,27 +309,27 @@ export function CredentialModal(props: CredentialModalProps) {
             autoFocus
             style={{ width: 320 }}
             value={custom.value}
-            placeholder={kind === "ssh" ? "git.example.com 或 git.example.com:2222" : "api.example.com"}
+            placeholder={kind === "ssh" ? t("credential.sshHostExample") : "api.example.com"}
             onChange={(e) => setCustom({ open: true, value: e.target.value })}
             onPressEnter={addCustom}
           />
-          <Button onClick={addCustom}>添加</Button>
+          <Button onClick={addCustom}>{t("common.add")}</Button>
           <Button type="text" onClick={() => setCustom({ open: false, value: "" })}>
-            取消
+            {t("common.cancel")}
           </Button>
         </div>
       )}
       {custom.error && <div className={`${styles.recog} ${styles.recogErr}`}>{custom.error}</div>}
       {kind === "ssh" && (
-        <div className={styles.help}>常见站点用官方公布的主机公钥；其他地址第一次用时平台连过去记住，之后变了会提示你核对</div>
+        <div className={styles.help}>{t("credential.hostKeyNote")}</div>
       )}
-      {sitesQ.data?.error && <div className={styles.help}>代码仓库暂时连不上：{sitesQ.data.error}</div>}
+      {sitesQ.data?.error && <div className={styles.help}>{t("credential.repoDown", { error: sitesQ.data.error })}</div>}
     </div>
   );
 
   const nameField = (placeholder: string) => (
     <div className={styles.field}>
-      <span className={styles.label}>名称</span>
+      <span className={styles.label}>{t("common.name")}</span>
       <Input
         style={{ width: 320 }}
         value={name}
@@ -345,9 +346,9 @@ export function CredentialModal(props: CredentialModalProps) {
   const hint = (() => {
     const shared = owner === "shared";
     if (kind === "token" || kind === "password")
-      return <Alert type="info" showIcon message={`智能体看不到${kind === "token" ? "令牌" : "密码"}：访问这些网站时，平台在请求发出去的时候自动带上。`} />;
+      return <Alert type="info" showIcon message={t("credential.hiddenNote", { what: kind === "token" ? t("credential.token") : t("common.password") })} />;
     if (kind === "env" && !secretFlag)
-      return shared ? <Alert type="info" showIcon message="所有智能体运行的命令都能读到这个变量。" /> : null;
+      return shared ? <Alert type="info" showIcon message={t("credential.sharedEnvNote")} /> : null;
     if (kind === "env" || kind === "file")
       return (
         <Alert
@@ -355,7 +356,8 @@ export function CredentialModal(props: CredentialModalProps) {
           showIcon
           message={
             <span>
-              {shared ? <b>所有人的智能体</b> : "智能体"}和它运行的程序都能读到{kind === "env" ? "这个值" : "文件内容"}；出现在对话里时会打码。只想让它「用」而不「看到」，改用令牌。
+              {shared ? <b>{t("credential.sharedVisible")}</b> : null}
+              {t("credential.visibleNote", { what: kind === "env" ? t("credential.thisValue") : t("credential.fileContent") })}
             </span>
           }
         />
@@ -375,7 +377,7 @@ export function CredentialModal(props: CredentialModalProps) {
       ) : keyState.st === "locked" ? (
         <div className={`${styles.recog} ${styles.recogWarn}`}>
           <Icon name="lock" size={13} />
-          这把私钥设了密码{passphrase ? "，密码不对" : ""}
+          {t("credential.keyHasPassphrase", { note: passphrase ? t("credential.wrongPassphrase") : "" })}
         </div>
       ) : keyState.st === "bad" ? (
         <div className={`${styles.recog} ${styles.recogErr}`}>
@@ -383,9 +385,9 @@ export function CredentialModal(props: CredentialModalProps) {
           {keyState.message}
         </div>
       ) : keyState.st === "checking" ? (
-        <div className={styles.help}>正在识别…</div>
+        <div className={styles.help}>{t("credential.recognizing")}</div>
       ) : (
-        <div className={styles.help}>一般在 ~/.ssh/id_ed25519 或 ~/.ssh/id_rsa（macOS 在文件选择框里按 ⌘⇧. 显示隐藏目录）</div>
+        <div className={styles.help}>{t("credential.keyLocation")}</div>
       );
     body = (
       <>
@@ -395,20 +397,20 @@ export function CredentialModal(props: CredentialModalProps) {
             value={mode}
             onChange={(v) => setMode(v as "paste" | "generate")}
             options={[
-              { value: "paste", label: "使用已有的密钥" },
-              { value: "generate", label: "生成新密钥" },
+              { value: "paste", label: t("credential.useExistingKey") },
+              { value: "generate", label: t("credential.generateKey") },
             ]}
           />
         )}
         {!edit && mode === "paste" && (
           <>
             <div className={styles.field}>
-              <span className={styles.label}>私钥</span>
+              <span className={styles.label}>{t("credential.privateKey")}</span>
               <Input.TextArea
                 rows={5}
                 className={styles.mono}
                 value={privateKey}
-                placeholder="粘贴私钥内容，或者把文件拖到这里"
+                placeholder={t("credential.privateKeyPlaceholder")}
                 onChange={(e) => setPrivateKey(e.target.value)}
                 onDrop={(e) => {
                   const file = e.dataTransfer.files?.[0];
@@ -421,20 +423,20 @@ export function CredentialModal(props: CredentialModalProps) {
             </div>
             {(keyState.st === "locked" || passphrase) && (
               <div className={styles.field}>
-                <span className={styles.label}>私钥密码</span>
-                <Input.Password style={{ width: 300 }} value={passphrase} placeholder="输入一次即可" onChange={(e) => setPassphrase(e.target.value)} />
-                <div className={styles.help}>智能体用的时候没法输入密码，所以要在这里输入一次</div>
+                <span className={styles.label}>{t("credential.passphrase")}</span>
+                <Input.Password style={{ width: 300 }} value={passphrase} placeholder={t("credential.passphraseOnce")} onChange={(e) => setPassphrase(e.target.value)} />
+                <div className={styles.help}>{t("credential.passphraseHint")}</div>
               </div>
             )}
           </>
         )}
         {!edit && mode === "generate" && (
-          <p style={{ margin: "-4px 0 16px", color: "var(--fg-3)", fontSize: 13 }}>平台生成一把专用密钥，不影响任何人电脑上的密钥。</p>
+          <p style={{ margin: "-4px 0 16px", color: "var(--fg-3)", fontSize: 13 }}>{t("credential.generateNote")}</p>
         )}
         {sitePicker}
         {registrable.length > 0 && (
           <div className={styles.field}>
-            <span className={styles.label}>登记公钥</span>
+            <span className={styles.label}>{t("credential.registerKey")}</span>
             {registrable.map(({ site, account }) => {
               const id = site.instance_id!;
               const done = registered.has(id);
@@ -449,15 +451,13 @@ export function CredentialModal(props: CredentialModalProps) {
                   />
                   {account ? (
                     <span>
-                      {done ? "已登记到" : "同时登记到"} <b>@{account.username}</b>（{site.name}）
-                      <span style={{ color: "var(--fg-3)", fontSize: 12, marginLeft: 6 }}>经代码仓库，不用自己贴</span>
+                      <Rich>{t.rich("credential.registeredTo", { state: done ? t("credential.registeredState") : t("credential.alsoRegister"), account: <b>@{account.username}</b>, name: site.name, span: (said) => <span style={{ color: "var(--fg-3)", fontSize: 12, marginLeft: 6 }}>{said}</span> })}</Rich>
                     </span>
                   ) : (
                     <span>
-                      {owner === "me" ? "你" : "这个数字员工"}还没有 {site.name} 账号
-                      <span style={{ color: "var(--fg-3)", fontSize: 12, marginLeft: 6 }}>
-                        {owner === "me" ? "找代码仓库管理员" : "先在上方「代码仓库账号」创建"}
-                      </span>
+                      <Rich>{t.rich("credential.noAccount", { who: owner === "me" ? t("credential.you") : t("credential.thisEmployee"), name: site.name, hint: <span style={{ color: "var(--fg-3)", fontSize: 12, marginLeft: 6 }}>
+                        {owner === "me" ? t("credential.askRepoAdminShort") : t("credential.createAboveFirst")}
+                      </span> })}</Rich>
                     </span>
                   )}
                 </label>
@@ -465,12 +465,12 @@ export function CredentialModal(props: CredentialModalProps) {
             })}
           </div>
         )}
-        {nameField(mode === "generate" ? "例如：Atlas 专用" : "例如：我的 MacBook")}
+        {nameField(mode === "generate" ? t("credential.generatedNameExample") : t("credential.ownNameExample"))}
         {!edit && mode === "paste" && owner !== "shared" && (
           <Alert
             type="warning"
             showIcon
-            message={`智能体能用这把密钥做${owner === "me" ? "你" : "这个账号"}在这些网站上能做的所有事。只想给部分权限，可以生成一把专用的。`}
+            message={t("credential.keyPowerNote", { who: owner === "me" ? t("credential.you") : t("credential.thisAccount") })}
           />
         )}
       </>
@@ -478,27 +478,27 @@ export function CredentialModal(props: CredentialModalProps) {
   } else if (kind === "token") {
     body = (
       <>
-        {nameField("例如：GitHub 令牌")}
+        {nameField(t("credential.tokenNameExample"))}
         {sitePicker}
         <div className={styles.field}>
-          <span className={styles.label}>令牌</span>
-          <Input.Password style={{ width: 420 }} className={styles.mono} value={secret} placeholder={edit ? "已保存，不修改请留空" : "粘贴令牌"} onChange={(e) => setSecret(e.target.value)} />
+          <span className={styles.label}>{t("credential.token")}</span>
+          <Input.Password style={{ width: 420 }} className={styles.mono} value={secret} placeholder={edit ? t("credential.keepSaved") : t("credential.pasteToken")} onChange={(e) => setSecret(e.target.value)} />
         </div>
         {needsHow && (
           <div className={styles.field}>
-            <span className={styles.label}>怎么带上</span>
+            <span className={styles.label}>{t("credential.howToSend")}</span>
             <Segmented
               value={how}
               onChange={(v) => setHow(v as typeof how)}
               options={[
                 { value: "bearer", label: "Authorization: Bearer" },
-                { value: "basic", label: "用户名 + 令牌" },
-                { value: "header", label: "自定义请求头" },
+                { value: "basic", label: t("credential.userAndToken") },
+                { value: "header", label: t("credential.customHeader") },
               ]}
             />
-            {how === "basic" && <Input style={{ width: 240, marginTop: 8, display: "block" }} placeholder="用户名" value={username} onChange={(e) => setUsername(e.target.value)} />}
-            {how === "header" && <Input style={{ width: 240, marginTop: 8, display: "block" }} className={styles.mono} placeholder="例如 X-API-Key" value={header} onChange={(e) => setHeader(e.target.value)} />}
-            <div className={styles.help}>GitHub、GitLab 这类代码托管网站不用选：接口和 git clone https 平台都知道怎么带</div>
+            {how === "basic" && <Input style={{ width: 240, marginTop: 8, display: "block" }} placeholder={t("common.username")} value={username} onChange={(e) => setUsername(e.target.value)} />}
+            {how === "header" && <Input style={{ width: 240, marginTop: 8, display: "block" }} className={styles.mono} placeholder={t("credential.headerExample")} value={header} onChange={(e) => setHeader(e.target.value)} />}
+            <div className={styles.help}>{t("credential.gitHostNote")}</div>
           </div>
         )}
         {hint}
@@ -507,16 +507,16 @@ export function CredentialModal(props: CredentialModalProps) {
   } else if (kind === "password") {
     body = (
       <>
-        {nameField("例如：Nexus 私服")}
+        {nameField(t("credential.passwordNameExample"))}
         {sitePicker}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 16 }}>
           <div>
-            <span className={styles.label}>用户名</span>
+            <span className={styles.label}>{t("common.username")}</span>
             <Input value={username} onChange={(e) => setUsername(e.target.value)} />
           </div>
           <div>
-            <span className={styles.label}>密码</span>
-            <Input.Password value={secret} placeholder={edit ? "已保存，不修改请留空" : ""} onChange={(e) => setSecret(e.target.value)} />
+            <span className={styles.label}>{t("common.password")}</span>
+            <Input.Password value={secret} placeholder={edit ? t("credential.keepSaved") : ""} onChange={(e) => setSecret(e.target.value)} />
           </div>
         </div>
         {hint}
@@ -526,14 +526,14 @@ export function CredentialModal(props: CredentialModalProps) {
     body = (
       <>
         <div className={styles.field}>
-          <span className={styles.label}>变量名</span>
-          <Input style={{ width: 320 }} className={styles.mono} value={name} placeholder="例如 GIT_AUTHOR_NAME" onChange={(e) => onEnvName(e.target.value)} />
-          {name && !envNameOk && <div className={`${styles.recog} ${styles.recogErr}`}>只能用大写字母、数字和下划线，且不以数字开头</div>}
+          <span className={styles.label}>{t("credential.variableName")}</span>
+          <Input style={{ width: 320 }} className={styles.mono} value={name} placeholder={t("credential.variableExample")} onChange={(e) => onEnvName(e.target.value)} />
+          {name && !envNameOk && <div className={`${styles.recog} ${styles.recogErr}`}>{t("credential.variableRule")}</div>}
         </div>
         <div className={styles.field}>
-          <span className={styles.label}>值</span>
+          <span className={styles.label}>{t("credential.value")}</span>
           {secretFlag ? (
-            <Input.Password className={styles.mono} value={secret} placeholder={edit && editing?.secret ? "已保存，不修改请留空" : ""} onChange={(e) => setSecret(e.target.value)} />
+            <Input.Password className={styles.mono} value={secret} placeholder={edit && editing?.secret ? t("credential.keepSaved") : ""} onChange={(e) => setSecret(e.target.value)} />
           ) : (
             <Input value={value} onChange={(e) => setValue(e.target.value)} />
           )}
@@ -541,8 +541,8 @@ export function CredentialModal(props: CredentialModalProps) {
         <div className={styles.field} style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <Switch checked={secretFlag} onChange={setSecretFlag} />
           <div>
-            <b style={{ fontSize: 13.5 }}>机密</b>
-            <div className={styles.help} style={{ marginTop: 0 }}>页面上不显示值，出现在对话里时打码</div>
+            <b style={{ fontSize: 13.5 }}>{t("credential.secret")}</b>
+            <div className={styles.help} style={{ marginTop: 0 }}>{t("credential.secretHint")}</div>
           </div>
         </div>
         {hint}
@@ -552,8 +552,8 @@ export function CredentialModal(props: CredentialModalProps) {
     body = (
       <>
         <div className={styles.field}>
-          <span className={styles.label}>放在</span>
-          <Input style={{ width: 360 }} className={styles.mono} value={name} placeholder="~/ 开头的路径" onChange={(e) => setName(e.target.value)} />
+          <span className={styles.label}>{t("credential.placedAt")}</span>
+          <Input style={{ width: 360 }} className={styles.mono} value={name} placeholder={t("credential.pathHint")} onChange={(e) => setName(e.target.value)} />
           <div className={styles.sug}>
             {FILE_SUGGESTIONS.map((s) => (
               <a key={s} onClick={() => setName(s)}>
@@ -563,8 +563,8 @@ export function CredentialModal(props: CredentialModalProps) {
           </div>
         </div>
         <div className={styles.field}>
-          <span className={styles.label}>内容</span>
-          <Input.TextArea rows={6} className={styles.mono} value={secret} placeholder={edit ? "已保存，不修改请留空" : "粘贴文件内容，或者把文件拖到这里"} onChange={(e) => setSecret(e.target.value)} onDrop={(e) => {
+          <span className={styles.label}>{t("common.content")}</span>
+          <Input.TextArea rows={6} className={styles.mono} value={secret} placeholder={edit ? t("credential.keepSaved") : t("credential.filePlaceholder")} onChange={(e) => setSecret(e.target.value)} onDrop={(e) => {
             const file = e.dataTransfer.files?.[0];
             if (!file) return;
             e.preventDefault();
@@ -572,8 +572,8 @@ export function CredentialModal(props: CredentialModalProps) {
           }} />
         </div>
         <div className={styles.field}>
-          <span className={styles.label}>备注</span>
-          <Input style={{ width: 320 }} value={note} placeholder="例如：测试集群" onChange={(e) => setNote(e.target.value)} />
+          <span className={styles.label}>{t("common.remark")}</span>
+          <Input style={{ width: 320 }} value={note} placeholder={t("credential.fileNameExample")} onChange={(e) => setNote(e.target.value)} />
         </div>
         {hint}
       </>
@@ -586,8 +586,8 @@ export function CredentialModal(props: CredentialModalProps) {
       title={title}
       width={640}
       onCancel={onClose}
-      okText={edit ? "保存" : kind === "ssh" && mode === "generate" ? "生成" : "添加"}
-      cancelText="取消"
+      okText={edit ? t("common.save") : kind === "ssh" && mode === "generate" ? t("credential.generate") : t("common.add")}
+      cancelText={t("common.cancel")}
       okButtonProps={{ disabled: !ok }}
       confirmLoading={saving}
       onOk={() => void save()}
@@ -595,7 +595,7 @@ export function CredentialModal(props: CredentialModalProps) {
       {body}
       {error && <Alert style={{ marginTop: 12 }} type="error" showIcon message={error} />}
       <Typography.Paragraph type="secondary" style={{ margin: "12px 0 0", fontSize: 12 }}>
-        修改立即生效：下一轮对话起使用
+        {t("credential.immediate")}
       </Typography.Paragraph>
     </Modal>
   );

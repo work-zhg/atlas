@@ -18,8 +18,10 @@ import type { ApprovalMode } from "@atlas/chat-ui/src/lib/events";
 import { compactNumber, durationMs } from "@atlas/chat-ui/src/lib/format";
 import { newIdempotencyKey } from "@atlas/chat-ui/src/lib/id";
 import { isStreamDone, type RunState, type SubagentRun, type ToolCall } from "@atlas/chat-ui/src/lib/run-reducer";
+import { t } from "@/i18n";
 import { uploadThreadFile, useDeleteThread, useDeviceChanges, useRenameThread, useThreadFiles, withAttachments } from "@/api/queries";
 import { Avatar, Banner, Button, Header, Icon, IconButton, Loading, Sheet, SheetRow, Tag, useToast } from "@/components/ui";
+import { Rich } from "@/components/Rich";
 import { FilesSheet } from "@/features/files/FilesSheet";
 import { useSession } from "@/lib/session";
 import { useAppActive } from "@/lib/useAppActive";
@@ -93,7 +95,7 @@ export function Conversation({ threadId }: { threadId: string }) {
       try {
         paths = await Promise.all(files.map((f) => uploadThreadFile(client, threadId, f)));
       } catch (e) {
-        toast(`文件上传失败，消息没有发出：${(e as Error).message}`);
+        toast(t("chat.uploadFailed", { message: (e as Error).message }));
         throw e;
       }
       try {
@@ -105,7 +107,7 @@ export function Conversation({ threadId }: { threadId: string }) {
           model: pickedModel ?? undefined,
         });
       } catch (e) {
-        toast(`发送失败：${(e as Error).message}`);
+        toast(t("chat.sendFailed", { message: (e as Error).message }));
         throw e;
       }
     },
@@ -173,17 +175,17 @@ export function Conversation({ threadId }: { threadId: string }) {
   const status = !running
     ? null
     : state.pendingApprovals.some((a) => a.kind === "question")
-      ? { label: "等你回答", color: C.warning }
+      ? { label: t("chat.waitingAnswer"), color: C.warning }
       : state.pendingApprovals.some((a) => a.kind === "takeover")
-        ? { label: "等你接管", color: C.warning }
+        ? { label: t("chat.waitingTakeover"), color: C.warning }
         : state.pendingApprovals.length > 0
-          ? { label: "等你确认", color: C.warning }
+          ? { label: t("chat.waitingConfirm"), color: C.warning }
           : state.status === "suspended"
-            ? { label: "等待子智能体", color: C.primary }
-            : { label: "运行中", color: C.success };
+            ? { label: t("chat.waitingSubAgents"), color: C.primary }
+            : { label: t("common.running"), color: C.success };
   const deviceDown = Boolean(device) && device!.status !== "online" && device!.status !== "unknown";
 
-  const agentName = thread?.agent_name ?? "智能体";
+  const agentName = thread?.agent_name ?? t("common.agent");
   const isCli = Boolean(modelChoice && !modelChoice.switchable);
 
   return (
@@ -191,12 +193,12 @@ export function Conversation({ threadId }: { threadId: string }) {
       <View style={{ flex: 1, backgroundColor: C.surface, paddingTop: insets.top }}>
         <Header
           line
-          left={<IconButton name="menu" label="菜单" onPress={() => navigation.dispatch(DrawerActions.openDrawer())} />}
+          left={<IconButton name="menu" label={t("chat.menu")} onPress={() => navigation.dispatch(DrawerActions.openDrawer())} />}
           onTitlePress={thread ? () => setMenuOpen(true) : undefined}
           title={
             <View style={{ flexDirection: "row", alignItems: "center", gap: 4, maxWidth: "100%" }}>
               <Text style={s.title} numberOfLines={1}>
-                {thread ? thread.title || "新对话" : "加载中…"}
+                {thread ? thread.title || t("common.newChat") : t("common.loading")}
               </Text>
               {thread && <Icon name="down" size={16} color={C.ink3} />}
             </View>
@@ -227,8 +229,8 @@ export function Conversation({ threadId }: { threadId: string }) {
           }
           right={
             <>
-              <IconButton name="folder" label="文件" badge={fileCount} onPress={() => setFilesOpen(true)} />
-              <IconButton name="newChat" label="新对话" onPress={() => router.navigate("/")} />
+              <IconButton name="folder" label={t("common.file")} badge={fileCount} onPress={() => setFilesOpen(true)} />
+              <IconButton name="newChat" label={t("common.newChat")} onPress={() => router.navigate("/")} />
             </>
           }
         />
@@ -239,12 +241,12 @@ export function Conversation({ threadId }: { threadId: string }) {
             <Text style={s.devDir} numberOfLines={1}>
               {device.project_dir}
             </Text>
-            <Tag tone={deviceDown ? "default" : "success"}>{deviceDown ? "离线" : "在线"}</Tag>
+            <Tag tone={deviceDown ? "default" : "success"}>{deviceDown ? t("device.offline") : t("device.online")}</Tag>
           </View>
         )}
         {device && deviceDown && running && (
           <Banner tone="warn" icon="clock">
-            {`和 ${device.name} 的连接断了。这一轮还在你的电脑上进行，连上后接着显示。`}
+            {t("chat.deviceLost", { name: device.name })}
           </Banner>
         )}
 
@@ -262,7 +264,7 @@ export function Conversation({ threadId }: { threadId: string }) {
             {messagesQ.hasNextPage && (
               <View style={{ alignItems: "center", paddingVertical: 8 }}>
                 <Button small loading={messagesQ.isFetchingNextPage} onPress={() => void messagesQ.fetchNextPage()}>
-                  加载更早的消息
+                  {t("chat.loadEarlier")}
                 </Button>
               </View>
             )}
@@ -293,9 +295,9 @@ export function Conversation({ threadId }: { threadId: string }) {
             )}
             {plan.showLive && live && (
               <View style={s.ai}>
-                <Who name={agentName} avatarKey={thread?.agent_avatar_key} extra={reconnecting ? <Tag tone="warning">重新连接中…</Tag> : undefined} />
+                <Who name={agentName} avatarKey={thread?.agent_avatar_key} extra={reconnecting ? <Tag tone="warning">{t("chat.reconnecting")}</Tag> : undefined} />
                 {live.meta?.unsupported_tools && live.meta.unsupported_tools.length > 0 && (
-                  <Text style={s.warnText}>{`以下工具本期未接入，本轮不会被调用：${live.meta.unsupported_tools.join("、")}`}</Text>
+                  <Text style={s.warnText}>{t("chat.unsupportedTools", { tools: live.meta.unsupported_tools.join(t("common.listSeparator")) })}</Text>
                 )}
                 <TurnTimeline state={live} streaming={!isStreamDone(live.status)} />
                 {waitingSince(live) !== undefined ? (
@@ -304,7 +306,7 @@ export function Conversation({ threadId }: { threadId: string }) {
                   live.status === "running" && !live.thinking.some((b) => b.active) && <Typing />
                 )}
                 {live.status === "suspended" && live.pendingApprovals.length === 0 && (
-                  <Text style={s.note}>正在等待子智能体完成，这一轮还没结束</Text>
+                  <Text style={s.note}>{t("chat.waitingSubAgentsNote")}</Text>
                 )}
                 <TurnEnd state={live} />
               </View>
@@ -312,7 +314,7 @@ export function Conversation({ threadId }: { threadId: string }) {
             {streamError && (
               <View style={s.err}>
                 <Icon name="alert" size={18} color={C.dangerInk} />
-                <Text style={{ flex: 1, color: C.dangerInk }}>{`事件流连接失败：${streamError.message}`}</Text>
+                <Text style={{ flex: 1, color: C.dangerInk }}>{t("chat.streamFailed", { message: streamError.message })}</Text>
               </View>
             )}
           </ScrollView>
@@ -322,18 +324,16 @@ export function Conversation({ threadId }: { threadId: string }) {
               <View style={s.locked}>
                 <Icon name="offline" size={18} color={C.ink3} />
                 <Text style={s.lockedText}>
-                  {`${device.name} 不在线，暂时不能继续这个对话。在电脑上启动连接器（`}
-                  <Text style={{ fontFamily: MONO }}>atlas-connect run</Text>
-                  {"）后自动恢复，不用刷新。"}
+                  <Rich>{t.rich("chat.deviceOffline", { name: device.name, text: <Text style={{ fontFamily: MONO }}>atlas-connect run</Text> })}</Rich>
                 </Text>
               </View>
             ) : (
               <Composer
-                placeholder={`回复${agentName}`}
+                placeholder={t("chat.replyTo", { name: agentName })}
                 running={running}
                 onSend={handleSend}
                 onCancel={() => activeRunId && cancelRun.mutate(activeRunId)}
-                note={device ? `在 ${device.name} 上运行` : undefined}
+                note={device ? t("chat.runningOn", { name: device.name }) : undefined}
                 toolbar={
                   <>
                     {approval && (
@@ -439,11 +439,11 @@ function ThreadMenu({
       <Sheet
         open={open}
         onClose={onClose}
-        title="重命名"
+        title={t("common.rename")}
         footer={
           <View style={s.sheetBtns}>
             <Button style={{ flex: 1 }} onPress={onClose}>
-              取消
+              {t("common.cancel")}
             </Button>
             <Button
               kind="primary"
@@ -453,14 +453,14 @@ function ThreadMenu({
               onPress={() =>
                 rename.mutate(title.trim(), {
                   onSuccess: () => {
-                    toast("已保存");
+                    toast(t("common.saved"));
                     onClose();
                   },
                   onError: (e) => toast((e as Error).message),
                 })
               }
             >
-              保存
+              {t("common.save")}
             </Button>
           </View>
         }
@@ -476,11 +476,11 @@ function ThreadMenu({
       <Sheet
         open={open}
         onClose={onClose}
-        title="删除这个对话？"
+        title={t("chat.confirmDelete")}
         footer={
           <View style={s.sheetBtns}>
             <Button style={{ flex: 1 }} onPress={onClose}>
-              取消
+              {t("common.cancel")}
             </Button>
             <Button
               kind="solidDanger"
@@ -490,48 +490,48 @@ function ThreadMenu({
                 del.mutate(thread.id, {
                   onSuccess: () => {
                     onClose();
-                    toast("已删除对话");
+                    toast(t("chat.deleted"));
                     router.navigate("/");
                   },
                   onError: (e) => toast((e as Error).message),
                 })
               }
             >
-              删除
+              {t("common.delete")}
             </Button>
           </View>
         }
       >
         <Text style={{ paddingHorizontal: 20, color: C.ink3, fontSize: F.md, lineHeight: 21 }}>
-          对话记录删除后不能恢复。工作目录里的文件不删，还在工作空间里。
+          {t("chat.deleteWarning")}
         </Text>
       </Sheet>
     );
   }
   return (
-    <Sheet open={open} onClose={onClose} title={thread.title || "新对话"} subtitle={thread.agent_name}>
+    <Sheet open={open} onClose={onClose} title={thread.title || t("common.newChat")} subtitle={thread.agent_name}>
       <View style={{ paddingHorizontal: 12, paddingBottom: 8 }}>
-        <SheetRow icon="pencil" title="重命名" onPress={() => setMode("rename")} />
+        <SheetRow icon="pencil" title={t("common.rename")} onPress={() => setMode("rename")} />
         <SheetRow
           icon="gauge"
-          title="上下文用量"
+          title={t("chat.contextUsage")}
           sub={
             pct !== null && usage ? (
               <View>
-                <Text style={s.rowSub}>{`${pct}% · ${compactNumber(usage.tokens)} / ${compactNumber(usage.effective_window)} tokens，满了会自动压缩早期内容`}</Text>
+                <Text style={s.rowSub}>{t("chat.contextUsageOf", { percent: pct, used: compactNumber(usage.tokens), limit: compactNumber(usage.effective_window) })}</Text>
                 <View style={s.bar}>
                   <View style={[s.barFill, { width: `${pct}%` }]} />
                 </View>
               </View>
             ) : (
-              "发一条消息后显示"
+              t("chat.contextAfterFirst")
             )
           }
         />
         {!thread.device && (
           <SheetRow
             icon="folder"
-            title="工作目录"
+            title={t("chat.workingDirectory")}
             sub={<Text style={[s.rowSub, { fontFamily: MONO }]} numberOfLines={1}>{thread.workspace_dir}</Text>}
             right={<Icon name="right" size={18} color={C.ink4} />}
             onPress={() => {
@@ -540,7 +540,7 @@ function ThreadMenu({
             }}
           />
         )}
-        <SheetRow icon="trash" title="删除对话" danger onPress={() => setMode("delete")} />
+        <SheetRow icon="trash" title={t("chat.delete")} danger onPress={() => setMode("delete")} />
       </View>
     </Sheet>
   );
@@ -562,20 +562,20 @@ function SubRunPage({
   const insets = useSafeAreaInsets();
   const run = findSubagent(root, runId) ?? fallbackRun;
   const sub = subId ? root.subRuns[subId] : undefined;
-  const statusText = run.status === "running" ? "执行中" : run.status === "ok" ? `已完成 · ${durationMs(run.durationMs)}` : "失败";
+  const statusText = run.status === "running" ? t("subAgent.running") : run.status === "ok" ? t("subAgent.doneIn", { duration: durationMs(run.durationMs) }) : t("common.failed");
   return (
     <Modal visible animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
       <SafeAreaView style={{ flex: 1, backgroundColor: C.surface }} edges={["top"]}>
         <Header
           line
-          left={<IconButton name="back" label="返回" onPress={onClose} />}
-          title={`${run.name} 的过程`}
-          subtitle={`子智能体 · ${statusText}`}
+          left={<IconButton name="back" label={t("common.back")} onPress={onClose} />}
+          title={t("subAgent.processOf", { name: run.name })}
+          subtitle={t("subAgent.withStatus", { status: statusText })}
         />
         <ScrollView contentContainerStyle={[s.msgs, { paddingBottom: insets.bottom + 24 }]}>
           {run.task ? (
             <View style={s.card}>
-              <Text style={s.cardLabel}>委派任务</Text>
+              <Text style={s.cardLabel}>{t("subAgent.delegate")}</Text>
               <Text selectable style={s.cardText}>
                 {run.task}
               </Text>
@@ -589,17 +589,17 @@ function SubRunPage({
               <TurnEnd state={sub} />
             </View>
           ) : (
-            <Text style={s.note}>过程已经看不到了（记录已清理，或不在这次加载的范围里）</Text>
+            <Text style={s.note}>{t("subAgent.processGone")}</Text>
           )}
           {run.result ? (
             <View style={s.card}>
-              <Text style={s.cardLabel}>返回结果</Text>
+              <Text style={s.cardLabel}>{t("subAgent.returned")}</Text>
               <Text selectable style={s.cardText}>
                 {run.result}
               </Text>
             </View>
           ) : null}
-          <Text style={[s.note, { textAlign: "center" }]}>子智能体的过程只能看；要追问，回到主对话里说</Text>
+          <Text style={[s.note, { textAlign: "center" }]}>{t("subAgent.viewOnly")}</Text>
         </ScrollView>
       </SafeAreaView>
     </Modal>

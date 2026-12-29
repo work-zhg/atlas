@@ -4,6 +4,7 @@ from enum import StrEnum
 from typing import Any, Literal, TypedDict
 from uuid import UUID
 
+from atlas_servicekit import Said
 from pydantic import BaseModel, Field
 
 from ..datasets import DataType
@@ -67,7 +68,7 @@ class Compare(StrEnum):
 class ResultColumn(BaseModel):
     key: str
     kind: Literal["dim", "time", "metric"]
-    label: str
+    label: Said
     field: str | None = None
     metric: UUID | None = None
     data_type: DataType | None = None
@@ -81,7 +82,7 @@ class QueryResult(BaseModel):
     cached: bool = False
     fetched_at: str
     compare_rows: list[list[Scalar]] | None = None
-    compare_note: str | None = None
+    compare_note: Said | None = None
 
 
 class FailureCode(StrEnum):

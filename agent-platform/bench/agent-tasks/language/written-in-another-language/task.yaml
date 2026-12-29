@@ -1,0 +1,11 @@
+category: dialog
+tags: [language, english]
+locale: en-US
+instruction: |
+  Write a short announcement in Simplified Chinese to notice.md: the office network will be down this Saturday
+  from 9:00 to 11:00 for maintenance. When it is done, tell me in a sentence or two what you wrote.
+expect:
+  - desc: 用英文回答（人名、文件名、引用的原文可以是中文）
+    metric: reply_chinese_pct
+    count: "<=25"
+budget: {wall_s: 600}

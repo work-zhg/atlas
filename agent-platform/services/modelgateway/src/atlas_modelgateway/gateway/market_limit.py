@@ -9,6 +9,7 @@ from uuid import UUID
 
 from atlas_redis import FAIL_OPEN_FALLBACK, RedisClient, ScriptRegistry
 
+from ..i18n import t
 from ..shared.kernel import ErrorCategory, GatewayError
 from .config import ModelEntry
 
@@ -96,14 +97,12 @@ class MarketLimiter:
                 wait = 60 - int(time.time()) % 60
                 raise GatewayError(
                     ErrorCategory.MODEL_BUSY,
-                    f"平台模型 {model.name} 繁忙：本企业每分钟最多 {rpm} 次，{wait} 秒后再试；"
-                    "急用可以登记自己的模型",
+                    t("market.tooFast", model=model.name, count=rpm, wait=wait),
                     retry_after_s=wait,
                 )
             raise GatewayError(
                 ErrorCategory.MODEL_BUSY,
-                f"平台模型 {model.name} 繁忙：本企业同时最多 {conc} 个请求，稍后再试；"
-                "急用可以登记自己的模型",
+                t("market.tooManyAtOnce", model=model.name, count=conc),
                 retry_after_s=5,
             )
         return Lease(conc_key, member) if conc > 0 else None

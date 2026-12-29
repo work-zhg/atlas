@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator, Iterable, Sequence
 from typing import Any
 from uuid import UUID
 
+from atlas_base import current_locale
 from atlas_teamflow.agentplatform import RunBusy
 from atlas_teamflow.errors import Forbidden, Invalid, NotFound, TFError
 from atlas_teamflow.outbound import outbound_headers
@@ -381,6 +382,7 @@ class FakeAtlas:
             "thread": thread_id,
             "content": content,
             "by": _me(),
+            "locale": current_locale(),
             "active": True,
             "cancelled": False,
         }

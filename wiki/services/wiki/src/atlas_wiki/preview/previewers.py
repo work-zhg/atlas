@@ -17,6 +17,7 @@ from atlas_servicekit import observed_transport
 
 from ..content import FileKind, StoredFile, extension_of, kind_of
 from ..errors import Unavailable
+from ..i18n import t
 from ..params import Limits
 from .model import Preview, PreviewState, View
 from .sheets import read_csv, read_sheets
@@ -41,7 +42,7 @@ _UNREADABLE = {
     httpx.codes.UNPROCESSABLE_ENTITY,
     httpx.codes.SERVICE_UNAVAILABLE,
 }
-BROKEN = "文件已加密或损坏，无法预览"
+BROKEN = t("preview.broken")
 
 
 @dataclass(frozen=True)
@@ -198,7 +199,7 @@ class Converter:
     def _failed(self, why: str) -> Unavailable:
         logger.warning("转换组件没有正常返回：%s", why)
         self._down_until = time.monotonic() + _REST_S
-        return Unavailable("PREVIEW_DOWN", "预览服务暂不可用，请稍后再试")
+        return Unavailable("PREVIEW_DOWN", t("preview.unavailable"))
 
 
 class OfficePdf(Previewer):

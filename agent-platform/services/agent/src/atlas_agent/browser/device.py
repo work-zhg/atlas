@@ -5,7 +5,10 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
+from atlas_base import Text
+
 from ..device.gateway import DeviceGateway, DeviceStatus, GatewayUnavailable, message_of
+from ..i18n import t
 from ..repositories.device import DeviceRepository
 from .host import BrowserUnavailable, screen_of
 
@@ -31,19 +34,14 @@ def on_device(thread: Thread) -> bool:
 
 
 class DeviceUnavailable(Enum):
-    OFFLINE = "你的电脑「{name}」不在线：在电脑上启动连接器（atlas-connect run）后再试"
-    NOT_INSTALLED = (
-        "电脑「{name}」没装浏览器组件：在电脑上运行 atlas-connect browser install，装好后重启连接器"
-    )
-    REMOTE_VIEW_OFF = (
-        "电脑「{name}」不允许远程查看浏览器画面：电脑主人在本机策略里关掉了它"
-        "（~/.atlas/connect.toml 的 [browser] remote_view）"
-    )
-    REVOKED = "这个会话绑定的电脑「{name}」已被吊销：请新建一个会话"
-    NOT_OWNER = "这个会话绑定的电脑不是你的"
+    OFFLINE = t("device.offline")
+    NOT_INSTALLED = t("device.noBrowser")
+    REMOTE_VIEW_OFF = t("device.noRemoteView")
+    REVOKED = t("device.revoked")
+    NOT_OWNER = t("device.chatNotYours")
 
-    def message(self, name: str = "") -> str:
-        return self.value.format(name=name)
+    def message(self, name: str = "") -> Text:
+        return self.value.fill(name=name)
 
 
 class DeviceBrowserUnavailable(BrowserUnavailable):

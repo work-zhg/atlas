@@ -17,6 +17,7 @@ from ..access.usercenter import UserCenter
 from ..catalog.repository import ServiceRepository
 from ..db.models import AnyService, AnyTool, ApiKey
 from ..errors import Unavailable
+from ..i18n import t
 from ..keys.service import ApiKeys
 from ..upstream import InvalidArguments, UpstreamError, UpstreamUnavailable
 from ..upstream.gateway import UpstreamGateway
@@ -110,7 +111,7 @@ class ToolInvocation:
         if key is None and secret is None:
             raise Rejection(
                 Reason.KEY_MISSING,
-                "缺少 API Key：请求头要带 Authorization: Bearer <MCP 网关的 API Key>",
+                t("call.keyMissing"),
             )
         identity: IdentityGrant | None = None
         async with self._sessions() as session:
@@ -121,19 +122,19 @@ class ToolInvocation:
                     keys = ApiKeys(session, self._authorization(session))
                     key = await keys.authenticate(secret)
             if key is None:
-                raise Rejection(Reason.KEY_INVALID, "API Key 无效或已停用")
+                raise Rejection(Reason.KEY_INVALID, t("call.keyInvalid"))
             if grant:
                 try:
                     identity = verify_grant(self._grant_secret, grant, tenant=key.tenant_uuid)
                 except GrantInvalid as exc:
-                    raise Rejection(Reason.GRANT_INVALID, f"身份凭据无效：{exc}") from exc
+                    raise Rejection(Reason.GRANT_INVALID, t("identity.invalid", exc=exc)) from exc
             with TenantScope.enter(key.tenant_uuid):
                 svc = await ServiceRepository(session).find(service)
         with TenantScope.enter(key.tenant_uuid):
             if svc is None:
-                raise Rejection(Reason.SERVICE_NOT_FOUND, f"MCP 服务 {service} 不存在")
+                raise Rejection(Reason.SERVICE_NOT_FOUND, t("call.serviceMissing", service=service))
             if svc.status != "enabled":
-                raise Rejection(Reason.SERVICE_DISABLED, f"MCP 服务 {service} 已被停用")
+                raise Rejection(Reason.SERVICE_DISABLED, t("call.serviceDisabled", service=service))
             CallTrace.mark(service=service, key_uid=str(key.subject_uid), key_type=key.key_type)
             access: KeyAccess | None = None
             if svc.visibility == "private":
@@ -149,12 +150,12 @@ class ToolInvocation:
         except Unavailable as exc:
             raise Rejection(
                 Reason.AUTHZ_UNAVAILABLE,
-                f"暂时无法确认 MCP 服务 {service} 的授权（用户中心不可用），请稍后重试",
+                t("call.accessUnknown", service=service),
             ) from exc
         if not access.touches(service):
             raise Rejection(
                 Reason.FORBIDDEN,
-                f"这把 API Key 没有被授权使用 MCP 服务 {service}，请联系服务所有者或 MCP 管理员",
+                t("call.serviceForbidden", service=service),
                 key_uid=subject,
             )
         return access
@@ -180,12 +181,12 @@ class ToolInvocation:
             tool = await catalog.find_tool(svc, name)
         if tool is None or not tool.callable():
             raise Rejection(
-                Reason.TOOL_UNKNOWN, f"MCP 服务 {svc.name} 上没有可用的工具 {name}", tool=name
+                Reason.TOOL_UNKNOWN, t("call.toolMissing", service=svc.name, name=name), tool=name
             )
         if not caller.allows(name):
             raise Rejection(
                 Reason.FORBIDDEN,
-                f"这把 API Key 没有被授权使用 {svc.name} · {name}，请联系服务所有者或 MCP 管理员",
+                t("call.toolForbidden", service=svc.name, name=name),
                 tool=name,
                 key_uid=str(caller.key.subject_uid),
             )
@@ -197,11 +198,13 @@ class ToolInvocation:
                 svc.upstream_spec(), tool.binding(), arguments, caller.identity().headers()
             )
         except InvalidArguments as exc:
-            raise Rejection(Reason.INVALID_PARAMS, f"参数转不成请求消息：{exc}", tool=name) from exc
+            raise Rejection(
+                Reason.INVALID_PARAMS, t("call.badArguments", exc=exc), tool=name
+            ) from exc
         except UpstreamError as exc:
             raise Rejection(
                 Reason.UPSTREAM_ERROR,
-                f"MCP 服务 {svc.name} 的上游返回错误：{exc.message}",
+                t("call.upstreamError", service=svc.name, message=exc.message),
                 forwarded=True,
                 tool=name,
                 upstream_code=exc.code,
@@ -210,7 +213,7 @@ class ToolInvocation:
             logger.warning("MCP 服务 %s 的上游不可用：%s", svc.name, exc)
             raise Rejection(
                 Reason.UPSTREAM_UNAVAILABLE,
-                f"MCP 服务 {svc.name} 暂时不可用，请稍后重试",
+                t("call.unavailable", service=svc.name),
                 tool=name,
             ) from exc
         CallTrace.mark(outcome="tool_error" if result.get("isError") else "ok")

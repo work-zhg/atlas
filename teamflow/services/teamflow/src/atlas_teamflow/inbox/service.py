@@ -8,6 +8,7 @@ from atlas_base import InvalidCursor, decode_cursor, encode_cursor
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..errors import Invalid
+from ..i18n import t
 from ..process.models import ReviewStage
 from ..process.service import ProcessService
 from .models import CHANNELS, ChannelBinding, Notification, TeamChannel
@@ -101,10 +102,10 @@ class InboxService:
 
     async def bind(self, uid: UUID, channel: str, account: str) -> ChannelBinding:
         if channel not in CHANNELS:
-            raise Invalid("VALIDATION_FAILED", "渠道只能是 wecom、dingtalk、email")
+            raise Invalid("VALIDATION_FAILED", t("inbox.badChannel"))
         account = (account or "").strip()
         if not account or len(account) > 128:
-            raise Invalid("VALIDATION_FAILED", "账号必填，最多 128 个字符")
+            raise Invalid("VALIDATION_FAILED", t("inbox.badAccount"))
         row = next(iter(await self.repo.bindings([uid], [channel])), None)
         if row is None:
             row = ChannelBinding(uid=uid, channel=channel, account=account)

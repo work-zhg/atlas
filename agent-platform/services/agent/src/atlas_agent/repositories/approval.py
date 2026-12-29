@@ -53,9 +53,9 @@ class ApprovalRepository:
             tool_call_id=tool_call_id,
             kind=kind,
             source=source,
-            reason=reason,
             execution_modes=execution_modes,
         )
+        row.grounds = reason
         self._session.add(row)
         await self._session.flush()
         return row

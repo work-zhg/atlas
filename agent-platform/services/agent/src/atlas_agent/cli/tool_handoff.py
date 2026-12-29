@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..errors import CapabilityUnavailable
 from ..executor.segment_data import attached_services
+from ..i18n import t
 from ..providers.knowledge import KnowledgeService, cli_tool_names
 from ..providers.mcp import GatewayUnavailable, McpToolset, mcp_agent_access
 from ..providers.mcp.grant import identity_grant
@@ -59,7 +60,7 @@ class CliToolHandoff:
                 owner=segment.thread.created_by_uuid,
             )
         except GatewayUnavailable as exc:
-            raise CapabilityUnavailable(f"MCP 网关不可用，CLI 用不了知识库：{exc}") from exc
+            raise CapabilityUnavailable(t("cli.gatewayDown", exc=exc)) from exc
         if access.key is None:
-            raise CapabilityUnavailable("这个智能体的 MCP Key 已停用，CLI 用不了知识库")
+            raise CapabilityUnavailable(t("cli.keyBlocked"))
         return access.key

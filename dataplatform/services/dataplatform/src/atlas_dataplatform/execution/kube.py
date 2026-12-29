@@ -7,6 +7,7 @@ from typing import Any
 
 from atlas_kube import KubeError, KubeNamespace
 
+from ..i18n import t
 from .spec import SyncJobSpec
 
 __all__ = ["PodPhase", "PodStatus", "PodTemplate", "SyncPods"]
@@ -151,7 +152,7 @@ class SyncPods:
                 await self._kube.call("GET", f"pods/{name}/log", tailLines=str(_LOG_LINES))
             ).text
         except KubeError as exc:
-            return f"（读取日志失败：{exc}）"
+            return t("pod.logFailed", exc=exc)
         for secret in secrets:
             text = text.replace(secret, "***")
         return text

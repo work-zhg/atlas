@@ -63,6 +63,9 @@ class JobScheduler:
     def metrics(self) -> list[InstanceMetrics]:
         return self._runner.metrics() if self._runner is not None else []
 
+    def describe(self, type: str) -> str:
+        return next((m.description for m in self.metrics() if m.type == type), "")
+
     async def reports(self) -> list[InstanceReport]:
         mine = InstanceReport(self.instance, datetime.now(UTC), self.metrics())
         others = await self._board.reports() if self._board is not None else []

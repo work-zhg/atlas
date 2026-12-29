@@ -6,6 +6,7 @@ import socket
 from collections.abc import Awaitable, Callable
 from urllib.parse import urlsplit
 
+from .i18n import t
 from .policy import AddressPolicy, IPAddress
 
 __all__ = [
@@ -30,14 +31,24 @@ class AddressError(Exception):
 
 class AddressBlocked(AddressError):
     def __init__(self, host: str, ips: tuple[str, ...] = ()) -> None:
-        detail = f"（{', '.join(ips)}）" if ips and ips != (host,) else ""
-        super().__init__(host, f"{host} 指向内部网络{detail}，不能连接")
+        seen = ", ".join(ips) if ips != (host,) else ""
+        super().__init__(
+            host,
+            t("address.blockedAt", host=host, ips=seen)
+            if seen
+            else t("address.blocked", host=host),
+        )
         self.ips = ips
 
 
 class AddressUnresolvable(AddressError):
     def __init__(self, host: str, reason: str = "") -> None:
-        super().__init__(host, f"解析不了 {host}" + (f"：{reason}" if reason else ""))
+        super().__init__(
+            host,
+            t("address.unresolvableBecause", host=host, reason=reason)
+            if reason
+            else t("address.unresolvable", host=host),
+        )
 
 
 async def _system_resolver(host: str, port: int | None) -> list[str]:
@@ -70,7 +81,7 @@ class AddressGuard:
     async def resolve(self, host: str, port: int | None = None) -> list[IPAddress]:
         clean = host.strip().strip("[]").rstrip(".")
         if not clean:
-            raise AddressUnresolvable(host, "地址里没有主机名")
+            raise AddressUnresolvable(host, t("address.noHost"))
         try:
             ips: list[IPAddress] = [ipaddress.ip_address(clean.split("%", 1)[0])]
         except ValueError:
@@ -100,21 +111,20 @@ class AddressGuard:
         try:
             host, port = host_port(target)
         except ValueError as exc:
-            raise AddressUnresolvable(target, "地址写得不对") from exc
+            raise AddressUnresolvable(target, t("address.malformed")) from exc
         await self.resolve(host, port)
 
     def static_reason(self, target: str) -> str | None:
         try:
             host, _ = host_port(target)
         except ValueError:
-            return "地址写得不对"
+            return t("address.malformed")
         if not host:
-            return "地址里没有主机名"
+            return t("address.noHost")
         try:
             ip = ipaddress.ip_address(host)
         except ValueError:
             internal = self.policy.public_only and not self.policy.allowed
-            return (
-                f"地址指向内部网络（{host}）" if internal and _is_internal_hostname(host) else None
-            )
-        return f"地址指向内部网络（{ip}）" if self.policy.blocks(ip) else None
+            inside = internal and _is_internal_hostname(host)
+            return t("address.internal", host=host) if inside else None
+        return t("address.internal", host=ip) if self.policy.blocks(ip) else None

@@ -4,8 +4,10 @@ import { FormDrawer } from "@atlas/ui";
 import { Form, Input } from "antd";
 import { type ReactNode, useState } from "react";
 
+import { t } from "@/i18n";
+
 export interface Field<Values> {
-  name: keyof Values & string;
+  name: (keyof Values & string) | [keyof Values & string, ...string[]];
   label: string;
   required?: boolean;
   textarea?: boolean;
@@ -48,12 +50,12 @@ export function FieldsDrawer<Values extends object>({
       >
         {fields.map((f) => (
           <Form.Item<Record<string, unknown>>
-            key={f.name}
+            key={String(f.name)}
             name={f.name}
             label={f.label}
             tooltip={f.tooltip}
             rules={[
-              ...(f.required ? [{ required: true, message: `请输入${f.label}` }] : []),
+              ...(f.required ? [{ required: true, message: t("field.enter", { label: f.label }) }] : []),
               ...(f.pattern ? [{ pattern: f.pattern.value, message: f.pattern.message }] : []),
             ]}
           >

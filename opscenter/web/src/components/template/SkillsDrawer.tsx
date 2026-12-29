@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Form, Select } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { agent, KEY, SAVED, skill, useCan } from "./api";
 
 export function SkillsDrawer({ current, onClose }: { current: string[]; onClose: () => void }) {
@@ -33,21 +34,21 @@ export function SkillsDrawer({ current, onClose }: { current: string[]; onClose:
   }
 
   return (
-    <FormDrawer title="默认技能" busy={busy} disabled={!can.write} hint={can.write ? undefined : NO_WRITE} onClose={onClose} onSubmit={() => void save()}>
+    <FormDrawer title={t("template.skills")} busy={busy} disabled={!can.write} hint={can.write ? undefined : NO_WRITE} onClose={onClose} onSubmit={() => void save()}>
       <ErrorBox error={error ?? list.error} />
       {missing.length > 0 && (
-        <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={`${missing.join("、")} 不在技能市场或已下架，开通时将跳过`} />
+        <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={t("skills.missing", { names: missing.join(t("common.listSeparator")) })} />
       )}
       <Form layout="vertical">
-        <Form.Item label="技能" tooltip="默认安装最新版本；输入「技能编码@版本号」可指定版本">
+        <Form.Item label={t("common.skill")} tooltip={t("skills.versionNote")}>
           <Select
             mode="tags"
             value={value}
             onChange={setValue}
             disabled={!can.write}
             loading={list.isLoading}
-            placeholder="从技能市场选择"
-            options={listed.map((m) => ({ value: m.slug, label: `${m.slug}（v${m.latest}）` }))}
+            placeholder={t("skills.choose")}
+            options={listed.map((m) => ({ value: m.slug, label: t("skills.option", { slug: m.slug, version: m.latest }) }))}
             tokenSeparators={[",", " "]}
           />
         </Form.Item>

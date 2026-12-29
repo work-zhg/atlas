@@ -5,6 +5,7 @@ import { App } from "antd";
 import { useRouter } from "next/navigation";
 import { createElement, useCallback } from "react";
 
+import { t } from "@/i18n";
 import { api } from "./api";
 import { useRefresh } from "./hooks";
 import { baseOf, fileHref, folderOf } from "./paths";
@@ -31,15 +32,15 @@ export function useRemoveProject(project: Project) {
   const missing = project.status === "missing";
   return () =>
     modal.confirm({
-      title: `移除「${project.name}」？`,
-      content: missing ? "仓库已经无法访问。移除后项目和成员授权不再保留。" : "仅移除 Wiki 中的项目，仓库不受影响。",
-      okText: "移除",
+      title: t("member.confirmRemove", { name: project.name }),
+      content: missing ? t("project.removeUnreachable") : t("project.removeEffect"),
+      okText: t("common.remove"),
       okButtonProps: { danger: true },
       onOk: async () => {
         try {
           await api.del(`/projects/${project.id}`);
           await qc.invalidateQueries({ queryKey: ["projects"] });
-          message.success("已移除");
+          message.success(t("common.removed"));
           router.push("/");
         } catch (e) {
           message.error(errorText(e));
@@ -58,7 +59,7 @@ export function useRevert(project: string) {
   const { message, modal } = App.useApp();
   const refresh = useRefresh(project);
   return useCallback(
-    async (commit: string, done = "已撤销"): Promise<Done | null> => {
+    async (commit: string, done = t("common.undone")): Promise<Done | null> => {
       try {
         const made = await api.post(`/projects/${project}/commits/${commit}/revert`);
         await refresh();
@@ -69,7 +70,7 @@ export function useRevert(project: string) {
         if (later?.length)
           modal.warning({
             title: errorText(e),
-            content: createElement("ul", { style: { margin: 0, paddingLeft: 18 } }, ...later.map((x) => createElement("li", { key: x.commit_id }, `${x.title}（${x.author}）`))),
+            content: createElement("ul", { style: { margin: 0, paddingLeft: 18 } }, ...later.map((x) => createElement("li", { key: x.commit_id }, t("chat.fileBy", { title: x.title, author: x.author })))),
           });
         else message.error(errorText(e));
         return null;
@@ -89,7 +90,7 @@ export function useAnnounce(project: string, onReverted: () => void) {
         message.destroy(key);
         if (await revert(commit)) onReverted();
       };
-      message.open({ key, type: "success", duration: UNDO_SECONDS, content: createElement("span", null, `${text}　`, createElement("a", { onClick: () => void undo() }, "撤销")) });
+      message.open({ key, type: "success", duration: UNDO_SECONDS, content: createElement("span", null, `${text}　`, createElement("a", { onClick: () => void undo() }, t("common.undo"))) });
     },
     [message, revert, onReverted],
   );

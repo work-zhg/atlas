@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Collection
 from uuid import UUID
 
-from atlas_base import utcnow
+from atlas_base import dump_text, utcnow
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -61,6 +61,7 @@ class InstanceRepository:
 
     async def set_health(self, instance_uuid: UUID, health: Health, reason: str | None) -> None:
         values: dict[str, object] = {"health": health.value, "health_reason": reason}
+        values["health_reason_text"] = dump_text(reason)
         values["health_since"] = None if health is Health.OK else utcnow()
         stmt = update(Instance).where(Instance.instance_uuid == instance_uuid)
         if health is not Health.OK:

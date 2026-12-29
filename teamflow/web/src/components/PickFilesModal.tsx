@@ -4,6 +4,7 @@ import { errorText } from "@atlas/ui";
 import { Checkbox, Modal, Spin } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { useSpace } from "@/lib/queries";
 
 import { Icon } from "./ui";
@@ -32,9 +33,9 @@ export function PickFilesModal({
   };
 
   return (
-    <Modal open width={600} title="从其他文件夹选" onCancel={onClose} onOk={() => onPick(sel)} okText={`加入（${sel.length}）`} okButtonProps={{ disabled: !sel.length }}>
+    <Modal open width={600} title={t("pick.otherFolders")} onCancel={onClose} onOk={() => onPick(sel)} okText={t("pick.add", { count: sel.length })} okButtonProps={{ disabled: !sel.length }}>
       <div className="row sm" style={{ margin: "4px 0 8px" }}>
-        <a onClick={() => setDir("")}>全部</a>
+        <a onClick={() => setDir("")}>{t("common.all")}</a>
         {parts.map((seg, i) => (
           <span key={i} className="row" style={{ gap: 4 }}>
             <span className="faint">/</span>
@@ -48,7 +49,7 @@ export function PickFilesModal({
         ) : space.error ? (
           <div className="sm muted">{errorText(space.error)}</div>
         ) : !space.data?.entries.length ? (
-          <div className="sm muted">这个文件夹是空的</div>
+          <div className="sm muted">{t("pick.emptyFolder")}</div>
         ) : (
           space.data.entries.map((e) =>
             e.is_dir ? (

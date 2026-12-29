@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..audit import record
 from ..errors import Conflict, Invalid, NotFound
+from ..i18n import t
 from ..market.service import MarketService
 from ..structure import FlowStructure, Issue
 from .models import FlowTemplate, TemplateDraft, TemplateOrigin, TemplateVersion
@@ -24,10 +25,10 @@ class TemplateService:
         self.market = market
 
     async def get(self, template_uuid: UUID) -> FlowTemplate:
-        t = await self.repo.get(template_uuid)
-        if t is None:
-            raise NotFound("TEMPLATE_NOT_FOUND", "流程模板不存在")
-        return t
+        template = await self.repo.get(template_uuid)
+        if template is None:
+            raise NotFound("TEMPLATE_NOT_FOUND", t("template.missing"))
+        return template
 
     async def get_many(self, template_uuids: Collection[UUID]) -> dict[UUID, FlowTemplate]:
         return await self.repo.get_many(template_uuids)
@@ -47,32 +48,36 @@ class TemplateService:
     async def _check_name(self, name: str, exclude: UUID | None = None) -> str:
         name = (name or "").strip()
         if not name or len(name) > 64:
-            raise Invalid("VALIDATION_FAILED", "模板名称必填，最多 64 个字")
+            raise Invalid("VALIDATION_FAILED", t("template.badName"))
         if await self.repo.by_name(name, exclude=exclude):
-            raise Conflict("NAME_CONFLICT", "模板名称已存在")
+            raise Conflict("NAME_CONFLICT", t("template.nameTaken"))
         return name
 
     async def create_blank(self, team_uuid: UUID, name: str, *, actor: UUID) -> FlowTemplate:
-        t = FlowTemplate(
+        template = FlowTemplate(
             team_uuid=team_uuid,
             name=await self._check_name(name),
             created_by=actor,
             updated_by=actor,
         )
-        self.repo.add(t)
+        self.repo.add(template)
         await self.session.flush()
         self.repo.add(
-            TemplateDraft(template_uuid=t.uuid, structure=FlowStructure.blank().raw, editor=actor)
+            TemplateDraft(
+                template_uuid=template.uuid, structure=FlowStructure.blank().raw, editor=actor
+            )
         )
-        record(self.session, actor, "template.create", "flow_template", t.uuid, t.name)
+        record(
+            self.session, actor, "template.create", "flow_template", template.uuid, template.name
+        )
         await self.session.flush()
-        return t
+        return template
 
     async def copy_from_market(
         self, team_uuid: UUID, market_uuid: UUID, *, actor: UUID
     ) -> FlowTemplate:
         pkg = await self.market.export(market_uuid)
-        t = FlowTemplate(
+        template = FlowTemplate(
             team_uuid=team_uuid,
             name=await self._free_name(pkg.name),
             description=pkg.description or None,
@@ -80,9 +85,11 @@ class TemplateService:
             created_by=actor,
             updated_by=actor,
         )
-        self.repo.add(t)
+        self.repo.add(template)
         await self.session.flush()
-        self.repo.add(TemplateDraft(template_uuid=t.uuid, structure=pkg.structure, editor=actor))
+        self.repo.add(
+            TemplateDraft(template_uuid=template.uuid, structure=pkg.structure, editor=actor)
+        )
         await self.market.record_copy(
             pkg, tenant=TenantScope.require(), team=team_uuid, actor=actor
         )
@@ -91,31 +98,33 @@ class TemplateService:
             actor,
             "template.copy",
             "flow_template",
-            t.uuid,
-            t.name,
+            template.uuid,
+            template.name,
             market=pkg.template_uuid,
             version=pkg.version,
         )
         await self.session.flush()
-        return t
+        return template
 
     async def update(
         self, template_uuid: UUID, meta: dict[str, Any], *, actor: UUID
     ) -> FlowTemplate:
-        t = await self.get(template_uuid)
-        if "name" in meta and meta["name"] != t.name:
-            t.name = await self._check_name(meta["name"], exclude=t.uuid)
+        template = await self.get(template_uuid)
+        if "name" in meta and meta["name"] != template.name:
+            template.name = await self._check_name(meta["name"], exclude=template.uuid)
         if "description" in meta:
-            t.description = (meta["description"] or "").strip() or None
+            template.description = (meta["description"] or "").strip() or None
         if "icon" in meta:
-            t.icon = meta["icon"] or None
+            template.icon = meta["icon"] or None
         if "archived" in meta:
-            t.status = "archived" if meta["archived"] else "active"
-        t.version += 1
-        t.updated_by = actor
-        record(self.session, actor, "template.update", "flow_template", t.uuid, t.name)
+            template.status = "archived" if meta["archived"] else "active"
+        template.version += 1
+        template.updated_by = actor
+        record(
+            self.session, actor, "template.update", "flow_template", template.uuid, template.name
+        )
         await self.session.flush()
-        return t
+        return template
 
     async def drafts(self, template_uuids: Collection[UUID]) -> dict[UUID, TemplateDraft]:
         return await self.repo.drafts(template_uuids)
@@ -123,7 +132,7 @@ class TemplateService:
     async def draft(self, template_uuid: UUID) -> TemplateDraft:
         d = (await self.drafts([template_uuid])).get(template_uuid)
         if d is None:
-            raise NotFound("DRAFT_NOT_FOUND", "模板草稿不存在")
+            raise NotFound("DRAFT_NOT_FOUND", t("template.noDraft"))
         return d
 
     async def save_draft(
@@ -132,11 +141,11 @@ class TemplateService:
         await self.get(template_uuid)
         d = await self.draft(template_uuid)
         if rev != d.rev:
-            raise Conflict("DRAFT_CONFLICT", "草稿已被别人改过，请刷新后再改")
+            raise Conflict("DRAFT_CONFLICT", t("template.draftChanged"))
         s = FlowStructure.normalized(raw).raw
         ids = FlowStructure(s).node_ids()
         if len(ids) != len(set(ids)):
-            raise Invalid("STRUCTURE_INVALID", "节点 id 重复")
+            raise Invalid("STRUCTURE_INVALID", t("structure.duplicateId"))
         d.structure = s
         d.rev += 1
         d.editor = actor
@@ -149,29 +158,29 @@ class TemplateService:
     async def publish(
         self, template_uuid: UUID, note: str | None, *, actor: UUID
     ) -> TemplateVersion:
-        t = await self.get(template_uuid)
+        template = await self.get(template_uuid)
         d = await self.draft(template_uuid)
         errors, _ = FlowStructure(d.structure).validate()
         if errors:
-            raise Invalid("TEMPLATE_INVALID", "模板还有错误，不能发布", errors=errors)
-        await self.repo.lock(t.uuid)
-        t.latest_version_no += 1
+            raise Invalid("TEMPLATE_INVALID", t("template.hasErrors"), errors=errors)
+        await self.repo.lock(template.uuid)
+        template.latest_version_no += 1
         v = TemplateVersion(
-            template_uuid=t.uuid,
-            version_no=t.latest_version_no,
+            template_uuid=template.uuid,
+            version_no=template.latest_version_no,
             structure=d.structure,
             note=(note or "").strip()[:500] or None,
             published_by=actor,
         )
         self.repo.add(v)
-        d.base_version_no = t.latest_version_no
+        d.base_version_no = template.latest_version_no
         record(
             self.session,
             actor,
             "template.publish",
             "flow_template",
-            t.uuid,
-            t.name,
+            template.uuid,
+            template.name,
             version=v.version_no,
         )
         await self.session.flush()
@@ -193,7 +202,7 @@ class TemplateService:
     async def version(self, version_uuid: UUID) -> TemplateVersion:
         v = (await self.versions_by_uuid([version_uuid])).get(version_uuid)
         if v is None:
-            raise NotFound("TEMPLATE_VERSION_NOT_FOUND", "模板版本不存在")
+            raise NotFound("TEMPLATE_VERSION_NOT_FOUND", t("template.versionMissing"))
         return v
 
     async def versions(self, template_uuid: UUID) -> list[TemplateVersion]:

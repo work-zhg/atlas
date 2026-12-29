@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from ..dashboards import MINUTE_PRESETS
 from ..datasets import TIME_FIELD, DataType, Rollup
+from ..i18n import t
 from .spec import PresetBoard, PresetChart, PresetDataset, PresetFilter, PresetMetric, RefLine
 
 __all__ = ["DISK_LINE", "HOST_CONTAINER", "MEMORY_LINE"]
@@ -37,53 +38,53 @@ _ALIVE_RESTARTS = f"{_RESTARTS} > 0\nor {_RESTARTS} and on (namespace, pod, cont
 
 CONTAINERS = PresetDataset(
     code="containers",
-    name="容器资源",
-    description="容器的内存、CPU 和重启次数，每 30 秒采集一次，保留 15 天",
+    name=t("preset.containers"),
+    description=t("preset.containersAbout"),
     labels={
-        "service": "服务",
-        "namespace": "命名空间",
-        "pod": "副本",
-        "container": "容器",
+        "service": t("preset.service"),
+        "namespace": t("preset.namespace"),
+        "pod": t("preset.replica"),
+        "container": t("preset.container"),
     },
     metrics=(
         PresetMetric(
             "memory_ratio",
-            "内存使用率",
+            t("preset.memoryUsage"),
             DataType.PERCENT,
             Rollup.MAX,
             _by_service(f"{_USED} / on (namespace, pod, container) ({_LIMIT})"),
-            "进程内存 ÷ 内存上限；多副本取最大值",
+            t("preset.memoryUsageAbout"),
         ),
         PresetMetric(
             "memory_used",
-            "内存使用量",
+            t("preset.memoryUsed"),
             DataType.BYTES,
             Rollup.SUM,
             _by_service(_USED),
-            "进程内存，不含文件缓存；多副本求和",
+            t("preset.memoryUsedAbout"),
         ),
         PresetMetric(
             "memory_limit",
-            "内存上限",
+            t("preset.memoryLimit"),
             DataType.BYTES,
             Rollup.SUM,
             _by_service(_LIMIT),
-            "达到上限后容器会重启；多副本求和",
+            t("preset.memoryLimitAbout"),
         ),
         PresetMetric(
             "cpu_used",
-            "CPU 用量",
+            t("preset.cpuUsed"),
             DataType.DECIMAL,
             Rollup.SUM,
             _by_service(
                 "sum by (namespace, pod, container)"
                 f" (rate(container_cpu_usage_seconds_total{{{_OURS}}}[2m]))"
             ),
-            "使用的 CPU 核数，2 分钟平均；多副本求和",
+            t("preset.cpuUsedAbout"),
         ),
         PresetMetric(
             "restarts",
-            "近 24 小时重启次数",
+            t("preset.restartsInDay"),
             DataType.INTEGER,
             Rollup.SUM,
             _by_service(_ALIVE_RESTARTS),
@@ -93,19 +94,19 @@ CONTAINERS = PresetDataset(
 
 RESTARTS = PresetDataset(
     code="restarts",
-    name="容器重启",
-    description="近 24 小时内重启过的容器及退出原因",
+    name=t("preset.restarted"),
+    description=t("preset.restartedAbout"),
     labels={
-        "service": "服务",
-        "namespace": "命名空间",
-        "pod": "副本",
-        "container": "容器",
-        "reason": "退出原因",
+        "service": t("preset.service"),
+        "namespace": t("preset.namespace"),
+        "pod": t("preset.replica"),
+        "container": t("preset.container"),
+        "reason": t("preset.exitReason"),
     },
     metrics=(
         PresetMetric(
             "restarts",
-            "重启次数",
+            t("preset.restarts"),
             DataType.INTEGER,
             Rollup.SUM,
             _by_service(
@@ -118,61 +119,63 @@ RESTARTS = PresetDataset(
 
 HOSTS = PresetDataset(
     code="hosts",
-    name="主机资源",
-    description="主机的内存、CPU 和系统盘，每 30 秒采集一次，保留 15 天",
-    labels={"node": "主机"},
+    name=t("preset.hosts"),
+    description=t("preset.hostsAbout"),
+    labels={"node": t("preset.host")},
     metrics=(
         PresetMetric(
             "memory_ratio",
-            "内存使用率",
+            t("preset.memoryUsage"),
             DataType.PERCENT,
             Rollup.MAX,
             "max by (node) (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)",
-            "多台主机取最大值",
+            t("preset.highestHost"),
         ),
         PresetMetric(
             "cpu_ratio",
-            "CPU 使用率",
+            t("preset.cpuUsage"),
             DataType.PERCENT,
             Rollup.MAX,
             '1 - avg by (node) (rate(node_cpu_seconds_total{mode="idle"}[2m]))',
-            "全部核的 2 分钟平均值；多台主机取最大值",
+            t("preset.cpuUsageAbout"),
         ),
         PresetMetric(
             "disk_ratio",
-            "磁盘使用率",
+            t("preset.diskUsage"),
             DataType.PERCENT,
             Rollup.MAX,
             'max by (node) (1 - node_filesystem_avail_bytes{job="node", mountpoint="/"}'
             ' / node_filesystem_size_bytes{job="node", mountpoint="/"})',
-            "系统盘；达到 85% 时 K8s 会清理镜像并驱逐容器",
+            t("preset.diskUsageAbout"),
         ),
     ),
 )
 
-_MEMORY = RefLine(MEMORY_LINE, "告警阈值 90%")
-_DISK = RefLine(DISK_LINE, "告警阈值 75%")
+_MEMORY = RefLine(MEMORY_LINE, t("preset.alert90"))
+_DISK = RefLine(DISK_LINE, t("preset.alert75"))
 
 HOST_CONTAINER = PresetBoard(
     code="host-container",
-    name="主机与容器",
-    description="主机与容器的资源使用和重启情况",
-    group="平台监控",
+    name=t("preset.board"),
+    description=t("preset.boardAbout"),
+    group=t("preset.monitoring"),
     datasets=(CONTAINERS, RESTARTS, HOSTS),
     filters=(
         PresetFilter(
             "time",
             "time",
-            "时间",
+            t("preset.time"),
             None,
             {"grain": "minute", "presets": list(MINUTE_PRESETS), "default": "1h"},
         ),
-        PresetFilter("service", "dimension", "服务", "service", {"mode": "multi", "default": []}),
+        PresetFilter(
+            "service", "dimension", t("preset.service"), "service", {"mode": "multi", "default": []}
+        ),
     ),
     charts=(
         PresetChart(
             "kpi_memory",
-            "主机内存使用率",
+            t("preset.hostMemory"),
             "hosts",
             "Kpi",
             ("memory_ratio",),
@@ -182,7 +185,7 @@ HOST_CONTAINER = PresetBoard(
         ),
         PresetChart(
             "kpi_cpu",
-            "主机 CPU 使用率",
+            t("preset.hostCpu"),
             "hosts",
             "Kpi",
             ("cpu_ratio",),
@@ -192,7 +195,7 @@ HOST_CONTAINER = PresetBoard(
         ),
         PresetChart(
             "kpi_disk",
-            "磁盘使用率",
+            t("preset.diskUsage"),
             "hosts",
             "Kpi",
             ("disk_ratio",),
@@ -203,7 +206,7 @@ HOST_CONTAINER = PresetBoard(
         ),
         PresetChart(
             "kpi_restarts",
-            "近 24 小时重启次数",
+            t("preset.restartsInDay"),
             "containers",
             "Kpi",
             ("restarts",),
@@ -213,7 +216,7 @@ HOST_CONTAINER = PresetBoard(
         ),
         PresetChart(
             "memory_top",
-            "内存使用率最高的 5 个服务",
+            t("preset.topMemory"),
             "containers",
             "Line",
             ("memory_ratio",),
@@ -225,7 +228,7 @@ HOST_CONTAINER = PresetBoard(
         ),
         PresetChart(
             "memory_now",
-            "当前内存使用率",
+            t("preset.memoryNow"),
             "containers",
             "Bar",
             ("memory_ratio",),
@@ -237,7 +240,7 @@ HOST_CONTAINER = PresetBoard(
         ),
         PresetChart(
             "memory_bytes",
-            "内存使用量与上限",
+            t("preset.memoryAndLimit"),
             "containers",
             "Line",
             ("memory_used", "memory_limit"),
@@ -245,7 +248,7 @@ HOST_CONTAINER = PresetBoard(
         ),
         PresetChart(
             "cpu_top",
-            "CPU 用量最高的 5 个服务（核）",
+            t("preset.topCpu"),
             "containers",
             "Line",
             ("cpu_used",),
@@ -254,7 +257,7 @@ HOST_CONTAINER = PresetBoard(
         ),
         PresetChart(
             "disk",
-            "磁盘使用率",
+            t("preset.diskUsage"),
             "hosts",
             "Line",
             ("disk_ratio",),
@@ -263,7 +266,7 @@ HOST_CONTAINER = PresetBoard(
         ),
         PresetChart(
             "host",
-            "主机内存与 CPU",
+            t("preset.hostTrend"),
             "hosts",
             "Line",
             ("memory_ratio", "cpu_ratio"),
@@ -271,7 +274,7 @@ HOST_CONTAINER = PresetBoard(
         ),
         PresetChart(
             "services",
-            "各服务当前用量",
+            t("preset.servicesNow"),
             "containers",
             "Table",
             ("memory_ratio", "memory_used", "memory_limit", "cpu_used", "restarts"),
@@ -279,11 +282,11 @@ HOST_CONTAINER = PresetBoard(
             width=12,
             height=420,
             sort=("m0", "desc"),
-            names={"cpu_used": "CPU（核）", "restarts": "近 24 小时重启"},
+            names={"cpu_used": t("preset.cpuCores"), "restarts": t("preset.dayRestarts")},
         ),
         PresetChart(
             "restarts",
-            "近 24 小时重启记录",
+            t("preset.restartLog"),
             "restarts",
             "Table",
             ("restarts",),

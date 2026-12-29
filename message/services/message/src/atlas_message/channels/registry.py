@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from ..errors import Invalid
+from ..i18n import t
 from .base import ChannelAdapter
 from .spec import ChannelKind, ChannelSpec
 
@@ -16,7 +17,7 @@ class ChannelRegistry:
     def get(self, code: str) -> ChannelAdapter:
         adapter = self._adapters.get(code)
         if adapter is None:
-            raise Invalid("CHANNEL_UNKNOWN", f"没有「{code}」这个渠道")
+            raise Invalid("CHANNEL_UNKNOWN", t("channel.unknown", code=code))
         return adapter
 
     def specs(self, kind: ChannelKind | None = None) -> list[ChannelSpec]:

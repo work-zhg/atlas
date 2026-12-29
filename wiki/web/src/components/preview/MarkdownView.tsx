@@ -11,6 +11,7 @@ import rehypeSlug from "rehype-slug";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 
+import { t } from "@/i18n";
 import { rawUrl } from "@/lib/api";
 import { fileHref, resolveLink } from "@/lib/paths";
 import type { Tree } from "@/lib/types";
@@ -65,7 +66,7 @@ function componentsFor(project: string, path: string, tree: Pick<Tree, "commit" 
         );
       if (!files.has(to.path))
         return (
-          <span className={styles.dead} title="链接的文件不存在">
+          <span className={styles.dead} title={t("markdown.missingFile")}>
             {children}
           </span>
         );
@@ -79,10 +80,10 @@ function componentsFor(project: string, path: string, tree: Pick<Tree, "commit" 
       if (to.kind === "outside")
         return (
           <a href={from} target="_blank" rel="noopener noreferrer">
-            图片：{alt || from}
+            {t("markdown.image", { alt: alt || from })}
           </a>
         );
-      return <span className={styles.dead} title="图片不存在">{alt || from}</span>;
+      return <span className={styles.dead} title={t("markdown.missingImage")}>{alt || from}</span>;
     },
     pre: ({ children, node: _node, ...rest }: ComponentProps<"pre"> & { node?: unknown }) => {
       const chart = chartOf(children);
@@ -94,7 +95,7 @@ function componentsFor(project: string, path: string, tree: Pick<Tree, "commit" 
 export const MarkdownView = memo(function MarkdownView({ project, path, tree, body }: { project: string; path: string; tree: Tree; body: string }) {
   const { commit, files } = tree;
   const components = useMemo(() => componentsFor(project, path, { commit, files }), [project, path, commit, files]);
-  if (!body.trim()) return <p className="wk-muted">暂无内容</p>;
+  if (!body.trim()) return <p className="wk-muted">{t("markdown.empty")}</p>;
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm, [remarkMath, { singleDollarTextMath: false }]]}

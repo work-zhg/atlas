@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from itertools import takewhile
 from uuid import UUID
 
-from atlas_base import AppError, utcnow, uuid7
+from atlas_base import LOCALES, SOURCE_LOCALE, AppError, Text, localize, speaking, utcnow, uuid7
 from atlas_servicekit import Sessions
 from atlas_tenancy import TenantScope
 from sqlalchemy import or_, select
@@ -17,12 +17,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..approval import ApprovalService
 from ..auth.agent_access import AgentAccess
 from ..auth.principal import Principal
-from ..auth.service import AuthService
+from ..auth.service import AuthService, language_of
 from ..auth.uc import UCClient
 from ..db.models import Agent, AgentBot, Approval, BotConversation, BotInbox, Message, Run, Thread
 from ..db.session import fetch_one
 from ..domain.run_executor import RunExecutor
 from ..errors import Conflict, ThreadLocked
+from ..i18n import t
 from ..memory import MemoryRuntime
 from ..outbound import CallIdentity, use_identity
 from ..redisx import get_redis_component, shared_events_redis, shared_notices, shared_redis
@@ -49,8 +50,16 @@ logger = logging.getLogger(__name__)
 
 SOURCE_APP = "message"
 
-STOP = "停止"
-RESET = "新对话"
+STOP = t("bot.stop")
+RESET = t("bot.newChat")
+
+_UNREAD = {
+    "picture": t("bot.picture"),
+    "audio": t("bot.audio"),
+    "video": t("bot.video"),
+    "file": t("bot.file"),
+    "other": t("bot.otherContent"),
+}
 
 _QUIET_S = 2.0
 _GATHER_S = 5.0
@@ -60,6 +69,10 @@ _LIVE_IDLE_S = 3.0
 _MAX_ATTEMPTS = 5
 
 _TERMINAL = frozenset({"succeeded", "failed", "cancelled", "interrupted"})
+
+
+def _means(m: BotInbox, command: Text) -> bool:
+    return m.text.casefold() in {command.to(locale).casefold() for locale in LOCALES}
 
 
 @dataclass(frozen=True)
@@ -92,7 +105,8 @@ class BotConversations:
                 return None
             step = _Step(self, session, c, message_client(self._settings))
             try:
-                again = await step.go()
+                with speaking(await step.language()):
+                    again = await step.go()
             except MessageRejected as exc:
                 if exc.status_code != 404:
                     raise
@@ -114,7 +128,8 @@ class BotConversations:
             c.attempts += 1
             if c.attempts >= _MAX_ATTEMPTS and c.run_uuid is None:
                 step = _Step(self, session, c, message_client(self._settings))
-                await step.give_up()
+                with speaking(await step.language()):
+                    await step.give_up()
                 c.attempts = 0
             attempts = c.attempts
             await session.commit()
@@ -138,6 +153,21 @@ class _Step:
         self._text_in_s = 0.0
         self.expected: Expected | None = None
 
+    async def language(self) -> str:
+        c = self._c
+        used = None
+        if c.run_uuid is not None:
+            used = await self._session.scalar(select(Run.locale).where(Run.run_uuid == c.run_uuid))
+        return used or SOURCE_LOCALE
+
+    async def _language_of(self, uid: UUID) -> str:
+        known = await language_of(self._session, uid)
+        if known is not None:
+            return known
+        with contextlib.suppress(AppError):
+            return (await self._principal(uid)).locale
+        return SOURCE_LOCALE
+
     async def go(self) -> float | None:
         c = self._c
         agent = await self._session.scalar(
@@ -160,26 +190,24 @@ class _Step:
 
     async def _begin(self, agent: Agent, inbox: Sequence[BotInbox]) -> float:
         c, head = self._c, inbox[0]
-        if head.text == STOP:
-            await self._reply(head, "stop", "现在没有正在处理的事。")
+        if _means(head, STOP):
+            await self._reply(head, "stop", t("bot.nothingRunning"))
             return await self._done([head])
-        if head.text == RESET:
+        if _means(head, RESET):
             self._new_thread()
-            await self._reply(head, "reset", "好的，开始一段新对话。")
+            await self._reply(head, "reset", t("bot.newChatStarted"))
             return await self._done([head])
         if head.skipped:
-            what = "、".join(head.skipped)
-            await self._reply(head, "skipped", f"暂时只能看文字，{what}没有处理。")
+            what = [_UNREAD.get(kind, kind) for kind in head.skipped]
+            await self._reply(head, "skipped", t("bot.textOnly", what=what))
         if not head.text:
             return await self._done([head])
         if c.chat_kind == "group" and not agent.acts_as_itself:
-            await self._reply(
-                head, "group", "我是按提问的人自己的权限做事的，不适合在群里回答。请单独找我。"
-            )
+            await self._reply(head, "group", t("bot.notInGroups"))
             return await self._done([head])
 
         def together(m: BotInbox) -> bool:
-            same = m.uid == head.uid and m.text not in (STOP, RESET)
+            same = m.uid == head.uid and not (_means(m, STOP) or _means(m, RESET))
             return same and bool(m.text) and (m is head or not m.skipped)
 
         batch = list(takewhile(together, inbox))
@@ -248,15 +276,18 @@ class _Step:
             await self._session.commit()
         assert c.thread_uuid is not None
         said = "\n".join(m.text for m in batch)
-        if c.chat_kind == "group":
-            said = f"{batch[0].sender_name or '有人'}：{said}"
-        accepted = await self._runs().create(
-            c.thread_uuid,
-            RunCreate(content=[{"type": "text", "text": said}]),
-            idempotency_key=None,
-            initiator=uid,
-            auth_uid=uid,
-        )
+        with speaking(principal.locale):
+            if c.chat_kind == "group":
+                who = batch[0].sender_name or t("bot.someone")
+                said = localize(t("bot.saidBy", who=who, said=said))
+            accepted = await self._runs().create(
+                c.thread_uuid,
+                RunCreate(content=[{"type": "text", "text": said}]),
+                idempotency_key=None,
+                initiator=uid,
+                auth_uid=uid,
+                timezone=principal.timezone,
+            )
         return accepted.run_id
 
     def _runs(self) -> RunService:
@@ -298,12 +329,14 @@ class _Step:
         run = await fetch_one(self._session, Run, Run.run_uuid == run_uuid)
         if run is None:
             if self._live_key() is not None:
-                await self._say(run_uuid, f"run:{run_uuid}:gone", "已结束", "对话已删除。")
+                await self._say(
+                    run_uuid, f"run:{run_uuid}:gone", t("bot.endedTitle"), t("bot.chatDeleted")
+                )
             return self._close(run_uuid)
         if run.status in _TERMINAL:
             await self._finish(run)
             return self._close(run_uuid)
-        stops = [m for m in inbox if m.text == STOP]
+        stops = [m for m in inbox if _means(m, STOP)]
         if stops:
             with contextlib.suppress(Conflict):
                 await self._runs().cancel(run_uuid)
@@ -326,10 +359,9 @@ class _Step:
                 await self._tell(
                     run_uuid,
                     f"approval:{a.approval_uuid}",
-                    "需要你确认",
-                    f"有一步操作需要你确认：{a.reason or a.tool_name}\n\n"
-                    "请打开网页处理，在这里回复不会生效。",
-                    self._button("去处理"),
+                    t("bot.approvalTitle"),
+                    t("bot.approval", reason=a.grounds or a.tool_name),
+                    self._button(t("bot.handle")),
                 )
         question = next((a for a in pending if a.kind == "question"), None)
         if question is not None:
@@ -346,8 +378,8 @@ class _Step:
             await self._tell(
                 run_uuid,
                 f"run:{run_uuid}:busy",
-                "正在处理",
-                "正在处理，做完发给你。要停下就回复「停止」。",
+                t("bot.busyTitle"),
+                t("bot.busy"),
             )
         return again
 
@@ -390,7 +422,7 @@ class _Step:
         streaming = live is not None and not (c.live or {}).get("off")
         if streaming and not whole and c.thread_uuid is not None:
             before = await self._live.read(c.thread_uuid, run_uuid)
-            text = f"{before}\n\n{text}" if before else text
+            text = f"{before}\n\n{localize(text)}" if before else text
         await self._client.send(c.chat_uuid, key, title=title, text=text, button=button, live=live)
         if streaming and c.live is not None:
             await self._live.forget(run_uuid)
@@ -430,7 +462,7 @@ class _Step:
         await self._say(
             run_uuid,
             f"ask:{a.approval_uuid}:{n}",
-            "需要你回答",
+            t("bot.questionTitle"),
             question_text(questions[n], n + 1, len(questions)),
         )
         c.asking = {
@@ -450,7 +482,7 @@ class _Step:
             .where(Thread.thread_uuid == self._c.thread_uuid)
         )
         if agent is None:
-            return "这个智能体已经不在了。"
+            return t("bot.agentGone")
         try:
             await AgentAccess(self._o._uc).require_use(await self._principal(uid), agent)
         except AppError as exc:
@@ -462,14 +494,14 @@ class _Step:
     async def _finish(self, run: Run) -> None:
         if run.status == "succeeded":
             text = await self._answer(run.run_uuid)
-            title, button = "回答", None
+            title, button = t("bot.answerTitle"), None
             if not text:
-                text, button = "做完了，这次没有文字结果。", self._button("查看")
+                text, button = t("bot.doneNoText"), self._button(t("bot.view"))
         elif run.status == "cancelled":
-            title, text, button = "已停止", "已停止。", None
+            title, text, button = t("bot.stoppedTitle"), t("bot.stopped"), None
         else:
-            title, text = "没有做成", "这次没有做成，可以再说一遍重试。"
-            button = self._button("查看原因")
+            title, text = t("bot.failedTitle"), t("bot.failed")
+            button = self._button(t("bot.seeReason"))
         await self._say(
             run.run_uuid,
             f"run:{run.run_uuid}:end",
@@ -512,9 +544,10 @@ class _Step:
         c.told = [*c.told, key]
 
     async def _reply(self, m: BotInbox, what: str, text: str) -> None:
-        await self._client.send(
-            self._c.chat_uuid, f"in:{m.inbox_uuid}:{what}", title="提示", text=text
-        )
+        with speaking(await self._language_of(m.uid)):
+            await self._client.send(
+                self._c.chat_uuid, f"in:{m.inbox_uuid}:{what}", title=t("bot.notice"), text=text
+            )
 
     async def _inbox(self) -> list[BotInbox]:
         return list(
@@ -549,7 +582,7 @@ class _Step:
         ]
         c.batch_uuid = None
         if rows:
-            await self._reply(rows[0], "gave-up", "这次没有做成，请稍后再说一遍。")
+            await self._reply(rows[0], "gave-up", t("bot.gaveUp"))
             self._mark(rows)
 
     async def abandon(self) -> None:

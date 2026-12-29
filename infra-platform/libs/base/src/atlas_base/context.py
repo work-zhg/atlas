@@ -5,7 +5,9 @@ import contextvars
 import re
 import uuid
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+
+from .languages import LOCALE_HEADER, SOURCE_LOCALE
 
 __all__ = [
     "CAUSED_BY_HEADER",
@@ -13,10 +15,12 @@ __all__ = [
     "RequestContext",
     "background",
     "current_context",
+    "current_locale",
     "entering",
     "new_request_id",
     "outbound_headers",
     "parse_request_id",
+    "speaking",
 ]
 
 REQUEST_ID_HEADER = "X-Request-Id"
@@ -30,6 +34,7 @@ class RequestContext:
     request_id: str
     caused_by: str = ""
     task: str = ""
+    locale: str = SOURCE_LOCALE
 
 
 _current: contextvars.ContextVar[RequestContext | None] = contextvars.ContextVar(
@@ -50,6 +55,11 @@ def current_context() -> RequestContext | None:
     return _current.get()
 
 
+def current_locale() -> str:
+    here = _current.get()
+    return here.locale if here else SOURCE_LOCALE
+
+
 @contextlib.contextmanager
 def entering(context: RequestContext) -> Iterator[RequestContext]:
     token = _current.set(context)
@@ -60,21 +70,29 @@ def entering(context: RequestContext) -> Iterator[RequestContext]:
 
 
 def background(
-    task: str, *, caused_by: str = ""
+    task: str, *, caused_by: str = "", locale: str = ""
 ) -> contextlib.AbstractContextManager[RequestContext]:
     here = _current.get()
     return entering(
         RequestContext(
-            new_request_id(), caused_by=caused_by or (here.request_id if here else ""), task=task
+            new_request_id(),
+            caused_by=caused_by or (here.request_id if here else ""),
+            task=task,
+            locale=locale or current_locale(),
         )
     )
+
+
+def speaking(locale: str) -> contextlib.AbstractContextManager[RequestContext]:
+    here = _current.get() or RequestContext(new_request_id())
+    return entering(replace(here, locale=locale))
 
 
 def outbound_headers() -> dict[str, str]:
     here = _current.get()
     if here is None:
         return {}
-    headers = {REQUEST_ID_HEADER: here.request_id}
+    headers = {REQUEST_ID_HEADER: here.request_id, LOCALE_HEADER: here.locale}
     if here.caused_by:
         headers[CAUSED_BY_HEADER] = here.caused_by
     return headers

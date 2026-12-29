@@ -11,6 +11,7 @@ from atlas_skill.schemas import VERSION_BATCH_MAX, SkillCatalogItem, SkillVersio
 from atlas_tenancy import TenantScope
 from pydantic import BaseModel
 
+from ..i18n import t
 from ..redisx import shared_redis
 from .client import SkillClient, SkillServiceUnavailable
 
@@ -59,7 +60,7 @@ class _SingleReads:
     async def get(self, slug: str, version: int) -> SkillVersionOut:
         found = (await self.get_many([(slug, version)])).get((slug, version))
         if found is None:
-            raise SkillNotFound(f"技能 {slug} v{version} 不存在或未发布")
+            raise SkillNotFound(t("skill.missingVersion", slug=slug, version=version))
         return found
 
     async def latest(self, slug: str) -> SkillVersionOut | None:
@@ -288,7 +289,7 @@ class UnconfiguredSkillDirectory(_SingleReads):
         return []
 
     async def get_many(self, keys: Iterable[SkillKey]) -> dict[SkillKey, SkillVersionOut]:
-        raise SkillServiceUnavailable("未接入技能应用（SKILL_BASE_URL），无法查询技能元数据")
+        raise SkillServiceUnavailable(t("skill.notConnected"))
 
     async def latest_many(self, slugs: Iterable[str]) -> dict[str, SkillVersionOut]:
         return {}

@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
+from atlas_servicekit import Said
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..credentials.repo.client import RepoAccountState
@@ -68,7 +69,7 @@ class CredentialSiteOut(BaseModel):
 
 class SiteListOut(BaseModel):
     data: list[CredentialSiteOut]
-    error: str | None = None
+    error: Said | None = None
 
 
 class CredentialRegistrationOut(BaseModel):
@@ -80,7 +81,7 @@ class CredentialRegistrationOut(BaseModel):
     username: str
     version: int
     state: RegistrationState
-    error: str | None = None
+    error: Said | None = None
 
 
 class CredentialOut(BaseModel):
@@ -241,7 +242,7 @@ class RepoOverviewOut(BaseModel):
     enabled: bool
     instances: list[RepoInstanceOut] = []
     accounts: list[RepoAccountOut] = []
-    error: str | None = None
+    error: Said | None = None
 
 
 class AgentRepoAccountIn(BaseModel):

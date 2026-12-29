@@ -16,6 +16,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..access import DatasetRef, Visibility
 from ..db.base import Base, Timestamps, pk
+from ..naming import PRESETS
 from .expr import ExprError, FieldLike, MetricExpr
 from .promql import PromExpr, Rollup
 
@@ -147,11 +148,15 @@ class Dataset(TenantOwned, Timestamps, Base):
         return next((m for m in self.metrics if m.metric_uuid == metric_uuid), None)
 
     @property
+    def shown(self) -> str:
+        return PRESETS.shown(self.name, self.preset)
+
+    @property
     def from_promql(self) -> bool:
         return self.source == DatasetSource.PROMQL.value
 
     def ref(self) -> DatasetRef:
-        return DatasetRef(self.dataset_uuid, self.name, Visibility(self.visibility))
+        return DatasetRef(self.dataset_uuid, self.shown, Visibility(self.visibility))
 
 
 class DatasetField(TenantOwned, Timestamps, Base):
@@ -241,7 +246,14 @@ class DatasetDef:
     @classmethod
     def of(cls, ds: Dataset) -> DatasetDef:
         fields = {
-            f.code: FieldDef(f.code, f.label, FieldKind(f.kind), f.hidden, f.order_by, f.db_type)
+            f.code: FieldDef(
+                f.code,
+                PRESETS.shown(f.label, ds.preset),
+                FieldKind(f.kind),
+                f.hidden,
+                f.order_by,
+                f.db_type,
+            )
             for f in ds.fields
         }
         metrics: dict[UUID, MetricDef] = {}
@@ -252,14 +264,19 @@ class DatasetDef:
             except ExprError as exc:
                 expr, error = None, exc.message
             metrics[m.metric_uuid] = MetricDef(
-                m.metric_uuid, m.name, DataType(m.data_type), m.description, expr, error
+                m.metric_uuid,
+                PRESETS.shown(m.name, ds.preset),
+                DataType(m.data_type),
+                PRESETS.shown(m.description, ds.preset),
+                expr,
+                error,
             )
         return cls(
             dataset_uuid=ds.dataset_uuid,
             conn_uuid=ds.conn_uuid,
             source=DatasetSource(ds.source),
             table=ds.table_name,
-            name=ds.name,
+            name=ds.shown,
             visibility=Visibility(ds.visibility),
             version=ds.row_version,
             time_field=ds.time_field,

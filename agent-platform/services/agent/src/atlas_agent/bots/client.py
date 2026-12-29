@@ -2,15 +2,17 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Collection
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlencode
 from uuid import UUID
 
 import httpx
+from atlas_base import localize
 from atlas_servicekit import ErrorBody, internal_client
 
 from ..errors import AppError, Conflict, DependencyUnavailable
+from ..i18n import t
 from ..outbound import outbound_headers
 from ..settings import Settings
 
@@ -32,6 +34,9 @@ _TEXT_MAX = 95_000
 class Button:
     text: str
     url: str
+
+    def shown(self) -> dict[str, str]:
+        return {"text": localize(self.text), "url": self.url}
 
 
 class MessageUnavailable(DependencyUnavailable):
@@ -67,9 +72,9 @@ class MessageClient:
                 )
         except httpx.HTTPError as exc:
             logger.warning("消息服务不可达：%s %s：%s", method, path, type(exc).__name__)
-            raise MessageUnavailable("消息服务暂时连不上，请稍后再试") from exc
+            raise MessageUnavailable(t("bot.unreachable")) from exc
         if r.status_code >= 500:
-            raise MessageUnavailable(ErrorBody.read(r).message or "消息服务暂时不可用，请稍后再试")
+            raise MessageUnavailable(ErrorBody.read(r).message or t("bot.unavailable"))
         if r.status_code >= 400:
             said = ErrorBody.read(r)
             raise MessageRejected(r.status_code, said.code, said.message)
@@ -109,14 +114,15 @@ class MessageClient:
         button: Button | None = None,
         live: str | None = None,
     ) -> None:
+        text = localize(text)
         if len(text) > _TEXT_MAX:
-            text = f"{text[:_TEXT_MAX]}\n\n（太长了，后面的请到网页上看）"
+            text = t("bot.tooLong", text=text[:_TEXT_MAX])
         message = {
             "id": message_id,
             "chat_id": str(chat),
-            "title": title,
-            "text": text,
-            "button": asdict(button) if button else None,
+            "title": localize(title),
+            "text": localize(text),
+            "button": button.shown() if button else None,
             "live": live,
         }
         await self._call("POST", "/messages", {"messages": [message]})
@@ -135,14 +141,14 @@ class MessageClient:
             "id": str(notice),
             "bot_id": str(bot),
             "to": [str(uid)],
-            "title": title,
-            "text": text,
-            "button": asdict(button) if button else None,
+            "title": localize(title),
+            "text": localize(text),
+            "button": button.shown() if button else None,
         }
         await self._call("POST", "/notices", {"notices": [body]})
 
 
 def message_client(settings: Settings) -> MessageClient:
     if not settings.message_url:
-        raise MessageNotConnected("没有接入消息服务")
+        raise MessageNotConnected(t("bot.notConnected"))
     return MessageClient(settings.message_url, timeout_s=settings.message_timeout_s)

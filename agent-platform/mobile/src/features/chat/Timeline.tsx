@@ -6,6 +6,7 @@ import { chartLabel, chartTitle } from "@atlas/chat-ui/src/lib/chart";
 import { timelineEntries } from "@atlas/chat-ui/src/lib/conversation";
 import type { ChartSnapshot } from "@atlas/chat-ui/src/lib/events";
 import type { RunState, TimelineItem } from "@atlas/chat-ui/src/lib/run-reducer";
+import { t } from "@/i18n";
 import { Markdown } from "@/components/Markdown";
 import { Icon } from "@/components/ui";
 import { C, F } from "@/theme";
@@ -101,7 +102,7 @@ function ChartRow({ chart }: { chart: ChartSnapshot }) {
     <View style={s.chart}>
       <Icon name="chart" size={16} color={C.ink3} />
       <Text style={s.chartText} numberOfLines={2}>
-        画了一张{chartLabel(chart)}《{chartTitle(chart)}》，在网页端查看
+        {t("chat.chartNote", { chart: chartLabel(chart), title: chartTitle(chart) })}
       </Text>
     </View>
   );
@@ -125,11 +126,11 @@ export function TurnEnd({ state }: { state: RunState }) {
     return (
       <View style={s.err}>
         <Icon name="alert" size={18} color={C.dangerInk} />
-        <Text style={s.errText}>{state.error.message || "这一轮没有完成"}</Text>
+        <Text style={s.errText}>{state.error.message || t("chat.turnIncomplete")}</Text>
       </View>
     );
   }
-  if (state.status === "cancelled") return <Text style={s.note}>已取消</Text>;
+  if (state.status === "cancelled") return <Text style={s.note}>{t("common.canceled")}</Text>;
   return null;
 }
 

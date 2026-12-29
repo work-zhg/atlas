@@ -12,6 +12,7 @@ from atlas_tenancy import TenantScope
 from atlas_ucclient import Level
 
 from ..errors import Forbidden, NotFound, TFError, Unauthorized
+from ..i18n import t
 from ..notices import TEAM_CHANGED
 from ..usercenter import MARKET_CODE, TEAM_CODE, UserCenter
 from .policy import Action, ActionPolicy
@@ -135,11 +136,11 @@ class AuthzCache:
     async def _snapshot_in_tenant(self, uid: UUID, tenant: UUID) -> AuthzSnapshot:
         got = await self.uc.authz(uid)
         if got.disabled:
-            raise Unauthorized("NOT_LOGGED_IN", "账号已停用")
+            raise Unauthorized("NOT_LOGGED_IN", t("common.accountDisabled"))
         if got.tenant is not None and got.tenant != tenant:
-            raise Unauthorized("TENANT_MISMATCH", "请求头里的租户和用户所属的不一致")
+            raise Unauthorized("TENANT_MISMATCH", t("common.tenantMismatch"))
         if not got.can_access:
-            raise Forbidden("NO_ACCESS", "你没有访问 AI TeamFlow 的权限，请联系管理员")
+            raise Forbidden("NO_ACCESS", t("access.noAccess"))
         system = await self.is_system_tenant(tenant)
         levels = await self.uc.type_levels([TEAM_CODE, MARKET_CODE] if system else [TEAM_CODE], uid)
         return AuthzSnapshot(
@@ -167,17 +168,17 @@ class AccessControl:
         try:
             uid = UUID((headers.get("x-uid") or "").strip())
         except ValueError as exc:
-            raise Unauthorized("NOT_LOGGED_IN", "请先登录") from exc
+            raise Unauthorized("NOT_LOGGED_IN", t("common.signInFirst")) from exc
         try:
             tenant = UUID((headers.get("x-tenant-id") or "").strip())
         except ValueError as exc:
-            raise Unauthorized("NO_TENANT", "缺少租户（X-Tenant-Id）") from exc
+            raise Unauthorized("NO_TENANT", t("common.tenantHeaderMissing")) from exc
         auth = (headers.get("x-auth-uid") or "").strip()
         if auth and auth != str(uid):
             try:
                 auth_uid = UUID(auth)
             except ValueError as exc:
-                raise Unauthorized("NOT_LOGGED_IN", "X-Auth-Uid 不对") from exc
+                raise Unauthorized("NOT_LOGGED_IN", t("access.badUid")) from exc
             return Principal(uid, tenant, auth_uid=auth_uid)
         return Principal(uid, tenant, await self.cache.get(uid, tenant))
 
@@ -196,20 +197,24 @@ class AccessControl:
     async def require(self, p: Principal, action: Action, team_uuid: UUID | None = None) -> None:
         operation, min_level = ActionPolicy.rule(action)
         if not p.has(operation):
-            raise Forbidden("PERMISSION_DENIED", f"缺少操作权限：{operation}", missing=[operation])
+            raise Forbidden(
+                "PERMISSION_DENIED",
+                t("access.noOperation", operation=operation),
+                missing=[operation],
+            )
         if min_level is None or team_uuid is None:
             return
         level = await self.team_level(p, team_uuid)
         if level >= min_level:
             return
         if level is Level.NONE:
-            raise NotFound("TEAM_NOT_FOUND", "团队不存在")
+            raise NotFound("TEAM_NOT_FOUND", t("team.missing"))
         need = {
-            Level.OWNER: "团队管理员",
-            Level.WRITE: "团队的读写成员",
-            Level.READ: "团队成员",
+            Level.OWNER: t("access.ownerOnly"),
+            Level.WRITE: t("access.writerOnly"),
+            Level.READ: t("access.memberOnly"),
         }
-        raise Forbidden("TEAM_LEVEL_REQUIRED", f"只有{need[min_level]}可以做这件事")
+        raise Forbidden("TEAM_LEVEL_REQUIRED", need[min_level])
 
     def market_level(self, p: Principal) -> MarketLevel:
         if p.snapshot.system_tenant and p.snapshot.market >= Level.WRITE:
@@ -218,7 +223,7 @@ class AccessControl:
 
     def require_market(self, p: Principal) -> None:
         if self.market_level(p) is not MarketLevel.MAINTAIN:
-            raise Forbidden("MARKET_MAINTAIN_REQUIRED", "只有运营管理员可以维护流程市场")
+            raise Forbidden("MARKET_MAINTAIN_REQUIRED", t("access.marketOnly"))
 
 
 class NameOut(TypedDict):

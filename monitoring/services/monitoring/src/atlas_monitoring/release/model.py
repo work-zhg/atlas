@@ -6,7 +6,7 @@ from typing import Any
 from uuid import UUID
 
 from atlas_base import uuid7
-from atlas_servicekit import JSONType, UTCDateTime, UUIDType
+from atlas_servicekit import JSONType, JSONTypeNullable, SpokenText, UTCDateTime, UUIDType
 from sqlalchemy import Text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -42,5 +42,7 @@ class Release(Timestamps, Base):
     before: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
     author: Mapped[str] = mapped_column(Text, nullable=False)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reason_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable)
+    why = SpokenText("reason", "reason_text")
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     lock: Mapped[str | None] = mapped_column(Text, unique=True, nullable=True)

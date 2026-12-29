@@ -66,7 +66,7 @@ class FakeSystem:
         return [b for _, b in self.got if b["type"] == kind]
 
 
-def _usercenter(phones: dict[str, str | None]) -> FastAPI:
+def _usercenter(phones: dict[str, str | None], locales: dict[str, str]) -> FastAPI:
     api = FastAPI()
     people = {UID: ("小明", []), OTHER_UID: ("小红", []), ADMIN: ("管理员", ["message:manage"])}
 
@@ -89,7 +89,13 @@ def _usercenter(phones: dict[str, str | None]) -> FastAPI:
         }
 
     def brief(uid: str) -> dict[str, Any]:
-        return {"id": uid, "name": people[uid][0], "dept_id": "d1", "account": uid[-4:]}
+        return {
+            "id": uid,
+            "name": people[uid][0],
+            "dept_id": "d1",
+            "account": uid[-4:],
+            "locale": locales.get(uid, "zh-CN"),
+        }
 
     def busy() -> JSONResponse | None:
         return JSONResponse({"message": "忙"}, status_code=503) if "down" in phones else None
@@ -137,13 +143,19 @@ class World:
     system: FakeSystem
     http: httpx.AsyncClient
     phones: dict[str, str | None]
+    locales: dict[str, str]
     group: FakeGroup
 
     def as_system(self, tenant: UUID = TENANT, code: str = "crm") -> dict[str, str]:
         return {"X-Caller-App": code, "X-Tenant-Id": str(tenant), "X-Uid": UID}
 
     def as_person(self, uid: str = UID) -> dict[str, str]:
-        return {"X-Caller-App": "gateway", "X-Tenant-Id": str(TENANT), "X-Uid": uid}
+        return {
+            "X-Caller-App": "gateway",
+            "X-Tenant-Id": str(TENANT),
+            "X-Uid": uid,
+            "Accept-Language": self.locales.get(uid, "zh-CN"),
+        }
 
     async def add_bot(
         self, app: str = "demo_app", options: dict[str, str] | None = None, code: str = "crm"
@@ -219,10 +231,16 @@ class World:
 async def world() -> AsyncIterator[World]:
     ding, system = FakeDingTalk(), FakeSystem()
     phones: dict[str, str | None] = {}
+    locales: dict[str, str] = {}
     group = FakeGroup()
     settings = MessageSettings(
         systems=[
-            SystemEntry(code="crm", name="客户系统", receive_url="http://crm.test/inbound"),
+            SystemEntry(
+                code="crm",
+                name="客户系统",
+                translations={"en-US": "CRM"},
+                receive_url="http://crm.test/inbound",
+            ),
             SystemEntry(code="alerts", name="监控告警"),
             SystemEntry(code="hr", name="人事系统", receive_url="http://hr.test/inbound"),
         ],
@@ -231,7 +249,7 @@ async def world() -> AsyncIterator[World]:
     )
     ms = Message(
         settings,
-        uc_transport=httpx.ASGITransport(app=_usercenter(phones)),
+        uc_transport=httpx.ASGITransport(app=_usercenter(phones, locales)),
         system_transport=httpx.ASGITransport(app=system.app()),
         kms=KmsClient(LocalKms()),
         adapters=[
@@ -250,5 +268,5 @@ async def world() -> AsyncIterator[World]:
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://message.test"
     ) as http:
-        yield World(ms, ding, system, http, phones, group)
+        yield World(ms, ding, system, http, phones, locales, group)
     await ms.aclose()

@@ -10,7 +10,7 @@
 |---|---|
 | [@atlas/ui](../../packages/ui/) | 主题、页头、工具栏、表格、卡片网格、分页、报错文字、日期和时间的显示（`date`、`dateTime`，不要自己截字符串，存的是 UTC）。**所有页面都用** |
 | [@atlas/site](../../packages/site/README.md) | 站点的 Next 配置、地址里的编号。**所有站点都用** |
-| [@atlas/web-core](../../packages/web-core/README.md) | 发请求、`ApiError`、登录续期、CSRF 头、数据级别比较、存成文件。**所有请求都经它** |
+| [@atlas/web-core](../../packages/web-core/README.md) | 发请求、`ApiError`、登录续期、CSRF 头、数据级别比较、存成文件、多语言的 `translator`。**所有请求都经它** |
 | [@atlas/api-types](../../packages/api-types/README.md) | 各服务接口的类型，由后端生成，不手改 |
 | [@atlas/shell-ui](../../packages/shell-ui/README.md) | 应用外壳 `ConsoleFrame`：顶栏一级菜单、左侧二级菜单、切换应用、头像。**除 Agent 平台、用户中心、TeamFlow 以外的应用都用它**，不自己画顶栏 |
 | [@atlas/chat-ui](../../packages/chat-ui/README.md) | 对话界面 |
@@ -146,12 +146,38 @@ NEXT_PUBLIC_BASE_PATH=/report-ui pnpm --filter atlas-report-web dev
 - 界面不解释设计理由。「为什么这样做」写在原型右侧的「设计说明」里。
 - 画完把表头、按钮、状态单独列出来读一遍：出现「哪、谁、什么、怎么、吗」的都要改，搜索框的提示也算。
 
+## 多语言
+
+界面有中文和英文，以后还会加。**页面里不直接写界面文字**，写成 key，每种语言一份词条。〔查：`make i18n`〕
+
+```tsx
+import { t } from "@/i18n";                              // 每个应用、共享包一个 src/i18n.ts
+
+<PageHead title={t("dataset.title")} />
+<p>{t("dataset.usedBy", { count: boards.length })}</p>
+<p>{t.rich("dataset.noAccess", { link: (said) => <Link href="/apply">{said}</Link> })}</p>
+```
+
+词条在 `src/locales/zh-CN.json` 和 `en-US.json`。key、单复数、英文弯引号的规则和[后端](backend.md#给用户看的文字)一样；各处通用的「保存」「取消」用 `common.*`，在 `@atlas/web-core` 里。
+
+- **一句话写成一条**，中间有链接、加粗的用 `t.rich`，不拆成几段拼：英文的语序不一样。
+- 后端返回的名字、报错已经是用户的语言，直接显示。上面几条「上限、选项、状态名称由后端给」同样适用于英文。
+- 后端存着几种语言的（应用、操作码），接口在 `translations` 里全给。**编辑的表单用它填**，不能用已经换过语言的 `name`，否则用英文的人一保存，中文就被盖掉了，照[用户中心的应用目录](../../usercenter/ops-web/src/lib/names.ts)写。
+- 不写 `lang === "en"` 这样的分支，不按显示的文字做判断、分组、当 `key`。文字里的标点、括号也在词条里。
+- 表单校验、上传失败这类 `new Error("…")` 用户也看得到，同样写成 key。
+- **一个中文词在英文里有几种写法时，分成几个 key**：按钮是 Enable，状态是 Enabled；菜单和标题用复数（Datasets），列名用单数（Dataset）。
+- 几句话连成一行用 `clauses`，不自己拼分号：英文句子自带句号。
+- 英文平均比中文长一倍：按钮、标签、表头不写死宽度，也不靠「四个字正好放下」。
+- 时间用 `date`、`dateTime`，所有语言都是 `2026-12-29 14:30:05` 这一种写法；按名字排序用 `byName`。
+- 英文词条在构建时合成一个 `public/locales/en-US.json`，只有用英文的人才下载。它是生成的，不提交。
+- 手机 App 同样写法，词条在 `agent-platform/mobile/src/locales/`。
+
 ## 新建一个前端
 
 | 文件 | 写什么 |
 |---|---|
 | [pnpm-workspace.yaml](../../pnpm-workspace.yaml) | `packages` 加 `<产品>/web` |
-| `<产品>/web/` | 照[报表平台的页面](../../report/web/)：`next.config.mjs`（`siteConfig`）、`src/lib/api.ts`、`src/lib/providers.tsx`；`layout.tsx` 里引入 `@atlas/ui/src/theme/tokens.css` |
+| `<产品>/web/` | 照[报表平台的页面](../../report/web/)：`next.config.mjs`（`siteConfig`）、`src/lib/api.ts`、`src/lib/providers.tsx`、`src/i18n.ts` 和 `src/locales/`；`layout.tsx` 里引入 `@atlas/ui/src/theme/tokens.css` |
 | [deploy/images.yaml](../../deploy/images.yaml) | `sites` 加 `<产品>-web`：路径、页面前缀和接口地址。构建和部署都看这一处 |
 | [routes.yaml](../../infra-platform/gateway/routes.yaml) | `{name: <产品>-ui, kind: ui}` |
 
@@ -179,7 +205,7 @@ NEXT_PUBLIC_BASE_PATH=/report-ui pnpm --filter atlas-report-web dev
 ```bash
 pnpm -r typecheck
 pnpm -r --if-present test
-make conventions
+make conventions i18n
 ```
 
-界面改动在浏览器里实际点一遍：正常、空、出错、没权限四种情况都看。
+界面改动在浏览器里实际点一遍：正常、空、出错、没权限四种情况都看，再切到英文看一遍有没有挤乱、漏翻的。

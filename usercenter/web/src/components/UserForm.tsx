@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { App, Form, Input, Modal } from "antd";
 import { useEffect } from "react";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import type { User } from "@/lib/types";
 
@@ -65,11 +66,11 @@ export function UserForm({
       qc.invalidateQueries({ queryKey: ["org"] });
       onClose();
       if (r.temp) {
-        showOnce(modal, `用户已创建 · ${r.name}`, loginInfo(r.account, r.temp), "临时密码只显示这一次，请通过安全渠道发给本人；首次登录时会要求改成自己的密码。");
+        showOnce(modal, t("user.createdTitle", { name: r.name }), loginInfo(r.account, r.temp), t("user.tempOnce"));
       } else if (r.cleared.length) {
-        message.warning(`已保存；已自动清空「${r.cleared.join("」「")}」的负责人`);
+        message.warning(t("user.savedCleared", { names: r.cleared.join(t("org.nameJoin")) }));
       } else {
-        message.success("已保存");
+        message.success(t("common.saved"));
       }
     },
     onError: (e) => message.error(errorText(e)),
@@ -78,36 +79,36 @@ export function UserForm({
   return (
     <Modal
       open={open}
-      title={user ? `编辑用户 · ${user.name}` : "新建用户"}
+      title={user ? t("user.editTitle", { name: user.name }) : t("user.new")}
       onCancel={onClose}
       onOk={() => form.submit()}
       confirmLoading={save.isPending}
-      okText="保存"
+      okText={t("common.save")}
       width={560}
       destroyOnHidden
     >
       <Form form={form} layout="vertical" onFinish={(v) => save.mutate(v)} requiredMark>
-        <Form.Item name="name" label="姓名" rules={[{ required: true, message: "请填写姓名" }]}>
+        <Form.Item name="name" label={t("user.name")} rules={[{ required: true, message: t("signup.enterYourName") }]}>
           <Input maxLength={32} />
         </Form.Item>
         <Form.Item
           name="account"
-          label="账号"
-          extra={user ? "账号创建后不可修改（各系统以它识别用户）" : "小写字母、数字、点、下划线，3–32 位；创建后不可修改"}
-          rules={[{ required: true, pattern: /^[a-z0-9._]{3,32}$/, message: "账号格式不正确" }]}
+          label={t("common.account")}
+          extra={user ? t("user.accountFixed") : t("user.accountRule")}
+          rules={[{ required: true, pattern: /^[a-z0-9._]{3,32}$/, message: t("user.badAccount") }]}
         >
           <Input disabled={!!user} />
         </Form.Item>
-        <Form.Item name="email" label="邮箱" rules={[{ required: true, type: "email", message: "邮箱格式不正确" }]}>
+        <Form.Item name="email" label={t("common.email")} rules={[{ required: true, type: "email", message: t("user.badEmail") }]}>
           <Input />
         </Form.Item>
-        <Form.Item name="phone" label="手机" rules={[{ pattern: /^(1\d{10})?$/, message: "11 位手机号" }]}>
+        <Form.Item name="phone" label={t("user.phone")} rules={[{ pattern: /^(1\d{10})?$/, message: t("user.phoneRule") }]}>
           <Input />
         </Form.Item>
-        <Form.Item name="dept_id" label="部门" rules={[{ required: true, message: "请选择部门" }]}>
+        <Form.Item name="dept_id" label={t("common.department")} rules={[{ required: true, message: t("user.chooseDept") }]}>
           <DeptSelect />
         </Form.Item>
-        {!user && <div className="uc-muted">创建后生成一次性临时密码，账号为「未激活」；用户首次登录时必须修改密码。</div>}
+        {!user && <div className="uc-muted">{t("user.newNote")}</div>}
       </Form>
     </Modal>
   );

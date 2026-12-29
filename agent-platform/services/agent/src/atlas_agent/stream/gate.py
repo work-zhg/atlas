@@ -5,6 +5,8 @@ import resource
 import weakref
 from collections.abc import AsyncGenerator, AsyncIterator
 
+from ..i18n import t
+
 logger = logging.getLogger(__name__)
 
 __all__ = ["StreamGate", "StreamSlot", "StreamsBusy", "affordable_streams"]
@@ -55,10 +57,10 @@ class StreamGate:
 
     def enter(self) -> StreamSlot:
         if self._draining:
-            raise StreamsBusy("本实例正在停机，请重连")
+            raise StreamsBusy(t("stream.stopping"))
         if self._active >= self._limit:
             logger.warning("SSE 连接已达上限 %d，拒绝新订阅", self._limit)
-            msg = f"并发事件流连接已达上限（{self._limit}），请稍后重试"
+            msg = t("stream.full", limit=self._limit)
             raise StreamsBusy(msg)
         self._active += 1
         return StreamSlot(self)

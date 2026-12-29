@@ -9,6 +9,7 @@ from atlas_notices import Notices
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..errors import Conflict, Invalid
+from ..i18n import t
 from ..notices import NODE_PENDING
 from ..outbound import acting_as
 from ..process.models import ProcessNode
@@ -123,18 +124,18 @@ class NodeCollab:
             str(b.get("text") or "") for b in content if b.get("type") == "text"
         ).strip()
         if not content or (not text and not any(b.get("type") != "text" for b in content)):
-            raise Invalid("EMPTY_MESSAGE", "消息不能为空")
+            raise Invalid("EMPTY_MESSAGE", t("chat.empty"))
         proc = await self.process.get(process_uuid)
         node = await self.process.node(proc, node_id)
         ns = await self.session_of(node.uuid)
         if proc.status != ProcessStatus.RUNNING or node.status != NodeStatus.WORKING:
-            raise Conflict("NODE_NOT_WORKING", "节点不在人机协同中，不能发消息")
+            raise Conflict("NODE_NOT_WORKING", t("chat.notWorking"))
         if ns is None or ns.atlas_thread_id is None:
-            raise Conflict("SESSION_NOT_READY", "数字员工还没开始，请稍等")
+            raise Conflict("SESSION_NOT_READY", t("chat.notStarted"))
         if ns.state == "taken_over":
-            raise Conflict("NODE_TAKEN_OVER", "节点已被接管，交还后才能发消息")
+            raise Conflict("NODE_TAKEN_OVER", t("chat.takenOver"))
         if ns.state != "active":
-            raise Conflict("NODE_FROZEN", "节点在评审中，不能发消息")
+            raise Conflict("NODE_FROZEN", t("chat.inReview"))
         existing = await self.repo.instruction(ns.uuid, _idem_uuid(idem))
         if existing and existing.atlas_run_id:
             return existing.atlas_run_id
@@ -163,12 +164,12 @@ class NodeCollab:
         proc = await self.process.get(process_uuid, lock=True)
         node = await self.process.node(proc, node_id)
         if proc.status != ProcessStatus.RUNNING or node.status != NodeStatus.WORKING:
-            raise Conflict("NODE_NOT_WORKING", "节点不在人机协同中")
+            raise Conflict("NODE_NOT_WORKING", t("step.notWorking"))
         ns = (await self._ensure([node]))[node.uuid]
         if ns.state == "taken_over":
-            raise Conflict("ALREADY_TAKEN_OVER", "节点已经被接管了")
+            raise Conflict("ALREADY_TAKEN_OVER", t("step.alreadyTaken"))
         if ns.state != "active":
-            raise Conflict("NODE_FROZEN", "节点在评审中，不能接管")
+            raise Conflict("NODE_FROZEN", t("step.cantTakeInReview"))
         ns.state, ns.taken_by = "taken_over", actor
         await self._cancel_work([ns])
         self.process.emit(proc, "node.taken_over", node.node_id, actor=actor)
@@ -179,7 +180,7 @@ class NodeCollab:
         node = await self.process.node(proc, node_id)
         ns = await self.session_of(node.uuid)
         if ns is None or ns.state != "taken_over":
-            raise Conflict("NOT_TAKEN_OVER", "节点没有被接管")
+            raise Conflict("NOT_TAKEN_OVER", t("step.notTaken"))
         ns.state, ns.taken_by = "active", None
         self.repo.add(
             Instruction(
@@ -187,7 +188,7 @@ class NodeCollab:
                 kind="handback",
                 round=node.round,
                 author=actor,
-                text=BriefRenderer.render_handback(node.name, note or ""),
+                text=BriefRenderer.render_handback(node.name, note or "", locale=proc.locale),
             )
         )
         self.notices.after_commit(self.session, NODE_PENDING, node.uuid)

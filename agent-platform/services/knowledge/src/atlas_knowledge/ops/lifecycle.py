@@ -4,7 +4,7 @@ import asyncio
 from typing import Any
 from uuid import UUID
 
-from atlas_opsapi import Rejected, TenantLifecycle
+from atlas_opsapi import OPENED_BY_CENTER, Rejected, TenantLifecycle
 from atlas_tenancy import PurgeReport, TenantNaming
 from fastapi import FastAPI
 from sqlalchemy import select
@@ -27,6 +27,7 @@ from ..db.models import (
 )
 from ..db.session import get_sessionmaker
 from ..document.storage import StorageNotConfigured
+from ..i18n import t
 from ..runtime import Runtime
 from .capacity import KnowledgeCapacity
 
@@ -63,9 +64,9 @@ class KnowledgeTenantLifecycle(TenantLifecycle):
         if quota is not None and (
             not isinstance(quota, int) or isinstance(quota, bool) or quota < 0
         ):
-            raise Rejected("storage_bytes 必须是非负整数，或 null（不限）")
+            raise Rejected(t("quota.badValue"))
         async with self._sessions() as session:
-            await self._capacity.set_quota(session, quota, by="运营中心（开通租户）")
+            await self._capacity.set_quota(session, quota, by=OPENED_BY_CENTER)
             await session.commit()
 
     async def delete_external(self, tenant_uuid: UUID, budget: int) -> PurgeReport:

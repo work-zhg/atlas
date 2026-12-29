@@ -1,14 +1,19 @@
 "use client";
 
+import { useLocales } from "@atlas/shell-ui";
 import { errorText, PageHead, PersonAvatar } from "@atlas/ui";
+import { locale } from "@atlas/web-core";
 import { useQueryClient } from "@tanstack/react-query";
-import { App, Button, Card, Descriptions, Divider, Form, Input, Modal } from "antd";
-import { useState } from "react";
+import { App, Button, Card, Descriptions, Divider, Form, Input, Modal, Select } from "antd";
+import { useMemo, useState } from "react";
 
+import { t } from "@/i18n";
 import { SetPasswordForm } from "@/components/auth/AuthCard";
 import { SquareIcon } from "@/components/common";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
+import { timezoneOptions } from "@/lib/timezones";
+import type { Me } from "@/lib/types";
 
 export default function ProfilePage() {
   const { data: me } = useMe();
@@ -21,7 +26,7 @@ export default function ProfilePage() {
     try {
       await api.patch("/me", { email: v.email, phone: v.phone || null });
       qc.invalidateQueries({ queryKey: ["me"] });
-      message.success("已保存");
+      message.success(t("common.saved"));
     } catch (e) {
       message.error(errorText(e));
     }
@@ -29,7 +34,7 @@ export default function ProfilePage() {
 
   return (
     <div style={{ maxWidth: 820 }}>
-      <PageHead title="个人资料" />
+      <PageHead title={t("me.profile")} />
       <Card>
         <div className="uc-row" style={{ gap: 14 }}>
           <PersonAvatar name={me.user.name} size={56} />
@@ -42,60 +47,96 @@ export default function ProfilePage() {
         </div>
         <Divider />
         <Descriptions column={1} size="small" styles={{ label: { width: 96 } }}>
-          <Descriptions.Item label="部门">{me.user.dept_path.join(" / ")}</Descriptions.Item>
-          <Descriptions.Item label="直属上级">
+          <Descriptions.Item label={t("common.department")}>{me.user.dept_path.join(" / ")}</Descriptions.Item>
+          <Descriptions.Item label={t("user.manager")}>
             {me.manager ? (
               <span className="uc-row">
                 <PersonAvatar name={me.manager.name} size={22} />
                 {me.manager.name}
-                <span className="uc-muted">（{me.manager.source === "own_dept" ? "所在部门负责人" : "上级部门负责人"}）</span>
+                <span className="uc-muted">{t("me.managerSource", { source: me.manager.source === "own_dept" ? t("user.fromOwnDept") : t("user.fromParentDept") })}</span>
               </span>
             ) : (
               "—"
             )}
           </Descriptions.Item>
         </Descriptions>
-        <div className="uc-sub">姓名、部门由管理员维护；有误请联系管理员。</div>
+        <div className="uc-sub">{t("me.askAdmin")}</div>
         <Divider />
         <Form layout="vertical" initialValues={{ email: me.user.email, phone: me.user.phone ?? "" }} onFinish={save}>
           <div className="uc-two">
-            <Form.Item name="email" label="邮箱" rules={[{ required: true, type: "email", message: "邮箱格式不正确" }]}>
+            <Form.Item name="email" label={t("common.email")} rules={[{ required: true, type: "email", message: t("user.badEmail") }]}>
               <Input />
             </Form.Item>
-            <Form.Item name="phone" label="手机" rules={[{ pattern: /^(1\d{10})?$/, message: "11 位手机号" }]}>
+            <Form.Item name="phone" label={t("user.phone")} rules={[{ pattern: /^(1\d{10})?$/, message: t("user.phoneRule") }]}>
               <Input />
             </Form.Item>
           </div>
           <div style={{ textAlign: "right" }}>
             <Button type="primary" htmlType="submit">
-              保存
+              {t("common.save")}
             </Button>
           </div>
         </Form>
       </Card>
+      <Preferences me={me} />
       <Card style={{ marginTop: 14 }}>
         <div className="uc-row" style={{ gap: 14 }}>
           <SquareIcon icon="key" size={40} />
           <div className="uc-grow">
-            <b>登录密码</b>
-            <div className="uc-sub">要求：{me.password_policy}。修改后，其他设备上的登录会退出。</div>
+            <b>{t("password.signInPassword")}</b>
+            <div className="uc-sub">{t("password.requirement", { rules: me.password_policy })}</div>
           </div>
-          <Button onClick={() => setPwdOpen(true)}>修改密码</Button>
+          <Button onClick={() => setPwdOpen(true)}>{t("password.change")}</Button>
         </div>
       </Card>
       <Modal open={pwdOpen} footer={null} onCancel={() => setPwdOpen(false)} destroyOnHidden width={440}>
         <div style={{ paddingTop: 8 }}>
           <SetPasswordForm
             me={me}
-            submitText="修改密码"
-            title="修改密码"
+            submitText={t("password.change")}
+            title={t("password.change")}
             onDone={() => {
               setPwdOpen(false);
-              message.success("密码已修改；其他设备上的登录已退出");
+              message.success(t("password.changed"));
             }}
           />
         </div>
       </Modal>
     </div>
+  );
+}
+
+function Preferences({ me }: { me: Me }) {
+  const locales = useLocales();
+  const qc = useQueryClient();
+  const { message } = App.useApp();
+  const timezones = useMemo(() => timezoneOptions(me.user.timezone), [me.user.timezone]);
+
+  async function save(change: { locale?: string; timezone?: string }) {
+    try {
+      await api.patch("/me", change);
+      if (change.locale && change.locale !== locale()) return window.location.reload();
+      await qc.invalidateQueries({ queryKey: ["me"] });
+      message.success(t("common.saved"));
+    } catch (e) {
+      message.error(errorText(e));
+    }
+  }
+
+  return (
+    <Card style={{ marginTop: 14 }}>
+      <Form layout="vertical">
+        <div className="uc-two">
+          {locales.length > 0 && (
+            <Form.Item label={t("me.language")} extra={t("me.languageHint")}>
+              <Select value={me.user.locale} options={locales.map(({ code, name }) => ({ value: code, label: name }))} onChange={(code: string) => void save({ locale: code })} />
+            </Form.Item>
+          )}
+          <Form.Item label={t("me.timezone")} extra={t("me.timezoneHint")}>
+            <Select showSearch optionFilterProp="label" value={me.user.timezone} options={timezones} onChange={(zone: string) => void save({ timezone: zone })} />
+          </Form.Item>
+        </div>
+      </Form>
+    </Card>
   );
 }

@@ -16,6 +16,7 @@ import type {
 } from "@atlas/api-types/mcpgateway";
 import type { GwCredentialIn, GwRestMapping } from "@atlas/mcp-forms-ui";
 
+import { t } from "@/i18n";
 import { mcpGatewayHttp as gw } from "@/lib/http";
 
 export {
@@ -56,11 +57,11 @@ export type {
 export type GwToolIn = Omit<ToolIn, "mapping"> & { mapping: GwRestMapping };
 
 export const GW_KEY_STATUS: Record<KeyOut["status"], { label: string; color: string }> = {
-  active: { label: "正常", color: "success" },
-  blocked: { label: "已停用", color: "default" },
+  active: { label: t("common.normal"), color: "success" },
+  blocked: { label: t("common.disabled"), color: "default" },
 };
 
-export const GW_CLIENT_TYPE: Record<string, string> = { Agent: "智能体" };
+export const GW_CLIENT_TYPE: Record<string, string> = { Agent: t("common.agent") };
 
 export interface GwKeyQuery {
   key_type: KeyOut["key_type"];

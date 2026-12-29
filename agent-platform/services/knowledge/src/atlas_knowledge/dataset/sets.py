@@ -14,6 +14,7 @@ from ..access.auth import Principal
 from ..access.permission import Visibility
 from ..db.models import Dataset, KnowledgeSet
 from ..errors import Conflict, Forbidden, Invalid, NotFound
+from ..i18n import t
 from ..runtime import Runtime
 from .cards import DatasetCard, dataset_cards
 from .repository import DatasetRepository
@@ -67,20 +68,18 @@ class KnowledgeSetService:
     async def _load(self, set_uuid: UUID) -> KnowledgeSet:
         ks = await self._repo.set(set_uuid)
         if ks is None:
-            raise NotFound("知识集不存在")
+            raise NotFound(t("collection.missing"))
         return ks
 
-    async def manageable(
-        self, set_uuid: UUID, p: Principal, *, doing: str = "往里面加知识库"
-    ) -> KnowledgeSet:
+    async def manageable(self, set_uuid: UUID, p: Principal) -> KnowledgeSet:
         ks = await self._load(set_uuid)
         vis = await self._rt.access.visible(p)
         if self._manages(ks, p, vis):
             return ks
         readable = await self._repo.count_in_set(set_uuid, vis.clause)
         if not readable:
-            raise NotFound("知识集不存在")
-        raise Forbidden(f"只有知识集的维护人可以{doing}")
+            raise NotFound(t("collection.missing"))
+        raise Forbidden(t("collection.maintainerOnly"))
 
     async def list(
         self, p: Principal, *, keyword: str | None = None
@@ -102,7 +101,7 @@ class KnowledgeSetService:
         vis = await self._rt.access.visible(p)
         datasets = await self._repo.visible(vis.clause, set_uuids=[set_uuid])
         if not datasets and not self._manages(ks, p, vis) and vis.type_level == Level.NONE:
-            raise NotFound("知识集不存在")
+            raise NotFound(t("collection.missing"))
         return (await self._out([ks], {ks.uuid: datasets}, p, vis))[0]
 
     async def _out(
@@ -166,7 +165,7 @@ class KnowledgeSetService:
         if "name" in body:
             name = str(body["name"] or "").strip()
             if not name:
-                raise Invalid("请填写知识集名称")
+                raise Invalid(t("collection.nameRequired"))
             ks.name = name[:255]
         if "description" in body:
             ks.description = str(body["description"] or "").strip()
@@ -176,16 +175,16 @@ class KnowledgeSetService:
             try:
                 top_k = int(body["top_k"])
             except (TypeError, ValueError) as exc:
-                raise Invalid("取几条须是整数") from exc
+                raise Invalid(t("collection.topKNumber")) from exc
             if not _TOP_K[0] <= top_k <= _TOP_K[1]:
-                raise Invalid(f"取几条须在 {_TOP_K[0]} ~ {_TOP_K[1]} 之间")
+                raise Invalid(t("collection.topKRange", least=_TOP_K[0], most=_TOP_K[1]))
             ks.top_k = top_k
         if "maintainers" in body:
             maintainers = list(dict.fromkeys(str(u) for u in body["maintainers"] or [] if u))
             if not maintainers:
-                raise Invalid("知识集至少要有一个维护人")
+                raise Invalid(t("collection.needMaintainer"))
             if len(maintainers) > MAX_MAINTAINERS:
-                raise Invalid(f"维护人最多 {MAX_MAINTAINERS} 个")
+                raise Invalid(t("collection.tooManyMaintainers", count=MAX_MAINTAINERS))
             ks.maintainers = maintainers
 
     async def create(
@@ -199,14 +198,14 @@ class KnowledgeSetService:
         return ks
 
     async def update(self, set_uuid: UUID, p: Principal, body: dict[str, Any]) -> KnowledgeSet:
-        ks = await self.manageable(set_uuid, p, doing="修改知识集")
+        ks = await self.manageable(set_uuid, p)
         self._fields(ks, body)
         await self._s.flush()
         return ks
 
     async def delete(self, set_uuid: UUID, p: Principal) -> None:
-        ks = await self.manageable(set_uuid, p, doing="删除知识集")
+        ks = await self.manageable(set_uuid, p)
         left = await self._repo.count_in_set(set_uuid)
         if left:
-            raise Conflict(f"知识集里还有 {left} 个知识库，先移走或删掉")
+            raise Conflict(t("collection.notEmpty", count=left))
         await self._repo.delete_set(ks)

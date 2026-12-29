@@ -13,6 +13,7 @@ from typing import Any
 from uuid import UUID
 
 import httpx
+from atlas_base import localize_all
 from atlas_lifecycle import Background, Drain
 from atlas_notices import Notices
 from atlas_redis import RedisConfig, RedisRuntime
@@ -25,6 +26,7 @@ from starlette.types import Receive, Scope, Send
 
 from ..db.models import GwModelCall
 from ..db.session import get_sessionmaker
+from ..i18n import t
 from ..kms import ModelSecrets
 from ..params import platform_config
 from ..provider import ProviderCatalog
@@ -290,9 +292,9 @@ def create_gateway_app(
         try:
             data = json.loads(await request.body())
         except ValueError as exc:
-            raise GatewayError(ErrorCategory.BAD_REQUEST, "请求体不是合法的 JSON") from exc
+            raise GatewayError(ErrorCategory.BAD_REQUEST, t("call.bodyNotJson")) from exc
         if not isinstance(data, dict):
-            raise GatewayError(ErrorCategory.BAD_REQUEST, "请求体必须是 JSON 对象")
+            raise GatewayError(ErrorCategory.BAD_REQUEST, t("call.bodyNotObject"))
         return data
 
     async def _run(request: Request, entry: Entry, interface: Interface) -> Response:
@@ -371,7 +373,7 @@ def create_gateway_app(
                 "owned_by": "atlas",
                 "interfaces": sorted(i.value for i in m.caps.interfaces),
                 "description": m.description,
-                "capabilities": m.caps.public_json(),
+                "capabilities": localize_all(m.caps.public_json()),
             }
             for m in entries
         ]

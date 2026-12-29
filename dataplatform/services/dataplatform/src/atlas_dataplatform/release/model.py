@@ -3,10 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 from atlas_base import uuid7
-from atlas_servicekit import UTCDateTime, UUIDType
+from atlas_servicekit import JSONTypeNullable, SpokenText, UTCDateTime, UUIDType
 from sqlalchemy import BigInteger, Boolean, Date, Index, Integer, Numeric, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -50,3 +51,5 @@ class CheckRecord(Timestamps, Base):
     expected: Mapped[Decimal | None] = mapped_column(Numeric, nullable=True)
     actual: Mapped[Decimal | None] = mapped_column(Numeric, nullable=True)
     message: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    message_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable)
+    finding = SpokenText("message", "message_text")

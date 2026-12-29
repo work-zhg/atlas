@@ -1,0 +1,21 @@
+{
+  "scope.check": "数据权限校验",
+  "scope.checkSwitch": "校验数据权限",
+  "scope.code": "编码",
+  "scope.codeExample": "例如：user_project",
+  "scope.dataType": "数据编码",
+  "scope.dataTypeHint": "留空时按作用域编码自动生成",
+  "scope.dimensions": "隔离维度",
+  "scope.dimensionsHint": "例如：uid，输入后按回车添加",
+  "scope.edit": "编辑作用域",
+  "scope.enterCode": "请输入编码",
+  "scope.enterDimensions": "请输入隔离维度",
+  "scope.generated": "自动生成",
+  "scope.name": "作用域",
+  "scope.new": "新建作用域",
+  "scope.none": "暂无作用域",
+  "scope.off": "未开启",
+  "scope.on": "已开启",
+  "scope.title": "记忆作用域",
+  "scope.updatedOn": "更新日期"
+}

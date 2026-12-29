@@ -13,6 +13,7 @@ from ...auth.authz import require
 from ...auth.dependency import current_principal
 from ...auth.principal import Principal
 from ...deps import SessionDep
+from ...i18n import t
 from ...services.tenant_settings import TenantSettings
 
 __all__ = ["SETTINGS_MANAGE", "TenantSettingsRoutes", "tenant_config_router"]
@@ -124,7 +125,7 @@ class SettingsGuard:
     async def edit(self, request: Request) -> str:
         principal: Principal = request.state.settings_user
         if not principal.has(SETTINGS_MANAGE):
-            raise HTTPException(403, "没有权限执行该操作")
+            raise HTTPException(403, t("auth.notAllowed"))
         return str(principal.uid)
 
     async def tenant(self, request: Request) -> UUID:

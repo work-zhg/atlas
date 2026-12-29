@@ -9,6 +9,7 @@ from sqlalchemy.orm import load_only
 
 from ..db.models import RUNTIME_VISIBLE, Skill, SkillVersion
 from ..errors import NotFound
+from ..i18n import t
 from ..versions.status import VersionStatus
 
 __all__ = ["SkillRepository"]
@@ -44,7 +45,7 @@ class SkillRepository:
             stmt = stmt.with_for_update(of=SkillVersion)
         row = await self.session.scalar(stmt)
         if row is None:
-            raise NotFound(f"上传 {upload_id} 不存在")
+            raise NotFound(t("upload.notFound", upload_id=upload_id))
         return row
 
     async def version(self, slug: str, version: int, *, lock: bool = False) -> SkillVersion:
@@ -57,13 +58,13 @@ class SkillRepository:
             stmt = stmt.with_for_update(of=SkillVersion)
         row = await self.session.scalar(stmt)
         if row is None:
-            raise NotFound(f"技能 {slug} v{version} 不存在")
+            raise NotFound(t("version.notFound", slug=slug, version=version))
         return row
 
     async def released(self, slug: str, version: int) -> SkillVersion:
         row = await self.version(slug, version)
         if not row.runtime_visible:
-            raise NotFound(f"技能 {slug} v{version} 不存在")
+            raise NotFound(t("version.notFound", slug=slug, version=version))
         return row
 
     async def released_many(self, refs: Iterable[tuple[str, int]]) -> list[SkillVersion]:

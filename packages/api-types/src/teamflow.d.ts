@@ -3303,6 +3303,7 @@ export interface components {
             };
             can_run: boolean;
             can_terminate: boolean;
+            materials_dir: string;
         };
         ProcessNodeOut: {
             id: string;

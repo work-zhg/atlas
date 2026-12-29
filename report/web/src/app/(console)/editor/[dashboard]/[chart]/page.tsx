@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, type DragEvent } from "react";
 
+import { t } from "@/i18n";
 import { ChartBody, preloadCharts } from "@/components/ChartBody";
 import { cardStyle, titleStyle } from "@/components/ChartCard";
 import { FailureView, FieldType } from "@/components/common";
@@ -69,7 +70,7 @@ const TYPE_ICON: Record<ChartType, IconName> = {
 
 const READABLE = { readable: "yes", size: 50 } as const;
 
-const GRAIN_TEXT: Record<Grain, string> = { day: "按日", week: "按周", month: "按月", quarter: "按季", year: "按年" };
+const GRAIN_TEXT: Record<Grain, string> = { day: t("filter.byDay"), week: t("filter.byWeek"), month: t("filter.byMonth"), quarter: t("filter.byQuarter"), year: t("filter.byYear") };
 
 function draftOf(version: number, chart: Chart | undefined, dataset: string | null): Draft {
   if (!chart) {
@@ -188,9 +189,9 @@ export default function ChartEditorPage() {
   if (!board || !draft) {
     if (!error) return <Spin style={{ display: "block", margin: "120px auto" }} />;
     const missingBoard = error instanceof ApiError && error.status === 404;
-    return <Result status={missingBoard ? "404" : "error"} title={missingBoard ? "看板不存在" : "看板没有取到"} subTitle={errorText(error)} />;
+    return <Result status={missingBoard ? "404" : "error"} title={missingBoard ? t("dashboard.missing") : t("dashboard.loadFailed")} subTitle={errorText(error)} />;
   }
-  if (!board.editable) return <Result status="403" title="无编辑权限" />;
+  if (!board.editable) return <Result status="403" title={t("common.noEditAccess")} />;
 
   const set = (patch: Partial<Draft>) => setDraft((d) => (d ? { ...d, ...patch } : d));
   const setSlots = (slots: SlotValues) =>
@@ -219,12 +220,12 @@ export default function ChartEditorPage() {
   const autoTitle = (() => {
     const ms = metricsOf(parts.metrics).map((m) => draft.metricProps[m.metric_uuid]?.label || m.name);
     const dims = parts.dims.slice(1).map((c) => ds?.fields.find((f) => f.code === c)?.label ?? c);
-    return ms.length ? `${ms.join("、")}${dims.length ? `（按${dims.join("、")}）` : ""}` : "新图表";
+    return ms.length ? `${ms.join(t("common.listSeparator"))}${dims.length ? t("chart.byDims", { dims: dims.join(t("common.listSeparator")) }) : ""}` : t("chart.untitled");
   })();
 
   const save = async () => {
     if (!query || !viewSpec || missing) {
-      message.warning(missing ?? "请选择数据集");
+      message.warning(missing ?? t("chart.enterDataset"));
       return;
     }
     setSaving(true);
@@ -241,10 +242,10 @@ export default function ChartEditorPage() {
       if (isNew) await api.post(`/dashboards/${board.dashboard_uuid}/charts`, body);
       else await api.put(`/dashboards/${board.dashboard_uuid}/charts/${params.chart}`, body);
       await qc.invalidateQueries({ queryKey: ["dashboard", board.dashboard_uuid] });
-      message.success(`已保存到「${board.name}」`);
+      message.success(t("chart.savedTo", { name: board.name }));
       router.push(`/dashboards/${board.dashboard_uuid}/edit`);
     } catch (e) {
-      if (e instanceof ApiError && e.code === "VERSION_CONFLICT") message.error("看板已被其他人修改，请刷新后重试");
+      if (e instanceof ApiError && e.code === "VERSION_CONFLICT") message.error(t("dashboard.conflict"));
       else message.error(errorText(e));
     } finally {
       setSaving(false);
@@ -272,10 +273,10 @@ export default function ChartEditorPage() {
         <b>{draft.title || autoTitle}</b>
         <span className="rp-grow" />
         <Link href={`/dashboards/${board.dashboard_uuid}/edit`}>
-          <Button>取消</Button>
+          <Button>{t("common.cancel")}</Button>
         </Link>
         <Button type="primary" icon={<Icon name="check" size={14} />} loading={saving} onClick={save}>
-          保存
+          {t("common.save")}
         </Button>
       </div>
       <div className="rp-editor" style={{ flex: 1 }}>
@@ -319,8 +320,8 @@ export default function ChartEditorPage() {
           </div>
           {out?.ok && out.result && (
             <div className="rp-xs rp-muted rp-row rp-wrap" style={{ marginTop: 8, justifyContent: "flex-end" }}>
-              {out.skipped.length > 0 && <span>未应用筛选：{out.skipped.map((s) => s.title).join("、")} ·</span>}
-              {out.result.truncated ? <span className="rp-warn-text">仅前 {out.result.limit} 行</span> : <span>{out.result.rows.length} 行</span>}
+              {out.skipped.length > 0 && <span>{t("chart.skippedFilters", { names: out.skipped.map((s) => s.title).join(t("common.listSeparator")) })}</span>}
+              {out.result.truncated ? <span className="rp-warn-text">{t("chart.firstRows", { limit: out.result.limit })}</span> : <span>{t("chart.rowCount", { count: out.result.rows.length })}</span>}
             </div>
           )}
         </section>
@@ -348,7 +349,7 @@ function FieldsColumn({
   const groups = new Map<string, { value: string; label: string }[]>();
   const current = ds && !candidates.some((d) => d.dataset_uuid === ds.dataset_uuid) ? [ds] : [];
   for (const d of [...current, ...candidates]) {
-    const g = d.conn_name ?? "数据源";
+    const g = d.conn_name ?? t("source.title");
     groups.set(g, [...(groups.get(g) ?? []), { value: d.dataset_uuid, label: d.name }]);
   }
   const drag = (e: DragEvent, kind: "dim" | "metric", value: string) => {
@@ -358,16 +359,16 @@ function FieldsColumn({
   const metrics = (ds?.metrics ?? []).filter((m) => match(m.name));
   return (
     <section>
-      <div className="rp-sec-title">数据集</div>
+      <div className="rp-sec-title">{t("dataset.title")}</div>
       <Select
         showSearch
         style={{ width: "100%" }}
         value={draft.dataset ?? undefined}
-        placeholder="选择数据集"
+        placeholder={t("chart.chooseDataset")}
         filterOption={false}
         onSearch={setTyped}
         loading={isFetching}
-        notFoundContent={dsQ ? "没有符合条件的数据集" : "暂无可查看的数据集"}
+        notFoundContent={dsQ ? t("dataset.noMatch") : t("chart.noDatasets")}
         onChange={(id: string) => {
           setTyped("");
           onDataset(id);
@@ -376,12 +377,12 @@ function FieldsColumn({
       />
       {ds && (
         <div className="rp-xs rp-muted" style={{ margin: "6px 0 10px" }}>
-          <span className="rp-pill">{ds.visibility === "public" ? "公开" : "私有"}</span> {ds.conn_name} ·{" "}
+          <span className="rp-pill">{ds.visibility === "public" ? t("dataset.public") : t("dataset.private")}</span> {ds.conn_name} ·{" "}
           <span className="rp-mono">{ds.source === "promql" ? "PromQL" : ds.table}</span>
         </div>
       )}
-      <Input size="small" allowClear placeholder="搜索字段、指标" value={q} onChange={(e) => setQ(e.target.value)} />
-      <div className="rp-sec-title">维度</div>
+      <Input size="small" allowClear placeholder={t("chart.searchFields")} value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="rp-sec-title">{t("chart.dimension")}</div>
       {dims.map((f) => (
         <div
           key={f.code}
@@ -389,15 +390,15 @@ function FieldsColumn({
           draggable={!f.missing}
           data-lost={f.missing ? "1" : undefined}
           onDragStart={(e) => drag(e, "dim", f.code)}
-          title={f.missing ? "字段已不存在" : f.code}
+          title={f.missing ? t("chart.fieldGone") : f.code}
         >
           <FieldType kind={f.kind} />
           {f.label}
-          {f.kind === "time" && ds?.source === "table" && <span className="t">{ds.time_grain === "day" ? "按日" : "按月"}</span>}
-          {f.missing && <span className="t rp-bad">字段变更</span>}
+          {f.kind === "time" && ds?.source === "table" && <span className="t">{ds.time_grain === "day" ? t("filter.byDay") : t("filter.byMonth")}</span>}
+          {f.missing && <span className="t rp-bad">{t("dataset.changed")}</span>}
         </div>
       ))}
-      <div className="rp-sec-title">指标</div>
+      <div className="rp-sec-title">{t("dataset.metrics")}</div>
       {metrics.map((m) => {
         const lost = m.cols.some((c) => ds?.schema.missing.includes(c)) || !!m.error;
         return (
@@ -410,7 +411,7 @@ function FieldsColumn({
             >
               <FieldType kind="metric" />
               {m.name}
-              <span className={`t ${lost ? "rp-bad" : ""}`}>{lost ? "字段变更" : TYPE_TEXT[m.data_type]}</span>
+              <span className={`t ${lost ? "rp-bad" : ""}`}>{lost ? t("dataset.changed") : TYPE_TEXT[m.data_type]}</span>
             </div>
           </Tooltip>
         );
@@ -436,7 +437,7 @@ function SlotsColumn({
   const info = TYPE_INFO[draft.type];
   const dimOptions = (ds?.fields ?? [])
     .filter((f) => f.kind !== "number" && !f.hidden && !f.missing)
-    .map((f) => ({ value: f.code, label: `${f.label}${f.kind === "time" ? "（时间）" : ""}` }));
+    .map((f) => ({ value: f.code, label: `${f.label}${f.kind === "time" ? t("chart.timeMark") : ""}` }));
   const metricOptions = (ds?.metrics ?? [])
     .filter((m) => !m.error && !m.cols.some((c) => ds?.schema.missing.includes(c)))
     .map((m) => ({ value: m.metric_uuid, label: m.name }));
@@ -452,7 +453,7 @@ function SlotsColumn({
   ];
   return (
     <section>
-      <div className="rp-sec-title">字段</div>
+      <div className="rp-sec-title">{t("dataset.fields")}</div>
       {info.slots.map((s) => {
         const values = draft.slots[s.key] ?? [];
         const rows = values.length < s.max ? [...values, ""] : values;
@@ -490,7 +491,7 @@ function SlotsColumn({
                   <Select
                     size="small"
                     style={{ flex: 1, minWidth: 0 }}
-                    placeholder={i ? "添加" : s.kind === "dim" ? "选择维度" : "选择指标"}
+                    placeholder={i ? t("common.add") : s.kind === "dim" ? t("chart.chooseDimension") : t("chart.chooseMetric")}
                     value={v || undefined}
                     onChange={(nv: string) => put(s.key, i, nv)}
                     options={s.kind === "dim" ? dimOptions : metricOptions}
@@ -507,7 +508,7 @@ function SlotsColumn({
                     />
                   )}
                   {v && (
-                    <Button size="small" type="text" icon={<Icon name="x" size={13} />} aria-label="移除" onClick={() => removeFrom(s.key, v)} />
+                    <Button size="small" type="text" icon={<Icon name="x" size={13} />} aria-label={t("common.remove")} onClick={() => removeFrom(s.key, v)} />
                   )}
                 </div>
               );
@@ -515,7 +516,7 @@ function SlotsColumn({
           </div>
         );
       })}
-      <div className="rp-sec-title">筛选</div>
+      <div className="rp-sec-title">{t("filter.filter")}</div>
       {draft.filters.map((c, i) => (
         <ChartFilter
           key={i}
@@ -529,12 +530,12 @@ function SlotsColumn({
       <Select
         size="small"
         style={{ width: "100%" }}
-        placeholder="＋ 添加筛选…"
+        placeholder={t("filter.addMore")}
         value={null}
         onChange={(code: string) => set({ filters: [...draft.filters, { field: code, op: "in", values: [], source: "chart" }] })}
         options={dimOptions.filter((o) => ds?.fields.find((f) => f.code === o.value)?.kind === "dimension")}
       />
-      <div className="rp-sec-title">排序与条数</div>
+      <div className="rp-sec-title">{t("chart.sortAndLimit")}</div>
       <Select
         size="small"
         style={{ width: "100%" }}
@@ -547,25 +548,25 @@ function SlotsColumn({
           }
         }}
         options={[
-          { value: "__default", label: "默认顺序" },
+          { value: "__default", label: t("chart.defaultOrder") },
           ...columns.flatMap((c) => [
-            { value: `${c.value}:desc`, label: `${c.label} 降序` },
-            { value: `${c.value}:asc`, label: `${c.label} 升序` },
+            { value: `${c.value}:desc`, label: t("chart.descending", { label: c.label }) },
+            { value: `${c.value}:asc`, label: t("chart.ascending", { label: c.label }) },
           ]),
         ]}
       />
       {!(ds?.source === "promql" && parts.dims.some((c) => c === ds.time_field)) && (
         <div className="rp-row" style={{ marginTop: 8 }}>
-          <span className="rp-sm">最多</span>
+          <span className="rp-sm">{t("chart.atMost")}</span>
           <InputNumber size="small" min={1} max={5000} value={draft.limit} onChange={(v) => v && set({ limit: v })} />
-          <span className="rp-sm">行</span>
+          <span className="rp-sm">{t("chart.rows")}</span>
         </div>
       )}
       {ds?.source === "promql" && (
         <div className="rp-row" style={{ marginTop: 8 }}>
-          <span className="rp-sm">仅显示前</span>
-          <InputNumber size="small" min={1} max={50} value={draft.top} placeholder="全部" onChange={(v) => set({ top: v })} />
-          <span className="rp-sm">个</span>
+          <span className="rp-sm">{t("chart.showFirst")}</span>
+          <InputNumber size="small" min={1} max={50} value={draft.top} placeholder={t("common.all")} onChange={(v) => set({ top: v })} />
+          <span className="rp-sm">{t("chart.items")}</span>
         </div>
       )}
     </section>
@@ -596,17 +597,17 @@ function ChartFilter({
           value={cond.op === "not_in" ? "not_in" : "in"}
           onChange={(op: "in" | "not_in") => onChange({ ...cond, op })}
           options={[
-            { value: "in", label: "属于" },
-            { value: "not_in", label: "不属于" },
+            { value: "in", label: t("filter.in") },
+            { value: "not_in", label: t("filter.notIn") },
           ]}
         />
-        <Button size="small" type="text" icon={<Icon name="x" size={13} />} onClick={onRemove} aria-label="移除筛选" />
+        <Button size="small" type="text" icon={<Icon name="x" size={13} />} onClick={onRemove} aria-label={t("filter.removeOne")} />
       </div>
       <Select
         size="small"
         mode="multiple"
         style={{ width: "100%", marginTop: 6 }}
-        placeholder="选择"
+        placeholder={t("text.choose")}
         value={cond.values as string[]}
         onChange={(v) => onChange({ ...cond, values: v })}
         options={(data?.ok ? data.values : []).map((v) => ({ value: v, label: String(v) }))}
@@ -640,7 +641,7 @@ function PropsColumn({
   const plot = draft.type !== "Kpi" && draft.type !== "Table";
   return (
     <section>
-      <div className="rp-sec-title">图表类型</div>
+      <div className="rp-sec-title">{t("chart.type")}</div>
       <div className="rp-types">
         {CHART_TYPES.map((t) => (
           <Tooltip key={t.type} title={t.use}>
@@ -651,35 +652,35 @@ function PropsColumn({
           </Tooltip>
         ))}
       </div>
-      <div className="rp-sec-title" style={{ marginTop: 18 }}>标题</div>
+      <div className="rp-sec-title" style={{ marginTop: 18 }}>{t("common.title")}</div>
       <div className="rp-props">
-        <span className="k">文字</span>
-        <Input size="small" value={draft.title} placeholder="自动" onChange={(e) => set({ title: e.target.value })} />
-        <span className="k">显示</span>
+        <span className="k">{t("chart.text")}</span>
+        <Input size="small" value={draft.title} placeholder={t("text.auto")} onChange={(e) => set({ title: e.target.value })} />
+        <span className="k">{t("chart.display")}</span>
         <Switch size="small" checked={cs.show !== false} onChange={(v) => setCs({ show: v ? undefined : false })} />
-        <span className="k">字号</span>
-        <Select size="small" allowClear placeholder="跟随看板" value={cs.size} onChange={(v) => setCs({ size: v })} options={[12, 13, 14, 15, 16, 18, 20].map((v) => ({ value: v, label: `${v} px` }))} />
-        <span className="k">颜色</span>
+        <span className="k">{t("style.fontSize")}</span>
+        <Select size="small" allowClear placeholder={t("style.inherit")} value={cs.size} onChange={(v) => setCs({ size: v })} options={[12, 13, 14, 15, 16, 18, 20].map((v) => ({ value: v, label: `${v} px` }))} />
+        <span className="k">{t("style.color")}</span>
         <Swatches colors={TEXT_SWATCHES} value={cs.color} onChange={(v) => setCs({ color: v })} allowInherit />
-        <span className="k">对齐</span>
-        <Seg value={cs.align ?? "inherit"} options={[["inherit", "跟随看板"], ["left", "靠左"], ["center", "居中"]]} onChange={(v) => setCs({ align: v === "inherit" ? undefined : (v as "left" | "center") })} />
+        <span className="k">{t("style.align")}</span>
+        <Seg value={cs.align ?? "inherit"} options={[["inherit", t("style.inherit")], ["left", t("style.left")], ["center", t("style.center")]]} onChange={(v) => setCs({ align: v === "inherit" ? undefined : (v as "left" | "center") })} />
       </div>
-      <div className="rp-sec-title" style={{ marginTop: 18 }}>卡片</div>
+      <div className="rp-sec-title" style={{ marginTop: 18 }}>{t("style.card")}</div>
       <div className="rp-props">
-        <span className="k">背景</span>
+        <span className="k">{t("style.background")}</span>
         <Swatches colors={BG_SWATCHES} value={cs.bg} onChange={(v) => setCs({ bg: v })} allowInherit />
-        <span className="k">高度</span>
+        <span className="k">{t("style.height")}</span>
         <InputNumber size="small" min={80} max={1200} step={10} value={draft.height} onChange={(v) => v && set({ height: v })} />
       </div>
       {plot && (
         <>
-          <div className="rp-sec-title" style={{ marginTop: 18 }}>显示选项</div>
+          <div className="rp-sec-title" style={{ marginTop: 18 }}>{t("chart.displayOptions")}</div>
           <div className="rp-props">
-            <span className="k">图例</span>
-            <Seg value={opt.legend ?? "top"} options={[["top", "顶部"], ["bottom", "底部"], ["none", "隐藏"]]} onChange={(v) => setOpt({ legend: v })} />
+            <span className="k">{t("chart.legend")}</span>
+            <Seg value={opt.legend ?? "top"} options={[["top", t("chart.top")], ["bottom", t("chart.bottom")], ["none", t("chart.hidden")]]} onChange={(v) => setOpt({ legend: v })} />
             {(draft.type === "Area" || draft.type === "Column") && (
               <>
-                <span className="k">堆叠</span>
+                <span className="k">{t("chart.stacked")}</span>
                 <Switch size="small" checked={!!opt.stack} onChange={(v) => setOpt({ stack: v })} />
               </>
             )}
@@ -688,13 +689,13 @@ function PropsColumn({
       )}
       {draft.type === "Kpi" && (
         <>
-          <div className="rp-sec-title" style={{ marginTop: 18 }}>指标卡</div>
+          <div className="rp-sec-title" style={{ marginTop: 18 }}>{t("chart.kpi")}</div>
           <div className="rp-props">
-            <span className="k">对比</span>
-            <Seg value={opt.compare ?? "none"} options={[["none", "无"], ["yoy", "同比"], ["pop", "环比"]]} onChange={(v) => setOpt({ compare: v === "none" ? null : (v as "yoy" | "pop") })} />
-            <span className="k">迷你趋势</span>
+            <span className="k">{t("chart.compare")}</span>
+            <Seg value={opt.compare ?? "none"} options={[["none", t("common.none")], ["yoy", t("chart.yearOverYear")], ["pop", t("chart.periodOverPeriod")]]} onChange={(v) => setOpt({ compare: v === "none" ? null : (v as "yoy" | "pop") })} />
+            <span className="k">{t("chart.sparkline")}</span>
             <Switch size="small" checked={!!opt.spark} onChange={(v) => setOpt({ spark: v })} />
-            <span className="k">上升显示为红色</span>
+            <span className="k">{t("chart.upIsBad")}</span>
             <Switch size="small" checked={!!opt.upBad} onChange={(v) => setOpt({ upBad: v })} />
           </div>
         </>
@@ -704,7 +705,7 @@ function PropsColumn({
       )}
       {metrics.length > 0 && (
         <>
-          <div className="rp-sec-title" style={{ marginTop: 18 }}>数值格式</div>
+          <div className="rp-sec-title" style={{ marginTop: 18 }}>{t("chart.numberFormat")}</div>
           <MetricFormats metrics={metrics} props={draft.metricProps} onChange={(p) => set({ metricProps: p })} />
         </>
       )}
@@ -724,24 +725,24 @@ function RefLineProps({ type, value, onChange }: { type: DataType; value: RefLin
   const put = (i: number, patch: Partial<RefLine>) => onChange(value.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   return (
     <>
-      <div className="rp-sec-title" style={{ marginTop: 18 }}>参考线</div>
+      <div className="rp-sec-title" style={{ marginTop: 18 }}>{t("chart.reference")}</div>
       {value.map((r, i) => (
         <div key={i} className="rp-row" style={{ marginBottom: 6 }}>
           <InputNumber
             size="small"
             style={{ width: 96 }}
-            aria-label="参考线的值"
+            aria-label={t("chart.referenceValue")}
             suffix={unit || undefined}
             value={Number((r.value / scale).toFixed(6))}
             onChange={(v) => v !== null && put(i, { value: Number((v * scale).toPrecision(12)) })}
           />
-          <Input size="small" maxLength={30} aria-label="参考线的名称" value={r.label} onChange={(e) => put(i, { label: e.target.value })} />
-          <Button size="small" type="text" icon={<Icon name="x" size={13} />} aria-label="移除" onClick={() => onChange(value.filter((_, j) => j !== i))} />
+          <Input size="small" maxLength={30} aria-label={t("chart.referenceName")} value={r.label} onChange={(e) => put(i, { label: e.target.value })} />
+          <Button size="small" type="text" icon={<Icon name="x" size={13} />} aria-label={t("common.remove")} onClick={() => onChange(value.filter((_, j) => j !== i))} />
         </div>
       ))}
       {value.length < 3 && (
-        <Button size="small" type="link" style={{ padding: 0 }} onClick={() => onChange([...value, { value: type === "percent" ? 0.8 : scale, label: "参考线" }])}>
-          ＋ 添加参考线
+        <Button size="small" type="link" style={{ padding: 0 }} onClick={() => onChange([...value, { value: type === "percent" ? 0.8 : scale, label: t("chart.reference") }])}>
+          {t("chart.addReference")}
         </Button>
       )}
     </>

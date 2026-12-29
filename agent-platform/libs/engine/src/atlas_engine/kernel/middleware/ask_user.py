@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from atlas_engine.contracts import ApprovalGate, QuestionAnswer
 from atlas_engine.contracts.tool_names import ASK_USER_QUESTION
+from atlas_engine.i18n import t
 from atlas_engine.kernel.middleware.approval import approval_id_for, run_id_of
 from atlas_engine.kernel.middleware.suspension import SuspensionState, release_wait
 
@@ -45,7 +46,7 @@ ASK_USER_DESCRIPTION = """向用户提出 1–4 个选择题，等用户回答�
 - 一次问完，最多 4 题；只问答案会改变你下一步做法的问题，按「猜错的返工量 × 你有多不确定」挑最重要的
 - 每题 2–4 个互斥选项，写清楚区别；需要多选时设 multi_select。界面会自动加「其他」，不要自己写「其他」选项
 - 你倾向的选项设 recommended: true，并在它的 description 里用一句话说明理由
-- header 是 12 字以内的短标签，如「业务场景」「保真度」
+- header 是短标签：中文 12 字以内，如「业务场景」「保真度」；英文 30 个字符以内
 - 单独调用这个工具，不要和其它工具放在同一批
 
 拿到回答后：先用一段「需求摘要」复述确认后的需求；之后的计划、任务书、产出都以它为准。
@@ -78,7 +79,9 @@ class Question(BaseModel):
         description="完整的问句，以问号结尾（如「你要做哪类工作流？」）",
     )
     header: str = Field(
-        min_length=1, max_length=12, description="12 字以内的短标签，卡片上显示（如「业务场景」）"
+        min_length=1,
+        max_length=30,
+        description="短标签，卡片上显示：中文 12 字以内（如「业务场景」），英文 30 个字符以内",
     )
     options: list[QuestionOption] = Field(
         min_length=2, max_length=4, description="2–4 个选项；界面会自动加「其他」，不要自己写"
@@ -108,7 +111,13 @@ def resolve_answers(
     if answers is None:
         return [_recommended(q) for q in parsed]
     if len(answers) != len(parsed):
-        raise ValueError(f"答案数（{len(answers)}）与问题数（{len(parsed)}）不一致")
+        raise ValueError(
+            t(
+                "answer.countMismatch",
+                answers=len(answers),
+                questions=len(parsed),
+            )
+        )
     out: list[QuestionAnswer] = []
     for index, (question, answer) in enumerate(zip(parsed, answers, strict=True), 1):
         selected = [str(s) for s in answer.get("selected") or []]
@@ -116,13 +125,13 @@ def resolve_answers(
         labels = {o.label for o in question.options}
         unknown = [s for s in selected if s not in labels]
         if unknown:
-            raise ValueError(f"第 {index} 题没有这些选项：{unknown}")
+            raise ValueError(t("answer.unknownOption", index=index, options=unknown))
         if len(set(selected)) != len(selected):
-            raise ValueError(f"第 {index} 题的选项重复了")
+            raise ValueError(t("answer.repeated", index=index))
         if not question.multi_select and len(selected) + (other is not None) > 1:
-            raise ValueError(f"第 {index} 题是单选题：只能选一个选项，或者只填「其他」")
+            raise ValueError(t("answer.singleChoice", index=index))
         if other is not None and len(other) > OTHER_MAX_CHARS:
-            raise ValueError(f"第 {index} 题「其他」不能超过 {OTHER_MAX_CHARS} 字")
+            raise ValueError(t("answer.otherTooLong", index=index, count=OTHER_MAX_CHARS))
         skipped = not selected and other is None
         out.append({"selected": selected, "other": other, "by": "skipped" if skipped else "user"})
     return out

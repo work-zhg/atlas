@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { App, Form, Input, Modal } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { gateway, MODELS, useAct, useCan } from "@/lib/api";
 import type { OpsMarketModel } from "@/lib/types";
 
@@ -27,8 +28,8 @@ export function useModelActions() {
     setTesting(m.id);
     try {
       const result = await gateway.post(`/market/models/${m.id}/probe`);
-      if (result.ok) message.success(`「${m.display_name}」连接正常`);
-      else modal.error({ title: m.display_name, icon: null, content: <ProbeAlert result={result} />, okText: "关闭" });
+      if (result.ok) message.success(t("probe.okNamed", { name: m.display_name }));
+      else modal.error({ title: m.display_name, icon: null, content: <ProbeAlert result={result} />, okText: t("common.close") });
     } catch (e) {
       message.error(errorText(e));
     }
@@ -38,36 +39,36 @@ export function useModelActions() {
 
   const remove = (m: OpsMarketModel) =>
     modal.confirm({
-      title: `删除「${m.display_name}」？`,
-      content: "删除后不可恢复。已有企业添加的模型不可删除，请改用下架。",
-      okText: "删除",
+      title: t("common.confirmDelete", { name: m.display_name }),
+      content: t("action.deleteWarning"),
+      okText: t("common.delete"),
       okButtonProps: { danger: true },
-      onOk: () => act(() => gateway.del(`/market/models/${m.id}`), "已删除"),
+      onOk: () => act(() => gateway.del(`/market/models/${m.id}`), t("common.deleted")),
     });
 
   const items = (m: OpsMarketModel): (RowAction | false)[] => {
     const open = (kind: Dialog["kind"]) => () => setDialog({ kind, model: m });
     const base = { disabled: !can.write, hint: can.writeHint };
     return [
-      { key: "edit", label: "编辑", primary: true, ...base, onClick: open("edit") },
-      { key: "test", label: "测试", primary: true, ...base, loading: testing === m.id, onClick: () => void test(m) },
-      m.status === "listed" && { key: "offer", label: "添加到企业", ...base, onClick: open("offer") },
-      { key: "key", label: "更换 API Key", ...base, onClick: open("key") },
+      { key: "edit", label: t("common.edit"), primary: true, ...base, onClick: open("edit") },
+      { key: "test", label: t("action.test"), primary: true, ...base, loading: testing === m.id, onClick: () => void test(m) },
+      m.status === "listed" && { key: "offer", label: t("action.addToOrgs"), ...base, onClick: open("offer") },
+      { key: "key", label: t("action.replaceKey"), ...base, onClick: open("key") },
       m.status === "delisted" && {
         key: "relist",
-        label: "上架",
+        label: t("form.list"),
         ...base,
-        onClick: () => void act(() => gateway.post(`/market/models/${m.id}/relist`), "已上架"),
+        onClick: () => void act(() => gateway.post(`/market/models/${m.id}/relist`), t("market.listed")),
       },
       m.status === "disabled" && {
         key: "enable",
-        label: "启用",
+        label: t("common.enable"),
         ...base,
-        onClick: () => void act(() => gateway.post(`/market/models/${m.id}/enable`), "已启用"),
+        onClick: () => void act(() => gateway.post(`/market/models/${m.id}/enable`), t("common.enabled")),
       },
-      m.status === "listed" && { key: "delist", label: "下架", danger: true, ...base, onClick: open("delist") },
-      m.status !== "disabled" && { key: "disable", label: "停用", danger: true, ...base, onClick: open("disable") },
-      { key: "remove", label: "删除", danger: true, disabled: !can.owner, hint: can.ownerHint, onClick: () => remove(m) },
+      m.status === "listed" && { key: "delist", label: t("action.delist"), danger: true, ...base, onClick: open("delist") },
+      m.status !== "disabled" && { key: "disable", label: t("common.disable"), danger: true, ...base, onClick: open("disable") },
+      { key: "remove", label: t("common.delete"), danger: true, disabled: !can.owner, hint: can.ownerHint, onClick: () => remove(m) },
     ];
   };
 
@@ -78,38 +79,38 @@ export function useModelActions() {
       {dialog.kind === "offer" && <OfferModal model={m} onClose={close} />}
       {dialog.kind === "key" && (
         <OneField
-          title="更换 API Key"
+          title={t("action.replaceKey")}
           label="API Key"
           required
           secret
-          okText="更换"
+          okText={t("common.replace")}
           onClose={close}
-          onSubmit={(secret) => act(() => gateway.patch(`/market/models/${m.id}`, { secret }), "API Key 已更换")}
+          onSubmit={(secret) => act(() => gateway.patch(`/market/models/${m.id}`, { secret }), t("action.keyReplaced"))}
         />
       )}
       {dialog.kind === "delist" && (
         <OneField
-          title={`下架「${m.display_name}」？`}
-          note="下架后，企业无法再添加该模型，已添加的不受影响。"
-          label="下架原因"
-          tooltip="企业可见"
-          okText="下架"
+          title={t("action.confirmDelist", { name: m.display_name })}
+          note={t("action.delistNote")}
+          label={t("action.delistReason")}
+          tooltip={t("action.visibleToOrgs")}
+          okText={t("action.delist")}
           danger
           onClose={close}
-          onSubmit={(reason) => act(() => gateway.post(`/market/models/${m.id}/delist`, { reason }), "已下架")}
+          onSubmit={(reason) => act(() => gateway.post(`/market/models/${m.id}/delist`, { reason }), t("market.delisted"))}
         />
       )}
       {dialog.kind === "disable" && (
         <OneField
-          title={`停用「${m.display_name}」？`}
-          note="停用后，所有企业立即无法使用该模型，正在使用的智能体将调用失败。"
-          label={`输入模型 ID「${m.name}」以确认`}
+          title={t("common.confirmDisable", { name: m.display_name })}
+          note={t("action.disableWarning")}
+          label={t("action.typeToConfirm", { name: m.name })}
           match={m.name}
           required
-          okText="停用"
+          okText={t("common.disable")}
           danger
           onClose={close}
-          onSubmit={() => act(() => gateway.post(`/market/models/${m.id}/disable`), "已停用")}
+          onSubmit={() => act(() => gateway.post(`/market/models/${m.id}/disable`), t("common.disabled"))}
         />
       )}
     </>

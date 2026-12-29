@@ -5,6 +5,7 @@ from atlas_jobs import Job, JobContext, NoParams
 
 from .db.session import get_sessionmaker
 from .document.runner import StallSweeper
+from .i18n import t
 from .index.rebuild import Rebuilder
 from .retrieval import retention
 from .runtime import Runtime
@@ -15,7 +16,7 @@ __all__ = ["EnhanceCacheCleanup", "IngestSweep", "RetrievalLogCleanup"]
 
 class IngestSweep(Job):
     type = "knowledge.ingest_sweep"
-    description = "入库巡检（含索引版本重建）"
+    description = t("job.sweep")
 
     def __init__(self, runtime: Runtime) -> None:
         self._rt = runtime
@@ -27,7 +28,7 @@ class IngestSweep(Job):
 
 class EnhanceCacheCleanup(Job):
     type = "knowledge.enhance_cache_cleanup"
-    description = "删掉超过保留期的入库增强缓存"
+    description = t("job.cacheCleanup")
 
     async def execute(self, ctx: JobContext, params: NoParams) -> None:
         await cleanup(get_sessionmaker())
@@ -35,7 +36,7 @@ class EnhanceCacheCleanup(Job):
 
 class RetrievalLogCleanup(Job):
     type = "knowledge.retrieval_log_cleanup"
-    description = "删掉超过保留期的检索记录"
+    description = t("job.logCleanup")
 
     def __init__(self, config: AppConfig) -> None:
         self._config = config

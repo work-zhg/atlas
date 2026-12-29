@@ -5,7 +5,7 @@ import logging
 from collections.abc import Sequence
 from uuid import UUID
 
-from atlas_base import uuid7
+from atlas_base import localize, uuid7
 from atlas_kmsclient import KmsClient, KmsError
 from pydantic import SecretStr
 from sqlalchemy.exc import IntegrityError
@@ -15,6 +15,7 @@ from ... import kms as atlas_kms
 from ...auth.principal import Principal
 from ...db.models import Credential, CredentialEvent, OwnerSetting
 from ...errors import Conflict, DependencyUnavailable
+from ...i18n import t
 from ..kinds import CredentialKind, CredentialKinds, Current, Draft, InvalidCredential, Validated
 from ..sites.service import SiteCatalog
 from ..sites.values import Site, SiteRef
@@ -42,11 +43,11 @@ def stored_sites(row: Credential) -> tuple[SiteRef, ...]:
 
 
 KIND_LABEL = {
-    "ssh": "SSH 密钥",
-    "token": "令牌",
-    "password": "账号密码",
-    "env": "环境变量",
-    "file": "文件",
+    "ssh": t("credential.sshKey"),
+    "token": t("credential.token"),
+    "password": t("credential.login"),
+    "env": t("credential.variable"),
+    "file": t("bot.file"),
 }
 
 
@@ -94,7 +95,7 @@ class CredentialService:
     async def _row(self, principal: Principal, credential_uuid: UUID, *, lock: bool) -> Credential:
         row = await self._repo.get(credential_uuid, lock=lock)
         if row is None:
-            raise CredentialNotFound("凭据不存在")
+            raise CredentialNotFound(t("credential.missing"))
         await self.require(principal, CredentialOwner.of_row(row))
         return row
 
@@ -125,10 +126,10 @@ class CredentialService:
         sites = await self._resolve(kind, data.sites, required=True)
         if data.generate:
             if kind is not CredentialKind.SSH:
-                raise InvalidCredential("只有 SSH 密钥能由平台生成")
+                raise InvalidCredential(t("credential.generateSshOnly"))
             assert sites is not None
             validated = self._kinds.generate_ssh(
-                sites, f"Atlas · {principal.name or '我'}", name=data.name
+                sites, f"Atlas · {principal.name or localize(t('credential.me'))}", name=data.name
             )
         else:
             validated = self._kinds.validate(kind, self._draft(data, sites))
@@ -182,7 +183,7 @@ class CredentialService:
         try:
             await self._repo.flush()
         except IntegrityError as exc:
-            raise SlotTaken("同一个位置刚被另一条凭据占了，请刷新后再试") from exc
+            raise SlotTaken(t("credential.slotJustTaken")) from exc
         return row
 
     async def update(
@@ -217,7 +218,7 @@ class CredentialService:
         try:
             await self._repo.flush()
         except IntegrityError as exc:
-            raise SlotTaken("同一个位置刚被另一条凭据占了，请刷新后再试") from exc
+            raise SlotTaken(t("credential.slotJustTaken")) from exc
         return row
 
     async def set_enabled(
@@ -234,7 +235,7 @@ class CredentialService:
         row = await self._row(principal, credential_uuid, lock=True)
         public = dict(row.public or {})
         if row.kind != CredentialKind.SSH or public.get("source") != "generate":
-            raise Conflict("只有平台生成的 SSH 密钥能更换")
+            raise Conflict(t("credential.replaceGenerated"))
         key = self._kinds.generate_ssh((), str(public.get("comment") or f"Atlas · {row.name}"))
         assert key.secret is not None
         row.replace_secret(
@@ -262,7 +263,7 @@ class CredentialService:
 
     async def set_use_shared(self, principal: Principal, owner: CredentialOwner, on: bool) -> bool:
         if owner.kind is not OwnerKind.AGENT:
-            raise Conflict("只有数字员工能关掉共享凭据")
+            raise Conflict(t("credential.optOutDigitalOnly"))
         await self.require(principal, owner)
         row = await self._repo.setting(owner, lock=True)
         if row is None:
@@ -319,7 +320,7 @@ class CredentialService:
             return ()
         if refs is None:
             if required:
-                raise InvalidCredential("至少选一个网站")
+                raise InvalidCredential(t("credential.siteRequired"))
             return None
         return await self.sites.resolve(refs)
 
@@ -347,7 +348,9 @@ class CredentialService:
         other = await self._repo.get(holder)
         what = slot.split(":", 1)[1] if ":" in slot else slot
         raise SlotTaken(
-            f"{what} 已在用「{other.name if other else '另一条凭据'}」：同一个位置只能有一条",
+            t("credential.slotTakenBy", what=what, name=other.name)
+            if other
+            else t("credential.slotTaken", what=what),
             slot=slot,
         )
 
@@ -356,7 +359,7 @@ class CredentialService:
             return await self.kms.encrypt(atlas_kms.CREDENTIAL_KEY, secret)
         except KmsError as exc:
             logger.warning("凭据加密失败：%s", exc)
-            raise DependencyUnavailable("密钥服务暂时不可用，没有保存成功，请稍后再试") from exc
+            raise DependencyUnavailable(t("credential.kmsDown")) from exc
 
     def _record(self, row: Credential, kind: str, actor: UUID | None) -> None:
         public = row.public or {}

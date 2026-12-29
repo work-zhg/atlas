@@ -71,6 +71,7 @@ make lint arch conventions     # 格式、依赖方向、项目约定
 make types                     # 类型检查，不许有错误
 make api-types                 # 改了接口以后重新生成前端用的类型，和代码一起提交
 make config                    # 改了 Settings 以后重新生成 config/*.example.yaml
+make i18n                      # 改了给用户看的文字：代码里的 key 和中英文词条要对得上
 make check                     # 上面这些检查加测试，合并前跑一遍
 make images                    # 发布：本机检查 main 上最新的提交，过了才让 GitHub 构建镜像
 make itest-cases               # 改了集成测试用例以后重新生成 cases.html，和用例一起提交

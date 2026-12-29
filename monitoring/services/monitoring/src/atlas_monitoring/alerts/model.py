@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 from uuid import UUID
 
 from atlas_base import uuid7
-from atlas_servicekit import JSONType, UTCDateTime, UUIDType
+from atlas_servicekit import JSONType, JSONTypeNullable, SpokenText, UTCDateTime, UUIDType
 from sqlalchemy import Boolean, Index, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -32,6 +33,10 @@ class Alert(Timestamps, Base):
     labels: Mapped[dict[str, str]] = mapped_column(JSONType, nullable=False)
     values: Mapped[dict[str, float | None]] = mapped_column(JSONType, default=dict, nullable=False)
     summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    summary_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable)
+    name_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable)
+    title = SpokenText("name", "name_text")
+    said = SpokenText("summary", "summary_text")
     open_key: Mapped[str | None] = mapped_column(Text, unique=True, nullable=True)
     started_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True, nullable=False)
     resolved_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)

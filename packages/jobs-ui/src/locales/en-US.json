@@ -1,0 +1,20 @@
+{
+  "job.every": "Every {every}",
+  "job.everyWithJitter": "Every {every} ± {jitter}",
+  "job.failing_one": "{instance} failed {count} time in a row",
+  "job.failing_other": "{instance} failed {count} times in a row",
+  "job.instance": "Instance",
+  "job.lastRun": "Last run",
+  "job.name": "Job",
+  "job.nextRun": "Next run",
+  "job.noMatch": "No jobs match",
+  "job.none": "No jobs yet",
+  "job.schedule": "Schedule",
+  "job.search": "Search jobs",
+  "job.type": "Job code",
+  "time.hours": "{value} h",
+  "time.milliseconds": "{value} ms",
+  "time.minutes": "{value} min",
+  "time.minutesSeconds": "{minutes} min {seconds} s",
+  "time.seconds": "{value} s"
+}

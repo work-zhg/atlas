@@ -6,6 +6,7 @@ from uuid import UUID
 from ..content.values import topic_view
 from ..db.models import Entry, Revision, Topic
 from ..errors import Conflict, Invalid
+from ..i18n import t
 
 __all__ = ["Erasure", "HomeTopic", "UndoGuard"]
 
@@ -14,9 +15,9 @@ class UndoGuard:
     @staticmethod
     def check_undoable(rev: Revision) -> None:
         if rev.kind != "write":
-            raise Invalid("只能撤销写入")
+            raise Invalid(t("undo.onlyWrites"))
         if rev.undone_by_uuid is not None:
-            raise Conflict("这次写入已经撤销过了", code="ALREADY_UNDONE")
+            raise Conflict(t("undo.already"), code="ALREADY_UNDONE")
 
     @staticmethod
     def stale(rev: Revision, added: Iterable[Entry], removed: Iterable[Entry]) -> list[int]:
@@ -28,20 +29,20 @@ class UndoGuard:
 class HomeTopic:
     def __init__(self, topics: list[Topic]) -> None:
         self._topics = topics
-        self._by_uuid = {t.uuid: t for t in topics}
-        self._latest = {t.code: t for t in topics}
+        self._by_uuid = {x.uuid: x for x in topics}
+        self._latest = {x.code: x for x in topics}
 
     def pick(self, entry: Entry, hint: UUID | None) -> Topic:
         for candidate in (entry.topic_uuid, hint):
-            t = self._by_uuid.get(candidate) if candidate is not None else None
-            if t is not None and t.status == "active":
-                return t
+            home = self._by_uuid.get(candidate) if candidate is not None else None
+            if home is not None and home.status == "active":
+                return home
         found = self._split_child(entry.topic_uuid)
         if found is None:
             raise Conflict(
-                "条目原来所在的主题已不存在，请指定恢复到哪个主题",
+                t("restore.topicGone"),
                 code="TOPIC_REQUIRED",
-                catalog=[topic_view(t) for t in self._topics if t.status == "active"],
+                catalog=[topic_view(x) for x in self._topics if x.status == "active"],
             )
         return found
 
@@ -51,7 +52,7 @@ class HomeTopic:
         while cur is not None and cur.split_into and cur.uuid not in seen:
             seen.add(cur.uuid)
             children = [self._latest[code] for code in cur.split_into if code in self._latest]
-            active = next((t for t in children if t.status == "active"), None)
+            active = next((x for x in children if x.status == "active"), None)
             if active is not None:
                 return active
             cur = children[0] if children else None

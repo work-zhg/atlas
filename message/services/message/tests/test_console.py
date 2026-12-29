@@ -250,3 +250,22 @@ async def test_verified_people_count_as_matched(world: World) -> None:
 async def test_unknown_record(world: World) -> None:
     r = await world.http.get(f"/v1/records/out/{uuid4()}", headers=world.as_person(ADMIN))
     assert r.status_code == 404
+
+
+async def test_the_page_follows_the_language_of_the_reader(world: World) -> None:
+    bot = await world.add_bot(code="alerts")
+    world.phones[OTHER_UID] = None
+    _staff(world, UID)
+    await _notify(world, bot, UID, OTHER_UID)
+    row = await _only(world)
+    chinese = await _get(world, f"/records/out/{row['id']}")
+    world.locales[ADMIN] = "en-US"
+    english = await _get(world, f"/records/out/{row['id']}")
+    assert [p["reason"] for p in chinese["recipients"]] == [None, "未填写手机号"]
+    assert [p["reason"] for p in english["recipients"]] == [None, "No phone number"]
+    assert english["system_name"] == "监控告警", "没给英文名就显示中文名"
+    assert english["steps"][0]["text"] == "监控告警 submitted a request to send"
+    assert "Matched the channel account of 1 person" in [s["text"] for s in english["steps"]]
+    options = await _get(world, "/options")
+    assert options["channels"][0]["name"] == "DingTalk"
+    assert options["systems"][0]["name"] == "CRM"

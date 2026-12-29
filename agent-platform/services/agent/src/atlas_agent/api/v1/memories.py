@@ -13,6 +13,7 @@ from sqlalchemy import select, update
 from ...db.models import MemoryBackfill
 from ...deps import CurrentUserDep, SessionDep
 from ...errors import AppError, Conflict, DependencyUnavailable, Forbidden, NotFound
+from ...i18n import t
 from ...memory import (
     SOURCE_USER,
     MemoryEntry,
@@ -61,7 +62,7 @@ class MemoryNotEnabled(AppError):
 def _runtime(request: Request) -> MemoryRuntime:
     memory = getattr(request.app.state, "memory", None)
     if memory is None:
-        raise MemoryNotEnabled("记忆功能未接入（MEMORY_BASE_URL 未配置）")
+        raise MemoryNotEnabled(t("memory.notConnected"))
     return memory
 
 
@@ -72,7 +73,7 @@ async def _call[T](memory: MemoryRuntime, user: UUID, fn: Callable[[], Awaitable
     try:
         return await memory.call(user, fn)
     except MemoryUnavailable as exc:
-        raise DependencyUnavailable("记忆服务暂时不可用，请稍后重试") from exc
+        raise DependencyUnavailable(t("memory.unavailable")) from exc
     except MemoryRejected as exc:
         details = {"code": exc.code}
         if exc.status == 404:
@@ -230,7 +231,7 @@ async def _write(
         ),
     )
     if result.get("outcome") != "applied":
-        raise Conflict("这条记忆已有更新的信息，请刷新后再操作", code="discarded")
+        raise Conflict(t("memory.outdated"), code="discarded")
     await memory.bump_epoch(user)
     added = result.get("added") or {}
     return WriteOut(
@@ -248,7 +249,7 @@ async def add_entry(body: EntryCreate, memory: RuntimeDep, user: CurrentUserDep)
     if body.topic not in {t.code for t in topics}:
         description = (body.topic_description or "").strip()
         if not description:
-            raise AppError("主题不存在：新建主题要给出描述（收什么、不收什么）")
+            raise AppError(t("memory.topicNeedsAbout"))
         await _call(
             memory,
             user,
@@ -268,10 +269,10 @@ async def correct_entry(
     raw = await _call(memory, user, lambda: memory.client.entry(scope, number, as_user=user))
     entry = MemoryEntry.of(raw["entry"])
     if entry.status != "active":
-        raise Conflict(f"条目 #{number} 已删除，先恢复再更正")
+        raise Conflict(t("memory.entryDeleted", number=number))
     topic = body.topic or entry.topic
     if not topic:
-        raise AppError("找不到条目所在的主题")
+        raise AppError(t("memory.noTopicOfEntry"))
     return await _write(memory, user, scope, topic=topic, content=body.content, remove=[number])
 
 

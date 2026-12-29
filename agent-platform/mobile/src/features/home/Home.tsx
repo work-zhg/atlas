@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSendMessage } from "@atlas/chat-ui/src/api/runs";
 import type { ApprovalMode } from "@atlas/chat-ui/src/lib/events";
 import { newIdempotencyKey } from "@atlas/chat-ui/src/lib/id";
+import { t } from "@/i18n";
 import {
   uploadThreadFile,
   useAgent,
@@ -26,7 +27,7 @@ import { C, F } from "@/theme";
 
 function greeting(): string {
   const h = new Date().getHours();
-  return h < 6 ? "夜深了" : h < 11 ? "早上好" : h < 14 ? "中午好" : h < 18 ? "下午好" : "晚上好";
+  return h < 6 ? t("greeting.lateNight") : h < 11 ? t("greeting.morning") : h < 14 ? t("greeting.noon") : h < 18 ? t("greeting.afternoon") : t("greeting.evening");
 }
 
 export function Home({ dir, onDropDir }: { dir: string; onDropDir: () => void }) {
@@ -64,7 +65,7 @@ export function Home({ dir, onDropDir }: { dir: string; onDropDir: () => void })
   const send = async (text: string, files: Attachment[]) => {
     if (!agentId) return;
     if (deviceCli && !devicePick.deviceId) {
-      toast("没有可用的电脑：先在电脑版「我的设备」里配对，并在电脑上启动连接器");
+      toast(t("home.noComputer"));
       throw new Error("no device");
     }
     try {
@@ -92,7 +93,7 @@ export function Home({ dir, onDropDir }: { dir: string; onDropDir: () => void })
 
   const header = (
     <Header
-      left={<IconButton name="menu" label="菜单" onPress={() => navigation.dispatch(DrawerActions.openDrawer())} />}
+      left={<IconButton name="menu" label={t("chat.menu")} onPress={() => navigation.dispatch(DrawerActions.openDrawer())} />}
       onTitlePress={agents.length > 0 ? () => setAgentsOpen(true) : undefined}
       title={
         agent ? (
@@ -121,7 +122,7 @@ export function Home({ dir, onDropDir }: { dir: string; onDropDir: () => void })
     return (
       <View style={{ flex: 1, backgroundColor: C.surface, paddingTop: insets.top }}>
         {header}
-        <Empty icon="spark" title="还没有可以对话的智能体">请管理员在电脑版里设置默认智能体，或者在电脑上创建一个</Empty>
+        <Empty icon="spark" title={t("home.noAgents")}>{t("home.noAgentsHint")}</Empty>
       </View>
     );
   }
@@ -129,12 +130,12 @@ export function Home({ dir, onDropDir }: { dir: string; onDropDir: () => void })
   const device = devices.device;
   const context = (
     <>
-      {dir ? <ContextChip icon="folder" tone="dir" label={`在「${dir}」里工作`} onRemove={onDropDir} /> : null}
+      {dir ? <ContextChip icon="folder" tone="dir" label={t("home.workIn", { dir })} onRemove={onDropDir} /> : null}
       {deviceCli ? (
         <ContextChip
           icon="laptop"
           tone="dev"
-          label={device ? `${device.name} · ${devicePick.dir ? devicePick.dir : "新目录"}` : devices.loading ? "正在找电脑…" : "没有可用的电脑"}
+          label={device ? `${device.name} · ${devicePick.dir ? devicePick.dir : t("directory.new")}` : devices.loading ? t("home.findingComputer") : t("home.noComputerShort")}
           onPress={() => setDevOpen(true)}
         />
       ) : null}
@@ -146,8 +147,8 @@ export function Home({ dir, onDropDir }: { dir: string; onDropDir: () => void })
       {header}
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={s.hero} keyboardShouldPersistTaps="handled">
-          <Text style={s.h1}>{`${greeting()}，${meQ.data?.name ?? ""}`}</Text>
-          {agent?.description ? <Text style={s.desc}>{`我是${agent.name}，${agent.description}`}</Text> : null}
+          <Text style={s.h1}>{t("home.greeting", { greeting: greeting(), name: meQ.data?.name ?? "" })}</Text>
+          {agent?.description ? <Text style={s.desc}>{t("home.agentIntro", { name: agent.name, description: agent.description })}</Text> : null}
         </ScrollView>
         {!!spec?.suggested_questions?.length && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={s.quick} keyboardShouldPersistTaps="handled">
@@ -160,12 +161,12 @@ export function Home({ dir, onDropDir }: { dir: string; onDropDir: () => void })
         )}
         <View style={[s.foot, { paddingBottom: insets.bottom + 8 }]}>
           <Composer
-            placeholder={dir ? "想让智能体用这个目录里的文件做什么？" : `给${agent?.name ?? "智能体"}发消息`}
+            placeholder={dir ? t("home.promptWithDirectory") : t("home.messageTo", { name: agent?.name ?? t("common.agent") })}
             running={false}
             onSend={send}
             fill={fill}
             context={dir || deviceCli ? context : undefined}
-            note={deviceCli && device ? `在 ${device.name} 上运行` : undefined}
+            note={deviceCli && device ? t("chat.runningOn", { name: device.name }) : undefined}
             toolbar={
               <>
                 {approval && (

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from functools import partial
 
 from .gateway import Capability, SystemEntry, SystemRegistry
+from .i18n import t
 from .settings import OpsSettings
 
 __all__ = ["SELF", "SYSTEMS", "SystemSpec", "system_registry"]
@@ -24,7 +25,7 @@ class SystemSpec:
 C = Capability
 
 SYSTEMS: tuple[SystemSpec, ...] = (
-    SystemSpec("usercenter", "用户中心", (C.USER_CENTER, C.SETTINGS), "OpsUserCenter"),
+    SystemSpec("usercenter", t("system.usercenter"), (C.USER_CENTER, C.SETTINGS), "OpsUserCenter"),
     SystemSpec(
         "atlas",
         "Atlas",
@@ -33,40 +34,52 @@ SYSTEMS: tuple[SystemSpec, ...] = (
         after=("modelgateway", "skill", "mcpgateway"),
     ),
     SystemSpec(
-        "knowledge", "知识库", (C.LIFECYCLE, C.CAPACITY, C.SETTINGS, C.JOBS), "OpsKnowledge"
+        "knowledge",
+        t("system.knowledge"),
+        (C.LIFECYCLE, C.CAPACITY, C.SETTINGS, C.JOBS),
+        "OpsKnowledge",
     ),
-    SystemSpec("skill", "技能", (C.LIFECYCLE, C.SETTINGS, C.SKILL_MARKET), "OpsSkill"),
-    SystemSpec("mcpgateway", "MCP 网关", (C.LIFECYCLE, C.SETTINGS, C.JOBS), "OpsMcp"),
+    SystemSpec("skill", t("system.skill"), (C.LIFECYCLE, C.SETTINGS, C.SKILL_MARKET), "OpsSkill"),
+    SystemSpec("mcpgateway", t("system.mcpgateway"), (C.LIFECYCLE, C.SETTINGS, C.JOBS), "OpsMcp"),
     SystemSpec(
-        "modelgateway", "模型平台", (C.LIFECYCLE, C.SETTINGS, C.JOBS, C.MODEL_MARKET), "OpsModel"
+        "modelgateway",
+        t("system.modelgateway"),
+        (C.LIFECYCLE, C.SETTINGS, C.JOBS, C.MODEL_MARKET),
+        "OpsModel",
     ),
-    SystemSpec("memory", "记忆服务", (C.LIFECYCLE, C.SETTINGS, C.MEMORY_SCOPES), "OpsMemory"),
+    SystemSpec(
+        "memory", t("system.memory"), (C.LIFECYCLE, C.SETTINGS, C.MEMORY_SCOPES), "OpsMemory"
+    ),
     SystemSpec("teamflow", "AI TeamFlow", (C.LIFECYCLE, C.SETTINGS, C.JOBS), "OpsTeamFlow"),
-    SystemSpec("coderepo", "代码仓库", (C.LIFECYCLE, C.SETTINGS), "OpsCodeRepo"),
-    SystemSpec("report", "报表平台", (C.LIFECYCLE, C.SETTINGS, C.JOBS), "OpsReport"),
-    SystemSpec("message", "消息服务", (C.LIFECYCLE, C.SETTINGS), "OpsMessage"),
+    SystemSpec("coderepo", t("system.coderepo"), (C.LIFECYCLE, C.SETTINGS), "OpsCodeRepo"),
+    SystemSpec("report", t("system.report"), (C.LIFECYCLE, C.SETTINGS, C.JOBS), "OpsReport"),
+    SystemSpec("message", t("system.message"), (C.LIFECYCLE, C.SETTINGS), "OpsMessage"),
     SystemSpec("wiki", "Wiki", (C.LIFECYCLE, C.SETTINGS, C.JOBS), "OpsWiki", after=("coderepo",)),
     SystemSpec(
         "dataplatform",
-        "数据平台",
+        t("system.dataplatform"),
         (C.LIFECYCLE, C.SETTINGS, C.JOBS, C.DATA_PIPELINE),
         "OpsDataPlatform",
         after=("report",),
         optional=True,
     ),
-    SystemSpec("devicegw", "设备网关", (C.SETTINGS,), "OpsDevice"),
-    SystemSpec("kms", "密钥管理", (C.SETTINGS, C.KEYS), "OpsKms"),
+    SystemSpec("devicegw", t("system.devicegw"), (C.SETTINGS,), "OpsDevice"),
+    SystemSpec("kms", t("system.kms"), (C.SETTINGS, C.KEYS), "OpsKms"),
     SystemSpec(
         "monitoring",
-        "监控告警",
+        t("system.monitoring"),
         (C.SETTINGS, C.JOBS, C.ALERTING),
         "OpsMonitoring",
         optional=True,
     ),
     SystemSpec(
-        "logquery", "日志查询", (C.SETTINGS, C.JOBS, C.LOG_QUERY), "OpsLogQuery", optional=True
+        "logquery",
+        t("system.logquery"),
+        (C.SETTINGS, C.JOBS, C.LOG_QUERY),
+        "OpsLogQuery",
+        optional=True,
     ),
-    SystemSpec(SELF, "运营中心", (C.SETTINGS,), "OpsCenter"),
+    SystemSpec(SELF, t("app.name"), (C.SETTINGS,), "OpsCenter"),
 )
 
 _NO_ADDRESS = [

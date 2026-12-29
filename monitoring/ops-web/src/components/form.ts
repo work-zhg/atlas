@@ -1,3 +1,4 @@
+import { clauses } from "@atlas/web-core";
 import type { Definition, Problem } from "@/lib/monitoring";
 
 export type Draft = Required<Definition>;
@@ -38,7 +39,4 @@ export function put<T>(list: T[], i: number, change?: Partial<T>): T[] {
 }
 
 export const problemAt = (problems: Problem[], field: string) =>
-  problems
-    .filter((p) => p.field === field)
-    .map((p) => p.message)
-    .join("；");
+  clauses(problems.filter((p) => p.field === field).map((p) => p.message));

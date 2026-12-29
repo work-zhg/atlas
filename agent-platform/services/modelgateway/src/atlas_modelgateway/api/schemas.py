@@ -2,11 +2,13 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
+from atlas_base import localize_all
+from atlas_servicekit import Said, SaidJSON
 from atlas_ucclient import GrantLevel
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field
 
 from ..accounts import Health
 from ..db.models import (
@@ -20,6 +22,8 @@ from ..db.models import (
 from ..shared.health import AccountIssue
 from ..shared.kernel import Egress, Entry, ErrorCategory, Format, Interface, ThinkingSupport
 from ..shared.params import ValueType
+
+type Labels = Annotated[dict[str, str], BeforeValidator(localize_all)]
 
 type ModelStatus = Literal["available", "degraded", "unavailable", "disabled"]
 
@@ -62,7 +66,7 @@ class ModelDeletedOut(BaseModel):
 
 class ProviderOut(BaseModel):
     code: str
-    name: str
+    name: Said
     formats: list[Format]
     endpoints: dict[str, str]
     can_balance: bool
@@ -70,7 +74,7 @@ class ProviderOut(BaseModel):
     key_optional: bool
     needs_endpoint: bool
     overseas: bool
-    hint: str = ""
+    hint: Said = ""
     param_style: str = "standard"
 
 
@@ -97,14 +101,14 @@ class AccountTestIn(BaseModel):
 class IssueOut(BaseModel):
     kind: AccountIssue
     since: datetime
-    message: str = ""
+    message: Said = ""
 
 
 class AccountOut(BaseModel):
     id: UUID
     name: str
     provider: str
-    provider_name: str
+    provider_name: Said
     endpoints: dict[str, str]
     secret_masked: str | None
     egress: Egress
@@ -120,15 +124,15 @@ class AccountOut(BaseModel):
     low_balance: bool = False
     routes: int = 0
     checked_at: datetime | None
-    check_error: str
+    check_error: Said
     created_by: str
     created_at: datetime
 
 
 class ProbeStepOut(BaseModel):
-    name: str
+    name: Said
     ok: bool
-    message: str = ""
+    message: Said = ""
 
 
 class ProbeOut(BaseModel):
@@ -163,10 +167,10 @@ class ParamOut(BaseModel):
     key: str
     custom: bool = False
     type: ValueType
-    label: str
-    description: str = ""
+    label: Said
+    description: Said = ""
     choices: list[ParamValue] | None = None
-    choice_labels: dict[str, str] | None = None
+    choice_labels: Labels | None = None
     minimum: float | None = None
     maximum: float | None = None
     default: ParamValue | None = None
@@ -219,7 +223,7 @@ class ModelIn(ModelUpdate):
 class RouteOut(BaseModel):
     id: UUID
     account_id: UUID
-    account_name: str
+    account_name: Said
     provider: str
     upstream_model: str
     priority: int
@@ -263,10 +267,10 @@ class GenericKeyOut(BaseModel):
 
     key: str
     type: ValueType
-    label: str
-    description: str
+    label: Said
+    description: Said
     choices: list[str] | None = None
-    choice_labels: dict[str, str] | None = None
+    choice_labels: Labels | None = None
     minimum: float | None = None
     maximum: float | None = None
     placeholder_only: bool = False
@@ -285,8 +289,8 @@ class StyleCreate(StyleIn):
 
 class StyleOut(BaseModel):
     code: str
-    name: str
-    description: str
+    name: Said
+    description: Said
     base: str | None = None
     templates: dict[str, Any]
     builtin: bool = False
@@ -355,7 +359,7 @@ class KeyOut(BaseModel):
     client_code: str | None = None
     models: list[KeyModelOut]
     status: KeyStatus
-    block_reason: str = ""
+    block_reason: Said = ""
     masked: str | None = None
     monthly_budget: Decimal | None = None
     rpm: int | None = None
@@ -387,7 +391,7 @@ class CallOut(BaseModel):
     entry_format: Entry
     status: CallStatus
     error_category: ErrorCategory | None
-    attempts: list[dict[str, Any]]
+    attempts: list[SaidJSON]
     first_content_ms: int | None
     duration_ms: int
     input_tokens: int
@@ -396,7 +400,7 @@ class CallOut(BaseModel):
     output_tokens: int
     estimated: bool
     cost: Decimal
-    notes: dict[str, Any]
+    notes: SaidJSON
 
 
 class KeysPage(BaseModel):
@@ -411,7 +415,7 @@ class CallsPage(BaseModel):
 
 class CallSummaryOut(BaseModel):
     group: str
-    label: str = ""
+    label: Said = ""
     calls: int
     errors: int
     input: int

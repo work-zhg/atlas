@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import raiseload
 
 from ..access import Caller
+from ..naming import PRESETS
 from .model import Chart, Dashboard, DashboardStar, Status
 
 __all__ = [
@@ -48,7 +49,7 @@ class DashboardRow:
 @dataclass(frozen=True)
 class DashboardSummary:
     counts: dict[DashboardView, int]
-    groups: list[tuple[str, int]]
+    groups: list[tuple[str, int, bool]]
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,7 @@ class ChartOn:
     dashboard_name: str
     owner_uid: str
     status: str
+    preset: str | None
 
 
 class DashboardRepository:
@@ -98,6 +100,7 @@ class DashboardRepository:
                 or_(
                     Dashboard.name.icontains(needle, autoescape=True),
                     Dashboard.description.icontains(needle, autoescape=True),
+                    Dashboard.preset.is_not(None) & Dashboard.name.in_(PRESETS.like(needle)),
                 )
             )
         if flt.editable:
@@ -143,13 +146,13 @@ class DashboardRepository:
             )
         ).one()
         groups = await self._session.execute(
-            select(Dashboard.group_name, func.count())
+            select(Dashboard.group_name, func.count(), func.count(Dashboard.preset) > 0)
             .where(_visible_to(caller), Dashboard.group_name.is_not(None))
             .group_by(Dashboard.group_name)
             .order_by(Dashboard.group_name)
         )
         return DashboardSummary(
-            counts=dict(zip(views, row, strict=True)), groups=[(g, n) for g, n in groups]
+            counts=dict(zip(views, row, strict=True)), groups=[(g, n, own) for g, n, own in groups]
         )
 
     async def _chart_counts(self, uuids: list[UUID]) -> dict[UUID, int]:
@@ -193,6 +196,7 @@ class DashboardRepository:
                 Dashboard.name,
                 Dashboard.owner_uid,
                 Dashboard.status,
+                Dashboard.preset,
             )
             .join(Dashboard, Dashboard.dashboard_uuid == Chart.dashboard_uuid)
             .where(Chart.dataset_uuid == dataset_uuid)

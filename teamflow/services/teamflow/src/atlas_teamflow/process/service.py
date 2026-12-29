@@ -5,12 +5,13 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from atlas_base import utcnow
+from atlas_base import current_locale, utcnow
 from atlas_notices import Notices
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..audit import record
 from ..errors import Conflict, Forbidden, Invalid, NotFound
+from ..i18n import t
 from ..projects.service import ProjectService, RoleTable
 from ..space.service import FlowSpaces, SpacePath
 from ..structure import FlowStructure
@@ -30,9 +31,9 @@ __all__ = ["NodeContext", "ProcessService"]
 def _text(value: str | None, label: str, max_len: int) -> str:
     v = (value or "").strip()
     if not v:
-        raise Invalid("VALIDATION_FAILED", f"请填写{label}")
+        raise Invalid("VALIDATION_FAILED", t("input.required", label=label))
     if len(v) > max_len:
-        raise Invalid("VALIDATION_FAILED", f"{label}最多 {max_len} 个字符")
+        raise Invalid("VALIDATION_FAILED", t("input.tooLong", label=label, count=max_len))
     return v
 
 
@@ -44,6 +45,7 @@ class NodeContext:
         self.process_status = proc.status
         self.space_uuid = proc.space_uuid
         self.started_by = proc.started_by
+        self.locale = proc.locale
         self.node_uuid = node.uuid
         self.node_id = node.node_id
         self.node_name = node.name
@@ -106,12 +108,12 @@ class ProcessService:
 
     def _require_running(self, proc: Process) -> None:
         if proc.status != ProcessStatus.RUNNING:
-            raise Conflict("PROCESS_NOT_RUNNING", "流程已结束")
+            raise Conflict("PROCESS_NOT_RUNNING", t("flow.finished"))
 
     @staticmethod
     def _require_executor(table: RoleTable, node: ProcessNode, actor: UUID) -> None:
         if actor not in table.members.get(node.exec_role, []):
-            raise Forbidden("NOT_EXECUTOR", "只有这个节点的执行人可以做这件事")
+            raise Forbidden("NOT_EXECUTOR", t("access.executorOnly"))
 
     async def _locked(self, process_uuid: UUID) -> Process:
         proc = await self._repo.get(process_uuid, lock=True)
@@ -160,14 +162,12 @@ class ProcessService:
         actor: UUID,
         form: Mapping[str, Any] | None = None,
     ) -> Process:
-        title = _text(title, "流程标题", 100)
+        title = _text(title, t("input.flowTitle"), 100)
         project = await self.projects.get(project_uuid)
         ready = {b.template.uuid: b.version for b in await self.projects.launchable(project.uuid)}
         version = ready.get(template_uuid)
         if version is None:
-            raise Conflict(
-                "TEMPLATE_NOT_READY", "这个模板还没配齐角色，或者项目、团队已归档，不能发起"
-            )
+            raise Conflict("TEMPLATE_NOT_READY", t("flow.notReady"))
         values = await self._start_form(project.team_uuid, version.structure, form or {})
         await self.projects.grant_use(project.uuid, template_uuid, version.structure)
         space = await self.spaces.open(title=title, actor=actor)
@@ -180,6 +180,7 @@ class ProcessService:
             template_version_uuid=version.uuid,
             space_uuid=space.uuid,
             started_by=actor,
+            locale=current_locale(),
             form_values=values,
         )
         await self._repo.insert_numbered(proc)
@@ -220,9 +221,9 @@ class ProcessService:
         run = await self._run(await self._locked(process_uuid), table)
         n = _node_in(run.nodes, node_id)
         if node_id not in FlowStructure(run.structure).roots():
-            raise Conflict("NOT_ROOT_NODE", "只有第一个节点要手动开始，后面的节点按准入自动开工")
+            raise Conflict("NOT_ROOT_NODE", t("step.onlyFirstManual"))
         if n.status != NodeStatus.PENDING:
-            raise Conflict("NODE_ALREADY_STARTED", "这个节点已经开始了")
+            raise Conflict("NODE_ALREADY_STARTED", t("step.alreadyStarted"))
         self._require_executor(table, n, actor)
         await self._advancer.start(run, [n], actor=actor)
         await self.session.flush()
@@ -236,11 +237,11 @@ class ProcessService:
     ) -> ReviewRound:
         clean = list(dict.fromkeys(SpacePath.of(p) for p in paths or []))
         if not clean:
-            raise Invalid("NO_FILES", "至少选一个文件")
+            raise Invalid("NO_FILES", t("submit.chooseFile"))
         pre = await self.get(process_uuid)
         missing = await self.spaces.exists(pre.space_uuid, clean)
         if missing:
-            raise Invalid("FILES_MISSING", "这些文件不在流程空间里", missing=missing)
+            raise Invalid("FILES_MISSING", t("submit.filesMissing"), missing=missing)
         table = await self.roles(pre)
         run = await self._run(await self._locked(process_uuid), table)
         n = _node_in(run.nodes, node_id)
@@ -248,10 +249,10 @@ class ProcessService:
         if n.status == NodeStatus.EXIT_REVIEW:
             rr = await self._repo.open_review(n)
             if rr is None or rr.reviewers:
-                raise Conflict("ALREADY_IN_REVIEW", "节点已经在评审中")
+                raise Conflict("ALREADY_IN_REVIEW", t("review.alreadyInReview"))
             rr.close(ReviewStatus.CANCELLED)
         elif n.status != NodeStatus.WORKING:
-            raise Conflict("NODE_NOT_WORKING", "节点不在人机协同中")
+            raise Conflict("NODE_NOT_WORKING", t("step.notWorking"))
         FormValues(run.structure, run.proc.form_values).check_submit(Stage.at(node_id), run.nodes)
         sub = await self._repo.submission_of(n)
         if sub is None:
@@ -277,7 +278,7 @@ class ProcessService:
         actor: UUID,
     ) -> ProcessNode:
         if decision not in ("approve", "reject"):
-            raise Invalid("VALIDATION_FAILED", "decision 只能是 approve 或 reject")
+            raise Invalid("VALIDATION_FAILED", t("review.badDecision"))
         pre = await self.get(process_uuid)
         table = await self.roles(pre)
         await self._prefetch_people(pre)
@@ -285,13 +286,13 @@ class ProcessService:
         n = _node_in(run.nodes, node_id)
         rr = await self._repo.open_review(n)
         if rr is None:
-            raise Conflict("NO_OPEN_REVIEW", "节点不在评审中")
+            raise Conflict("NO_OPEN_REVIEW", t("review.notInReview"))
         if str(actor) not in rr.reviewers:
-            raise Forbidden("NOT_REVIEWER", "你不在这一轮的评审名单里")
+            raise Forbidden("NOT_REVIEWER", t("review.notReviewer"))
         if await self._repo.has_voted(rr, actor):
-            raise Conflict("ALREADY_VOTED", "你已经表过态了")
+            raise Conflict("ALREADY_VOTED", t("review.alreadyVoted"))
         if decision == "reject":
-            comment = _text(comment, "意见", 5000)
+            comment = _text(comment, t("input.comment"), 5000)
             return_to = _return_target(run, n, rr, return_to)
         self._repo.add(
             Vote(
@@ -358,7 +359,7 @@ class ProcessService:
         agent: bool = False,
     ) -> FormView:
         if not changes:
-            raise Invalid("VALIDATION_FAILED", "没有要改的字段")
+            raise Invalid("VALIDATION_FAILED", t("form.nothingToChange"))
         pre = await self.get(process_uuid)
         s = await self.structure_of(pre)
         people = await self.people_of(pre.team_uuid)
@@ -366,11 +367,11 @@ class ProcessService:
         values, bad = form.spec.resolve(changes, people=people.by_account)
         if files := form.files_in(values):
             gone = await self.spaces.exists(pre.space_uuid, files)
-            bad += [Violation(p, "value", f"流程空间里没有「{p}」") for p in gone]
+            bad += [Violation(p, "value", t("space.noFile", path=p)) for p in gone]
         raise_violations(bad)
         if agent:
             if node_id is None:
-                raise Forbidden("NOT_NODE_AGENT", "只能在节点的会话里改表单")
+                raise Forbidden("NOT_NODE_AGENT", t("form.onlyInStep"))
             await self._require_node_agent(pre, node_id, actor)
         proc = await self._locked(process_uuid)
         nodes = await self._repo.nodes(proc)
@@ -378,7 +379,7 @@ class ProcessService:
         if node_id is not None:
             n = _node_in(nodes, node_id)
             if agent and n.status != NodeStatus.WORKING:
-                raise Conflict("NODE_NOT_WORKING", "这个节点不在人机协同中，现在不能改表单")
+                raise Conflict("NODE_NOT_WORKING", t("form.notWorking"))
             stage = Stage.at(node_id)
         form = FormValues(s, proc.form_values)
         diff = form.apply(values, stage=stage, nodes=nodes, names=people.names)
@@ -398,14 +399,14 @@ class ProcessService:
             if locked is not None:
                 n.agent_uid = locked
         if locked != uid:
-            raise Forbidden("NOT_NODE_AGENT", "只有这个节点的数字员工能在它的会话里改表单")
+            raise Forbidden("NOT_NODE_AGENT", t("form.onlyOwnAgent"))
 
     async def terminate(
         self, process_uuid: UUID, reason: str | None, *, actor: UUID, is_owner: bool
     ) -> Process:
         proc = await self._locked(process_uuid)
         if proc.started_by != actor and not is_owner:
-            raise Forbidden("TERMINATE_DENIED", "只有发起人或团队管理员能终止流程")
+            raise Forbidden("TERMINATE_DENIED", t("flow.whoCanEnd"))
         proc.status, proc.finished_at = ProcessStatus.TERMINATED, utcnow()
         await self._advancer.halt(proc, (await self._repo.nodes(proc)).values())
         self.emit(
@@ -493,7 +494,7 @@ class ProcessService:
 
 def _node_in(nodes: Mapping[str, ProcessNode], node_id: str) -> ProcessNode:
     if (n := nodes.get(node_id)) is None:
-        raise NotFound("NODE_NOT_FOUND", "节点不存在")
+        raise NotFound("NODE_NOT_FOUND", t("step.missing"))
     return n
 
 
@@ -501,8 +502,8 @@ def _return_target(run: Run, n: ProcessNode, rr: ReviewRound, return_to: str | N
     if rr.stage == "admit" and not return_to:
         ups = run.deps.get(n.node_id, [])
         if len(ups) != 1:
-            raise Invalid("RETURN_TARGET_REQUIRED", "准入不通过要选打回到哪个上游节点")
+            raise Invalid("RETURN_TARGET_REQUIRED", t("review.chooseReturn"))
         return ups[0]
     if return_to and return_to not in FlowStructure(run.structure).ancestors(n.node_id):
-        raise Invalid("INVALID_RETURN_TARGET", "只能打回到本节点的上游节点")
+        raise Invalid("INVALID_RETURN_TARGET", t("review.onlyUpstream"))
     return return_to or None

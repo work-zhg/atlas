@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 import builtins
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any, Protocol, cast
 from uuid import UUID
 
+from atlas_base import localize, said
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from .i18n import t
 from .key import ConfigScope
-from .model import ConfigRevision, VersionConflict
+from .model import DEPLOY, SYSTEM, ConfigRevision, VersionConflict
 from .service import AppConfig, ConfigEntry, ScopeMismatch, UnknownKey
 from .types import TypeMismatch
 
@@ -67,14 +70,24 @@ class RollbackIn(BaseModel):
     expected_version: int
 
 
-def _out(entry: ConfigEntry) -> ConfigOut:
+def _by(who: str, operator: Callable[[str], str]) -> str:
+    return t("revision.deployment") if who == DEPLOY else operator(who)
+
+
+def _note(r: ConfigRevision) -> str:
+    if r.changed_by == SYSTEM and r.version == 1:
+        return t("revision.registered")
+    return t("revision.seeded") if r.changed_by == DEPLOY else r.note
+
+
+def _out(entry: ConfigEntry, operator: Callable[[str], str]) -> ConfigOut:
     item, secret = entry.item, entry.key.secret
     inherited = entry.inherited.value if entry.inherited is not None else None
     return ConfigOut(
         key=item.name,
         type=item.type.describe(),
         scope=entry.key.scope.value,
-        description=item.description,
+        description=localize(entry.key.description),
         default=entry.key.default,
         value=None if secret else item.value,
         inherited=None if secret else inherited,
@@ -83,18 +96,18 @@ def _out(entry: ConfigEntry) -> ConfigOut:
         restart=entry.key.restart,
         secret=secret,
         version=item.version,
-        updated_by=item.updated_by,
+        updated_by=localize(_by(item.updated_by, operator)),
         updated_at=item.updated_at,
     )
 
 
-def _rev(r: ConfigRevision, *, secret: bool) -> ConfigRevisionOut:
+def _rev(r: ConfigRevision, operator: Callable[[str], str], *, secret: bool) -> ConfigRevisionOut:
     return ConfigRevisionOut(
         version=r.version,
         value=None if secret else r.value,
         overridden=r.value is not None,
-        note=r.note,
-        changed_by=r.changed_by,
+        note=localize(_note(r)),
+        changed_by=localize(_by(r.changed_by, operator)),
         created_at=r.created_at,
     )
 
@@ -107,12 +120,14 @@ class ConfigRoutes:
         *,
         scope: ConfigScope = ConfigScope.SYSTEM,
         prefix: str = "/configs",
+        who: Callable[[str], str] = str,
     ) -> None:
         if scope is ConfigScope.TENANT and not hasattr(guard, "tenant"):
             raise TypeError("租户设置的管理接口要用 TenantConfigGuard（多一个 tenant(request)）")
         self._config = config
         self._guard = guard
         self._scope = scope
+        self._who = who
         self.router = APIRouter(prefix=prefix, tags=["app-config"])
         self.router.add_api_route("", self.list, methods=["GET"], response_model=list[ConfigOut])
         self.router.add_api_route("/{key}", self.get, methods=["GET"], response_model=ConfigOut)
@@ -138,17 +153,17 @@ class ConfigRoutes:
 
     def _refuse_secret(self, key: str) -> None:
         if self._secret(key):
-            raise HTTPException(422, f"配置 {key} 含有密钥，不能在系统参数里修改")
+            raise HTTPException(422, t("config.secret", key=key))
 
     async def list(self, request: Request) -> list[ConfigOut]:
         await self._guard.view(request)
         tenant = await self._tenant(request)
-        return [_out(e) for e in await self._config.list(tenant_uuid=tenant)]
+        return [_out(e, self._who) for e in await self._config.list(tenant_uuid=tenant)]
 
     async def get(self, key: str, request: Request) -> ConfigOut:
         await self._guard.view(request)
         tenant = await self._tenant(request)
-        return _out(await _call(self._config.entry(key, tenant_uuid=tenant)))
+        return _out(await _call(self._config.entry(key, tenant_uuid=tenant)), self._who)
 
     async def put(self, key: str, body: SetIn, request: Request) -> ConfigOut:
         by = await self._guard.edit(request)
@@ -164,13 +179,13 @@ class ConfigRoutes:
                 note=body.note,
             )
         )
-        return _out(entry)
+        return _out(entry, self._who)
 
     async def revisions(self, key: str, request: Request) -> builtins.list[ConfigRevisionOut]:
         await self._guard.view(request)
         tenant = await self._tenant(request)
         history = await _call(self._config.history(key, tenant_uuid=tenant))
-        return [_rev(r, secret=self._secret(key)) for r in history]
+        return [_rev(r, self._who, secret=self._secret(key)) for r in history]
 
     async def rollback(self, key: str, body: RollbackIn, request: Request) -> ConfigOut:
         by = await self._guard.edit(request)
@@ -185,15 +200,15 @@ class ConfigRoutes:
                 by=by,
             )
         )
-        return _out(entry)
+        return _out(entry, self._who)
 
 
 async def _call(coro: Any) -> Any:
     try:
         return await coro
     except UnknownKey as exc:
-        raise HTTPException(404, str(exc)) from exc
+        raise HTTPException(404, said(exc)) from exc
     except VersionConflict as exc:
-        raise HTTPException(409, str(exc)) from exc
+        raise HTTPException(409, said(exc)) from exc
     except (TypeMismatch, ScopeMismatch) as exc:
-        raise HTTPException(422, str(exc)) from exc
+        raise HTTPException(422, said(exc)) from exc

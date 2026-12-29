@@ -16,6 +16,7 @@ from atlas_tenancy import tenant_headers
 from atlas_ucclient import Level
 
 from ..access import PushRule
+from ..i18n import t
 from .model import (
     Author,
     Change,
@@ -55,7 +56,10 @@ _FAULTS = {
     "REPO_TOO_LARGE": RepoFault.TOO_LARGE,
     "REPO_USED": RepoFault.USED,
 }
-_MEMBER_REASONS = {"no_account": "还没有 Git 账号，开通后自动同步", "failed": "Git 服务没有接受"}
+_MEMBER_REASONS = {
+    "no_account": t("member.noAccount"),
+    "failed": t("member.gitRefused"),
+}
 
 
 def _fault(code: str, status: int) -> RepoFault:

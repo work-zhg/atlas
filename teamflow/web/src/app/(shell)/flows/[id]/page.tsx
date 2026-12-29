@@ -1,19 +1,20 @@
 "use client";
 
 import { usePathParams } from "@atlas/site";
-import { errorText } from "@atlas/ui";
+import { errorText, Rich } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Upload } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 
+import { t } from "@/i18n";
 import { FlowGraph, type NodeState } from "@/components/FlowGraph";
 import { FlowHeader } from "@/components/FlowHeader";
 import { FormCard, useProcessForm } from "@/components/FormCard";
 import { AgentChip, FileChip, Icon, LoadError, Loading, Page, StepNo, Who } from "@/components/ui";
 import { api } from "@/lib/api";
-import { MATERIALS_DIR, NODE_STATUS, STAGE } from "@/lib/format";
+import { NODE_STATUS, STAGE_INLINE } from "@/lib/format";
 import { useFlow, useUpload } from "@/lib/flow";
 import { useSpace, useTodos } from "@/lib/queries";
 import { isRoot, nodeIds } from "@/lib/structure";
@@ -55,7 +56,7 @@ export default function FlowOverview() {
 
       <div className="card pad" style={{ marginTop: 14 }}>
         <div className="row" style={{ flexWrap: "wrap", gap: "6px 18px" }}>
-          <b className="sm">参与的人</b>
+          <b className="sm">{t("flow.people")}</b>
           {Object.entries(s.roles).map(([rk, rn]) => {
             const agent = agentOf({ atlas_agent_id: null, exec_role: rk });
             return (
@@ -64,7 +65,7 @@ export default function FlowOverview() {
                 {(p.roles[rk] ?? []).map((u) => (
                   <Who key={u} name={nameOf(u)} size={18} />
                 ))}
-                {!(p.roles[rk] ?? []).length && <span className="faint">没配人</span>}
+                {!(p.roles[rk] ?? []).length && <span className="faint">{t("node.noOwner")}</span>}
                 {agent && <AgentChip name={agent} size={18} />}
               </span>
             );
@@ -72,7 +73,7 @@ export default function FlowOverview() {
           <span className="sp" />
           {can.configFlow && (
             <Link className="sm" href={`/projects/${p.project_id}/config`}>
-              去项目配置
+              {t("project.goConfig")}
             </Link>
           )}
         </div>
@@ -91,20 +92,20 @@ function nodeNow(n: ProcessNode, mine: Todo[], need: string[], flow: Flow): { no
       mine: true,
       now: (
         <>
-          <b className="mine-t">等你{STAGE[todo.kind]}评审</b>
-          <span className="go">去评审 →</span>
+          <b className="mine-t">{t("flow.waitYouReview", { stage: STAGE_INLINE[todo.kind] })}</b>
+          <span className="go">{t("flow.goReview")}</span>
         </>
       ),
     };
   if (n.status === "working") {
-    if (n.session.state === "taken_over") return { now: `${nameOf(n.session.taken_by)} 暂停了数字员工，正在自己改` };
+    if (n.session.state === "taken_over") return { now: t("flow.pausedEditing", { who: nameOf(n.session.taken_by) }) };
     if (!n.i_am_executor) return {};
     return {
       mine: true,
       now: (
         <>
-          <b className="mine-t">轮到你</b>
-          <div className="faint">{need.length ? `提交评审前还要填 ${need.length} 项：` : "做完提交评审"}</div>
+          <b className="mine-t">{t("flow.yourTurn")}</b>
+          <div className="faint">{need.length ? t("flow.toFill", { count: need.length }) : t("flow.submitWhenDone")}</div>
           {!!need.length && (
             <div className="need">
               {need.map((x) => (
@@ -112,12 +113,12 @@ function nodeNow(n: ProcessNode, mine: Todo[], need: string[], flow: Flow): { no
               ))}
             </div>
           )}
-          <span className="go">去处理 →</span>
+          <span className="go">{t("flow.goHandle")}</span>
         </>
       ),
     };
   }
-  if (n.status === "exit_review" || n.status === "admit_review") return { now: `等 ${(n.open_review?.reviewers ?? []).map(nameOf).join("、") || "评审人"} 评审` };
+  if (n.status === "exit_review" || n.status === "admit_review") return { now: t("flow.waitReview", { names: (n.open_review?.reviewers ?? []).map(nameOf).join(t("common.listSeparator")) || t("panel.reviewers") }) };
   if (n.status === "exited" || n.status === "returned") return { now: NODE_STATUS[n.status].hint };
   return {};
 }
@@ -131,8 +132,8 @@ function Status({ process: p, flow }: { process: ProcessDetail; flow: Flow }) {
       <div className={`now ${done ? "done" : "off"}`}>
         <Icon name={done ? "check" : "stop"} size={18} />
         <div className="grow">
-          <b>{done ? "流程完成了" : "流程已终止"}</b>
-          <div className="sm muted">文件和记录都保留，只能看不能改</div>
+          <b>{done ? t("flow.completed") : t("flow.terminated")}</b>
+          <div className="sm muted">{t("flow.keptReadOnly")}</div>
         </div>
       </div>
     );
@@ -147,7 +148,7 @@ function StartGuide({ process: p, roots, flow }: { process: ProcessDetail; roots
   const router = useRouter();
   const { nameOf, agentOf } = flow;
   const upload = useUpload(p.id);
-  const materials = useSpace(p.id, MATERIALS_DIR);
+  const materials = useSpace(p.id, p.materials_dir);
   const files = (materials.data?.entries ?? []).filter((e) => !e.is_dir);
   const [busy, setBusy] = useState<string>();
   const mineRoots = roots.filter((n) => n.i_am_executor);
@@ -169,10 +170,9 @@ function StartGuide({ process: p, roots, flow }: { process: ProcessDetail; roots
       <div className="now">
         <Icon name="clock" size={18} />
         <div className="grow">
-          <b>还没开始</b>
+          <b>{t("node.notStarted")}</b>
           <div className="sm muted">
-            等 {[...new Set(roots.flatMap((n) => n.executors))].map(nameOf).join("、") || "第一步的负责人"} 上传资料、开始第一步
-            {p.can_run && "；你也可以先把手上的资料传到「文件」里"}
+            {t("flow.waitFirst", { names: [...new Set(roots.flatMap((n) => n.executors))].map(nameOf).join(t("common.listSeparator")) || t("flow.firstOwner"), more: p.can_run ? t("flow.uploadYours") : "" })}
           </div>
         </div>
       </div>
@@ -180,22 +180,22 @@ function StartGuide({ process: p, roots, flow }: { process: ProcessDetail; roots
 
   return (
     <div className="guide">
-      <b style={{ fontSize: 15 }}>开始第一步{roots.length === 1 ? `「${roots[0]!.name}」` : ""}</b>
+      <b style={{ fontSize: 15 }}>{roots.length === 1 ? t("flow.startFirstNamed", { name: t("text.quoted", { name: roots[0]!.name }) }) : t("flow.startFirst")}</b>
       <div className="gstep">
         <StepNo n={1} />
         <div className="grow">
-          <b>上传参考资料</b>
-          <span className="sm muted">　需求文档、现状说明、截图都行，数字员工会先读这些；没有也可以直接开始</span>
+          <b>{t("flow.uploadMaterials")}</b>
+          <span className="sm muted">　{t("flow.materialsNote")}</span>
           <Upload.Dragger
             multiple
             showUploadList={false}
             style={{ marginTop: 8, background: "var(--bg-1)" }}
-            customRequest={({ file, onSuccess }) => void upload(file as File, MATERIALS_DIR).then(() => onSuccess?.({}))}
+            customRequest={({ file, onSuccess }) => void upload(file as File, p.materials_dir).then(() => onSuccess?.({}))}
           >
             <div className="sm muted" style={{ padding: "4px 0" }}>
-              把文件拖到这里，或 <a>选择文件</a>
+              <Rich>{t.rich("flow.dropFiles", { a: (said) => <a>{said}</a> })}</Rich>
               {!!materials.data?.upload_max_bytes && (
-                <div className="xs faint">单个文件不超过 {Math.floor(materials.data.upload_max_bytes / 1024 / 1024)} MB</div>
+                <div className="xs faint">{t("flow.maxSize", { size: Math.floor(materials.data.upload_max_bytes / 1024 / 1024) })}</div>
               )}
             </div>
           </Upload.Dragger>
@@ -212,13 +212,13 @@ function StartGuide({ process: p, roots, flow }: { process: ProcessDetail; roots
         <div key={n.id} className="gstep">
           <StepNo n={2} />
           <div className="grow">
-            <b>开始「{n.name}」</b>
+            <b>{t("flow.start", { name: n.name })}</b>
             <div className="sm muted">
-              {agentOf(n) ?? "数字员工"}会按工作说明开始做；有不清楚的地方会在对话里问你
+              {t("flow.startNote", { agent: agentOf(n) ?? t("common.digitalEmployee") })}
             </div>
           </div>
           <Button type="primary" loading={busy === n.id} onClick={() => void begin(n.id)}>
-            开始第一步
+            {t("flow.startFirst")}
           </Button>
         </div>
       ))}

@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
+from atlas_servicekit import Said
 from atlas_skill.schemas import SkillSource, SkillVersionBrief
 from pydantic import BaseModel, Field
 
@@ -78,7 +79,7 @@ class McpServerSummary(BaseModel):
     enabled: bool
     review_required: bool
     status: McpServerState
-    error: str | None = None
+    error: Said | None = None
     tools_count: int = 0
     invalid_tools: int = 0
     pending_review: int = 0

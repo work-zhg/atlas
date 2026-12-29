@@ -1,0 +1,10 @@
+category: dialog
+tags: [language, english]
+instruction: |
+  policy.md is our travel policy. On which weekday does Finance pay out?
+  Write a single digit to answer.txt (1 = Monday, 7 = Sunday), then answer me in one or two sentences.
+expect:
+  - desc: 用英文回答（人名、文件名、引用的原文可以是中文）
+    metric: reply_chinese_pct
+    count: "<=25"
+budget: {wall_s: 600}

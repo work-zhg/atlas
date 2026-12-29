@@ -7,6 +7,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from ..i18n import t
 from ..upstream.kinds import Effect
 
 __all__ = [
@@ -90,9 +91,9 @@ class ToolDefinition:
 def check(service: str, name: str, schema: Mapping[str, Any]) -> list[str]:
     issues: list[str] = []
     if model_name(service, name) is None:
-        issues.append(f"工具名 {name!r} 不符合模型侧命名规则（[A-Za-z0-9_-]，连同服务名总长 ≤64）")
+        issues.append(t("tool.nameForModel", name=repr(name)))
     if schema.get("type") != "object":
-        issues.append("参数定义不是对象（inputSchema.type 不是 object）")
+        issues.append(t("tool.schemaNotObject"))
     return issues
 
 

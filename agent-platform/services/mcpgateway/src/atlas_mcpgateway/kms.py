@@ -4,6 +4,7 @@ from atlas_kmsclient import KmsClient, KmsError, KmsErrorKind
 
 from .access.identity import outbound_headers
 from .errors import Unavailable
+from .i18n import t
 from .settings import GatewaySettings
 
 __all__ = ["CLIENT_KEY", "UPSTREAM_KEY", "kms_client", "seal"]
@@ -21,5 +22,5 @@ async def seal(kms: KmsClient, code: str, secret: str) -> str:
         return await kms.encrypt(code, secret)
     except KmsError as exc:
         if exc.kind is KmsErrorKind.UNAVAILABLE:
-            raise Unavailable("密钥管理服务暂不可用，稍后再保存", code="KMS_UNAVAILABLE") from exc
-        raise Unavailable(f"密钥管理服务没能加密：{exc}", code="KMS_REJECTED") from exc
+            raise Unavailable(t("kms.saveLater"), code="KMS_UNAVAILABLE") from exc
+        raise Unavailable(t("kms.encryptFailed", exc=exc), code="KMS_REJECTED") from exc

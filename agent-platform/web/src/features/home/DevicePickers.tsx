@@ -1,11 +1,12 @@
 "use client";
 
-import { errorText, Icon } from "@atlas/ui";
+import { errorText, Icon, Rich } from "@atlas/ui";
 import { Alert, Dropdown, Input, Modal, Spin } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { t } from "@/i18n";
 import { type DeviceChoice, useDeviceChoices, useDeviceProjects } from "@/api/devices";
 import chat from "@atlas/chat-ui/src/chat/chat.module.css";
 
@@ -19,8 +20,8 @@ export function preferredDevice(choices: DeviceChoice[]): DeviceChoice | undefin
 }
 
 function blocked(c: DeviceChoice, cliType: string): string {
-  if (!c.online) return "不在线";
-  if (!c.has_cli) return `没装 ${cliType}`;
+  if (!c.online) return t("device.offline");
+  if (!c.has_cli) return t("picker.cliMissing", { cli: cliType });
   return "";
 }
 
@@ -77,7 +78,7 @@ export function DevicePickers({
           selectable: true,
           selectedKeys: device ? [device.id] : [],
           items: [
-            { key: "title", type: "group", label: "在哪台电脑上运行" },
+            { key: "title", type: "group", label: t("picker.whichComputer") },
             ...choices.map((c) => ({
               key: c.id,
               disabled: !c.selectable,
@@ -85,13 +86,13 @@ export function DevicePickers({
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
                   <Dot on={c.online} />
                   {c.name}
-                  {c.is_default && <small style={{ color: "var(--fg-3)" }}>默认</small>}
+                  {c.is_default && <small style={{ color: "var(--fg-3)" }}>{t("agent.default")}</small>}
                   {!c.selectable && <small style={{ color: "var(--fg-3)" }}>{blocked(c, cliType)}</small>}
                 </span>
               ),
             })),
             { type: "divider" },
-            { key: MANAGE_DEVICES, icon: <Icon name="laptop" size={14} />, label: "管理我的设备" },
+            { key: MANAGE_DEVICES, icon: <Icon name="laptop" size={14} />, label: t("picker.manageDevices") },
           ],
           onClick: ({ key }) => {
             if (key === MANAGE_DEVICES) router.push("/devices");
@@ -99,7 +100,7 @@ export function DevicePickers({
           },
         }}
       >
-        <button type="button" className={chat.pill} aria-label="选择电脑">
+        <button type="button" className={chat.pill} aria-label={t("picker.chooseComputer")}>
           <Icon name="laptop" size={14} />
           {device ? (
             <>
@@ -107,7 +108,7 @@ export function DevicePickers({
               {device.name}
             </>
           ) : (
-            "没有可用的电脑"
+            t("picker.noComputer")
           )}
           <Icon name="down" size={13} />
         </button>
@@ -126,19 +127,19 @@ export function DevicePickers({
                 icon: <Icon name="plus" size={14} />,
                 label: (
                   <span>
-                    新目录 <small style={{ color: "var(--fg-3)", fontFamily: "var(--mono)" }}>{defaultProjectDir}/对话 id</small>
+                    <Rich>{t.rich("picker.newDirectoryIn", { path: <small style={{ color: "var(--fg-3)", fontFamily: "var(--mono)" }}>{t("picker.chatIdDirectory", { dir: defaultProjectDir })}</small> })}</Rich>
                   </span>
                 ),
               },
               { type: "divider" },
               ...(projectsQ.isPending
-                ? [{ key: "loading", disabled: true, label: "正在列电脑上的项目…" }]
+                ? [{ key: "loading", disabled: true, label: t("picker.listingProjects") }]
                 : projectsQ.error
                   ? [{ key: "error", disabled: true, label: errorText(projectsQ.error) }]
                   : (projectsQ.data?.roots ?? []).map((r) => ({
                       key: `root:${r.root}`,
                       type: "group" as const,
-                      label: r.root + (r.exists ? "" : "（不存在）"),
+                      label: r.root + (r.exists ? "" : t("picker.missing")),
                       children: r.entries.map((e) => ({
                         key: e.path,
                         icon: <Icon name="folder" size={14} />,
@@ -151,7 +152,7 @@ export function DevicePickers({
                       })),
                     }))),
               { type: "divider" },
-              { key: TYPE_DIR, icon: <Icon name="pencil" size={14} />, label: "输入路径…" },
+              { key: TYPE_DIR, icon: <Icon name="pencil" size={14} />, label: t("picker.enterPath") },
             ],
             onClick: ({ key }) => {
               if (key === NEW_DIR) onChange({ ...value, dir: undefined });
@@ -160,10 +161,10 @@ export function DevicePickers({
             },
           }}
         >
-          <button type="button" className={chat.pill} aria-label="选择项目目录" title={value.dir ?? `${defaultProjectDir}/对话 id`}>
+          <button type="button" className={chat.pill} aria-label={t("picker.chooseDirectory")} title={value.dir ?? t("picker.chatIdDirectory", { dir: defaultProjectDir })}>
             <Icon name="folder" size={14} />
             <span style={{ fontFamily: "var(--mono)", maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis" }}>
-              {value.dir ?? "新目录"}
+              {value.dir ?? t("picker.newDirectory")}
             </span>
             <Icon name="down" size={13} />
           </button>
@@ -172,9 +173,9 @@ export function DevicePickers({
 
       <Modal
         open={typing !== null}
-        title="输入项目目录"
-        okText="使用"
-        cancelText="取消"
+        title={t("picker.enterDirectory")}
+        okText={t("picker.use")}
+        cancelText={t("common.cancel")}
         okButtonProps={{ disabled: !typing?.trim() || !typedOk }}
         onCancel={() => setTyping(null)}
         onOk={() => {
@@ -182,7 +183,7 @@ export function DevicePickers({
           setTyping(null);
         }}
       >
-        <div style={{ fontSize: 12.5, color: "var(--fg-3)", marginBottom: 6 }}>在 {device?.name} 上的路径</div>
+        <div style={{ fontSize: 12.5, color: "var(--fg-3)", marginBottom: 6 }}>{t("picker.pathOn", { name: device?.name })}</div>
         <Input
           autoFocus
           style={{ fontFamily: "var(--mono)" }}
@@ -195,8 +196,8 @@ export function DevicePickers({
             type="error"
             showIcon
             style={{ marginTop: 10 }}
-            message={`不在这台电脑允许的目录里（${roots.join("、") || "没有配置"}）`}
-            description="要用这个目录，先在电脑上把它加进本机策略（~/.atlas/connect.toml 的 allowed_roots），再重启连接器。"
+            message={t("picker.notAllowed", { roots: roots.join(t("common.listSeparator")) || t("common.notConfigured") })}
+            description={t("picker.allowHint")}
           />
         )}
       </Modal>
@@ -214,8 +215,8 @@ export function DeviceHint({ cliType, pick }: { cliType: string; pick: DevicePic
       <Alert
         type="info"
         showIcon
-        message="这个智能体在你自己的电脑上运行，你还没有配对电脑"
-        action={<Link href="/devices">去添加</Link>}
+        message={t("picker.needsPairing")}
+        action={<Link href="/devices">{t("picker.goAdd")}</Link>}
       />
     );
   if (!device?.selectable)
@@ -225,16 +226,16 @@ export function DeviceHint({ cliType, pick }: { cliType: string; pick: DevicePic
         showIcon
         message={
           choices.some((c) => c.online)
-            ? `在线的电脑上没有装 ${cliType}：在电脑上运行 atlas-connect doctor 查看怎么装`
-            : "你的电脑都不在线：在电脑上运行 atlas-connect run 启动连接器"
+            ? t("picker.cliMissingOnAll", { cli: cliType })
+            : t("picker.allOffline")
         }
-        action={<Link href="/devices">我的设备</Link>}
+        action={<Link href="/devices">{t("nav.myDevices")}</Link>}
       />
     );
   return (
     <span style={{ fontSize: 12, color: "var(--fg-3)", display: "inline-flex", gap: 6, alignItems: "center" }}>
       <Icon name="laptop" size={13} />
-      CLI 将以你的身份在「{device.name}」上工作，能读写这台电脑上你能访问的文件；电脑和目录建好对话后不能换
+      {t("picker.cliIdentity", { name: device.name })}
     </span>
   );
 }

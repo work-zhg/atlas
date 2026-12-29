@@ -11,7 +11,8 @@
   },
   "dependencies": {
     "@atlas/api-types": "workspace:*",
-    "@atlas/ui": "workspace:*"
+    "@atlas/ui": "workspace:*",
+    "@atlas/web-core": "workspace:*"
   },
   "peerDependencies": {
     "antd": "^5.22.0",

@@ -12,6 +12,8 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from ..alerts import AlertKind
 from ..catalog import Layer, SourceStatus, TaskGraph
+from ..catalog.names import about, title_of, topic_title
+from ..i18n import t
 from ..release import CheckLevel
 from ..runs import FailureKind, Outcome, RunAttempt, RunStatus, TaskRun
 from ..schedule import Backfill, BackfillPlan, BackfillStatus, Batch, BatchKind, BatchStatus
@@ -222,7 +224,7 @@ class PipelineRoutes:
             topics.append(
                 {
                     "code": topic.code,
-                    "title": topic.title,
+                    "title": topic_title(topic.code, topic.title),
                     "deadline": f"{topic.deadline:%H:%M}",
                     "biz_date": released.biz_date,
                     "released_at": iso(released.released_at),
@@ -286,7 +288,7 @@ class PipelineRoutes:
             "run_uuid": run.run_uuid,
             "batch_uuid": run.batch_uuid,
             "task": task.code if task else None,
-            "title": task.table.title if task else "已下线的任务",
+            "title": title_of(task.table) if task else t("task.offline"),
             "layer": task.table.layer if task else None,
             "biz_date": run.biz_date,
             "status": RunStatus(run.status),
@@ -296,7 +298,7 @@ class PipelineRoutes:
             "finished_at": iso(run.finished_at),
             "progress_at": iso(run.progress_at),
             "failure_kind": FailureKind(run.failure_kind) if run.failure_kind else None,
-            "error": run.error,
+            "error": run.problem,
         }
 
     async def run(self, run_uuid: UUID) -> PipelineRunOut:
@@ -312,7 +314,7 @@ class PipelineRoutes:
                     "code": c.code,
                     "level": CheckLevel(c.level),
                     "passed": c.passed,
-                    "message": c.message,
+                    "message": c.finding,
                 }
                 for c in checks
             ],
@@ -329,7 +331,7 @@ class PipelineRoutes:
             "rows_read": a.rows_read,
             "rows_written": a.rows_written,
             "borrowed_from": a.borrowed_from,
-            "error": a.error,
+            "error": a.problem,
         }
 
     async def tables(self) -> TablesOut:
@@ -341,8 +343,8 @@ class PipelineRoutes:
             "data": [
                 {
                     "code": t.code,
-                    "title": t.table.title,
-                    "description": t.table.description,
+                    "title": title_of(t.table),
+                    "description": about(t.table),
                     "layer": t.table.layer,
                     "published": t.table.published,
                     "latest": dates.get(t.table.table_uuid),
@@ -362,7 +364,7 @@ class PipelineRoutes:
                     "source_uuid": r.source_uuid,
                     "code": r.code,
                     "status": SourceStatus(r.status),
-                    "reason": r.status_reason,
+                    "reason": r.problem,
                     "checked_at": iso(r.checked_at),
                 }
                 for r in rows
@@ -377,7 +379,7 @@ class PipelineRoutes:
                 {
                     "alert_uuid": a.alert_uuid,
                     "kind": AlertKind(a.kind),
-                    "message": a.message,
+                    "message": a.words,
                     "biz_date": a.biz_date,
                     "batch_uuid": a.batch_uuid,
                     "created_at": a.created_at.isoformat(),
@@ -402,7 +404,7 @@ class PipelineRoutes:
             "next_date": b.next_date,
             "with_downstream": b.with_downstream,
             "reason": b.reason,
-            "operator": b.operator,
+            "operator": OperatorStamp.shown(b.operator),
             "status": BackfillStatus(b.status),
             "created_at": b.created_at.isoformat(),
         }

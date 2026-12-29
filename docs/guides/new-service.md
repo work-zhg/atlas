@@ -21,6 +21,8 @@ demo/services/demo/
 │   ├── settings.py           DemoSettings：部署配置 + param 字段
 │   ├── params.py             CONFIG_KEYS：登记进应用配置的全部 key
 │   ├── errors.py             本服务的错误，继承 AppError
+│   ├── i18n.py               t = words("atlas_demo")：给用户看的文字都经过它
+│   ├── locales/              zh-CN.json、en-US.json：每种语言一份词条
 │   ├── wiring.py             组合根：把各领域装起来，外部依赖从这里注入（领域少时直接写在 app.py）
 │   ├── api/                  只做 HTTP：取参数、调领域、拼响应；app.py、deps.py
 │   ├── access/               认人、查权限（用 atlas_ucclient 问用户中心）
@@ -110,7 +112,7 @@ class DemoSettings(ServiceSettings):
 |---|---|
 | 运营中心（开通企业、改系统参数） | [systems.py](../../opscenter/services/opscenter/src/atlas_opscenter/systems.py) 的 `SYSTEMS`、同目录 `settings.py` 的 `demo_url`、[opscenter.json](../../deploy/local/params/opscenter.json) 的地址、[secrets.sh](../../deploy/local/secrets.sh) 的运营密钥；系统参数、系统任务会自动出现在运营中心；还要别的运营页面时，见 [frontend.md](frontend.md) 的「运营页面」 |
 | 用 KMS 加密 | [kms-keys.json](../../deploy/local/kms-keys.json)：密钥编码和调用方 |
-| 用户中心的权限 | 操作码、数据编码由运营人员在运营中心录入；要录什么写进服务 README 的「用户中心登记」 |
+| 用户中心的权限 | 操作码、数据编码由运营人员在运营中心录入；要录什么、英文名叫什么写进服务 README 的「用户中心登记」 |
 | 给数据平台交数据 | 服务里的 `exports.py`，见[数据平台 README](../../dataplatform/services/dataplatform/README.md) |
 | 前端 | 见 [frontend.md](frontend.md) 的「新建一个前端」 |
 

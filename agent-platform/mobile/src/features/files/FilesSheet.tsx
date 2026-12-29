@@ -3,6 +3,8 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import type { Thread } from "@atlas/chat-ui/src/api/types";
 import { relativeTime } from "@atlas/chat-ui/src/lib/format";
+import { byName } from "@atlas/web-core";
+import { t } from "@/i18n";
 import { useDeviceChanges, useDeviceDir, useThreadFiles } from "@/api/queries";
 import { Button, Empty, Icon, Loading, Sheet } from "@/components/ui";
 import { C, F, MONO } from "@/theme";
@@ -34,7 +36,7 @@ function buildTree(files: { path: string; size: number; modified_at?: string | n
     });
   }
   const sort = (n: Node) => {
-    n.children.sort((a, b) => (a.isDir === b.isDir ? a.name.localeCompare(b.name, "zh-CN", { numeric: true }) : a.isDir ? -1 : 1));
+    n.children.sort((a, b) => (a.isDir === b.isDir ? byName(a.name, b.name) : a.isDir ? -1 : 1));
     n.children.forEach(sort);
   };
   sort(root);
@@ -59,7 +61,7 @@ export function FilesSheet({
   const device = thread.device ?? undefined;
   if (device) {
     return (
-      <Sheet open={open} onClose={onClose} title="电脑上的文件" subtitle={<Text style={s.subMono} numberOfLines={1}>{`${device.name} · ${device.project_dir}`}</Text>} tall>
+      <Sheet open={open} onClose={onClose} title={t("files.onComputer")} subtitle={<Text style={s.subMono} numberOfLines={1}>{`${device.name} · ${device.project_dir}`}</Text>} tall>
         <DeviceFiles threadId={thread.id} online={device.status === "online"} enabled={open} onOpenFile={onOpenFile} />
       </Sheet>
     );
@@ -68,13 +70,13 @@ export function FilesSheet({
     <Sheet
       open={open}
       onClose={onClose}
-      title="这个对话的文件"
+      title={t("files.ofChat")}
       subtitle={<Text style={s.subMono} numberOfLines={1}>{thread.workspace_dir}</Text>}
       tall
       footer={
         <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
           <Button icon="external" onPress={onOpenWorkspace}>
-            在工作空间中打开
+            {t("files.openInWorkspace")}
           </Button>
         </View>
       }
@@ -89,7 +91,7 @@ function WorkspaceFiles({ threadId, running, onOpenFile }: { threadId: string; r
   const tree = useMemo(() => buildTree(filesQ.data?.data ?? []), [filesQ.data]);
   const [openDirs, setOpenDirs] = useState<Set<string>>(new Set());
   if (filesQ.isPending) return <Loading />;
-  if (tree.length === 0) return <Empty icon="folder" title="还没有文件">智能体写的文件会出现在这里</Empty>;
+  if (tree.length === 0) return <Empty icon="folder" title={t("files.empty")}>{t("files.appearHere")}</Empty>;
   const rows = (nodes: Node[], depth: number): React.ReactNode[] =>
     nodes.flatMap((n) => {
       if (n.isDir) {
@@ -114,7 +116,7 @@ function WorkspaceFiles({ threadId, running, onOpenFile }: { threadId: string; r
             <Text style={s.name} numberOfLines={1}>
               {n.name}
             </Text>
-            <Text style={s.meta}>{`${n.children.length} 项`}</Text>
+            <Text style={s.meta}>{t("files.items", { count: n.children.length })}</Text>
           </Pressable>,
           ...(isOpen ? rows(n.children, depth + 1) : []),
         ];
@@ -148,8 +150,8 @@ function DeviceFiles({ threadId, online, enabled, onOpenFile }: { threadId: stri
       <View style={s.tabs}>
         {(
           [
-            ["changes", `改动${changesQ.data ? ` ${changesQ.data.entries.length}` : ""}`],
-            ["all", "全部"],
+            ["changes", t("files.changes", { count: changesQ.data ? ` ${changesQ.data.entries.length}` : "" })],
+            ["all", t("common.all")],
           ] as const
         ).map(([v, label]) => (
           <Pressable key={v} style={[s.tab, tab === v && s.tabOn]} onPress={() => setTab(v)}>
@@ -158,13 +160,13 @@ function DeviceFiles({ threadId, online, enabled, onOpenFile }: { threadId: stri
         ))}
       </View>
       {!online ? (
-        <Empty icon="offline" title="电脑不在线">文件在你的电脑上，平台不保存副本。电脑连上后再打开</Empty>
+        <Empty icon="offline" title={t("files.deviceOffline")}>{t("files.deviceOfflineHint")}</Empty>
       ) : tab === "changes" ? (
         changesQ.isPending ? (
           <Loading />
         ) : !changesQ.data || changesQ.data.entries.length === 0 ? (
-          <Empty icon="check" title={changesQ.data?.is_repo === false ? "这个目录不是 git 仓库" : "没有未提交的改动"}>
-            看全部文件请切到「全部」
+          <Empty icon="check" title={changesQ.data?.is_repo === false ? t("files.notGit") : t("files.noChanges")}>
+            {t("files.seeAll")}
           </Empty>
         ) : (
           <ScrollView contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 12 }}>
@@ -182,7 +184,7 @@ function DeviceFiles({ threadId, online, enabled, onOpenFile }: { threadId: stri
                     {baseName(e.path)}
                   </Text>
                   <Text style={s.meta} numberOfLines={1}>
-                    {dirName(e.path) || "项目根目录"}
+                    {dirName(e.path) || t("files.projectRoot")}
                   </Text>
                 </View>
               </Pressable>
@@ -194,7 +196,7 @@ function DeviceFiles({ threadId, online, enabled, onOpenFile }: { threadId: stri
           <DeviceDir threadId={threadId} path="" depth={0} onOpenFile={onOpenFile} />
         </ScrollView>
       )}
-      <Text style={s.foot}>文件在你的电脑上，打开时现读，只读</Text>
+      <Text style={s.foot}>{t("files.liveNote")}</Text>
     </View>
   );
 }
@@ -205,7 +207,7 @@ function DeviceDir({ threadId, path, depth, onOpenFile }: { threadId: string; pa
   if (q.isPending) return <Loading style={{ padding: 12 }} />;
   if (q.isError) return <Text style={[s.meta, { paddingLeft: 8 + depth * 22 }]}>{(q.error as Error).message}</Text>;
   const entries = [...(q.data?.entries ?? [])].sort((a, b) =>
-    a.is_dir === b.is_dir ? a.name.localeCompare(b.name, "zh-CN", { numeric: true }) : a.is_dir ? -1 : 1,
+    a.is_dir === b.is_dir ? byName(a.name, b.name) : a.is_dir ? -1 : 1,
   );
   return (
     <>
@@ -254,7 +256,7 @@ function DeviceDir({ threadId, path, depth, onOpenFile }: { threadId: string; pa
           </Pressable>
         );
       })}
-      {q.data?.truncated && <Text style={[s.meta, { paddingLeft: 8 + depth * 22 }]}>只列出了一部分</Text>}
+      {q.data?.truncated && <Text style={[s.meta, { paddingLeft: 8 + depth * 22 }]}>{t("files.partial")}</Text>}
     </>
   );
 }

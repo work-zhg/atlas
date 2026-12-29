@@ -15,7 +15,9 @@ export {
   type SavedFile,
   type WriteOptions,
 } from "./http";
+export { byName, chooseLocale, isChinese, locale, LOCALE_COOKIE, savedLocale, SOURCE_LOCALE, type Language, type Words } from "./language";
 export { atLeast, higher, type Level } from "./level";
 export { saveFile } from "./save";
+export { clauses, t as commonT, translator, type Parts, type Piece, type Translate, type Values } from "./translate";
 export { typedHttp, type TypedHttp } from "./typed";
 export { UC_API_BASE, csrfHeaders, goLogin, loginUrl, logout, refreshSession, webClient } from "./session";

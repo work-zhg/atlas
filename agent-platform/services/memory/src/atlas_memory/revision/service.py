@@ -13,6 +13,7 @@ from ..content.values import TopicChange, check_origin
 from ..content.versioning import TopicVersioning
 from ..db.models import Entry, MemoryInstance, Revision, Topic
 from ..errors import Conflict
+from ..i18n import t
 from ..instance.registry import InstanceRegistry
 from .log import RevisionFilter, RevisionLog
 from .policies import Erasure, HomeTopic, UndoGuard
@@ -51,9 +52,7 @@ class RevisionService:
         added = [involved[n] for n in rev.added]
         removed = [involved[n] for n in rev.removed]
         if stale := UndoGuard.stale(rev, added, removed):
-            raise Conflict(
-                "这次写入之后又有新的改动，不能直接撤销", code="UNDO_STALE", entries=stale
-            )
+            raise Conflict(t("undo.changedSince"), code="UNDO_STALE", entries=stale)
 
         change = ChangeRecord(
             kind="undo",
@@ -90,7 +89,7 @@ class RevisionService:
     ) -> tuple[Entry, Topic, list[TopicChange]]:
         entry = await self._content.entry(inst, number)
         if entry.status == "active":
-            raise Conflict(f"条目 #{number} 已是有效状态", code="ENTRY_ACTIVE")
+            raise Conflict(t("entry.active", number=number), code="ENTRY_ACTIVE")
         if topic:
             home = await self._content.require_topic(inst, topic)
         else:

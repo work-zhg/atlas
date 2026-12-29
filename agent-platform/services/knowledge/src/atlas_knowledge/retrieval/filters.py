@@ -9,6 +9,7 @@ from qdrant_client import models
 
 from ..dataset.fields import FieldDef, normalize_value
 from ..errors import Invalid
+from ..i18n import t
 
 __all__ = ["RetrievalScope", "Scope"]
 
@@ -36,39 +37,39 @@ class RetrievalScope:
         def walk(e: Any, depth: int) -> dict[str, Any]:
             nonlocal leaves
             if not isinstance(e, dict):
-                raise Invalid("过滤表达式必须是对象")
+                raise Invalid(t("filter.mustBeObject"))
             if depth > _MAX_DEPTH:
-                raise Invalid("过滤表达式嵌套过深")
+                raise Invalid(t("filter.tooDeep"))
             for key in ("and", "or"):
                 if key in e:
                     items = e[key]
                     if not isinstance(items, list) or not items:
-                        raise Invalid(f"{key} 需要非空数组")
+                        raise Invalid(t("filter.needsList", field=key))
                     return {key: [walk(x, depth + 1) for x in items]}
             leaves += 1
             if leaves > _MAX_LEAVES:
-                raise Invalid("过滤条件过多")
+                raise Invalid(t("filter.tooMany"))
             name, op = e.get("field"), e.get("op", "eq")
             if op not in _OPS:
-                raise Invalid(f"不支持的过滤操作：{op}")
+                raise Invalid(t("filter.badOp", op=op))
             f = fields.get(str(name))
             if f is None:
-                raise Invalid(f"没有元数据字段：{name}")
+                raise Invalid(t("filter.noField", field=name))
             value = e.get("value")
             if op == "exists":
                 return {"field": f.name, "op": op, "value": bool(True if value is None else value)}
             if op == "in":
                 if not isinstance(value, list) or not value:
-                    raise Invalid("in 的值必须是非空数组")
+                    raise Invalid(t("filter.inNeedsList"))
                 return {"field": f.name, "op": op, "value": normalize_value(f, value)}
             if op in ("gt", "gte", "lt", "lte", "range"):
                 if f.type not in ("number", "date"):
-                    raise Invalid(f"字段 {f.name} 不是数字或日期，不能比较大小")
+                    raise Invalid(t("filter.notComparable", field=f.name))
                 bounds = value if op == "range" else {op: value}
                 if not isinstance(bounds, dict) or not bounds:
-                    raise Invalid("range 的值必须是 {gte / gt / lte / lt: 值}")
+                    raise Invalid(t("filter.rangeObject"))
                 if set(bounds) - {"gt", "gte", "lt", "lte"}:
-                    raise Invalid("range 只支持 gt / gte / lt / lte")
+                    raise Invalid(t("filter.rangeKeys"))
                 return {
                     "field": f.name,
                     "op": "range",

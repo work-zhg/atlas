@@ -14,6 +14,7 @@ from . import wiring
 from .access.usercenter import UserCenter
 from .db.models import ApiKey, McpPlatformService, McpService
 from .db.session import get_sessionmaker
+from .i18n import t
 from .settings import GatewaySettings
 from .upstream.gateway import UpstreamGateway
 
@@ -49,7 +50,7 @@ async def refresh_due(
 
 class ToolRefresh(Job):
     type = "mcpgateway.tool_refresh"
-    description = "刷新 MCP 工具定义"
+    description = t("job.refresh")
 
     def __init__(
         self,
@@ -112,7 +113,7 @@ async def _rewrap(job: RewrapJob, session: AsyncSession, model: Any, column: str
 
 class KmsRewrap(Job):
     type = "mcpgateway.kms_rewrap"
-    description = "KMS 轮换以后，把上游凭据、智能体 Key 原文换成主版本加密的"
+    description = t("job.rewrap")
 
     def __init__(self, kms: KmsClient) -> None:
         self._kms = kms

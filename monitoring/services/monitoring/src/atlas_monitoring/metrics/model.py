@@ -7,12 +7,13 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
-from atlas_servicekit import JSONType, UTCDateTime, UUIDType
+from atlas_servicekit import JSONType, JSONTypeNullable, SpokenText, UTCDateTime, UUIDType
 from sqlalchemy import Integer, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Timestamps, pk
 from ..errors import Invalid
+from ..i18n import t
 
 __all__ = [
     "Cell",
@@ -78,20 +79,20 @@ class MetricSpec:
     def shape(self, result: QueryResult) -> list[Row]:
         found, wanted = {c.name for c in result.columns}, {*self.dimensions, *self.values}
         if missing := sorted(wanted - found):
-            raise Invalid("RESULT_SHAPE", f"查询结果缺少字段：{'、'.join(missing)}")
+            raise Invalid("RESULT_SHAPE", t("result.missingColumns", missing=list(missing)))
         if extra := sorted(found - wanted):
-            raise Invalid("RESULT_SHAPE", f"未设置为分组字段或数值字段：{'、'.join(extra)}")
+            raise Invalid("RESULT_SHAPE", t("result.extraColumns", extra=list(extra)))
         numeric = {c.name for c in result.columns if c.numeric}
         if words := [v for v in self.values if v not in numeric]:
-            raise Invalid("RESULT_SHAPE", f"「{'、'.join(words)}」不是数字，不能作为数值字段")
+            raise Invalid("RESULT_SHAPE", t("result.notNumber", words=list(words)))
         rows: list[Row] = []
         seen: set[str] = set()
         for row in result.rows:
             labels = {d: _word(row[d]) for d in self.dimensions}
             key = object_key(self.dimensions, labels)
             if key in seen:
-                name = " / ".join(labels.values()) or "全平台"
-                raise Invalid("RESULT_SHAPE", f"「{name}」返回多行，请在查询中按分组字段汇总")
+                name = " / ".join(labels.values()) or t("object.whole")
+                raise Invalid("RESULT_SHAPE", t("result.manyRows", name=name))
             seen.add(key)
             rows.append({**labels, **{v: row[v] for v in self.values}})
         return rows
@@ -144,6 +145,8 @@ class Metric(Timestamps, Base):
     ok_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     failures: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable)
+    problem = SpokenText("error", "error_text")
     elapsed_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     data_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     series: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

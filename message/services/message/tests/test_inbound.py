@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 from atlas_jobs import JobContext, NoParams
-from conftest import OTHER_UID, TENANT, UID, World
+from conftest import ADMIN, OTHER_UID, TENANT, UID, World
 
 
 async def test_unknown_person_is_asked_to_verify_then_message_goes_through(world: World) -> None:
@@ -23,6 +23,20 @@ async def test_unknown_person_is_asked_to_verify_then_message_goes_through(world
     assert (body["bot_id"], body["chat_kind"]) == (bot, "single")
     code = next(r for r in world.rows("msg_inbound") if r["status"] == "ignored")
     assert code["raw"] is None
+
+
+async def test_the_bot_speaks_the_language_of_the_person(world: World) -> None:
+    bot = await world.add_bot()
+    world.locales[ADMIN] = "en-US"
+    await world.say(bot, "hello")
+    assert "获取 6 位验证码" not in world.ding.texts()[-1]
+    assert "get a 6-digit code" in world.ding.texts()[-1], "还不认识：用创建机器人的人的语言"
+    await world.link(bot)
+    assert world.ding.texts()[-1] == "验证通过，以后可以直接和我对话。"
+    world.locales[OTHER_UID] = "en-US"
+    world.locales[ADMIN] = "zh-CN"
+    await world.link(bot, OTHER_UID, staff="staff2", conversation="cid-2")
+    assert world.ding.texts()[-1] == "You are verified. You can talk to me directly from now on."
 
 
 async def test_verified_person_goes_straight_through(world: World) -> None:
@@ -119,7 +133,7 @@ async def test_what_cannot_be_read_is_listed(world: World) -> None:
     await world.say(bot, "", msgtype="picture", content={"downloadCode": "x"})
     await world.say(bot, "", msgtype="audio", content={"recognition": "帮我请假"})
     first, second = world.system.bodies()
-    assert (first["text"], first["skipped"]) == ("", ["图片"])
+    assert (first["text"], first["skipped"]) == ("", ["picture"])
     assert (second["text"], second["skipped"]) == ("帮我请假", [])
 
 

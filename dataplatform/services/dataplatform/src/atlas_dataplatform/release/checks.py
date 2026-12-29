@@ -7,7 +7,11 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import ClassVar
 
+from atlas_base import joined
+
 from ..catalog import TableInfo, TotalRule
+from ..catalog.names import title_of
+from ..i18n import t
 from ..warehouse import Slice, Staging, Warehouse
 from .model import Filled
 
@@ -49,7 +53,7 @@ class CheckReport:
         return [r for r in self.results if not r.passed and r.level is CheckLevel.WARN]
 
     def describe(self) -> str:
-        return "；".join(
+        return joined(
             r.message for r in self.results if not r.passed and r.level is CheckLevel.BLOCK
         )
 
@@ -104,12 +108,12 @@ class RowCount(Check):
     async def run(self, ctx: CheckContext) -> list[CheckResult]:
         assert ctx.filled.source_rows is not None
         low, high = sorted(ctx.filled.source_rows)
-        want = f"{low}" if low == high else f"{low}～{high}"
+        want = f"{low}" if low == high else f"{low}–{high}"
         return [
             self.result(
                 low <= ctx.rows <= high,
-                ok=f"行数与来源一致：{ctx.rows} 行",
-                bad=f"行数不一致：来源 {want} 行，同步 {ctx.rows} 行",
+                ok=t("check.rowsMatch", rows=ctx.rows),
+                bad=t("check.rowsDiffer", want=want, rows=ctx.rows),
                 expected=low if ctx.rows < low else high,
                 actual=ctx.rows,
             )
@@ -127,9 +131,8 @@ class NotShrunk(Check):
         return [
             self.result(
                 ctx.rows >= ctx.current_rows,
-                ok=f"行数未减少：{ctx.rows} 行，已发布 {ctx.current_rows} 行",
-                bad=f"业务库仅有 {ctx.rows} 行，少于已发布的 {ctx.current_rows} 行，"
-                "可能已清理历史数据，未覆盖",
+                ok=t("check.rowsKept", rows=ctx.rows, current_rows=ctx.current_rows),
+                bad=t("check.rowsShrunk", rows=ctx.rows, current_rows=ctx.current_rows),
                 expected=ctx.current_rows,
                 actual=ctx.rows,
             )
@@ -146,8 +149,8 @@ class PrimaryKey(Check):
         return [
             self.result(
                 not dup and not empty,
-                ok="主键唯一且不为空",
-                bad=f"主键 {', '.join(key)}：{dup} 组重复，{empty} 行为空",
+                ok=t("check.keyOk"),
+                bad=t("check.keyBad", key=list(key), dup=dup, empty=empty),
                 expected=0,
                 actual=dup + empty,
             )
@@ -162,8 +165,8 @@ class TenantId(Check):
         return [
             self.result(
                 not empty,
-                ok="企业 ID 完整",
-                bad=f"{empty} 行缺少企业 ID",
+                ok=t("check.tenantOk"),
+                bad=t("check.tenantBad", empty=empty),
                 expected=0,
                 actual=empty,
             )
@@ -190,8 +193,14 @@ class TotalMatch(Check):
             out.append(
                 self.result(
                     want == got,
-                    ok=f"{rule.column} 合计与 {rule.upstream} 一致：{got}",
-                    bad=f"{rule.column} 合计为 {got}，{rule.upstream} 为 {want}",
+                    ok=t("check.totalMatch", column=rule.column, upstream=rule.upstream, got=got),
+                    bad=t(
+                        "check.totalDiffer",
+                        column=rule.column,
+                        upstream=rule.upstream,
+                        got=got,
+                        want=want,
+                    ),
                     expected=want,
                     actual=got,
                 )
@@ -207,8 +216,8 @@ class Documented(Check):
         return [
             self.result(
                 not missing,
-                ok="表和字段说明完整",
-                bad=f"缺少说明：{', '.join(missing)}",
+                ok=t("check.documented"),
+                bad=t("check.undocumented", missing=list(missing)),
             )
         ]
 
@@ -229,9 +238,19 @@ class Fluctuation(Check):
         return [
             self.result(
                 average / 2 <= ctx.rows <= average * 2,
-                ok=f"行数正常：{ctx.rows} 行，前 {len(ctx.recent_rows)} 天平均 {average:.0f} 行",
-                bad=f"{ctx.table.title} 有 {ctx.rows} 行，"
-                f"前 {len(ctx.recent_rows)} 天平均 {average:.0f} 行",
+                ok=t(
+                    "check.volumeOk",
+                    rows=ctx.rows,
+                    count=len(ctx.recent_rows),
+                    average=f"{average:.0f}",
+                ),
+                bad=t(
+                    "check.volumeOdd",
+                    title=title_of(ctx.table),
+                    rows=ctx.rows,
+                    count=len(ctx.recent_rows),
+                    average=f"{average:.0f}",
+                ),
                 expected=average.quantize(Decimal("1")),
                 actual=ctx.rows,
             )

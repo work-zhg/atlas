@@ -5,6 +5,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from atlas_base import localize
+
 from ...shared.kernel import (
     ErrorCategory,
     GatewayError,
@@ -374,7 +376,7 @@ class AnthropicCodec:
             "type": "error",
             "error": {
                 "type": _ANTHROPIC_ERROR_TYPE[err.category],
-                "message": err.message,
+                "message": localize(err.message),
                 "category": err.category.value,
             },
         }
@@ -503,7 +505,7 @@ class OpenAICodec:
     def error_body(self, err: GatewayError) -> dict[str, Any]:
         return {
             "error": {
-                "message": err.message,
+                "message": localize(err.message),
                 "type": _OPENAI_ERROR_TYPE[err.category],
                 "code": err.category.value,
             }

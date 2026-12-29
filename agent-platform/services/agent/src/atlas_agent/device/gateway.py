@@ -10,6 +10,7 @@ from urllib.parse import urlencode, urlparse
 import httpx
 from atlas_servicekit import internal_client
 
+from ..i18n import t
 from ..settings import Settings
 
 __all__ = [
@@ -159,14 +160,12 @@ class DeviceGateway:
     async def revoke(self, thread_uuid: str) -> None:
         resp = await self._request("DELETE", f"{self._base}/internal/sessions/{thread_uuid}")
         if resp.status_code not in (200, 204, 404):
-            raise GatewayUnavailable(f"作废会话登记失败（{resp.status_code}）")
+            raise GatewayUnavailable(t("device.revokeFailed", status_code=resp.status_code))
 
-    async def disconnect(self, device_uuid: str, reason: str) -> None:
+    async def disconnect(self, device_uuid: str) -> None:
         status = await self.presence(device_uuid)
         base = status.instance.rstrip("/") if status is not None else self._base
-        await self._request(
-            "POST", f"{base}/internal/devices/{device_uuid}/disconnect", json={"reason": reason}
-        )
+        await self._request("POST", f"{base}/internal/devices/{device_uuid}/disconnect", json={})
 
     async def files(self, status: DeviceStatus, op: str, **params: Any) -> FileResponse:
         body = {"op": op, **{k: v for k, v in params.items() if v is not None}}
@@ -177,7 +176,7 @@ class DeviceGateway:
             resp = await client.send(request, stream=True)
         except httpx.HTTPError as exc:
             await client.aclose()
-            raise GatewayUnavailable(f"连不上设备网关：{exc}") from exc
+            raise GatewayUnavailable(t("device.gatewayUnreachable", exc=exc)) from exc
         headers = dict(resp.headers)
         if op == "fetch" and resp.status_code in (200, 206):
 
@@ -203,7 +202,7 @@ class DeviceGateway:
             async with self._client(timeout=httpx.Timeout(self._timeout, read=150.0)) as client:
                 resp = await client.post(url, json=body, headers=self._headers())
         except httpx.HTTPError as exc:
-            raise GatewayUnavailable(f"连不上设备网关：{exc}") from exc
+            raise GatewayUnavailable(t("device.gatewayUnreachable", exc=exc)) from exc
         return resp.status_code, _decode(resp.content)
 
     def view_url(self, status: DeviceStatus, thread_uuid: str, screen: str) -> tuple[str, str]:
@@ -225,27 +224,31 @@ class DeviceGateway:
 
     async def _request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
         if not self._base:
-            raise GatewayUnavailable("这个部署没有设备网关（DEVICE_GATEWAY_URL 未配置）")
+            raise GatewayUnavailable(t("device.noGateway"))
         try:
             async with self._client() as client:
                 resp = await client.request(method, url, headers=self._headers(), **kwargs)
         except httpx.HTTPError as exc:
-            raise GatewayUnavailable(f"连不上设备网关：{exc}") from exc
+            raise GatewayUnavailable(t("device.gatewayUnreachable", exc=exc)) from exc
         if resp.status_code >= 500:
-            raise GatewayUnavailable(f"设备网关返回 {resp.status_code}：{resp.text[:200]}")
+            raise GatewayUnavailable(
+                t("device.gatewayStatus", status_code=resp.status_code, resp=resp.text[:200])
+            )
         return resp
 
 
 def _json(resp: httpx.Response) -> dict[str, Any]:
     if resp.status_code >= 400:
-        raise GatewayUnavailable(f"设备网关返回 {resp.status_code}：{resp.text[:200]}")
+        raise GatewayUnavailable(
+            t("device.gatewayStatus", status_code=resp.status_code, resp=resp.text[:200])
+        )
     data = resp.json()
     return data if isinstance(data, dict) else {}
 
 
 def message_of(body: Any) -> str:
     said = body.get("message") if isinstance(body, dict) else None
-    return str(said or "电脑没有回答")
+    return str(said or t("device.noAnswer"))
 
 
 def _decode(raw: bytes) -> Any:

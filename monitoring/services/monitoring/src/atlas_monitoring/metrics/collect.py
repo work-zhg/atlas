@@ -6,13 +6,14 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from atlas_base import utcnow
+from atlas_base import dump_text, utcnow
 from atlas_jobs import Job, JobContext, NoParams
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.session import Sessions
 from ..errors import Invalid, MonitoringError
+from ..i18n import t
 from ..settings import MonitoringSettings
 from .analytics import AnalyticsDb
 from .board import SnapshotBoard
@@ -49,7 +50,7 @@ class MetricStore:
         elif row.spec != spec.json():
             row.ok_at, row.rows, row.series = None, [], 0
         row.name, row.version, row.spec = name, version, spec.json()
-        row.next_run_at, row.running_until, row.failures, row.error = now, None, 0, None
+        row.next_run_at, row.running_until, row.failures, row.problem = now, None, 0, None
 
     @staticmethod
     async def disable(session: AsyncSession, config_uuid: UUID) -> None:
@@ -93,6 +94,7 @@ class MetricStore:
             ok_at=self._clock(),
             failures=0,
             error=None,
+            error_text=None,
             elapsed_ms=result.elapsed_ms,
             data_at=result.data_at,
             series=len(rows) * len(MetricSpec.read(metric.spec).values),
@@ -100,7 +102,9 @@ class MetricStore:
         )
 
     async def fail(self, metric: Metric, error: str) -> None:
-        await self._finish(metric, failures=metric.failures + 1, error=error)
+        await self._finish(
+            metric, failures=metric.failures + 1, error=error, error_text=dump_text(error)
+        )
 
     async def _finish(self, metric: Metric, **values: object) -> None:
         async with self._sessions() as s, s.begin():
@@ -117,7 +121,7 @@ class MetricStore:
 
 class CollectJob(Job):
     type = "monitoring.collect"
-    description = "到点去分析库查数，结果放在指标端口上"
+    description = t("job.runQueries")
 
     def __init__(
         self,
@@ -152,14 +156,16 @@ class CollectJob(Job):
                 if others + len(rows) * len(spec.values) > self._settings.max_series:
                     raise Invalid(
                         "TOO_MANY_SERIES",
-                        f"时间序列超过总上限 {self._settings.max_series:,} 条，"
-                        "在 SQL 里只挑接近上限的",
+                        t(
+                            "sql.tooManySeries",
+                            most=f"{self._settings.max_series:,}",
+                        ),
                     )
             except MonitoringError as exc:
                 logger.warning("告警配置「%s」没跑成：%s", metric.name, exc.message)
                 await self._store.fail(metric, exc.message)
             except Exception:
                 logger.exception("告警配置「%s」没跑成", metric.name)
-                await self._store.fail(metric, "平台内部出错，请看日志")
+                await self._store.fail(metric, t("system.internal"))
             else:
                 await self._store.succeed(metric, result, rows)

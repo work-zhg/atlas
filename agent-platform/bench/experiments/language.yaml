@@ -1,0 +1,18 @@
+# 回答用什么语言（agent-platform/doc/design/i18n-design.html「智能体的回答」）：language 任务集 5 题，各 3 次。
+#
+# ★ 每题看两件事：事情做对了没有（校验脚本），回答用对语言没有（expect 里的 reply_chinese_pct）。
+#   reply_chinese_pct 是最后一条回答里中文字占的比例，代码不算；没有文字可判断时记 50，两种要求都不通过。
+# ★ 中文题的得分有没有下降看 agent-baseline：改了语言提示以后两个都要跑。
+name: language
+suites: [language]
+trials: 3
+concurrency: 3
+approval_policy: approve_all
+variants:
+  native-full:
+    description: 原生：文件 + Shell + 待办
+    agent:
+      system_prompt: 你在一个带 Linux 沙箱的工作区里完成用户的任务。直接动手做，做完自己验证，最后用一两句话说明结果。
+      model: {model: deepseek-chat, provider: anthropic}
+      tool_names: [filesystem, bash, write_todos]
+      limits: {max_steps: 80}

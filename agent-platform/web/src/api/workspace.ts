@@ -3,6 +3,7 @@
 import { apiUrl, csrfHeaders, saveFile, toApiError } from "@atlas/web-core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { t } from "@/i18n";
 import { API_BASE, http } from "@/lib/http";
 
 export type {
@@ -114,7 +115,7 @@ export function uploadWorkspaceFile(path: string, file: File, onProgress?: (p: n
       if (xhr.status >= 200 && xhr.status < 300) return resolve();
       void toApiError(new Response(xhr.responseText, { status: xhr.status })).then((e) => reject(e));
     };
-    xhr.onerror = () => reject(new Error("网络错误，上传没有完成"));
+    xhr.onerror = () => reject(new Error(t("upload.networkFailed")));
     xhr.send(file);
   });
 }
@@ -128,5 +129,5 @@ export function downloadWorkspaceFile(path: string): Promise<void> {
 }
 
 export function downloadWorkspaceZip(path: string): Promise<void> {
-  return saveAs("/v1/workspace/zip", path, `${path.split("/").pop() || "工作空间"}.zip`);
+  return saveAs("/v1/workspace/zip", path, `${path.split("/").pop() || t("workspace.title")}.zip`);
 }

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..db.models import Document, TenantCapacity
 from ..errors import Conflict
+from ..i18n import t
 from ..params import CONFIG_KEYS, DEFAULT_STORAGE_MB
 
 __all__ = [
@@ -80,8 +81,12 @@ class KnowledgeCapacity:
         u = await self.usage(session)
         if u.quota_bytes is not None and u.used_bytes + incoming > u.quota_bytes:
             raise StorageQuotaExceeded(
-                "本企业的知识库存储配额已满："
-                f"已用 {_mb(u.used_bytes)}，本次 {_mb(incoming)}，配额 {_mb(u.quota_bytes)}",
+                t(
+                    "quota.full",
+                    used=_mb(u.used_bytes),
+                    incoming=_mb(incoming),
+                    quota=_mb(u.quota_bytes),
+                ),
                 used_bytes=u.used_bytes,
                 quota_bytes=u.quota_bytes,
             )

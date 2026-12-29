@@ -5,6 +5,7 @@ from enum import IntEnum
 from typing import Any, Literal, cast
 
 from ..errors import Invalid
+from ..i18n import t
 
 __all__ = ["GrantLevel", "Level", "LevelName", "grant_level", "highest", "level_name"]
 
@@ -19,7 +20,9 @@ class Level(IntEnum):
 
     @property
     def label(self) -> str:
-        return {Level.READ: "只读", Level.WRITE: "读写", Level.OWNER: "Owner"}[self]
+        return {Level.READ: t("level.read"), Level.WRITE: t("level.write"), Level.OWNER: "Owner"}[
+            self
+        ]
 
     @classmethod
     def parse(cls, value: Any) -> Level:
@@ -27,7 +30,7 @@ class Level(IntEnum):
             return cls(value)
         level = cls.__members__.get(str(value or "").upper())
         if level is None:
-            raise Invalid("LEVEL_INVALID", "权限级别只能是 READ / WRITE / OWNER")
+            raise Invalid("LEVEL_INVALID", t("level.invalid"))
         return level
 
 

@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..errors import Conflict, Invalid, NotFound
+from ..i18n import t
 from ..material import MaterialVault
 from .model import Key, KeyStatus, KeyVersion, RotationPolicy
 from .repository import KeyRepository
@@ -32,25 +33,25 @@ class KeyLifecycle:
     async def _locked(self, key_uuid: UUID) -> Key:
         key = await self.repo.by_uuid(key_uuid, lock=True)
         if key is None:
-            raise NotFound("KEY_NOT_FOUND", "密钥不存在")
+            raise NotFound("KEY_NOT_FOUND", t("key.notFound"))
         return key
 
     @staticmethod
     def _version(key: Key, n: int) -> KeyVersion:
         v = key.version(n)
         if v is None:
-            raise NotFound("VERSION_NOT_FOUND", f"{key.code} 的版本 v{n} 不存在")
+            raise NotFound("VERSION_NOT_FOUND", t("version.notFound", key_code=key.code, n=n))
         return v
 
     async def create(self, code: str, purpose: str, actor: UUID | None, now: datetime) -> Key:
         key = Key.new(code, purpose, actor, now)
         if await self.repo.by_code(key.code) is not None:
-            raise Conflict("KEY_EXISTS", f"密钥 {key.code} 已存在")
+            raise Conflict("KEY_EXISTS", t("key.exists", key_code=key.code))
         self.repo.add(key)
         try:
             await self.session.flush()
         except IntegrityError as exc:
-            raise Conflict("KEY_EXISTS", f"密钥 {key.code} 已存在") from exc
+            raise Conflict("KEY_EXISTS", t("key.exists", key_code=key.code)) from exc
         await self.vault.new_material(key.key_uuid, 1)
         return key
 
@@ -74,7 +75,9 @@ class KeyLifecycle:
         key = await self._locked(key_uuid)
         status = KeyStatus.ENABLED if enabled else KeyStatus.DISABLED
         if key.status == status.value:
-            raise Conflict("KEY_STATE", "密钥已" + ("启用" if enabled else "停用"))
+            raise Conflict(
+                "KEY_STATE", t("key.alreadyEnabled") if enabled else t("key.alreadyDisabled")
+            )
         key.status = status.value
         return key
 
@@ -99,7 +102,7 @@ class KeyLifecycle:
     ) -> tuple[Key, KeyVersion]:
         lo, hi = self.destroy_days
         if not lo <= days <= hi:
-            raise Invalid("DESTROY_DAYS", f"等待期必须在 {lo} 到 {hi} 天之间")
+            raise Invalid("DESTROY_DAYS", t("version.destroyDays", lo=lo, hi=hi))
         key = await self._locked(key_uuid)
         v = self._version(key, n)
         v.schedule_destroy(now + timedelta(days=days), actor, now)

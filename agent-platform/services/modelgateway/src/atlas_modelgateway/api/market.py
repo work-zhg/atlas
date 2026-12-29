@@ -5,7 +5,8 @@ from decimal import Decimal
 from typing import Annotated, Any, TypedDict
 from uuid import UUID
 
-from atlas_opsapi import OperatorStamp
+from atlas_opsapi import OperatorName, OperatorStamp
+from atlas_servicekit import Said
 from atlas_tenancy import TenantScope
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
@@ -66,7 +67,7 @@ class MarketModelOut(BaseModel):
     caps: CapsIO
     price: PriceIO
     status: MarketStatus
-    status_text: str
+    status_text: Said
     delist_reason: str | None = None
     limit: LimitIO
     adoption: AdoptionOut | None = None
@@ -81,7 +82,7 @@ class UpstreamOut(BaseModel):
     param_style: str = "standard"
     secret_masked: str | None = None
     checked_at: datetime | None = None
-    check_error: str = ""
+    check_error: Said = ""
 
 
 class OpsMarketModelOut(MarketModelOut):
@@ -90,7 +91,7 @@ class OpsMarketModelOut(MarketModelOut):
     default_adopt: bool
     upstream: UpstreamOut
     created_at: datetime
-    updated_by: str = ""
+    updated_by: OperatorName = ""
 
 
 def _price_io(raw: dict[str, Any]) -> PriceIO:
@@ -142,7 +143,7 @@ def _ops_out(m: GwMarketModel) -> OpsMarketModelOut:
             param_style=m.param_style,
             secret_masked=f"…{m.secret_tail}" if m.secret_tail else None,
             checked_at=m.checked_at,
-            check_error=m.check_error,
+            check_error=m.check_problem,
         ),
         created_at=m.created_at,
         updated_by=m.updated_by,

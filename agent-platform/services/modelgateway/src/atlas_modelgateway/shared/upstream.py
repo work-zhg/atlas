@@ -7,9 +7,11 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
+from atlas_base import said
 from atlas_netguard import AddressBlocked, AddressPolicy, AddressUnresolvable, IPAddress, pin
 from atlas_netguard import AddressGuard as _NetGuard
 
+from ..i18n import t
 from .kernel import Egress, FailureKind, UpstreamFailure
 
 logger = logging.getLogger(__name__)
@@ -41,9 +43,9 @@ class AddressGuard:
         try:
             return await self._guard.resolve(host, port)
         except AddressBlocked as exc:
-            raise _overloaded(f"上游地址 {exc}") from exc
+            raise _overloaded(t("upstream.refused", reason=said(exc))) from exc
         except AddressUnresolvable as exc:
-            raise _overloaded(f"上游地址{exc}") from exc
+            raise _overloaded(t("upstream.refused", reason=said(exc))) from exc
 
     async def check(self, url: str) -> None:
         if not self._enabled:
@@ -51,18 +53,22 @@ class AddressGuard:
         parts = urlsplit(url)
         host = parts.hostname or ""
         if not host:
-            raise _overloaded(f"上游地址 {url!r} 里没有主机名")
+            raise _overloaded(t("upstream.urlNoHost", url=url))
         await self.resolve(host, parts.port or (443 if parts.scheme == "https" else 80))
 
     def check_proxy(self, url: str) -> None:
         reason = self.validate_static(url)
         if reason:
-            raise _overloaded(f"上游地址 {urlsplit(url).hostname or url!r}：{reason}，不连")
+            raise _overloaded(_refused(urlsplit(url).hostname or url, reason))
 
     def validate_static(self, url: str) -> str | None:
         if not self._enabled:
-            return None if urlsplit(url).hostname else "地址里没有主机名"
+            return None if urlsplit(url).hostname else t("upstream.noHost")
         return self._guard.static_reason(url)
+
+
+def _refused(host: str, reason: str) -> str:
+    return t("upstream.hostRefused", host=host, reason=reason)
 
 
 class UpstreamClient:
@@ -119,7 +125,7 @@ class UpstreamClient:
     async def _precheck(self, url: str, egress: Egress) -> None:
         parts = urlsplit(url)
         if parts.scheme not in ("http", "https") or not parts.hostname:
-            raise _overloaded(f"上游地址 {url!r} 不合法")
+            raise _overloaded(t("upstream.badUrl", url=url))
         use_proxy = (
             egress is Egress.PROXY and self._proxy is not None and not self._custom_transport
         )
@@ -129,7 +135,7 @@ class UpstreamClient:
             else:
                 reason = self.guard.validate_static(url)
                 if reason:
-                    raise _overloaded(f"上游地址 {parts.hostname}：{reason}，不连")
+                    raise _overloaded(_refused(parts.hostname, reason))
             return
         if self._custom_transport or not isinstance(self.guard, AddressGuard):
             await self.guard.check(url)
@@ -168,11 +174,15 @@ class UpstreamClient:
         except UpstreamError:
             raise
         except TimeoutError as exc:
-            raise _overloaded("等不到上游的回答（超时）", timeout=True) from exc
+            raise _overloaded(t("call.upstreamTimeout"), timeout=True) from exc
         except httpx.TimeoutException as exc:
-            raise _overloaded(f"等不到上游的回答（{type(exc).__name__}）", timeout=True) from exc
+            raise _overloaded(
+                t("upstream.timeout", reason=type(exc).__name__), timeout=True
+            ) from exc
         except httpx.HTTPError as exc:
-            raise _overloaded(f"连不上上游：{type(exc).__name__}: {exc}") from exc
+            raise _overloaded(
+                t("upstream.unreachable", reason=f"{type(exc).__name__}: {exc}")
+            ) from exc
 
     @staticmethod
     async def _send_once(

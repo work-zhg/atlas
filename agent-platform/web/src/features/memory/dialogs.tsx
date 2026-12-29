@@ -4,13 +4,14 @@ import { errorText } from "@atlas/ui";
 import { App, Form, Input, Modal, Radio, Select, Switch } from "antd";
 import { useEffect, useState } from "react";
 
+import { t } from "@/i18n";
 import { memoryApi, useMemoryMutation } from "@/api/memories";
 import type { MemoryEntry, MemoryTopic } from "@/api/types";
 
 const NEW_TOPIC = "__new__";
 
 function topicOptions(topics: MemoryTopic[]) {
-  return topics.map((t) => ({ value: t.code, label: t.resident ? `${t.code}（常驻）` : t.code }));
+  return topics.map((topic) => ({ value: topic.code, label: topic.resident ? t("memory.residentTopic", { code: topic.code }) : topic.code }));
 }
 
 export function AddEntryModal({
@@ -46,7 +47,7 @@ export function AddEntryModal({
         topic_description: creating ? v.description.trim() : undefined,
         resident: creating ? v.resident : undefined,
       });
-      message.success(`已记住 #${r.number}`);
+      message.success(t("memory.remembered", { number: r.number }));
       onClose();
     } catch (e) {
       message.error(errorText(e));
@@ -54,38 +55,38 @@ export function AddEntryModal({
   }
 
   return (
-    <Modal title="添加记忆" open={open} onCancel={onClose} onOk={submit} okText="保存" confirmLoading={add.isPending}>
+    <Modal title={t("memory.add")} open={open} onCancel={onClose} onOk={submit} okText={t("common.save")} confirmLoading={add.isPending}>
       <Form form={form} layout="vertical" requiredMark={false}>
         <Form.Item
           name="content"
-          label="内容"
-          extra="一条只写一个事实，用陈述句，单独拿出来也能看懂；日期写成绝对日期，例如「2026-10 起 JS 项目改用 bun」"
-          rules={[{ required: true, whitespace: true, message: "写下要记住的内容" }]}
+          label={t("common.content")}
+          extra={t("memory.contentHint")}
+          rules={[{ required: true, whitespace: true, message: t("memory.contentRequired") }]}
         >
           <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={4000} />
         </Form.Item>
-        <Form.Item name="topic" label="主题">
-          <Select options={[...topicOptions(topics), { value: NEW_TOPIC, label: "＋ 新建主题" }]} />
+        <Form.Item name="topic" label={t("memory.topic")}>
+          <Select options={[...topicOptions(topics), { value: NEW_TOPIC, label: t("memory.newTopic") }]} />
         </Form.Item>
         {target === NEW_TOPIC && (
           <>
             <Form.Item
               name="newTopic"
-              label="主题编码"
-              extra="写成「大类-细分」，例如 编码-java"
-              rules={[{ required: true, whitespace: true, message: "给主题起个编码" }]}
+              label={t("memory.topicCode")}
+              extra={t("memory.topicCodeHint")}
+              rules={[{ required: true, whitespace: true, message: t("memory.topicCodeRequired") }]}
             >
               <Input maxLength={64} />
             </Form.Item>
             <Form.Item
               name="description"
-              label="收什么、不收什么"
-              extra="智能体靠它判断写到哪个主题、要不要加载"
-              rules={[{ required: true, whitespace: true, message: "写一句主题说明" }]}
+              label={t("memory.topicScope")}
+              extra={t("memory.topicScopeHint")}
+              rules={[{ required: true, whitespace: true, message: t("memory.topicScopeRequired") }]}
             >
               <Input maxLength={300} />
             </Form.Item>
-            <Form.Item name="resident" label="常驻" valuePropName="checked" extra="每次对话都用得上的（身份、沟通偏好）才常驻">
+            <Form.Item name="resident" label={t("memory.resident")} valuePropName="checked" extra={t("memory.residentHint")}>
               <Switch />
             </Form.Item>
           </>
@@ -123,7 +124,7 @@ export function CorrectEntryModal({
         content: v.content.trim(),
         topic: v.topic !== entry.topic ? v.topic : undefined,
       });
-      message.success(`已更正：#${entry.number} 由 #${r.number} 取代`);
+      message.success(t("memory.corrected", { old: entry.number, new: r.number }));
       onClose();
     } catch (e) {
       message.error(errorText(e));
@@ -132,21 +133,21 @@ export function CorrectEntryModal({
 
   return (
     <Modal
-      title={`更正 #${entry?.number ?? ""}`}
+      title={t("memory.correctTitle", { number: entry?.number ?? "" })}
       open={entry !== null}
       onCancel={onClose}
       onOk={submit}
-      okText="保存"
+      okText={t("common.save")}
       confirmLoading={correct.isPending}
     >
       <p style={{ color: "var(--fg-2)", fontSize: 13, marginTop: 0 }}>
-        保存后原条目被新内容取代（可以在修订历史里撤销），来源记为「用户亲自」。
+        {t("memory.correctHint")}
       </p>
       <Form form={form} layout="vertical" requiredMark={false}>
-        <Form.Item name="content" label="内容" rules={[{ required: true, whitespace: true }]}>
+        <Form.Item name="content" label={t("common.content")} rules={[{ required: true, whitespace: true }]}>
           <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={4000} />
         </Form.Item>
-        <Form.Item name="topic" label="主题">
+        <Form.Item name="topic" label={t("memory.topic")}>
           <Select options={topicOptions(topics)} />
         </Form.Item>
       </Form>
@@ -173,7 +174,7 @@ export function MoveEntriesModal({
     if (!numbers || !target) return;
     try {
       await move.mutateAsync({ numbers, to: target });
-      message.success(`已移到「${target}」`);
+      message.success(t("memory.moved", { target }));
       onClose();
     } catch (e) {
       message.error(errorText(e));
@@ -182,16 +183,16 @@ export function MoveEntriesModal({
 
   return (
     <Modal
-      title={`移动 ${numbers?.length ?? 0} 条记忆`}
+      title={t("memory.moveCount", { count: numbers?.length ?? 0 })}
       open={numbers !== null}
       onCancel={onClose}
       onOk={submit}
-      okText="移动"
+      okText={t("memoryOp.move")}
       okButtonProps={{ disabled: !target }}
       confirmLoading={move.isPending}
     >
-      <p style={{ color: "var(--fg-2)", fontSize: 13, marginTop: 0 }}>只换所属主题，内容、编号、时间和来源都不变。</p>
-      <Select style={{ width: "100%" }} placeholder="移到哪个主题" value={target} onChange={setTarget} options={topicOptions(topics)} />
+      <p style={{ color: "var(--fg-2)", fontSize: 13, marginTop: 0 }}>{t("memory.moveHint")}</p>
+      <Select style={{ width: "100%" }} placeholder={t("memory.chooseTopic")} value={target} onChange={setTarget} options={topicOptions(topics)} />
     </Modal>
   );
 }
@@ -212,7 +213,7 @@ export function TopicEditModal({ topic, onClose }: { topic: MemoryTopic | null; 
     const v = await form.validateFields();
     try {
       await update.mutateAsync({ code: topic.code, description: v.description.trim(), resident: v.resident === "yes" });
-      message.success("已保存，下一轮对话生效");
+      message.success(t("memory.savedNextTurn"));
       onClose();
     } catch (e) {
       message.error(errorText(e));
@@ -221,27 +222,27 @@ export function TopicEditModal({ topic, onClose }: { topic: MemoryTopic | null; 
 
   return (
     <Modal
-      title={`主题：${topic?.code ?? ""}`}
+      title={t("memory.topicNamed", { code: topic?.code ?? "" })}
       open={topic !== null}
       onCancel={onClose}
       onOk={submit}
-      okText="保存"
+      okText={t("common.save")}
       confirmLoading={update.isPending}
     >
       <Form form={form} layout="vertical" requiredMark={false}>
         <Form.Item
           name="description"
-          label="收什么、不收什么"
-          extra="智能体靠它判断写到哪个主题、要不要加载"
+          label={t("memory.topicScope")}
+          extra={t("memory.topicScopeHint")}
           rules={[{ required: true, whitespace: true }]}
         >
           <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={300} />
         </Form.Item>
-        <Form.Item name="resident" label="加载方式">
+        <Form.Item name="resident" label={t("memory.loading")}>
           <Radio.Group
             options={[
-              { value: "yes", label: "常驻：每次对话都放进上下文" },
-              { value: "no", label: "按需：智能体需要时再加载" },
+              { value: "yes", label: t("memory.residentOption") },
+              { value: "no", label: t("memory.onDemandOption") },
             ]}
           />
         </Form.Item>

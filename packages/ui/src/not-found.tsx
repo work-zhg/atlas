@@ -3,15 +3,17 @@
 import { Button, Result } from "antd";
 import Link from "next/link";
 
+import { t } from "./i18n";
+
 export function NotFoundPage() {
   return (
     <Result
       status="404"
-      title="页面不存在"
-      subTitle="地址可能写错了，或者这个页面已经被移走。"
+      title={t("page.notFound")}
+      subTitle={t("page.moved")}
       extra={
         <Link href="/">
-          <Button type="primary">回到首页</Button>
+          <Button type="primary">{t("common.backToHome")}</Button>
         </Link>
       }
       style={{ margin: "auto" }}

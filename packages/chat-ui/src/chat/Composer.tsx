@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { t } from "../i18n";
 import { readDraft, saveDraft } from "../lib/draft";
 import { ReferenceChip } from "../references/ReferenceChip";
 import refStyles from "../references/references.module.css";
@@ -51,7 +52,7 @@ export function Composer({
   onSend,
   onCancel,
   toolbar,
-  placeholder = "输入消息…",
+  placeholder = t("composer.placeholder"),
   acceptFiles = false,
   autoFocus = false,
   size = "normal",
@@ -172,7 +173,7 @@ export function Composer({
       {dragging && (
         <div className={styles.dropMask}>
           <Icon name="upload" size={18} />
-          松开上传
+          {t("composer.dropToUpload")}
         </div>
       )}
       {(files.length > 0 || refs.length > 0) && (
@@ -189,7 +190,7 @@ export function Composer({
                 className={styles.iconBtn}
                 style={{ width: 18, height: 18 }}
                 onClick={() => setFiles(files.filter((_, j) => j !== i))}
-                aria-label={`移除 ${f.name}`}
+                aria-label={t("composer.removeFile", { name: f.name })}
               >
                 <Icon name="x" size={12} />
               </button>
@@ -199,7 +200,7 @@ export function Composer({
       )}
       {unreadable.map((system) => (
         <div key={system} className={refStyles.warning}>
-          当前智能体没有启用「{sourceOf(system)?.name ?? system}」技能，读不到引用的内容
+          {t("composer.skillMissing", { name: sourceOf(system)?.name ?? system })}
         </div>
       ))}
       <textarea
@@ -217,15 +218,15 @@ export function Composer({
         }}
         onKeyDown={onKeyDown}
         onPaste={onPaste}
-        aria-label="消息输入框"
+        aria-label={t("composer.inputLabel")}
       />
       <div className={styles.composerBar}>
         {acceptFiles && (
           <button
             type="button"
             className={styles.iconBtn}
-            title="添加文件（也可以粘贴截图、把文件拖进来）"
-            aria-label="添加文件"
+            title={t("composer.addFilesHint")}
+            aria-label={t("composer.addFiles")}
             disabled={disabled || busy}
             onClick={() => fileRef.current?.click()}
           >
@@ -246,7 +247,7 @@ export function Composer({
         )}
         {toolbar}
         {running && onCancel ? (
-          <button type="button" className={`${styles.send} ${styles.stopBtn}`} onClick={onCancel} title="停止" aria-label="停止">
+          <button type="button" className={`${styles.send} ${styles.stopBtn}`} onClick={onCancel} title={t("common.stop")} aria-label={t("common.stop")}>
             <Icon name="stop" size={14} />
           </button>
         ) : (
@@ -255,8 +256,8 @@ export function Composer({
             className={styles.send}
             disabled={disabled || busy || running || !value.trim()}
             onClick={() => void submit()}
-            title="发送"
-            aria-label="发送"
+            title={t("common.send")}
+            aria-label={t("common.send")}
           >
             {busy ? <span className={styles.spin} style={{ borderColor: "rgba(255,255,255,.4)", borderTopColor: "#fff" }} /> : <Icon name="up" size={16} />}
           </button>
@@ -280,7 +281,7 @@ function screenshotName(file: File): File {
   const p = (n: number) => String(n).padStart(2, "0");
   const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
   const ext = file.type === "image/jpeg" ? "jpg" : file.type.split("/")[1] || "png";
-  return new File([file], `截图-${stamp}-${Math.random().toString(36).slice(2, 5)}.${ext}`, { type: file.type });
+  return new File([file], t("composer.screenshotName", { stamp, random: Math.random().toString(36).slice(2, 5), ext }), { type: file.type });
 }
 
 function Thumb({ file }: { file: File }) {

@@ -11,6 +11,7 @@ from atlas_engine.contracts.mcp_naming import MCP_PREFIX, tool_id
 from atlas_engine.contracts.spec import AgentSpec
 from atlas_engine.contracts.tools import ToolSpec
 
+from ...i18n import t
 from .cli import cli_mcp_servers
 from .gateway import (
     GatewayCatalog,
@@ -66,7 +67,7 @@ class McpToolset:
         try:
             catalog = await platform_catalog(self._settings, self._redis, services)
         except GatewayUnavailable as exc:
-            message = f"{exc}，本轮不装这个服务的工具"
+            message = t("mcp.notInstalled", exc=exc)
             return spec, [
                 _unavailable(name, message, agent_id=agent_id, whole_server=True)
                 for name in sorted(services)
@@ -78,7 +79,7 @@ class McpToolset:
             if tools := access.get(name):
                 picked.extend(tool_id(name, t) for t in sorted(tools))
             else:
-                message = f"平台没有登记 MCP 服务 {name}，或者它已停用，本轮跳过；请联系平台管理员"
+                message = t("mcp.platformMissing", name=name)
                 notices.append(_unavailable(name, message, agent_id=agent_id, whole_server=True))
         names = tuple(dict.fromkeys((*spec.tool_names, *picked)))
         return replace(spec, tool_names=names), notices
@@ -108,7 +109,7 @@ class McpToolset:
         try:
             access = await mcp_agent_access(s, agent_id, name=spec.name, owner=ctx.user_id)
         except GatewayUnavailable as exc:
-            message = f"{exc}，本轮不装这个服务的工具"
+            message = t("mcp.notInstalled", exc=exc)
             return [], self._all_unavailable(spec, agent_id, message), None
         sessions = SegmentSessions(
             auth=KeyAuth(access.key) if access.key else None,
@@ -148,7 +149,7 @@ class McpToolset:
         except GatewayUnavailable as exc:
             logger.warning("建会话时 MCP 网关不可用，本会话不下发 MCP 服务：%s", exc)
             return [], self._all_unavailable(
-                spec, agent_id, f"{exc}，本会话不下发这个服务", whole_server=True
+                spec, agent_id, t("mcp.notInChat", exc=exc), whole_server=True
             )
         return await cli_mcp_servers(
             spec.tool_names,

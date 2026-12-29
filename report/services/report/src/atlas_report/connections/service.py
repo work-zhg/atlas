@@ -6,7 +6,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 from uuid import UUID
 
-from atlas_base import utcnow
+from atlas_base import dump_text, utcnow
 from atlas_kmsclient import KmsClient, KmsError
 from pydantic import SecretStr
 from sqlalchemy import update
@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..errors import Conflict, Forbidden, Invalid, NotFound, SourceUnreachable, Unavailable
+from ..i18n import t
 from ..params import Params
 from .dialects import ColumnInfo, DbError, PromSession, Series, TableInfo
 from .model import (
@@ -63,7 +64,7 @@ class ConnectionDraft:
         if not self.needs_password:
             return None
         if self.password is None:
-            raise Invalid("PASSWORD_REQUIRED", "请输入密码")
+            raise Invalid("PASSWORD_REQUIRED", t("source.passwordRequired"))
         return self.password
 
     def spec(self) -> ConnectionSpec:
@@ -114,7 +115,7 @@ class ConnectionService:
     async def get(self, conn_uuid: UUID, *, lock: str | None = None) -> Connection:
         conn = await self.repo.get(conn_uuid, lock=lock)
         if conn is None:
-            raise NotFound("CONNECTION_NOT_FOUND", "数据源不存在或已被删除")
+            raise NotFound("CONNECTION_NOT_FOUND", t("source.missing"))
         return conn
 
     async def release_session(self) -> None:
@@ -130,7 +131,7 @@ class ConnectionService:
                 conn, lambda d, s: d.tables(s, conn.spec()), system=system, cache_key="tables"
             )
         except DbError as exc:
-            raise SourceUnreachable(conn.name, exc.message) from exc
+            raise SourceUnreachable(conn.shown, exc.message) from exc
 
     async def describe(
         self, conn_uuid: UUID, table: str, *, fresh: bool = False, lock: str | None = None
@@ -157,14 +158,14 @@ class ConnectionService:
         if not conn.sql:
             raise Invalid(
                 "CONNECTION_KIND_MISMATCH",
-                f"「{conn.name}」为 Prometheus 数据源，请使用 PromQL 新建数据集",
+                t("source.isPrometheus", name=conn.shown),
             )
 
     async def sample(self, conn: Connection, promql: str) -> builtins.list[Series]:
         if conn.sql:
             raise Invalid(
                 "CONNECTION_KIND_MISMATCH",
-                f"「{conn.name}」不是 Prometheus 数据源，请选择数据表新建数据集",
+                t("source.notPrometheus", name=conn.shown),
             )
 
         async def fetch(session: PromSession, timeout_s: int) -> builtins.list[Series]:
@@ -180,7 +181,7 @@ class ConnectionService:
         if draft is not None:
             self._editable(conn)
         if conn.revoked:
-            raise Conflict("CONNECTION_REVOKED", f"「{conn.name}」已被平台停用，无法测试")
+            raise Conflict("CONNECTION_REVOKED", t("source.cantTest", name=conn.shown))
         spec = draft.spec() if draft else conn.spec()
         if conn.password_kms is None or (
             draft is not None and (draft.password is not None or not draft.needs_password)
@@ -191,7 +192,7 @@ class ConnectionService:
         await self.release_session()
         report = await self._test(spec, password, trusted=conn.provided)
         if conn.provided and not report.ok:
-            report = replace(report, message="暂时无法连接，平台恢复后自动可用")
+            report = replace(report, message=t("source.willRecover"))
         if draft is None or (draft.password is None and not conn.needs_retest(spec)):
             await self._record(conn, report)
         return report
@@ -244,7 +245,7 @@ class ConnectionService:
         conn = await self.get(conn_uuid)
         self._editable(conn)
         if conn.row_version != expected_version:
-            raise Conflict("VERSION_CONFLICT", "数据源已被其他人修改，请刷新后重试")
+            raise Conflict("VERSION_CONFLICT", t("source.changed"))
         if draft.name.strip() != conn.name:
             await self._unique_name(draft.name)
         spec = draft.spec()
@@ -272,7 +273,7 @@ class ConnectionService:
         if used:
             raise Conflict(
                 "CONNECTION_IN_USE",
-                f"「{conn.name}」正被 {used} 个数据集使用，无法删除",
+                t("source.inUse", name=conn.shown, count=used),
                 datasets=used,
             )
         await self.repo.delete(conn)
@@ -298,9 +299,7 @@ class ConnectionService:
         try:
             await self.repo.save()
         except IntegrityError as exc:
-            raise Conflict(
-                "CONNECTION_REGISTERING", "连接正在登记，或名称与其他平台连接重复"
-            ) from exc
+            raise Conflict("CONNECTION_REGISTERING", t("source.registering")) from exc
         self.runner.forget_schema(conn.conn_uuid)
         return conn
 
@@ -315,7 +314,7 @@ class ConnectionService:
     @staticmethod
     def _editable(conn: Connection) -> None:
         if conn.provided:
-            raise Forbidden("CONNECTION_PROVIDED", f"「{conn.name}」由平台提供，不能修改或删除")
+            raise Forbidden("CONNECTION_PROVIDED", t("source.provided", name=conn.shown))
 
     async def mark_failure(self, conn: Connection, status: ConnStatus, reason: str) -> None:
         await self.session.execute(
@@ -324,7 +323,11 @@ class ConnectionService:
                 Connection.conn_uuid == conn.conn_uuid,
                 Connection.status != ConnStatus.REVOKED.value,
             )
-            .values(status=status.value, status_reason=reason[:500])
+            .values(
+                status=status.value,
+                status_reason=reason[:500],
+                status_reason_text=dump_text(reason),
+            )
             .execution_options(synchronize_session=False)
         )
 
@@ -334,7 +337,12 @@ class ConnectionService:
         await self.session.execute(
             update(Connection)
             .where(Connection.conn_uuid == conn.conn_uuid, Connection.status.in_(_FAILED))
-            .values(status=ConnStatus.OK.value, status_reason=None, checked_at=utcnow())
+            .values(
+                status=ConnStatus.OK.value,
+                status_reason=None,
+                status_reason_text=None,
+                checked_at=utcnow(),
+            )
             .execution_options(synchronize_session=False)
         )
 
@@ -344,6 +352,7 @@ class ConnectionService:
         values: dict[str, Any] = {
             "status": probe.status,
             "status_reason": probe.status_reason,
+            "status_reason_text": probe.status_reason_text,
             "checked_at": probe.checked_at,
         }
         if report.ok:
@@ -360,13 +369,13 @@ class ConnectionService:
 
     async def _unique_name(self, name: str) -> None:
         if not name.strip():
-            raise Invalid("NAME_REQUIRED", "请输入名称")
+            raise Invalid("NAME_REQUIRED", t("common.nameRequired"))
         if await self.repo.by_name(name.strip()) is not None:
-            raise Conflict("NAME_TAKEN", f"数据源「{name.strip()}」已存在")
+            raise Conflict("NAME_TAKEN", t("source.nameTaken", name=name.strip()))
 
     def _mark(self, conn: Connection, report: TestReport) -> None:
         if report.ok:
-            conn.status, conn.status_reason = ConnStatus.OK.value, None
+            conn.status, conn.problem = ConnStatus.OK.value, None
             conn.server_version = report.version
             conn.writable = report.writable
         else:
@@ -375,7 +384,7 @@ class ConnectionService:
                 if report.failure is TestFailure.AUTH_FAILED
                 else ConnStatus.UNREACHABLE.value
             )
-            conn.status_reason = report.message[:500]
+            conn.problem = report.message
         conn.checked_at = utcnow()
 
     async def _encrypt(self, password: SecretStr | None) -> str | None:
@@ -384,13 +393,13 @@ class ConnectionService:
         try:
             return await self._kms.encrypt(self._kms_key, password)
         except KmsError as exc:
-            raise Unavailable("KMS_UNAVAILABLE", "密钥管理暂时不可用，请稍后重试") from exc
+            raise Unavailable("KMS_UNAVAILABLE", t("common.kmsBusy")) from exc
 
     async def _decrypt(self, ciphertext: str) -> str:
         try:
             return (await self._kms.decrypt(ciphertext)).get_secret_value()
         except KmsError as exc:
-            raise Unavailable("KMS_UNAVAILABLE", "密钥管理暂时不可用，请稍后重试") from exc
+            raise Unavailable("KMS_UNAVAILABLE", t("common.kmsBusy")) from exc
 
 
 def _plain(password: SecretStr | None) -> str:

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect } from "react";
 
+import { t } from "@/i18n";
 import { downloadUrl, FileViewer } from "@/components/FilePreview";
 import { Icon, Loading } from "@/components/ui";
 import { base } from "@/lib/format";
@@ -27,7 +28,7 @@ function View() {
   useEffect(() => {
     document.title = `${name} · ${proc.data?.title ?? "AI TeamFlow"}`;
   }, [name, proc.data?.title]);
-  if (!flow || !path) return <div className="empty">地址不完整：缺流程或文件</div>;
+  if (!flow || !path) return <div className="empty">{t("view.badAddress")}</div>;
   const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
   return (
     <div className="viewpage">
@@ -48,11 +49,11 @@ function View() {
               "…"
             )}
             {dir && <span> · {dir}/</span>}
-            <span> · 文件的当前内容</span>
+            <span> {t("view.currentContent")}</span>
           </div>
         </div>
         <Button icon={<Icon name="download" size={14} />} href={downloadUrl(flow, path)}>
-          下载
+          {t("common.download")}
         </Button>
       </header>
       <main className="viewbody">

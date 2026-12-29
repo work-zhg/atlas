@@ -3,21 +3,28 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from atlas_base import localize
 from atlas_engine.runtime import OTHER_MAX_CHARS
+
+from ..i18n import t
 
 __all__ = ["parse_answer", "question_text"]
 
 
 def question_text(question: dict[str, Any], number: int, total: int) -> str:
-    head = f"（{number}/{total}）" if total > 1 else ""
-    lines = [f"{head}{question['question']}", ""]
+    asked = question["question"]
+    if total > 1:
+        asked = t("bot.numbered", number=number, total=total, question=asked)
+    lines = [asked, ""]
     for n, option in enumerate(question["options"], 1):
-        mark = "（推荐）" if option.get("recommended") else ""
-        about = f"：{option['description']}" if option.get("description") else ""
-        lines.append(f"{n}. {option['label']}{mark}{about}")
-    many = "可以选几个，如 1 3；" if question.get("multi_select") else ""
-    lines += ["", f"回复编号选择，{many}都不合适就直接写你的想法。"]
-    return "\n".join(lines)
+        label = option["label"]
+        if option.get("recommended"):
+            label = t("bot.recommended", label=label)
+        if about := option.get("description"):
+            label = t("bot.option", label=label, about=about)
+        lines.append(f"{n}. {localize(label)}")
+    how = t("bot.replyMany") if question.get("multi_select") else t("bot.replyOne")
+    return "\n".join(localize(line) for line in [*lines, "", how])
 
 
 def parse_answer(question: dict[str, Any], text: str) -> dict[str, Any]:

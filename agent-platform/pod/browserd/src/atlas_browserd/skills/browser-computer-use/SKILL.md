@@ -1,6 +1,6 @@
 ---
 name: browser-computer-use
-description: 用浏览器操作网页（computer use 方式）：看屏幕截图、按坐标点击拖动滚动、粘贴文字、按键、复制整页文字；网站分不出是人还是程序。要能看图。Use when 要去会检测自动化的网站（如 BOSS 直聘 zhipin.com），或者要操作画布、地图、滑块、拖动，或者快照里找不到要点的东西、要读的内容在图片里。
+description: 用浏览器操作网页（computer use 方式）：看屏幕截图、按坐标点击拖动滚动、粘贴文字、按键、复制整页文字；网站分不出是人还是程序。要能看图。Use when 要去会检测自动化的网站（如 BOSS 直聘 zhipin.com），或者要操作画布、地图、滑块、拖动，或者快照里找不到要点的东西、要读的内容在图片里。Also for requests in English: sites that detect automation, canvases, maps, sliders, drag and drop, text inside images.
 ---
 
 # 浏览器 · computer use

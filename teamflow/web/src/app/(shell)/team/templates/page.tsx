@@ -6,6 +6,7 @@ import { App, Button, Input, Modal, Tag } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { Empty, Icon, LoadError, Loading, Page } from "@/components/ui";
 import { api } from "@/lib/api";
 import { ago } from "@/lib/format";
@@ -24,12 +25,12 @@ export default function TemplatesPage() {
 
   if (loading) return <Loading />;
   if (error) return <LoadError error={error} onRetry={retry} />;
-  if (!team) return <Page><div className="card"><Empty icon="users" title="你还不在任何团队里" /></div></Page>;
+  if (!team) return <Page><div className="card"><Empty icon="users" title={t("team.notInAny")} /></div></Page>;
   if (!can.configFlow)
     return (
       <Page>
         <div className="card">
-          <Empty icon="lock" title="流程模板只有团队管理员能看" />
+          <Empty icon="lock" title={t("template.adminOnly")} />
         </div>
       </Page>
     );
@@ -48,15 +49,15 @@ export default function TemplatesPage() {
   return (
     <Page>
       <PageHead
-        title="流程模板"
-        sub="归团队所有。发布后在项目配置里绑定，才能用它发起流程"
+        title={t("template.title")}
+        sub={t("template.about")}
         extra={
           <>
             <Button icon={<Icon name="grid" size={14} />} onClick={() => router.push("/market")}>
-              去流程市场拷贝
+              {t("template.goMarket")}
             </Button>
             <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>
-              空白新建
+              {t("template.blank")}
             </Button>
           </>
         }
@@ -67,34 +68,34 @@ export default function TemplatesPage() {
         <LoadError error={list.error} onRetry={() => void list.refetch()} />
       ) : !rows.length ? (
         <div className="card">
-          <Empty icon="list" title="还没有流程模板">从流程市场拷贝一个改改，或者空白新建</Empty>
+          <Empty icon="list" title={t("template.none")}>{t("template.noneNote")}</Empty>
         </div>
       ) : (
         <CardGrid>
-          {rows.map((t) => (
+          {rows.map((row) => (
             <ItemCard
-              key={t.id}
-              href={`/team/templates/${t.id}`}
+              key={row.id}
+              href={`/team/templates/${row.id}`}
               icon={
                 <span className="ic2" style={{ background: "var(--primary)" }}>
                   <Icon name="share" size={16} />
                 </span>
               }
-              title={t.name}
-              tags={t.origin && <Tag icon={<Icon name="grid" size={11} />}>拷贝自流程市场 v{t.origin.version}</Tag>}
-              sub={t.latest_version_no ? `v${t.latest_version_no} · 更新于 ${ago(t.updated_at)}` : "还没发布"}
-              desc={t.description ?? undefined}
-              foot={t.summary && (t.summary.projects.length ? `用在 ${t.summary.projects.join("、")}` : "还没有项目用")}
-              actions={t.summary?.has_form && <span className="rtag">带表单</span>}
+              title={row.name}
+              tags={row.origin && <Tag icon={<Icon name="grid" size={11} />}>{t("template.copiedFrom", { version: row.origin.version })}</Tag>}
+              sub={row.latest_version_no ? t("template.versionUpdated", { version: row.latest_version_no, time: ago(row.updated_at) }) : t("template.notPublished")}
+              desc={row.description ?? undefined}
+              foot={row.summary && (row.summary.projects.length ? t("template.usedIn", { projects: row.summary.projects.join(t("common.listSeparator")) }) : t("template.unused"))}
+              actions={row.summary?.has_form && <span className="rtag">{t("template.hasForm")}</span>}
             >
-              {!!t.summary?.steps.length && <div className="sm">{t.summary.steps.join(" → ")}</div>}
+              {!!row.summary?.steps.length && <div className="sm">{row.summary.steps.join(" → ")}</div>}
             </ItemCard>
           ))}
         </CardGrid>
       )}
-      <Modal open={creating} title="空白新建流程模板" onCancel={() => setCreating(false)} onOk={() => void create()} okText="新建" okButtonProps={{ disabled: !name.trim() }}>
-        <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={64} placeholder="模板名称，团队内唯一" />
-        <div className="xs faint" style={{ marginTop: 6 }}>从一步开始编排；发布后才能在项目里用</div>
+      <Modal open={creating} title={t("template.newBlank")} onCancel={() => setCreating(false)} onOk={() => void create()} okText={t("common.new")} okButtonProps={{ disabled: !name.trim() }}>
+        <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={64} placeholder={t("template.nameHint")} />
+        <div className="xs faint" style={{ marginTop: 6 }}>{t("template.blankNote")}</div>
       </Modal>
     </Page>
   );

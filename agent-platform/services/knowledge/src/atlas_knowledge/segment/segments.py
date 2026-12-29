@@ -12,6 +12,7 @@ from ..dataset.metadata import MetadataSchema
 from ..dataset.repository import DatasetRepository
 from ..db.models import ChildChunk, Document, IndexingStatus, Segment
 from ..errors import Conflict, Invalid, NotFound
+from ..i18n import t
 from ..index.loader import VectorIndex
 from ..index.vdb import VectorStore
 from ..index.versions import WriteTargets
@@ -40,12 +41,12 @@ class SegmentService:
 
     def _require_indexed(self, doc: Document) -> None:
         if doc.indexing_status != IndexingStatus.COMPLETED:
-            raise Conflict("文档入库完成后才能编辑分段")
+            raise Conflict(t("segment.notReady"))
 
     async def get(self, doc: Document, segment_uuid: UUID) -> Segment:
         seg = await self._repo.get(doc.uuid, segment_uuid)
         if seg is None:
-            raise NotFound("分段不存在")
+            raise NotFound(t("segment.missing"))
         return seg
 
     async def list(
@@ -128,7 +129,7 @@ class SegmentService:
         self._require_indexed(doc)
         content = content.strip()
         if not content:
-            raise Invalid("分段内容不能为空")
+            raise Invalid(t("segment.empty"))
         pos = await self._repo.last_position(doc.uuid)
         seg = Segment(
             dataset_uuid=doc.dataset_uuid,
@@ -166,7 +167,7 @@ class SegmentService:
         if content is not None and content.strip() != seg.content:
             content = content.strip()
             if not content:
-                raise Invalid("分段内容不能为空")
+                raise Invalid(t("segment.empty"))
             doc.word_count += len(content) - seg.word_count
             seg.content = content
             seg.word_count = len(content)
@@ -192,7 +193,7 @@ class SegmentService:
 
     def _require_hierarchical(self, doc: Document) -> None:
         if doc.doc_form != "hierarchical_model":
-            raise Invalid("只有父子分段的文档有子块")
+            raise Invalid(t("segment.noChunks"))
 
     async def _reindex_children(self, access: DatasetAccess, doc: Document, seg: Segment) -> None:
         await self._s.flush()
@@ -206,7 +207,7 @@ class SegmentService:
         self._require_indexed(doc)
         content = content.strip()
         if not content:
-            raise Invalid("子块内容不能为空")
+            raise Invalid(t("segment.chunkEmpty"))
         pos = await self._repo.last_child_position(seg.uuid)
         child = ChildChunk(
             dataset_uuid=seg.dataset_uuid,
@@ -226,7 +227,7 @@ class SegmentService:
     async def _child(self, seg: Segment, child_uuid: UUID) -> ChildChunk:
         child = await self._repo.child(seg.uuid, child_uuid)
         if child is None:
-            raise NotFound("子块不存在")
+            raise NotFound(t("segment.chunkMissing"))
         return child
 
     async def update_child(
@@ -237,7 +238,7 @@ class SegmentService:
         child = await self._child(seg, child_uuid)
         content = content.strip()
         if not content:
-            raise Invalid("子块内容不能为空")
+            raise Invalid(t("segment.chunkEmpty"))
         child.content = content
         child.word_count = len(content)
         child.type = "customized"

@@ -4,6 +4,7 @@ import { errorText, Icon } from "@atlas/ui";
 import { App as AntdApp, Alert, Button, Segmented, Tooltip } from "antd";
 import { useEffect, useRef, useState } from "react";
 
+import { t } from "@/i18n";
 import { PreviewFetchError, previewFileUrl } from "@/api/threads";
 import { downloadWorkspaceFile, useWorkspacePreview, type WorkspaceFile } from "@/api/workspace";
 import { formatBytes } from "@/features/files/format";
@@ -77,45 +78,45 @@ export function WorkspacePreview({
     downloadWorkspaceFile(file.path).catch((e: Error) => message.error(errorText(e)));
   const downloadButton = (
     <Button icon={<Icon name="download" size={14} />} onClick={() => void download()}>
-      下载
+      {t("common.download")}
     </Button>
   );
   const dir = file.path.includes("/") ? file.path.slice(0, file.path.lastIndexOf("/")) : "";
 
   const body = (() => {
-    if (session.error) return <Message text={errorText(session.error, "无法打开预览：")} />;
+    if (session.error) return <Message text={errorText(session.error, t("file.previewFailed"))} />;
     if (!url) return <Loading />;
     switch (kind) {
       case "empty":
-        return <Message text="空文件" />;
+        return <Message text={t("file.empty")} />;
       case "pdf":
         return <PdfFrame url={url} title={file.path} />;
       case "image":
         if (file.size > IMAGE_MAX_BYTES) {
-          return <Message text={`图片过大（${formatBytes(file.size)}），请下载查看`}>{downloadButton}</Message>;
+          return <Message text={t("file.imageTooLarge", { size: formatBytes(file.size) })}>{downloadButton}</Message>;
         }
         return <ImageView key={file.etag} url={`${url}?v=${file.etag ?? ""}`} alt={file.path} />;
       case "html":
         if (view === "preview") return <HtmlFrame url={url} title={file.path} />;
         break;
     }
-    if (!needsText) return <Message text="这种文件不能在线预览">{downloadButton}</Message>;
+    if (!needsText) return <Message text={t("preview.unsupported")}>{downloadButton}</Message>;
     if (textQ.isPending) return <Loading />;
     if (textQ.error) {
       return (
         <div style={{ padding: "var(--s-5)" }}>
-          <Alert type="error" showIcon message="读取失败" description={errorText(textQ.error)} />
+          <Alert type="error" showIcon message={t("file.readFailed")} description={errorText(textQ.error)} />
         </div>
       );
     }
     const data = textQ.data;
-    if (data.binary) return <Message text="这种文件不能在线预览">{downloadButton}</Message>;
+    if (data.binary) return <Message text={t("preview.unsupported")}>{downloadButton}</Message>;
     if (kind === "markdown" && view === "preview") return <MarkdownView data={data} />;
     return <TextView data={data} wrap={false} formatJson={extOf(file.path) === "json"} />;
   })();
 
   return (
-    <aside className={styles.pv} aria-label="文件预览">
+    <aside className={styles.pv} aria-label={t("preview.title")}>
       <div className={styles.pvHead}>
         <Icon name="file" size={16} style={{ color: "var(--fg-3)", flex: "none" }} />
         <div className={styles.pvName}>
@@ -133,19 +134,19 @@ export function WorkspacePreview({
             value={view}
             onChange={setView}
             options={[
-              { label: "预览", value: "preview" },
-              { label: "源码", value: "source" },
+              { label: t("common.preview"), value: "preview" },
+              { label: t("file.source"), value: "source" },
             ]}
           />
         )}
-        <Tooltip title="上一个（↑）">
+        <Tooltip title={t("preview.previous")}>
           <Button type="text" disabled={!canPrev} icon={<Icon name="up" size={14} />} onClick={() => onStep(-1)} />
         </Tooltip>
-        <Tooltip title="下一个（↓）">
+        <Tooltip title={t("preview.next")}>
           <Button type="text" disabled={!canNext} icon={<Icon name="down" size={14} />} onClick={() => onStep(1)} />
         </Tooltip>
         {url && (
-          <Tooltip title="新标签打开">
+          <Tooltip title={t("preview.openInTab")}>
             <Button
               type="text"
               icon={<Icon name="globe" size={14} />}
@@ -155,10 +156,10 @@ export function WorkspacePreview({
             />
           </Tooltip>
         )}
-        <Tooltip title="下载">
+        <Tooltip title={t("common.download")}>
           <Button type="text" icon={<Icon name="download" size={14} />} onClick={() => void download()} />
         </Tooltip>
-        <Tooltip title="关闭（Esc）">
+        <Tooltip title={t("preview.close")}>
           <Button type="text" icon={<Icon name="x" size={14} />} onClick={onClose} />
         </Tooltip>
       </div>

@@ -4,6 +4,7 @@ from uuid import UUID
 
 from ..db.models import Agent
 from ..errors import Conflict
+from ..i18n import t
 
 __all__ = ["AuthSubjectPolicy"]
 
@@ -15,7 +16,7 @@ class AuthSubjectPolicy:
             return requested
         if agent.digital_employee_uid is None:
             raise Conflict(
-                "这个智能体以 Agent 为权限，但还没有数字员工，暂时不能使用，请联系管理员",
+                t("agent.noDigitalEmployee"),
                 agent_id=str(agent.agent_uuid),
             )
         return agent.digital_employee_uid

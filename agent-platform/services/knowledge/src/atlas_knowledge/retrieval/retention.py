@@ -10,6 +10,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..db.models import QueryLog, Retrieval
+from ..i18n import t
 
 __all__ = ["RETRIEVAL_LOG_DAYS", "cleanup"]
 
@@ -17,7 +18,7 @@ RETRIEVAL_LOG_DAYS = ConfigKey(
     "retention.retrieval_log_days",
     int,
     default=30,
-    description="检索记录（检索漏斗、召回测试里的「最近检索」）保留几天；0 = 一直保留",
+    description=t("param.logDays"),
 )
 _BATCH = 5000
 

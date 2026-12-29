@@ -5,6 +5,7 @@ import hmac
 import time
 from collections.abc import Mapping
 
+from .i18n import t
 from .stamp import IDEMPOTENCY, OPERATION, OPERATOR, OPERATOR_NAME, OperatorStamp
 
 __all__ = ["SIGNATURE", "TIMESTAMP", "SignatureError", "sign", "verify"]
@@ -63,14 +64,14 @@ def verify(
     timestamp = headers.get(TIMESTAMP) or headers.get(TIMESTAMP.lower())
     given = headers.get(SIGNATURE) or headers.get(SIGNATURE.lower())
     if not timestamp or not given:
-        raise SignatureError("缺少签名")
+        raise SignatureError(t("signature.missing"))
     try:
         at = int(timestamp)
     except ValueError as exc:
-        raise SignatureError("时间戳格式不对") from exc
+        raise SignatureError(t("signature.badTimestamp")) from exc
     if abs((time.time() if now is None else now) - at) > window:
-        raise SignatureError("签名已过期")
+        raise SignatureError(t("signature.expired"))
     canonical = _canonical(method, path, timestamp, body, headers)
     expected = hmac.new(key, canonical, hashlib.sha256).hexdigest()
     if not hmac.compare_digest(expected, given):
-        raise SignatureError("签名不对")
+        raise SignatureError(t("signature.wrong"))

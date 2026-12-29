@@ -10,6 +10,7 @@ export { Highlight } from "./highlight";
 export { LOCAL_PAGING, PAGE_SIZE, useDebounced, usePaging, usePhone } from "./hooks";
 export { Icon, type IconName, type IconProps } from "./icon";
 export { useLeaveGuard } from "./leave";
+export { LocalizedConfig, type LocalizedConfigProps, Rich, useLocalizedTitle } from "./localized";
 export { NoAccessPage } from "./no-access";
 export { NotFoundPage } from "./not-found";
 export { LoadMore, type LoadMoreProps } from "./load-more";

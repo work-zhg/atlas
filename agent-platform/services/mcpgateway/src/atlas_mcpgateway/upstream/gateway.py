@@ -5,9 +5,11 @@ from dataclasses import replace
 from typing import Any
 
 import httpx
+from atlas_base import said
 from atlas_kmsclient import KmsClient, KmsError
 from atlas_netguard import pin
 
+from ..i18n import t
 from ..kms import UPSTREAM_KEY, seal
 from ..settings import GatewaySettings
 from . import DiscoveryFailed, UpstreamUnavailable
@@ -66,7 +68,7 @@ class UpstreamGateway:
         try:
             plain = (await self.kms.decrypt(cred.sealed)).get_secret_value()
         except KmsError as exc:
-            raise UpstreamUnavailable(f"上游凭据取不到：{exc}") from exc
+            raise UpstreamUnavailable(t("credential.unreadable", exc=exc)) from exc
         return replace(spec, credential=replace(cred, secret=plain, sealed=None))
 
     async def check_addresses(self, spec: UpstreamSpec) -> None:
@@ -88,7 +90,7 @@ class UpstreamGateway:
                 auth = await self._auth(spec)
                 return await self._upstream(spec).discover(spec, auth, timeout_s=timeout_s)
         except UpstreamUnavailable as exc:
-            raise DiscoveryFailed(str(exc)) from exc
+            raise DiscoveryFailed(said(exc)) from exc
 
     async def call(
         self,
@@ -118,5 +120,5 @@ class UpstreamGateway:
         try:
             headers, query = await cred.http(self.platform_tokens if spec.platform else self.tokens)
         except httpx.HTTPError as exc:
-            raise UpstreamUnavailable(f"取上游凭据失败：{exc}") from exc
+            raise UpstreamUnavailable(t("credential.fetchFailed", exc=exc)) from exc
         return UpstreamAuth(headers, query, tuple(cred.grpc_metadata()))

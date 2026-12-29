@@ -37,26 +37,26 @@ make skill-serve     # http://localhost:8020；本机放开了「自己审自己
 
 **应用**
 
-| 编码 | 名称 | 说明 |
-|---|---|---|
-| `skill` | 技能 | 技能包的上传、扫描、审查、发布与下架；智能体引用这里发布的技能 |
+| 编码 | 名称 | 英文名称 | 说明 |
+|---|---|---|---|
+| `skill` | 技能 | Skills | 技能包的上传、扫描、审查、发布与下架；智能体引用这里发布的技能 |
 
 应用编码由系统参数 `uc.app_code` 决定（默认 `skill`），调用户中心开放接口时请求头 `X-Caller-App` 写它。
 
 **操作码**
 
-| 模块 | 编码 | 名称 |
-|---|---|---|
-| 技能 | `skill:upload` | 上传技能 |
-| 技能 | `skill:review` | 审核技能（审查、停用、下架、重新检查） |
-| 系统 | `audit:view` | 查看审计 |
+| 模块 | 编码 | 名称 | 英文名称 |
+|---|---|---|---|
+| 技能 | `skill:upload` | 上传技能 | Skills / Upload skills |
+| 技能 | `skill:review` | 审核技能（审查、停用、下架、重新检查） | Skills / Review skills (review, disable, take down, recheck) |
+| 系统 | `audit:view` | 查看审计 | System / View the audit log |
 
 **建议的内置角色**
 
-| 编码 | 名称 | 操作码 |
-|---|---|---|
-| `SKILL_AUTHOR` | 技能作者 | `skill:upload`（含脚本或非内置来源的技能要经审核才发布） |
-| `SKILL_ADMIN` | 技能管理员 | `skill:upload`、`skill:review`、`audit:view` |
+| 编码 | 名称 | 英文名称 | 操作码 |
+|---|---|---|---|
+| `SKILL_AUTHOR` | 技能作者 | Skill author | `skill:upload`（含脚本或非内置来源的技能要经审核才发布） |
+| `SKILL_ADMIN` | 技能管理员 | Skill administrator | `skill:upload`、`skill:review`、`audit:view` |
 
 ## 运维命令（`kubectl -n atlas-system exec deploy/atlas-skill -- …`）
 

@@ -4,6 +4,7 @@ import { copyText, dateTime, errorText, ErrorBox, fileTypeName, Icon } from "@at
 import { App, Button, Dropdown, Spin, Tag, type MenuProps } from "antd";
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { t } from "@/i18n";
 import { api, rawUrl } from "@/lib/api";
 import { wikiRef } from "@/lib/actions";
 import { useCite } from "@/lib/chat";
@@ -40,7 +41,7 @@ function QuoteButton({ quote, onClick }: { quote: Quote; onClick: () => void }) 
   return (
     <button type="button" className={styles.quote} style={{ left, top }} onMouseDown={(e) => e.preventDefault()} onClick={onClick}>
       <Icon name="spark" size={14} />
-      引用到对话
+      {t("file.quote")}
     </button>
   );
 }
@@ -53,7 +54,7 @@ function Byline({ project, file, onHistory }: { project: string; file: WikiFile;
         <>
           <Author entry={last} />
           <a role="button" tabIndex={0} onClick={onHistory} onKeyDown={(e) => e.key === "Enter" && onHistory()}>
-            {dateTime(last.at)} 更新
+            {t("file.updated", { time: dateTime(last.at) })}
           </a>
         </>
       )}
@@ -111,15 +112,15 @@ export function FilePane({ project, tree, path, file, change, cited, treeButton,
 
   const remove = (gone: WikiFile) =>
     modal.confirm({
-      title: `删除「${name}」？`,
-      content: "其他文件中指向它的链接会一并移除。删除后可在修改记录中撤销。",
-      okText: "删除",
+      title: t("common.confirmDelete", { name }),
+      content: t("file.deleteEffect"),
+      okText: t("common.delete"),
       okButtonProps: { danger: true },
       onOk: async () => {
         try {
           const done = await api.post(`/projects/${project.id}/files/delete`, { path, expected: gone.blob_id });
           await refresh();
-          onDeleted(`已删除 ${name}`, done);
+          onDeleted(t("file.deletedNamed", { name }), done);
         } catch (e) {
           message.error(errorText(e));
           void refresh();
@@ -127,25 +128,25 @@ export function FilePane({ project, tree, path, file, change, cited, treeButton,
       },
     });
   const copyLink = async () => {
-    if (await copyText(window.location.href.split("#")[0]!)) message.success("已复制");
+    if (await copyText(window.location.href.split("#")[0]!)) message.success(t("common.copied"));
   };
 
   const icon = (at: Parameters<typeof Icon>[0]["name"]) => <Icon name={at} size={14} />;
   const menuOf = (at: WikiFile): MenuProps["items"] => [
-    { key: "history", icon: icon("clock"), label: "修改记录", onClick: () => onOpen("history") },
-    { key: "download", icon: icon("download"), label: <a href={rawUrl(project.id, path, tree.commit, true)}>下载</a> },
-    ...(PLAIN.includes(at.kind) ? [{ key: "source", icon: icon("text"), label: "查看源文件", onClick: () => onOpen("source") }] : []),
-    { key: "link", icon: icon("link"), label: "复制链接", onClick: () => void copyLink() },
-    { key: "local", icon: icon("terminal"), label: "本地编辑", onClick: () => onOpen("local") },
+    { key: "history", icon: icon("clock"), label: t("history.title"), onClick: () => onOpen("history") },
+    { key: "download", icon: icon("download"), label: <a href={rawUrl(project.id, path, tree.commit, true)}>{t("common.download")}</a> },
+    ...(PLAIN.includes(at.kind) ? [{ key: "source", icon: icon("text"), label: t("file.source"), onClick: () => onOpen("source") }] : []),
+    { key: "link", icon: icon("link"), label: t("file.copyLink"), onClick: () => void copyLink() },
+    { key: "local", icon: icon("terminal"), label: t("file.editLocally"), onClick: () => onOpen("local") },
     ...(editable
       ? [
           { type: "divider" as const },
-          { key: "replace", icon: icon("upload"), label: "上传新版本", onClick: () => onOpen("replace") },
+          { key: "replace", icon: icon("upload"), label: t("file.uploadVersion"), onClick: () => onOpen("replace") },
           ...(path === tree.home
             ? []
             : [
-                { key: "rename", icon: icon("pencil"), label: "重命名", onClick: () => onOpen("rename") },
-                { key: "delete", icon: icon("trash"), label: "删除文件", danger: true, onClick: () => remove(at) },
+                { key: "rename", icon: icon("pencil"), label: t("common.rename"), onClick: () => onOpen("rename") },
+                { key: "delete", icon: icon("trash"), label: t("file.delete"), danger: true, onClick: () => remove(at) },
               ]),
         ]
       : []),
@@ -162,17 +163,17 @@ export function FilePane({ project, tree, path, file, change, cited, treeButton,
               <span className={`wk-cut ${i === parts.length - 1 ? styles.last : ""}`}>{part}</span>
             </Fragment>
           ))}
-          {project.archived && <Tag>已归档</Tag>}
+          {project.archived && <Tag>{t("project.archived")}</Tag>}
           <span className={styles.crumbActions}>
             {file && !project.archived && (
               <Button type={editable ? "primary" : "default"} icon={<Icon name="spark" size={14} />} onClick={() => void cite(wikiRef(project, path))}>
-                {hosted ? "引用到对话" : editable ? "在对话中修改" : "在对话中提问"}
+                {hosted ? t("file.quote") : editable ? t("file.editInChat") : t("file.askInChat")}
               </Button>
             )}
-            {file && !markdown && <Button type="text" icon={<Icon name="download" size={15} />} href={rawUrl(project.id, path, tree.commit, true)} aria-label="下载" title="下载" />}
+            {file && !markdown && <Button type="text" icon={<Icon name="download" size={15} />} href={rawUrl(project.id, path, tree.commit, true)} aria-label={t("common.download")} title={t("common.download")} />}
             {file && (
               <Dropdown trigger={["click"]} placement="bottomRight" menu={{ items: menuOf(file) }}>
-                <Button type="text" icon={<Icon name="more" />} aria-label="更多操作" />
+                <Button type="text" icon={<Icon name="more" />} aria-label={t("file.more")} />
               </Dropdown>
             )}
           </span>
@@ -194,7 +195,7 @@ export function FilePane({ project, tree, path, file, change, cited, treeButton,
       </article>
       {outline.length > 1 && (
         <aside className={styles.outline}>
-          <h4>本文件目录</h4>
+          <h4>{t("file.outline")}</h4>
           {outline.map((h) => (
             <button key={h.id} type="button" data-sub={h.sub || undefined} onClick={() => scrollToAnchor(h.id)}>
               {h.text}

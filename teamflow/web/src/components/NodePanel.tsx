@@ -1,6 +1,7 @@
 "use client";
 
-import { errorText } from "@atlas/ui";
+import { errorText, Rich } from "@atlas/ui";
+import { byName } from "@atlas/web-core";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Empty as AntEmpty, Button, Checkbox, Input, Select, Skeleton, Upload } from "antd";
 import Link from "next/link";
@@ -8,9 +9,10 @@ import { Fragment, useEffect, useState, type ReactNode } from "react";
 
 import styles from "@atlas/chat-ui/src/chat/chat.module.css";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { emptyValue } from "@/lib/form";
-import { ago, base, dt, NODE_STATUS, RULE, size, STAGE } from "@/lib/format";
+import { ago, base, dt, NODE_STATUS, RULE, size, STAGE, STAGE_INLINE } from "@/lib/format";
 import { useUpload } from "@/lib/flow";
 import { useSpace } from "@/lib/queries";
 import { ancestors, roleNames, upstreams } from "@/lib/structure";
@@ -36,7 +38,7 @@ function FileRow({ processId, path, label, extra, check }: { processId: string; 
     <div className="pickrow" style={{ cursor: "default" }}>
       {check}
       <Icon name="file" size={14} />
-      <Link className="grow ellipsis" href={viewHref(processId, path)} target="_blank" rel="noopener" title={`${path}（在新标签页打开）`} style={{ color: "var(--fg)" }}>
+      <Link className="grow ellipsis" href={viewHref(processId, path)} target="_blank" rel="noopener" title={t("panel.opensInTab", { path })} style={{ color: "var(--fg)" }}>
         {label ?? path}
       </Link>
       {extra}
@@ -75,7 +77,7 @@ export function Decide({ process, node, detail, nameOf, agent, stage }: Props & 
       await qc.invalidateQueries({ queryKey: ["process", process.id] });
       await qc.invalidateQueries({ queryKey: ["node", process.id, node.id] });
       await qc.invalidateQueries({ queryKey: ["todos"] });
-      message.success("结论已提交");
+      message.success(t("panel.decided"));
     } catch (e) {
       message.error(errorText(e));
     } finally {
@@ -86,12 +88,12 @@ export function Decide({ process, node, detail, nameOf, agent, stage }: Props & 
   const opts =
     stage === "exit"
       ? ([
-          ["approve", "同意", "交给下一步", "var(--success)"],
-          ["reject", "退回修改", "这一步再做一轮", "var(--danger)"],
+          ["approve", t("panel.approve"), t("panel.toNext"), "var(--success)"],
+          ["reject", t("panel.returnToFix"), t("panel.anotherRound"), "var(--danger)"],
         ] as const)
       : ([
-          ["approve", "同意，开始这一步", "数字员工接着做", "var(--success)"],
-          ["reject", "退回重做", "上一步或更早的步骤重做", "var(--danger)"],
+          ["approve", t("panel.approveStart"), t("panel.agentGoesOn"), "var(--success)"],
+          ["reject", t("panel.returnToRedo"), t("panel.earlierRedo"), "var(--danger)"],
         ] as const);
   const needWhy = decision === "reject" && !comment.trim();
 
@@ -100,18 +102,18 @@ export function Decide({ process, node, detail, nameOf, agent, stage }: Props & 
       <div className="row" style={{ cursor: "pointer" }} onClick={() => setFolded((x) => !x)}>
         <Icon name="shield" size={16} />
         <b>
-          等你{STAGE[stage]}评审{review ? ` · 第 ${review.round} 轮` : ""}
+          {t("panel.waitYou", { stage: STAGE_INLINE[stage], round: review ? t("panel.roundSuffix", { round: review.round }) : "" })}
         </b>
         <span className="sm muted ellipsis grow">
           {stage === "exit"
-            ? `${by ? nameOf(by) : "负责人"} 提交了 ${files.length} 个文件${at ? ` · ${ago(at)}` : ""}`
-            : `上一步「${ups.map((u) => u.name).join("、")}」交付了 ${files.length} 个文件：能开始就同意，不能就退回`}
+            ? t("panel.submittedBy", { who: by ? nameOf(by) : t("node.theOwner"), count: files.length, time: at ? ` · ${ago(at)}` : "" })
+            : t("panel.deliveredBy", { names: ups.map((u) => u.name).join(t("common.listSeparator")), count: files.length })}
         </span>
-        <a className="xs">{folded ? "展开" : "收起"}</a>
+        <a className="xs">{folded ? t("panel.expand") : t("common.collapse")}</a>
       </div>
       {!folded && (
         <div className="rbody">
-          <div className="xs muted">交的文件（点开在新标签页看）</div>
+          <div className="xs muted">{t("panel.files")}</div>
           <div>
             {files.map((f) => (
               <FileChip key={f} processId={process.id} path={f} />
@@ -120,7 +122,7 @@ export function Decide({ process, node, detail, nameOf, agent, stage }: Props & 
           {!!info.length && (
             <>
               <div className="xs muted" style={{ marginTop: 10 }}>
-                这一步填的信息
+                {t("panel.stepForm")}
               </div>
               <div className="fform">
                 {info.map((f) => (
@@ -152,7 +154,7 @@ export function Decide({ process, node, detail, nameOf, agent, stage }: Props & 
               onChange={setReturnTo}
               options={backs.map((u) => ({
                 value: u.id,
-                label: `退回「${u.name}」${ups.some((x) => x.id === u.id) ? "（上一步）" : ""}`,
+                label: t("panel.returnTo", { name: u.name, mark: ups.some((x) => x.id === u.id) ? t("panel.previousStep") : "" }),
               }))}
             />
           )}
@@ -164,17 +166,17 @@ export function Decide({ process, node, detail, nameOf, agent, stage }: Props & 
             maxLength={2000}
             placeholder={
               stage === "exit"
-                ? `意见（退回时必填：会发给${agent ?? "数字员工"}，作为下一轮的要求）`
-                : "意见（退回时必填：会发给上一步，作为重做的要求）"
+                ? t("panel.commentToAgent", { agent: agent ?? t("common.digitalEmployee") })
+                : t("panel.commentToPrevious")
             }
           />
           <div className="row" style={{ marginTop: 10 }}>
             <span className="sp" />
             <Button type="primary" loading={busy} disabled={!decision || needWhy} onClick={() => void go()}>
-              提交结论
+              {t("panel.submitDecision")}
             </Button>
           </div>
-          {review && review.reviewers.length > 1 && <Votes review={review} nameOf={nameOf} title={`评审人（${RULE[review.rule]}）`} />}
+          {review && review.reviewers.length > 1 && <Votes review={review} nameOf={nameOf} title={t("panel.reviewersRule", { rule: RULE[review.rule] })} />}
         </div>
       )}
     </div>
@@ -191,7 +193,7 @@ function Votes({ review, nameOf, title }: { review: Review; nameOf: Props["nameO
           <div key={u} className="vote">
             <Who name={nameOf(u)} size={20} />
             <div className="grow">
-              {v ? <Decision v={v} /> : <span className="rtag" style={{ background: "var(--warning-soft)", color: "var(--warning)" }}>还没评</span>}
+              {v ? <Decision v={v} /> : <span className="rtag" style={{ background: "var(--warning-soft)", color: "var(--warning)" }}>{t("panel.notReviewed")}</span>}
               {v?.comment && <div className="sm" style={{ marginTop: 3 }}>{v.comment}</div>}
             </div>
             {v && <span className="xs faint">{dt(v.at)}</span>}
@@ -206,7 +208,7 @@ function Decision({ v }: { v: Review["votes"][number] }) {
   const ok = v.decision === "approve";
   return (
     <span className="rtag" style={ok ? { background: "var(--success-soft)", color: "var(--success)" } : { background: "var(--danger-soft)", color: "var(--danger)" }}>
-      {ok ? "同意" : v.return_to ? "退回重做" : "退回修改"}
+      {ok ? t("panel.approve") : v.return_to ? t("panel.returnToRedo") : t("panel.returnToFix")}
     </span>
   );
 }
@@ -237,7 +239,7 @@ export function Submit({ process, node, nameOf, onDone }: Props & { onDone: () =
       await api.post(`/processes/${process.id}/nodes/${node.id}/submissions`, { paths: chosen });
       await qc.invalidateQueries({ queryKey: ["process", process.id] });
       await qc.invalidateQueries({ queryKey: ["node", process.id, node.id] });
-      message.success("已提交评审");
+      message.success(t("panel.submitted"));
       onDone();
     } catch (e) {
       message.error(errorText(e));
@@ -247,15 +249,15 @@ export function Submit({ process, node, nameOf, onDone }: Props & { onDone: () =
   };
 
   const rows = [...files.map((f) => ({ path: f.path, at: f.modified_at })), ...extra.map((x) => ({ path: x, at: null }))];
-  const why = !chosen.length ? "还没选文件" : missing.length ? `还差：${missing.map((f) => f.label).join("、")}` : null;
+  const why = !chosen.length ? t("panel.noFileChosen") : missing.length ? t("panel.stillMissing", { fields: missing.map((f) => f.label).join(t("common.listSeparator")) }) : null;
   const people = [...new Set(spec.exit.roles.flatMap((r) => process.roles[r] ?? []))].map(nameOf);
   return (
     <div className="dpanel">
       <div className="dsec">
         <h4>
-          交付文件
+          {t("panel.deliverFiles")}
           <span className="sp" />
-          <span className="xs faint">已选 {chosen.length}</span>
+          <span className="xs faint">{t("panel.selectedCount", { count: chosen.length })}</span>
         </h4>
         {rows.map((r) => (
           <FileRow
@@ -267,21 +269,21 @@ export function Submit({ process, node, nameOf, onDone }: Props & { onDone: () =
             extra={r.at && <span className="xs faint">{ago(r.at)}</span>}
           />
         ))}
-        {!rows.length && <div className="sm faint" style={{ marginBottom: 6 }}>还没有文件</div>}
+        {!rows.length && <div className="sm faint" style={{ marginBottom: 6 }}>{t("panel.noFiles")}</div>}
         <a className="sm" onClick={() => setPicking(true)}>
-          + 添加其他文件
+          {t("panel.addOthers")}
         </a>
       </div>
       <StepForm process={process} node={node.id} />
       <div className="dfoot">
         <div className="row">
-          <span className="sm muted">评审人</span>
+          <span className="sm muted">{t("panel.reviewers")}</span>
           <span className="sm ellipsis grow">
-            {people.join("、") || roleNames(process.structure, spec.exit.roles)}
-            {people.length > 1 && <span className="faint">（{RULE[spec.exit.rule]}）</span>}
+            {people.join(t("common.listSeparator")) || roleNames(process.structure, spec.exit.roles)}
+            {people.length > 1 && <span className="faint">{t("panel.rule", { rule: RULE[spec.exit.rule] })}</span>}
           </span>
           <Button type="primary" icon={<Icon name="send" size={14} />} loading={busy} disabled={!!why} onClick={() => void submit()}>
-            提交评审
+            {t("node.submitReview")}
           </Button>
         </div>
         {why && (
@@ -316,7 +318,7 @@ export function Delivered({ process, node }: Props) {
       {sub ? (
         <div className="pcard">
           <div className="row">
-            <b className="sm">第 {sub.round} 轮交付</b>
+            <b className="sm">{t("panel.roundDelivery", { round: sub.round })}</b>
             <span className="xs faint">{ago(sub.submitted_at)}</span>
             <span className="sp" />
             <span className="xs muted">{NODE_STATUS[node.status].label}</span>
@@ -328,16 +330,16 @@ export function Delivered({ process, node }: Props) {
           </div>
         </div>
       ) : (
-        <div className="sm muted">还没交付过</div>
+        <div className="sm muted">{t("panel.neverDelivered")}</div>
       )}
       <div>
         <div className="xs muted" style={{ marginBottom: 4 }}>
-          「{node.name}」文件夹
+          {t("panel.folder", { name: node.name })}
         </div>
         {files.length ? (
           files.map((f) => <FileRow key={f.path} processId={process.id} path={f.path} label={f.name} extra={f.modified_at && <span className="xs faint">{ago(f.modified_at)}</span>} />)
         ) : (
-          <div className="sm muted">{node.status === "pending" ? "还没开始" : "数字员工还没写文件"}</div>
+          <div className="sm muted">{node.status === "pending" ? t("node.notStarted") : t("panel.agentNoFiles")}</div>
         )}
       </div>
     </div>
@@ -364,7 +366,7 @@ export function Workspace({ process, node }: Props) {
     setUploading(true);
     try {
       for (const f of files) await upload(f, node.name);
-      message.success(`已上传 ${files.length} 个文件`);
+      message.success(t("panel.uploadedCount", { count: files.length }));
     } catch (e) {
       message.error(errorText(e));
     } finally {
@@ -381,8 +383,8 @@ export function Workspace({ process, node }: Props) {
         <div className="dfoot row">
           <span className="sp" />
           <Upload multiple showUploadList={false} beforeUpload={(_, list) => (list.length && void put(list), false)}>
-            <Button icon={<Icon name="upload" size={14} />} loading={uploading} title={`上传到「${node.name}」`}>
-              上传
+            <Button icon={<Icon name="upload" size={14} />} loading={uploading} title={t("panel.uploadTo", { name: node.name })}>
+              {t("common.upload")}
             </Button>
           </Upload>
         </div>
@@ -391,12 +393,12 @@ export function Workspace({ process, node }: Props) {
   );
 }
 
-export type Delivery = Record<string, "已交付" | "评审中">;
+export type Delivery = Record<string, "delivered" | "reviewing">;
 
 export function deliveryOf(process: ProcessDetail): Delivery {
   const out: Delivery = {};
   for (const n of process.nodes)
-    for (const x of n.latest_submission?.paths ?? []) out[x] = n.status === "exit_review" || n.status === "admit_review" ? "评审中" : "已交付";
+    for (const x of n.latest_submission?.paths ?? []) out[x] = n.status === "exit_review" || n.status === "admit_review" ? "reviewing" : "delivered";
   return out;
 }
 
@@ -419,11 +421,11 @@ export function SpaceTree({ processId, dir, depth, open, toggle, delivered, work
   if (q.isLoadingError)
     return (
       <div className="xs" role="alert" style={{ paddingLeft: indent(depth) + STEP, color: "var(--danger)" }}>
-        没有取到文件：{errorText(q.error)} <a onClick={() => void q.refetch()}>重试</a>
+        <Rich>{t.rich("panel.filesFailed", { error: errorText(q.error), a: (said) => <a onClick={() => void q.refetch()}>{said}</a> })}</Rich>
       </div>
     );
-  const entries = [...(q.data?.entries ?? [])].sort((a, b) => Number(b.is_dir) - Number(a.is_dir) || a.name.localeCompare(b.name, "zh-CN", { numeric: true }));
-  if (!entries.length) return depth ? null : <AntEmpty description="还没有文件" image={AntEmpty.PRESENTED_IMAGE_SIMPLE} />;
+  const entries = [...(q.data?.entries ?? [])].sort((a, b) => Number(b.is_dir) - Number(a.is_dir) || byName(a.name, b.name));
+  if (!entries.length) return depth ? null : <AntEmpty description={t("panel.noFiles")} image={AntEmpty.PRESENTED_IMAGE_SIMPLE} />;
   return (
     <>
       {entries.map((e) =>
@@ -455,40 +457,41 @@ export function SpaceTree({ processId, dir, depth, open, toggle, delivered, work
                 {e.name}
               </Link>
             )}
-            {delivered[e.path] && <span className={`rtag ${delivered[e.path] === "评审中" ? "exit" : "done"}`}>{delivered[e.path]}</span>}
+            {delivered[e.path] === "reviewing" && <span className="rtag exit">{t("delivery.reviewing")}</span>}
+            {delivered[e.path] === "delivered" && <span className="rtag done">{t("delivery.delivered")}</span>}
             {meta?.(e)}
             <span className={styles.fileSize}>
               {size(e.size)} · {ago(e.modified_at)}
             </span>
-            <Button size="small" type="text" aria-label={`下载 ${e.name}`} href={downloadUrl(processId, e.path)} icon={<Icon name="download" size={13} />} />
+            <Button size="small" type="text" aria-label={t("panel.download", { name: e.name })} href={downloadUrl(processId, e.path)} icon={<Icon name="download" size={13} />} />
           </div>
         ),
       )}
-      {q.data?.truncated && <div className="xs faint" style={{ paddingLeft: indent(depth) + STEP }}>文件太多，只列了一部分</div>}
+      {q.data?.truncated && <div className="xs faint" style={{ paddingLeft: indent(depth) + STEP }}>{t("panel.tooManyFiles")}</div>}
     </>
   );
 }
 
 export function History({ process, detail, nameOf }: Props) {
-  if (!detail?.reviews.length) return <div className="sm muted">还没有评审</div>;
+  if (!detail?.reviews.length) return <div className="sm muted">{t("panel.noReviews")}</div>;
   return (
     <div className="col" style={{ gap: 10 }}>
       {[...detail.reviews].reverse().map((r) => (
         <div key={r.id} className="pcard">
           <div className="row">
             <b className="sm">
-              {STAGE[r.stage]}评审 · 第 {r.round} 轮
+              {t("panel.reviewRound", { stage: STAGE[r.stage], round: r.round })}
             </b>
             <span className="xs faint">{dt(r.opened_at)}</span>
             <span className="sp" />
             {r.status === "open" ? (
-              <span className="rtag exit">评审中</span>
+              <span className="rtag exit">{t("delivery.reviewing")}</span>
             ) : r.status === "approved" ? (
-              <span className="rtag" style={{ background: "var(--success-soft)", color: "var(--success)" }}>通过</span>
+              <span className="rtag" style={{ background: "var(--success-soft)", color: "var(--success)" }}>{t("panel.approved")}</span>
             ) : r.status === "rejected" ? (
-              <span className="rtag" style={{ background: "var(--danger-soft)", color: "var(--danger)" }}>退回</span>
+              <span className="rtag" style={{ background: "var(--danger-soft)", color: "var(--danger)" }}>{t("panel.returned")}</span>
             ) : (
-              <span className="rtag">取消</span>
+              <span className="rtag">{t("common.cancel")}</span>
             )}
           </div>
           <div style={{ marginTop: 2 }}>
@@ -508,7 +511,7 @@ export function History({ process, detail, nameOf }: Props) {
           ))}
           {r.status === "open" && (
             <div className="xs warn-text" style={{ marginTop: 6 }}>
-              等 {r.reviewers.filter((u) => !r.votes.some((v) => v.reviewer === u)).map(nameOf).join("、")}
+              {t("panel.waitFor", { names: r.reviewers.filter((u) => !r.votes.some((v) => v.reviewer === u)).map(nameOf).join(t("common.listSeparator")) })}
             </div>
           )}
         </div>

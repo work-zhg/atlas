@@ -15,6 +15,7 @@ from atlas_base import uuid7
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from .db import setup_table
+from .i18n import t
 from .stamp import OperatorStamp
 
 __all__ = [
@@ -72,11 +73,11 @@ class TenantBasics:
         if raw is None:
             return cls()
         if not isinstance(raw, Mapping):
-            raise ValueError("basics 必须是 JSON 对象")
+            raise ValueError(t("create.basicsNotObject"))
         admin = raw.get("admin_uuid")
         apps = raw.get("apps") or []
         if not isinstance(apps, list) or not all(isinstance(a, str) for a in apps):
-            raise ValueError("basics.apps 必须是字符串列表")
+            raise ValueError(t("create.appsNotList"))
         account = raw.get("admin_account")
         return cls(
             admin_uuid=UUID(str(admin)) if admin else None,

@@ -16,6 +16,7 @@ from opentelemetry import propagate
 from opentelemetry.trace import SpanKind
 
 from ..errors import CapabilityUnavailable
+from ..i18n import t
 from ..outbound import CallIdentity, current_identity, outbound_headers, use_identity
 from ..telemetry import tracer
 from .mcp.cli import gateway_entry
@@ -88,10 +89,10 @@ class KnowledgeClient:
             ) as client:
                 r = await client.post(f"{self.base_url}{path}", json=body, headers=headers)
         except httpx.HTTPError as exc:
-            raise KnowledgeUnavailable(f"知识库服务不可达：{exc}") from exc
+            raise KnowledgeUnavailable(t("knowledge.unreachable", exc=exc)) from exc
         if r.status_code >= 400:
             said = ErrorBody.read(r).message
-            raise KnowledgeUnavailable(f"知识库服务返回 {r.status_code}：{said}")
+            raise KnowledgeUnavailable(t("knowledge.status", status_code=r.status_code, said=said))
         return r.json()
 
     async def retrieve(
@@ -142,9 +143,7 @@ def make_knowledge_client(settings: Any) -> KnowledgeClient | None:
 def require_client(settings: Any) -> KnowledgeClient:
     client = make_knowledge_client(settings)
     if client is None:
-        raise KnowledgeUnavailable(
-            "智能体配置了知识库，但服务端未接入知识库服务（KNOWLEDGE_BASE_URL）"
-        )
+        raise KnowledgeUnavailable(t("knowledge.agentNotConnected"))
     return client
 
 
@@ -290,10 +289,14 @@ class Resolution:
 
 
 def skipped_message(count: int, *, acts_as_agent: bool) -> str:
-    who = "这个 Agent 的数字员工" if acts_as_agent else "你"
-    return (
-        f"{count} 个已选的知识集{who}用不了（里面没有{who}能读的知识库，或知识集已删除），"
-        f"本轮不能查：请库的所有者共享给{who}"
+    if acts_as_agent:
+        return t(
+            "knowledge.skippedAgent",
+            count=count,
+        )
+    return t(
+        "knowledge.skippedYou",
+        count=count,
     )
 
 
@@ -484,15 +487,13 @@ class KnowledgeService:
         client = make_knowledge_client(self._settings)
         if client is None:
             if selected:
-                raise KnowledgeUnavailable(
-                    "智能体选了知识集，但服务端未接入知识库服务（KNOWLEDGE_BASE_URL）"
-                )
+                raise KnowledgeUnavailable(t("knowledge.setsNotConnected"))
             return Resolution(None)
         try:
             rows = await client.readable_sets(list(spec.set_ids) if selected else None)
         except KnowledgeUnavailable as exc:
             logger.warning("取可用知识集失败，本轮不用知识库：%s", exc)
-            return Resolution(None, unavailable="知识库服务暂时不可用，这一轮没有使用知识库")
+            return Resolution(None, unavailable=t("knowledge.skippedTurn"))
         rows = [r for r in rows if r.get("datasets")]
         if selected:
             order = {sid: i for i, sid in enumerate(spec.set_ids)}

@@ -8,6 +8,7 @@ from atlas_base import utcnow
 from ..access import Level, MemberDirectory
 from ..accounts import AccountService
 from ..errors import Conflict, Forbidden, Invalid
+from ..i18n import t
 from ..instances import (
     Capability,
     CodeHost,
@@ -70,7 +71,7 @@ class GrantService:
         account = await self.accounts.account_of(instance.instance_uuid, actor.uid)
         if account is None:
             return ProjectsPage(
-                [], filtered=True, notice=f"你在 {instance.name} 上还没有关联的账号：请找实例管理员"
+                [], filtered=True, notice=t("grant.noLinkedAccount", instance=instance.title)
             )
         if not instance.can(Capability.FILTER_BY_USER):
             return ProjectsPage(
@@ -93,7 +94,7 @@ class GrantService:
         project = await host.project(ref)
         decision, roles = await self._decide(instance, host, ref, actor)
         if not decision.can_view:
-            raise Forbidden("PROJECT_FORBIDDEN", "你不是这个项目的成员，也没有这个实例的只读权限")
+            raise Forbidden("PROJECT_FORBIDDEN", t("grant.notMember"))
         members = await SourceResolver.resolve(host, project, roles)
         return MembersPage(project, members, decision, roles)
 
@@ -103,7 +104,7 @@ class GrantService:
         if not instance.can(Capability.EXPIRE):
             raise Invalid("EXPIRY_UNSUPPORTED", instance.host_kind.cannot_reason(Capability.EXPIRE))
         if expires_on <= utcnow().date():
-            raise Invalid("EXPIRY_IN_PAST", "到期日要在今天之后")
+            raise Invalid("EXPIRY_IN_PAST", t("grant.expiryPast"))
 
     async def add(
         self,
@@ -115,7 +116,7 @@ class GrantService:
         actor: ActorRef,
     ) -> list[AddResult]:
         if not subjects:
-            raise Invalid("SUBJECTS_REQUIRED", "要选至少一个成员")
+            raise Invalid("SUBJECTS_REQUIRED", t("grant.subjectRequired"))
         host = await self.registry.host(instance, write=True)
         decision, roles = await self._decide(instance, host, ref, actor)
         decision.require_manage(roles)
@@ -143,11 +144,9 @@ class GrantService:
     ) -> None:
         target = await host.member(ref, remote_user_id, effective=False)
         if target is None:
-            raise Conflict(
-                "NOT_DIRECT_MEMBER", "他不是这里的直接成员：继承和共享来的权限要到对应的群组上改"
-            )
+            raise Conflict("NOT_DIRECT_MEMBER", t("grant.inherited"))
         if roles.rank(target.role) > roles.rank(decision.max_role):
-            raise Forbidden("TARGET_ROLE_TOO_HIGH", "他的角色比你高，你不能改他")
+            raise Forbidden("TARGET_ROLE_TOO_HIGH", t("grant.higherRole"))
 
     async def change(
         self,

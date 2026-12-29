@@ -6,7 +6,7 @@ from typing import Any
 from uuid import UUID
 
 from atlas_base import utcnow
-from atlas_servicekit import UTCDateTime
+from atlas_servicekit import JSONTypeNullable, SpokenText, UTCDateTime
 from sqlalchemy import Integer, String, Text, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, aliased, mapped_column
@@ -22,6 +22,8 @@ class Queued:
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     next_try_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable)
+    problem = SpokenText("error", "error_text")
 
 
 def retry_at(attempts: int) -> datetime:

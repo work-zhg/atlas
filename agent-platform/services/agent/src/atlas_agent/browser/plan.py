@@ -8,6 +8,7 @@ from atlas_engine.contracts import InvalidSpec
 from atlas_engine.contracts.spec import AgentSpec, SandboxSpec, SkillRefSpec
 from atlas_engine.runtime.tool_registry import BASH_TOOL
 
+from ..i18n import t
 from .login import BrowserNotConfigured
 
 if TYPE_CHECKING:
@@ -37,7 +38,7 @@ def parse_skill_ref(raw: str) -> SkillPick | None:
         return None
     slug, sep, version = raw.partition("@")
     if not _SLUG.match(slug) or (sep and not version.isdigit()):
-        raise ValueError(f"浏览器技能要写成 slug 或 slug@版本（如 browser、browser@1）：{raw!r}")
+        raise ValueError(t("browser.badSkill", raw=repr(raw)))
     return SkillPick(slug=slug, version=int(version) if sep else None)
 
 
@@ -65,8 +66,9 @@ class BrowserPlan:
         runtime: Literal["native", "cli"] = "cli" if spec.kind == "cli" else "native"
         image = config.cli_image if runtime == "cli" else config.sandbox_image
         if not image:
-            which = "浏览器 CLI 镜像" if runtime == "cli" else "浏览器沙箱镜像"
-            raise BrowserNotConfigured(f"这个部署还没有配置{which}，浏览器能力用不了")
+            raise BrowserNotConfigured(
+                t("browser.noCliImage") if runtime == "cli" else t("browser.noSandboxImage")
+            )
         return cls(
             runtime=runtime,
             image=image,
@@ -115,27 +117,24 @@ def check_browser(spec: AgentSpec, settings: Settings) -> None:
         return
     if spec.kind == "cli" and spec.cli is not None and spec.cli.on_device:
         if not settings.device_gateway_url:
-            raise InvalidSpec("这个部署没有设备网关，本机 CLI 智能体不能开浏览器")
+            raise InvalidSpec(t("browser.localNoGateway"))
         return
     if not settings.browser_state_keys or not settings.browser_view_secret.get_secret_value():
-        raise InvalidSpec(
-            "这个部署没有开浏览器能力（没有配置登录态密钥 BROWSER_STATE_KEYS、"
-            "画面密钥 BROWSER_VIEW_SECRET）"
-        )
+        raise InvalidSpec(t("browser.disabledNoKeys"))
     if spec.kind == "cli":
         cli = spec.cli
         if cli is not None and cli.image and cli.image != settings.cli_default_image:
             raise InvalidSpec(
-                "配了自定义镜像的智能体不能开浏览器：浏览器在平台的浏览器 CLI 镜像里",
+                t("browser.customCliImage"),
                 image=cli.image,
             )
         return
     if BASH_TOOL not in spec.tool_names:
-        raise InvalidSpec("开浏览器要勾选 Shell：浏览器命令在沙箱里执行")
+        raise InvalidSpec(t("browser.needsShell"))
     if spec.sandbox.image:
         raise InvalidSpec(
-            "配了自定义沙箱镜像的智能体不能开浏览器：浏览器在平台的浏览器沙箱镜像里",
+            t("browser.customSandboxImage"),
             image=spec.sandbox.image,
         )
     if spec.sandbox.profile == "bench":
-        raise InvalidSpec("评测档沙箱不能开浏览器")
+        raise InvalidSpec(t("browser.notInBench"))

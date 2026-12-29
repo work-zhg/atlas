@@ -14,7 +14,7 @@ from .git import Git, refusal
 from .stop import Stop
 from .tree import EMPTY, Entry, Trees
 
-__all__ = ["Pending", "Pushed", "State", "WorkCopy", "conversation"]
+__all__ = ["Pending", "Pushed", "State", "WorkCopy", "conversation", "locale"]
 
 _STATE = "atlas-wiki.json"
 _ROOT = "/repos/wiki"
@@ -29,6 +29,10 @@ _REFUSED = re.compile(r"^!\t.*\[remote rejected\]\s*(\((?P<why>.*)\))?$", re.M)
 
 def conversation() -> str | None:
     return os.environ.get("ATLAS_THREAD_ID") or None
+
+
+def locale() -> str:
+    return os.environ.get("ATLAS_LOCALE") or "zh-CN"
 
 
 class Pushed(Enum):

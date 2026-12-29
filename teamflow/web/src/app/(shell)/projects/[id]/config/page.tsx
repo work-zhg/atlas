@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathParams } from "@atlas/site";
-import { DataTable, errorText, PageHead, RowActions } from "@atlas/ui";
+import { DataTable, errorText, PageHead, Rich, RowActions } from "@atlas/ui";
 import { atLeast } from "@atlas/web-core";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Input, Modal, Select } from "antd";
@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
+import { t } from "@/i18n";
 import { Empty, Icon, LoadError, Loading, Page } from "@/components/ui";
 import { api } from "@/lib/api";
 import { LEVEL } from "@/lib/format";
@@ -33,14 +34,14 @@ export default function ProjectConfig() {
 
   return (
     <Page>
-      <PageHead back={`/projects/${p.id}`} title={`${p.name} · 配置`} sub={adm ? undefined : "项目配置只有团队管理员能改"} />
+      <PageHead back={`/projects/${p.id}`} title={t("config.title", { name: p.name })} sub={adm ? undefined : t("config.adminOnly")} />
       <BasicInfo project={p} editable={adm} />
       <div className="row" style={{ margin: "18px 0 10px" }}>
-        <h2>流程模板</h2>
+        <h2>{t("template.title")}</h2>
         <span className="sp" />
         {adm && (
           <Button icon={<Icon name="plus" size={14} />} onClick={() => setBinding(true)}>
-            绑定流程模板
+            {t("config.bind")}
           </Button>
         )}
       </div>
@@ -50,8 +51,8 @@ export default function ProjectConfig() {
         ))
       ) : (
         <div className="card">
-          <Empty icon="share" title="还没绑定流程模板">
-            绑定后给角色分配成员和数字员工，就能在这个项目里发起
+          <Empty icon="share" title={t("config.none")}>
+            {t("config.bindNote")}
           </Empty>
         </div>
       )}
@@ -79,31 +80,31 @@ function BasicInfo({ project, editable }: { project: ProjectDetail; editable: bo
   return (
     <div className="card pad">
       <div className="row" style={{ marginBottom: 10 }}>
-        <h2>基本信息</h2>
+        <h2>{t("common.basicInfo")}</h2>
         <span className="sp" />
         {editable && !edit && (
           <Button size="small" onClick={() => setEdit(true)}>
-            编辑
+            {t("common.edit")}
           </Button>
         )}
       </div>
       {edit ? (
         <div className="col" style={{ maxWidth: 520, gap: 10 }}>
           <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={64} />
-          <Input.TextArea value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={200} autoSize={{ minRows: 2 }} placeholder="说明" />
+          <Input.TextArea value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={200} autoSize={{ minRows: 2 }} placeholder={t("common.notes")} />
           <div className="row">
             <span className="sp" />
-            <Button onClick={() => setEdit(false)}>取消</Button>
+            <Button onClick={() => setEdit(false)}>{t("common.cancel")}</Button>
             <Button type="primary" onClick={() => void save()} disabled={!name.trim()}>
-              保存
+              {t("common.save")}
             </Button>
           </div>
         </div>
       ) : (
         <dl className="kv">
-          <dt>名称</dt>
+          <dt>{t("common.name")}</dt>
           <dd>{project.name}</dd>
-          <dt>说明</dt>
+          <dt>{t("common.notes")}</dt>
           <dd>{project.description || "—"}</dd>
         </dl>
       )}
@@ -116,11 +117,11 @@ interface Assigned {
   agent: string | null;
 }
 
-const MISSING: Record<string, string> = { no_member: "缺成员", no_agent: "缺数字员工" };
+const MISSING: Record<string, string> = { no_member: t("config.lackMember"), no_agent: t("config.lackAgent") };
 const DUTIES = [
-  ["exec", "做"],
-  ["admit", "准入"],
-  ["exit", "准出"],
+  ["exec", t("config.does")],
+  ["admit", t("stage.admit")],
+  ["exit", t("stage.exit")],
 ] as const;
 
 function BindCard({
@@ -139,7 +140,7 @@ function BindCard({
   const { message, modal } = App.useApp();
   const qc = useQueryClient();
   const router = useRouter();
-  const t = b.template;
+  const one = b.template;
   const writers = members.filter((m) => atLeast(m.level, "WRITE"));
   const nameOf = (uid: string) => members.find((m) => m.id === uid)?.name ?? `${uid.slice(0, 6)}…`;
 
@@ -147,9 +148,9 @@ function BindCard({
   const saving = useRef({ last: Promise.resolve(), waiting: 0 });
   const save = async (role: string, change: Partial<Assigned>) => {
     try {
-      const r = await api.patch(`/projects/${project.id}/templates/${t.id}/roles/${role}`, change);
+      const r = await api.patch(`/projects/${project.id}/templates/${one.id}/roles/${role}`, change);
       if (r.warnings.length) for (const w of r.warnings) message.warning(w);
-      else message.success("已保存");
+      else message.success(t("common.saved"));
     } catch (e) {
       message.error(errorText(e));
     }
@@ -165,15 +166,15 @@ function BindCard({
   };
   const unbind = () =>
     modal.confirm({
-      title: `解绑「${t.name}」？`,
+      title: t("config.confirmUnbind", { name: one.name }),
       content: b.running
-        ? `还有 ${b.running} 条用这个模板的流程在跑，等它们跑完才能解绑。`
-        : "解绑以后不能再用它在这个项目里发起流程；已经结束的流程不受影响，照样能看。",
-      okText: "解绑",
+        ? t("config.stillRunning", { count: b.running })
+        : t("config.unbindEffect"),
+      okText: t("config.unbind"),
       okButtonProps: { danger: true, disabled: b.running > 0 },
       onOk: async () => {
         try {
-          await api.del(`/projects/${project.id}/templates/${t.id}`);
+          await api.del(`/projects/${project.id}/templates/${one.id}`);
           await qc.invalidateQueries({ queryKey: ["project", project.id] });
         } catch (e) {
           message.error(errorText(e));
@@ -189,22 +190,22 @@ function BindCard({
           <Icon name="share" size={15} />
         </span>
         <div className="grow">
-          <b>{t.name}</b> {!!b.version_no && <span className="xs faint">v{b.version_no}</span>}
+          <b>{one.name}</b> {!!b.version_no && <span className="xs faint">v{b.version_no}</span>}
         </div>
         {b.ready ? (
           <span className="rtag" style={{ background: "var(--success-soft)", color: "var(--success)" }}>
-            已配齐，可以发起
+            {t("config.ready")}
           </span>
         ) : (
           <span className="rtag" style={{ background: "var(--warning-soft)", color: "var(--warning)" }}>
-            {b.version_no ? `还差 ${new Set(b.missing.map((m) => m.role)).size} 个角色没配齐` : "模板还没发布"}
+            {b.version_no ? t("config.rolesLeft", { count: new Set(b.missing.map((m) => m.role)).size }) : t("config.notPublished")}
           </span>
         )}
         {editable && (
           <RowActions
             items={[
-              { key: "open", label: "看模板", primary: true, onClick: () => router.push(`/team/templates/${t.id}`) },
-              { key: "unbind", label: "解绑", danger: true, onClick: unbind },
+              { key: "open", label: t("config.viewTemplate"), primary: true, onClick: () => router.push(`/team/templates/${one.id}`) },
+              { key: "unbind", label: t("config.unbind"), danger: true, onClick: unbind },
             ]}
           />
         )}
@@ -223,7 +224,7 @@ function BindCard({
         rowClassName={(x) => (x.missing.length ? "row-todo" : "")}
         columns={[
           {
-            title: "角色",
+            title: t("common.role"),
             width: 120,
             render: (_, x) => (
               <>
@@ -233,20 +234,20 @@ function BindCard({
                     {x.missing
                       .map((w) => MISSING[w])
                       .filter(Boolean)
-                      .join("、")}
+                      .join(t("common.listSeparator"))}
                   </div>
                 )}
               </>
             ),
           },
           {
-            title: "负责哪几步",
+            title: t("config.rolesSteps"),
             render: (_, x) => (
               <span className="sm">
                 {DUTIES.map(([kind, label]) =>
                   x.duty[kind].length ? (
                     <div key={kind} style={{ marginTop: 3 }}>
-                      <span className={`rtag ${kind}`}>{label}</span> {x.duty[kind].join("、")}
+                      <span className={`rtag ${kind}`}>{label}</span> {x.duty[kind].join(t("common.listSeparator"))}
                     </div>
                   ) : null,
                 )}
@@ -254,37 +255,37 @@ function BindCard({
             ),
           },
           {
-            title: "成员",
+            title: t("common.members"),
             width: 320,
             render: (_, x) =>
               editable ? (
                 <Select
                   mode="multiple"
                   style={{ width: "100%" }}
-                  placeholder="从读写以上的成员里选"
+                  placeholder={t("config.pickMember")}
                   value={x.assigned.members}
                   status={x.missing.includes("no_member") ? "warning" : undefined}
                   options={writers.map((m) => ({ value: m.id, label: m.name }))}
                   onChange={(v: string[]) => assign(x.key, { members: v })}
                   optionFilterProp="label"
-                  notFoundContent={<span className="xs faint">没有可选的人：只能选本团队「{LEVEL.WRITE.label}」以上的成员</span>}
+                  notFoundContent={<span className="xs faint">{t("config.noCandidates", { label: LEVEL.WRITE.label })}</span>}
                 />
               ) : x.assigned.members.length ? (
-                <span className="sm">{x.assigned.members.map(nameOf).join("、")}</span>
+                <span className="sm">{x.assigned.members.map(nameOf).join(t("common.listSeparator"))}</span>
               ) : (
-                <span className="sm warn-text">未分配</span>
+                <span className="sm warn-text">{t("config.unassigned")}</span>
               ),
           },
           {
-            title: "数字员工",
+            title: t("common.digitalEmployee"),
             width: 230,
             render: (_, x) =>
               !x.executes ? (
-                <span className="faint sm">只评审，不用配</span>
+                <span className="faint sm">{t("config.reviewOnly")}</span>
               ) : editable ? (
                 <Select
                   style={{ width: "100%" }}
-                  placeholder="未分配"
+                  placeholder={t("config.unassigned")}
                   allowClear
                   value={x.assigned.agent ?? undefined}
                   status={x.missing.includes("no_agent") ? "warning" : undefined}
@@ -294,7 +295,7 @@ function BindCard({
               ) : x.assigned.agent ? (
                 <span className="sm">{agents.find((a) => a.id === x.assigned.agent)?.name ?? "—"}</span>
               ) : (
-                <span className="sm warn-text">未分配</span>
+                <span className="sm warn-text">{t("config.unassigned")}</span>
               ),
           },
         ]}
@@ -319,12 +320,12 @@ function BindModal({ project, onClose }: { project: ProjectDetail; onClose: () =
     }
   };
   return (
-    <Modal open title={`给「${project.name}」绑定流程模板`} onCancel={onClose} footer={null} width={560}>
+    <Modal open title={t("config.bindTo", { name: project.name })} onCancel={onClose} footer={null} width={560}>
       {templates.isPending ? (
         <Loading />
       ) : cand.length ? (
         <div className="col" style={{ gap: 8 }}>
-          <div className="sm muted">本团队已发布的流程模板。绑定后给每个角色分配成员和数字员工</div>
+          <div className="sm muted">{t("config.bindAbout")}</div>
           {cand.map((t) => (
             <div key={t.id} className="radio-card" onClick={() => void bind(t.id)}>
               <Icon name="share" size={16} />
@@ -336,8 +337,8 @@ function BindModal({ project, onClose }: { project: ProjectDetail; onClose: () =
           ))}
         </div>
       ) : (
-        <Empty title="本团队已发布的流程模板都绑定了">
-          要新的先去 <Link href="/team/templates">团队 → 流程模板</Link> 新建，或从流程市场拷贝
+        <Empty title={t("config.allBound")}>
+          <Rich>{t.rich("config.needNew", { a: (said) => <Link href="/team/templates">{said}</Link> })}</Rich>
         </Empty>
       )}
     </Modal>

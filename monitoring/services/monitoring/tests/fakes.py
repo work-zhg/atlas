@@ -153,12 +153,16 @@ class FakeAlertmanager:
     silences: dict[str, Any] = field(default_factory=dict)
     suppressed: list[dict[str, str]] = field(default_factory=list)
     summaries: dict[str, str] = field(default_factory=dict)
+    english: dict[str, str] = field(default_factory=dict)
     down: bool = False
 
     def _show(self, labels: dict[str, str]) -> dict[str, Any]:
         return {
             "labels": labels,
-            "annotations": {"summary": self.summaries.get(labels.get("service", ""), "")},
+            "annotations": {
+                "summary": self.summaries.get(labels.get("service", ""), ""),
+                **self.english,
+            },
             "startsAt": self.clock().isoformat(),
             "status": {"state": "suppressed" if labels in self.suppressed else "active"},
         }
@@ -193,7 +197,7 @@ class FakeSender:
 
 
 COMPANY = "00000000-0000-0000-0000-0000000c0001"
-LI, WANG, GONE = (f"00000000-0000-0000-0000-0000000d000{n}" for n in (1, 2, 3))
+LI, WANG, GONE, SMITH = (f"00000000-0000-0000-0000-0000000d000{n}" for n in (1, 2, 3, 4))
 
 
 class FakeMessage:
@@ -266,9 +270,13 @@ def usercenter(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=[other, {"id": COMPANY, "is_system": True}])
     assert request.headers["x-tenant-id"] == COMPANY
     people = [
-        {"id": LI, "name": "小李", "account": "li", "status": "active"},
-        {"id": WANG, "name": "小王", "account": "wang", "status": "active"},
-        {"id": GONE, "name": "小赵", "account": "zhao", "status": "disabled"},
+        {"id": uid, "name": name, "account": account, "status": status, "locale": locale}
+        for uid, name, account, status, locale in (
+            (LI, "小李", "li", "active", "zh-CN"),
+            (WANG, "小王", "wang", "active", "zh-CN"),
+            (GONE, "小赵", "zhao", "disabled", "zh-CN"),
+            (SMITH, "Smith", "smith", "active", "en-US"),
+        )
     ]
     if path == "/users/batch":
         ids = json.loads(request.content)["ids"]

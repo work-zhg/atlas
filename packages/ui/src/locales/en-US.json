@@ -1,0 +1,21 @@
+{
+  "access.askAdmin": "If you need access, ask your organization's administrator.",
+  "access.denied": "You don't have access to this page",
+  "error.copyReference": "Copy reference {id}",
+  "error.reference": "Reference {id}",
+  "error.referenceCopied": " Copied",
+  "file.image": "Image",
+  "leave.leave": "Leave without saving",
+  "leave.stay": "Stay",
+  "leave.title": "Leave this page?",
+  "leave.unsaved": "Your changes haven't been saved",
+  "leave.willLose": "{what}. They will be lost if you leave.",
+  "list.empty": "No data",
+  "list.loadMore": "Load more",
+  "list.moreActions": "More actions",
+  "list.stale": "Refresh failed. Showing the previous data: {error}",
+  "list.total_one": "{count} item",
+  "list.total_other": "{count} items",
+  "page.moved": "The address may be wrong, or the page has been removed.",
+  "page.notFound": "Page not found"
+}

@@ -6,6 +6,7 @@ import { App, Button, Input } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { Empty, Icon, LoadError, Loading, Page } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useCan, useCurrentTeam } from "@/lib/team";
@@ -16,12 +17,12 @@ export default function TeamSettings() {
   const can = useCan();
   if (loading) return <Loading />;
   if (error) return <LoadError error={error} onRetry={retry} />;
-  if (!team) return <Page><div className="card"><Empty icon="users" title="你还不在任何团队里" /></div></Page>;
+  if (!team) return <Page><div className="card"><Empty icon="users" title={t("team.notInAny")} /></div></Page>;
   if (!can.configTeam)
     return (
       <Page>
         <div className="card">
-          <Empty icon="lock" title="团队设置只有团队管理员能看" />
+          <Empty icon="lock" title={t("team.settingsAdminOnly")} />
         </div>
       </Page>
     );
@@ -39,16 +40,16 @@ function Settings({ team }: { team: Team }) {
     try {
       await api.patch(`/teams/${team.id}`, { name: name.trim(), description: desc.trim(), version: team.version });
       await qc.invalidateQueries({ queryKey: ["teams"] });
-      message.success("已保存");
+      message.success(t("common.saved"));
     } catch (e) {
       message.error(errorText(e));
     }
   };
   const archive = () =>
     modal.confirm({
-      title: `归档「${team.name}」？`,
-      content: "归档后不能再发起流程，进行中的流程继续跑完。",
-      okText: "归档",
+      title: t("common.confirmArchive", { name: team.name }),
+      content: t("team.archiveEffect"),
+      okText: t("common.archive"),
       okButtonProps: { danger: true },
       onOk: async () => {
         try {
@@ -63,22 +64,22 @@ function Settings({ team }: { team: Team }) {
 
   return (
     <Page narrow>
-      <PageHead title={`团队设置 · ${team.name}`} />
+      <PageHead title={t("team.settingsTitle", { name: team.name })} />
       <div className="card pad" style={{ marginBottom: 16 }}>
-        <h2 style={{ marginBottom: 12 }}>基本信息</h2>
+        <h2 style={{ marginBottom: 12 }}>{t("common.basicInfo")}</h2>
         <div className="col" style={{ gap: 12, maxWidth: 560 }}>
           <div>
-            <div className="sm" style={{ marginBottom: 6 }}>团队名称</div>
+            <div className="sm" style={{ marginBottom: 6 }}>{t("team.name")}</div>
             <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={64} />
           </div>
           <div>
-            <div className="sm" style={{ marginBottom: 6 }}>说明</div>
+            <div className="sm" style={{ marginBottom: 6 }}>{t("common.notes")}</div>
             <Input.TextArea value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={200} autoSize={{ minRows: 2 }} />
           </div>
           <div className="row">
             <span className="sp" />
             <Button type="primary" disabled={!name.trim()} onClick={() => void save()}>
-              保存
+              {t("common.save")}
             </Button>
           </div>
         </div>
@@ -86,13 +87,13 @@ function Settings({ team }: { team: Team }) {
       <div className="card pad">
         <div className="row">
           <div className="grow">
-            <h2>归档团队</h2>
+            <h2>{t("team.archive")}</h2>
             <div className="sm muted" style={{ marginTop: 4 }}>
-              归档后不能再发起流程，进行中的流程继续跑完
+              {t("team.archiveNote")}
             </div>
           </div>
           <Button danger icon={<Icon name="archive" size={14} />} onClick={archive}>
-            归档
+            {t("common.archive")}
           </Button>
         </div>
       </div>

@@ -8,6 +8,7 @@ import httpx
 from atlas_ucclient import Fault, Level, UserCenterClient, UserCenterFault, identity_headers
 
 from ..errors import Forbidden, NotFound, ReportError, Unauthorized, Unavailable
+from ..i18n import t
 from .caller import GrantSnapshot
 
 __all__ = ["UserCenterGateway"]
@@ -25,7 +26,7 @@ def _error(fault: UserCenterFault) -> Exception:
             return Forbidden(fault.code, fault.message)
         case Fault.NOT_FOUND:
             return NotFound(fault.code or "UC_NOT_FOUND", fault.message)
-    return ReportError("UC_REJECTED", f"用户中心拒绝了请求：{fault.message}")
+    return ReportError("UC_REJECTED", t("uc.refused", message=fault.message))
 
 
 class UserCenterGateway:
@@ -60,11 +61,11 @@ class UserCenterGateway:
         try:
             got = await client.authz(uid)
         except NotFound as exc:
-            raise Unauthorized("NOT_LOGGED_IN", "请先登录") from exc
+            raise Unauthorized("NOT_LOGGED_IN", t("common.signInFirst")) from exc
         if got.disabled:
-            raise Unauthorized("ACCOUNT_DISABLED", "账号已停用")
+            raise Unauthorized("ACCOUNT_DISABLED", t("common.accountDisabled"))
         if got.tenant != tenant:
-            raise Unauthorized("TENANT_MISMATCH", "请求中的企业与用户所属企业不一致")
+            raise Unauthorized("TENANT_MISMATCH", t("uc.otherTenant"))
         all_datasets, datasets = False, frozenset[UUID]()
         if got.can_access:
             found = await client.accessible_by(self.data_code, uid)
@@ -91,7 +92,7 @@ class UserCenterGateway:
             raise
         except ReportError as exc:
             raise ReportError(
-                "UC_REGISTER_FAILED", f"用户中心登记数据集失败：{exc.message}"
+                "UC_REGISTER_FAILED", t("uc.registerFailed", message=exc.message)
             ) from exc
 
     async def rename(self, tenant: UUID, dataset_uuid: UUID, name: str) -> None:
@@ -109,7 +110,7 @@ class UserCenterGateway:
             raise
         except ReportError as exc:
             raise ReportError(
-                "UC_UNREGISTER_FAILED", f"用户中心注销数据集失败：{exc.message}"
+                "UC_UNREGISTER_FAILED", t("uc.unregisterFailed", message=exc.message)
             ) from exc
 
     async def owners(self, tenant: UUID, dataset_uuid: UUID) -> list[str]:

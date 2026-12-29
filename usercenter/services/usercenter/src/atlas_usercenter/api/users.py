@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Literal, NotRequired, TypedDict
 from uuid import UUID
 
-from atlas_base import iso
+from atlas_base import iso, localize
 from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
@@ -70,7 +70,7 @@ async def _digital_extras(session: SessionDep, users: list[User]) -> dict[UUID, 
         app = apps.get(u.source_app_uuid) if u.source_app_uuid else None
         out[u.uuid] = {
             "owner": user_brief(owners.get(u.owner_uuid) if u.owner_uuid else None),
-            "source_app": {"id": str(app.uuid), "name": app.name, "code": app.code}
+            "source_app": {"id": str(app.uuid), "name": app.said("name"), "code": app.code}
             if app
             else None,
         }
@@ -323,10 +323,10 @@ async def effective(
     roles: list[RoleSourceOut] = [
         {
             "id": str(e.role.uuid),
-            "name": e.role.name,
+            "name": e.role.said("name"),
             "code": e.role.code,
-            "app": apps[e.role.app_uuid].name,
-            "sources": [s.label for s in e.sources],
+            "app": apps[e.role.app_uuid].said("name"),
+            "sources": [localize(s.label) for s in e.sources],
         }
         for e in eff.values()
     ]

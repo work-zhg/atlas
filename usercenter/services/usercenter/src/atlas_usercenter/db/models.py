@@ -4,8 +4,8 @@ from datetime import datetime, timedelta
 from typing import Any, cast
 from uuid import UUID
 
-from atlas_base import utcnow, uuid7
-from atlas_servicekit import JSONType, UTCDateTime, UUIDType
+from atlas_base import SOURCE_LOCALE, current_locale, utcnow, uuid7
+from atlas_servicekit import JSONType, JSONTypeNullable, UTCDateTime, UUIDType
 from sqlalchemy import (
     BigInteger,
     Boolean,
@@ -26,6 +26,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
 
 from ..errors import Conflict
+from ..i18n import t
 from ..states import CatalogSource, MenuType, Status, TenantStatus, UserType, check_in
 
 NAMING_CONVENTION = {
@@ -82,13 +83,25 @@ class Tenant(Keys, Audited, Base):
 
     def assert_not_system(self, what: str) -> None:
         if self.is_system:
-            raise Conflict("SYSTEM_TENANT", f"系统租户不能{what}：运营人员靠它登录运营中心")
+            raise Conflict("SYSTEM_TENANT", t("tenant.systemCannot", what=what))
 
 
 class TenantOwned:
     @declared_attr
     def tenant_uuid(cls) -> Mapped[UUID]:
         return mapped_column(ForeignKey("uc_tenant.uuid"), nullable=False)
+
+
+class Translated:
+    translations: Mapped[dict[str, dict[str, str]] | None] = mapped_column(JSONTypeNullable)
+
+    def said(self, field: str) -> str:
+        own = (self.translations or {}).get(current_locale()) or {}
+        return own.get(field) or getattr(self, field) or ""
+
+    def in_every_locale(self, *fields: str) -> dict[str, dict[str, str]]:
+        source = {f: getattr(self, f) or "" for f in fields}
+        return {SOURCE_LOCALE: source, **(self.translations or {})}
 
 
 class Dept(Keys, Audited, TenantOwned, Base):
@@ -150,6 +163,8 @@ class User(Keys, Audited, TenantOwned, Base):
     disabled_reason: Mapped[str | None] = mapped_column(String(200))
     last_login_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     last_login_ip: Mapped[str | None] = mapped_column(String(45))
+    locale: Mapped[str | None] = mapped_column(String(16))
+    timezone: Mapped[str | None] = mapped_column(String(64))
 
     __table_args__ = (
         CheckConstraint(check_in("status", Status), name="status_enum"),
@@ -248,11 +263,12 @@ class LoginLog(Keys, Base):
     ip: Mapped[str | None] = mapped_column(String(45))
     ok: Mapped[bool] = mapped_column(Boolean, nullable=False)
     reason: Mapped[str | None] = mapped_column(String(64))
+    reason_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable)
     app_name: Mapped[str | None] = mapped_column(String(50))
     occurred_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
 
 
-class App(Keys, Audited, Base):
+class App(Keys, Audited, Translated, Base):
     __tablename__ = "uc_app"
 
     name: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
@@ -299,7 +315,7 @@ class TenantApp(Keys, TenantOwned, Base):
     )
 
 
-class Operation(Keys, Base):
+class Operation(Keys, Translated, Base):
     __tablename__ = "uc_operation"
 
     app_uuid: Mapped[UUID] = mapped_column(ForeignKey("uc_app.uuid"), nullable=False)
@@ -312,7 +328,7 @@ class Operation(Keys, Base):
     __table_args__ = (UniqueConstraint("app_uuid", "code", name="uq_uc_operation_code"),)
 
 
-class Menu(Keys, Base):
+class Menu(Keys, Translated, Base):
     __tablename__ = "uc_menu"
 
     app_uuid: Mapped[UUID] = mapped_column(ForeignKey("uc_app.uuid"), nullable=False)
@@ -341,7 +357,7 @@ class Menu(Keys, Base):
     )
 
 
-class Role(Keys, Audited, Base):
+class Role(Keys, Audited, Translated, Base):
     __tablename__ = "uc_role"
 
     app_uuid: Mapped[UUID] = mapped_column(ForeignKey("uc_app.uuid"), nullable=False)
@@ -354,6 +370,9 @@ class Role(Keys, Audited, Base):
     @property
     def shared(self) -> bool:
         return self.tenant_uuid is None
+
+    def said(self, field: str) -> str:
+        return super().said(field) if self.shared else getattr(self, field) or ""
 
     __table_args__ = (
         Index(
@@ -398,7 +417,7 @@ class RoleMenu(Keys, Base):
     __table_args__ = (UniqueConstraint("role_uuid", "menu_uuid", name="uq_uc_role_menu"),)
 
 
-class DataType(Keys, Base):
+class DataType(Keys, Translated, Base):
     __tablename__ = "uc_data_type"
 
     app_uuid: Mapped[UUID] = mapped_column(ForeignKey("uc_app.uuid"), nullable=False)

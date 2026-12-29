@@ -5,6 +5,7 @@ import { ApiError } from "@atlas/web-core";
 import { Alert, Button, Checkbox, Input, Radio, Tag } from "antd";
 import { useState } from "react";
 
+import { t } from "../i18n";
 import { useApprovalStillPending, useDecideApproval } from "../api/runs";
 import type {
   AskUserQuestionArgs,
@@ -72,17 +73,17 @@ export function QuestionCard({ approval, waiting, answered }: Props) {
 
   const shown = answered?.answers ?? submitted;
   let status: { color: string; label: string };
-  if (answered || submitted) status = { color: "success", label: "已回答" };
-  else if (canAnswer) status = { color: "warning", label: "等待你回答" };
-  else if (pending) status = { color: "warning", label: "等待回答" };
-  else if (closedElsewhere) status = { color: "default", label: "已处理" };
-  else if (!waiting) status = { color: "default", label: "已结束" };
-  else status = { color: "default", label: "核对中…" };
+  if (answered || submitted) status = { color: "success", label: t("question.answered") };
+  else if (canAnswer) status = { color: "warning", label: t("question.waitingForYou") };
+  else if (pending) status = { color: "warning", label: t("question.waiting") };
+  else if (closedElsewhere) status = { color: "default", label: t("card.handled") };
+  else if (!waiting) status = { color: "default", label: t("card.ended") };
+  else status = { color: "default", label: t("card.checking") };
 
   return (
     <div className={`${styles.approval} ${canAnswer ? styles.approvalActive : ""}`}>
       <div className={styles.approvalHead}>
-        <span className={styles.saName}>需要你回答</span>
+        <span className={styles.saName}>{t("question.needsYou")}</span>
         <Tag color={status.color} style={{ marginInlineEnd: 0, marginLeft: "auto" }}>
           {status.label}
         </Tag>
@@ -102,12 +103,12 @@ export function QuestionCard({ approval, waiting, answered }: Props) {
               />
             ))}
             <div className={styles.approvalActions}>
-              <span className={styles.approvalHint}>回答后智能体在这一轮继续</span>
+              <span className={styles.approvalHint}>{t("question.continueNote")}</span>
               <Button loading={decide.isPending} onClick={() => submit(true)}>
-                跳过，你来定
+                {t("question.skip")}
               </Button>
               <Button type="primary" loading={decide.isPending} onClick={() => submit(false)}>
-                提交回答
+                {t("question.submit")}
               </Button>
             </div>
           </>
@@ -125,7 +126,7 @@ export function QuestionCard({ approval, waiting, answered }: Props) {
             type="error"
             showIcon
             style={{ marginTop: 12 }}
-            message="提交失败"
+            message={t("card.submitFailed")}
             description={errorText(decide.error)}
           />
         )}
@@ -154,7 +155,7 @@ function QuestionForm({
         {o.label}
         {o.recommended && (
           <Tag color="processing" style={{ marginLeft: 6 }}>
-            推荐
+            {t("question.recommended")}
           </Tag>
         )}
         {o.description && <span className={styles.questionDesc}>{o.description}</span>}
@@ -166,7 +167,7 @@ function QuestionForm({
       <p className={styles.questionTitle}>
         <span className={styles.questionChip}>{spec.header}</span>
         {spec.question}
-        {spec.multi_select && <span className={styles.questionDesc}>（可多选）</span>}
+        {spec.multi_select && <span className={styles.questionDesc}>{t("question.multiSelect")}</span>}
       </p>
       {spec.multi_select ? (
         <Checkbox.Group
@@ -186,7 +187,7 @@ function QuestionForm({
       <Input
         size="small"
         className={styles.questionOther}
-        placeholder="其他（自己填）"
+        placeholder={t("question.other")}
         maxLength={500}
         value={draft.other}
         onChange={(e) =>
@@ -211,7 +212,7 @@ function AnswerList({
   if (answers.length === 0) {
     return (
       <p className={styles.saText}>
-        {feedback ? `没有按选项回答：${feedback}` : "没有回答，交给智能体决定"}
+        {feedback ? t("question.freeform", { feedback }) : t("question.unanswered")}
       </p>
     );
   }
@@ -228,7 +229,7 @@ function AnswerList({
 }
 
 function answerText(a: QuestionAnswerData): string {
-  if (a.by === "skipped") return "交给智能体决定";
-  const parts = [...a.selected, ...(a.other ? [`其他：${a.other}`] : [])].join("、");
-  return a.by === "recommended" ? `${parts}（按推荐）` : parts;
+  if (a.by === "skipped") return t("question.leftToAgent");
+  const parts = [...a.selected, ...(a.other ? [t("question.otherAnswer", { other: a.other })] : [])].join(t("common.listSeparator"));
+  return a.by === "recommended" ? t("question.byRecommendation", { parts }) : parts;
 }

@@ -5,7 +5,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from atlas_base import InvalidCursor, decode_cursor, encode_cursor
+from atlas_base import InvalidCursor, decode_cursor, encode_cursor, said
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..app_workspaces import AppWorkspaces
@@ -25,6 +25,7 @@ from ..errors import (
     Conflict,
     NotFound,
 )
+from ..i18n import t
 from ..redisx import shared_redis
 from ..repositories.agent import AgentRepository
 from ..repositories.device import DeviceRepository
@@ -144,7 +145,7 @@ def _parse_cursor(cursor: str | None):
     try:
         return decode_cursor(cursor)
     except InvalidCursor as exc:
-        raise BadCursor(str(exc)) from exc
+        raise BadCursor(said(exc)) from exc
 
 
 logger = logging.getLogger(__name__)
@@ -290,7 +291,10 @@ class ThreadService:
             principal = Principal(uid=user_id)
         found = await self._agents.get(payload.agent_id)
         if found is None:
-            raise NotFound(f"智能体 {payload.agent_id} 不存在", agent_id=str(payload.agent_id))
+            raise NotFound(
+                t("agent.missing", agent_id=payload.agent_id),
+                agent_id=str(payload.agent_id),
+            )
         agent, version = found
         await self._access.require(principal, agent)
         self._access.require_open(agent)
@@ -298,11 +302,11 @@ class ThreadService:
         memory = payload.memory or ("off" if principal.app else "on")
         owner = AuthSubjectPolicy.workspace_owner(agent, user_id)
         if payload.platform_services and principal.app is None:
-            raise BadRequest("platform_services 只有业务应用建会话时能给")
+            raise BadRequest(t("chat.platformServices"))
         app_workspace = None
         if payload.app_workspace is not None:
             if payload.workspace_dir is not None:
-                raise BadRequest("workspace_dir 和 app_workspace 只能给一个")
+                raise BadRequest(t("chat.oneWorkspace"))
             space = await AppWorkspaces(self._session, self._settings).attach(
                 payload.app_workspace, app=principal.app, agent=agent
             )
@@ -312,7 +316,7 @@ class ThreadService:
             try:
                 workspace_dir = normalize_workspace_dir(payload.workspace_dir)
             except InvalidWorkspaceDir as exc:
-                raise BadRequest(str(exc), workspace_dir=payload.workspace_dir) from exc
+                raise BadRequest(said(exc), workspace_dir=payload.workspace_dir) from exc
         thread = await self._repo.create(
             agent_id=agent.agent_uuid,
             title=payload.title,
@@ -374,7 +378,7 @@ class ThreadService:
         thread, _ = await self._require(thread_id)
         unfinished = await self._repo.unfinished_runs(await self._repo.tree_ids(thread))
         if any(status != "suspended" for _, status in unfinished) or (unfinished and not cancel):
-            raise Conflict("会话里还有一轮在执行，先停止再删除", thread_id=str(thread_id))
+            raise Conflict(t("chat.stopFirst"), thread_id=str(thread_id))
         for run_id, _ in unfinished:  # 逐个：每个 run 各自锁行、各自收尾
             assert cancel is not None
             await cancel(run_id)
@@ -391,5 +395,5 @@ class ThreadService:
     async def _require(self, thread_id: UUID) -> tuple[Thread, Agent]:
         found = await self._repo.get(thread_id)
         if found is None:
-            raise NotFound(f"会话 {thread_id} 不存在", thread_id=str(thread_id))
+            raise NotFound(t("chat.missingId", thread_id=thread_id), thread_id=str(thread_id))
         return found

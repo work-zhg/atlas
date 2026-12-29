@@ -7,6 +7,7 @@ from enum import StrEnum
 from typing import Any
 
 from .explain import explain
+from .i18n import t
 from .types import TypeMismatch, ValueType
 
 __all__ = ["ConfigKey", "ConfigScope"]
@@ -62,5 +63,12 @@ class ConfigKey[T]:
         try:
             checked = self.check(value)
         except Exception as exc:
-            raise TypeMismatch(f"配置 {self.name} 的值 {value!r} 不合规：{explain(exc)}") from exc
+            raise TypeMismatch(
+                t(
+                    "config.notAllowed",
+                    name=self.name,
+                    value=repr(value),
+                    problem=explain(exc),
+                )
+            ) from exc
         return value if checked is None else checked

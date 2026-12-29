@@ -11,6 +11,8 @@ from atlas_base import AppError
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from ..i18n import t
+
 __all__ = [
     "FileRootKeyring",
     "RootKey",
@@ -34,7 +36,7 @@ class RootKeyringError(AppError):
 class RootKey:
     def __init__(self, root_id: str, secret: bytes) -> None:
         if len(secret) != 32:
-            raise RootKeyringError(f"根密钥 {root_id} 不是 32 字节")
+            raise RootKeyringError(t("root.wrongLength", root_id=root_id))
         self.root_id = root_id
         self._aead = AESGCM(secret)
 
@@ -49,7 +51,7 @@ class RootKey:
         try:
             return self._aead.decrypt(blob[:12], blob[12:], aad)
         except (InvalidTag, ValueError) as exc:
-            raise RootKeyringError(f"根密钥 {self.root_id} 解不开这份材料") from exc
+            raise RootKeyringError(t("root.cannotUnwrap", root_id=self.root_id)) from exc
 
 
 class RootKeyring(Protocol):
@@ -70,7 +72,7 @@ class FileRootKeyring:
         try:
             text = self.path.read_text()
         except OSError as exc:
-            raise RootKeyringError(f"读不到根密钥文件 {self.path}：{exc}") from exc
+            raise RootKeyringError(t("root.unreadable", path=self.path, exc=exc)) from exc
         self._keys = parse_root_keys(text, where=str(self.path))
 
     def current(self) -> RootKey:
@@ -101,22 +103,20 @@ def parse_root_keys(text: str, *, where: str) -> dict[str, RootKey]:
         root_id, sep, value = line.partition("=")
         root_id = root_id.strip()
         if not sep or not _ROOT_ID.match(root_id):
-            raise RootKeyringError(
-                f"{where} 第 {n} 行格式不对：要 <编号>=<base64>，编号小写字母数字"
-            )
+            raise RootKeyringError(t("root.lineFormat", where=where, n=n))
         if root_id in keys:
-            raise RootKeyringError(f"{where} 里根密钥 {root_id} 出现了两次")
+            raise RootKeyringError(t("root.duplicate", where=where, root_id=root_id))
         try:
             secret = base64.b64decode(value.strip(), validate=True)
         except (binascii.Error, ValueError) as exc:
-            raise RootKeyringError(f"{where} 第 {n} 行不是 base64") from exc
+            raise RootKeyringError(t("root.lineNotBase64", where=where, n=n)) from exc
         keys[root_id] = RootKey(root_id, secret)
     if not keys:
-        raise RootKeyringError(f"{where} 里一把根密钥都没有")
+        raise RootKeyringError(t("root.none", where=where))
     return keys
 
 
 def new_root_line(root_id: str) -> str:
     if not _ROOT_ID.match(root_id):
-        raise RootKeyringError("编号只能用小写字母、数字、连字符，最长 16")
+        raise RootKeyringError(t("root.idFormat"))
     return f"{root_id}={base64.b64encode(os.urandom(32)).decode()}"

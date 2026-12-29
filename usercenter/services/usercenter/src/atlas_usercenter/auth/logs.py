@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import timedelta
 from uuid import UUID
 
-from atlas_base import utcnow
+from atlas_base import dump_text, utcnow
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,6 +29,7 @@ class LoginLogs:
                 ip=ip,
                 ok=ok,
                 reason=reason,
+                reason_text=dump_text(reason),
             )
         )
 

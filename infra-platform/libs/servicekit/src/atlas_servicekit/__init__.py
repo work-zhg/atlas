@@ -2,6 +2,8 @@ from .db import (
     JSONType,
     JSONTypeNullable,
     Sessions,
+    SpokenJSON,
+    SpokenText,
     UTCDateTime,
     UUIDType,
     affected,
@@ -14,6 +16,7 @@ from .http import internal_client, observed_transport
 from .logs import ServiceIdentity, build_version, setup_logging
 from .metrics import serve_metrics, watch_engine, watch_jobs
 from .params import ServiceParams
+from .said import Said, SaidJSON
 from .service import Service
 from .settings import Login, ServiceSettings, repo_root
 from .web import install
@@ -24,11 +27,15 @@ __all__ = [
     "JSONType",
     "JSONTypeNullable",
     "Login",
+    "Said",
+    "SaidJSON",
     "Service",
     "ServiceIdentity",
     "ServiceParams",
     "ServiceSettings",
     "Sessions",
+    "SpokenJSON",
+    "SpokenText",
     "UTCDateTime",
     "UUIDType",
     "affected",

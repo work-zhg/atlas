@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..agentplatform import UploadedOut
 from ..errors import Conflict, Invalid, NotFound, TFError
+from ..i18n import t
 from .atlas import AtlasWorkspaces
 from .models import FlowSpace, SpaceStatus
 from .repository import SpaceRepository
@@ -27,12 +28,12 @@ class SpacePath:
         if not p:
             if allow_root:
                 return ""
-            raise Invalid("PATH_INVALID", "路径不能为空")
+            raise Invalid("PATH_INVALID", t("space.emptyPath"))
         if len(p) > PATH_MAX:
-            raise Invalid("PATH_INVALID", f"路径不能超过 {PATH_MAX} 个字符")
+            raise Invalid("PATH_INVALID", t("space.pathTooLong", count=PATH_MAX))
         parts = p.split("/")
         if any(not s or s.startswith(".") for s in parts):
-            raise Invalid("PATH_INVALID", "路径不能含 ..、空段或以 . 开头的段")
+            raise Invalid("PATH_INVALID", t("space.badPath"))
         return posixpath.normpath(p)
 
 
@@ -62,7 +63,7 @@ class FlowSpaces:
     async def get(self, space_uuid: UUID) -> FlowSpace:
         s = await self.repo.get(space_uuid)
         if s is None:
-            raise NotFound("SPACE_NOT_FOUND", "流程空间不存在")
+            raise NotFound("SPACE_NOT_FOUND", t("space.missing"))
         return s
 
     async def open(self, *, title: str, actor: UUID) -> FlowSpace:
@@ -102,7 +103,7 @@ class FlowSpaces:
 
     def _readable(self, s: FlowSpace) -> None:
         if not SpaceStatus(s.status).readable:
-            raise Conflict("SPACE_UNAVAILABLE", "流程空间已释放")
+            raise Conflict("SPACE_UNAVAILABLE", t("space.released"))
 
     async def list(self, space_uuid: UUID, dir: str = "") -> SpaceListing:
         s = await self.get(space_uuid)
@@ -139,7 +140,7 @@ class FlowSpaces:
     async def upload(self, space_uuid: UUID, path: str, data: bytes) -> UploadedOut:
         s = await self.get(space_uuid)
         if not s.can_write():
-            raise Conflict("SPACE_READONLY", "流程已经结束，流程空间只读")
+            raise Conflict("SPACE_READONLY", t("space.readOnly"))
         return await self.atlas.write(s.uuid, SpacePath.of(path), data)
 
     async def exists(self, space_uuid: UUID, paths: builtins.list[str]) -> builtins.list[str]:

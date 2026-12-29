@@ -5,6 +5,7 @@ import { Button, Select, Tag, Tooltip } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { NewDatasetWizard } from "@/components/NewDatasetWizard";
 import { relTime } from "@/lib/format";
 import { useDatasets, useDatasetSummary, useMe } from "@/lib/hooks";
@@ -33,22 +34,22 @@ export default function DatasetsPage() {
   return (
     <>
       <PageHead
-        title="数据集"
+        title={t("dataset.title")}
         extra={
           me?.manager && (
             <Button type="primary" icon={<Icon name="plus" />} onClick={() => setCreating(true)}>
-              新建数据集
+              {t("dataset.new")}
             </Button>
           )
         }
       />
       <ListToolbar>
-        <SearchInput value={typed} onChange={setTyped} placeholder="搜索名称、描述、表名" />
+        <SearchInput value={typed} onChange={setTyped} placeholder={t("dataset.search")} />
         <Select
           allowClear
           showSearch
           optionFilterProp="label"
-          placeholder="全部数据源"
+          placeholder={t("source.all")}
           style={{ width: 180 }}
           value={conn}
           onChange={setConn}
@@ -56,14 +57,14 @@ export default function DatasetsPage() {
         />
         <Select
           allowClear
-          placeholder="全部可见范围"
+          placeholder={t("dataset.allVisibility")}
           style={{ width: 150 }}
           value={access}
           onChange={setAccess}
           options={[
-            { value: "public", label: "公开" },
-            { value: "private", label: "私有" },
-            { value: "readable", label: "我可查看" },
+            { value: "public", label: t("dataset.public") },
+            { value: "private", label: t("dataset.private") },
+            { value: "readable", label: t("dataset.viewable") },
           ]}
         />
       </ListToolbar>
@@ -74,11 +75,11 @@ export default function DatasetsPage() {
         onRetry={() => void list.refetch()}
         dataSource={list.data?.items}
         pagination={paging.pagination(list.data?.total)}
-        empty={summary.data?.total ? "没有符合条件的数据集" : "暂无数据集"}
+        empty={summary.data?.total ? t("dataset.noMatch") : t("dataset.none")}
         onOpen={(d) => router.push(`/datasets/${d.dataset_uuid}`)}
         columns={[
           {
-            title: "数据集",
+            title: t("dataset.one"),
             minWidth: 240,
             render: (_, d) => (
               <NameCell
@@ -86,10 +87,10 @@ export default function DatasetsPage() {
                 sub={d.description || undefined}
                 tags={
                   <>
-                    {d.preset && <Tag>系统预置</Tag>}
+                    {d.preset && <Tag>{t("dataset.preset")}</Tag>}
                     {d.drifted && (
-                      <Tag color="warning" title="数据表结构已变更">
-                        字段变更
+                      <Tag color="warning" title={t("dataset.tableChanged")}>
+                        {t("dataset.changed")}
                       </Tag>
                     )}
                   </>
@@ -98,24 +99,24 @@ export default function DatasetsPage() {
             ),
           },
           {
-            title: "数据源",
+            title: t("source.one"),
             width: 260,
             render: (_, d) => <NameCell mono name={d.conn_name} sub={d.source === "promql" ? "PromQL" : d.table} />,
           },
           {
-            title: "可见范围",
+            title: t("common.visibility"),
             width: 110,
             render: (_, d) =>
               d.visibility === "public" ? (
-                <Tag color="success">公开</Tag>
+                <Tag color="success">{t("dataset.public")}</Tag>
               ) : (
-                <Tooltip title={d.readable ? undefined : "无查看权限"}>
-                  <Tag icon={d.readable ? undefined : <Icon name="lock" size={11} style={{ marginRight: 3 }} />}>私有</Tag>
+                <Tooltip title={d.readable ? undefined : t("dataset.noAccess")}>
+                  <Tag icon={d.readable ? undefined : <Icon name="lock" size={11} style={{ marginRight: 3 }} />}>{t("dataset.private")}</Tag>
                 </Tooltip>
               ),
           },
           {
-            title: "更新时间",
+            title: t("common.updatedAt"),
             dataIndex: "updated_at",
             width: 120,
             render: (t: string) => <span title={t}>{relTime(t)}</span>,

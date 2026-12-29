@@ -4,12 +4,13 @@ import { errorText, RowActions } from "@atlas/ui";
 import { App as AntdApp, Card, Modal, Select, Skeleton, Tag } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { useMgKeyAdminActions, useMgKeys, useMgMe, useMgModels } from "@/api/model-gateway";
 import { type ServiceModel, useServiceModelActions, useServiceModels } from "@/api/tenant-settings";
 
 function Status({ row }: { row: ServiceModel }) {
-  if (!row.ready) return <Tag color="orange">{row.model ? "用不了" : "未配置"}</Tag>;
-  return row.model ? <Tag color="green">可用</Tag> : <Tag>用部署配置里的模型</Tag>;
+  if (!row.ready) return <Tag color="orange">{row.model ? t("serviceModel.unusable") : t("common.notConfigured")}</Tag>;
+  return row.model ? <Tag color="green">{t("route.ok")}</Tag> : <Tag>{t("serviceModel.fromDeployment")}</Tag>;
 }
 
 function EditModal({ row, onClose }: { row: ServiceModel; onClose: () => void }) {
@@ -43,7 +44,7 @@ function EditModal({ row, onClose }: { row: ServiceModel; onClose: () => void })
         await keyActions.update.mutateAsync({ id: key.id, body: { models: [...key.models.map((m) => m.name), model] } });
       }
       await set.mutateAsync({ purpose: row.purpose, client_type: type, client_code: code, model });
-      message.success(`「${row.name}」改用 ${model}`);
+      message.success(t("serviceModel.changed", { name: row.name, model }));
       onClose();
     } catch (e) {
       message.error(errorText(e));
@@ -55,25 +56,25 @@ function EditModal({ row, onClose }: { row: ServiceModel; onClose: () => void })
   return (
     <Modal
       open
-      title={`${row.name}用哪个模型`}
-      okText="保存"
-      cancelText="取消"
+      title={t("serviceModel.which", { name: row.name })}
+      okText={t("common.save")}
+      cancelText={t("common.cancel")}
       confirmLoading={busy}
       okButtonProps={{ disabled: !model || keysQ.isPending }}
       onCancel={onClose}
       onOk={() => void save()}
     >
       <p style={{ color: "var(--fg-2)", marginTop: 0 }}>
-        用模型平台上的客户端 Key「{type}:{code}」调用：没有会自动建好，并把选的模型分配给它。
+        {t("serviceModel.keyNote", { type, code })}
       </p>
       <Select
         style={{ width: "100%" }}
-        placeholder="选择模型"
+        placeholder={t("serviceModel.choose")}
         loading={modelsQ.isPending}
         value={model}
         onChange={setModel}
         options={models.map((m) => ({ value: m.name, label: m.display_name || m.name }))}
-        notFoundContent="还没有可用的对话模型：先在「模型」里登记一个"
+        notFoundContent={t("serviceModel.noChatModels")}
       />
     </Modal>
   );
@@ -89,25 +90,25 @@ export function ServiceModelsCard({ canManage }: { canManage: boolean }) {
 
   const confirmClear = (row: ServiceModel) =>
     modal.confirm({
-      title: `清除「${row.name}」用的模型？`,
-      content: `清除后这个功能会降级：${row.without}`,
-      okText: "清除",
+      title: t("serviceModel.confirmClear", { name: row.name }),
+      content: t("serviceModel.clearNote", { without: row.without }),
+      okText: t("serviceModel.clear"),
       okButtonProps: { danger: true },
       onOk: () =>
         clear.mutateAsync(row.purpose).then(
-          () => message.success("已清除"),
+          () => message.success(t("serviceModel.cleared")),
           (e: Error) => message.error(errorText(e)),
         ),
     });
 
   return (
     <Card>
-      <div style={{ fontWeight: 600 }}>系统功能用的模型</div>
+      <div style={{ fontWeight: 600 }}>{t("serviceModel.title")}</div>
       <div style={{ fontSize: 13, color: "var(--fg-3)", margin: "2px 0 8px" }}>
-        会话标题、记忆补记、自动模式判断器不属于某个智能体，用这里配的模型；没配的功能会降级，不影响对话
+        {t("serviceModel.hint")}
       </div>
       {!canManage ? (
-        <div style={{ color: "var(--fg-3)" }}>需要企业管理员权限</div>
+        <div style={{ color: "var(--fg-3)" }}>{t("serviceModel.adminNeeded")}</div>
       ) : q.isPending ? (
         <Skeleton active paragraph={{ rows: 3 }} />
       ) : (
@@ -127,7 +128,7 @@ export function ServiceModelsCard({ canManage }: { canManage: boolean }) {
                     </span>
                   </>
                 ) : (
-                  `没配：${row.without}`
+                  t("serviceModel.notSet", { without: row.without })
                 )}
               </div>
               {row.problem && row.model && <div style={{ fontSize: 12.5, color: "var(--warning)", marginTop: 2 }}>{row.problem}</div>}
@@ -136,13 +137,13 @@ export function ServiceModelsCard({ canManage }: { canManage: boolean }) {
               items={[
                 {
                   key: "edit",
-                  label: row.model ? "更换" : "设置",
+                  label: row.model ? t("common.replace") : t("common.settings"),
                   primary: true,
                   disabled: !canAssign,
-                  hint: canAssign ? undefined : "要在模型平台上建 Key、分配模型，需要模型管理员权限",
+                  hint: canAssign ? undefined : t("serviceModel.modelAdminNeeded"),
                   onClick: () => setEditing(row),
                 },
-                !!row.model && { key: "clear", label: "清除", danger: true, onClick: () => confirmClear(row) },
+                !!row.model && { key: "clear", label: t("serviceModel.clear"), danger: true, onClick: () => confirmClear(row) },
               ]}
             />
           </div>

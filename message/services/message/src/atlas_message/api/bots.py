@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, SecretStr, StringConstraints
 from ..bots import Bot, BotStatus
 from ..channels import ChannelKind, ChannelSpec
 from ..errors import Invalid
+from ..i18n import t
 from ..outbound import SendStatus
 from ..wiring import Message
 from .deps import ManagerDep, MessageDep, SessionDep, SystemDep
@@ -135,7 +136,7 @@ async def _views(ms: Message, bots: list[Bot]) -> list[BotOut]:
             "system": b.owner_system,
             "system_name": ms.systems.name(b.owner_system),
             "status": BotStatus(b.status),
-            "reason": b.reason,
+            "reason": b.problem,
             "connected": b.usable and (spec.kind == "group" or b.bot_uuid in connected),
             "last_in_at": iso(b.last_in_at) if b.last_in_at else None,
             "created_at": iso(b.created_at),
@@ -170,7 +171,7 @@ async def _rows(ms: Message, bots: list[Bot]) -> list[BotRowOut]:
 @router.get("/options")
 async def options(_: ManagerDep, ms: MessageDep) -> OptionsOut:
     return {
-        "systems": [{"code": s.code, "name": s.name} for s in ms.systems.entries()],
+        "systems": [{"code": s.code, "name": s.title} for s in ms.systems.entries()],
         "channels": [_form(s) for s in ms.channels.specs()],
     }
 
@@ -212,7 +213,7 @@ async def bots_by_id(
 async def create_bot(body: BotIn, p: ManagerDep, ms: MessageDep, session: SessionDep) -> BotOut:
     """机器人只在这里创建。system 是收消息、能选用它的系统，创建后不能改。"""
     if ms.systems.find(body.system) is None:
-        raise Invalid("SYSTEM_UNKNOWN", "所属应用不存在")
+        raise Invalid("SYSTEM_UNKNOWN", t("bot.ownerMissing"))
     bot = await ms.bots(session).create(
         body.system,
         channel=body.channel,
@@ -272,7 +273,7 @@ async def bot_detail(
         "last_send": {
             "at": iso(last.updated_at),
             "status": SendStatus(last.status),
-            "reason": last.error,
+            "reason": last.problem,
         }
         if last is not None
         else None,
@@ -298,7 +299,7 @@ async def test_bot(bot_uuid: UUID, p: ManagerDep, ms: MessageDep, session: Sessi
 async def disable_bot(bot_uuid: UUID, _: ManagerDep, ms: MessageDep, session: SessionDep) -> BotOut:
     bots = ms.bots(session)
     bot = await bots.get(bot_uuid, lock=True)
-    await bots.disable(bot, "管理员已停用该机器人")
+    await bots.disable(bot, t("bot.disabledByAdmin"))
     return (await _views(ms, [bot]))[0]
 
 

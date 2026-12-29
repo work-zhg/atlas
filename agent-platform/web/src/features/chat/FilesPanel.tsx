@@ -1,11 +1,13 @@
 "use client";
 
-import { errorText, Icon } from "@atlas/ui";
+import { errorText, Icon, Rich } from "@atlas/ui";
+import { byName } from "@atlas/web-core";
 import { App as AntdApp, Button, Checkbox, Drawer, Empty, Segmented, Skeleton } from "antd";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import Link from "next/link";
 
+import { t } from "@/i18n";
 import { downloadThreadFile, uploadThreadFile, useThreadFiles } from "@/api/threads";
 import type { WorkspaceFilesOut } from "@/api/types";
 import { workspaceHref } from "@/features/workspace/DirPicker";
@@ -55,7 +57,6 @@ export function threadFiles(files: FileItem[], since: string | undefined): FileI
   });
 }
 
-const byName = (a: string, b: string) => a.localeCompare(b, "zh-CN", { numeric: true });
 const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
 const STEP = 19;
@@ -119,7 +120,7 @@ export function FilesDrawer({
     setUploading(true);
     try {
       for (const f of picked) await uploadThreadFile(threadId, f);
-      message.success(`已上传 ${picked.length} 个文件`);
+      message.success(t("files.uploaded", { count: picked.length }));
       void refetch();
     } catch (err) {
       message.error(errorText(err));
@@ -141,7 +142,7 @@ export function FilesDrawer({
         href={`${BASE_PATH}/files/${threadId}?path=${encodeURIComponent(f.path)}`}
         target="_blank"
         rel="noopener noreferrer"
-        title={`在新标签预览 ${f.path}`}
+        title={t("files.previewInTab", { path: f.path })}
       >
         {baseName(f.path)}
       </a>
@@ -151,7 +152,7 @@ export function FilesDrawer({
       <Button
         size="small"
         type="text"
-        aria-label={`下载 ${f.path}`}
+        aria-label={t("files.download", { path: f.path })}
         loading={busy === f.path}
         icon={<Icon name="download" size={13} />}
         onClick={() => void download(f.path)}
@@ -185,7 +186,7 @@ export function FilesDrawer({
             <Icon name={open ? "down" : "right"} size={12} style={{ color: "var(--fg-3)", flex: "none" }} />
             <Icon name="folder" size={14} style={{ color: "var(--fg-3)", flex: "none" }} />
             <span className={styles.fileName}>{d.name}</span>
-            <span className={styles.fileSize}>{d.count} 个文件</span>
+            <span className={styles.fileSize}>{t("files.count", { count: d.count })}</span>
           </button>,
           ...(open ? renderDir(d, depth + 1) : []),
         ];
@@ -198,23 +199,23 @@ export function FilesDrawer({
       open={open}
       onClose={onClose}
       width={460}
-      title="文件"
+      title={t("common.files")}
       extra={
         <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
           {workspaceDir && (
             <Link
               href={workspaceHref(workspaceDir)}
-              title={`在工作空间中打开 ${workspaceDir}`}
+              title={t("files.openDirInWorkspace", { dir: workspaceDir })}
               style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12.5 }}
             >
               <Icon name="folder" size={14} />
-              在工作空间中打开
+              {t("files.openInWorkspace")}
             </Link>
           )}
           <Button
             size="small"
             type="text"
-            aria-label="刷新文件列表"
+            aria-label={t("files.refresh")}
             loading={filesQ.isFetching}
             icon={<Icon name="refresh" size={14} />}
             onClick={() => void refetch()}
@@ -224,8 +225,7 @@ export function FilesDrawer({
       footer={
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <span style={{ fontSize: 12, color: "var(--fg-3)", minWidth: 0 }}>
-            工作目录 <span style={{ fontFamily: "var(--mono)" }}>{workspaceDir || "—"}</span>
-            ，智能体生成的文件都在这里
+            <Rich>{t.rich("files.workspaceNote", { dir: <span style={{ fontFamily: "var(--mono)" }}>{workspaceDir || "—"}</span> })}</Rich>
           </span>
           <Button
             style={{ marginLeft: "auto" }}
@@ -233,7 +233,7 @@ export function FilesDrawer({
             loading={uploading}
             onClick={() => pickRef.current?.click()}
           >
-            上传
+            {t("common.upload")}
           </Button>
           <input
             ref={pickRef}
@@ -257,30 +257,30 @@ export function FilesDrawer({
               value={tab}
               onChange={(v) => setTab(v as "thread" | "all")}
               options={[
-                { value: "thread", label: `这次对话 ${mine.length}` },
-                { value: "all", label: "全部文件" },
+                { value: "thread", label: t("files.thisChat", { count: mine.length }) },
+                { value: "all", label: t("files.all") },
               ]}
             />
             {tab === "all" && (
               <Checkbox checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} style={{ fontSize: 12.5 }}>
-                显示隐藏文件和缓存
+                {t("files.showHidden")}
               </Checkbox>
             )}
           </div>
         )}
         {filesQ.isPending && <Skeleton active paragraph={{ rows: 4 }} />}
         {filesQ.error && (
-          <p style={{ color: "var(--danger)", fontSize: 12.5 }}>加载失败：{errorText(filesQ.error)}</p>
+          <p style={{ color: "var(--danger)", fontSize: 12.5 }}><Rich>{t.rich("common.loadFailedBecause", { error: errorText(filesQ.error) })}</Rich></p>
         )}
         {filesQ.data && !filesQ.data.configured && (
           <Empty
-            description="这个部署没有配置对象存储，会话没有文件能力"
+            description={t("file.noStorage")}
             image={Empty.PRESENTED_IMAGE_SIMPLE}
           />
         )}
         {filesQ.data?.configured && tree.count === 0 && (
           <Empty
-            description={tab === "thread" ? "这次对话还没有产出文件" : "工作区还没有文件"}
+            description={tab === "thread" ? t("files.noneFromChat") : t("files.workspaceEmpty")}
             image={Empty.PRESENTED_IMAGE_SIMPLE}
           />
         )}
@@ -288,7 +288,7 @@ export function FilesDrawer({
           <>
             {renderDir(tree, 0)}
             {filesQ.data?.truncated && (
-              <p style={{ fontSize: 12, color: "var(--fg-3)", marginTop: 8 }}>文件太多，只列出了一部分。</p>
+              <p style={{ fontSize: 12, color: "var(--fg-3)", marginTop: 8 }}>{t("files.truncated")}</p>
             )}
           </>
         )}

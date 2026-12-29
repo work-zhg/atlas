@@ -5,6 +5,7 @@ import { Alert, App as AntdApp, Button, Input, Modal, Radio, Segmented, Skeleton
 import { useRouter } from "next/navigation";
 import { type ReactNode, useMemo, useState } from "react";
 
+import { t } from "@/i18n";
 import {
   GW_KIND,
   type GwCredentialIn,
@@ -40,7 +41,7 @@ export function GwGate({ children }: { children: (me: GwMe) => ReactNode }) {
   if (meQ.error) {
     return (
       <PageFrame>
-        <Alert type="error" showIcon message="暂时连不上 MCP 服务" description={errorText(meQ.error)} />
+        <Alert type="error" showIcon message={t("mcp.serviceDown")} description={errorText(meQ.error)} />
       </PageFrame>
     );
   }
@@ -59,18 +60,18 @@ export function McpPage() {
 }
 
 export function MyAccess({ s }: { s: GwService }) {
-  if (s.my.owner) return <Tag color="gold">我管理的</Tag>;
+  if (s.my.owner) return <Tag color="gold">{t("mcp.managedByMe")}</Tag>;
   switch (s.my.scope) {
     case "public":
-      return <Tag color="success">可使用</Tag>;
+      return <Tag color="success">{t("mcp.usable")}</Tag>;
     case "all":
-      return <Tag color="success">可使用</Tag>;
+      return <Tag color="success">{t("mcp.usable")}</Tag>;
     case "tools":
-      return <Tag color="success">可使用 {s.my.tools.length} 个工具</Tag>;
+      return <Tag color="success">{t("mcp.usableTools", { count: s.my.tools.length })}</Tag>;
     case "no_key":
-      return <span className={styles.muted}>先申请 Key</span>;
+      return <span className={styles.muted}>{t("mcp.requestKeyFirst")}</span>;
     default:
-      return <span className={styles.muted}>需授权</span>;
+      return <span className={styles.muted}>{t("mcp.needsAuthorization")}</span>;
   }
 }
 
@@ -100,24 +101,24 @@ function ServicesList({ me }: { me: GwMe }) {
       head={
         <>
           <PageHead
-            title="服务"
+            title={t("nav.services")}
             extra={
               me.can_manage && (
                 <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setRegistering(true)}>
-                  接入服务
+                  {t("mcp.addService")}
                 </Button>
               )
             }
           />
           <ListToolbar>
-            <SearchInput value={q} onChange={setQ} placeholder="搜索服务" />
+            <SearchInput value={q} onChange={setQ} placeholder={t("mcp.searchServices")} />
             <CountFilter<Scope>
               value={scope}
               onChange={setScope}
               options={[
-                { value: "use", label: "我能用的", count: services.filter(canUse).length },
-                { value: "mine", label: "我管理的", count: services.filter((s) => s.my.owner).length },
-                ...(me.can_manage ? [{ value: "all" as const, label: "全部", count: services.length }] : []),
+                { value: "use", label: t("mcp.usableByMe"), count: services.filter(canUse).length },
+                { value: "mine", label: t("mcp.managedByMe"), count: services.filter((s) => s.my.owner).length },
+                ...(me.can_manage ? [{ value: "all" as const, label: t("common.all"), count: services.length }] : []),
               ]}
             />
           </ListToolbar>
@@ -129,7 +130,7 @@ function ServicesList({ me }: { me: GwMe }) {
         <Skeleton active paragraph={{ rows: 6 }} />
       ) : servicesQ.isLoadingError ? null : rows.length === 0 ? (
         <EmptyState>
-          {q ? "没有找到，换个关键词试试" : scope === "mine" ? "你还没有管理的服务" : "还没有你能用的服务"}
+          {q ? t("agent.noMatch") : scope === "mine" ? t("mcp.noneManaged") : t("mcp.noneUsable")}
         </EmptyState>
       ) : (
         <CardGrid>
@@ -145,16 +146,16 @@ function ServicesList({ me }: { me: GwMe }) {
               title={s.display_name}
               tags={
                 <>
-                  {s.visibility === "public" && <Tag>公开</Tag>}
-                  {!s.enabled && <Tag>已停用</Tag>}
+                  {s.visibility === "public" && <Tag>{t("gateway.public")}</Tag>}
+                  {!s.enabled && <Tag>{t("common.disabled")}</Tag>}
                 </>
               }
               sub={<span style={{ fontFamily: "var(--mono)" }}>{s.name}</span>}
-              desc={s.description || "（没有描述）"}
+              desc={s.description || t("common.noDescription")}
               foot={
                 <>
-                  {s.active_tool_count} 个工具
-                  {s.fetch_error && <Tag color="warning">工具同步失败</Tag>}
+                  {t("gateway.toolCount", { count: s.active_tool_count })}
+                  {s.fetch_error && <Tag color="warning">{t("mcp.syncFailed")}</Tag>}
                 </>
               }
               actions={<MyAccess s={s} />}
@@ -177,9 +178,9 @@ function ServicesList({ me }: { me: GwMe }) {
 }
 
 const DISCOVER_LABEL: Record<GwKind, { button: string; hint: string; first: string }> = {
-  mcp: { button: "连接并读取工具", hint: "连上服务，读取它提供的工具", first: "请先连接并读取工具" },
-  rest: { button: "解析 OpenAPI", hint: "读取接口定义，每个操作转成一个工具", first: "请先解析 OpenAPI" },
-  grpc: { button: "发现方法", hint: "通过服务端反射或描述文件列出服务和方法", first: "请先发现方法" },
+  mcp: { button: t("mcp.connectAndRead"), hint: t("mcp.connectAndReadHint"), first: t("mcp.connectFirst") },
+  rest: { button: t("mcp.parseOpenapi"), hint: t("mcp.parseOpenapiHint"), first: t("mcp.parseFirst") },
+  grpc: { button: t("mcp.discoverMethods"), hint: t("mcp.discoverMethodsHint"), first: t("mcp.discoverFirst") },
 };
 
 function RegisterModal({ onClose, onCreated }: { onClose: () => void; onCreated: (name: string) => void }) {
@@ -241,11 +242,11 @@ function RegisterModal({ onClose, onCreated }: { onClose: () => void; onCreated:
 
   const submit = () => {
     if (!/^[a-z][a-z0-9-]{1,23}$/.test(name)) {
-      message.error("服务标识：小写字母开头，2–24 位小写字母、数字、连字符");
+      message.error(t("mcp.serviceNameRule"));
       return;
     }
     if (!displayName.trim()) {
-      message.error("请填写名称");
+      message.error(t("mcp.nameRequired"));
       return;
     }
     if (!manual && !found) {
@@ -253,7 +254,7 @@ function RegisterModal({ onClose, onCreated }: { onClose: () => void; onCreated:
       return;
     }
     if (kind !== "mcp" && !manual && picked.length === 0) {
-      message.error(`请至少选一个${kind === "rest" ? "接口" : "方法"}`);
+      message.error(t("mcp.pickOne", { kind: kind === "rest" ? t("gateway.api") : t("gateway.method") }));
       return;
     }
     create.mutate(
@@ -268,7 +269,7 @@ function RegisterModal({ onClose, onCreated }: { onClose: () => void; onCreated:
       },
       {
         onSuccess: (d) => {
-          message.success(`已接入「${d.display_name}」，${d.tools.length} 个工具`);
+          message.success(t("mcp.connected", { name: d.display_name, count: d.tools.length }));
           onCreated(d.name);
         },
         onError: (e) => message.error(errorText(e)),
@@ -280,13 +281,13 @@ function RegisterModal({ onClose, onCreated }: { onClose: () => void; onCreated:
     <Modal
       open
       width={880}
-      title="接入服务"
-      okText="接入"
+      title={t("mcp.addService")}
+      okText={t("mcp.connect")}
       okButtonProps={{ loading: create.isPending }}
       onCancel={onClose}
       onOk={submit}
     >
-      <div className={styles.secTitle}>接入方式</div>
+      <div className={styles.secTitle}>{t("mcp.connectionType")}</div>
       <Segmented
         value={kind}
         onChange={(v) => switchKind(v as GwKind)}
@@ -296,26 +297,26 @@ function RegisterModal({ onClose, onCreated }: { onClose: () => void; onCreated:
         {GW_KIND[kind].desc}
       </div>
 
-      <div className={styles.secTitle}>基本信息</div>
+      <div className={styles.secTitle}>{t("common.basicInfo")}</div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-        <FormField label="服务标识" hint="接入后不能修改">
-          <Input value={name} onChange={(e) => setName(e.target.value.trim().toLowerCase())} placeholder="小写字母、数字、连字符，如 crm" />
+        <FormField label={t("mcp.serviceId")} hint={t("mcp.fixedAfterConnect")}>
+          <Input value={name} onChange={(e) => setName(e.target.value.trim().toLowerCase())} placeholder={t("mcp.serviceIdHint")} />
         </FormField>
-        <FormField label="名称">
+        <FormField label={t("common.name")}>
           <Input value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={100} />
         </FormField>
       </div>
-      <FormField label="描述">
+      <FormField label={t("common.description")}>
         <Input value={description} onChange={(e) => setDescription(e.target.value)} />
       </FormField>
-      <FormField label="谁能用">
+      <FormField label={t("mcp.whoCanUse")}>
         <Radio.Group value={visibility} onChange={(e) => setVisibility(e.target.value)}>
-          <Radio value="private">授权的人和智能体（可以细到工具）</Radio>
-          <Radio value="public">所有人</Radio>
+          <Radio value="private">{t("mcp.authorizedOnly")}</Radio>
+          <Radio value="public">{t("mcp.everyone")}</Radio>
         </Radio.Group>
       </FormField>
 
-      <div className={styles.secTitle}>连接</div>
+      <div className={styles.secTitle}>{t("mcp.connection")}</div>
       <ConnectionFields
         kind={kind}
         value={connection}
@@ -323,13 +324,13 @@ function RegisterModal({ onClose, onCreated }: { onClose: () => void; onCreated:
         descriptor={{ value: descriptor, onChange: setDescriptor }}
       />
 
-      <div className={styles.secTitle}>认证</div>
+      <div className={styles.secTitle}>{t("mcp.authentication")}</div>
       <CredentialFields kind={kind} value={credential} onChange={setCredential} />
       <IdentityCheckbox kind={kind} value={passIdentity} onChange={setPassIdentity} />
 
-      <div className={styles.secTitle}>工具</div>
+      <div className={styles.secTitle}>{t("studio.tools")}</div>
       {manual ? (
-        <div className={styles.muted}>接入后在服务的「工具」里逐个添加接口。</div>
+        <div className={styles.muted}>{t("mcp.addApisLater")}</div>
       ) : (
         <>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>

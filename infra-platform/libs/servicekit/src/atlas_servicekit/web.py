@@ -7,9 +7,12 @@ from typing import Any
 
 from atlas_base import (
     CAUSED_BY_HEADER,
+    LOCALE_HEADER,
     REQUEST_ID_HEADER,
+    SOURCE_LOCALE,
     RequestContext,
     entering,
+    match_locale,
     new_request_id,
     parse_request_id,
 )
@@ -18,6 +21,7 @@ from fastapi import FastAPI
 
 from .errors import ErrorBody, ErrorCatalog, ErrorTranslator
 from .metrics import IN_PROGRESS, REQUEST_SECONDS, REQUESTS
+from .spoken import speak_the_language_of_the_request
 
 __all__ = ["RequestTelemetry", "install"]
 
@@ -25,6 +29,7 @@ access_log = logging.getLogger("atlas.access")
 
 _HEADER = REQUEST_ID_HEADER.lower().encode("ascii")
 _CAUSED_BY = CAUSED_BY_HEADER.lower().encode("ascii")
+_LOCALE = LOCALE_HEADER.lower().encode("ascii")
 
 _CLIENT_GONE = 499
 
@@ -41,6 +46,7 @@ def install(
     )
     errors.install(app)
     app.add_middleware(RequestTelemetry, errors=errors)
+    speak_the_language_of_the_request(app.routes)
     return errors
 
 
@@ -57,9 +63,14 @@ class RequestTelemetry:
         if scope["type"] not in ("http", "websocket"):
             await self._app(scope, receive, send)
             return
-        given = {k: v for k, v in scope["headers"] if k in (_HEADER, _CAUSED_BY)}
+        given = {k: v for k, v in scope["headers"] if k in (_HEADER, _CAUSED_BY, _LOCALE)}
         request_id = _id_in(given.get(_HEADER)) or new_request_id()
-        with entering(RequestContext(request_id, caused_by=_id_in(given.get(_CAUSED_BY)) or "")):
+        context = RequestContext(
+            request_id,
+            caused_by=_id_in(given.get(_CAUSED_BY)) or "",
+            locale=match_locale(given.get(_LOCALE, b"").decode("latin-1")) or SOURCE_LOCALE,
+        )
+        with entering(context):
             if scope["path"] in PROBE_PATHS:
                 await self._app(scope, receive, send)
             elif scope["type"] == "http":

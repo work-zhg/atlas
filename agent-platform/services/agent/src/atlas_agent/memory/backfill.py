@@ -18,6 +18,7 @@ from sqlalchemy import or_, select
 
 from ..db.models import MemoryBackfill, Message, Run, Thread, ThreadMemory
 from ..db.session import fetch_one
+from ..i18n import t
 from ..services.model_access import ModelResolver
 from .client import MemoryEntry, MemoryRejected, MemoryTopic, MemoryUnavailable, ScopeRef
 from .prompts import EXTRACT_PROMPT, SOURCE_LABELS, SPLIT_PROMPT
@@ -91,7 +92,7 @@ class Backfiller:
         )
         with TenantScope.system(SystemReason.SWEEP):
             async with self.runtime.sessionmaker() as session:
-                return [(t, tenant) for t, tenant in (await session.execute(stmt)).all()]
+                return [(topic, tenant) for topic, tenant in (await session.execute(stmt)).all()]
 
     async def run_due(self) -> int:
         threads = await self.due_threads()
@@ -232,12 +233,12 @@ class Backfiller:
         data = await self._ask_json(prompt)
         ops = data.get("writes") if isinstance(data, dict) else None
         if not isinstance(ops, list):
-            raise ValueError("抽取模型的输出里没有 writes 数组")
+            raise ValueError(t("memory.noWrites"))
 
         known_entries = {e.number: e for es in shown.values() for e in es}
         known_entries.update({e.number: e for e in session_written})
         by_index = {line.index: line for line in lines}
-        topics = {t.code: t for t in catalog}
+        topics = {topic.code: topic for topic in catalog}
         written: list[dict[str, Any]] = []
         # 逐个：后一条写哪里要看前一条写完的样子；一次最多 memory_backfill_max_writes 条
         for op in ops:
@@ -389,7 +390,7 @@ class Backfiller:
         s = self.settings
         found = await ModelResolver(s).for_purpose("memory_backfill")
         if found is None:
-            raise RuntimeError("平台服务「记忆补记」没有可用的模型")
+            raise RuntimeError(t("memory.noModel"))
         chat = self._build_model(
             ModelSpec(
                 model=found.model,
@@ -418,7 +419,7 @@ def _key(thread_id: UUID, code: str, content: str, replaces: list[int]) -> str:
 def _parse_json(text: str) -> Any:
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end <= start:
-        raise ValueError(f"模型没有输出 JSON：{text[:200]!r}")
+        raise ValueError(t("memory.notJson", text=repr(text[:200])))
     return json.loads(text[start : end + 1])
 
 
@@ -465,15 +466,15 @@ def _render_memories(
     if not catalog:
         return "（还没有任何记忆）"
     parts = []
-    for t in catalog:
-        flag = "常驻" if t.resident else "按需"
-        head = f"### {scope.label} · {t.code}（{flag}）：{t.description or '（无描述）'}"
-        if t.code not in shown:
+    for topic in catalog:
+        flag = "常驻" if topic.resident else "按需"
+        head = f"### {scope.label} · {topic.code}（{flag}）：{topic.description or '（无描述）'}"
+        if topic.code not in shown:
             parts.append(f"{head}\n（内容未展开：超出篇幅。不要往这个主题写）")
             continue
         body = "\n".join(
             f"- [#{e.number} {_source_label(e, thread_id)} {e.date}] {e.content}"
-            for e in shown[t.code]
+            for e in shown[topic.code]
         )
         parts.append(f"{head}\n{body or '（空）'}")
     return "\n".join(parts)

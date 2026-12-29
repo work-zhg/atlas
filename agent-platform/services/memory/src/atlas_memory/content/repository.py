@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..db.models import Entry, MemoryInstance, Topic
 from ..db.queries import json_contains
 from ..errors import NotFound, TopicGone
+from ..i18n import t
 from .values import EntryFilter, TopicOut, topic_view
 
 __all__ = ["ContentRepository", "pick"]
@@ -20,7 +21,9 @@ def pick(known: Mapping[int, Entry], numbers: Iterable[int]) -> list[Entry]:
     out: list[Entry] = []
     for number in numbers:
         if (entry := known.get(number)) is None:
-            raise NotFound(f"条目 #{number} 不存在", code="ENTRY_NOT_FOUND", number=number)
+            raise NotFound(
+                t("entry.notFound", number=number), code="ENTRY_NOT_FOUND", number=number
+            )
         out.append(entry)
     return out
 
@@ -92,7 +95,9 @@ class ContentRepository:
         if gone is None:
             raise _topic_not_found(code, catalog)
         raise TopicGone(
-            f"主题 {code} 已被{'拆分' if gone.status == 'split' else '删除'}",
+            t("topic.split", code=code)
+            if gone.status == "split"
+            else t("topic.deleted", code=code),
             topic=code,
             split_into=list(gone.split_into or []),
             catalog=catalog,
@@ -203,4 +208,6 @@ class ContentRepository:
 
 
 def _topic_not_found(code: str, catalog: list[TopicOut]) -> NotFound:
-    return NotFound(f"主题 {code} 不存在", code="TOPIC_NOT_FOUND", topic=code, catalog=catalog)
+    return NotFound(
+        t("topic.notFound", code=code), code="TOPIC_NOT_FOUND", topic=code, catalog=catalog
+    )

@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access import Member, MemberDirectory
 from ..errors import CodeRepoError, Conflict, Invalid, NotFound, NotSupported, Unavailable
+from ..i18n import t
 from ..instances import (
     Capability,
     HostUser,
@@ -49,21 +50,21 @@ class BlockResult:
 
 def _found(m: Member | None) -> Member:
     if m is None:
-        raise NotFound("SUBJECT_NOT_FOUND", "用户中心里没有这个成员")
+        raise NotFound("SUBJECT_NOT_FOUND", t("member.missing"))
     return m
 
 
 def _usable(m: Member | None) -> Member:
     m = _found(m)
     if not m.active:
-        raise Invalid("SUBJECT_INACTIVE", f"{m.name} 已离职（用户中心已停用），不能再给他账号")
+        raise Invalid("SUBJECT_INACTIVE", t("member.disabled", member=m.name))
     return m
 
 
 def _has_account(instance: Instance, existing: Account) -> Conflict:
     return Conflict(
         "ACCOUNT_EXISTS",
-        f"他在 {instance.name} 上已经有账号 @{existing.username}",
+        t("account.exists", instance=instance.title, username=existing.username),
         account_uuid=str(existing.account_uuid),
     )
 
@@ -71,12 +72,16 @@ def _has_account(instance: Instance, existing: Account) -> Conflict:
 def _taken(remote: HostUser, taken: Account, holder: Member | None) -> Conflict:
     return Conflict(
         "REMOTE_ACCOUNT_TAKEN",
-        f"@{remote.username} 已经关联给了 {holder.name if holder else taken.subject_uid}",
+        t(
+            "account.linkedTo",
+            username=remote.username,
+            holder=holder.name if holder else taken.subject_uid,
+        ),
     )
 
 
 def _no_remote(instance: Instance) -> NotFound:
-    return NotFound("REMOTE_USER_NOT_FOUND", f"{instance.name} 上没有这个账号")
+    return NotFound("REMOTE_USER_NOT_FOUND", t("account.missingOn", instance=instance.title))
 
 
 def _link(instance: Instance, member: Member, remote: HostUser, actor_uid: str) -> Account:
@@ -118,7 +123,7 @@ class AccountService:
     async def get(self, instance_uuid: UUID, account_uuid: UUID) -> Account:
         acc = await self.repo.get(account_uuid)
         if acc is None or acc.instance_uuid != instance_uuid:
-            raise NotFound("ACCOUNT_NOT_FOUND", "没有这条账号对应")
+            raise NotFound("ACCOUNT_NOT_FOUND", t("account.linkMissing"))
         return acc
 
     async def refresh_invite(self, instance: Instance, account: Account) -> Account | None:
@@ -161,8 +166,12 @@ class AccountService:
             member = await self._member(subject_uid, active=False)
             raise Conflict(
                 "NO_ACCOUNT",
-                f"{member.name} 在 {instance.name} 上没有关联的账号：先邀请（"
-                f"{instance.host_kind.cannot_reason(Capability.CREATE_USER)}）",
+                t(
+                    "account.inviteFirst",
+                    member=member.name,
+                    instance=instance.title,
+                    reason=instance.host_kind.cannot_reason(Capability.CREATE_USER),
+                ),
                 subject=subject_uid,
             )
         return await self.create(instance, subject_uid, actor_uid), True
@@ -211,7 +220,7 @@ class AccountService:
         self, instance: Instance, subject_uid: str, username: str, actor_uid: str
     ) -> Account:
         if not username.strip():
-            raise Invalid("USERNAME_REQUIRED", "要填对方在实例上的用户名")
+            raise Invalid("USERNAME_REQUIRED", t("account.usernameRequired"))
         member = await self._member(subject_uid)
         await self._no_account_yet(instance, subject_uid)
         host = await self.registry.host(instance, write=True)
@@ -333,10 +342,10 @@ class AccountService:
                 results.append(
                     BlockResult(
                         inst.instance_uuid,
-                        inst.name,
+                        inst.title,
                         acc.username,
                         "skipped",
-                        "没有这个实例的读写权限",
+                        t("account.noWritePermission"),
                     )
                 )
                 continue
@@ -344,7 +353,7 @@ class AccountService:
                 results.append(
                     BlockResult(
                         inst.instance_uuid,
-                        inst.name,
+                        inst.title,
                         acc.username,
                         "skipped",
                         inst.host_kind.cannot_reason(Capability.BLOCK_USER),
@@ -355,10 +364,10 @@ class AccountService:
                 await self.block(inst, acc.remote_user_id)
             except CodeRepoError as exc:
                 results.append(
-                    BlockResult(inst.instance_uuid, inst.name, acc.username, "failed", exc.message)
+                    BlockResult(inst.instance_uuid, inst.title, acc.username, "failed", exc.message)
                 )
                 continue
-            results.append(BlockResult(inst.instance_uuid, inst.name, acc.username, "done"))
+            results.append(BlockResult(inst.instance_uuid, inst.title, acc.username, "done"))
         return results
 
     @staticmethod

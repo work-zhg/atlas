@@ -8,6 +8,7 @@ import httpx
 from atlas_servicekit import ErrorBody, internal_client
 
 from .errors import Conflict, Forbidden, Invalid, NotFound, TFError, Upstream
+from .i18n import t
 from .outbound import outbound_headers
 
 __all__ = ["AgentPlatform", "RunBusy"]
@@ -24,7 +25,7 @@ def _batches[T](items: Sequence[T], size: int) -> Iterator[list[T]]:
 
 class RunBusy(Conflict):
     def __init__(self) -> None:
-        super().__init__("AGENT_BUSY", "数字员工正在运行，请等它结束或先停止")
+        super().__init__("AGENT_BUSY", t("agent.busy"))
 
 
 def _error(r: httpx.Response) -> TFError:
@@ -37,7 +38,7 @@ def _error(r: httpx.Response) -> TFError:
         return Invalid("ATLAS_INVALID", message)
     if r.status_code == 409:
         return Conflict("ATLAS_CONFLICT", message)
-    return Upstream("ATLAS_ERROR", f"Agent 平台返回 {r.status_code}：{message[:200]}")
+    return Upstream("ATLAS_ERROR", t("agent.returned", status=r.status_code, message=message[:200]))
 
 
 class UploadedOut(TypedDict):
@@ -57,7 +58,7 @@ class AgentPlatform:
         try:
             return await self._http.request(method, path, headers=headers, **kw)
         except httpx.HTTPError as exc:
-            raise Upstream("ATLAS_UNAVAILABLE", "Agent 平台暂不可用，请稍后重试") from exc
+            raise Upstream("ATLAS_UNAVAILABLE", t("agent.unavailable")) from exc
 
     async def _call(self, method: str, path: str, **kw: Any) -> Any:
         r = await self._send(method, path, **kw)
@@ -127,7 +128,7 @@ class AgentPlatform:
         try:
             r = await self._http.send(req, stream=True)
         except httpx.HTTPError as exc:
-            raise Upstream("ATLAS_UNAVAILABLE", "Agent 平台暂不可用，请稍后重试") from exc
+            raise Upstream("ATLAS_UNAVAILABLE", t("agent.unavailable")) from exc
         if r.status_code >= 400:
             await r.aread()
             await r.aclose()

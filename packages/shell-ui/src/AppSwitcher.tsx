@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Popover } from "antd";
 import { useState, type CSSProperties } from "react";
 
+import { t } from "./i18n";
 import { UC_UI_BASE } from "./uc";
 
 export interface SwitcherApp {
@@ -84,9 +85,9 @@ export function AppSwitcher({ current, className, extra = [] }: { current: strin
       arrow={false}
       content={
         <div style={{ width: 300, padding: 6 }}>
-          <div style={{ fontSize: 11.5, opacity: 0.6, padding: "2px 6px 8px" }}>切换应用</div>
+          <div style={{ fontSize: 11.5, opacity: 0.6, padding: "2px 6px 8px" }}>{t("app.switch")}</div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 2 }}>
-            <Tile name="用户中心" icon="用" href={`${UC_UI_BASE}/`} current={false} />
+            <Tile name={t("common.userCenter")} icon={t("app.userCenterMark")} href={`${UC_UI_BASE}/`} current={false} />
             {apps.map((a) => (
               <Tile key={a.key} name={a.name} icon={a.icon} href={a.href} current={a.code === current} />
             ))}
@@ -97,8 +98,8 @@ export function AppSwitcher({ current, className, extra = [] }: { current: strin
       <button
         type="button"
         className={className}
-        title="切换应用"
-        aria-label="切换应用"
+        title={t("app.switch")}
+        aria-label={t("app.switch")}
         style={className ? undefined : { border: 0, background: "transparent", cursor: "pointer", padding: 6, display: "inline-grid", placeItems: "center" }}
       >
         <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden>

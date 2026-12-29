@@ -7,7 +7,7 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
-from atlas_base import decode_cursor, encode_cursor
+from atlas_base import decode_cursor, encode_cursor, joined
 from sqlalchemy import ColumnElement, and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +17,7 @@ from ..bots import Bot
 from ..channels import ChannelRegistry, RawMessage
 from ..delivery import Delivery, DeliveryStatus
 from ..errors import NotFound
+from ..i18n import t
 from ..inbound import Chat, Inbound, InboundStatus
 from ..outbound import OWN, Live, LiveStatus, Outbound, Recipient, Send, SendStatus
 
@@ -214,7 +215,7 @@ class RecordService:
             rows = await self._incoming([Inbound.inbound_uuid == record_uuid], None, 1)
             if rows:
                 return await self._heard(rows[0])
-        raise NotFound("RECORD_NOT_FOUND", "消息记录不存在")
+        raise NotFound("RECORD_NOT_FOUND", t("record.missing"))
 
     @staticmethod
     def _covers(f: Filter, direction: Direction) -> bool:
@@ -308,13 +309,13 @@ class RecordService:
                 contact = peers.get((bot.channel, chat.peer_id)) if bot and chat.peer_id else None
                 who, people = chat.title or _called(contact, names), 1
                 title = (
-                    "系统提示"
+                    t("record.notice")
                     if m.system == OWN
-                    else _sized("文本回复", lengths.get(m.message_uuid))
+                    else _sized(t("record.textReply"), lengths.get(m.message_uuid))
                 )
             else:
                 people, first = counted.get(m.message_uuid, (0, ""))
-                who = names.get(first, "未知员工") if people else "机器人所在的群"
+                who = names.get(first, t("person.unknown")) if people else t("record.group")
                 title = m.title
             out.append(
                 Record(
@@ -356,7 +357,7 @@ class RecordService:
                 m.inbound_uuid,
                 Direction.IN,
                 m.created_at,
-                _sized("文本消息", self._length(m, bot)),
+                _sized(t("record.textMessage"), self._length(m, bot)),
                 True,
                 _called(contact, names),
                 1,
@@ -382,22 +383,25 @@ class RecordService:
                 .order_by(Recipient.id)
             )
         )
-        steps = [Step(f"{r.system_name or '接入应用'} 提交发送请求", at=r.at), Step("已存储并去重")]
+        steps = [
+            Step(t("record.submitted", system=r.system_name or t("record.someSystem")), at=r.at),
+            Step(t("record.stored")),
+        ]
         placed = [p for p in people if p.external_id is not None]
-        missing = [p for p in people if p.external_id is None and p.error is not None]
+        missing = [p for p in people if p.external_id is None and p.problem is not None]
         if placed:
-            steps.append(Step(f"已匹配 {len(placed)} 人的渠道账号"))
+            steps.append(Step(t("record.matched", count=len(placed))))
         if missing:
-            steps.append(Step(f"{len(missing)} 人未匹配到渠道账号", ok=False))
+            steps.append(Step(t("record.unmatched", count=len(missing)), ok=False))
         live = await self._session.scalar(
             select(Live)
             .join(Outbound, Outbound.live_uuid == Live.live_uuid)
             .where(Outbound.message_uuid == r.record_uuid)
         )
         if live is not None and live.status == LiveStatus.FAILED:
-            steps.append(Step("流式输出失败，已改为普通消息", ok=False, note=live.error))
+            steps.append(Step(t("record.streamFailed"), ok=False, note=live.problem))
         elif live is not None:
-            steps.append(Step("已流式输出"))
+            steps.append(Step(t("record.streamed")))
         steps += _outcomes(sends, unplaced=bool(people) and not placed)
         names = await self._access.names({p.uid for p in people})
         by_batch: dict[int | None, Send] = {}
@@ -427,33 +431,51 @@ class RecordService:
             select(Delivery).where(Delivery.inbound_uuid == r.record_uuid)
         )
         if m is None:
-            raise NotFound("RECORD_NOT_FOUND", "消息记录不存在")
-        steps = [Step(f"接收自{r.channel_name or '渠道'}", at=m.sent_at), Step("已存储并去重")]
-        system = r.system_name or "所属应用"
+            raise NotFound("RECORD_NOT_FOUND", t("record.missing"))
+        steps = [
+            Step(
+                t("record.receivedFrom", channel=r.channel_name or t("record.someChannel")),
+                at=m.sent_at,
+            ),
+            Step(t("record.stored")),
+        ]
+        system = r.system_name or t("record.ownerSystem")
         match r.status:
             case RecordStatus.HELD:
                 steps.append(
-                    Step("发送人尚未验证身份", ok=False, note="已回复验证指引，验证通过后自动投递")
+                    Step(
+                        t("record.notVerified"),
+                        ok=False,
+                        note=t("record.guided"),
+                    )
                 )
             case RecordStatus.EXPIRED:
-                steps.append(Step("发送人未在保留期内验证身份，消息已丢弃", ok=False))
+                steps.append(Step(t("record.dropped"), ok=False))
             case RecordStatus.IGNORED:
-                steps.append(Step("未投递", ok=False, note=m.error))
+                steps.append(Step(t("status.ignored"), ok=False, note=m.problem))
             case RecordStatus.HANDED:
-                steps.append(Step(f"已识别用户：{r.who}"))
-                steps.append(Step(f"已投递至 {system}", at=d.delivered_at if d else None))
+                steps.append(Step(t("record.identified", who=r.who)))
+                steps.append(
+                    Step(t("record.handedTo", system=system), at=d.delivered_at if d else None)
+                )
             case RecordStatus.STUCK if d is not None:
-                steps.append(Step(f"已识别用户：{r.who}"))
+                steps.append(Step(t("record.identified", who=r.who)))
                 waiting = d.status == DeliveryStatus.WAITING
                 steps.append(
                     Step(
-                        f"投递至 {system} 失败，已尝试 {d.attempts} 次",
+                        t(
+                            "record.handFailed",
+                            system=system,
+                            count=d.attempts,
+                        ),
                         ok=False,
-                        note=f"{d.error}；{'将继续重试' if waiting else '已停止重试'}",
+                        note=t("record.willRetry", error=d.problem)
+                        if waiting
+                        else t("record.stopped", error=d.problem),
                     )
                 )
             case _:
-                steps.append(Step(f"等待投递至 {system}", note=m.error))
+                steps.append(Step(t("record.waitingFor", system=system), note=m.problem))
         return RecordDetail(r, steps)
 
     async def _peers(self, ids: Collection[str]) -> dict[tuple[str, str], Contact]:
@@ -489,12 +511,12 @@ def _after(at: Any, key: Any, after: tuple[datetime, UUID] | None) -> list[Colum
 
 def _called(contact: Contact | None, names: dict[str, str]) -> str:
     if contact is None:
-        return "未知用户"
-    return names.get(contact.uid or "") or contact.display_name or "未知用户"
+        return t("person.unknownUser")
+    return names.get(contact.uid or "") or contact.display_name or t("person.unknownUser")
 
 
 def _sized(what: str, length: int | None) -> str:
-    return what if length is None else f"{what}（{length} 字）"
+    return what if length is None else t("record.sized", what=what, count=length)
 
 
 _WEIGHT = {
@@ -515,17 +537,17 @@ def _part(send: Send) -> int:
 
 
 def _line(p: Recipient, names: dict[str, str], send: Send | None) -> PersonLine:
-    name = names.get(p.uid, "未知员工")
-    if p.error is not None:
-        return PersonLine(name, SendStatus.FAILED, p.error)
+    name = names.get(p.uid, t("person.unknown"))
+    if p.problem is not None:
+        return PersonLine(name, SendStatus.FAILED, p.problem)
     if send is None:
         return PersonLine(name, SendStatus.QUEUED, None)
-    return PersonLine(name, SendStatus(send.status), send.error)
+    return PersonLine(name, SendStatus(send.status), send.problem)
 
 
 _LOST = {
-    SendStatus.UNKNOWN: "渠道未明确返回，无法确认是否送达",
-    SendStatus.FAILED: "发送失败",
+    SendStatus.UNKNOWN: t("record.unclear"),
+    SendStatus.FAILED: t("status.failed"),
 }
 
 
@@ -536,14 +558,14 @@ def _outcomes(sends: Iterable[Send], *, unplaced: bool) -> list[Step]:
     waiting = [s for s in rows if s.status in (SendStatus.QUEUED, SendStatus.SENDING)]
     if sent:
         at = max((s.sent_at for s in sent if s.sent_at), default=None)
-        steps.append(Step("渠道已接收", at=at))
+        steps.append(Step(t("record.accepted"), at=at))
     if waiting:
         tried = max(waiting, key=lambda s: s.attempts)
-        note = f"{tried.error}；将继续重试" if tried.error else None
-        steps.append(Step("等待发送", ok=tried.error is None, note=note))
+        note = t("record.willRetry", error=tried.problem) if tried.problem else None
+        steps.append(Step(t("record.waiting"), ok=tried.problem is None, note=note))
     for status, text in _LOST.items():
-        reasons = [s.error for s in rows if s.status == status]
+        reasons = [s.problem for s in rows if s.status == status]
         if reasons and not (unplaced and status is SendStatus.FAILED):
-            note = "；".join(dict.fromkeys(r for r in reasons if r))
-            steps.append(Step(text, ok=False, note=note or None))
+            why = joined(dict.fromkeys(r for r in reasons if r))
+            steps.append(Step(text, ok=False, note=why or None))
     return steps

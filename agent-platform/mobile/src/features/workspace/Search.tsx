@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { t } from "@/i18n";
 import { useWorkspaceSearch } from "@/api/queries";
 import { Empty, Icon, IconButton, Loading } from "@/components/ui";
 import { FileIcon, fmtSize } from "@/features/files/look";
@@ -30,32 +31,32 @@ export function Search() {
   };
   const results = [
     ...(searchQ.data?.dirs ?? []).map((d) => ({ key: `d:${d.path}`, name: d.name, path: d.path, isDir: true, meta: d.path })),
-    ...(searchQ.data?.files ?? []).map((f) => ({ key: `f:${f.path}`, name: f.name, path: f.path, isDir: false, meta: `${f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/")) : "工作空间"} · ${fmtSize(f.size)}` })),
+    ...(searchQ.data?.files ?? []).map((f) => ({ key: `f:${f.path}`, name: f.name, path: f.path, isDir: false, meta: `${f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/")) : t("workspace.title")} · ${fmtSize(f.size)}` })),
   ];
 
   return (
     <View style={{ flex: 1, backgroundColor: C.surface, paddingTop: insets.top }}>
       <View style={s.head}>
-        <IconButton name="back" label="返回" onPress={() => router.back()} />
+        <IconButton name="back" label={t("common.back")} onPress={() => router.back()} />
         <View style={s.box}>
           <Icon name="search" size={18} color={C.ink4} />
           <TextInput
             style={s.input}
             value={q}
             onChangeText={setQ}
-            placeholder="搜索工作空间里的文件"
+            placeholder={t("search.placeholder")}
             placeholderTextColor={C.ink4}
             autoFocus
             returnKeyType="search"
           />
-          {q ? <IconButton name="x" label="清空" size={18} color={C.ink3} onPress={() => setQ("")} /> : null}
+          {q ? <IconButton name="x" label={t("search.clear")} size={18} color={C.ink3} onPress={() => setQ("")} /> : null}
         </View>
       </View>
       {!debounced ? (
         <View style={{ padding: 16 }}>
           {recent.length > 0 && (
             <>
-              <Text style={s.group}>最近搜索</Text>
+              <Text style={s.group}>{t("search.recent")}</Text>
               <View style={s.chips}>
                 {recent.map((k) => (
                   <Text key={k} style={s.chip} onPress={() => setQ(k)}>
@@ -65,19 +66,19 @@ export function Search() {
               </View>
             </>
           )}
-          <Text style={[s.group, { marginTop: 16 }]}>按文件名搜索整个工作空间，包括所有子目录</Text>
+          <Text style={[s.group, { marginTop: 16 }]}>{t("search.hint")}</Text>
         </View>
       ) : searchQ.isPending ? (
         <Loading />
       ) : results.length === 0 ? (
-        <Empty icon="search" title={`没有找到「${debounced}」`}>换个关键词试试</Empty>
+        <Empty icon="search" title={t("search.nothing", { query: debounced })}>{t("search.tryAnother")}</Empty>
       ) : (
         <FlatList
           data={results}
           keyExtractor={(r) => r.key}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
-          ListHeaderComponent={<Text style={[s.group, { paddingHorizontal: 16, paddingTop: 12 }]}>{`${results.length} 个结果${searchQ.data?.truncated ? "（只列出了一部分）" : ""}`}</Text>}
+          ListHeaderComponent={<Text style={[s.group, { paddingHorizontal: 16, paddingTop: 12 }]}>{t("search.results", { count: results.length, note: searchQ.data?.truncated ? t("search.partial") : "" })}</Text>}
           renderItem={({ item: r }) => (
             <Pressable
               style={({ pressed }) => [s.row, pressed && { backgroundColor: C.hover }]}

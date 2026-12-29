@@ -1,3 +1,6 @@
+import { date } from "@atlas/ui";
+
+import { t } from "@/i18n";
 import type { HostKind, Instance, LinkState, MemberRow, Role } from "./types";
 
 export const KIND_LOOK: Record<HostKind, { logo: string; color: string }> = {
@@ -7,9 +10,9 @@ export const KIND_LOOK: Record<HostKind, { logo: string; color: string }> = {
 };
 
 export const ACCOUNT_STATE: Record<LinkState, { text: string; color: string }> = {
-  linked: { text: "已关联", color: "success" },
-  invited: { text: "已邀请，等对方接受", color: "processing" },
-  rejected: { text: "已否认", color: "default" },
+  linked: { text: t("account.linked"), color: "success" },
+  invited: { text: t("link.invited"), color: "processing" },
+  rejected: { text: t("link.denied"), color: "default" },
 };
 
 export function roleOf(roles: Role[], key: string | null | undefined): Role | undefined {
@@ -23,21 +26,9 @@ export function roleText(roles: Role[], key: string | null | undefined): string 
 }
 
 export function sourceText(m: MemberRow): string {
-  if (m.source === "direct") return "直接授权";
-  if (m.source === "shared") return `共享自群组 ${m.source_path ?? ""}`;
-  return m.source_path ? `继承自 ${m.source_path}` : "实例上的其他设置";
-}
-
-export function fmtDate(v: string | null | undefined): string {
-  if (!v) return "—";
-  return v.slice(0, 10);
-}
-
-export function fmtTime(v: string | null | undefined): string {
-  if (!v) return "—";
-  const d = new Date(v);
-  if (Number.isNaN(d.getTime())) return v;
-  return d.toLocaleString("zh-CN", { hour12: false });
+  if (m.source === "direct") return t("source.direct");
+  if (m.source === "shared") return t("source.shared", { path: m.source_path ?? "" });
+  return m.source_path ? t("source.inherited", { path: m.source_path }) : t("source.other");
 }
 
 export function projectUrl(instance: Instance, path: string, webUrl?: string): string {
@@ -47,5 +38,5 @@ export function projectUrl(instance: Instance, path: string, webUrl?: string): s
 export function daysLater(n: number): string {
   const d = new Date();
   d.setDate(d.getDate() + n);
-  return d.toISOString().slice(0, 10);
+  return date(d.toISOString());
 }

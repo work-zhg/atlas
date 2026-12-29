@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from ..datasets import DatasetDef, TimeGrain
+from ..i18n import t
 from .model import Compare, Condition, Scalar
 
 __all__ = ["ComparePeriod"]
@@ -30,16 +31,16 @@ class ComparePeriod:
         tf = defn.time_field
         idx = next((i for i, c in enumerate(conditions) if c.field == tf and c.op == "range"), None)
         if tf is None or idx is None:
-            return None, "未设置时间范围，无法对比"
+            return None, t("compare.noRange")
         cond = conditions[idx]
         raw_start = cond.values[0] if cond.values else None
         raw_end = cond.values[1] if len(cond.values) > 1 else None
         if not raw_start or not raw_end:
-            return None, "时间范围不完整，无法对比"
+            return None, t("compare.halfRange")
         out = list(conditions)
         if defn.time_grain is TimeGrain.MINUTE:
             if self.mode is Compare.YOY:
-                return None, "暂无去年同期数据"
+                return None, t("compare.noLastYear")
             lo, hi = datetime.fromisoformat(str(raw_start)), datetime.fromisoformat(str(raw_end))
             shifted: list[Scalar] = [(lo - (hi - lo)).isoformat(), lo.isoformat()]
             out[idx] = cond.model_copy(update={"values": shifted})

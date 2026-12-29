@@ -5,6 +5,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Alert, App, Form, Modal, Select } from "antd";
 import { useEffect } from "react";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { daysLater } from "@/lib/format";
 import { can, cannotReason } from "@/lib/session";
@@ -20,10 +21,10 @@ interface Values {
 }
 
 const EXPIRY = [
-  { value: "", label: "不过期" },
-  { value: "30", label: "30 天" },
-  { value: "90", label: "90 天" },
-  { value: "180", label: "半年" },
+  { value: "", label: t("member.neverExpires") },
+  { value: "30", label: t("expiry.days30") },
+  { value: "90", label: t("expiry.days90") },
+  { value: "180", label: t("expiry.halfYear") },
 ];
 
 export function AddMembersModal({
@@ -65,7 +66,7 @@ export function AddMembersModal({
     onSuccess: (results) => {
       const created = results.filter((r) => r.created_account).map((r) => `@${r.username}`);
       message.success(
-        `已添加 ${results.length} 人${created.length ? `，并创建了账号 ${created.join("、")}（本人用公司邮箱在实例上「忘记密码」设一次密码）` : ""}`,
+        t("member.addedCount", { count: results.length, more: created.length ? t("member.createdAccounts", { names: created.join(t("common.listSeparator")) }) : "" }),
         6,
       );
       onAdded();
@@ -75,8 +76,8 @@ export function AddMembersModal({
   return (
     <Modal
       open={open}
-      title="添加成员"
-      okText="添加"
+      title={t("member.add")}
+      okText={t("common.add")}
       width={560}
       onCancel={onClose}
       onOk={() => add.mutate()}
@@ -84,22 +85,22 @@ export function AddMembersModal({
       destroyOnHidden
     >
       <Form form={form} layout="vertical" requiredMark={false}>
-        <Form.Item name="subjects" label="成员" rules={[{ required: true, message: "选至少一个成员" }]}>
+        <Form.Item name="subjects" label={t("common.members")} rules={[{ required: true, message: t("member.chooseOne") }]}>
           <SubjectSelect multiple disabledUids={existing} />
         </Form.Item>
-        <Form.Item name="role" label="角色" rules={[{ required: true }]} extra="授出的角色不能高于你自己">
+        <Form.Item name="role" label={t("common.role")} rules={[{ required: true }]} extra={t("member.roleLimit")}>
           <Select options={roles.map((r) => ({ value: r.key, label: `${r.name} ${r.en}${r.hint ? ` · ${r.hint}` : ""}` }))} />
         </Form.Item>
         {can(instance, "expire") && (
-          <Form.Item name="expiry" label="到期" extra="到期由实例自己收回权限">
+          <Form.Item name="expiry" label={t("member.expires")} extra={t("member.expiryNote")}>
             <Select options={EXPIRY} />
           </Form.Item>
         )}
       </Form>
       {can(instance, "create_user") ? (
-        <Hint tone="ok">没有账号的人当场在 {instance.name} 上创建；数字员工建成外部用户，只能看到被授权的项目</Hint>
+        <Hint tone="ok">{t("member.autoCreate", { name: instance.name })}</Hint>
       ) : (
-        <Hint tone="warn">{cannotReason(instance, "create_user")}：没有账号的人加不进来，要先在成员页邀请</Hint>
+        <Hint tone="warn">{t("member.cantAutoCreate", { instance: cannotReason(instance, "create_user") })}</Hint>
       )}
       {add.error && <Alert type="error" showIcon message={errorText(add.error)} style={{ marginTop: 12 }} />}
     </Modal>

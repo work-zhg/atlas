@@ -621,6 +621,12 @@
           "nullable": true
         },
         {
+          "name": "error_message_text",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "error_message 的词条和变量，按看的人的语言重新拼出来。空就显示 error_message 的原文"
+        },
+        {
           "name": "last_seq",
           "type": "integer",
           "default": "0",
@@ -702,6 +708,18 @@
           "name": "created_at",
           "type": "timestamptz",
           "default": "now()"
+        },
+        {
+          "name": "locale",
+          "type": "varchar(16)",
+          "nullable": true,
+          "description": "发起这次运行的人用的语言，运行开始时记下，之后不变；子智能体的运行沿用父运行的。空是加这一列以前的运行"
+        },
+        {
+          "name": "timezone",
+          "type": "varchar(64)",
+          "nullable": true,
+          "description": "发起人的时区，提示词里的「今天」按它算。空时按系统参数 prompt.timezone"
         }
       ],
       "indexes": [

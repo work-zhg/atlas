@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from atlas_base import utcnow
-from atlas_servicekit import UTCDateTime, UUIDType
+from atlas_servicekit import JSONTypeNullable, SpokenText, UTCDateTime, UUIDType
 from atlas_tenancy import TenantOwned
 from sqlalchemy import BigInteger, Boolean, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
@@ -22,6 +23,8 @@ class Notification(TenantOwned, Keys, Stamped, Base):
     uid: Mapped[UUID] = mapped_column(UUIDType, nullable=False, index=True)
     process_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
     text: Mapped[str] = mapped_column(String(300), nullable=False)
+    text_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable)
+    said = SpokenText("text", "text_text", most=300)
     link: Mapped[str] = mapped_column(String(300), nullable=False)
     event_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
     read_at: Mapped[datetime | None] = mapped_column(UTCDateTime)

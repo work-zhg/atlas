@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import App, DataObject, DataType
 from ..errors import Forbidden, NotFound
+from ..i18n import t
 
 __all__ = ["DataObjects"]
 
@@ -24,13 +25,13 @@ class DataObjects:
             )
         }
         if any(t.app_uuid != app.uuid for t in rows.values()):
-            raise Forbidden("DATA_TYPE_NOT_OWNED", "数据编码不属于调用方应用")
+            raise Forbidden("DATA_TYPE_NOT_OWNED", t("dataType.notOwned"))
         return rows
 
     async def type_of(self, app: App, data_code: str) -> DataType:
         dt = (await self.types_of(app, [data_code])).get(data_code)
         if dt is None:
-            raise NotFound("DATA_TYPE_NOT_FOUND", "数据编码不存在")
+            raise NotFound("DATA_TYPE_NOT_FOUND", t("dataType.notFound"))
         return dt
 
     async def many(self, dt: DataType, data_ids: Iterable[str]) -> dict[str, DataObject]:
@@ -48,7 +49,7 @@ class DataObjects:
         dt = await self.type_of(app, data_code)
         obj = await self.one(dt, data_id)
         if obj is None:
-            raise NotFound("DATA_NOT_FOUND", "数据不存在")
+            raise NotFound("DATA_NOT_FOUND", t("data.notFound"))
         return obj
 
     async def labels(self, objects: Iterable[DataObject]) -> dict[UUID, str]:

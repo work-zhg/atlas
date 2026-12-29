@@ -13,6 +13,7 @@ import httpx
 from atlas_opsapi import OperatorStamp, sign
 from atlas_servicekit import internal_client
 
+from .i18n import t
 from .order import SystemOrder
 from .settings import OpsSettings
 
@@ -155,7 +156,7 @@ class RequestSigner:
     ) -> dict[str, str]:
         key = self._keys.get(system)
         if not key:
-            raise CallFailed(system, "没有配置这个系统的运营密钥", retryable=False)
+            raise CallFailed(system, t("call.noKey"), retryable=False)
         signed = url.path + (f"?{url.query.decode()}" if url.query else "")
         return sign(key, method, signed, body, stamp=stamp)
 
@@ -190,11 +191,11 @@ class OpsClient:
     ) -> OpsReply:
         entry = self.registry.get(system)
         if entry is None:
-            raise CallFailed(system, "没有登记这个系统", retryable=False)
+            raise CallFailed(system, t("call.notRegistered"), retryable=False)
         if not entry.deployed:
-            raise CallFailed(system, "这套环境没有部署这个系统", retryable=False)
+            raise CallFailed(system, t("call.notDeployed"), retryable=False)
         if not sent_as_is(path):
-            raise CallFailed(system, "路径里不能有点段、? 或 #", retryable=False)
+            raise CallFailed(system, t("request.badPath"), retryable=False)
         url = httpx.URL(f"{entry.base_url}{PREFIX}{path}", params=params)
         headers = self._signer.sign(system, method, url, body, stamp)
         if body and content_type:
@@ -204,7 +205,7 @@ class OpsClient:
         except httpx.HTTPError as exc:
             logger.warning("%s 连不上：%s %s：%r", system, method, path, exc)
             raise CallFailed(
-                system, f"「{entry.name}」暂时不可用，请稍后重试", retryable=True
+                system, t("call.unavailable", entry_name=entry.name), retryable=True
             ) from exc
         return OpsReply(resp.status_code, resp.content, resp.headers.get("content-type", ""))
 
@@ -225,7 +226,7 @@ class OpsClient:
         code, reason, details = _error(reply)
         raise CallFailed(
             system,
-            reason or f"没有说明原因（状态码 {reply.status}）",
+            reason or t("call.noReason", status=reply.status),
             retryable=reply.status >= 500 or reply.status == 429,
             status=reply.status,
             code=code,

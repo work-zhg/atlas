@@ -22,7 +22,7 @@ def test_run_turn_takes_per_run_plumbing_as_parameters() -> None:
 
 
 def test_executor_asks_which_runtime_exactly_once() -> None:
-    src = inspect.getsource(segment.SegmentExecution.run)
+    src = inspect.getsource(segment.SegmentExecution)
     assert src.count("self._runtimes.select(") == 1
     assert inspect.getsource(segment.RuntimeRegistry.select).count("select_runtime(") == 1
 

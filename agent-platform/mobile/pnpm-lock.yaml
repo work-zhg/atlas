@@ -59,6 +59,9 @@ importers:
       expo-system-ui:
         specifier: ~58.0.7
         version: 58.0.7(expo@58.0.25)(react-native@0.88.1(@babel/core@7.29.13)(@react-native/metro-config@0.88.1(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))
+      i18next:
+        specifier: ^27.2.17
+        version: 27.2.17(typescript@6.0.3)
       lucide-react-native:
         specifier: ^1.72.0
         version: 1.72.0(@types/react@19.3.0)(react-native-svg@15.16.0(react-native@0.88.1(@babel/core@7.29.13)(@react-native/metro-config@0.88.1(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0))(react-native@0.88.1(@babel/core@7.29.13)(@react-native/metro-config@0.88.1(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)
@@ -1820,6 +1823,15 @@ packages:
   https-proxy-agent@7.0.5:
     resolution: {integrity: sha512-1e4Wqeblerz+tMKPIq2EMGiiWW1dIjZOksyHWSUm1rmuvw/how9hBHZ38lAGj5ID4Ik6EdkOw7NmWPy6LAwalw==}
     engines: {node: '>= 14'}
+
+  i18next@27.2.17:
+    resolution: {integrity: sha512-VZAEDI25uGsPVmOAeYk8a29XSGmTrJEP83ajqUNXWO301xSAV7/tWMcobE3nkPnI74dZtyo+f7qBLxHCQJYF1w==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      typescript: ^5 || ^6 || ^7
+    peerDependenciesMeta:
+      typescript:
+        optional: true
 
   ignore@5.3.1:
     resolution: {integrity: sha512-5Fytz/IraMjqpwfd34ke28PTVMjZjJG2MPn5t7OE4eUCUNf8BAa7b5WUS9/Qvr6mwOQS7Mk6vdsMno5he+T8Xw==}
@@ -3740,7 +3752,7 @@ snapshots:
       '@types/istanbul-reports': 3.0.4
       '@types/node': 26.6.6
       '@types/yargs': 17.0.35
-      chalk: 4.0.0
+      chalk: 4.1.2
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
@@ -3755,7 +3767,7 @@ snapshots:
 
   '@jridgewell/remapping@2.3.5':
     dependencies:
-      '@jridgewell/gen-mapping': 0.3.5
+      '@jridgewell/gen-mapping': 0.3.13
       '@jridgewell/trace-mapping': 0.3.31
 
   '@jridgewell/resolve-uri@3.1.0': {}
@@ -3987,7 +3999,7 @@ snapshots:
       '@react-native/babel-plugin-codegen': 0.88.1(@babel/core@7.29.13)
       babel-plugin-transform-flow-enums: 0.0.2(@babel/core@7.29.13)
       flow-parser: 0.327.0
-      react-refresh: 0.14.0
+      react-refresh: 0.14.2
     transitivePeerDependencies:
       - supports-color
 
@@ -4862,6 +4874,10 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
+  i18next@27.2.17(typescript@6.0.3):
+    optionalDependencies:
+      typescript: 6.0.3
+
   ignore@5.3.1: {}
 
   inherits@2.0.4: {}
@@ -4894,7 +4910,7 @@ snapshots:
     dependencies:
       '@jest/types': 29.6.3
       '@types/node': 26.6.6
-      chalk: 4.0.0
+      chalk: 4.1.2
       ci-info: 3.3.0
       graceful-fs: 4.2.12
       picomatch: 2.3.2
@@ -4903,7 +4919,7 @@ snapshots:
     dependencies:
       '@jest/types': 29.6.3
       camelcase: 6.2.0
-      chalk: 4.0.0
+      chalk: 4.1.2
       jest-get-type: 29.6.3
       leven: 3.1.0
       pretty-format: 29.7.0

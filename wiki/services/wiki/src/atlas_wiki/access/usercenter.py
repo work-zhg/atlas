@@ -18,6 +18,7 @@ from atlas_ucclient import (
 )
 
 from ..errors import Conflict, Forbidden, Invalid, NotFound, Unavailable
+from ..i18n import t
 from .rules import VisibleProjects
 
 __all__ = ["UserCenterGateway"]
@@ -26,9 +27,9 @@ __all__ = ["UserCenterGateway"]
 def _error(fault: UserCenterFault) -> Exception:
     match fault.kind:
         case Fault.LAST_OWNER:
-            return Conflict("LAST_OWNER", "项目至少要有一个 Owner")
+            return Conflict("LAST_OWNER", t("member.ownerRequired"))
         case Fault.NOT_OWNER:
-            return Forbidden("OWNER_ONLY", "只有项目的 Owner 能做这个操作")
+            return Forbidden("OWNER_ONLY", t("access.ownerOnly"))
         case Fault.UNAVAILABLE:
             return Unavailable("UC_UNAVAILABLE", fault.message)
         case Fault.APP_NOT_ENABLED:

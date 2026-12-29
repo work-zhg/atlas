@@ -12,6 +12,7 @@ from ..access import Level
 from ..accounts import AccountNaming, AccountRepository
 from ..accounts.policies import slug
 from ..errors import CodeRepoError, Conflict, Invalid, NotFound, NotSupported
+from ..i18n import t
 from ..instances import (
     FileHost,
     HostAuthor,
@@ -138,7 +139,7 @@ class Repos:
             await self.session.commit()
             await self._prepare(row, host, made)
             return made
-        raise Conflict("REPO_NAME_TAKEN", f"仓库名 {base} 和加了数字后缀的都被占用了")
+        raise Conflict("REPO_NAME_TAKEN", t("repo.nameTaken", base=base))
 
     async def _prepare(self, row: ManagedRepo, host: FileHost, repo: HostRepo) -> None:
         await host.protect_history(repo.path, repo.default_branch)
@@ -163,9 +164,9 @@ class Repos:
         found = await host.members(_ref(row), effective=False)
         member = next((m for m in found if m.username == username), None)
         if member is None:
-            raise Conflict("NOT_DIRECT_MEMBER", "仓库里没有直接加这个账号，可能来自上级群组")
+            raise Conflict("NOT_DIRECT_MEMBER", t("repo.memberNotDirect"))
         if await self.accounts.by_remotes(row.instance_uuid, [member.user_id]):
-            raise Conflict("ACCOUNT_LINKED", "这个账号已经关联了成员，请在成员里移除")
+            raise Conflict("ACCOUNT_LINKED", t("repo.memberLinked"))
         await host.remove_member(_ref(row), member.user_id)
 
     async def forget(self, app: str, key: str) -> None:
@@ -233,7 +234,7 @@ class Repos:
             files = {f.path: f for f in await self._tree(row, host, head)}
         planned = plan(files, writes)
         if head is None and any(w.large for w in planned):
-            raise NotSupported("仓库里还什么都没有，第一次提交不能带大文件")
+            raise NotSupported(t("repo.emptyNoLarge"))
         await self._limits.room(self._factory, instance, size)
         try:
             return await host.commit(
@@ -250,7 +251,7 @@ class Repos:
             done = await self._done(row, host, now, request_id)
             if done is not None:
                 return done
-            raise Conflict("FILE_STALE", "仓库刚有新的提交，请按最新的内容重做") from exc
+            raise Conflict("FILE_STALE", t("repo.newCommits")) from exc
 
     @staticmethod
     async def _done(row: ManagedRepo, host: FileHost, head: str, request_id: str) -> str | None:
@@ -309,28 +310,26 @@ class Repos:
         row = await self._row(app, key)
         instance = await self._instance(row)
         if not instance.provided or instance.everyone_team is None:
-            raise NotSupported("企业自己接入的代码仓库没有「全体成员」团队，要逐个加人")
+            raise NotSupported(t("repo.noEveryoneTeam"))
         host = await self._factory.platform(instance)
         await host.share_with_team(instance.everyone_team, row.path, on)
 
     async def _home(self) -> tuple[Instance, str]:
         instance = await self.instances.provided()
         if instance is None or not instance.org or not instance.everyone_team:
-            raise Conflict(
-                "PLATFORM_GIT_PREPARING", "平台的 Git 服务还在给你们企业准备，请过几分钟再试"
-            )
+            raise Conflict("PLATFORM_GIT_PREPARING", t("repo.platformPreparing"))
         return instance, instance.org
 
     async def _row(self, app: str, key: str) -> ManagedRepo:
         row = (await self.rows.of_app(app, [key])).get(key)
         if row is None or row.remote_id is None:
-            raise NotFound("REPO_NOT_FOUND", "没有登记过这个仓库")
+            raise NotFound("REPO_NOT_FOUND", t("repo.missing"))
         return row
 
     async def _instance(self, row: ManagedRepo) -> Instance:
         instance = await self.instances.reachable(row.instance_uuid)
         if instance is None:
-            raise NotFound("INSTANCE_NOT_FOUND", "仓库所在的实例已经断开")
+            raise NotFound("INSTANCE_NOT_FOUND", t("repo.instanceGone"))
         return instance
 
     async def _host(self, row: ManagedRepo) -> FileHost:
@@ -351,7 +350,7 @@ class Repos:
         if files is None:
             raise Invalid(
                 "REPO_TOO_LARGE",
-                f"仓库里的文件超过 {self._limits.max_files} 个，读不了目录",
+                t("repo.tooManyFiles", count=self._limits.max_files),
                 limit=self._limits.max_files,
             )
         return files
@@ -359,7 +358,7 @@ class Repos:
 
 def _remote(row: ManagedRepo) -> str:
     if row.remote_id is None:
-        raise NotFound("REPO_NOT_FOUND", "没有登记过这个仓库")
+        raise NotFound("REPO_NOT_FOUND", t("repo.missing"))
     return row.remote_id
 
 

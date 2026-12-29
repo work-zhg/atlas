@@ -2,8 +2,11 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from atlas_base import localize
+
 from ..bots import Button
 from ..db.models import Agent, Approval, Run, Thread
+from ..i18n import t
 
 __all__ = ["Wording"]
 
@@ -12,18 +15,20 @@ _WHAT_MAX = 200
 
 
 def _cut(text: str, most: int) -> str:
-    text = " ".join(text.split())
+    text = " ".join(localize(text).split())
     return text if len(text) <= most else f"{text[: most - 1]}…"
 
 
-def _lasted(run: Run) -> str:
+def _lasted(name: str, run: Run) -> str:
     if run.started_at is None or run.finished_at is None:
-        return ""
+        return t("model.agentNamed", name=name)
     minutes = int((run.finished_at - run.started_at).total_seconds()) // 60
     hours, rest = divmod(minutes, 60)
     if not hours:
-        return f"，用时 {max(minutes, 1)} 分钟"
-    return f"，用时 {hours} 小时 {rest} 分钟" if rest else f"，用时 {hours} 小时"
+        return t("reminder.tookMinutes", name=name, minutes=max(minutes, 1))
+    if not rest:
+        return t("reminder.tookHours", name=name, hours=hours)
+    return t("reminder.tookHoursMinutes", name=name, hours=hours, rest=rest)
 
 
 class Wording:
@@ -36,28 +41,33 @@ class Wording:
         first = pending[0]
         match first.kind:
             case "question":
-                state, go = "待回答", "去回答"
+                state, go = t("reminder.toAnswer"), t("reminder.answer")
                 what = str(first.args["questions"][0]["question"])
             case "takeover":
-                state, go, what = "待接管", "去接管", first.reason or "需要接管浏览器"
+                state, go, what = (
+                    t("reminder.toTakeOver"),
+                    t("reminder.takeOver"),
+                    first.grounds or t("reminder.browserTakeover"),
+                )
             case "plan":
-                state, go, what = "待批准", "去批准", "提交了一份计划"
+                state, go, what = t("reminder.toApprove"), t("reminder.approve"), t("reminder.plan")
             case _:
-                state, go = "待批准", "去批准"
-                what = first.reason or f"申请使用 {first.tool_name}"
-        lines = [f"智能体「{self._agent.name}」：{_cut(what, _WHAT_MAX)}"]
+                state, go = t("reminder.toApprove"), t("reminder.approve")
+                what = first.grounds or t("reminder.wantsTool", tool_name=first.tool_name)
+        lines = [t("reminder.waiting", agent_name=self._agent.name, what=_cut(what, _WHAT_MAX))]
         if len(pending) > 1:
-            lines.append(f"共 {len(pending)} 项待处理")
-        return self._title(state), "\n\n".join(lines), self._button(go)
+            lines.append(t("reminder.pending", count=len(pending)))
+        return self._title(state), "\n\n".join(map(localize, lines)), self._button(go)
 
     def ended(self, run: Run) -> tuple[str, str, Button | None]:
         done = run.status == "succeeded"
-        text = f"智能体「{self._agent.name}」{_lasted(run)}"
-        button = self._button("查看" if done else "查看原因")
-        return self._title("已完成" if done else "未完成"), text, button
+        text = _lasted(self._agent.name, run)
+        button = self._button(t("bot.view") if done else t("bot.seeReason"))
+        return self._title(t("reminder.done") if done else t("reminder.notDone")), text, button
 
     def _title(self, state: str) -> str:
-        return _cut(f"{state}：{self._thread.title or self._agent.name}", _TITLE_MAX)
+        title = self._thread.title or self._agent.name
+        return _cut(t("reminder.title", state=state, title=title), _TITLE_MAX)
 
     def _button(self, words: str) -> Button | None:
         url = f"{self._base}/chat/{self._thread.thread_uuid}"

@@ -1,0 +1,8 @@
+{
+  "fault.appNotEnabled": "{app} is not enabled for this organization",
+  "fault.refused": "The User Center refused the request",
+  "fault.unavailable": "The User Center is temporarily unavailable. Please try again later",
+  "level.none": "None",
+  "level.read": "Read only",
+  "level.write": "Read and write"
+}

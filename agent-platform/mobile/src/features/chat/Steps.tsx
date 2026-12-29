@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { ToolCall } from "@atlas/chat-ui/src/lib/run-reducer";
 import { useToolSteps } from "@atlas/chat-ui/src/api/tools";
 import { stepDuration, stepsTitle, stepView } from "@atlas/chat-ui/src/lib/steps";
+import { t } from "@/i18n";
 import { Button, Icon, iconOf, Sheet, Spin } from "@/components/ui";
 import { C, F, MONO } from "@/theme";
 import { useChat } from "./context";
@@ -66,13 +67,13 @@ function Step({ call, live }: { call: ToolCall; live: boolean }) {
       />
       <Text style={s.label}>{v.label}</Text>
       <Text style={s.target} numberOfLines={1}>
-        {denied ? "被自动模式拦下" : v.target}
+        {denied ? t("step.blocked") : v.target}
       </Text>
       {running ? (
         <Spin />
       ) : file ? (
         <Pressable hitSlop={10} onPress={() => openFile(file)}>
-          <Text style={s.preview}>预览</Text>
+          <Text style={s.preview}>{t("common.preview")}</Text>
         </Pressable>
       ) : (
         <Text style={s.time}>{stepDuration(call.durationMs)}</Text>
@@ -98,18 +99,18 @@ export function StepSheet({ call, onClose }: { call: ToolCall | null; onClose: (
   const args = hasArgs ? json(call.args) : call.argsPreview;
   const result =
     call.status === "error"
-      ? call.error ?? call.resultPreview ?? "（没有说明原因）"
-      : call.resultPreview ?? (call.result !== undefined ? json(call.result) : call.status === "running" ? "进行中…" : "（无输出）");
+      ? call.error ?? call.resultPreview ?? t("step.noReason")
+      : call.resultPreview ?? (call.result !== undefined ? json(call.result) : call.status === "running" ? t("step.inProgress") : t("step.noOutput"));
   const toolPath = filePathOf(call);
   const file = toolPath && call.status === "ok" ? resolveFile(toolPath) : null;
   const sub =
     call.status === "running"
-      ? "进行中"
+      ? t("common.inProgress")
       : isAutoDenied(call)
-        ? `被自动模式拦下${call.deniedReason ? `：${call.deniedReason}` : ""}`
+        ? t("step.blockedBecause", { reason: call.deniedReason ? t("step.reason", { deniedReason: call.deniedReason }) : "" })
         : call.status === "error"
-          ? `没成功 · ${stepDuration(call.durationMs)}`
-          : `用时 ${stepDuration(call.durationMs) || "—"}`;
+          ? t("step.failedAfter", { duration: stepDuration(call.durationMs) })
+          : t("step.took", { duration: stepDuration(call.durationMs) || "—" });
   return (
     <Sheet
       open
@@ -127,7 +128,7 @@ export function StepSheet({ call, onClose }: { call: ToolCall | null; onClose: (
                 openFile(file);
               }}
             >
-              {`预览 ${file.split("/").pop()}`}
+              {t("step.previewFile", { file: file.split("/").pop() })}
             </Button>
           </View>
         ) : undefined
@@ -136,13 +137,13 @@ export function StepSheet({ call, onClose }: { call: ToolCall | null; onClose: (
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 12 }}>
         {args ? (
           <>
-            <Text style={s.kvLabel}>参数</Text>
+            <Text style={s.kvLabel}>{t("common.parameters")}</Text>
             <Text selectable style={s.pre}>
               {args}
             </Text>
           </>
         ) : null}
-        <Text style={s.kvLabel}>{call.status === "error" ? "没有成功" : "结果"}</Text>
+        <Text style={s.kvLabel}>{call.status === "error" ? t("step.failed") : t("common.result")}</Text>
         <Text selectable style={s.pre}>
           {result}
         </Text>

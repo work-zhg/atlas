@@ -4,6 +4,7 @@ import { errorText, Icon } from "@atlas/ui";
 import { App as AntdApp, Button, Checkbox, Modal } from "antd";
 import { useCallback, useRef, useState, type ReactNode } from "react";
 
+import { t } from "@/i18n";
 import { fetchFilesIn, uploadWorkspaceFile } from "@/api/workspace";
 import { formatBytes } from "@/features/files/format";
 
@@ -104,7 +105,7 @@ export function useUploads({ maxBytes, onChanged }: { maxBytes: number; onChange
             state: over ? "fail" : "up",
             pct: 0,
             replaced: q.replaced,
-            error: over ? `超过单个文件 ${formatBytes(maxBytes)} 的上限` : undefined,
+            error: over ? t("upload.overLimit", { limit: formatBytes(maxBytes) }) : undefined,
           };
         }),
       ]);
@@ -153,25 +154,25 @@ function ConflictModal({
   return (
     <Modal
       open={!!ask}
-      title="已有同名文件"
+      title={t("upload.exists")}
       closable={false}
       maskClosable={false}
       footer={[
         <Button key="skip" onClick={() => decide("skip")}>
-          跳过
+          {t("common.skip")}
         </Button>,
         <Button key="keep" onClick={() => decide("keep")}>
-          保留两者
+          {t("upload.keepBoth")}
         </Button>,
         <Button key="replace" type="primary" onClick={() => decide("replace")}>
-          替换
+          {t("upload.replace")}
         </Button>,
       ]}
     >
-      <p>「{ask?.path}」已经存在，要怎么处理？</p>
+      <p>{t("upload.conflict", { path: ask?.path })}</p>
       {!!ask?.more && (
         <Checkbox checked={all} onChange={(e) => setAll(e.target.checked)}>
-          其余 {ask.more} 个同名文件也这样处理
+          {t("upload.applyToRest", { count: ask.more })}
         </Checkbox>
       )}
     </Modal>
@@ -195,8 +196,8 @@ function UploadPanel({
   const fail = count("fail");
   const skip = count("skip");
   const title = up
-    ? `正在上传 ${up} 项`
-    : `上传完成 ${count("done")} 项${fail ? `，${fail} 项失败` : ""}${skip ? `，跳过 ${skip} 项` : ""}`;
+    ? t("upload.uploading", { count: up })
+    : t("upload.done", { count: count("done"), failed: fail ? t("upload.failedCount", { count: fail }) : "", skipped: skip ? t("upload.skippedCount", { count: skip }) : "" });
   return (
     <div className={styles.upq}>
       <div className={styles.upqHead}>
@@ -218,20 +219,20 @@ function UploadPanel({
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {it.path.split("/").pop()}
-                  {it.replaced && <span style={{ color: "var(--fg-4)" }}>（已替换）</span>}
+                  {it.replaced && <span style={{ color: "var(--fg-4)" }}>{t("upload.replaced")}</span>}
                 </div>
                 <div className={styles.upiSub} style={it.state === "fail" ? { color: "var(--danger)" } : undefined}>
-                  {it.state === "fail" ? it.error : `${formatBytes(it.size)} · ${parentOf(it.path) || "我的工作空间"}`}
+                  {it.state === "fail" ? it.error : `${formatBytes(it.size)} · ${parentOf(it.path) || t("dir.myWorkspace")}`}
                 </div>
               </div>
               <span style={{ flex: "none", fontSize: 12, color: "var(--fg-3)" }}>
                 {it.state === "up"
                   ? `${Math.floor(it.pct * 100)}%`
                   : it.state === "done"
-                    ? "完成"
+                    ? t("device.done")
                     : it.state === "skip"
-                      ? "已跳过"
-                      : "失败"}
+                      ? t("upload.skipped")
+                      : t("common.failed")}
               </span>
             </div>
           ))}

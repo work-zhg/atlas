@@ -4,6 +4,7 @@ import { Icon, type IconName, PersonAvatar } from "@atlas/ui";
 import { Tag, Tooltip } from "antd";
 import type { ReactNode } from "react";
 
+import { t } from "@/i18n";
 import { KIND_LOOK } from "@/lib/format";
 import type { HostKind, Subject } from "@/lib/types";
 
@@ -16,16 +17,16 @@ export function Who({ s, size = 28, sub }: { s: Subject; size?: number; sub?: Re
           {s.name}
           {s.kind === "digital" && (
             <Tag color="blue" style={{ margin: 0 }}>
-              数字员工
+              {t("common.digitalEmployee")}
             </Tag>
           )}
           {!s.active && (
             <Tag color="error" style={{ margin: 0 }}>
-              已离职
+              {t("member.left")}
             </Tag>
           )}
         </div>
-        <div className="s">{sub ?? (s.kind === "digital" ? `所有者 ${s.owner_name ?? s.owner_uid ?? "—"}` : (s.email ?? s.dept ?? s.account))}</div>
+        <div className="s">{sub ?? (s.kind === "digital" ? t("member.ownerIs", { owner: s.owner_name ?? s.owner_uid ?? "—" }) : (s.email ?? s.dept ?? s.account))}</div>
       </div>
     </div>
   );

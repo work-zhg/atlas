@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Collapse, Form, Input, InputNumber, Select } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { useConnectionKinds } from "@/lib/hooks";
 import type { Connection, DbKind, SslMode, TestReport } from "@/lib/types";
@@ -28,17 +29,17 @@ interface Values {
 const LIMITS = new Set(["name", "description", "timeout_s", "max_concurrent"]);
 
 function Report({ report, account }: { report: TestReport; account?: string }) {
-  if (!report.ok) return <Alert type="error" showIcon message="连接失败" description={report.message} />;
-  const seen = [report.version, report.tables !== null && `${report.tables} 张表`].filter(Boolean).join(" · ");
+  if (!report.ok) return <Alert type="error" showIcon message={t("source.connectFailed")} description={report.message} />;
+  const seen = [report.version, report.tables !== null && t("source.tableCount", { count: report.tables })].filter(Boolean).join(" · ");
   return (
     <Alert
       type={report.writable ? "warning" : "success"}
       showIcon
-      message="连接成功"
+      message={t("source.connected")}
       description={
         <>
           {seen}
-          {report.writable && <div>{`账号「${account}」有写权限，建议使用只读账号`}</div>}
+          {report.writable && <div>{t("source.accountCanWrite", { account })}</div>}
         </>
       }
     />
@@ -96,7 +97,7 @@ export function ConnectionForm({ conn, onClose }: { conn: Connection | null; onC
     try {
       await (conn ? api.put(`/connections/${conn.conn_uuid}`, body) : api.post("/connections", body));
       await qc.invalidateQueries({ queryKey: ["connections"] });
-      message.success("已保存");
+      message.success(t("common.saved"));
       onClose();
     } catch (e) {
       if (e instanceof ApiError && e.code === "CONNECTION_TEST_FAILED" && e.details.report) setReport(e.details.report as TestReport);
@@ -106,18 +107,18 @@ export function ConnectionForm({ conn, onClose }: { conn: Connection | null; onC
     }
   };
 
-  const required = (label: string) => [{ required: true, whitespace: true, message: `请输入${label}` }];
+  const required = (label: string) => [{ required: true, whitespace: true, message: t("text.enterField", { label }) }];
 
   return (
     <FormDrawer
-      title={conn ? "编辑数据源" : "新建数据源"}
+      title={conn ? t("source.edit") : t("source.new")}
       busy={saving}
       onClose={onClose}
       onSubmit={() => form.submit()}
       notice={report && <Report report={report} account={account} />}
       extra={
         <Button loading={testing} onClick={() => void test()}>
-          测试连接
+          {t("common.testConnection")}
         </Button>
       }
     >
@@ -142,26 +143,26 @@ export function ConnectionForm({ conn, onClose }: { conn: Connection | null; onC
         }}
         onFinish={(v) => void save(v)}
       >
-        <Form.Item name="name" label="名称" rules={required("名称")}>
+        <Form.Item name="name" label={t("common.name")} rules={required(t("common.name"))}>
           <Input maxLength={100} />
         </Form.Item>
-        <Form.Item name="kind" label="类型">
+        <Form.Item name="kind" label={t("common.type")}>
           <Select
             disabled={!!conn}
             onChange={() => form.setFieldsValue({ port: null })}
-            options={kinds.map((k) => ({ value: k.kind as DbKind, label: k.enabled ? k.name : `${k.name}（即将支持）`, disabled: !k.enabled }))}
+            options={kinds.map((k) => ({ value: k.kind as DbKind, label: k.enabled ? k.name : t("source.comingSoon", { name: k.name }), disabled: !k.enabled }))}
           />
         </Form.Item>
         <div className="rp-host">
-          <Form.Item name="host" label={fe ? "FE 地址" : "地址"} rules={required("地址")}>
-            <Input placeholder="域名或 IP" />
+          <Form.Item name="host" label={fe ? t("source.feAddress") : t("common.address")} rules={required(t("common.address"))}>
+            <Input placeholder={t("source.hostHint")} />
           </Form.Item>
-          <Form.Item name="port" label={fe ? "查询端口" : "端口"}>
+          <Form.Item name="port" label={fe ? t("source.queryPort") : t("source.port")}>
             <InputNumber min={1} max={65535} placeholder={String(kinds.find((k) => k.kind === kind)?.port ?? "")} style={{ width: "100%" }} />
           </Form.Item>
         </div>
         {!prom && (
-          <Form.Item name="database" label="数据库" rules={required("数据库")}>
+          <Form.Item name="database" label={t("source.database")} rules={required(t("source.database"))}>
             <Input />
           </Form.Item>
         )}
@@ -171,22 +172,22 @@ export function ConnectionForm({ conn, onClose }: { conn: Connection | null; onC
           </Form.Item>
         )}
         {ssl && (
-          <Form.Item name="ssl_mode" label="加密传输">
+          <Form.Item name="ssl_mode" label={t("source.encryption")}>
             <Select
               options={[
-                { value: "disable", label: "不加密" },
+                { value: "disable", label: t("source.noEncryption") },
                 { value: "require", label: prom ? "HTTPS" : "SSL" },
               ]}
             />
           </Form.Item>
         )}
-        <Form.Item name="account" label="用户名" tooltip="建议使用只读账号" rules={prom ? undefined : required("用户名")}>
+        <Form.Item name="account" label={t("common.username")} tooltip={t("source.preferReadOnly")} rules={prom ? undefined : required(t("common.username"))}>
           <Input autoComplete="off" />
         </Form.Item>
-        <Form.Item name="password" label="密码" rules={[{ required: conn ? !conn.account && !!account : !prom || !!account, message: "请输入密码" }]}>
-          <Input.Password autoComplete="new-password" placeholder={conn?.account ? "留空则不修改" : undefined} />
+        <Form.Item name="password" label={t("common.password")} rules={[{ required: conn ? !conn.account && !!account : !prom || !!account, message: t("source.enterPassword") }]}>
+          <Input.Password autoComplete="new-password" placeholder={conn?.account ? t("source.keepPassword") : undefined} />
         </Form.Item>
-        <Form.Item name="description" label="描述">
+        <Form.Item name="description" label={t("common.description")}>
           <Input maxLength={500} />
         </Form.Item>
         <Collapse
@@ -196,15 +197,15 @@ export function ConnectionForm({ conn, onClose }: { conn: Connection | null; onC
           items={[
             {
               key: "limits",
-              label: "高级设置",
+              label: t("common.advancedSettings"),
               forceRender: true,
               children: (
                 <div className="rp-cols">
-                  <Form.Item name="timeout_s" label="查询超时">
-                    <InputNumber min={1} suffix="秒" placeholder="默认" style={{ width: "100%" }} />
+                  <Form.Item name="timeout_s" label={t("source.timeout")}>
+                    <InputNumber min={1} suffix={t("source.secondUnit")} placeholder={t("text.default")} style={{ width: "100%" }} />
                   </Form.Item>
-                  <Form.Item name="max_concurrent" label="并发上限">
-                    <InputNumber min={1} placeholder="默认" style={{ width: "100%" }} />
+                  <Form.Item name="max_concurrent" label={t("source.concurrency")}>
+                    <InputNumber min={1} placeholder={t("text.default")} style={{ width: "100%" }} />
                   </Form.Item>
                 </div>
               ),

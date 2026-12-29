@@ -19,6 +19,7 @@ from .db.session import Sessions, get_sessionmaker
 from .execution import SweepJob, SyncExecutor, SyncPods, TransformExecutor, Worker
 from .execution.kube import PodTemplate
 from .execution.spec import SinkAddress
+from .i18n import t
 from .outlet import ClosedTenants, OutletService, OutletSync, ReaderRegistry, ReportConnections
 from .outlet.service import ReaderAddress
 from .params import CONFIG_KEYS
@@ -40,7 +41,7 @@ WAREHOUSE_EVERY_S = 300
 
 class WarehouseSettingsJob(Job):
     type = "dataplatform.warehouse-settings"
-    description = "同步资源组和语句黑名单配置"
+    description = t("job.warehouseSettings")
 
     def __init__(self, groups: ResourceGroups, settings: PlatformSettings) -> None:
         self._groups = groups

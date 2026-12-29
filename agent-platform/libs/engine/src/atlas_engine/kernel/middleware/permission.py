@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from atlas_engine.contracts import ApprovalGate, ApprovalMode, ToolEffect
 from atlas_engine.contracts.messages import DENIED_REASON
 from atlas_engine.contracts.tool_names import INSPECT_SCREENSHOT
+from atlas_engine.i18n import t
 from atlas_engine.kernel.middleware.approval import (
     EXPIRED_RESULT,
     GATE_FAILED_RESULT,
@@ -80,10 +81,10 @@ _KERNEL_TOOLS: dict[str, ToolEffect] = {
 _USER_DECISION_TOOLS = frozenset({EXIT_PLAN_MODE, ASK_USER_QUESTION})
 
 _EFFECT_LABEL = {
-    ToolEffect.WRITE: "写入工作区文件",
-    ToolEffect.EXECUTE: "执行命令",
-    ToolEffect.EXTERNAL: "调用外部工具",
-    ToolEffect.DELEGATE: "派活给子智能体",
+    ToolEffect.WRITE: t("action.write"),
+    ToolEffect.EXECUTE: t("action.execute"),
+    ToolEffect.EXTERNAL: t("action.external"),
+    ToolEffect.DELEGATE: t("action.delegate"),
 }
 _MODE_LABEL = {"plan": "规划", "manual": "手动", "auto": "自动"}
 
@@ -186,7 +187,7 @@ class PermissionMiddleware(AgentMiddleware):
             if mode != "plan":
                 return _failed(call_id, name, NOT_PLANNING_RESULT)
             return await self._ask(request, handler, kind="plan", source="plan_mode",
-                                   reason="规划模式：请审阅计划，批准后选择执行方式")  # fmt: skip
+                                   reason=t("approval.plan"))  # fmt: skip
 
         effect = self._effects.get(name, ToolEffect.EXTERNAL)
         verdict = MATRIX[mode][effect]
@@ -196,9 +197,9 @@ class PermissionMiddleware(AgentMiddleware):
             return await handler(request)
         if verdict == _BLOCK:
             return _failed(call_id, name, PLAN_BLOCKED_RESULT)
-        label = "删除工作区文件" if name in self._irreversible else _EFFECT_LABEL[effect]
+        label = t("action.delete") if name in self._irreversible else _EFFECT_LABEL[effect]
         if verdict == _ASK:
-            reason = f"手动模式：{label}需要确认"
+            reason = t("approval.manual", action=label)
             return await self._ask(
                 request, handler, kind="tool", source="manual_mode", reason=reason
             )
@@ -212,7 +213,7 @@ class PermissionMiddleware(AgentMiddleware):
                 )
             except Exception:
                 logger.warning("判断器出错，退回请示用户：%s", name, exc_info=True)
-                reason = f"自动模式：判断器出错，{label}需要确认"
+                reason = t("approval.judgeFailed", action=label)
                 return await self._ask(
                     request, handler, kind="tool", source="judge_failed", reason=reason
                 )
@@ -229,7 +230,7 @@ class PermissionMiddleware(AgentMiddleware):
                 )
         if effect is ToolEffect.DELEGATE:
             return await handler(request)
-        reason = f"自动模式：{label}需要确认（没有配置判断器）"
+        reason = t("approval.autoNoJudge", action=label)
         return await self._ask(
             request, handler, kind="tool", source="auto_uncertain", reason=reason
         )

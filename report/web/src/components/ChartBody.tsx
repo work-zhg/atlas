@@ -3,6 +3,7 @@
 import { DataTable, Icon, LOCAL_PAGING } from "@atlas/ui";
 import { Component, memo, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 
+import { t } from "@/i18n";
 import { EMPTY_TEXT, plotConfig } from "@/lib/charts";
 import { formatValue, metricLook } from "@/lib/format";
 import type { ChartViewSpec, QueryResult } from "@/lib/types";
@@ -39,7 +40,7 @@ export function ChartBody({
   if (!result.rows.length) {
     return (
       <div className="rp-msg" style={{ height: view.type === "Kpi" ? undefined : height }}>
-        <span className="rp-muted">暂无数据</span>
+        <span className="rp-muted">{t("chart.noData")}</span>
       </div>
     );
   }
@@ -56,7 +57,7 @@ function PlotView({ view, result, height }: { view: ChartViewSpec; result: Query
     let alive = true;
     loadPlots().then(
       (l) => alive && setLib(l),
-      () => alive && setFailed("图表加载失败，请刷新页面"),
+      () => alive && setFailed(t("chart.loadFailed")),
     );
     return () => {
       alive = false;
@@ -65,7 +66,7 @@ function PlotView({ view, result, height }: { view: ChartViewSpec; result: Query
   if (failed || !config) {
     return (
       <div className="rp-msg" style={{ height }}>
-        <b>{failed ?? "图表未配置完整"}</b>
+        <b>{failed ?? t("chart.incomplete")}</b>
       </div>
     );
   }
@@ -77,7 +78,7 @@ function PlotView({ view, result, height }: { view: ChartViewSpec; result: Query
     );
   }
   const Comp = lib[view.type];
-  if (!Comp) return <div className="rp-msg">不支持的图表类型：{view.type}</div>;
+  if (!Comp) return <div className="rp-msg">{t("chart.unsupported", { type: view.type })}</div>;
   return (
     <Boundary key={JSON.stringify(view)}>
       <Plot Comp={Comp} props={{ ...config, autoFit: true, height, animate: false }} />
@@ -98,14 +99,14 @@ class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   }
 
   render() {
-    return this.state.failed ? <div className="rp-msg">图表无法显示，请更换图表类型</div> : this.props.children;
+    return this.state.failed ? <div className="rp-msg">{t("chart.cantShow")}</div> : this.props.children;
   }
 }
 
 function KpiView({ view, result, spark }: { view: ChartViewSpec; result: QueryResult; spark: QueryResult | null }) {
   const col = result.columns.find((c) => c.kind === "metric");
   const idx = col ? result.columns.indexOf(col) : -1;
-  if (!col || idx < 0) return <div className="rp-msg">未选择指标</div>;
+  if (!col || idx < 0) return <div className="rp-msg">{t("chart.noMetric")}</div>;
   const look = metricLook(view.metric_props, col.metric, col.label, col.data_type);
   const value = result.rows[0]?.[idx];
   const prev = result.compare_rows?.[0]?.[idx];
@@ -118,17 +119,17 @@ function KpiView({ view, result, spark }: { view: ChartViewSpec; result: QueryRe
     const diff = Math.round((pct ? (value - prev) * 100 : ((value - prev) / Math.abs(prev)) * 100) * 10) / 10;
     const up = diff > 0;
     const good = view.options?.upBad ? !up : up;
-    const text = pct ? `${up ? "+" : "−"}${Math.abs(diff).toFixed(1)} 个百分点` : `${up ? "+" : "−"}${Math.abs(diff).toFixed(1)}%`;
+    const text = pct ? t("chart.points", { sign: up ? "+" : "−", diff: Math.abs(diff).toFixed(1) }) : `${up ? "+" : "−"}${Math.abs(diff).toFixed(1)}%`;
     delta = (
       <>
         {diff === 0 ? (
-          <span style={{ fontWeight: 600 }}>持平</span>
+          <span style={{ fontWeight: 600 }}>{t("chart.flat")}</span>
         ) : (
           <span style={{ color: good ? "var(--success)" : "var(--danger)", fontWeight: 600 }}>
             {up ? "↑" : "↓"} {text}
           </span>
         )}
-        <span className="rp-muted">{compare === "yoy" ? "同比" : "环比"}</span>
+        <span className="rp-muted">{compare === "yoy" ? t("chart.yearOverYear") : t("chart.periodOverPeriod")}</span>
       </>
     );
   }
@@ -142,7 +143,7 @@ function KpiView({ view, result, spark }: { view: ChartViewSpec; result: QueryRe
         </span>
         {over ? (
           <span className="d" style={{ color: "var(--danger)" }}>
-            <Icon name="warn" size={13} /> 超过{over.label}
+            <Icon name="warn" size={13} /> {t("chart.over", { label: over.label })}
           </span>
         ) : (
           refs[0] && <span className="d rp-muted">{refs[0].label}</span>

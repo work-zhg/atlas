@@ -6,6 +6,7 @@ import { ErrorBox, PageHead, RowActions } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Skeleton, Tabs, Tag } from "antd";
 
+import { t } from "@/i18n";
 import { DataTypes } from "@/components/DataTypes";
 import { Info } from "@/components/Info";
 import { Menus } from "@/components/Menus";
@@ -30,19 +31,19 @@ export default function AppPage() {
         title={app.name}
         tags={
           <>
-            <Tag>{app.is_platform ? "内置" : "外部"}</Tag>
-            {app.status === "disabled" && <Tag color="error">已停用</Tag>}
+            <Tag>{app.is_platform ? t("common.builtIn") : t("app.external")}</Tag>
+            {app.status === "disabled" && <Tag color="error">{t("common.disabled")}</Tag>}
           </>
         }
         extra={<RowActions items={actions.items(app)} />}
       />
       <Tabs
         items={[
-          { key: "info", label: "基本信息", children: <Info app={app} /> },
-          { key: "ops", label: "操作码", children: <Operations appId={id} editable={editable} removable={!app.is_platform} /> },
-          { key: "menus", label: "菜单", children: <Menus appId={id} editable={editable} /> },
-          { key: "data", label: "数据编码", children: <DataTypes appId={id} editable={editable} removable={!app.is_platform} /> },
-          { key: "roles", label: "内置角色", children: <Roles app={app} admin={actions.admin} /> },
+          { key: "info", label: t("common.basicInfo"), children: <Info app={app} /> },
+          { key: "ops", label: t("app.operations"), children: <Operations appId={id} editable={editable} removable={!app.is_platform} /> },
+          { key: "menus", label: t("app.menus"), children: <Menus appId={id} editable={editable} /> },
+          { key: "data", label: t("app.dataTypes"), children: <DataTypes appId={id} editable={editable} removable={!app.is_platform} /> },
+          { key: "roles", label: t("app.builtInRoles"), children: <Roles app={app} admin={actions.admin} /> },
         ]}
       />
       {actions.element}

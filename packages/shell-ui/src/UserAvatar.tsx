@@ -1,5 +1,7 @@
 import { avatarText } from "@atlas/ui";
 
+import { t } from "./i18n";
+
 const COLOR = "#4f46e5";
 
 export function UserAvatar({ name, size = 30 }: { name: string; size?: number }) {
@@ -21,7 +23,7 @@ export function UserAvatar({ name, size = 30 }: { name: string; size?: number })
         userSelect: "none",
       }}
     >
-      {name.trim() ? avatarText(name) : "我"}
+      {name.trim() ? avatarText(name) : t("user.unnamed")}
     </span>
   );
 }

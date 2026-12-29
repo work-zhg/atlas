@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import re
 
+from ..i18n import t
+
 __all__ = ["navigation_warning"]
 
 _LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)[^)]*\)")
@@ -28,7 +30,7 @@ def navigation_warning(text: str) -> str | None:
     with_links = sum(1 for ln in lines if any(_internal(u) for u in _LINK.findall(ln)))
     if with_links / len(lines) < MIN_LINK_LINES:
         return None
-    return (
-        f"疑似导航页 / 目录页：{len(links)} 个指向其他文档的链接，本身没有多少正文。"
-        "这类页面常在检索里排第一却答不了问题，没有实际内容的话建议停用"
+    return t(
+        "parse.navigation",
+        links=len(links),
     )

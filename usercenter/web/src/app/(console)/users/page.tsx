@@ -18,6 +18,7 @@ import { Button, Tag } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { DeptSelect, PersonCell, StatusTag } from "@/components/common";
 import { UserForm } from "@/components/UserForm";
 import { useUserActions } from "@/components/userActions";
@@ -45,16 +46,16 @@ export default function UsersPage() {
   const tab = (key: keyof PersonCounts, label: string) => ({ value: key, label, count: list.data?.counts[key] ?? 0 });
 
   const items = (u: Person): (RowAction | false)[] => [
-    can("user:edit") && { key: "edit", label: "编辑", primary: true, onClick: () => setForm({ open: true, user: u }) },
-    can("grant:view") && { key: "grant", icon: <Icon name="shield" size={14} />, label: "授权", onClick: () => router.push(`/perm/grants?subject=user:${u.id}`) },
-    can("user:reset_pwd") && u.status !== "disabled" && { key: "reset", icon: <Icon name="key" size={14} />, label: "重置密码", onClick: () => actions.reset(u) },
-    can("user:disable") && u.status === "locked" && { key: "unlock", icon: <Icon name="unlock" size={14} />, label: "解锁", onClick: () => void actions.unlock(u) },
-    can("user:disable") && u.status === "disabled" && { key: "enable", icon: <Icon name="check" size={14} />, label: "启用", onClick: () => void actions.enable(u) },
+    can("user:edit") && { key: "edit", label: t("common.edit"), primary: true, onClick: () => setForm({ open: true, user: u }) },
+    can("grant:view") && { key: "grant", icon: <Icon name="shield" size={14} />, label: t("grant.title"), onClick: () => router.push(`/perm/grants?subject=user:${u.id}`) },
+    can("user:reset_pwd") && u.status !== "disabled" && { key: "reset", icon: <Icon name="key" size={14} />, label: t("user.resetPassword"), onClick: () => actions.reset(u) },
+    can("user:disable") && u.status === "locked" && { key: "unlock", icon: <Icon name="unlock" size={14} />, label: t("user.unlock"), onClick: () => void actions.unlock(u) },
+    can("user:disable") && u.status === "disabled" && { key: "enable", icon: <Icon name="check" size={14} />, label: t("common.enable"), onClick: () => void actions.enable(u) },
     can("user:disable") &&
       u.status !== "disabled" && {
         key: "disable",
         icon: <Icon name="ban" size={14} />,
-        label: u.id === me?.user.id ? "停用（不能停用自己）" : "停用",
+        label: u.id === me?.user.id ? t("user.cantDisableSelf") : t("common.disable"),
         danger: true,
         disabled: u.id === me?.user.id,
         onClick: () => actions.disable(u),
@@ -64,25 +65,25 @@ export default function UsersPage() {
   return (
     <>
       <PageHead
-        title="人员"
-        sub="本系统自建账号，所有接入应用共用。"
+        title={t("grant.people")}
+        sub={t("user.about")}
         extra={
           can("user:create") && (
             <Button type="primary" icon={<Icon name="userPlus" size={14} />} onClick={() => setForm({ open: true, user: null })}>
-              新建用户
+              {t("user.new")}
             </Button>
           )
         }
       />
       <ListToolbar>
-        <SearchInput placeholder="搜索姓名、账号、邮箱、手机" value={typed} onChange={setTyped} />
+        <SearchInput placeholder={t("user.search")} value={typed} onChange={setTyped} />
         <CountFilter
           value={status}
           onChange={setStatus}
-          options={[tab("all", "全部"), tab("active", "正常"), tab("pending", "未激活"), tab("locked", "已锁定"), tab("disabled", "已停用")]}
+          options={[tab("all", t("common.all")), tab("active", t("common.normal")), tab("pending", t("user.pending")), tab("locked", t("user.locked")), tab("disabled", t("common.disabled"))]}
         />
         <div style={{ width: 220 }}>
-          <DeptSelect value={dept} onChange={(v) => setDept(v as string | undefined)} placeholder="全部部门" />
+          <DeptSelect value={dept} onChange={(v) => setDept(v as string | undefined)} placeholder={t("org.all")} />
         </div>
       </ListToolbar>
       <DataTable<Person>
@@ -91,18 +92,18 @@ export default function UsersPage() {
         error={list.error}
         onRetry={() => void list.refetch()}
         dataSource={list.data?.items ?? []}
-        empty={filtered ? "没有符合条件的人" : "还没有人：点「新建用户」添加第一个"}
+        empty={filtered ? t("user.noMatch") : t("user.none")}
         onOpen={(u) => router.push(`/users/${u.id}`)}
         pagination={pagination(list.data?.total)}
         columns={[
           {
-            title: "用户",
+            title: t("common.user"),
             render: (_, u) => <PersonCell name={u.name} account={u.account} extra={u.uc_roles?.map((r) => <Tag key={r} color="purple">{r}</Tag>)} />,
           },
-          { title: "部门", render: (_, u) => <span style={{ fontSize: 13 }}>{u.dept_path?.slice(1).join(" / ") || u.dept_path?.[0]}</span> },
-          { title: "岗位", render: (_, u) => u.positions?.join("、") || <span className="uc-muted">—</span> },
+          { title: t("common.department"), render: (_, u) => <span style={{ fontSize: 13 }}>{u.dept_path?.slice(1).join(" / ") || u.dept_path?.[0]}</span> },
+          { title: t("position.title"), render: (_, u) => u.positions?.join(t("common.listSeparator")) || <span className="uc-muted">—</span> },
           {
-            title: "状态",
+            title: t("common.status"),
             render: (_, u) => (
               <>
                 <StatusTag status={u.status} />
@@ -110,7 +111,7 @@ export default function UsersPage() {
               </>
             ),
           },
-          { title: "最近登录", render: (_, u) => <span className="uc-muted uc-nw">{u.last_login_at ? fmtTime(u.last_login_at) : "从未登录"}</span> },
+          { title: t("user.lastSignIn"), render: (_, u) => <span className="uc-muted uc-nw">{u.last_login_at ? fmtTime(u.last_login_at) : t("user.neverSignedIn")}</span> },
           {
             title: "",
             align: "right",

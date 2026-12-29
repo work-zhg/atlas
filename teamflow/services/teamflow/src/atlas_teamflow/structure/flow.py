@@ -3,8 +3,10 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast, get_args
 
+from atlas_base import localize
 from pydantic import SkipValidation
 
+from ..i18n import t
 from . import form as _form
 from .form import FormDef, Issue
 
@@ -84,7 +86,7 @@ def _review(raw: Any) -> dict[str, Any] | None:
 def _exits(step: dict[str, Any]) -> list[str]:
     if step["type"] == "node":
         return [step["id"]]
-    return [t["nodes"][-1] for t in step["tracks"] if t["nodes"]]
+    return [track["nodes"][-1] for track in step["tracks"] if track["nodes"]]
 
 
 def _bad_dir_name(name: str) -> bool:
@@ -107,7 +109,7 @@ class FlowStructure:
                 "flow": [{"type": "node", "id": "n1"}],
                 "nodes": {
                     "n1": {
-                        "name": "节点 1",
+                        "name": localize(t("structure.firstStep")),
                         "instructions": "",
                         "exec_role": "",
                         "admit": None,
@@ -128,11 +130,11 @@ class FlowStructure:
                 flow.append({"type": "node", "id": step["id"]})
             elif step.get("type") == "parallel":
                 tracks = [
-                    {"nodes": [n for n in (t.get("nodes") or []) if isinstance(n, str)]}
-                    for t in step.get("tracks") or []
-                    if isinstance(t, dict)
+                    {"nodes": [n for n in (track.get("nodes") or []) if isinstance(n, str)]}
+                    for track in step.get("tracks") or []
+                    if isinstance(track, dict)
                 ]
-                tracks = [t for t in tracks if t["nodes"]]
+                tracks = [track for track in tracks if track["nodes"]]
                 if len(tracks) == 1:
                     flow.extend({"type": "node", "id": nid} for nid in tracks[0]["nodes"])
                 elif len(tracks) >= 2:
@@ -241,28 +243,31 @@ class FlowStructure:
         names_seen: dict[str, str] = {}
         for key, name in roles.items():
             if not name:
-                err(f"角色「{key}」没有名字", field="roles")
+                err(t("structure.roleNoName", key=key), field="roles")
             elif len(name) > NAME_MAX:
-                err(f"角色名「{name}」超过 {NAME_MAX} 个字", field="roles")
+                err(
+                    t("structure.roleTooLong", name=name, count=NAME_MAX),
+                    field="roles",
+                )
             elif name in names_seen:
-                err(f"角色名「{name}」重复", field="roles")
+                err(t("structure.roleRepeated", name=name), field="roles")
             else:
                 names_seen[name] = key
 
         ids = _flow_ids(flow)
         if not ids:
-            err("流程至少要有 1 个节点")
+            err(t("structure.noStep"))
         for step in flow:
             if step.get("type") == "parallel":
                 tracks = step.get("tracks") or []
                 if len(tracks) < 2:
-                    err("并行组至少要有 2 条轨道")
-                if any(not t.get("nodes") for t in tracks):
-                    err("并行组的每条轨道至少要有 1 个节点")
+                    err(t("structure.fewTracks"))
+                if any(not track.get("nodes") for track in tracks):
+                    err(t("structure.emptyTrack"))
             elif step.get("type") != "node":
-                err("结构不合法：步骤只能是节点或并行组")
+                err(t("structure.badKind"))
         if len(ids) != len(set(ids)):
-            err("节点 id 重复")
+            err(t("structure.duplicateId"))
         if errors:
             return self._with_form(ids, errors, warnings)
 
@@ -271,50 +276,57 @@ class FlowStructure:
         for nid in ids:
             node = nodes.get(nid)
             if node is None:
-                err("节点缺少配置", nid)
+                err(t("structure.noConfig"), nid)
                 continue
             name = (node.get("name") or "").strip()
             label = name or nid
             if not name:
-                err("请填写节点名称", nid, "name")
+                err(t("structure.stepNoName"), nid, "name")
             elif len(name) > NAME_MAX:
-                err(f"节点名称最多 {NAME_MAX} 个字", nid, "name")
+                err(t("structure.stepTooLong", count=NAME_MAX), nid, "name")
             elif _bad_dir_name(name):
                 err(
-                    f"节点名称「{name}」不能带 / 或以 . 开头（它也是流程空间里的目录名）",
+                    t(
+                        "structure.stepBadName",
+                        name=name,
+                    ),
                     nid,
                     "name",
                 )
             elif name in node_names:
-                err(f"节点名称「{name}」重复（它也是流程空间里的目录名）", nid, "name")
+                err(t("structure.stepRepeated", name=name), nid, "name")
             else:
                 node_names[name] = nid
             if not (node.get("instructions") or "").strip():
-                err(f"「{label}」没有写工作说明", nid, "instructions")
+                err(t("structure.noInstructions", label=label), nid, "instructions")
             role = node.get("exec_role") or ""
             if not role:
-                err(f"「{label}」没有执行角色", nid, "exec_role")
+                err(t("structure.noExecutor", label=label), nid, "exec_role")
             elif role not in roles:
-                err(f"「{label}」的执行角色不在角色表里", nid, "exec_role")
+                err(t("structure.executorUnknown", label=label), nid, "exec_role")
             exit_r = node.get("exit") or {}
             if not exit_r.get("roles") or exit_r.get("rule") not in RULES:
-                err(f"「{label}」的准出评审要配角色和通过规则", nid, "exit")
+                err(t("structure.exitIncomplete", label=label), nid, "exit")
             else:
                 missing = [r for r in exit_r["roles"] if r not in roles]
                 if missing:
-                    err(f"「{label}」的准出评审角色不在角色表里", nid, "exit")
+                    err(t("structure.exitRoleUnknown", label=label), nid, "exit")
                 if exit_r["rule"] == "all" and len(exit_r["roles"]) > 1:
-                    warn(f"「{label}」的准出要求几个角色的人全部同意", nid)
+                    warn(t("structure.exitAll", label=label), nid)
             admit = node.get("admit")
             if admit is not None:
                 if not upstream.get(nid):
-                    err(f"「{label}」没有上游，不能配准入评审", nid, "admit")
+                    err(t("structure.noUpstream", label=label), nid, "admit")
                 elif not admit.get("roles") or admit.get("rule") not in RULES:
-                    err(f"「{label}」的准入评审要配角色和通过规则（或者不配准入）", nid, "admit")
+                    err(
+                        t("structure.entryIncomplete", label=label),
+                        nid,
+                        "admit",
+                    )
                 elif any(r not in roles for r in admit["roles"]):
-                    err(f"「{label}」的准入评审角色不在角色表里", nid, "admit")
+                    err(t("structure.entryRoleUnknown", label=label), nid, "admit")
             elif upstream.get(nid):
-                warn(f"「{label}」没有配准入评审：上游准出后直接开工", nid)
+                warn(t("structure.noEntry", label=label), nid)
         return self._with_form(ids, errors, warnings)
 
     def _with_form(

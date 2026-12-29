@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from atlas_agent.errors import CapabilityUnavailable
 from atlas_agent.executor.segment_data import Segment
+from atlas_agent.i18n import t
 
 from ..approval import RunApprovalGate
 from ..db.models import Message, Thread
@@ -92,7 +93,7 @@ class Collaboration:
             if found is None:
                 if not await ModelResolver.purpose_configured("approval_judge"):
                     return None
-                raise CapabilityUnavailable("自动模式判断器的模型现在用不了（原因见日志）")
+                raise CapabilityUnavailable(t("approval.judgeDown"))
             model = build_model(
                 ModelSpec(
                     model=found.model,

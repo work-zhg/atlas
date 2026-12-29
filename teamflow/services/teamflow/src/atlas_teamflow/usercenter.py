@@ -18,6 +18,7 @@ from atlas_ucclient import (
 )
 
 from .errors import Conflict, Forbidden, Invalid, NotFound, Upstream
+from .i18n import t
 from .outbound import outbound_headers
 
 __all__ = ["MARKET_CODE", "TEAM_CODE", "UserCenter"]
@@ -37,7 +38,7 @@ def _error(fault: UserCenterFault) -> Exception:
     if fault.kind is Fault.UNAVAILABLE:
         return Upstream("UC_UNAVAILABLE", fault.message)
     if fault.kind is Fault.LAST_OWNER:
-        return Conflict(fault.code or "LAST_OWNER", "至少保留一个可用的团队管理员")
+        return Conflict(fault.code or "LAST_OWNER", t("team.lastOwner"))
     return _ERRORS.get(fault.kind, Invalid)(
         fault.code or "UC_ERROR", fault.message, **fault.details
     )

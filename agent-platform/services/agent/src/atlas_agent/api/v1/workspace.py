@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Annotated
 from urllib.parse import quote
 
+from atlas_base import localize
 from fastapi import APIRouter, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import iterate_in_threadpool
@@ -10,6 +11,7 @@ from starlette.concurrency import iterate_in_threadpool
 from ...auth.authz import PrincipalDep
 from ...capacity import CapacityService
 from ...deps import RedisDep, SessionDep, SettingsDep
+from ...i18n import t
 from ...params import WorkspaceLimits
 from ...schemas.thread import PreviewSessionOut
 from ...schemas.workspace import (
@@ -43,12 +45,12 @@ def capacity(request: Request) -> CapacityService | None:
 async def read_upload(request: Request, limit: int) -> bytes:
     declared = request.headers.get("content-length", "")
     if limit and declared.isdigit() and int(declared) > limit:
-        raise UploadTooLarge(f"文件超过单个 {limit // 1024 // 1024} MB 的上限")
+        raise UploadTooLarge(t("workspace.fileTooLargeMb", limit=limit // 1024 // 1024))
     buf = bytearray()
     async for chunk in request.stream():
         buf += chunk
         if limit and len(buf) > limit:
-            raise UploadTooLarge(f"文件超过单个 {limit // 1024 // 1024} MB 的上限")
+            raise UploadTooLarge(t("workspace.fileTooLargeMb", limit=limit // 1024 // 1024))
     return bytes(buf)
 
 
@@ -144,7 +146,7 @@ async def download_zip(
 ) -> StreamingResponse:
     """把一个文件夹打包成 zip 下载（流式，不含隐藏文件）。path 为空 = 整个工作空间。"""
     chunks = await WorkspaceService(session, settings).zip(principal.uid, path)
-    name = (path.strip("/").rsplit("/", 1)[-1] or "工作空间") + ".zip"
+    name = (path.strip("/").rsplit("/", 1)[-1] or localize(t("workspace.name"))) + ".zip"
     return StreamingResponse(
         iterate_in_threadpool(chunks),
         media_type="application/zip",

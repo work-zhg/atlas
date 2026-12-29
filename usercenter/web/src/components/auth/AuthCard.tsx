@@ -1,11 +1,13 @@
 "use client";
 
+import { LanguageSelect } from "@atlas/shell-ui";
 import { errorText, Icon, PersonAvatar } from "@atlas/ui";
 import { ApiError } from "@atlas/web-core";
 import { useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Form, Input } from "antd";
 import { useState, type ReactNode } from "react";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import type { Me, PasswordRules } from "@/lib/types";
 
@@ -14,11 +16,12 @@ import styles from "./auth.module.css";
 export function AuthCard({ children }: { children: ReactNode }) {
   return (
     <div className={styles.wrap}>
+      <LanguageSelect className={styles.language} />
       <div className={styles.brand}>
         <span className={styles.logo}>A</span>Atlas
       </div>
       <div className={styles.card}>{children}</div>
-      <div className={styles.foot}>统一身份认证 · 一个账号登录所有应用</div>
+      <div className={styles.foot}>{t("login.tagline")}</div>
     </div>
   );
 }
@@ -31,11 +34,11 @@ export function AuthError({ error }: { error: unknown }) {
 
 export function ruleList(r: PasswordRules, old: string | undefined): { label: string; ok: (p: string) => boolean }[] {
   return [
-    { label: `至少 ${r.min_len} 位`, ok: (p) => p.length >= r.min_len },
-    ...(r.need_upper ? [{ label: "含大写字母", ok: (p: string) => /[A-Z]/.test(p) }] : []),
-    ...(r.need_digit ? [{ label: "含数字", ok: (p: string) => /\d/.test(p) }] : []),
-    ...(r.need_symbol ? [{ label: "含特殊字符", ok: (p: string) => /[^\p{L}\p{N}]/u.test(p) }] : []),
-    ...(old ? [{ label: "与当前密码不同", ok: (p: string) => p.length > 0 && p !== old }] : []),
+    { label: t("password.minLength", { count: r.min_len }), ok: (p) => p.length >= r.min_len },
+    ...(r.need_upper ? [{ label: t("password.upper"), ok: (p: string) => /[A-Z]/.test(p) }] : []),
+    ...(r.need_digit ? [{ label: t("password.digit"), ok: (p: string) => /\d/.test(p) }] : []),
+    ...(r.need_symbol ? [{ label: t("password.symbol"), ok: (p: string) => /[^\p{L}\p{N}]/u.test(p) }] : []),
+    ...(old ? [{ label: t("password.differs"), ok: (p: string) => p.length > 0 && p !== old }] : []),
   ];
 }
 
@@ -88,21 +91,21 @@ export function SetPasswordForm({
               {me.user.account} · {me.tenant.name}
             </div>
           </div>
-          <a onClick={onSwitchAccount}>不是你？</a>
+          <a onClick={onSwitchAccount}>{t("password.notYou")}</a>
         </div>
       )}
-      <h1 className={styles.title}>{title ?? "设置新密码"}</h1>
+      <h1 className={styles.title}>{title ?? t("password.setNew")}</h1>
       <p className={styles.sub}>
-        {title ? `要求：${me.password_policy}` : me.first_login ? "首次登录，请把管理员给的临时密码换成你自己的密码" : "管理员要求你修改密码后再继续"}
+        {title ? t("password.rulesAre", { rules: me.password_policy }) : me.first_login ? t("password.firstTime") : t("password.mustChange")}
       </p>
       {err !== undefined && <AuthError error={err} />}
       <Form layout="vertical" requiredMark={false} onFinish={() => ready && void submit()}>
         {!oldPassword && (
-          <Form.Item label={title ? "当前密码" : "当前密码（临时密码）"}>
+          <Form.Item label={title ? t("password.current") : t("password.currentTemp")}>
             <Input.Password size="large" autoComplete="current-password" value={old} onChange={(e) => setOld(e.target.value)} autoFocus />
           </Form.Item>
         )}
-        <Form.Item label="新密码" style={{ marginBottom: 14 }}>
+        <Form.Item label={t("password.new")} style={{ marginBottom: 14 }}>
           <Input.Password size="large" autoComplete="new-password" value={pw1} onChange={(e) => setPw1(e.target.value)} autoFocus={!!oldPassword} />
           <div className={styles.rules} aria-live="polite">
             {rules.map((r) => (
@@ -113,7 +116,7 @@ export function SetPasswordForm({
             ))}
           </div>
         </Form.Item>
-        <Form.Item label="确认新密码">
+        <Form.Item label={t("password.confirm")}>
           <Input.Password size="large" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
           {pw2 && (
             <div className={`${styles.rule} ${pw1 === pw2 ? styles.ok : styles.bad}`} style={{ marginTop: 6 }}>
@@ -122,12 +125,12 @@ export function SetPasswordForm({
                   <span className={styles.dot}>
                     <Icon name="check" size={10} />
                   </span>
-                  两次输入一致
+                  {t("password.match")}
                 </>
               ) : (
                 <>
                   <Icon name="alert" size={14} />
-                  两次输入不一致
+                  {t("password.mismatch")}
                 </>
               )}
             </div>

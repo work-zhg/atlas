@@ -15,6 +15,8 @@ from atlas_engine.runtime import TakeoverAsk, TakeoverResult
 from atlas_jsonrpc import current_request_id
 from pydantic import ValidationError
 
+from ..i18n import t
+
 __all__ = ["ApprovalPort", "PermissionAsk", "PermissionDesk"]
 
 logger = logging.getLogger(__name__)
@@ -112,9 +114,9 @@ class OptionPolicy:
 
 class DenialReporter:
     REASONS: ClassVar[dict[str, str]] = {
-        "rejected": "用户拒绝了这次调用。",
-        "expired": "等待人工确认超时，平台按拒绝处理。",
-        "failed": "审批系统故障，这次请求**没有任何人看到过** —— 不是用户拒绝。请查服务端日志。",
+        "rejected": t("cli.userRejected"),
+        "expired": t("cli.approvalExpired"),
+        "failed": t("cli.approvalFailed"),
     }
 
     @classmethod
@@ -207,7 +209,7 @@ class PermissionDesk:
                         "approval_id": approval_id,
                         "tool_name": name,
                         "args": args,
-                        "reason": "CLI 请求执行该工具的权限",
+                        "reason": t("cli.asksPermission"),
                     }
                 )
                 pending.waiting = True

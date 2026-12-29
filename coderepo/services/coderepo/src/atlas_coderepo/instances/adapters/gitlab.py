@@ -8,6 +8,7 @@ from urllib.parse import quote, urlsplit
 import httpx
 
 from ...errors import Conflict, Invalid, NotFound
+from ...i18n import t
 from ..host import (
     PROJECTS_PAGE,
     HostGroup,
@@ -52,7 +53,7 @@ def level_of(role: str) -> int:
     try:
         return _LEVEL_OF[role]
     except KeyError as exc:
-        raise Invalid("UNKNOWN_ROLE", f"GitLab 没有这个角色：{role}") from exc
+        raise Invalid("UNKNOWN_ROLE", t("gitlab.roleUnknown", role=role)) from exc
 
 
 def _date(value: Any) -> date | None:
@@ -147,14 +148,14 @@ class GitLabHost(HttpHost):
         warnings: list[str] = []
         is_admin = bool(me.get("is_admin"))
         if not is_admin:
-            problems.append("令牌持有人不是管理员：建不了用户、加不了别人的公钥")
+            problems.append(t("host.holderNotAdmin"))
         if scopes is None:
-            warnings.append("看不出令牌带了哪些权限（GitLab 版本较旧？）：请确认带了 api 和 sudo")
+            warnings.append(t("gitlab.scopesUnknown"))
         else:
             if "api" not in scopes:
-                problems.append("令牌缺 api 权限")
+                problems.append(t("gitlab.noApiScope"))
             if "sudo" not in scopes:
-                problems.append("令牌缺 sudo 权限：按某个人的身份查他能管哪些项目要用到")
+                problems.append(t("gitlab.noSudoScope"))
         return HostInfo(
             kind=self.kind,
             version=f"GitLab {version.get('version') or '?'}",
@@ -202,16 +203,16 @@ class GitLabHost(HttpHost):
             if "username" in lowered and "taken" in lowered:
                 raise Conflict(
                     "USERNAME_TAKEN",
-                    f"GitLab 上已经有用户名 {spec.username}",
+                    t("gitlab.usernameTaken", username=spec.username),
                     username=spec.username,
                 )
             if "email" in lowered and "taken" in lowered:
                 raise Conflict(
                     "EMAIL_TAKEN",
-                    f"GitLab 上已经有用 {spec.email} 的账号：请关联那个已有账号",
+                    t("gitlab.emailTaken", email=spec.email),
                     email=spec.email,
                 )
-            raise Invalid("INSTANCE_REJECTED", f"GitLab 拒绝建这个用户：{text}")
+            raise Invalid("INSTANCE_REJECTED", t("gitlab.userRejected", text=text))
         if r.status_code >= 400:
             raise self.rejected(r)
         return _user(r.json())
@@ -221,9 +222,9 @@ class GitLabHost(HttpHost):
             "POST", f"/users/{quote(user_id, safe='')}/block", forbidden_is_token=False
         )
         if r.status_code == 404:
-            raise NotFound("REMOTE_USER_NOT_FOUND", "GitLab 上没有这个用户")
+            raise NotFound("REMOTE_USER_NOT_FOUND", t("gitlab.userMissing"))
         if r.status_code == 403:
-            raise Conflict("BLOCK_REJECTED", f"GitLab 不让停用这个用户：{error_text(r)}")
+            raise Conflict("BLOCK_REJECTED", t("gitlab.blockRejected", error=error_text(r)))
         if r.status_code >= 400:
             raise self.rejected(r)
 
@@ -246,10 +247,10 @@ class GitLabHost(HttpHost):
         if r.status_code == 400:
             text = error_text(r)
             if "fingerprint" in text.lower() and "taken" in text.lower():
-                raise Conflict("KEY_TAKEN", "GitLab 上这把公钥已经挂在别的账号上")
-            raise Invalid("INVALID_PUBLIC_KEY", f"GitLab 不接受这把公钥：{text}")
+                raise Conflict("KEY_TAKEN", t("gitlab.keyTaken"))
+            raise Invalid("INVALID_PUBLIC_KEY", t("gitlab.keyRejected", text=text))
         if r.status_code == 404:
-            raise NotFound("REMOTE_USER_NOT_FOUND", "GitLab 上没有这个用户")
+            raise NotFound("REMOTE_USER_NOT_FOUND", t("gitlab.userMissing"))
         if r.status_code >= 400:
             raise self.rejected(r)
         k = r.json()
@@ -400,8 +401,6 @@ class GitLabHost(HttpHost):
     async def remove_member(self, ref: ProjectRef, user_id: str) -> None:
         r = await self.request("DELETE", self._base(ref) + f"/members/{quote(user_id, safe='')}")
         if r.status_code == 404:
-            raise Conflict(
-                "NOT_DIRECT_MEMBER", "他不是这里的直接成员：继承和共享来的权限要到对应的群组上改"
-            )
+            raise Conflict("NOT_DIRECT_MEMBER", t("grant.inherited"))
         if r.status_code >= 400:
             raise self.rejected(r)

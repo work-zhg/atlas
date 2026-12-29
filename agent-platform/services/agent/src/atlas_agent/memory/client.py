@@ -14,6 +14,7 @@ from atlas_servicekit import ErrorBody, internal_client
 from atlas_tenancy import TenantScope
 
 from ..errors import CapabilityUnavailable
+from ..i18n import t
 from ..outbound import caller_app, current_identity
 
 logger = logging.getLogger(__name__)
@@ -170,11 +171,11 @@ class MemoryClient:
                     headers=self._headers(as_user),
                 )
         except httpx.HTTPError as exc:
-            raise MemoryUnavailable(f"记忆服务不可达：{exc}") from exc
+            raise MemoryUnavailable(t("memory.unreachable", exc=exc)) from exc
         if r.status_code == 204:
             return None
         if r.status_code >= 500:
-            raise MemoryUnavailable(f"记忆服务返回 {r.status_code}：{r.text[:200]}")
+            raise MemoryUnavailable(t("memory.status", status_code=r.status_code, r=r.text[:200]))
         if r.status_code >= 400:
             said = ErrorBody.read(r)
             raise MemoryRejected(r.status_code, said.code, said.message, dict(said.details))

@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Checkbox, Collapse, Form, Input, InputNumber, Select } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { gateway, MODELS, useCatalog, useProviders } from "@/lib/api";
 import type { OpsMarketModel, ProbeResult } from "@/lib/types";
 
@@ -134,7 +135,7 @@ export function ModelForm({ model: m, onClose }: { model?: OpsMarketModel; onClo
       if (m) await gateway.patch(`/market/models/${m.id}`, bodyOf(v, m));
       else await gateway.post("/market/models", { ...bodyOf(v), name: v.name.trim() });
       await qc.invalidateQueries({ queryKey: MODELS });
-      message.success(m ? "已保存" : "已上架");
+      message.success(m ? t("common.saved") : t("market.listed"));
       onClose();
     } catch (e) {
       setError(e);
@@ -164,7 +165,7 @@ export function ModelForm({ model: m, onClose }: { model?: OpsMarketModel; onClo
   }
 
   return (
-    <FormDrawer title={m ? "编辑模型" : "上架模型"} width={720} okText={m ? "保存" : "上架"} busy={busy} onClose={onClose} onSubmit={() => form.submit()}>
+    <FormDrawer title={m ? t("form.editTitle") : t("market.listModel")} width={720} okText={m ? t("common.save") : t("form.list")} busy={busy} onClose={onClose} onSubmit={() => form.submit()}>
       <ErrorBox error={error ?? providers.error} />
       <Form<FormValues>
         form={form}
@@ -173,81 +174,81 @@ export function ModelForm({ model: m, onClose }: { model?: OpsMarketModel; onClo
         scrollToFirstError
         onFinish={(v) => void submit(v)}
       >
-        <div className="ops-section">上游服务</div>
+        <div className="ops-section">{t("form.upstream")}</div>
         <div className="ops-cols-2">
-          <Form.Item name="provider" label="供应商" rules={[{ required: true, message: "请选择供应商" }]}>
+          <Form.Item name="provider" label={t("model.vendor")} rules={[{ required: true, message: t("form.vendorRequired") }]}>
             <Select
               showSearch
               optionFilterProp="label"
               loading={providers.isLoading}
-              placeholder="选择供应商"
+              placeholder={t("form.chooseVendor")}
               options={(providers.data ?? []).map((p) => ({ value: p.code, label: p.name }))}
               onChange={pickProvider}
             />
           </Form.Item>
-          <Form.Item name="upstream_model" label="上游模型" rules={[{ required: true, whitespace: true, message: "请输入上游模型" }]}>
-            <Input className="ops-mono" placeholder="例如：qwen4-35b" />
+          <Form.Item name="upstream_model" label={t("form.upstreamModel")} rules={[{ required: true, whitespace: true, message: t("form.upstreamModelRequired") }]}>
+            <Input className="ops-mono" placeholder={t("form.upstreamModelExample")} />
           </Form.Item>
         </div>
         <div className="ops-cols-endpoint">
-          <Form.Item name="format" label="接口格式">
+          <Form.Item name="format" label={t("form.protocol")}>
             <Select
               options={formats.map((f) => ({ value: f, label: f }))}
               onChange={(f: string) => spec && form.setFieldValue("endpoint", (spec.endpoints as Record<string, string>)[f])}
             />
           </Form.Item>
-          <Form.Item name="endpoint" label="接口地址" rules={[{ required: spec?.needs_endpoint, message: "请输入接口地址" }]}>
+          <Form.Item name="endpoint" label={t("form.baseUrl")} rules={[{ required: spec?.needs_endpoint, message: t("form.baseUrlRequired") }]}>
             <Input className="ops-mono" placeholder="https://" />
           </Form.Item>
         </div>
         <Form.Item label="API Key" required={!m && !spec?.key_optional}>
           <div className="ops-row">
-            <Form.Item name="secret" noStyle rules={[{ required: !m && !spec?.key_optional, message: "请输入 API Key" }]}>
-              <Input.Password autoComplete="new-password" placeholder={m?.upstream.secret_masked ? `${m.upstream.secret_masked}，留空则不修改` : spec?.key_optional ? "选填" : ""} />
+            <Form.Item name="secret" noStyle rules={[{ required: !m && !spec?.key_optional, message: t("form.apiKeyRequired") }]}>
+              <Input.Password autoComplete="new-password" placeholder={m?.upstream.secret_masked ? t("form.keepSecret", { masked: m.upstream.secret_masked }) : spec?.key_optional ? t("common.optional") : ""} />
             </Form.Item>
-            <Button loading={probing} disabled={needsKey} title={needsKey ? "请重新输入 API Key 后测试" : undefined} onClick={() => void test()}>
-              测试连接
+            <Button loading={probing} disabled={needsKey} title={needsKey ? t("form.reenterKey") : undefined} onClick={() => void test()}>
+              {t("common.testConnection")}
             </Button>
           </div>
         </Form.Item>
         {probe && <ProbeAlert result={probe} />}
 
-        <div className="ops-section">模型信息</div>
+        <div className="ops-section">{t("form.modelInfo")}</div>
         <div className="ops-cols-2">
-          <Form.Item name="display_name" label="显示名称" rules={[{ required: true, whitespace: true, message: "请输入显示名称" }]}>
-            <Input maxLength={100} placeholder="例如：Qwen4 35B" />
+          <Form.Item name="display_name" label={t("common.displayName")} rules={[{ required: true, whitespace: true, message: t("form.displayNameRequired") }]}>
+            <Input maxLength={100} placeholder={t("form.displayNameExample")} />
           </Form.Item>
           <Form.Item
             name="name"
-            label="模型 ID"
-            tooltip="企业调用时使用，上架后不可修改"
-            rules={[{ required: !m, pattern: /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/, message: "仅支持字母、数字和 . _ : / -" }]}
+            label={t("form.modelId")}
+            tooltip={t("form.modelIdHint")}
+            rules={[{ required: !m, pattern: /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/, message: t("form.modelIdRule") }]}
           >
-            <Input className="ops-mono" disabled={!!m} placeholder="例如：qwen4-35b" />
+            <Input className="ops-mono" disabled={!!m} placeholder={t("form.upstreamModelExample")} />
           </Form.Item>
-          <Form.Item name="interfaces" label="类型" rules={[{ required: true, message: "请选择类型" }]}>
+          <Form.Item name="interfaces" label={t("common.type")} rules={[{ required: true, message: t("form.typeRequired") }]}>
             <Select mode="multiple" options={TYPES} />
           </Form.Item>
-          <Form.Item name="context_window" label="上下文长度">
-            <InputNumber min={1} style={full} placeholder="例如：131072" />
+          <Form.Item name="context_window" label={t("form.contextLength")}>
+            <InputNumber min={1} style={full} placeholder={t("form.contextExample")} />
           </Form.Item>
         </div>
         {chat && (
           <div className="ops-cols-2">
-            <Form.Item label="能力">
+            <Form.Item label={t("form.capabilities")}>
               <Form.Item name="tools" valuePropName="checked" noStyle>
-                <Checkbox>工具调用</Checkbox>
+                <Checkbox>{t("form.toolCalling")}</Checkbox>
               </Form.Item>
               <Form.Item name="vision" valuePropName="checked" noStyle>
-                <Checkbox>图片理解</Checkbox>
+                <Checkbox>{t("form.vision")}</Checkbox>
               </Form.Item>
             </Form.Item>
-            <Form.Item name="thinking" label="深度思考">
+            <Form.Item name="thinking" label={t("form.thinking")}>
               <Select options={THINKING_OPTIONS} />
             </Form.Item>
           </div>
         )}
-        <Form.Item name="description" label="描述">
+        <Form.Item name="description" label={t("common.description")}>
           <Input.TextArea rows={2} maxLength={2000} />
         </Form.Item>
 
@@ -256,17 +257,17 @@ export function ModelForm({ model: m, onClose }: { model?: OpsMarketModel; onClo
           items={[
             {
               key: "price",
-              label: "价格（元 / 百万 token）",
+              label: t("form.price"),
               forceRender: true,
               children: (
                 <div className="ops-cols-3">
-                  <Form.Item name="price_input" label="输入">
+                  <Form.Item name="price_input" label={t("form.input")}>
                     <InputNumber min={0} style={full} placeholder="0" />
                   </Form.Item>
-                  <Form.Item name="price_output" label="输出">
+                  <Form.Item name="price_output" label={t("form.output")}>
                     <InputNumber min={0} style={full} placeholder="0" />
                   </Form.Item>
-                  <Form.Item name="price_cache_hit" label="缓存命中">
+                  <Form.Item name="price_cache_hit" label={t("form.cacheHit")}>
                     <InputNumber min={0} style={full} placeholder="0" />
                   </Form.Item>
                 </div>
@@ -274,58 +275,58 @@ export function ModelForm({ model: m, onClose }: { model?: OpsMarketModel; onClo
             },
             {
               key: "limit",
-              label: "调用限制",
+              label: t("form.limits"),
               forceRender: true,
               children: (
                 <div className="ops-cols-2">
-                  <Form.Item name="rpm" label="单企业每分钟请求数">
-                    <InputNumber min={1} style={full} placeholder="不限" />
+                  <Form.Item name="rpm" label={t("form.rpm")}>
+                    <InputNumber min={1} style={full} placeholder={t("common.unlimited")} />
                   </Form.Item>
-                  <Form.Item name="concurrency" label="单企业并发请求数">
-                    <InputNumber min={1} style={full} placeholder="不限" />
+                  <Form.Item name="concurrency" label={t("form.concurrency")}>
+                    <InputNumber min={1} style={full} placeholder={t("common.unlimited")} />
                   </Form.Item>
                 </div>
               ),
             },
             {
               key: "more",
-              label: "参数与网络",
+              label: t("form.paramsAndNetwork"),
               forceRender: true,
               children: (
                 <>
                   <div className="ops-cols-2">
-                    <Form.Item name="param_style" label="参数映射">
+                    <Form.Item name="param_style" label={t("market.paramMaps")}>
                       <Select
                         allowClear
                         loading={catalog.isLoading}
-                        placeholder={spec ? `供应商默认（${styles.find((s) => s.code === spec.param_style)?.name ?? spec.param_style}）` : "供应商默认"}
+                        placeholder={spec ? t("form.vendorDefaultNamed", { name: styles.find((s) => s.code === spec.param_style)?.name ?? spec.param_style }) : t("form.vendorDefault")}
                         options={styles.map((s) => ({ value: s.code, label: s.name }))}
                       />
                     </Form.Item>
-                    <Form.Item name="egress" label="网络出口">
+                    <Form.Item name="egress" label={t("form.egress")}>
                       <Select
                         options={[
-                          { value: "direct", label: "直连" },
-                          { value: "proxy", label: "代理" },
+                          { value: "direct", label: t("form.direct") },
+                          { value: "proxy", label: t("form.proxy") },
                         ]}
                       />
                     </Form.Item>
-                    <Form.Item name="max_output" label="最大输出长度">
-                      <InputNumber min={1} style={full} placeholder="例如：32768" />
+                    <Form.Item name="max_output" label={t("form.maxOutput")}>
+                      <InputNumber min={1} style={full} placeholder={t("form.maxOutputExample")} />
                     </Form.Item>
-                    <Form.Item name="history_thinking" label="历史思考内容" hidden={!chat} tooltip="多轮对话时，是否将之前的思考内容传给上游">
+                    <Form.Item name="history_thinking" label={t("form.pastThinking")} hidden={!chat} tooltip={t("form.pastThinkingHint")}>
                       <Select
                         options={[
-                          { value: "strip", label: "移除" },
-                          { value: "keep", label: "保留" },
+                          { value: "strip", label: t("common.remove") },
+                          { value: "keep", label: t("form.keep") },
                         ]}
                       />
                     </Form.Item>
-                    <Form.Item name="off_max_effort" label="关闭思考时的最高推理强度" hidden={!chat}>
-                      <Select allowClear placeholder="不限" options={effortOptions(catalog.data?.generic)} />
+                    <Form.Item name="off_max_effort" label={t("form.effortWhenOff")} hidden={!chat}>
+                      <Select allowClear placeholder={t("common.unlimited")} options={effortOptions(catalog.data?.generic)} />
                     </Form.Item>
                   </div>
-                  <Form.Item name="params" label="支持的参数" hidden={!chat} tooltip="企业调用时，未勾选的参数不会传给上游">
+                  <Form.Item name="params" label={t("form.supportedParams")} hidden={!chat} tooltip={t("form.supportedParamsHint")}>
                     <ParamSpecsEditor generic={catalog.data?.generic ?? []} />
                   </Form.Item>
                 </>

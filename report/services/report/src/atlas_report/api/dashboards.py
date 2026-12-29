@@ -19,6 +19,7 @@ from ..dashboards import (
     DashboardView,
     DataExport,
 )
+from ..naming import PRESETS
 from ..wiring import Report
 from .deps import CallerDep, ReportDep, SessionDep
 from .views import (
@@ -133,6 +134,7 @@ async def list_dashboards(
 
 class DashboardGroup(TypedDict):
     name: str
+    title: str
     dashboards: int
 
 
@@ -160,7 +162,10 @@ async def summary(c: CallerDep, rp: ReportDep, session: SessionDep) -> Dashboard
             "mine": s.counts[DashboardView.MINE],
             "draft": s.counts[DashboardView.DRAFT],
         },
-        "groups": [{"name": g, "dashboards": n} for g, n in s.groups],
+        "groups": [
+            {"name": g, "title": PRESETS.shown(g, g if own else None), "dashboards": n}
+            for g, n, own in s.groups
+        ],
     }
 
 

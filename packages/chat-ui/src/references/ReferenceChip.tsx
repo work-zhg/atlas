@@ -1,6 +1,7 @@
 import { Icon, type IconName } from "@atlas/ui";
 import type { ChatRef } from "@atlas/web-core";
 
+import { t } from "../i18n";
 import { usePageLink } from "./chat";
 import styles from "./references.module.css";
 import { sourceOf } from "./source";
@@ -36,7 +37,7 @@ export function ReferenceChip({ value, onRemove }: Props) {
         <span className={styles.what}>{body}</span>
       )}
       {onRemove && (
-        <button type="button" className={styles.remove} onClick={onRemove} aria-label={`移除引用 ${value.name}`}>
+        <button type="button" className={styles.remove} onClick={onRemove} aria-label={t("reference.remove", { name: value.name })}>
           <Icon name="x" size={12} />
         </button>
       )}

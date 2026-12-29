@@ -245,6 +245,8 @@ class RunRepository:
         auth_uid: UUID | None = None,
         auth_subject: str | None = None,
         approval_mode: str | None = None,
+        locale: str | None = None,
+        timezone: str | None = None,
     ) -> Run:
         run = Run(
             thread_uuid=thread_id,
@@ -258,6 +260,8 @@ class RunRepository:
             status="queued",
             queued_at=utcnow(),
             approval_mode=approval_mode,
+            locale=locale,
+            timezone=timezone,
         )
         if run_id is not None:
             run.run_uuid = run_id

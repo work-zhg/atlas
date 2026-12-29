@@ -1,9 +1,10 @@
 "use client";
 
 import { dateTime } from "@atlas/ops-ui";
-import { DataTable, NameCell, RowActions, usePaging } from "@atlas/ui";
+import { DataTable, NameCell, Rich, RowActions, usePaging } from "@atlas/ui";
 import { App, Drawer, Tag } from "antd";
 
+import { t } from "@/i18n";
 import { monitoring, useCan } from "@/lib/api";
 import { useAct, useConfig, useVersions, type Version } from "@/lib/monitoring";
 
@@ -18,14 +19,14 @@ export function VersionsDrawer({ config, onClose }: { config: { config_uuid: str
 
   const rollback = (v: Version) =>
     modal.confirm({
-      title: `回滚到 v${v.version}？`,
-      content: "将以该版本的内容重新发布，未发布的修改保留。",
-      okText: "回滚",
-      onOk: () => act(() => monitoring.post(`/monitoring/configs/${id}/rollback`, { version: v.version }), "已回滚，预计 1～2 分钟生效"),
+      title: t("version.confirmRollback", { version: v.version }),
+      content: t("version.rollbackEffect"),
+      okText: t("version.rollback"),
+      onOk: () => act(() => monitoring.post(`/monitoring/configs/${id}/rollback`, { version: v.version }), t("version.rolledBack")),
     });
 
   return (
-    <Drawer open width={760} title={`版本记录：${config.name}`} onClose={onClose}>
+    <Drawer open width={760} title={t("version.titleOf", { name: config.name })} onClose={onClose}>
       <DataTable<Version>
         inset
         rowKey="version"
@@ -34,7 +35,7 @@ export function VersionsDrawer({ config, onClose }: { config: { config_uuid: str
         onRetry={() => void q.refetch()}
         dataSource={q.data?.data}
         pagination={paging.pagination(q.data?.total)}
-        empty="暂无版本记录"
+        empty={t("version.none")}
         expandable={{
           expandedRowRender: (v) => (
             <>
@@ -43,8 +44,8 @@ export function VersionsDrawer({ config, onClose }: { config: { config_uuid: str
               </pre>
               {v.definition.rules?.map((r) => (
                 <div key={r.id} style={{ marginTop: 8 }}>
-                  {r.name}：<span className="ops-mono">{r.expression}</span>
-                  {!!r.hold_minutes && `，持续 ${r.hold_minutes} 分钟`}
+                  <Rich>{t.rich("version.condition", { name: r.name, expression: <span className="ops-mono">{r.expression}</span> })}</Rich>
+                  {!!r.hold_minutes && t("version.hold", { minutes: r.hold_minutes })}
                 </div>
               ))}
             </>
@@ -52,23 +53,23 @@ export function VersionsDrawer({ config, onClose }: { config: { config_uuid: str
         }}
         columns={[
           {
-            title: "版本",
+            title: t("common.version"),
             width: 130,
             render: (_, v) => (
               <span className="ops-nw">
-                v{v.version} {current?.live_version === v.version && <Tag color="success">当前版本</Tag>}
+                v{v.version} {current?.live_version === v.version && <Tag color="success">{t("version.current")}</Tag>}
               </span>
             ),
           },
-          { title: "变更内容", minWidth: 200, dataIndex: "summary" },
-          { title: "发布人", width: 180, render: (_, v) => <NameCell name={v.author} sub={dateTime(v.created_at)} /> },
+          { title: t("version.changes"), minWidth: 200, dataIndex: "summary" },
+          { title: t("version.publishedBy"), width: 180, render: (_, v) => <NameCell name={v.author} sub={dateTime(v.created_at)} /> },
           {
-            title: "操作",
+            title: t("common.actions"),
             width: 80,
             render: (_, v) =>
               current &&
               !(current.live_version === v.version && current.state === "on") && (
-                <RowActions items={[{ key: "back", label: "回滚", primary: true, disabled: !can.own, hint: can.ownHint, onClick: () => rollback(v) }]} />
+                <RowActions items={[{ key: "back", label: t("version.rollback"), primary: true, disabled: !can.own, hint: can.ownHint, onClick: () => rollback(v) }]} />
               ),
           },
         ]}

@@ -2,13 +2,14 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { Icon } from "@atlas/ui";
-import { AppSwitcher, UserAvatar, ucProfileUrl } from "@atlas/shell-ui";
+import { AppSwitcher, UserAvatar, ucProfileUrl, useLanguageMenu } from "@atlas/shell-ui";
 import { atLeast, logout as ucLogout } from "@atlas/web-core";
 import { Dropdown, Tag } from "antd";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 
+import { t } from "@/i18n";
 import { LEVEL_TEXT, useCurrentInstance, useInstances } from "@/lib/session";
 import type { Me } from "@/lib/types";
 
@@ -23,14 +24,15 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const qc = useQueryClient();
   const { data: instances = [] } = useInstances();
   const { id, instance } = useCurrentInstance();
+  const languages = useLanguageMenu();
   const [connecting, setConnecting] = useState(false);
   const [settings, setSettings] = useState(false);
 
   const nav = instance
     ? [
-        { href: `/i/${instance.instance_uuid}/projects`, label: "项目", icon: "book" as const },
+        { href: `/i/${instance.instance_uuid}/projects`, label: t("common.projects"), icon: "book" as const },
         ...(atLeast(instance.level, "READ")
-          ? [{ href: `/i/${instance.instance_uuid}/members`, label: "成员", icon: "users" as const }]
+          ? [{ href: `/i/${instance.instance_uuid}/members`, label: t("common.members"), icon: "users" as const }]
           : []),
       ]
     : [];
@@ -49,9 +51,9 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
     })),
     ...(instances.length ? [{ type: "divider" as const }] : []),
     ...(instance && atLeast(instance.level, "READ")
-      ? [{ key: "__settings", icon: <Icon name="settings" size={14} />, label: "当前实例设置" }]
+      ? [{ key: "__settings", icon: <Icon name="settings" size={14} />, label: t("shell.currentSettings") }]
       : []),
-    ...(me.can_connect ? [{ key: "__connect", icon: <Icon name="plus" size={14} />, label: "接入实例" }] : []),
+    ...(me.can_connect ? [{ key: "__connect", icon: <Icon name="plus" size={14} />, label: t("instance.connect") }] : []),
   ];
 
   return (
@@ -61,7 +63,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
           <span className={styles.logo}>
             <Icon name="git" size={15} />
           </span>
-          <span className={styles.brandName}>代码仓库</span>
+          <span className={styles.brandName}>{t("common.codeRepo")}</span>
         </Link>
         {(instance || switcherItems.length > 0) && (
           <Dropdown
@@ -75,7 +77,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
               },
             }}
           >
-            <button type="button" className={styles.switcher} title="切换实例">
+            <button type="button" className={styles.switcher} title={t("shell.switchInstance")}>
               {instance ? (
                 <>
                   <KindLogo kind={instance.kind} size={20} />
@@ -83,13 +85,13 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
                   {instance.health !== "ok" && <span className={styles.dot} title={instance.health_text} />}
                 </>
               ) : (
-                <span className={styles.instName}>选择实例</span>
+                <span className={styles.instName}>{t("shell.chooseInstance")}</span>
               )}
               <Icon name="down" size={14} />
             </button>
           </Dropdown>
         )}
-        <nav className={styles.menus} aria-label="一级菜单">
+        <nav className={styles.menus} aria-label={t("shell.topMenu")}>
           {nav.map((m) => (
             <Link
               key={m.href}
@@ -116,16 +118,17 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
                     <div style={{ color: "var(--fg)", minWidth: 240 }}>
                       <div style={{ fontWeight: 600 }}>{me.name}</div>
                       <div style={{ fontSize: 12, color: "var(--fg-3)" }}>
-                        「全部实例」{LEVEL_TEXT[me.all_level]}
+                        {t("shell.allLevel", { level: LEVEL_TEXT[me.all_level] })}
                         {instance ? ` · ${instance.name} ${LEVEL_TEXT[instance.level]}` : ""}
                       </div>
-                      <div style={{ fontSize: 12, color: "var(--fg-3)" }}>实例权限请到用户中心申请（数据权限「代码仓库实例」）</div>
+                      <div style={{ fontSize: 12, color: "var(--fg-3)" }}>{t("shell.applyNote")}</div>
                     </div>
                   ),
                 },
                 { type: "divider" },
-                { key: "profile", icon: <Icon name="user" size={14} />, label: "个人中心" },
-                { key: "logout", icon: <Icon name="logout" size={14} />, label: "退出登录", danger: true },
+                { key: "profile", icon: <Icon name="user" size={14} />, label: t("common.profile") },
+                ...languages,
+                { key: "logout", icon: <Icon name="logout" size={14} />, label: t("common.signOut"), danger: true },
               ],
               onClick: ({ key }) => {
                 if (key === "profile") window.location.assign(ucProfileUrl());
@@ -136,7 +139,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
               },
             }}
           >
-            <button type="button" className={styles.meChip} aria-label="我的账号">
+            <button type="button" className={styles.meChip} aria-label={t("common.myAccount")}>
               <UserAvatar name={me.name} size={26} />
               <span className={styles.meName}>{me.name}</span>
               {instance && atLeast(instance.level, "READ") && (

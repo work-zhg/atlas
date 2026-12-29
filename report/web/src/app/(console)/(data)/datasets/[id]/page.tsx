@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import { t } from "@/i18n";
 import { AccessTab, FieldsTab, MetricsTab, PreviewTab, UsageTab } from "@/components/DatasetTabs";
 import { api } from "@/lib/api";
 import { relTime } from "@/lib/format";
@@ -44,7 +45,7 @@ export default function DatasetPage() {
 
   if (isLoading) return <Spin style={{ margin: 40 }} />;
   if (error instanceof ApiError && error.status === 404)
-    return <Result status="404" title="数据集不存在" extra={<Link href="/datasets">返回数据集</Link>} />;
+    return <Result status="404" title={t("dataset.missing")} extra={<Link href="/datasets">{t("dataset.backToList")}</Link>} />;
   if (!ds) return <ErrorBox error={error} />;
 
   const missing = ds.schema.missing;
@@ -53,15 +54,15 @@ export default function DatasetPage() {
 
   const remove = () =>
     modal.confirm({
-      title: `删除「${ds.name}」？`,
-      content: "删除后无法恢复，相关授权一并删除。",
-      okText: "删除",
+      title: t("common.confirmDelete", { name: ds.name }),
+      content: t("dataset.deleteEffect"),
+      okText: t("common.delete"),
       okButtonProps: { danger: true },
       onOk: async () => {
         try {
           await api.del(`/datasets/${id}`);
           await qc.invalidateQueries({ queryKey: ["datasets"] });
-          message.success("已删除");
+          message.success(t("common.deleted"));
           router.push("/datasets");
         } catch (e) {
           message.error(errorText(e));
@@ -78,19 +79,19 @@ export default function DatasetPage() {
         tags={
           <>
             <span className="rp-pill" data-tone={ds.visibility === "public" ? "ok" : undefined}>
-              {ds.visibility === "public" ? "公开" : "私有"}
+              {ds.visibility === "public" ? t("dataset.public") : t("dataset.private")}
             </span>
-            {ds.preset && <span className="rp-pill">系统预置</span>}
+            {ds.preset && <span className="rp-pill">{t("dataset.preset")}</span>}
             {ds.drifted && (
               <span className="rp-pill" data-tone="warn">
                 <Icon name="warn" size={11} />
-                字段变更
+                {t("dataset.changed")}
               </span>
             )}
             {!ds.readable && (
               <span className="rp-pill">
                 <Icon name="lock" size={11} />
-                无查看权限
+                {t("dataset.noAccess")}
               </span>
             )}
           </>
@@ -104,7 +105,7 @@ export default function DatasetPage() {
               <span>/</span>
               <span className="rp-mono">{ds.source === "promql" ? "PromQL" : ds.table}</span>
               {ds.owner_name && !ds.preset && <>· {ds.owner_name}</>}
-              <span>· 更新于 {relTime(ds.updated_at)}</span>
+              <span>{t("dataset.updatedAt", { time: relTime(ds.updated_at) })}</span>
             </div>
           </>
         }
@@ -112,13 +113,13 @@ export default function DatasetPage() {
           <>
             <RowActions
               items={[
-                manager && { key: "edit", label: "编辑名称和描述", onClick: () => setEditing(true) },
-                manager && { key: "del", label: "删除", danger: true, onClick: remove },
+                manager && { key: "edit", label: t("dataset.editNameDescription"), onClick: () => setEditing(true) },
+                manager && { key: "del", label: t("common.delete"), danger: true, onClick: remove },
               ]}
             />
             {ds.readable && (
               <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setUsing(true)}>
-                新建图表
+                {t("chart.new")}
               </Button>
             )}
           </>
@@ -128,18 +129,18 @@ export default function DatasetPage() {
         <div className="rp-banner" role="alert">
           <Icon name="warn" size={16} style={{ marginTop: 2 }} />
           <div className="rp-grow">
-            <b>数据表结构已变更</b>
+            <b>{t("dataset.tableChanged")}</b>
             {missing.length > 0 && (
               <>
-                ：{missing.map((c) => ds.fields.find((f) => f.code === c)?.label ?? c).join("、")} 已不存在
-                {affected.length > 0 && <>，影响指标：{affected.map((m) => m.name).join("、")}</>}
+                {t("dataset.fieldsMissing", { names: missing.map((c) => ds.fields.find((f) => f.code === c)?.label ?? c).join(t("common.listSeparator")) })}
+                {affected.length > 0 && <>{t("dataset.metricsAffected", { names: affected.map((m) => m.name).join(t("common.listSeparator")) })}</>}
               </>
             )}
-            {added.length > 0 && <>{missing.length > 0 ? "；" : "："}新增 {added.join("、")}</>}
+            {added.length > 0 && <>{t("dataset.fieldsAdded", { separator: missing.length > 0 ? t("common.clauseSeparator") : t("dataset.colon"), names: added.join(t("common.listSeparator")) })}</>}
           </div>
           {manager && tab !== "fields" && (
             <Button size="small" onClick={() => setTab("fields")}>
-              查看
+              {t("common.view")}
             </Button>
           )}
         </div>
@@ -148,11 +149,11 @@ export default function DatasetPage() {
         activeKey={tab}
         onChange={setTab}
         items={[
-          { key: "fields", label: "字段", children: <FieldsTab ds={ds} manager={manager} onChange={apply} /> },
-          { key: "metrics", label: "指标", children: <MetricsTab ds={ds} manager={manager} onChange={apply} /> },
-          { key: "preview", label: "数据预览", children: tab === "preview" ? <PreviewTab ds={ds} /> : null },
-          { key: "access", label: "可见范围", children: <AccessTab ds={ds} manager={manager} onChange={apply} /> },
-          { key: "usage", label: "使用情况", children: <UsageTab ds={ds} /> },
+          { key: "fields", label: t("dataset.fields"), children: <FieldsTab ds={ds} manager={manager} onChange={apply} /> },
+          { key: "metrics", label: t("dataset.metrics"), children: <MetricsTab ds={ds} manager={manager} onChange={apply} /> },
+          { key: "preview", label: t("dataset.preview"), children: tab === "preview" ? <PreviewTab ds={ds} /> : null },
+          { key: "access", label: t("common.visibility"), children: <AccessTab ds={ds} manager={manager} onChange={apply} /> },
+          { key: "usage", label: t("dataset.usage"), children: <UsageTab ds={ds} /> },
         ]}
       />
       <UseItModal open={using} dataset={ds} onClose={() => setUsing(false)} />
@@ -172,10 +173,10 @@ function UseItModal({ open, dataset, onClose }: { open: boolean; dataset: Datase
   const options = board && !found.some((d) => d.dashboard_uuid === board.dashboard_uuid) ? [board, ...found] : found;
   return (
     <Modal
-      title="新建图表"
+      title={t("chart.new")}
       open={open}
       onCancel={onClose}
-      okText="下一步"
+      okText={t("text.next")}
       okButtonProps={{ disabled: !board }}
       onOk={() => board && router.push(`/editor/${board.dashboard_uuid}/new?dataset=${dataset.dataset_uuid}`)}
       destroyOnHidden
@@ -183,12 +184,12 @@ function UseItModal({ open, dataset, onClose }: { open: boolean; dataset: Datase
       {isLoading ? (
         <Spin />
       ) : options.length === 0 && !typed ? (
-        <Empty description="没有可编辑的看板">
-          <Link href="/dashboards">新建看板</Link>
+        <Empty description={t("dashboard.noneEditable")}>
+          <Link href="/dashboards">{t("dashboard.new")}</Link>
         </Empty>
       ) : (
         <>
-          <div className="rp-sm" style={{ marginBottom: 8 }}>添加到看板</div>
+          <div className="rp-sm" style={{ marginBottom: 8 }}>{t("dashboard.addTo")}</div>
           <Select
             style={{ width: "100%" }}
             value={board?.dashboard_uuid}
@@ -200,8 +201,8 @@ function UseItModal({ open, dataset, onClose }: { open: boolean; dataset: Datase
             filterOption={false}
             onSearch={setTyped}
             loading={isFetching}
-            notFoundContent="没有符合条件的看板"
-            options={options.map((d) => ({ value: d.dashboard_uuid, label: `${d.name}${d.status === "draft" ? "（草稿）" : ""}` }))}
+            notFoundContent={t("dashboard.noMatch")}
+            options={options.map((d) => ({ value: d.dashboard_uuid, label: `${d.name}${d.status === "draft" ? t("dashboard.draftMark") : ""}` }))}
           />
         </>
       )}
@@ -232,7 +233,7 @@ function EditInfoModal({ open, ds, onClose, onChange }: { open: boolean; ds: Dat
           version: ds.version,
         }),
       );
-      message.success("已保存");
+      message.success(t("common.saved"));
       onClose();
     } catch (e) {
       message.error(errorText(e));
@@ -241,10 +242,10 @@ function EditInfoModal({ open, ds, onClose, onChange }: { open: boolean; ds: Dat
     }
   };
   return (
-    <Modal title="编辑名称和描述" open={open} onCancel={onClose} onOk={save} okButtonProps={{ loading: busy, disabled: !name.trim() }} destroyOnHidden>
-      <div className="rp-sm" style={{ marginBottom: 4 }}>名称</div>
+    <Modal title={t("dataset.editNameDescription")} open={open} onCancel={onClose} onOk={save} okButtonProps={{ loading: busy, disabled: !name.trim() }} destroyOnHidden>
+      <div className="rp-sm" style={{ marginBottom: 4 }}>{t("common.name")}</div>
       <Input value={name} maxLength={100} onChange={(e) => setName(e.target.value)} style={{ marginBottom: 12 }} />
-      <div className="rp-sm" style={{ marginBottom: 4 }}>描述</div>
+      <div className="rp-sm" style={{ marginBottom: 4 }}>{t("common.description")}</div>
       <Input.TextArea rows={3} value={desc} maxLength={1000} onChange={(e) => setDesc(e.target.value)} />
     </Modal>
   );

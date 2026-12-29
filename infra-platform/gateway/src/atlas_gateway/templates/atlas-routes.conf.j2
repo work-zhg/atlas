@@ -7,6 +7,7 @@ location = / {
   include {{ install_dir }}/proxy/common.conf;
   include {{ install_dir }}/proxy/default.conf;
   proxy_set_header Host {{ s.internal_host(s.root_ui) }};
+  proxy_set_header Accept-Language $gw_locale;
   proxy_pass http://internal_ingress;
 }
 {% for loc in locations %}
@@ -37,6 +38,7 @@ location {{ loc.match }} {
   include {{ install_dir }}/proxy/identity.conf;
 {% endif %}
   proxy_set_header Host {{ loc.host }};
+  proxy_set_header Accept-Language $gw_locale;
 {% if loc.rewrite %}
   rewrite {{ loc.rewrite }};
 {% endif %}

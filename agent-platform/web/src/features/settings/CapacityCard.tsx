@@ -1,9 +1,10 @@
 "use client";
 
-import { errorText } from "@atlas/ui";
+import { errorText, Rich } from "@atlas/ui";
 import { Alert, Card, Progress, Skeleton, Tooltip } from "antd";
 import Link from "next/link";
 
+import { t } from "@/i18n";
 import { useKbCapacity, useTenantSettings } from "@/api/tenant-settings";
 import { formatBytes } from "@/features/files/format";
 
@@ -28,7 +29,7 @@ function Meter({ row }: { row: Row }) {
           <span style={{ fontWeight: 600 }}>{row.label}</span>
         </Tooltip>
         <span style={{ marginLeft: "auto", fontVariantNumeric: "tabular-nums" }}>
-          {row.fmt(row.used)} / {row.quota === null ? "不限" : row.fmt(row.quota)}
+          {row.fmt(row.used)} / {row.quota === null ? t("common.unlimited") : row.fmt(row.quota)}
         </span>
       </div>
       {row.quota !== null && (
@@ -41,8 +42,8 @@ function Meter({ row }: { row: Row }) {
       )}
       {row.perPerson !== undefined && (
         <div style={{ fontSize: 12.5, color: over ? "var(--warning)" : "var(--fg-3)", marginTop: 2 }}>
-          每人上限：{row.perPerson === 0 ? "不限" : row.fmt(row.perPerson)}
-          {over && "（高于本企业配额，以企业配额为准）"}
+          {t("capacity.perPerson", { limit: row.perPerson === 0 ? t("common.unlimited") : row.fmt(row.perPerson) })}
+          {over && t("capacity.overQuota")}
         </div>
       )}
     </div>
@@ -58,59 +59,59 @@ export function CapacityCard() {
     <Card>
       <div style={{ display: "flex", alignItems: "flex-start", gap: 16, marginBottom: 4 }}>
         <div style={{ flex: 1 }}>
-          <div style={{ fontWeight: 600 }}>配额与用量</div>
+          <div style={{ fontWeight: 600 }}>{t("capacity.title")}</div>
           <div style={{ fontSize: 13, color: "var(--fg-3)", marginTop: 2 }}>
-            配额由平台分配；每人上限在<Link href="/settings/configs">「配置项」</Link>里设置
+            <Rich>{t.rich("capacity.hint", { a: (said) => <Link href="/settings/configs">{said}</Link> })}</Rich>
           </div>
         </div>
       </div>
-      {q.error && <Alert type="error" showIcon message={errorText(q.error, "读取失败：")} />}
+      {q.error && <Alert type="error" showIcon message={errorText(q.error, t("capacity.loadFailed"))} />}
       {q.isPending && <Skeleton active paragraph={{ rows: 3 }} />}
       {data && (
         <>
           <Meter
             row={{
-              label: "同时运行的任务",
+              label: t("capacity.runningTasks"),
               used: data.usage.running_runs,
               quota: data.quota.running_runs,
               perPerson: data.per_person.running_runs,
               fmt: count,
-              hint: "超出时新任务排队，前面的跑完再开始，不算失败",
+              hint: t("capacity.runningTasksHint"),
             }}
           />
           <Meter
             row={{
-              label: "沙箱",
+              label: t("capacity.sandboxes"),
               used: data.usage.sandboxes,
               quota: data.quota.sandboxes,
               perPerson: data.per_person.sandboxes,
               fmt: count,
-              hint: "原生沙箱与会话 Pod 合计；满了提示稍后再试",
+              hint: t("capacity.sandboxesHint"),
             }}
           />
           <Meter
             row={{
-              label: "工作空间存储",
+              label: t("capacity.workspace"),
               used: data.usage.storage_bytes,
               quota: data.quota.storage_bytes,
               perPerson: data.per_person.storage_bytes,
               fmt: formatBytes,
-              hint: "所有人的工作空间合计；满了拒绝上传",
+              hint: t("capacity.workspaceHint"),
             }}
           />
           {kb.data && (
             <Meter
               row={{
-                label: "知识库文件",
+                label: t("capacity.knowledge"),
                 used: kb.data.used_bytes,
                 quota: kb.data.quota_bytes,
                 fmt: formatBytes,
-                hint: "上传到知识库的原始文件合计；满了拒绝上传",
+                hint: t("capacity.knowledgeHint"),
               }}
             />
           )}
           {data.quota.is_default && (
-            <div style={{ fontSize: 12.5, color: "var(--fg-3)", marginTop: 8 }}>当前使用平台默认配额</div>
+            <div style={{ fontSize: 12.5, color: "var(--fg-3)", marginTop: 8 }}>{t("capacity.platformDefault")}</div>
           )}
         </>
       )}

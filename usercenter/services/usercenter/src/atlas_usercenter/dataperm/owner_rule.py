@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..db.models import DataAcl, DataObject, User
 from ..directory.subjects import SubjectResolver
 from ..errors import Conflict, Forbidden, NotFound
+from ..i18n import t
 from ..states import Status
 from .level import Level
 from .levels import Levels
@@ -33,7 +34,7 @@ class OwnerRule:
         )
         found = {o.uuid: o for o in rows}
         if len(found) != len(ids):
-            raise NotFound("DATA_NOT_FOUND", "数据不存在")
+            raise NotFound("DATA_NOT_FOUND", t("data.notFound"))
         return found
 
     async def lock_one(self, obj_uuid: UUID) -> DataObject:
@@ -42,12 +43,12 @@ class OwnerRule:
     async def check(self, user: User, *objects: DataObject, code: str = "NOT_DATA_OWNER") -> None:
         levels = await self.levels.of_many(user, objects)
         if any(level < Level.OWNER for level, _ in levels.values()):
-            raise Forbidden(code, "只有 Owner 可以修改这条数据的授权")
+            raise Forbidden(code, t("dataGrant.ownerOnly"))
 
     async def assert_owned(self, *obj_uuids: UUID) -> None:
         await self.session.flush()
         if await self.missing(obj_uuids):
-            raise Conflict("LAST_DATA_OWNER", "至少保留一名可用的 Owner")
+            raise Conflict("LAST_DATA_OWNER", t("dataGrant.keepOwner"))
 
     async def missing(self, obj_uuids: Iterable[UUID]) -> set[UUID]:
         ids = set(obj_uuids)

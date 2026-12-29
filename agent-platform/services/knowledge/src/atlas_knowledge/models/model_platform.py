@@ -12,6 +12,7 @@ from urllib.parse import quote
 import httpx
 from atlas_tenancy import TenantScope, tenant_headers
 
+from ..i18n import t
 from .llm import AnthropicMessagesChat
 
 if TYPE_CHECKING:
@@ -105,11 +106,11 @@ class ServiceKeys:
                 headers=headers,
             )
         except httpx.HTTPError as exc:
-            raise PlatformUnavailable(f"模型管理平台暂时不可用：{type(exc).__name__}") from exc
+            raise PlatformUnavailable(t("model.platformDown", reason=type(exc).__name__)) from exc
         if r.status_code == 404:
             return ServiceKey(status="missing")
         if r.status_code >= 400:
-            raise PlatformUnavailable(f"模型管理平台返回 HTTP {r.status_code}")
+            raise PlatformUnavailable(t("model.platformStatus", status=r.status_code))
         body = r.json()
         models = body.get("models") or ()
         return ServiceKey(
@@ -126,7 +127,7 @@ class ServiceKeys:
 def _require(found: ServiceKey, client: tuple[str, str]) -> str:
     if not found.usable or found.key is None:
         raise PlatformUnavailable(
-            f"客户端 Key {client[0]}:{client[1]} 现在不可用（{found.status}）"
+            t("model.keyUnusable", client=":".join(client), status=found.status)
         )
     return found.key
 
@@ -181,7 +182,7 @@ class PlatformChat:
         _require(found, self._client)
         if self.model not in found.models:
             raise PlatformUnavailable(
-                f"客户端 Key {self._client[0]}:{self._client[1]} 没有分配模型 {self.model}"
+                t("model.notAssigned", client=":".join(self._client), model=self.model)
             )
         return found
 

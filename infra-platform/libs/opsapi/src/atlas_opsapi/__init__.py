@@ -12,11 +12,13 @@ from .setup import (
     TenantBasics,
 )
 from .signature import SignatureError, sign, verify
-from .stamp import OperatorStamp
+from .stamp import OPENED_BY_CENTER, OperatorName, OperatorStamp
 
 __all__ = [
+    "OPENED_BY_CENTER",
     "PREFIX",
     "SCHEMA",
+    "OperatorName",
     "OperatorStamp",
     "OpsGuard",
     "OpsRoutes",

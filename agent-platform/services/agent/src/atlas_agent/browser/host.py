@@ -13,6 +13,7 @@ from atlas_tenancy import TenantScope
 from sqlalchemy import Table, delete, func, select, update
 
 from ..db.models import BrowserHostRow
+from ..i18n import t
 from ..sandbox.native import WorkspaceRef
 from ..sandbox.provisioning.model import BizRef, BizType, SandboxRef
 from .daemon import DaemonClient, DaemonError, ViewKey
@@ -248,7 +249,7 @@ class CliBrowserHost:
     async def ensure(self, thread: Thread, plan: BrowserPlan, spec: AgentSpec) -> SandboxRef:
         ref = await self.current(thread)
         if ref is None:
-            raise BrowserUnavailable("这个会话的会话 Pod 不在了：等智能体下一轮用到浏览器时再处理")
+            raise BrowserUnavailable(t("browser.podGone"))
         return ref
 
     async def current(self, thread: Thread) -> SandboxRef | None:
@@ -286,14 +287,12 @@ class BrowserHosts:
     async def ensure(self, thread: Thread, spec: AgentSpec) -> SandboxRef:
         plan = await self.plan(spec)
         if plan is None:
-            raise BrowserUnavailable("这个智能体没有开浏览器")
+            raise BrowserUnavailable(t("browser.agentOff"))
         if plan.runtime == "device":
-            raise BrowserUnavailable("这个会话的浏览器在使用者自己的电脑上，不在沙箱里")
+            raise BrowserUnavailable(t("browser.onComputer"))
         ref = await self._hosts[plan.runtime].ensure(thread, plan, spec)
         if await self._registry.get(ref.sandbox_uuid) is None:
-            raise BrowserUnavailable(
-                "这个会话的沙箱是开浏览器之前建的，里面没有浏览器：等它闲置回收后再试"
-            )
+            raise BrowserUnavailable(t("browser.oldSandbox"))
         return ref
 
     async def current(self, thread: Thread) -> SandboxRef | None:
@@ -328,6 +327,6 @@ async def spec_of_thread(session: AsyncSession, thread: Thread, version_uuid: UU
 
     version = await AgentRepository(session).version(version_uuid)
     if version is None:
-        raise BrowserUnavailable("智能体版本不在了")
+        raise BrowserUnavailable(t("agent.versionGone"))
     spec = AgentSpecIn.model_validate(version.spec).to_engine(slug="agent", name="agent")
     return spec_for_subagent(spec, thread.subagent_name) if thread.subagent_name else spec

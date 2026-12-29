@@ -1,0 +1,18 @@
+{
+  "create.appsNotList": "basics.apps 必须是字符串列表",
+  "create.basicsNotObject": "basics 必须是 JSON 对象",
+  "create.notJson": "创建请求不是合法的 JSON",
+  "create.notObject": "创建请求必须是 JSON 对象",
+  "create.paramsNotObject": "params 必须是 JSON 对象",
+  "create.setupShape": "setup 必须是「初始化项编码 → true / false」",
+  "create.unknownFields": "创建请求里有不认识的字段：{fields}（参数放在 params 里）",
+  "operator.center": "运营中心",
+  "operator.named": "运营：{name}",
+  "operator.opening": "运营中心（开通租户）",
+  "ops.notEnabled": "运营接口没有启用（没有配置运营密钥）",
+  "ops.notFromCenter": "不是运营中心的请求：{exc}",
+  "signature.badTimestamp": "时间戳格式不对",
+  "signature.expired": "签名已过期",
+  "signature.missing": "缺少签名",
+  "signature.wrong": "签名不对"
+}

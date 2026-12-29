@@ -6,6 +6,7 @@ from typing import Any
 import atlas_doctext as doctext
 
 from ...errors import Invalid
+from ...i18n import t
 from ...ragdoc import Document
 
 __all__ = ["SUPPORTED_EXTENSIONS", "extension_of", "extract"]
@@ -38,7 +39,7 @@ def extract(filename: str, data: bytes) -> list[Document]:
     ext = extension_of(filename)
     handler = _HANDLERS.get(ext)
     if handler is None:
-        raise Invalid(f"不支持的文件类型：.{ext}", supported=sorted(SUPPORTED_EXTENSIONS))
+        raise Invalid(t("document.badType", ext=ext), supported=sorted(SUPPORTED_EXTENSIONS))
     return [
         Document(page_content=s.text, metadata=_metadata(s, filename))
         for s in handler(data)

@@ -258,6 +258,7 @@ def _work_order(
         node_name=n.name,
         instructions=run.spec(n).get("instructions") or "",
         round=n.round,
+        locale=run.proc.locale,
         title=run.proc.title,
         upstream=upstream,
         feedback=feedback,

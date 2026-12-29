@@ -13,7 +13,7 @@ from typing import Any
 import httpx
 import pytest
 from atlas_appconfig import config_file, param_keys
-from atlas_base import RequestContext, background, entering
+from atlas_base import RequestContext, background, entering, localize, localize_all
 from atlas_servicekit import (
     Service,
     ServiceIdentity,
@@ -26,6 +26,8 @@ from atlas_servicekit import (
     transaction,
     watch_jobs,
 )
+from atlas_servicekit.db import SpokenJSON, SpokenText
+from atlas_servicekit.i18n import t
 from atlas_servicekit.logs import apply_levels
 from prometheus_client import REGISTRY
 from pydantic import SecretStr
@@ -387,3 +389,30 @@ def test_background_jobs_show_up() -> None:
     assert REGISTRY.get_sample_value("job_consecutive_failures", job) == 2
     at = REGISTRY.get_sample_value("job_last_success_timestamp_seconds", job)
     assert at == Run.last_success_at.timestamp()
+
+
+def test_texts_in_a_json_column_can_still_be_translated() -> None:
+    column = SpokenJSON()
+    dialect = postgresql.dialect()
+    saved = column.process_bind_param({"hits": [t("field.required")]}, dialect)
+    assert json.dumps(saved, ensure_ascii=False).count("必填") == 1
+    back = column.process_result_value(saved, dialect)
+    assert back == {"hits": ["必填"]}
+    assert localize_all(back, "en-US") == {"hits": ["Required"]}
+    assert isinstance(column.dialect_impl(dialect).impl_instance, postgresql.JSONB)
+
+
+def test_a_saved_reason_can_still_be_translated() -> None:
+    class Row:
+        error: str | None = None
+        error_text: dict[str, Any] | None = None
+        problem = SpokenText("error", "error_text", most=6)
+
+    row = Row()
+    row.problem = t("field.required")
+    assert row.error == "必填"
+    assert localize(row.problem or "", "en-US") == "Required"
+    row.problem = "对方的原话很长很长"
+    assert (row.problem, row.error_text) == ("对方的原话很", None)
+    row.problem = None
+    assert (row.error, row.error_text) == (None, None)

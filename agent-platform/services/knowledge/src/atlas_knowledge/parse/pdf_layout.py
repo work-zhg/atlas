@@ -9,6 +9,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..i18n import t
 from .docir import Block, DocIR, ParseReport
 from .headings import detect_cn_levels
 
@@ -165,12 +166,12 @@ def _analyze_page(page: Any, number: int) -> _Page:
         )
     except Exception:
         found = []
-    for t in found:
-        rows = [[(c or "").strip() for c in r] for r in (t.extract() or [])]
+    for table in found:
+        rows = [[(c or "").strip() for c in r] for r in (table.extract() or [])]
         rows = [r for r in rows if any(r)]
         if len(rows) < 2 or max(len(r) for r in rows) < 2:
             continue
-        x0, top, x1, bottom = (float(v) for v in t.bbox)
+        x0, top, x1, bottom = (float(v) for v in table.bbox)
         boxes.append((x0, top, x1, bottom))
         p.tables.append(_Item("table", x0, x1, top, bottom, rows=rows))
 
@@ -593,13 +594,19 @@ def _report(pages: list[_Page], ir: DocIR, removed: list[str]) -> ParseReport:
     n_head = sum(1 for b in ir.blocks if b.type == "heading")
     warnings: list[str] = []
     if pages and len(scanned) / len(pages) >= 0.2:
-        warnings.append(f"疑似扫描件：{len(scanned)}/{len(pages)} 页没有文本层，需要 OCR 才能识别")
+        warnings.append(
+            t(
+                "parse.scanned",
+                scanned=len(scanned),
+                pages=len(pages),
+            )
+        )
     elif empty and len(empty) == len(pages):
-        warnings.append("没有提取到任何文本")
+        warnings.append(t("parse.noText"))
     if garbled >= 0.05:
-        warnings.append(f"乱码比例 {garbled:.0%}：字体编码可能无法识别")
+        warnings.append(t("parse.garbled", share=f"{garbled:.0%}"))
     if len(pages) >= 5 and len(text) >= 3000 and n_head == 0:
-        warnings.append("未识别出标题：按标题分段将退化为按段落切分")
+        warnings.append(t("parse.noHeadings"))
     return {
         "pages": len(pages),
         "two_column_pages": sum(1 for p in pages if p.two_column),

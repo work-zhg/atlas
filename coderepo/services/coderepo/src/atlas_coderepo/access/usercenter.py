@@ -16,6 +16,7 @@ from atlas_ucclient import (
 )
 
 from ..errors import CodeRepoError, Forbidden, NotFound, Unauthorized, Unavailable
+from ..i18n import t
 from .actor import AuthSnapshot
 
 __all__ = ["UserCenterGateway"]
@@ -31,7 +32,7 @@ def _error(fault: UserCenterFault) -> Exception:
             return Forbidden(fault.code, fault.message)
         case Fault.NOT_FOUND:
             return NotFound(fault.code or "UC_NOT_FOUND", fault.message)
-    return CodeRepoError("UC_REJECTED", f"用户中心拒绝了请求：{fault.message}")
+    return CodeRepoError("UC_REJECTED", t("userCenter.rejected", message=fault.message))
 
 
 class UserCenterGateway:
@@ -61,11 +62,11 @@ class UserCenterGateway:
         try:
             got = await client.authz(uid)
         except NotFound as exc:
-            raise Unauthorized("NOT_LOGGED_IN", "请先登录") from exc
+            raise Unauthorized("NOT_LOGGED_IN", t("common.signInFirst")) from exc
         if got.disabled:
-            raise Unauthorized("ACCOUNT_DISABLED", "账号已停用")
+            raise Unauthorized("ACCOUNT_DISABLED", t("common.accountDisabled"))
         if got.tenant != tenant:
-            raise Unauthorized("TENANT_MISMATCH", "请求头里的租户和用户所属的不一致")
+            raise Unauthorized("TENANT_MISMATCH", t("common.tenantMismatch"))
         all_level, by_instance = (
             await self._levels(client, uid) if got.can_access else (Level.NONE, {})
         )
@@ -112,7 +113,7 @@ class UserCenterGateway:
             raise
         except CodeRepoError as exc:
             raise CodeRepoError(
-                "UC_REGISTER_FAILED", f"在用户中心登记这个实例失败：{exc.message}"
+                "UC_REGISTER_FAILED", t("userCenter.registerFailed", message=exc.message)
             ) from exc
 
     async def rename_instance(self, tenant: UUID, instance_uuid: UUID, name: str) -> None:

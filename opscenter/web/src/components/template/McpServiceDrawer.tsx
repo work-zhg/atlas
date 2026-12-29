@@ -30,14 +30,15 @@ import {
 import { App, Button, Input, Radio, Segmented, Select } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import type { McpService, McpServiceDraft, McpTool } from "./api";
 
 const NAME = /^[a-z][a-z0-9-]{1,23}$/;
 const MODEL_TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 const SELECTED_PLACEHOLDER: Record<GwKind, string> = {
   mcp: "",
-  rest: "例如：GET /search.json",
-  grpc: "例如：shop.v1.OrderService/GetOrder",
+  rest: t("mcp.restExample"),
+  grpc: t("mcp.grpcExample"),
 };
 
 export function McpServiceDrawer({
@@ -82,13 +83,13 @@ export function McpServiceDrawer({
 
   function submit() {
     const problem = (() => {
-      if (!NAME.test(name)) return "服务标识应为 2–24 位小写字母、数字或 -，以字母开头";
-      if (taken.includes(name)) return `服务标识 ${name} 已存在`;
-      if (!displayName.trim()) return "请填写名称";
-      if (!manual && kind !== "mcp" && selected.length === 0) return `请至少填写一个${kind === "rest" ? "接口" : "方法"}`;
-      if (manual && tools.length === 0) return "请至少添加一个接口";
+      if (!NAME.test(name)) return t("mcp.badSlug");
+      if (taken.includes(name)) return t("mcp.slugExists", { name });
+      if (!displayName.trim()) return t("mcp.enterName");
+      if (!manual && kind !== "mcp" && selected.length === 0) return t("mcp.fillOne", { what: kind === "rest" ? t("mcp.endpoint") : t("mcp.method") });
+      if (manual && tools.length === 0) return t("mcp.addOne");
       const renamed = initial && initial.name !== name;
-      if (renamed && credential.type !== "none" && !credential.secret) return "修改服务标识后，请重新填写密钥";
+      if (renamed && credential.type !== "none" && !credential.secret) return t("mcp.slugChanged");
       return null;
     })();
     if (problem) {
@@ -110,67 +111,67 @@ export function McpServiceDrawer({
   }
 
   return (
-    <FormDrawer width={860} title={initial ? "编辑 MCP 服务" : "添加 MCP 服务"} busy={busy} onClose={onCancel} onSubmit={submit}>
-      <SectionTitle>接入方式</SectionTitle>
+    <FormDrawer width={860} title={initial ? t("mcp.edit") : t("mcp.add")} busy={busy} onClose={onCancel} onSubmit={submit}>
+      <SectionTitle>{t("mcp.kind")}</SectionTitle>
       <Segmented
         value={kind}
         onChange={(v) => setKind(v as GwKind)}
         options={Object.entries(GW_KIND).map(([value, k]) => ({ value, label: k.label }))}
       />
 
-      <SectionTitle>基本信息</SectionTitle>
+      <SectionTitle>{t("common.basicInfo")}</SectionTitle>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-        <FormField label="服务标识">
-          <Input value={name} onChange={(e) => setName(e.target.value.trim().toLowerCase())} placeholder="小写字母、数字或 -，例如：serpapi" />
+        <FormField label={t("mcp.slug")}>
+          <Input value={name} onChange={(e) => setName(e.target.value.trim().toLowerCase())} placeholder={t("mcp.slugHint")} />
         </FormField>
-        <FormField label="名称">
+        <FormField label={t("common.name")}>
           <Input value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={100} />
         </FormField>
       </div>
-      <FormField label="描述">
+      <FormField label={t("common.description")}>
         <Input value={description} onChange={(e) => setDescription(e.target.value)} />
       </FormField>
-      <FormField label="可见范围">
+      <FormField label={t("common.visibility")}>
         <Radio.Group value={visibility} onChange={(e) => setVisibility(e.target.value)}>
-          <Radio value="public">公开</Radio>
-          <Radio value="private">私有</Radio>
+          <Radio value="public">{t("mcp.public")}</Radio>
+          <Radio value="private">{t("mcp.private")}</Radio>
         </Radio.Group>
       </FormField>
 
-      <SectionTitle>连接</SectionTitle>
-      <ConnectionFields kind={kind} value={connection} onChange={setConnection} manualHint="在「工具」中添加接口" allowDescriptor={false} />
+      <SectionTitle>{t("mcp.connection")}</SectionTitle>
+      <ConnectionFields kind={kind} value={connection} onChange={setConnection} manualHint={t("mcp.addInTools")} allowDescriptor={false} />
 
-      <SectionTitle>认证</SectionTitle>
+      <SectionTitle>{t("mcp.auth")}</SectionTitle>
       <CredentialFields kind={kind} value={credential} onChange={setCredential} saved={saved} />
       <IdentityCheckbox kind={kind} value={passIdentity} onChange={setPassIdentity} />
 
-      <SectionTitle>工具</SectionTitle>
+      <SectionTitle>{t("agent.tools")}</SectionTitle>
       {kind === "mcp" ? (
-        <Muted>开通时自动读取全部工具</Muted>
+        <Muted>{t("mcp.readOnOpen")}</Muted>
       ) : manual ? (
         <>
           <DataTable<McpTool & { i: number }>
             inset
             rowKey="i"
             dataSource={tools.map((t, i) => ({ ...t, i }))}
-            empty="暂无接口"
+            empty={t("mcp.noEndpoints")}
             columns={[
-              { title: "工具名", width: 160, render: (_, t) => <code>{t.name}</code> },
-              { title: "副作用", width: 100, render: (_, t) => <EffectTag effect={t.effect} /> },
+              { title: t("mcp.toolName"), width: 160, render: (_, t) => <code>{t.name}</code> },
+              { title: t("mcp.effect"), width: 100, render: (_, t) => <EffectTag effect={t.effect} /> },
               {
-                title: "请求",
+                title: t("mcp.request"),
                 width: 220,
                 render: (_, t) => <span style={{ fontFamily: MONO }}>{`${String(t.mapping.method ?? "")} ${String(t.mapping.path ?? "")}`}</span>,
               },
-              { title: "描述", render: (_, t) => <Muted>{t.description}</Muted> },
+              { title: t("common.description"), render: (_, t) => <Muted>{t.description}</Muted> },
               {
-                title: "操作",
+                title: t("common.actions"),
                 width: 100,
-                render: (_, t) => (
+                render: (_, row) => (
                   <RowActions
                     items={[
-                      { key: "edit", label: "编辑", primary: true, onClick: () => setTool({ index: t.i, value: tools[t.i]! }) },
-                      { key: "remove", label: "删除", danger: true, onClick: () => setTools(tools.filter((_x, j) => j !== t.i)) },
+                      { key: "edit", label: t("common.edit"), primary: true, onClick: () => setTool({ index: row.i, value: tools[row.i]! }) },
+                      { key: "remove", label: t("common.delete"), danger: true, onClick: () => setTools(tools.filter((_x, j) => j !== row.i)) },
                     ]}
                   />
                 ),
@@ -182,12 +183,12 @@ export function McpServiceDrawer({
             style={{ marginTop: 8 }}
             onClick={() => setTool({ index: -1, value: { name: "", description: "", effect: "read", mapping: {} } })}
           >
-            添加接口
+            {t("mcp.addEndpoint")}
           </Button>
         </>
       ) : (
         <FormField
-          label={kind === "rest" ? "接口" : "方法"}
+          label={kind === "rest" ? t("mcp.endpoint") : t("mcp.method")}
         >
           <Select mode="tags" value={selected} onChange={setSelected} placeholder={SELECTED_PLACEHOLDER[kind]} tokenSeparators={[","]} open={false} />
         </FormField>
@@ -236,32 +237,32 @@ function ToolDrawer({
 
   function submit() {
     if (!name || !MODEL_TOOL_NAME.test(`${service || "x"}__${name}`)) {
-      message.error("工具名应为字母、数字、_ 或 -，与服务标识合计不超过 64 个字符");
+      message.error(t("mcp.badToolName"));
       return;
     }
     if (taken.includes(name)) {
-      message.error(`工具名 ${name} 已存在`);
+      message.error(t("mcp.toolExists", { name }));
       return;
     }
     if (!description.trim()) {
-      message.error("请填写描述");
+      message.error(t("mcp.enterDescription"));
       return;
     }
     onSave({ name, description: description.trim(), effect, mapping: { ...mapping } });
   }
 
   return (
-    <FormDrawer width={820} title={isNew ? "添加接口" : "编辑接口"} okText="确定" onClose={onCancel} onSubmit={submit}>
+    <FormDrawer width={820} title={isNew ? t("mcp.addEndpoint") : t("mcp.editEndpoint")} okText={t("common.ok")} onClose={onCancel} onSubmit={submit}>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-        <FormField label="工具名">
-          <Input value={name} onChange={(e) => setName(e.target.value.trim())} placeholder="小写字母、数字、下划线" />
+        <FormField label={t("mcp.toolName")}>
+          <Input value={name} onChange={(e) => setName(e.target.value.trim())} placeholder={t("mcp.toolNameHint")} />
         </FormField>
-        <FormField label="副作用">
+        <FormField label={t("mcp.effect")}>
           <Select value={effect} onChange={setEffect} options={Object.entries(GW_EFFECT).map(([v, e]) => ({ value: v, label: e.label }))} />
         </FormField>
       </div>
-      <FormField label="描述">
-        <Input.TextArea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="工具的用途和适用场景" />
+      <FormField label={t("common.description")}>
+        <Input.TextArea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t("mcp.toolDescription")} />
       </FormField>
       <RestMappingFields value={mapping} onChange={setMapping} baseUrl={baseUrl} />
     </FormDrawer>

@@ -7,6 +7,8 @@ from atlas_servicekit import ServiceSettings
 from pydantic import Field, SecretStr
 from pydantic_settings import SettingsConfigDict
 
+from .i18n import t
+
 __all__ = ["GatewaySettings", "get_settings"]
 
 
@@ -33,87 +35,73 @@ class GatewaySettings(ServiceSettings):
     public_url: str = param(
         "",
         name="public.url",
-        description=(
-            "外部客户端（Claude Code、Cursor）连网关的地址，服务地址 = 它 + /mcp/{服务名}；"
-            "只用来在管理端显示配置示例。空 = 还没对集群外开放"
-        ),
+        description=(t("params.publicUrl")),
     )
     connect_timeout_s: float = param(
         10.0,
         name="upstream.connect_timeout_s",
         restart=True,
         gt=0,
-        description="调上游时建连接的超时（秒）。不设读超时：工具调用可能要很久",
+        description=t("params.connectTimeout"),
     )
     maintainer_tick_s: float = param(
         60.0,
         name="refresh.tick_s",
         restart=True,
         ge=0,
-        description=(
-            "维护任务多久（秒）检查一次哪些服务的工具定义该重拉了（重拉间隔是"
-            " refresh.interval_s）。0 = 不跑"
-        ),
+        description=(t("params.maintainSeconds")),
     )
 
     uc_base_url: str = param(
         "http://127.0.0.1:8030",
         name="uc.base_url",
         restart=True,
-        description="用户中心的地址（授权快照、Key 被授的数据权限）",
+        description=t("params.userCenterUrl"),
     )
     uc_app_code: str = param(
         "mcp-gateway",
         name="uc.app_code",
         restart=True,
-        description=(
-            "本服务在用户中心的应用编码：内网调开放接口时写进 X-Caller-App，数据编码挂在它名下；"
-            "也是调 KMS 的调用方"
-        ),
+        description=(t("params.appCode")),
     )
     perm_cache_ttl_s: float = param(
         30.0,
         name="uc.perm_cache_ttl_s",
         restart=True,
         ge=0,
-        description="「Key 被授了什么」缓存多久（秒）：收回授权最多滞后这么久",
+        description=t("params.accessCache"),
     )
     authz_ttl_s: float = param(
         30.0,
         name="uc.authz_ttl_s",
         restart=True,
         ge=0,
-        description="管理接口的授权快照（操作码）缓存多久（秒）",
+        description=t("params.snapshotCache"),
     )
 
     kms_url: str = param(
         "http://127.0.0.1:8110",
         name="kms.url",
         restart=True,
-        description="KMS 的地址（只在集群内）",
+        description=t("params.kmsUrl"),
     )
     kms_rewrap_interval_s: float = param(
         86_400.0,
         name="kms.rewrap_interval_s",
         restart=True,
         ge=0,
-        description="多久把旧版本加密的 KMS 密文换新一次（秒，KMS 每年轮换）。0 = 不跑",
+        description=t("params.rewrapSeconds"),
     )
 
     client_types: dict[str, str] = param(
         {"Agent": "atlas"},
         name="client_key.types",
-        description=(
-            "客户端类型 → 能创建、获取、删除这一类型 Key 的应用（用户中心应用编码，即"
-            " X-Caller-App，几个用逗号隔开）。管理员在页面上可以给已登记的类型补申请"
-        ),
+        description=(t("params.clientTypes")),
     )
     provision_apps: list[str] = param(
         ["atlas"],
         name="provision.apps",
-        description=(
-            "能经内部接口替租户登记服务的应用（X-Caller-App）：Atlas 开通新租户时按它的配置登记"
-        ),
+        description=(t("params.registerApps")),
     )
 
     def client_type_apps(self) -> dict[str, list[str]]:

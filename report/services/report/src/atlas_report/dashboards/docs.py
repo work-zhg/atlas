@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
 
+from ..i18n import t
 from ..query import StructuredQuery
 from .model import CHART_TYPES
 
@@ -24,7 +25,7 @@ class ChartDoc(BaseModel):
     @classmethod
     def _type(cls, v: dict[str, Any]) -> dict[str, Any]:
         if v.get("type") not in CHART_TYPES:
-            raise ValueError(f"不支持的图表类型，可选：{'、'.join(sorted(CHART_TYPES))}")
+            raise ValueError(t("chart.badType", types=sorted(CHART_TYPES)))
         return v
 
 

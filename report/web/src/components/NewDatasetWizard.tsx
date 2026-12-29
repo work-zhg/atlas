@@ -6,6 +6,7 @@ import { App, Alert, Button, Checkbox, Empty, Input, Modal, Radio, Select, Spin,
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { useConnections, useTables } from "@/lib/hooks";
 import type { ColumnInfo, Visibility } from "@/lib/types";
@@ -103,7 +104,7 @@ export function NewDatasetWizard({
     try {
       const ds = await post();
       await qc.invalidateQueries({ queryKey: ["datasets"] });
-      message.success("已创建");
+      message.success(t("common.created"));
       onClose();
       router.push(`/datasets/${ds.dataset_uuid}`);
     } catch (e) {
@@ -116,58 +117,58 @@ export function NewDatasetWizard({
   const foot =
     prom ? (
       <>
-        <Button onClick={onClose}>取消</Button>
+        <Button onClick={onClose}>{t("common.cancel")}</Button>
         <Button type="primary" loading={saving} disabled={!promqlDatasetReady(promql)} onClick={create}>
-          创建
+          {t("common.create")}
         </Button>
       </>
     ) : step === 0 ? (
       <>
-        <Button onClick={onClose}>取消</Button>
+        <Button onClick={onClose}>{t("common.cancel")}</Button>
         <Button type="primary" disabled={!table} onClick={() => setStep(1)}>
-          下一步
+          {t("text.next")}
         </Button>
       </>
     ) : step === 1 ? (
       <>
-        <Button onClick={() => setStep(0)}>上一步</Button>
+        <Button onClick={() => setStep(0)}>{t("wizard.back")}</Button>
         <Button type="primary" disabled={!cols || needGrain} onClick={() => setStep(2)}>
-          下一步
+          {t("text.next")}
         </Button>
       </>
     ) : (
       <>
-        <Button onClick={() => setStep(1)}>上一步</Button>
+        <Button onClick={() => setStep(1)}>{t("wizard.back")}</Button>
         <Button type="primary" loading={saving} onClick={create}>
-          创建
+          {t("common.create")}
         </Button>
       </>
     );
 
   return (
-    <Modal title="新建数据集" open={open} onCancel={onClose} width={760} footer={foot} destroyOnHidden>
+    <Modal title={t("dataset.new")} open={open} onCancel={onClose} width={760} footer={foot} destroyOnHidden>
       {!prom && (
-        <Steps size="small" current={step} items={[{ title: "选择表" }, { title: "字段和指标" }, { title: "基本信息" }]} style={{ marginBottom: 16 }} />
+        <Steps size="small" current={step} items={[{ title: t("wizard.chooseTables") }, { title: t("wizard.fieldsMetrics") }, { title: t("common.basicInfo") }]} style={{ marginBottom: 16 }} />
       )}
       {step === 0 &&
         (isLoadingError ? (
           <ErrorBox error={connsError} onRetry={() => void refetchConns()} />
         ) : conns.length === 0 ? (
-          <Empty description="暂无数据源" />
+          <Empty description={t("source.none")} />
         ) : (
           <>
             <div className="rp-row" style={{ marginBottom: prom ? 16 : 10 }}>
               <Select
                 style={{ width: 260 }}
-                aria-label="数据源"
+                aria-label={t("source.title")}
                 value={conn}
                 onChange={(v) => {
                   setConn(v);
                   setTable(undefined);
                 }}
-                options={conns.map((c) => ({ value: c.conn_uuid, label: `${c.name}（${c.kind_text}）` }))}
+                options={conns.map((c) => ({ value: c.conn_uuid, label: t("wizard.sourceOption", { name: c.name, kind: c.kind_text }) }))}
               />
-              {!prom && <SearchInput value={q} onChange={setQ} placeholder="搜索表名、注释" />}
+              {!prom && <SearchInput value={q} onChange={setQ} placeholder={t("source.searchTables")} />}
             </div>
             {prom && <PromqlDatasetForm conn={conn!} value={promql} onChange={setPromql} />}
             {tablesError && <Alert type="error" showIcon message={errorText(tablesError)} />}
@@ -177,22 +178,22 @@ export function NewDatasetWizard({
               <div style={{ maxHeight: 360, overflow: "auto" }} className="rp-panel">
                 {(tables ?? [])
                   .filter((t) => t.name.toLowerCase().includes(needle) || t.comment.toLowerCase().includes(needle))
-                  .map((t) => (
+                  .map((one) => (
                     <div
-                      key={t.name}
+                      key={one.name}
                       className="rp-ds-row"
-                      style={{ background: table === t.name ? "var(--primary-soft)" : undefined }}
-                      onClick={() => setTable(t.name)}
+                      style={{ background: table === one.name ? "var(--primary-soft)" : undefined }}
+                      onClick={() => setTable(one.name)}
                     >
-                      <Radio checked={table === t.name} />
+                      <Radio checked={table === one.name} />
                       <div className="rp-grow">
-                        <b className="rp-mono">{t.name}</b>
+                        <b className="rp-mono">{one.name}</b>
                         <span className="rp-muted rp-sm" style={{ marginLeft: 8 }}>
-                          {t.comment}
+                          {one.comment}
                         </span>
                         <div className="rp-xs rp-muted">
-                          {t.rows != null && <>约 {t.rows.toLocaleString()} 行</>}
-                          {t.datasets.length > 0 && <> · 已建数据集：{t.datasets.join("、")}</>}
+                          {one.rows != null && <>{t("wizard.aboutRows", { rows: one.rows.toLocaleString() })}</>}
+                          {one.datasets.length > 0 && <> {t("wizard.usedBy", { datasets: one.datasets.join(t("common.listSeparator")) })}</>}
                         </div>
                       </div>
                     </div>
@@ -212,20 +213,20 @@ export function NewDatasetWizard({
               scroll={{ y: 320 }}
               dataSource={cols.columns}
               columns={[
-                { title: "字段", dataIndex: "name", render: (v: string) => <span className="rp-mono">{v}</span> },
-                { title: "显示名", dataIndex: "label" },
+                { title: t("dataset.field"), dataIndex: "name", render: (v: string) => <span className="rp-mono">{v}</span> },
+                { title: t("field.displayName"), dataIndex: "label" },
                 {
-                  title: "类型",
+                  title: t("common.type"),
                   dataIndex: "kind",
                   render: (k: ColumnInfo["kind"]) => (
                     <span className="rp-row">
                       <FieldType kind={k} />
-                      {k === "time" ? "时间" : k === "number" ? "数值" : "维度"}
+                      {k === "time" ? t("common.time") : k === "number" ? t("field.number") : t("field.dimension")}
                     </span>
                   ),
                 },
                 {
-                  title: "生成求和指标",
+                  title: t("wizard.makeSums"),
                   render: (_: unknown, c: ColumnInfo) =>
                     c.kind === "number" ? (
                       <Checkbox
@@ -242,14 +243,14 @@ export function NewDatasetWizard({
             />
           )}
           {cols && !hasTime && (
-            <Alert style={{ marginTop: 10 }} type="warning" showIcon message="没有日期字段，看板的时间筛选不生效" />
+            <Alert style={{ marginTop: 10 }} type="warning" showIcon message={t("wizard.noDateField")} />
           )}
           {cols && hasTime && (
             <div className="rp-row" style={{ marginTop: 12 }}>
-              <span className="rp-sm">时间粒度</span>
+              <span className="rp-sm">{t("wizard.timeGrain")}</span>
               <Radio.Group value={grain} onChange={(e) => setGrain(e.target.value)}>
-                <Radio value="month">按月</Radio>
-                <Radio value="day">按日</Radio>
+                <Radio value="month">{t("filter.byMonth")}</Radio>
+                <Radio value="day">{t("filter.byDay")}</Radio>
               </Radio.Group>
             </div>
           )}
@@ -257,11 +258,11 @@ export function NewDatasetWizard({
       )}
       {step === 2 && (
         <div style={{ display: "grid", gridTemplateColumns: "80px 1fr", gap: 12, alignItems: "start" }}>
-          <span className="rp-sm" style={{ paddingTop: 5 }}>名称</span>
+          <span className="rp-sm" style={{ paddingTop: 5 }}>{t("common.name")}</span>
           <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
-          <span className="rp-sm" style={{ paddingTop: 5 }}>描述</span>
-          <Input.TextArea rows={2} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="可选" maxLength={1000} />
-          <span className="rp-sm" style={{ paddingTop: 5 }}>可见范围</span>
+          <span className="rp-sm" style={{ paddingTop: 5 }}>{t("common.description")}</span>
+          <Input.TextArea rows={2} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder={t("text.optional")} maxLength={1000} />
+          <span className="rp-sm" style={{ paddingTop: 5 }}>{t("common.visibility")}</span>
           <VisibilityChoice value={vis} onChange={setVis} />
         </div>
       )}

@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from atlas_base import utcnow, uuid7
+from atlas_base import localize, utcnow, uuid7
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +17,7 @@ from ..check.scanner import LayerResult
 from ..check.service import PackageCheck
 from ..db.models import Skill, SkillVersion
 from ..errors import Conflict, Invalid, NotFound
+from ..i18n import t
 from ..schemas import (
     RevokedSkill,
     SkillCatalogItem,
@@ -108,15 +109,15 @@ class SkillService:
                 created_by=actor,
             )
             self.session.add(skill)
-            await self._flush(f"技能 {parsed.slug} 正在被别人上传，稍后再试")
+            await self._flush(t("upload.busy", slug=parsed.slug))
         else:
             self.policy.check_new_version(skill, source)
             in_flight = await self.repo.pending_of(skill)
             if in_flight is not None:
-                raise Conflict(f"技能 {parsed.slug} 已有一个待审查的上传（{in_flight}），先处理它")
+                raise Conflict(t("upload.pendingAs", slug=parsed.slug, in_flight=in_flight))
             same = await self.repo.same_content(skill, parsed.content_hash)
             if same is not None:
-                raise Conflict(f"内容与 {parsed.slug} v{same} 完全相同，不需要发新版本")
+                raise Conflict(t("upload.sameContent", slug=parsed.slug, same=same))
 
         others = await self.repo.published_descriptions(except_skill=skill)
         upload_id = uuid7()
@@ -144,7 +145,7 @@ class SkillService:
             uploaded_by=actor,
         )
         self.session.add(row)
-        await self._flush(f"技能 {parsed.slug} 已有一个待审查的上传，先处理它")
+        await self._flush(t("upload.pending", slug=parsed.slug))
         AuditLog.record(
             self.session,
             actor=actor,
@@ -168,7 +169,7 @@ class SkillService:
     ) -> SkillVersion:
         row = await self.repo.by_upload(upload_id, lock=True)
         if row.status != VersionStatus.PENDING_REVIEW:
-            raise Conflict(f"该上传当前状态是 {row.status}，不在待审查中")
+            raise Conflict(t("upload.notPending", status=row.status))
         self.policy.check_reviewer(reviewer, row.uploaded_by)
         draft = row.storage_key
         row.review(reviewer, note, approve=approve)
@@ -211,14 +212,14 @@ class SkillService:
         except NotFound:
             pass
         else:
-            raise Conflict(f"{slug} v{version} 已经登记过")
+            raise Conflict(t("adopt.exists", slug=slug, version=version))
         prefix, files = await self.store.read_legacy(slug, version)
         if not files:
-            raise NotFound(f"源仓库里没有 {prefix}")
+            raise NotFound(t("adopt.notFound", prefix=prefix))
         pkg = RawPackage(files=files)
         parsed = PackageCheck.parse(pkg, description_max=self.settings.skill_description_max_chars)
         if parsed.slug != slug:
-            raise Invalid(f"SKILL.md 里的 name 是 {parsed.slug!r}，与目录名 {slug!r} 不一致")
+            raise Invalid(t("adopt.nameMismatch", name=repr(parsed.slug), folder=repr(slug)))
         skill = await self.repo.lock_skill(slug)
         if skill is None:
             skill = Skill(uuid=uuid7(), slug=slug, source="builtin", created_by=actor)
@@ -263,13 +264,11 @@ class SkillService:
     async def install_from_market(self, pkg: MarketPackage, *, actor: str) -> bool:
         skill = await self.repo.lock_skill(pkg.slug)
         if skill is not None and skill.source != "market":
-            raise Conflict(
-                f"本租户已有同名技能 {pkg.slug}（来源 {skill.source}），不能从技能市场安装"
-            )
+            raise Conflict(t("install.sameName", slug=pkg.slug, source=skill.source))
         if skill is None:
             skill = Skill(uuid=uuid7(), slug=pkg.slug, source="market", created_by=actor)
             self.session.add(skill)
-            await self._flush(f"技能 {pkg.slug} 正在被别人安装，稍后再试")
+            await self._flush(t("install.busy", slug=pkg.slug))
         else:
             try:
                 await self.repo.version(pkg.slug, pkg.version)
@@ -296,7 +295,7 @@ class SkillService:
                 uploaded_by=actor,
                 reviewed_by=pkg.published_by,
                 reviewed_at=pkg.published_at,
-                review_note="从技能市场安装",
+                review_note=localize(t("install.fromMarket")),
                 published_by=actor,
                 published_at=utcnow(),
             )
@@ -404,16 +403,16 @@ class SkillService:
     async def read_file(self, row: SkillVersion, path: str) -> bytes:
         meta = next((f for f in row.files if f["path"] == path), None)
         if meta is None:
-            raise NotFound(f"包里没有文件 {path}")
+            raise NotFound(t("file.notFound", path=path))
         if meta["size"] > FILE_VIEW_MAX_BYTES:
-            raise Invalid(f"文件 {meta['size']} 字节，超过在线查看上限")
+            raise Invalid(t("file.tooLarge", size=meta["size"]))
         if row.status == VersionStatus.REJECTED:
-            raise NotFound("被拒的上传已删除包内容")
+            raise NotFound(t("file.rejected"))
         try:
             return await self.store.read(row.storage_key, path)
         except Exception as exc:
             logger.warning("技能对象缺失：%s%s（%s）", row.storage_key, path, exc)
-            raise NotFound(f"对象存储里找不到 {path}（存储可能被清理过）") from exc
+            raise NotFound(t("file.lost", path=path)) from exc
 
     async def version_for_view(
         self, *, slug: str | None = None, version: int | None = None, upload_id: UUID | None = None
@@ -426,7 +425,7 @@ class SkillService:
     async def _skill(self, slug: str) -> Skill:
         skill = await self.repo.skill(slug)
         if skill is None:
-            raise NotFound(f"技能 {slug} 不存在")
+            raise NotFound(t("skill.notFound", slug=slug))
         return skill
 
 

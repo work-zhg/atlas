@@ -7,22 +7,42 @@ from datetime import datetime
 from typing import Any
 
 import httpx
+from atlas_base import Versions
 from atlas_servicekit import internal_client
 
 from ..errors import Unavailable
+from ..i18n import t
 
-__all__ = ["AlertmanagerClient", "Incoming", "summary_of"]
+__all__ = ["AlertmanagerClient", "Incoming", "about", "annotated", "summary_of"]
 
 logger = logging.getLogger(__name__)
 
 
+_SUFFIXES = {"en-US": "_en"}
+
+
+def annotated(annotations: Mapping[str, Any], name: str, plain: str = "") -> str:
+    words = plain or str(annotations.get(name) or "")
+    others = {
+        locale: str(annotations[name + suffix])
+        for locale, suffix in _SUFFIXES.items()
+        if annotations.get(name + suffix)
+    }
+    return Versions(words, others) if words and others else words
+
+
 def summary_of(annotations: Mapping[str, Any]) -> str:
-    return str(annotations.get("summary") or annotations.get("description") or "")
+    return annotated(annotations, "summary") or annotated(annotations, "description")
+
+
+def about(annotations: Mapping[str, Any]) -> str:
+    return annotated(annotations, "description") or annotated(annotations, "summary")
 
 
 @dataclass(frozen=True)
 class Incoming:
     labels: dict[str, str]
+    title: str
     summary: str
     firing: bool
     started_at: datetime
@@ -32,6 +52,9 @@ class Incoming:
     def read(cls, data: Mapping[str, Any], *, firing: bool) -> Incoming:
         return cls(
             labels={str(k): str(v) for k, v in data["labels"].items()},
+            title=annotated(
+                data.get("annotations") or {}, "title", str(data["labels"].get("alertname", ""))
+            ),
             summary=summary_of(data.get("annotations") or {}),
             firing=firing,
             started_at=datetime.fromisoformat(data["startsAt"]),
@@ -79,6 +102,4 @@ class AlertmanagerClient:
             return response.json() if response.content else None
         except (httpx.HTTPError, ValueError) as exc:
             logger.warning("Alertmanager 连接失败：%r", exc)
-            raise Unavailable(
-                "ALERTMANAGER_UNREACHABLE", "告警分发（Alertmanager）暂时不可用，请稍后重试"
-            ) from exc
+            raise Unavailable("ALERTMANAGER_UNREACHABLE", t("alertmanager.unavailable")) from exc

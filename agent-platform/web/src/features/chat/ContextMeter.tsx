@@ -16,15 +16,16 @@ import {
 } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { useCompactThread, useThreadContext } from "@/api/context";
 
 const LABELS: Record<string, string> = {
-  system: "系统提示词与指令",
-  tools: "工具定义",
-  summary: "早期对话摘要",
-  conversation: "对话",
-  tool_results: "工具结果",
-  attachments: "本轮附件（记忆、提醒等）",
+  system: t("context.systemPrompt"),
+  tools: t("context.toolDefinitions"),
+  summary: t("context.earlySummary"),
+  conversation: t("agent.chat"),
+  tool_results: t("context.toolResults"),
+  attachments: t("context.attachments"),
 };
 
 function color(pct: number, usage: ContextUsageData): string {
@@ -67,7 +68,7 @@ export function ContextMeter({
   async function doCompact() {
     try {
       const r = await compact.mutateAsync(focus);
-      message.success(`已压缩 ${r.messages_summarized} 条消息，下一轮生效`);
+      message.success(t("context.compacted", { count: r.messages_summarized }));
       setOpen(false);
       setFocus("");
     } catch (e) {
@@ -78,7 +79,7 @@ export function ContextMeter({
   return (
     <>
       <Tooltip
-        title={`上下文已用 ${fmt(usage.tokens)} / ${fmt(eff)} tokens（${usage.basis === "usage" ? "模型实际用量" : usage.basis === "cli" ? "CLI 上报" : "估算"}）`}
+        title={t("context.usedOf", { used: fmt(usage.tokens), limit: fmt(eff), basis: usage.basis === "usage" ? t("context.actualUsage") : usage.basis === "cli" ? t("context.reportedByCli") : t("context.estimated") })}
       >
         <button
           type="button"
@@ -103,7 +104,7 @@ export function ContextMeter({
         </button>
       </Tooltip>
       <Modal
-        title="上下文"
+        title={t("context.title")}
         open={open}
         onCancel={() => setOpen(false)}
         footer={null}
@@ -116,47 +117,45 @@ export function ContextMeter({
           bordered
           style={{ marginBottom: 12 }}
         >
-          <Descriptions.Item label="已用">
-            {fmt(usage.tokens)} / {fmt(eff)} tokens（{pct}%）
+          <Descriptions.Item label={t("context.used")}>
+            {t("context.usedPercent", { used: fmt(usage.tokens), limit: fmt(eff), percent: pct })}
             {usage.basis !== "usage" && (
               <Tag style={{ marginLeft: 8 }}>
-                {usage.basis === "cli" ? "CLI 上报" : "估算"}
+                {usage.basis === "cli" ? t("context.reportedByCli") : t("context.estimated")}
               </Tag>
             )}
           </Descriptions.Item>
           {usage.window_assumed && (
-            <Descriptions.Item label="窗口">
+            <Descriptions.Item label={t("context.window")}>
               {fmt(usage.context_window)}
               <Tag color="warning" style={{ marginLeft: 8 }}>
-                估计值
+                {t("context.estimate")}
               </Tag>
               <div style={{ fontSize: 12, color: "var(--fg-3)", marginTop: 4 }}>
-                模型平台里这个模型没登记上下文窗口，按保守值清理和压缩；登记后按实际窗口算
+                {t("context.windowUnknown")}
               </div>
             </Descriptions.Item>
           )}
           {usage.thresholds && (
-            <Descriptions.Item label="档位">
-              {usage.thresholds.clear
-                ? `清理旧工具结果 ${fmt(usage.thresholds.clear)} · `
-                : ""}
-              自动压缩 {fmt(usage.thresholds.compact)}
+            <Descriptions.Item label={t("context.thresholds")}>
+              {t("context.compactAt", { clear: usage.thresholds.clear
+                ? t("context.clearAt", { limit: fmt(usage.thresholds.clear) })
+                : "", limit: fmt(usage.thresholds.compact) })}
               {usage.thresholds.warn
-                ? ` · 提醒 ${fmt(usage.thresholds.warn)}`
+                ? t("context.warnAt", { limit: fmt(usage.thresholds.warn) })
                 : ""}
             </Descriptions.Item>
           )}
           {status.data?.summary.present && (
-            <Descriptions.Item label="摘要">
-              已压缩 {status.data.summary.compact_count} 次，当前摘要{" "}
-              {status.data.summary.chars} 字
+            <Descriptions.Item label={t("context.summary")}>
+              {t("context.summaryState", { times: status.data.summary.compact_count, chars: status.data.summary.chars })}
             </Descriptions.Item>
           )}
         </Descriptions>
         {comp && total > 0 && (
           <div style={{ marginBottom: 12 }}>
             <Typography.Text strong style={{ fontSize: 13 }}>
-              构成（最近一次模型调用，估算）
+              {t("context.composition")}
             </Typography.Text>
             {Object.entries(comp)
               .filter(([, v]) => v > 0)
@@ -191,7 +190,7 @@ export function ContextMeter({
               ))}
             {usage.attachments && usage.attachments.length > 0 && (
               <div style={{ fontSize: 12, color: "var(--fg-3)", marginTop: 6 }}>
-                本轮附件：{usage.attachments.join("、")}
+                {t("context.turnAttachments", { items: usage.attachments.join(t("common.listSeparator")) })}
               </div>
             )}
           </div>
@@ -201,18 +200,18 @@ export function ContextMeter({
             type="warning"
             showIcon
             style={{ marginBottom: 12 }}
-            message="自动压缩连续失败，已暂停；可以手动压缩或新开会话"
+            message={t("context.compactPaused")}
           />
         )}
         {usage.basis === "cli" ? (
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            这个智能体由 CLI 自行管理上下文，平台只显示用量。
+            {t("context.managedByCli")}
           </Typography.Text>
         ) : (
           <>
             <Input.TextArea
               rows={2}
-              placeholder="（可选）希望摘要重点保留什么，例如：保留所有接口字段的约定"
+              placeholder={t("context.compactFocus")}
               value={focus}
               onChange={(e) => setFocus(e.target.value)}
               maxLength={2000}
@@ -224,15 +223,15 @@ export function ContextMeter({
               disabled={running}
               onClick={doCompact}
             >
-              立即压缩
+              {t("context.compactNow")}
             </Button>
             <Typography.Text
               type="secondary"
               style={{ fontSize: 12, marginLeft: 8 }}
             >
               {running
-                ? "本轮结束后才能压缩"
-                : "把到目前为止的对话压成摘要，原始消息仍完整保留"}
+                ? t("context.compactAfterTurn")
+                : t("context.compactHint")}
             </Typography.Text>
           </>
         )}

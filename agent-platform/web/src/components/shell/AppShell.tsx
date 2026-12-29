@@ -9,6 +9,7 @@ import { useEffect, type ReactNode } from "react";
 import { Icon, SiderButton, SiderMask, useSider } from "@atlas/ui";
 import { logout as ucLogout } from "@atlas/web-core";
 
+import { t } from "@/i18n";
 import { useGwMe } from "@/api/mcp-gateway";
 import { useMgMe } from "@/api/model-gateway";
 import { useSkMe } from "@/api/skill-app";
@@ -16,7 +17,7 @@ import { openThreadSearch, ThreadHistory } from "@/features/chat/ThreadHistory";
 import { CredentialNav } from "@/features/credentials/CredentialNav";
 import { useMe } from "@/lib/session";
 
-import { AppSwitcher, UserAvatar, ucProfileUrl } from "@atlas/shell-ui";
+import { AppSwitcher, UserAvatar, ucProfileUrl, useLanguageMenu } from "@atlas/shell-ui";
 
 import { isEditorPath, PLATFORMS, platformHome, platformOf, visibleItems, type Access } from "./nav";
 import styles from "./shell.module.css";
@@ -33,6 +34,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { data: sk } = useSkMe();
   const { data: gw } = useGwMe();
   const { data: mg } = useMgMe();
+  const languages = useLanguageMenu();
   const access: Access = { me, sk, gw, mg };
 
   const inEditor = isEditorPath(pathname);
@@ -79,7 +81,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <span className={styles.logo}>A</span>
           <span className={styles.brandName}>Atlas</span>
         </Link>
-        <nav className={styles.platforms} aria-label="平台">
+        <nav className={styles.platforms} aria-label={t("nav.platform")}>
           {primary.map((p) => (
             <Link
               key={p.id}
@@ -103,7 +105,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               }}
             >
               <button type="button" className={styles.platform} style={{ border: 0, background: "none", cursor: "pointer" }}>
-                更多
+                {t("common.more")}
                 <Icon name="down" size={13} />
               </button>
             </Dropdown>
@@ -129,9 +131,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                   ),
                 },
                 { type: "divider" },
-                { key: "profile", icon: <Icon name="user" size={14} />, label: "个人中心" },
-                { key: "me", icon: <Icon name="spark" size={14} />, label: "个性化" },
-                { key: "logout", icon: <Icon name="logout" size={14} />, label: "退出登录" },
+                { key: "profile", icon: <Icon name="user" size={14} />, label: t("common.profile") },
+                { key: "me", icon: <Icon name="spark" size={14} />, label: t("me.personalization") },
+                ...languages,
+                { key: "logout", icon: <Icon name="logout" size={14} />, label: t("common.signOut") },
               ],
               onClick: ({ key }) => {
                 if (key === "profile") window.location.assign(ucProfileUrl());
@@ -140,7 +143,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               },
             }}
           >
-            <button type="button" className={styles.me} title={me?.name ?? "我"} aria-label="我的账号">
+            <button type="button" className={styles.me} title={me?.name ?? t("nav.me")} aria-label={t("common.myAccount")}>
               <UserAvatar name={me?.name ?? ""} />
             </button>
           </Dropdown>
@@ -150,12 +153,12 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className={styles.body}>
         <SiderMask sider={sider} />
         {hasSider && (
-        <aside className={`${styles.sider} ${min ? styles.siderMin : ""}`} aria-label={`${platform.label}菜单`}>
+        <aside className={`${styles.sider} ${min ? styles.siderMin : ""}`} aria-label={t("nav.menuOf", { label: platform.label })}>
           <div className={styles.siderTop}>
             {current === "ai" && (
-              <Link href="/" className={styles.newChat} title="新对话（⌘/Ctrl + Shift + O）">
+              <Link href="/" className={styles.newChat} title={t("nav.newChatHint")}>
                 <Icon name="plus" size={16} />
-                <span className={styles.label}>新对话</span>
+                <span className={styles.label}>{t("common.newChat")}</span>
               </Link>
             )}
             {items.map((it) => (
@@ -175,9 +178,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           {current === "cred" && <CredentialNav />}
           {(current !== "ai" || min) && <div className={styles.spacer} />}
           <div className={styles.siderFoot}>
-            <button type="button" className={styles.item} onClick={sider.toggle} title={min ? "展开菜单" : "收起菜单"}>
+            <button type="button" className={styles.item} onClick={sider.toggle} title={min ? t("common.expandMenu") : t("common.collapseMenu")}>
               <Icon name={min ? "right" : "left"} size={16} />
-              <span className={styles.label}>收起</span>
+              <span className={styles.label}>{t("common.collapse")}</span>
             </button>
           </div>
         </aside>

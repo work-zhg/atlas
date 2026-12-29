@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access import Level, UserCenterGateway
 from ..errors import Conflict, WikiError
+from ..i18n import t
 from ..locks import Locks
 from ..repo import RepoHost
 from .model import RoleSync, SyncedMember
@@ -111,7 +112,7 @@ class RoleSyncer:
         todo = {uid: m for uid, m in known.items() if not (m.in_sync or m.waiting)}
         settled = [m for m in known.values() if m.in_sync]
         for member in settled:
-            member.error = member.retry_at = None
+            member.problem = member.retry_at = None
         if todo:
             await self._set(sync, todo)
         gone = [m.id for m in known.values() if m.wanted is None and m.applied is None]
@@ -128,16 +129,16 @@ class RoleSyncer:
             )
         except WikiError as exc:
             for member in todo.values():
-                member.error, member.retry_at = exc.message, later
+                member.problem, member.retry_at = exc.message, later
             return
         for result in done:
             member = todo[result.uid]
             if result.done:
-                member.applied, member.error, member.retry_at = member.wanted, None, None
+                member.applied, member.problem, member.retry_at = member.wanted, None, None
             elif sync.one_by_one and result.no_account:
-                member.waiting, member.error, member.retry_at = True, None, None
+                member.waiting, member.problem, member.retry_at = True, None, None
             else:
-                member.error, member.retry_at = result.reason, later
+                member.problem, member.retry_at = result.reason, later
 
     async def check(self, project: UUID) -> None:
         there = {m.uid: m.level for m in await self._host.members(project) if m.uid is not None}
@@ -169,7 +170,7 @@ class RoleSyncer:
             return
         opened = await self._host.open_account(project, str(uid))
         if not opened.done:
-            raise Conflict("GIT_ACCOUNT_MISSING", opened.reason or "没能在代码仓库里开通账号")
+            raise Conflict("GIT_ACCOUNT_MISSING", opened.reason or t("member.accountFailed"))
         async with (
             self._locks.hold("members", project, wait_s=_WAIT_S) as held,
             self._sessions() as session,
@@ -183,7 +184,7 @@ class RoleSyncer:
             await session.commit()
         await self.run(project)
         if not await self._can_pull(project, uid):
-            raise Conflict("GIT_ACCESS_PENDING", "Git 权限还没有同步好，请稍后再试")
+            raise Conflict("GIT_ACCESS_PENDING", t("member.syncing"))
 
     async def _can_pull(self, project: UUID, uid: UUID) -> bool:
         async with self._sessions() as session:

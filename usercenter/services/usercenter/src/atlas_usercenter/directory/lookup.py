@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import User
 from ..errors import Conflict, NotFound
+from ..i18n import t
 from ..kernel.tenancy import platform_scope
 from ..states import Status, UserType
 
@@ -23,7 +24,7 @@ def human(user: User, why: str) -> User:
 async def get_person(session: AsyncSession, uuid: UUID) -> User:
     user = (await session.execute(select(User).where(User.uuid == uuid))).scalar_one_or_none()
     if user is None:
-        raise NotFound("USER_NOT_FOUND", "用户不存在")
+        raise NotFound("USER_NOT_FOUND", t("user.notFound"))
     return user
 
 

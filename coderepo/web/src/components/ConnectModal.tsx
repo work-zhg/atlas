@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Form, Input, InputNumber, Modal, Radio, Select, Space, Tag } from "antd";
 import { useEffect, useState } from "react";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import type { HostInfo, HostKind } from "@/lib/types";
 
@@ -32,16 +33,16 @@ export function HostInfoView({ info }: { info: HostInfo }) {
   return (
     <div style={{ padding: "12px 14px", background: "var(--bg-2)", borderRadius: 8, marginTop: 4 }}>
       <dl className="cr-kv">
-        <dt>版本</dt>
+        <dt>{t("common.version")}</dt>
         <dd>{info.version}</dd>
-        <dt>令牌持有人</dt>
+        <dt>{t("connect.tokenOwner")}</dt>
         <dd>
           {info.holder}
-          {info.is_admin ? <Tag color="success">管理员</Tag> : <Tag color="error">不是管理员</Tag>}
+          {info.is_admin ? <Tag color="success">{t("connect.admin")}</Tag> : <Tag color="error">{t("connect.notAdmin")}</Tag>}
         </dd>
         {info.scopes && (
           <>
-            <dt>权限</dt>
+            <dt>{t("common.permissions")}</dt>
             <dd>
               {info.scopes.map((s) => (
                 <Tag key={s} className="cr-mono" style={{ margin: 0 }}>
@@ -51,15 +52,15 @@ export function HostInfoView({ info }: { info: HostInfo }) {
             </dd>
           </>
         )}
-        <dt>SSH 地址</dt>
+        <dt>{t("connect.sshUrl")}</dt>
         <dd className="cr-mono">{info.ssh_endpoint ?? "—"}</dd>
         {info.expires_at && (
           <>
-            <dt>令牌到期</dt>
+            <dt>{t("connect.tokenExpires")}</dt>
             <dd>{info.expires_at}</dd>
           </>
         )}
-        <dt>能做什么</dt>
+        <dt>{t("connect.abilities")}</dt>
         <dd>
           {info.capabilities
             .filter((c) => c.key !== "filter_by_user")
@@ -81,7 +82,7 @@ export function HostInfoView({ info }: { info: HostInfo }) {
             {w}
           </Hint>
         ))}
-        {!info.problems.length && <Hint tone="ok">可以接入</Hint>}
+        {!info.problems.length && <Hint tone="ok">{t("connect.ready")}</Hint>}
       </div>
     </div>
   );
@@ -139,7 +140,7 @@ export function ConnectModal({
     },
     onSuccess: async (inst) => {
       await Promise.all([qc.invalidateQueries({ queryKey: ["instances"] }), qc.invalidateQueries({ queryKey: ["me"] })]);
-      message.success(`已接入 ${inst.name}`);
+      message.success(t("connect.done", { name: inst.name }));
       onConnected(inst.instance_uuid);
     },
   });
@@ -147,24 +148,24 @@ export function ConnectModal({
   return (
     <Modal
       open={open}
-      title="接入实例"
+      title={t("instance.connect")}
       width={640}
       onCancel={onClose}
       destroyOnHidden
       footer={
         <Space>
-          <Button onClick={onClose}>取消</Button>
+          <Button onClick={onClose}>{t("common.cancel")}</Button>
           <Button loading={test.isPending} onClick={() => test.mutate()}>
-            测试连接
+            {t("common.testConnection")}
           </Button>
           <Button
             type="primary"
             loading={connect.isPending}
             disabled={!info || info.problems.length > 0}
-            title={!info ? "先测试连接" : undefined}
+            title={!info ? t("connect.testFirst") : undefined}
             onClick={() => connect.mutate()}
           >
-            接入
+            {t("connect.ok")}
           </Button>
         </Space>
       }
@@ -178,19 +179,19 @@ export function ConnectModal({
           if ("kind" in changed || "base_url" in changed || "secret" in changed) setInfo(null);
         }}
       >
-        <Form.Item name="kind" label="类型">
+        <Form.Item name="kind" label={t("common.type")}>
           <Radio.Group>
             {(["gitlab", "github", "gitea"] as HostKind[]).map((k) => (
               <Radio.Button key={k} value={k}>
                 <span className="cr-row" style={{ display: "inline-flex" }}>
                   <KindLogo kind={k} size={16} />
-                  {k === "gitlab" ? "GitLab（自建）" : k === "github" ? "GitHub 组织" : "Gitea"}
+                  {k === "gitlab" ? t("connect.gitlab") : k === "github" ? t("connect.githubOrg") : "Gitea"}
                 </span>
               </Radio.Button>
             ))}
           </Radio.Group>
         </Form.Item>
-        <Form.Item name="base_url" label="地址" rules={[{ required: true, message: "要填实例地址" }]}>
+        <Form.Item name="base_url" label={t("common.address")} rules={[{ required: true, message: t("connect.enterUrl") }]}>
           <Input placeholder={PLACEHOLDER[kind]} />
         </Form.Item>
         {kind === "github" ? (
@@ -199,15 +200,15 @@ export function ConnectModal({
               <Form.Item name="github_app_id" label="App id" rules={[{ required: true }]} style={{ flex: 1 }}>
                 <InputNumber style={{ width: "100%" }} controls={false} />
               </Form.Item>
-              <Form.Item name="github_installation_id" label="安装号" rules={[{ required: true }]} style={{ flex: 1, marginLeft: 12 }}>
+              <Form.Item name="github_installation_id" label={t("connect.installationId")} rules={[{ required: true }]} style={{ flex: 1, marginLeft: 12 }}>
                 <InputNumber style={{ width: "100%" }} controls={false} />
               </Form.Item>
             </Space.Compact>
             <Form.Item
               name="secret"
-              label="App 私钥（PEM）"
-              extra="组织安装的 GitHub App：权限要 Members 读写、Administration 读写。私钥只交 KMS 加密保存"
-              rules={[{ required: true, message: "要贴 App 私钥" }]}
+              label={t("connect.appKey")}
+              extra={t("connect.appKeyNote")}
+              rules={[{ required: true, message: t("connect.enterAppKey") }]}
             >
               <Input.TextArea rows={4} className="cr-mono" placeholder="-----BEGIN RSA PRIVATE KEY-----" />
             </Form.Item>
@@ -215,9 +216,9 @@ export function ConnectModal({
         ) : (
           <Form.Item
             name="secret"
-            label="管理员令牌"
-            extra={kind === "gitlab" ? "管理员的个人访问令牌，scope 要 api 和 sudo；只交 KMS 加密保存" : "管理员的访问令牌；只交 KMS 加密保存"}
-            rules={[{ required: true, message: "要填管理员令牌" }]}
+            label={t("connect.adminToken")}
+            extra={kind === "gitlab" ? t("connect.gitlabTokenNote") : t("connect.tokenNote")}
+            rules={[{ required: true, message: t("connect.enterToken") }]}
           >
             <Input.Password autoComplete="off" />
           </Form.Item>
@@ -226,30 +227,30 @@ export function ConnectModal({
         {info && <HostInfoView info={info} />}
         {info && !info.problems.length && (
           <div style={{ marginTop: 16 }}>
-            <Form.Item name="name" label="显示名" extra="顶栏切换器里显示的名字，如「公司 GitLab」">
-              <Input placeholder={kind === "github" ? "GitHub · 组织名" : `${kind === "gitlab" ? "GitLab" : "Gitea"} · 主机名`} />
+            <Form.Item name="name" label={t("connect.displayName")} extra={t("connect.displayNameNote")}>
+              <Input placeholder={kind === "github" ? t("connect.githubNameExample") : t("connect.nameExample", { kind: kind === "gitlab" ? "GitLab" : "Gitea" })} />
             </Form.Item>
             {kind !== "github" && (
               <>
-                <div className="cr-label">新建账号</div>
+                <div className="cr-label">{t("connect.newAccounts")}</div>
                 <Space.Compact block>
-                  <Form.Item name="human_username_rule" label="人的用户名" style={{ flex: 1 }}>
+                  <Form.Item name="human_username_rule" label={t("connect.usernameRule")} style={{ flex: 1 }}>
                     <Select
                       options={[
-                        { value: "same_as_account", label: "和平台账号相同" },
-                        { value: "email_prefix", label: "邮箱前缀" },
+                        { value: "same_as_account", label: t("connect.sameAsPlatform") },
+                        { value: "email_prefix", label: t("connect.emailPrefix") },
                       ]}
                     />
                   </Form.Item>
-                  <Form.Item name="agent_prefix" label="数字员工用户名前缀" style={{ flex: 1, marginLeft: 12 }} rules={[{ required: true }]}>
+                  <Form.Item name="agent_prefix" label={t("connect.agentPrefix")} style={{ flex: 1, marginLeft: 12 }} rules={[{ required: true }]}>
                     <Input />
                   </Form.Item>
                 </Space.Compact>
                 <Form.Item
                   name="agent_mail_domain"
-                  label="数字员工邮箱域名"
-                  extra="数字员工没有邮箱：建账号时用 用户名@这个域名，一律建成外部用户"
-                  rules={[{ required: true, message: "要填数字员工的邮箱域名" }]}
+                  label={t("connect.agentDomain")}
+                  extra={t("connect.agentDomainNote")}
+                  rules={[{ required: true, message: t("connect.enterAgentDomain") }]}
                 >
                   <Input placeholder="noreply.company.com" />
                 </Form.Item>

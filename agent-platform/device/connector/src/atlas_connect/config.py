@@ -4,53 +4,25 @@ import fnmatch
 import os
 import tomllib
 from dataclasses import dataclass, field
+from importlib import resources
 from pathlib import Path
 from typing import Any
 
+from atlas_base.context import current_locale
+
+from .i18n import t
 from .launch import SessionOpen
 
 __all__ = ["MODE_ORDER", "BrowserSettings", "CliCommand", "LocalPolicy", "Paths", "Rejection"]
 
 MODE_ORDER = ("auto", "acceptEdits", "default", "plan")
 PLATFORM_MODE = {"auto": "auto", "accept_edits": "acceptEdits", "manual": "default", "plan": "plan"}
-MODE_NAMES = {"auto": "自动", "acceptEdits": "接受编辑", "default": "手动", "plan": "仅规划"}
-
-DEFAULT_TOML = """\
-# Atlas 连接器的本机策略。平台改不了这里；改完重启连接器生效（atlas-connect run）。
-
-[policy]
-# 项目目录只能在这些目录里（~ 是你的主目录）。
-# 智能体的默认项目地址（通常是 ~/atlas-projects）也要在里面
-allowed_roots = ["~/atlas-projects"]
-# 权限模式上限：auto（自动）> acceptEdits（接受编辑）> default（手动）> plan（仅规划）
-# 平台要求比这更宽的模式时，拒绝开会话
-max_mode = "auto"
-# 同时最多几个会话
-max_sessions = 3
-# 关掉后网页上看不到这台电脑上的文件
-remote_files = true
-# 网页上额外不给看的文件（以点开头的本来就不给看）
-deny = ["*.pem", "*.key", "id_rsa*"]
-# 会话多久没人用就停掉它的 bridge（秒）
-idle_stop_s = 1800
-# 除了基本的（PATH、HOME 等），还允许传给 CLI 的环境变量
-env_allow = []
-
-[browser]
-# 本机浏览器（atlas-connect browser install 装好后才有）：
-# 关掉后网页上看不到这台电脑上的浏览器画面，也就不能在网页上接管登录
-remote_view = true
-# 多久没人用就关掉浏览器，把内存还给电脑（秒）。登录留在 profile 里，下次拉起还在
-idle_stop_s = 900
-
-[cli.claude-code]
-command = ["claude-agent-acp"]
-install = "npm i -g @agentclientprotocol/claude-agent-acp"
-
-[cli.codex]
-command = ["codex-acp"]
-install = "npm i -g @zed-industries/codex-acp"
-"""
+MODE_NAMES = {
+    "auto": t("mode.auto"),
+    "acceptEdits": t("mode.acceptEdits"),
+    "default": t("mode.default"),
+    "plan": t("mode.plan"),
+}
 
 BASE_ENV = (
     "PATH",
@@ -76,6 +48,11 @@ BASE_ENV = (
     "XDG_DATA_HOME",
     "NVM_DIR",
 )
+
+
+def default_toml() -> str:
+    files = resources.files("atlas_connect") / "policies"
+    return (files / f"{current_locale()}.toml").read_text(encoding="utf-8")
 
 
 @dataclass(frozen=True)
@@ -176,7 +153,7 @@ class LocalPolicy:
     def load(cls, path: Path) -> LocalPolicy:
         if not path.exists():
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            path.write_text(DEFAULT_TOML, encoding="utf-8")
+            path.write_text(default_toml(), encoding="utf-8")
         return cls.parse(tomllib.loads(path.read_text(encoding="utf-8")))
 
     @classmethod
@@ -189,7 +166,7 @@ class LocalPolicy:
         }
         max_mode = str(p.get("max_mode", "auto"))
         if max_mode not in MODE_ORDER:
-            raise ValueError(f"max_mode 只能是 {' / '.join(MODE_ORDER)}，现在是 {max_mode!r}")
+            raise ValueError(t("config.badMode", modes=" / ".join(MODE_ORDER), mode=max_mode))
         return cls(
             allowed_roots=tuple(p.get("allowed_roots") or ()),
             max_mode=max_mode,
@@ -225,9 +202,7 @@ class LocalPolicy:
         asked = MODE_NAMES.get(mode_id or "", mode_id)
         return Rejection(
             "mode_too_high",
-            f"这个智能体要求「{asked}」执行，超过了这台电脑允许的上限「{MODE_NAMES[self.max_mode]}」。"
-            "可以在电脑上改本机策略（~/.atlas/connect.toml 的 max_mode），"
-            "或者请智能体的维护人调低操作权限。",
+            t("mode.tooHigh", asked=asked, most=MODE_NAMES[self.max_mode]),
         )
 
     def check_open(self, launch: SessionOpen, *, running: int) -> Rejection | None:
@@ -235,8 +210,7 @@ class LocalPolicy:
         if cli_type not in self.clis:
             return Rejection(
                 "cli_not_configured",
-                f"这台电脑没有配置 {cli_type}：在 ~/.atlas/connect.toml 里加上 [cli.{cli_type}]，"
-                "然后运行 atlas-connect doctor 检查",
+                t("cli.notConfigured", cli=cli_type),
             )
         mode = launch.mode
         rejected = self.mode_rejection(PLATFORM_MODE.get(mode, mode) if mode is not None else None)
@@ -245,8 +219,7 @@ class LocalPolicy:
         if running >= self.max_sessions:
             return Rejection(
                 "too_many_sessions",
-                f"这台电脑同时最多跑 {self.max_sessions} 个会话，现在已经满了。"
-                "可以先结束一个（atlas-connect status / stop），或者改本机策略的 max_sessions",
+                t("session.tooMany", count=self.max_sessions),
             )
         return None
 

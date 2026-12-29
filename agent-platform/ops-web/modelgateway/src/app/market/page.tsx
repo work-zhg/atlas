@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Button, Select } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { ModelForm } from "@/components/ModelForm";
 import { ModelView } from "@/components/ModelView";
 import { ParamMaps } from "@/components/ParamMaps";
@@ -46,22 +47,22 @@ export default function ModelMarketPage() {
   return (
     <>
       <PageHead
-        title="模型市场"
+        title={t("market.title")}
         extra={
           <>
-            <Button onClick={() => setMapping(true)}>参数映射</Button>
+            <Button onClick={() => setMapping(true)}>{t("market.paramMaps")}</Button>
             <Button type="primary" icon={<Icon name="plus" />} disabled={!can.write} title={can.writeHint} onClick={() => setCreating(true)}>
-              上架模型
+              {t("market.listModel")}
             </Button>
           </>
         }
       />
       <ListToolbar>
-        <SearchInput placeholder="搜索模型名称、模型 ID" value={keyword} onChange={setKeyword} />
+        <SearchInput placeholder={t("market.search")} value={keyword} onChange={setKeyword} />
         <Select
           allowClear
-          aria-label="类型"
-          placeholder="全部类型"
+          aria-label={t("common.type")}
+          placeholder={t("common.allTypes")}
           style={{ width: 120 }}
           value={kind}
           onChange={setKind}
@@ -69,14 +70,14 @@ export default function ModelMarketPage() {
         />
         <Select
           allowClear
-          aria-label="供应商"
-          placeholder="全部供应商"
+          aria-label={t("model.vendor")}
+          placeholder={t("market.allVendors")}
           style={{ width: 150 }}
           value={provider}
           onChange={setProvider}
           options={used.map((value) => ({ value, label: providerName(value) }))}
         />
-        <Select allowClear aria-label="状态" placeholder="全部状态" style={{ width: 120 }} value={status} onChange={setStatus} options={STATUS_OPTIONS} />
+        <Select allowClear aria-label={t("common.status")} placeholder={t("common.allStatuses")} style={{ width: 120 }} value={status} onChange={setStatus} options={STATUS_OPTIONS} />
       </ListToolbar>
       <DataTable<OpsMarketModel>
         error={q.error}
@@ -85,21 +86,21 @@ export default function ModelMarketPage() {
         loading={q.isLoading}
         dataSource={rows}
         pagination={LOCAL_PAGING}
-        empty={kw || kind || provider || status ? "没有符合条件的模型" : "暂无模型"}
+        empty={kw || kind || provider || status ? t("market.noMatch") : t("market.empty")}
         onOpen={(m) => setOpen(m.id)}
         columns={[
-          { title: "模型", minWidth: 220, render: (_, m) => <NameCell name={m.display_name} sub={m.name} mono /> },
-          { title: "类型", width: 110, render: (_, m) => typeText(m) },
-          { title: "供应商", width: 140, render: (_, m) => providerName(m.upstream.provider) },
+          { title: t("common.model"), minWidth: 220, render: (_, m) => <NameCell name={m.display_name} sub={m.name} mono /> },
+          { title: t("common.type"), width: 110, render: (_, m) => typeText(m) },
+          { title: t("model.vendor"), width: 140, render: (_, m) => providerName(m.upstream.provider) },
           {
-            title: "输入 / 输出价格",
+            title: t("market.price"),
             width: 170,
             align: "right",
-            render: (_, m) => <span title="元 / 百万 token">{`¥${price(m.price.input)} / ¥${price(m.price.output)}`}</span>,
+            render: (_, m) => <span title={t("market.priceUnit")}>{`¥${price(m.price.input)} / ¥${price(m.price.output)}`}</span>,
           },
-          { title: "连接", width: 90, render: (_, m) => <ConnectionTag upstream={m.upstream} /> },
-          { title: "状态", width: 90, render: (_, m) => <StatusTag status={m.status} /> },
-          { title: "操作", width: 150, render: (_, m) => <RowActions items={actions.items(m)} /> },
+          { title: t("market.connection"), width: 90, render: (_, m) => <ConnectionTag upstream={m.upstream} /> },
+          { title: t("common.status"), width: 90, render: (_, m) => <StatusTag status={m.status} /> },
+          { title: t("common.actions"), width: 150, render: (_, m) => <RowActions items={actions.items(m)} /> },
         ]}
       />
       {shown && (

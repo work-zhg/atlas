@@ -3,31 +3,32 @@
 import { DataTable, errorText } from "@atlas/ui";
 import { Alert, Empty, Spin, Tag, Tooltip, Typography } from "antd";
 
+import { t } from "@/i18n";
 import { relativeTime } from "@/lib/format";
 
 import { type FunnelRow, type FunnelStatus, METHOD_LABEL, pathLabel, useRetrieval } from "./api";
 
 const STAGE_LABEL: Record<string, string> = {
-  semantic: "语义召回",
-  full_text: "全文召回",
-  identifier_recall: "编号召回",
-  merged: "合并",
-  rerank: "重排",
-  threshold: "分数阈值",
-  query_understanding: "查询理解",
-  diversity: "多样性",
-  assemble: "归并到分段",
-  identifier_first: "编号一致的置顶",
-  final: "取前 K 个",
-  unavailable: "模型不可用，跳过",
+  semantic: t("funnel.semantic"),
+  full_text: t("funnel.fullText"),
+  identifier_recall: t("funnel.number"),
+  merged: t("funnel.merge"),
+  rerank: t("dataset.rerank"),
+  threshold: t("dataset.scoreThreshold"),
+  query_understanding: t("funnel.understanding"),
+  diversity: t("funnel.diversity"),
+  assemble: t("funnel.toSegments"),
+  identifier_first: t("funnel.pinNumbers"),
+  final: t("funnel.topK"),
+  unavailable: t("funnel.modelSkipped"),
 };
 
 const STATUS: Record<FunnelStatus, { label: string; color: string; hint: string }> = {
-  selected: { label: "入选", color: "green", hint: "进入最终结果" },
-  truncated: { label: "排名靠后", color: "orange", hint: "召回到了，但排名在前 K 个之外被截断" },
-  below_threshold: { label: "低于阈值", color: "red", hint: "重排后的分数低于分数阈值，被过滤" },
-  missing: { label: "分段已删除", color: "default", hint: "向量库里还有，分段已删除或停用" },
-  dropped: { label: "中途丢弃", color: "default", hint: "在中间环节丢失" },
+  selected: { label: t("funnel.selected"), color: "green", hint: t("funnel.selectedHint") },
+  truncated: { label: t("funnel.rankedLow"), color: "orange", hint: t("funnel.rankedLowHint") },
+  below_threshold: { label: t("funnel.belowThreshold"), color: "red", hint: t("funnel.belowThresholdHint") },
+  missing: { label: t("funnel.segmentDeleted"), color: "default", hint: t("funnel.segmentDeletedHint") },
+  dropped: { label: t("funnel.dropped"), color: "default", hint: t("funnel.droppedHint") },
 };
 
 export function RetrievalFunnel({ id }: { id: string }) {
@@ -40,12 +41,12 @@ export function RetrievalFunnel({ id }: { id: string }) {
   const outages = [
     ...stages
       .filter((st) => st.name === "unavailable")
-      .map((st) => `「${st.dataset_name ?? "知识库"}」没有参与检索：${String(st.attrs.reason ?? "")}`),
-    ...stages.filter((st) => st.attrs.degraded).map((st) => `没有重排：${String(st.attrs.degraded)}`),
+      .map((st) => t("funnel.notSearched", { name: st.dataset_name ?? t("common.knowledgeBase"), reason: String(st.attrs.reason ?? "") })),
+    ...stages.filter((st) => st.attrs.degraded).map((st) => t("funnel.noRerank", { reason: String(st.attrs.degraded) })),
   ];
   const columns = [
     {
-      title: "结果",
+      title: t("common.result"),
       key: "status",
       width: 96,
       fixed: "left" as const,
@@ -53,24 +54,24 @@ export function RetrievalFunnel({ id }: { id: string }) {
         const s = STATUS[r.status];
         const at = r.dropped_at != null ? stages[r.dropped_at] : null;
         return (
-          <Tooltip title={at ? `${s.hint}（在「${STAGE_LABEL[at.name] ?? at.name}」这一环）` : s.hint}>
+          <Tooltip title={at ? t("funnel.atStage", { hint: s.hint, name: STAGE_LABEL[at.name] ?? at.name }) : s.hint}>
             <Tag color={s.color}>{r.final_rank ? `#${r.final_rank} ${s.label}` : s.label}</Tag>
           </Tooltip>
         );
       },
     },
     {
-      title: "分段",
+      title: t("dataset.segment"),
       key: "segment",
       width: 300,
       render: (_: unknown, r: FunnelRow) =>
         r.deleted ? (
-          <Typography.Text type="secondary">（已删除）{r.segment_uuid.slice(0, 8)}</Typography.Text>
+          <Typography.Text type="secondary">{t("funnel.deletedSegment", { id: r.segment_uuid.slice(0, 8) })}</Typography.Text>
         ) : (
           <div style={{ fontSize: 12 }}>
             <div style={{ color: "var(--fg-3)" }}>
               {data.datasets.length > 1 && `${r.dataset_name} · `}
-              {r.document_name} · 第 {r.position} 段
+              {t("dataset.segmentOf", { document: r.document_name, position: r.position })}
             </div>
             {r.title_path.length > 0 && (
               <Tag color="blue" style={{ margin: "2px 0" }}>
@@ -94,7 +95,7 @@ export function RetrievalFunnel({ id }: { id: string }) {
               <div style={{ color: "var(--fg-3)" }}>{st.dataset_name}</div>
             )}
             <div style={{ color: "var(--fg-3)", fontWeight: "normal" }}>
-              {st.count} 个{st.elapsed_ms !== null && ` · ${Math.round(st.elapsed_ms)}ms`}
+              {t("funnel.stageCount", { count: st.count, ms: st.elapsed_ms !== null ? ` · ${Math.round(st.elapsed_ms)}ms` : "" })}
             </div>
           </div>
         </Tooltip>
@@ -107,7 +108,7 @@ export function RetrievalFunnel({ id }: { id: string }) {
         return (
           <div style={{ fontSize: 12, lineHeight: 1.4 }}>
             <b>#{c.rank}</b> {c.score.toFixed(3)}
-            {c.points > 1 && <div style={{ color: "var(--fg-3)" }}>{c.points} 个子块</div>}
+            {c.points > 1 && <div style={{ color: "var(--fg-3)" }}>{t("funnel.chunks", { count: c.points })}</div>}
           </div>
         );
       },
@@ -120,13 +121,13 @@ export function RetrievalFunnel({ id }: { id: string }) {
         <Typography.Text strong>{data.query}</Typography.Text>
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
           {METHOD_LABEL[data.config.search_method]} · top_k {data.config.top_k}
-          {data.config.score_threshold_enabled && ` · 阈值 ${data.config.score_threshold}`}
+          {data.config.score_threshold_enabled && t("funnel.threshold", { score: data.config.score_threshold })}
           {" · "}
           {data.latency_ms}ms · {data.source} · {relativeTime(data.created_at)}
         </Typography.Text>
         {data.trace_url ? (
           <a href={data.trace_url} target="_blank" rel="noreferrer" style={{ fontSize: 12 }}>
-            查看链路 ↗
+            {t("funnel.viewTrace")}
           </a>
         ) : (
           data.trace_id && (
@@ -147,7 +148,7 @@ export function RetrievalFunnel({ id }: { id: string }) {
         />
       )}
       {data.rows.length === 0 ? (
-        <Empty description="各路召回都没有候选" />
+        <Empty description={t("funnel.noCandidates")} />
       ) : (
         <DataTable
           inset
@@ -158,10 +159,7 @@ export function RetrievalFunnel({ id }: { id: string }) {
         />
       )}
       <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginTop: 8 }}>
-        每格是该分段在这一环的名次与分数（父子分段时取命中子块里最好的）；✕ 表示在这一环被去掉。
-        想要的分段不在表里 = 各路召回都没进候选（没召回）：多半是分段切得不好或问法与原文差异大，
-        可以试试混合检索、调大 top_k，或回到文档检查分段。
-        {data.truncated && " 候选过多，只列出前 200 个分段。"}
+        {t("funnel.note", { note: data.truncated ? t("funnel.truncatedNote") : "" })}
       </Typography.Paragraph>
     </div>
   );
@@ -171,5 +169,5 @@ function stageHint(attrs: Record<string, unknown>): string | undefined {
   const parts = Object.entries(attrs)
     .filter(([, v]) => v !== null && v !== undefined)
     .map(([k, v]) => `${k}: ${String(v)}`);
-  return parts.length ? parts.join("，") : undefined;
+  return parts.length ? parts.join(t("memory.actionSeparator")) : undefined;
 }

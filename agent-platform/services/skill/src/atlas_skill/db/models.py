@@ -5,7 +5,7 @@ from typing import Any
 from uuid import UUID
 
 from atlas_base import utcnow, uuid7
-from atlas_servicekit import JSONType, UTCDateTime, UUIDType
+from atlas_servicekit import JSONType, SpokenJSON, UTCDateTime, UUIDType
 from atlas_tenancy import TenantOwned
 from sqlalchemy import (
     BigInteger,
@@ -22,6 +22,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from ..errors import Conflict, Invalid
+from ..i18n import t
 from ..versions.report import ScanReport
 from ..versions.status import VersionStatus
 
@@ -85,7 +86,7 @@ class SkillVersion(TenantOwned, _Row, Base):
     file_count: Mapped[int] = mapped_column(Integer, nullable=False)
     has_scripts: Mapped[bool] = mapped_column(Boolean, nullable=False)
     files: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, nullable=False)
-    scan_result: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
+    scan_result: Mapped[dict[str, Any]] = mapped_column(SpokenJSON, nullable=False)
 
     uploaded_by: Mapped[str] = mapped_column(String(255), nullable=False)
     reviewed_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -148,12 +149,20 @@ class SkillVersion(TenantOwned, _Row, Base):
             "revoke": ((VersionStatus.PUBLISHED, VersionStatus.DISABLED), VersionStatus.REVOKED),
         }
         if action not in transitions:
-            raise Invalid(f"未知操作 {action!r}")
+            raise Invalid(t("version.unknownAction", action=repr(action)))
         allowed, target = transitions[action]
         if action == "revoke" and not reason:
-            raise Invalid("紧急下架必须写明原因")
+            raise Invalid(t("version.revokeNeedsReason"))
         if self.status not in allowed:
-            raise Conflict(f"{self.slug} v{self.version} 当前是 {self.status}，不能 {action}")
+            raise Conflict(
+                t(
+                    "version.wrongStatus",
+                    slug=self.slug,
+                    version=self.version,
+                    status=self.status,
+                    action=action,
+                )
+            )
         self.status, self.status_reason = target, reason
 
 
@@ -184,7 +193,7 @@ class MarketSkillVersion(_Row, Base):
     file_count: Mapped[int] = mapped_column(Integer, nullable=False)
     has_scripts: Mapped[bool] = mapped_column(Boolean, nullable=False)
     files: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, nullable=False)
-    scan_result: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
+    scan_result: Mapped[dict[str, Any]] = mapped_column(SpokenJSON, nullable=False)
     status_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     published_by: Mapped[str] = mapped_column(String(255), nullable=False)
     published_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)

@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from ..access import Action, MarketLevel
 from ..errors import Conflict
+from ..i18n import t
 from ..market.models import Category
 from ..projects.service import MissingWhat, RoleChange
 from ..structure import FlowStructure, StructureOut, structure_out
@@ -329,16 +330,16 @@ async def list_templates(
     }
     shown.update(await svc.templates.drafts([i for i in ids if i not in shown]))
     out: list[TemplateCardOut] = []
-    for t in rows:
-        s = shown[t.uuid].structure if t.uuid in shown else {}
+    for row in rows:
+        s = shown[row.uuid].structure if row.uuid in shown else {}
         nodes = s.get("nodes") or {}
         out.append(
             {
-                **template_out(t),
+                **template_out(row),
                 "summary": {
                     "steps": [nodes[n]["name"] for n in FlowStructure(s).node_ids() if n in nodes],
                     "has_form": bool((s.get("form") or {}).get("fields")),
-                    "projects": used.get(t.uuid, []),
+                    "projects": used.get(row.uuid, []),
                 },
             }
         )
@@ -453,7 +454,7 @@ async def get_version(
                 "structure": structure_out(v.structure),
                 "note": v.note,
             }
-    raise Conflict("VERSION_NOT_FOUND", "没有这个版本")
+    raise Conflict("VERSION_NOT_FOUND", t("template.noVersion"))
 
 
 class MarketIn(BaseModel):
@@ -700,7 +701,7 @@ async def unbind_template(
     await access.require(p, Action.FLOW_CONFIG, pr.team_uuid)
     running = (await svc.process.running_counts([pr.uuid]))[pr.uuid].get(template_id, 0)
     if running:
-        raise Conflict("TEMPLATE_IN_USE", f"还有 {running} 条用这个模板的流程在跑，跑完再解绑")
+        raise Conflict("TEMPLATE_IN_USE", t("project.templateInUse", count=running))
     await svc.projects.unbind(pr.uuid, template_id, actor=p.uid)
     return {"ok": True}
 

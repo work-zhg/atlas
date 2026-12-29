@@ -7,13 +7,16 @@ from typing import Any, TypedDict
 from uuid import UUID
 
 from atlas_appconfig import AppConfig, ConfigRoutes, ConfigScope
+from atlas_base import said
 from atlas_jobs import JobRoutes, JobScheduler
 from atlas_tenancy import PurgeReport, TenantScope
 from fastapi import APIRouter, FastAPI, HTTPException, Request
 
 from .guard import OpsGuard
+from .i18n import t
 from .lifecycle import Rejected, TenantLifecycle
 from .setup import SetupContext, SetupItemOut, SetupOutcomeOut, SetupRunner, TenantBasics
+from .stamp import OperatorStamp
 
 __all__ = ["PREFIX", "OpsRoutes"]
 
@@ -54,7 +57,13 @@ class OpsRoutes:
         self.router.add_api_route("/tenant-setup", self.setup_items, methods=["GET"])
         if config is not None:
             self.router.include_router(
-                ConfigRoutes(config, guard, scope=ConfigScope.SYSTEM, prefix="/configs").router
+                ConfigRoutes(
+                    config,
+                    guard,
+                    scope=ConfigScope.SYSTEM,
+                    prefix="/configs",
+                    who=OperatorStamp.shown,
+                ).router
             )
         if jobs is not None:
             jobs.share(lifecycle.job_board())
@@ -93,7 +102,7 @@ class OpsRoutes:
                 await self._lifecycle.create(tenant_uuid, body.params)
                 outcomes = await self._setup.run(self._lifecycle.setup_items, ctx, body.setup)
         except Rejected as exc:
-            raise HTTPException(409, str(exc)) from exc
+            raise HTTPException(409, said(exc)) from exc
         return {"tenant_uuid": str(tenant_uuid), "setup": [o.view() for o in outcomes]}
 
     async def delete(self, tenant_uuid: UUID, request: Request) -> TenantPurgeOut:
@@ -107,7 +116,7 @@ class OpsRoutes:
         try:
             report = await self._lifecycle.delete(tenant_uuid)
         except Rejected as exc:
-            raise HTTPException(409, str(exc)) from exc
+            raise HTTPException(409, said(exc)) from exc
         return _report_out(report)
 
 
@@ -127,21 +136,20 @@ def _create_body(body: bytes) -> _CreateBody:
     try:
         value = json.loads(body)
     except ValueError as exc:
-        raise HTTPException(422, "创建请求不是合法的 JSON") from exc
+        raise HTTPException(422, t("create.notJson")) from exc
     if not isinstance(value, dict):
-        raise HTTPException(422, "创建请求必须是 JSON 对象")
+        raise HTTPException(422, t("create.notObject"))
     unknown = sorted(set(value) - _CREATE_FIELDS)
     if unknown:
-        fields = ", ".join(unknown)
-        raise HTTPException(422, f"创建请求里有不认识的字段：{fields}（参数放在 params 里）")
+        raise HTTPException(422, t("create.unknownFields", fields=unknown))
     params = value.get("params") or {}
     if not isinstance(params, dict):
-        raise HTTPException(422, "params 必须是 JSON 对象")
+        raise HTTPException(422, t("create.paramsNotObject"))
     setup = value.get("setup") or {}
     if not isinstance(setup, dict) or not all(isinstance(v, bool) for v in setup.values()):
-        raise HTTPException(422, "setup 必须是「初始化项编码 → true / false」")
+        raise HTTPException(422, t("create.setupShape"))
     try:
         basics = TenantBasics.parse(value.get("basics"))
     except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
+        raise HTTPException(422, said(exc)) from exc
     return _CreateBody(params, setup, basics)

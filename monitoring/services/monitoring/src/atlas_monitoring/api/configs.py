@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Mapping
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, TypedDict
 from uuid import UUID
 
-from atlas_base import iso
+from atlas_base import iso, said
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
+from ..alerts import about, annotated
 from ..configs import (
     Config,
     ConfigState,
@@ -20,6 +20,7 @@ from ..configs import (
     Value,
     condition_text,
 )
+from ..i18n import t
 from ..metrics import Cell, Metric, Row, Source
 from ..release import Release, ReleaseAction, ReleaseStatus
 from ..rules import ExpressionError, ValueName, parse, to_text
@@ -277,9 +278,9 @@ class ConfigureRoutes:
                     continue
                 data.append(
                     {
-                        "name": rule["name"],
+                        "name": annotated(rule.get("annotations") or {}, "title", rule["name"]),
                         "level": str(labels.get("severity", "")),
-                        "summary": _explained(rule.get("annotations") or {}),
+                        "summary": about(rule.get("annotations") or {}),
                         "query": rule["query"],
                         "hold_seconds": int(rule.get("duration", 0)),
                         "firing": rule.get("state") == "firing",
@@ -292,7 +293,7 @@ class ConfigureRoutes:
         try:
             return {"text": to_text(parse(body.expression, names), names), "error": None}
         except ExpressionError as exc:
-            return {"text": "", "error": str(exc)}
+            return {"text": "", "error": said(exc)}
 
     async def preview(self, body: PreviewIn) -> PreviewOut:
         m = self._m
@@ -360,10 +361,6 @@ class ConfigureRoutes:
         return _release(await self._m.releases.disable(config_uuid, who))
 
 
-def _explained(annotations: Mapping[str, Any]) -> str:
-    return str(annotations.get("description") or annotations.get("summary") or "")
-
-
 def _printable(row: Row) -> dict[str, Cell]:
     return {
         k: str(v) if isinstance(v, float) and not math.isfinite(v) else v for k, v in row.items()
@@ -374,7 +371,7 @@ def condition_of(definition: Definition, rule: Rule) -> str:
     try:
         return condition_text(definition, rule)
     except ExpressionError:
-        return rule.expression or "未设置"
+        return rule.expression or t("rule.unset")
 
 
 def _collect(metric: Metric | None) -> CollectOut | None:
@@ -386,7 +383,7 @@ def _collect(metric: Metric | None) -> CollectOut | None:
         "data_at": iso(metric.data_at) if metric.data_at else None,
         "elapsed_ms": metric.elapsed_ms,
         "failures": metric.failures,
-        "error": metric.error,
+        "error": metric.problem,
         "series": metric.series,
     }
 
@@ -396,7 +393,7 @@ def _release(release: Release) -> ReleaseOut:
         "action": ReleaseAction(release.action),
         "status": ReleaseStatus(release.status),
         "author": release.author,
-        "reason": release.reason,
+        "reason": release.why,
         "started_at": iso(release.created_at),
         "finished_at": iso(release.finished_at) if release.finished_at else None,
     }
@@ -409,7 +406,7 @@ def _release_or_none(release: Release | None) -> ReleaseOut | None:
 def _version(row: ConfigVersion) -> VersionOut:
     return {
         "version": row.version,
-        "summary": row.summary,
+        "summary": row.changes,
         "author": row.author,
         "created_at": iso(row.created_at),
         "definition": row.read(),

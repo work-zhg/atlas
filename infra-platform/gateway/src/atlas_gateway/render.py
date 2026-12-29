@@ -25,12 +25,21 @@ SCRUB_HEADERS = (
 )
 
 _ERRORS = (
-    (413, "PAYLOAD_TOO_LARGE", "上传的内容太大"),
-    (500, "GATEWAY_ERROR", "系统忙不过来了，请稍后再试"),
-    (502, "UPSTREAM_UNAVAILABLE", "系统忙不过来了，请稍后再试"),
-    (503, "UPSTREAM_UNAVAILABLE", "系统忙不过来了，请稍后再试"),
-    (504, "UPSTREAM_TIMEOUT", "系统忙不过来了，请稍后再试"),
+    (413, "PAYLOAD_TOO_LARGE", "request.tooLarge"),
+    (500, "GATEWAY_ERROR", "request.systemBusy"),
+    (502, "UPSTREAM_UNAVAILABLE", "request.systemBusy"),
+    (503, "UPSTREAM_UNAVAILABLE", "request.systemBusy"),
+    (504, "UPSTREAM_TIMEOUT", "request.systemBusy"),
 )
+
+
+def _translations() -> dict[str, dict[str, str]]:
+    locales = resources.files("atlas_gateway") / "locales"
+    return {
+        f.name.removesuffix(".json"): json.loads(f.read_text(encoding="utf-8"))
+        for f in sorted(locales.iterdir(), key=lambda p: p.name)
+        if f.name.endswith(".json")
+    }
 
 
 def error_body(code: str, message: str, request_id: str = "$request_id") -> str:
@@ -52,6 +61,35 @@ class _Error:
     body: str
 
 
+def _quoted(text: str) -> str:
+    return json.dumps(text, ensure_ascii=False)[1:-1].replace("\\", "\\\\").replace("'", "\\'")
+
+
+class _Says:
+    def __init__(self, translations: dict[str, dict[str, str]], source: str) -> None:
+        self._translations = translations
+        self._source = source
+        self._variables: dict[str, str] = {}
+
+    def body(self, code: str, key: str) -> str:
+        variable = self._variables.setdefault(key, f"gw_say_{code.lower()}")
+        return error_body(code, f"${variable}")
+
+    def all(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "variable": variable,
+                "source": _quoted(self._translations[self._source][key]),
+                "translations": [
+                    (code, _quoted(texts[key]))
+                    for code, texts in self._translations.items()
+                    if code != self._source and key in texts
+                ],
+            }
+            for key, variable in self._variables.items()
+        ]
+
+
 def _env() -> Environment:
     templates = resources.files("atlas_gateway") / "templates"
     return Environment(
@@ -67,6 +105,7 @@ def _env() -> Environment:
 class ConfigRenderer:
     def __init__(self, table: RouteTable) -> None:
         self.table = table
+        self.translations = _translations()
 
     def lua_settings(self) -> dict[str, Any]:
         s = self.table.settings
@@ -97,6 +136,14 @@ class ConfigRenderer:
                 "kid_refetch_gap": s.jwks.kid_refetch_gap,
                 "timeout_ms": s.jwks.timeout_ms,
             },
+            "locales": {
+                **asdict(s.locales),
+                "addr": s.ingress_host,
+                "port": s.ingress_port,
+                "host": s.internal_host(s.jwks.service),
+                "timeout_ms": s.jwks.timeout_ms,
+            },
+            "texts": self.translations,
             "ban": {
                 "window": s.ban.window,
                 "threshold": s.ban.threshold,
@@ -119,6 +166,7 @@ class ConfigRenderer:
         tls_sites = [
             site for site in self.table.sites if tls_hosts is None or site.host in tls_hosts
         ]
+        says = _Says(self.translations, s.locales.source)
         ctx = {
             "s": s,
             "install_dir": install_dir.rstrip("/"),
@@ -128,10 +176,11 @@ class ConfigRenderer:
             "redirects": self.table.redirects,
             "scrub_headers": SCRUB_HEADERS,
             "forbidden": FORBIDDEN_SEGMENTS,
-            "errors": [_Error(st, error_body(code, msg)) for st, code, msg in _ERRORS],
-            "invalid_path": error_body("INVALID_PATH", "请求路径不合法"),
-            "not_found": error_body("NOT_FOUND", "没有这个地址"),
+            "errors": [_Error(st, says.body(code, key)) for st, code, key in _ERRORS],
+            "invalid_path": says.body("INVALID_PATH", "request.invalidPath"),
+            "not_found": says.body("NOT_FOUND", "request.notFound"),
         }
+        ctx["says"] = says.all()
         out.mkdir(parents=True, exist_ok=True)
         written: list[Path] = []
 

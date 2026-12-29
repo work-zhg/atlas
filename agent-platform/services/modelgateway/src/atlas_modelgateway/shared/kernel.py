@@ -8,6 +8,7 @@ from enum import StrEnum
 from typing import Any, Literal, Protocol
 from uuid import UUID
 
+from ..i18n import t
 from .params import ParamSpec, ParamStyle, Rendered, render
 
 __all__ = [
@@ -71,7 +72,14 @@ class Interface(StrEnum):
 
     @property
     def label(self) -> str:
-        return {Interface.CHAT: "对话", Interface.EMBEDDING: "向量", Interface.RERANK: "重排"}[self]
+        return _INTERFACE_LABELS[self]
+
+
+_INTERFACE_LABELS = {
+    Interface.CHAT: t("interface.chat"),
+    Interface.EMBEDDING: t("interface.embedding"),
+    Interface.RERANK: t("interface.reranking"),
+}
 
 
 class Egress(StrEnum):
@@ -320,18 +328,18 @@ class ErrorCategory(StrEnum):
 
 
 _LABELS = {
-    ErrorCategory.KEY_INVALID: "Key 无效",
-    ErrorCategory.MODEL_FORBIDDEN: "没有这个模型的权限",
-    ErrorCategory.BEYOND_CAPABILITY: "超出模型能力",
-    ErrorCategory.FORMAT_UNSUPPORTED: "模型不支持这种格式",
-    ErrorCategory.BAD_REQUEST: "请求有误",
-    ErrorCategory.CONTEXT_LENGTH_EXCEEDED: "超过上下文长度",
-    ErrorCategory.KEY_LIMIT: "Key 用到上限",
-    ErrorCategory.MODEL_BUSY: "模型正忙（限流）",
-    ErrorCategory.NO_ROUTE: "没有可用线路",
-    ErrorCategory.UPSTREAM_ERROR: "供应商出错",
-    ErrorCategory.UPSTREAM_TIMEOUT: "供应商超时",
-    ErrorCategory.INTERRUPTED: "中途断开",
+    ErrorCategory.KEY_INVALID: t("problem.keyInvalid"),
+    ErrorCategory.MODEL_FORBIDDEN: t("problem.noModelAccess"),
+    ErrorCategory.BEYOND_CAPABILITY: t("problem.beyondAbility"),
+    ErrorCategory.FORMAT_UNSUPPORTED: t("problem.formatUnsupported"),
+    ErrorCategory.BAD_REQUEST: t("problem.badRequest"),
+    ErrorCategory.CONTEXT_LENGTH_EXCEEDED: t("problem.tooLong"),
+    ErrorCategory.KEY_LIMIT: t("problem.keyLimit"),
+    ErrorCategory.MODEL_BUSY: t("problem.busy"),
+    ErrorCategory.NO_ROUTE: t("problem.noRoute"),
+    ErrorCategory.UPSTREAM_ERROR: t("problem.vendorError"),
+    ErrorCategory.UPSTREAM_TIMEOUT: t("problem.vendorTimeout"),
+    ErrorCategory.INTERRUPTED: t("problem.interrupted"),
 }
 
 _STATUS = {
@@ -375,6 +383,6 @@ class GatewayError(Exception):
     def context_length_exceeded(cls, reason: str, *, detail: str = "") -> GatewayError:
         return cls(
             ErrorCategory.CONTEXT_LENGTH_EXCEEDED,
-            f"prompt is too long（输入超过了模型的上下文长度）：{reason}",
+            t("problem.promptTooLong", reason=reason),
             detail=detail,
         )

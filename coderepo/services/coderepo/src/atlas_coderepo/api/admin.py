@@ -11,6 +11,7 @@ from ..access.control import AccessControl
 from ..accounts import LinkState
 from ..errors import CodeRepoError, NotFound, Unavailable
 from ..grants import ActorRef
+from ..i18n import t
 from ..instances import Capability, ConnectSpec, Instance, InstancePatch, ProjectKind, ProjectRef
 from ..keys import KeyService
 from ..wiring import CodeRepo
@@ -125,7 +126,7 @@ def _spec(body: TestIn) -> ConnectSpec:
 async def test_new(
     body: TestIn, actor: AdminActorDep, cr: CodeRepoDep, session: SessionDep
 ) -> HostInfoOut:
-    require_all(actor, Level.WRITE, what="接入实例")
+    require_all(actor, Level.WRITE, what=t("action.connect"))
     return HostInfoOut.of(await cr.registry(session).test_spec(_spec(body)))
 
 
@@ -133,7 +134,7 @@ async def test_new(
 async def connect(
     body: ConnectIn, actor: AdminActorDep, cr: CodeRepoDep, session: SessionDep
 ) -> InstanceOut:
-    require_all(actor, Level.WRITE, what="接入实例")
+    require_all(actor, Level.WRITE, what=t("action.connect"))
     inst = await cr.registry(session).connect(_spec(body), actor.uid)
     await cr.uc.register_instance(actor.uid, actor.tenant_uuid, inst.instance_uuid, inst.name)
     cr.access.forget(actor.uid, actor.tenant_uuid)
@@ -154,7 +155,7 @@ async def get_instance(
 async def patch_instance(
     instance_uuid: UUID, body: PatchIn, actor: AdminActorDep, cr: CodeRepoDep, session: SessionDep
 ) -> InstanceOut:
-    require(actor, instance_uuid, Level.OWNER, what="改实例设置")
+    require(actor, instance_uuid, Level.OWNER, what=t("action.changeSettings"))
     registry = cr.registry(session)
     inst = await registry.get(instance_uuid)
     renamed = body.name is not None and body.name.strip() != inst.name
@@ -172,7 +173,7 @@ async def replace_credential(
     cr: CodeRepoDep,
     session: SessionDep,
 ) -> HostInfoOut:
-    require(actor, instance_uuid, Level.OWNER, what="换令牌")
+    require(actor, instance_uuid, Level.OWNER, what=t("action.replaceToken"))
     registry = cr.registry(session)
     inst = await registry.get(instance_uuid)
     info = await registry.replace_credential(
@@ -185,7 +186,7 @@ async def replace_credential(
 async def test_instance(
     instance_uuid: UUID, actor: AdminActorDep, cr: CodeRepoDep, session: SessionDep
 ) -> HostInfoOut:
-    require(actor, instance_uuid, Level.READ, what="测试连接")
+    require(actor, instance_uuid, Level.READ, what=t("action.testConnection"))
     registry = cr.registry(session)
     return HostInfoOut.of(await registry.test(await registry.get(instance_uuid)))
 
@@ -194,7 +195,7 @@ async def test_instance(
 async def disconnect(
     instance_uuid: UUID, actor: AdminActorDep, cr: CodeRepoDep, session: SessionDep
 ) -> Response:
-    require(actor, instance_uuid, Level.OWNER, what="断开实例")
+    require(actor, instance_uuid, Level.OWNER, what=t("action.disconnect"))
     registry = cr.registry(session)
     await registry.disconnect(await registry.get(instance_uuid))
     await session.commit()
@@ -363,7 +364,7 @@ async def members(
 
     成员目录按租户缓存着（见 MemberDirectory），筛选、分页在内存里做。
     """
-    require(actor, instance_uuid, Level.READ, what="看成员")
+    require(actor, instance_uuid, Level.READ, what=t("action.viewMembers"))
     await _instance(cr, session, instance_uuid)
     accounts = {a.subject_uid: a for a in await cr.accounts(session).of_instance(instance_uuid)}
     people = {m.uid: m for m in await cr.directory.members()}
@@ -408,12 +409,12 @@ async def members(
 async def member_detail(
     instance_uuid: UUID, uid: str, actor: AdminActorDep, cr: CodeRepoDep, session: SessionDep
 ) -> MemberDetailOut:
-    require(actor, instance_uuid, Level.READ, what="看成员")
+    require(actor, instance_uuid, Level.READ, what=t("action.viewMembers"))
     accounts = cr.accounts(session)
     inst = await accounts.registry.get(instance_uuid)
     m = await cr.directory.member(uid)
     if m is None:
-        raise NotFound("SUBJECT_NOT_FOUND", "用户中心里没有这个成员")
+        raise NotFound("SUBJECT_NOT_FOUND", t("member.missing"))
     out = MemberDetailOut(subject=await subject_out(m, cr.directory))
     acc = await accounts.account_of(instance_uuid, uid)
     if acc is not None:
@@ -426,7 +427,7 @@ async def member_detail(
         remote = await host.user(acc.remote_user_id)
         out.remote = RemoteUserOut.of(remote) if remote else None
         if remote is None:
-            out.error = f"{inst.name} 上已经没有 @{acc.username} 这个账号了"
+            out.error = t("account.goneFrom", instance=inst.title, username=acc.username)
         elif inst.can(Capability.MANAGE_KEYS) and acc.link_state is LinkState.LINKED:
             out.keys = [
                 KeyOut.of(k) for k in await KeyService(accounts.registry, accounts).list(inst, uid)
@@ -455,7 +456,7 @@ async def create_account(
     cr: CodeRepoDep,
     session: SessionDep,
 ) -> AccountOut:
-    inst = await _write_instance(cr, session, actor, instance_uuid, "创建账号")
+    inst = await _write_instance(cr, session, actor, instance_uuid, t("action.createAccount"))
     acc = await cr.accounts(session).create(inst, uid, actor.uid, body.username or None)
     return AccountOut.of(acc)
 
@@ -469,7 +470,7 @@ async def link_account(
     cr: CodeRepoDep,
     session: SessionDep,
 ) -> AccountOut:
-    inst = await _write_instance(cr, session, actor, instance_uuid, "关联账号")
+    inst = await _write_instance(cr, session, actor, instance_uuid, t("action.linkAccount"))
     return AccountOut.of(await cr.accounts(session).link(inst, uid, body.remote_user_id, actor.uid))
 
 
@@ -482,7 +483,7 @@ async def invite_account(
     cr: CodeRepoDep,
     session: SessionDep,
 ) -> AccountOut:
-    inst = await _write_instance(cr, session, actor, instance_uuid, "邀请")
+    inst = await _write_instance(cr, session, actor, instance_uuid, t("action.invite"))
     return AccountOut.of(await cr.accounts(session).invite(inst, uid, body.username, actor.uid))
 
 
@@ -490,7 +491,7 @@ async def invite_account(
 async def unlink_account(
     instance_uuid: UUID, uid: str, actor: AdminActorDep, cr: CodeRepoDep, session: SessionDep
 ) -> Response:
-    await _write_instance(cr, session, actor, instance_uuid, "解除关联")
+    await _write_instance(cr, session, actor, instance_uuid, t("action.unlinkAccount"))
     accounts = cr.accounts(session)
     acc = await accounts.account_of(instance_uuid, uid)
     if acc is not None:
@@ -502,11 +503,11 @@ async def unlink_account(
 async def block_account(
     instance_uuid: UUID, uid: str, actor: AdminActorDep, cr: CodeRepoDep, session: SessionDep
 ) -> Response:
-    inst = await _write_instance(cr, session, actor, instance_uuid, "停用账号")
+    inst = await _write_instance(cr, session, actor, instance_uuid, t("action.blockAccount"))
     accounts = cr.accounts(session)
     acc = await accounts.account_of(instance_uuid, uid)
     if acc is None:
-        raise NotFound("ACCOUNT_NOT_FOUND", "他在这个实例上没有账号")
+        raise NotFound("ACCOUNT_NOT_FOUND", t("account.memberHasNone"))
     await accounts.block(inst, acc.remote_user_id)
     return Response(status_code=204)
 
@@ -522,7 +523,7 @@ async def add_key(
     cr: CodeRepoDep,
     session: SessionDep,
 ) -> KeyOut:
-    inst = await _write_instance(cr, session, actor, instance_uuid, "添加公钥")
+    inst = await _write_instance(cr, session, actor, instance_uuid, t("action.addKey"))
     return KeyOut.of(await cr.keys(session).add(inst, uid, body.public_key, body.title))
 
 
@@ -535,7 +536,7 @@ async def remove_key(
     cr: CodeRepoDep,
     session: SessionDep,
 ) -> Response:
-    inst = await _write_instance(cr, session, actor, instance_uuid, "删除公钥")
+    inst = await _write_instance(cr, session, actor, instance_uuid, t("action.deleteKey"))
     await cr.keys(session).remove(inst, uid, key_id)
     return Response(status_code=204)
 
@@ -544,7 +545,7 @@ async def remove_key(
 async def candidates(
     instance_uuid: UUID, actor: AdminActorDep, cr: CodeRepoDep, session: SessionDep
 ) -> list[CandidateOut]:
-    require(actor, instance_uuid, Level.READ, what="看邮箱匹配")
+    require(actor, instance_uuid, Level.READ, what=t("action.viewEmailMatches"))
     accounts = cr.accounts(session)
     inst = await accounts.registry.get(instance_uuid)
     pairs = await accounts.candidates(inst)
@@ -556,7 +557,7 @@ async def candidates(
 async def confirm(
     instance_uuid: UUID, body: ConfirmIn, actor: AdminActorDep, cr: CodeRepoDep, session: SessionDep
 ) -> list[AccountOut]:
-    inst = await _write_instance(cr, session, actor, instance_uuid, "确认邮箱匹配")
+    inst = await _write_instance(cr, session, actor, instance_uuid, t("action.confirmEmailMatch"))
     created = await cr.accounts(session).confirm(
         inst, [(p.remote_user_id, p.subject_uid) for p in body.pairs], actor.uid
     )
@@ -567,7 +568,7 @@ async def confirm(
 async def reject(
     instance_uuid: UUID, body: PairIn, actor: AdminActorDep, cr: CodeRepoDep, session: SessionDep
 ) -> Response:
-    inst = await _write_instance(cr, session, actor, instance_uuid, "否认邮箱匹配")
+    inst = await _write_instance(cr, session, actor, instance_uuid, t("action.rejectEmailMatch"))
     await cr.accounts(session).reject(inst, body.remote_user_id, body.subject_uid, actor.uid)
     return Response(status_code=204)
 
@@ -581,7 +582,7 @@ async def unmatched(
     q: Annotated[str | None, Query(max_length=100, description="用户名或邮箱里有这几个字")] = None,
     cursor: Annotated[int, Query(ge=1, description="上一页的 next_cursor")] = 1,
 ) -> UnmatchedPageOut:
-    require(actor, instance_uuid, Level.READ, what="看对不上的账号")
+    require(actor, instance_uuid, Level.READ, what=t("action.viewUnmatched"))
     accounts = cr.accounts(session)
     inst = await accounts.registry.get(instance_uuid)
     found = await accounts.unmatched(inst, q=(q or "").strip() or None, page=cursor)
@@ -601,7 +602,7 @@ async def link_unmatched(
     cr: CodeRepoDep,
     session: SessionDep,
 ) -> AccountOut:
-    inst = await _write_instance(cr, session, actor, instance_uuid, "关联账号")
+    inst = await _write_instance(cr, session, actor, instance_uuid, t("action.linkAccount"))
     return AccountOut.of(
         await cr.accounts(session).link(inst, body.subject_uid, remote_user_id, actor.uid)
     )
@@ -615,7 +616,7 @@ async def block_unmatched(
     cr: CodeRepoDep,
     session: SessionDep,
 ) -> Response:
-    inst = await _write_instance(cr, session, actor, instance_uuid, "停用账号")
+    inst = await _write_instance(cr, session, actor, instance_uuid, t("action.blockAccount"))
     await cr.accounts(session).block(inst, remote_user_id)
     return Response(status_code=204)
 

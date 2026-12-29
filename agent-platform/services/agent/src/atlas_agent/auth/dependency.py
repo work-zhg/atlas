@@ -10,6 +10,7 @@ from starlette.requests import HTTPConnection
 
 from ..db.session import SessionDep
 from ..errors import Unauthorized
+from ..i18n import t
 from ..outbound import CallIdentity, use_identity
 from ..settings import Settings, get_settings
 from .principal import HUMAN_CALLERS, Principal
@@ -31,7 +32,7 @@ def _uuid(raw: str | None) -> UUID | None:
     try:
         return UUID(raw.strip())
     except ValueError as exc:
-        raise Unauthorized("身份请求头格式错误") from exc
+        raise Unauthorized(t("auth.badHeader")) from exc
 
 
 async def current_principal(
@@ -46,7 +47,7 @@ async def calling_app(request: Request) -> str:
     caller = (request.headers.get("x-caller-app") or "").strip()
     tenant = parse_tenant(request.headers.get("x-tenant-id"))
     if not caller or caller in HUMAN_CALLERS or tenant is None:
-        raise Unauthorized("只有业务应用能调这个接口：请求头要有 X-Caller-App 和 X-Tenant-Id")
+        raise Unauthorized(t("internal.appsOnly"))
     TenantScope.bind(tenant)
     return caller
 
@@ -57,7 +58,7 @@ async def principal_of(
     h = conn.headers
     uid = _uuid(h.get("x-uid"))
     if uid is None:
-        raise Unauthorized("请先登录")
+        raise Unauthorized(t("common.signInFirst"))
     auth_uid = _uuid(h.get("x-auth-uid")) or uid
     tenant = (h.get("x-tenant-id") or "").strip() or None
     caller = (h.get("x-caller-app") or "").strip() or "unknown"

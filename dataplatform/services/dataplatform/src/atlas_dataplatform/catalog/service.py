@@ -10,6 +10,7 @@ from atlas_kmsclient import KmsClient, KmsError
 
 from ..db.session import Sessions
 from ..errors import Invalid, NotFound, Unavailable
+from ..i18n import t
 from ..warehouse import Span, Zone
 from .definitions import SNAPSHOT_THIN_AFTER_DAYS, Topics, TransformFile
 from .graph import CatalogProblem, TaskDef, TaskGraph
@@ -65,13 +66,15 @@ class CatalogService:
         try:
             views = await self.reader.manifest(spec)
         except SourceError as exc:
-            raise Invalid("SOURCE_UNREADABLE", f"读取导出清单失败：{exc.message}") from exc
+            raise Invalid(
+                "SOURCE_UNREADABLE", t("source.manifestFailed", message=exc.message)
+            ) from exc
         if not views:
-            raise Invalid("MANIFEST_EMPTY", f"{spec.code} 的导出清单为空")
+            raise Invalid("MANIFEST_EMPTY", t("source.emptyManifest", source=spec.code))
         try:
             sealed = await self._kms.encrypt(self._kms_key, spec.password)
         except KmsError as exc:
-            raise Unavailable("KMS_UNAVAILABLE", "密钥管理暂时不可用，请稍后重试") from exc
+            raise Unavailable("KMS_UNAVAILABLE", t("kms.unavailable")) from exc
         async with self._sessions() as s, s.begin():
             source_uuid = await CatalogRepository(s).save_source(
                 {
@@ -96,16 +99,14 @@ class CatalogService:
         async with self._sessions() as s:
             row = await CatalogRepository(s).source(source_uuid)
         if row is None:
-            raise NotFound("SOURCE_NOT_FOUND", "业务库不存在")
+            raise NotFound("SOURCE_NOT_FOUND", t("source.missing"))
         return await self._spec(row)
 
     async def _spec(self, row: DataSource) -> SourceSpec:
         try:
             password = (await self._kms.decrypt(row.password_kms)).get_secret_value()
         except KmsError as exc:
-            raise SourceError(
-                f"{row.code} 的密码解密失败（密钥管理不可用）", retryable=True
-            ) from exc
+            raise SourceError(t("source.passwordFailed", source=row.code), retryable=True) from exc
         return SourceSpec(row.code, row.host, row.port, row.database_name, row.account, password)
 
     async def refresh_sources(self) -> list[RefreshNote]:
@@ -140,18 +141,16 @@ class CatalogService:
         for view in views:
             code = _ods_name(view.view)
             if owners.get(code, source.source_uuid) != source.source_uuid:
-                notes.append(
-                    RefreshNote(
-                        source.code, view.view, f"{code} 已由其他业务库导出，请修改视图名称"
-                    )
-                )
+                notes.append(RefreshNote(source.code, view.view, t("source.viewTaken", code=code)))
                 continue
             table, change = _ods_table(view, known.get(code))
             if change.describe():
                 notes.append(RefreshNote(source.code, view.view, change.describe()))
             if view.unsupported:
-                cols = ", ".join(f"{n}（{t}）" for n, t in view.unsupported)
-                notes.append(RefreshNote(source.code, view.view, f"不支持以下列的类型：{cols}"))
+                cols = [f"{name} ({kind})" for name, kind in view.unsupported]
+                notes.append(
+                    RefreshNote(source.code, view.view, t("source.unsupportedTypes", cols=cols))
+                )
             table_uuid = await repo.save_table(table)
             await repo.save_task(
                 code,
@@ -168,16 +167,17 @@ class CatalogService:
         gone = await repo.disable_others(
             TaskKind.SYNC, [_ods_name(v.view) for v in views], source_uuid=source.source_uuid
         )
-        return notes + [
-            RefreshNote(source.code, None, f"导出清单中已无 {c}，停止同步") for c in gone
-        ]
+        return notes + [RefreshNote(source.code, None, t("source.stopped", table=c)) for c in gone]
 
     async def schema_change(self, task: TaskDef, source: SourceSpec) -> SchemaChange:
         assert task.export_view is not None
         views = {v.view: v for v in await self.reader.manifest(source)}
         view = views.get(task.export_view)
         if view is None:
-            raise SourceError(f"{source.code} 的导出清单中已无 {task.export_view}", retryable=False)
+            raise SourceError(
+                t("source.viewGone", source=source.code, export_view=task.export_view),
+                retryable=False,
+            )
         return ColumnPolicy.judge([c for c in task.table.columns if c != BIZ_DATE], view.columns)
 
     def problems(self) -> list[str]:

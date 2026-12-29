@@ -23,6 +23,7 @@ from sqlalchemy import Table, delete, func, select
 
 from ..db.models import BrowserLogin
 from ..errors import CapabilityUnavailable
+from ..i18n import t
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -190,7 +191,7 @@ class KeyRing:
 
     def current(self) -> tuple[int, bytes]:
         if not self._keys:
-            raise BrowserNotConfigured("没有配置登录态的加密密钥（BROWSER_STATE_KEYS）")
+            raise BrowserNotConfigured(t("browser.noStateKeys"))
         version = max(self._keys)
         return version, self._keys[version]
 
@@ -198,7 +199,7 @@ class KeyRing:
         try:
             return self._keys[version]
         except KeyError as exc:
-            raise BrowserNotConfigured(f"登录态密钥版本 {version} 不在当前配置里") from exc
+            raise BrowserNotConfigured(t("browser.stateKeyVersion", version=version)) from exc
 
 
 @dataclass(frozen=True)

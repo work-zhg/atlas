@@ -13,6 +13,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 
 from ..db.models import Thread
 from ..db.session import fetch_one
+from ..i18n import t
 from ..sandbox.base.execution.channels import ChannelUnavailable, SandboxChannels
 from ..sandbox.base.lifecycle.runtime import SandboxGone
 from .daemon import DaemonClient, DaemonError, ViewKey
@@ -37,13 +38,13 @@ VIEW_PATH = "/websockify"
 
 
 class CloseReason(Enum):
-    NOT_OWNER = (4403, "只有会话的创建人能看浏览器画面")
-    NO_BROWSER = (4404, "浏览器没在运行")
-    NO_SCREEN = (4404, "这个对话还没用过浏览器")
-    SANDBOX_GONE = (4410, "沙箱已经不在了")
-    UPSTREAM_CLOSED = (4502, "浏览器画面断开了")
-    DEVICE_OFFLINE = (4503, "你的电脑不在线")
-    DEVICE_REFUSED = (4403, "这台电脑不允许远程查看浏览器画面")
+    NOT_OWNER = (4403, t("browser.viewCreatorOnly"))
+    NO_BROWSER = (4404, t("browser.notRunning"))
+    NO_SCREEN = (4404, t("browser.neverUsed"))
+    SANDBOX_GONE = (4410, t("sandbox.gone"))
+    UPSTREAM_CLOSED = (4502, t("browser.viewClosed"))
+    DEVICE_OFFLINE = (4503, t("device.yoursOffline"))
+    DEVICE_REFUSED = (4403, t("device.viewRefused"))
 
     @property
     def code(self) -> int:
@@ -230,6 +231,8 @@ class DeviceView:
 def device_close(code: int | None, reason: str) -> CloseReason:
     if code == 4403:
         return CloseReason.DEVICE_REFUSED
+    if code == 4405:
+        return CloseReason.NO_BROWSER
     if code == 4404:
         return CloseReason.NO_BROWSER if "没在运行" in reason else CloseReason.NO_SCREEN
     if code == 1001:

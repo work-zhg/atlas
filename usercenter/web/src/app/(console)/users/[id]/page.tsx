@@ -8,6 +8,7 @@ import type { MenuProps } from "antd";
 import Link from "next/link";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { AppIcon, LevelTag, StatusTag } from "@/components/common";
 import { UserForm } from "@/components/UserForm";
 import { useUserActions } from "@/components/userActions";
@@ -45,11 +46,11 @@ export default function UserDetailPage() {
   if (!u) return user.error ? <ErrorBox error={user.error} onRetry={() => void user.refetch()} /> : <Card loading />;
 
   const more: MenuProps["items"] = [
-    can("user:disable") && u.status === "locked" && { key: "unlock", icon: <Icon name="unlock" size={14} />, label: "解锁", onClick: () => void actions.unlock(u) },
+    can("user:disable") && u.status === "locked" && { key: "unlock", icon: <Icon name="unlock" size={14} />, label: t("user.unlock"), onClick: () => void actions.unlock(u) },
     can("user:disable") &&
       (u.status === "disabled"
-        ? { key: "enable", icon: <Icon name="check" size={14} />, label: "启用", onClick: () => void actions.enable(u) }
-        : { key: "disable", icon: <Icon name="ban" size={14} />, label: u.id === me?.user.id ? "停用（不能停用自己）" : "停用", danger: true, disabled: u.id === me?.user.id, onClick: () => actions.disable(u) }),
+        ? { key: "enable", icon: <Icon name="check" size={14} />, label: t("common.enable"), onClick: () => void actions.enable(u) }
+        : { key: "disable", icon: <Icon name="ban" size={14} />, label: u.id === me?.user.id ? t("user.cantDisableSelf") : t("common.disable"), danger: true, disabled: u.id === me?.user.id, onClick: () => actions.disable(u) }),
   ].filter(Boolean) as MenuProps["items"];
 
   const byApp = new Map<string, Effective["roles"]>();
@@ -58,55 +59,55 @@ export default function UserDetailPage() {
 
   const info = digital ? (
     <Descriptions column={1} size="small" styles={{ label: { width: 110 } }}>
-      <Descriptions.Item label="负责人">
+      <Descriptions.Item label={t("dept.leader")}>
         {u.owner ? (
           <Space>
             <PersonAvatar name={u.owner.name} size={22} />
             <Link href={`/users/${u.owner.id}`}>{u.owner.name}</Link>
-            {u.owner.status === "disabled" && <Tag color="warning">负责人已停用，请在来源应用里转交</Tag>}
+            {u.owner.status === "disabled" && <Tag color="warning">{t("digital.transferOwner")}</Tag>}
           </Space>
         ) : (
           "—"
         )}
       </Descriptions.Item>
-      <Descriptions.Item label="来源应用">{u.source_app?.name ?? "—"}</Descriptions.Item>
-      <Descriptions.Item label="外部引用">
+      <Descriptions.Item label={t("digital.sourceApp")}>{u.source_app?.name ?? "—"}</Descriptions.Item>
+      <Descriptions.Item label={t("digital.externalRef")}>
         <span className="uc-mono uc-muted">{u.external_ref ?? "—"}</span>
       </Descriptions.Item>
-      {u.description && <Descriptions.Item label="说明">{u.description}</Descriptions.Item>}
-      <Descriptions.Item label="岗位">
-        {u.positions?.join("、") || "—"}
-        {can("grant:view") && <Link href={`/perm/grants?subject=user:${u.id}`} style={{ marginLeft: 8 }}>去授权</Link>}
+      {u.description && <Descriptions.Item label={t("common.notes")}>{u.description}</Descriptions.Item>}
+      <Descriptions.Item label={t("position.title")}>
+        {u.positions?.join(t("common.listSeparator")) || "—"}
+        {can("grant:view") && <Link href={`/perm/grants?subject=user:${u.id}`} style={{ marginLeft: 8 }}>{t("grant.go")}</Link>}
       </Descriptions.Item>
-      {u.disabled_reason && <Descriptions.Item label="停用原因">{u.disabled_reason}</Descriptions.Item>}
-      <Descriptions.Item label="能否登录">
-        <span className="uc-muted">不能（只作为智能体运行时的身份）</span>
+      {u.disabled_reason && <Descriptions.Item label={t("user.disabledReason")}>{u.disabled_reason}</Descriptions.Item>}
+      <Descriptions.Item label={t("digital.canSignIn")}>
+        <span className="uc-muted">{t("digital.cantSignIn")}</span>
       </Descriptions.Item>
-      <Descriptions.Item label="创建时间">{fmtTime(u.created_at)}</Descriptions.Item>
+      <Descriptions.Item label={t("common.createdAt")}>{fmtTime(u.created_at)}</Descriptions.Item>
     </Descriptions>
   ) : (
     <Descriptions column={1} size="small" styles={{ label: { width: 110 } }}>
-      <Descriptions.Item label="邮箱">{u.email}</Descriptions.Item>
-      <Descriptions.Item label="手机">{u.phone || "—"}</Descriptions.Item>
-      <Descriptions.Item label="部门">{u.dept_path?.join(" / ")}</Descriptions.Item>
-      <Descriptions.Item label="岗位">
-        {u.positions?.join("、") || "—"}
-        {can("grant:view") && <Link href={`/perm/grants?subject=user:${u.id}`} style={{ marginLeft: 8 }}>去授权</Link>}
+      <Descriptions.Item label={t("common.email")}>{u.email}</Descriptions.Item>
+      <Descriptions.Item label={t("user.phone")}>{u.phone || "—"}</Descriptions.Item>
+      <Descriptions.Item label={t("common.department")}>{u.dept_path?.join(" / ")}</Descriptions.Item>
+      <Descriptions.Item label={t("position.title")}>
+        {u.positions?.join(t("common.listSeparator")) || "—"}
+        {can("grant:view") && <Link href={`/perm/grants?subject=user:${u.id}`} style={{ marginLeft: 8 }}>{t("grant.go")}</Link>}
       </Descriptions.Item>
-      <Descriptions.Item label="直属上级">
+      <Descriptions.Item label={t("user.manager")}>
         {u.manager ? (
           <Space>
             <PersonAvatar name={u.manager.name} size={22} />
             <Link href={`/users/${u.manager.id}`}>{u.manager.name}</Link>
-            <span className="uc-muted">（{u.manager.source === "own_dept" ? "所在部门负责人" : "上级部门负责人"}，按组织架构计算）</span>
+            <span className="uc-muted">{t("user.managerSource", { source: u.manager.source === "own_dept" ? t("user.fromOwnDept") : t("user.fromParentDept") })}</span>
           </Space>
         ) : (
           "—"
         )}
       </Descriptions.Item>
-      {u.disabled_reason && <Descriptions.Item label="停用原因">{u.disabled_reason}</Descriptions.Item>}
-      <Descriptions.Item label="创建时间">{fmtTime(u.created_at)}</Descriptions.Item>
-      <Descriptions.Item label="最近登录">{u.last_login_at ? fmtTime(u.last_login_at) : "从未登录"}</Descriptions.Item>
+      {u.disabled_reason && <Descriptions.Item label={t("user.disabledReason")}>{u.disabled_reason}</Descriptions.Item>}
+      <Descriptions.Item label={t("common.createdAt")}>{fmtTime(u.created_at)}</Descriptions.Item>
+      <Descriptions.Item label={t("user.lastSignIn")}>{u.last_login_at ? fmtTime(u.last_login_at) : t("user.neverSignedIn")}</Descriptions.Item>
     </Descriptions>
   );
 
@@ -114,8 +115,8 @@ export default function UserDetailPage() {
     <Space direction="vertical" size={14} style={{ width: "100%" }}>
       <Card
         size="small"
-        title="各应用的有效角色"
-        extra={<Link href={`/perm/grants?subject=user:${u.id}`}>在「权限 › 授权」中授权 →</Link>}
+        title={t("user.effectiveRoles")}
+        extra={<Link href={`/perm/grants?subject=user:${u.id}`}>{t("user.goGrant")}</Link>}
         styles={{ body: { padding: 0 } }}
       >
         {byApp.size ? (
@@ -125,7 +126,7 @@ export default function UserDetailPage() {
             dataSource={[...byApp.values()].flat()}
             columns={[
               {
-                title: "应用",
+                title: t("common.app"),
                 width: 200,
                 onCell: (r, i) => {
                   const rows = [...byApp.values()].flat();
@@ -134,33 +135,33 @@ export default function UserDetailPage() {
                 },
                 render: (_, r) => <b>{r.app}</b>,
               },
-              { title: "角色", render: (_, r) => r.name },
-              { title: "来源", render: (_, r) => <span className="uc-muted">{r.sources.join("；")}</span> },
+              { title: t("common.role"), render: (_, r) => r.name },
+              { title: t("common.source"), render: (_, r) => <span className="uc-muted">{r.sources.join(t("common.clauseSeparator"))}</span> },
             ]}
           />
         ) : (
-          <Empty style={{ padding: 24 }} description={digital ? "没有任何角色：数字员工只认直接授给它的角色和岗位" : "没有任何角色"} />
+          <Empty style={{ padding: 24 }} description={digital ? t("digital.noRolesAtAll") : t("user.noRolesAtAll")} />
         )}
       </Card>
       <div className="uc-two" style={{ alignItems: "start" }}>
-        <Card size="small" title={`生效的授权（${grants.length}）`}>
+        <Card size="small" title={t("user.effectiveGrants", { count: grants.length })}>
           {grants.length ? (
             grants.map((g) => (
               <div key={g.id} className="uc-row" style={{ justifyContent: "space-between", padding: "4px 0" }}>
                 <span>
-                  <Tag color={g.kind === "position" ? "blue" : "purple"}>{g.kind === "position" ? "岗位" : "角色"}</Tag>
+                  <Tag color={g.kind === "position" ? "blue" : "purple"}>{g.kind === "position" ? t("position.one") : t("common.role")}</Tag>
                   {g.target.name}
                 </span>
-                <span className="uc-muted">{g.subject.type === "user" ? "直接授权" : `部门：${g.subject.name}${g.include_sub ? "（含下级）" : ""}`}</span>
+                <span className="uc-muted">{g.subject.type === "user" ? t("grant.direct") : t("grant.deptSource", { name: g.subject.name, scope: g.include_sub ? t("grant.withChildren") : "" })}</span>
               </div>
             ))
           ) : (
-            <span className="uc-muted">没有任何授权</span>
+            <span className="uc-muted">{t("user.noGrants")}</span>
           )}
         </Card>
         <UserDataCard id={u.id} />
       </div>
-      <Card size="small" title="各应用的有效操作与可见菜单">
+      <Card size="small" title={t("user.effectiveOps")}>
         {eff.data.apps.map((a) => (
           <div key={a.app.id} style={{ marginBottom: 14 }}>
             <div className="uc-row" style={{ fontWeight: 650 }}>
@@ -168,9 +169,9 @@ export default function UserDetailPage() {
               {a.app.name}
             </div>
             <div className="uc-sub" style={{ margin: "4px 0" }}>
-              菜单：{menuNames(a.menus).join("、") || "无"}
+              {t("user.menusAre", { menus: menuNames(a.menus).join(t("common.listSeparator")) || t("common.none") })}
             </div>
-            <div>{a.permissions.length ? a.permissions.map((p) => <Tag key={p} className="uc-mono">{p}</Tag>) : <span className="uc-muted">无操作权限</span>}</div>
+            <div>{a.permissions.length ? a.permissions.map((p) => <Tag key={p} className="uc-mono">{p}</Tag>) : <span className="uc-muted">{t("user.noOps")}</span>}</div>
           </div>
         ))}
       </Card>
@@ -188,8 +189,8 @@ export default function UserDetailPage() {
         tags={
           <>
             <StatusTag status={u.status} />
-            {digital && <Tag color="cyan">数字员工</Tag>}
-            {u.must_change_password && <Tag color="gold">须改密</Tag>}
+            {digital && <Tag color="cyan">{t("common.digitalEmployee")}</Tag>}
+            {u.must_change_password && <Tag color="gold">{t("user.mustChangePassword")}</Tag>}
             {u.uc_roles?.map((r) => (
               <Tag key={r} color="purple">
                 {r}
@@ -197,22 +198,22 @@ export default function UserDetailPage() {
             ))}
           </>
         }
-        sub={`${u.account} · ${digital ? `来源：${u.source_app?.name ?? "—"}` : u.dept_path?.join(" / ")}${u.positions?.length ? ` · ${u.positions.join("、")}` : ""}`}
+        sub={`${u.account} · ${digital ? t("user.sourceIs", { name: u.source_app?.name ?? "—" }) : u.dept_path?.join(" / ")}${u.positions?.length ? ` · ${u.positions.join(t("common.listSeparator"))}` : ""}`}
         extra={
           <>
             {can("user:edit") && !digital && (
               <Button icon={<Icon name="pencil" size={14} />} onClick={() => setEdit(true)}>
-                编辑
+                {t("common.edit")}
               </Button>
             )}
             {can("user:reset_pwd") && !digital && u.status !== "disabled" && (
               <Button icon={<Icon name="key" size={14} />} onClick={() => actions.reset(u)}>
-                重置密码
+                {t("user.resetPassword")}
               </Button>
             )}
             {!!more?.length && (
               <Dropdown trigger={["click"]} menu={{ items: more }}>
-                <Button type="text" aria-label="更多" icon={<Icon name="more" />} />
+                <Button type="text" aria-label={t("common.more")} icon={<Icon name="more" />} />
               </Dropdown>
             )}
           </>
@@ -220,14 +221,14 @@ export default function UserDetailPage() {
       />
       <Tabs
         items={[
-          { key: "info", label: "基本信息", children: <Card>{info}</Card> },
-          ...(can("grant:view") ? [{ key: "perm", label: "权限", children: perm }] : []),
+          { key: "info", label: t("common.basicInfo"), children: <Card>{info}</Card> },
+          ...(can("grant:view") ? [{ key: "perm", label: t("common.permissions"), children: perm }] : []),
           ...(digital
             ? []
             : [
                 {
                   key: "logs",
-                  label: "登录记录",
+                  label: t("user.signInLog"),
                   children: (
                     <DataTable<LoginLog>
                       rowKey={(r) => r.time}
@@ -236,12 +237,12 @@ export default function UserDetailPage() {
                       onRetry={() => void logs.refetch()}
                       dataSource={logs.data?.items ?? []}
                       pagination={logPaging(logs.data?.total)}
-                      empty="最近 90 天没有登录记录"
+                      empty={t("user.noSignIns")}
                       columns={[
-                        { title: "时间", render: (_, r) => fmtTime(r.time) },
+                        { title: t("common.time"), render: (_, r) => fmtTime(r.time) },
                         { title: "IP", render: (_, r) => <span className="uc-mono">{r.ip ?? "—"}</span> },
-                        { title: "经由", render: (_, r) => <span className="uc-muted">{r.app ?? "统一登录"}</span> },
-                        { title: "结果", render: (_, r) => (r.ok ? <Tag color="success">成功</Tag> : <Tag color="error">失败 · {r.reason}</Tag>) },
+                        { title: t("user.signInVia"), render: (_, r) => <span className="uc-muted">{r.app ?? t("user.unifiedSignIn")}</span> },
+                        { title: t("common.result"), render: (_, r) => (r.ok ? <Tag color="success">{t("common.succeeded")}</Tag> : <Tag color="error">{t("user.signInFailed", { reason: r.reason })}</Tag>) },
                       ]}
                     />
                   ),
@@ -249,7 +250,7 @@ export default function UserDetailPage() {
               ]),
           {
             key: "apps",
-            label: "可访问的应用",
+            label: t("user.apps"),
             children: (apps.data ?? []).length ? (
               <CardGrid>
                 {(apps.data ?? []).map((a) => (
@@ -262,7 +263,7 @@ export default function UserDetailPage() {
                 ))}
               </CardGrid>
             ) : (
-              <Empty description="没有可访问的应用" />
+              <Empty description={t("user.noApps")} />
             ),
           },
         ]}
@@ -279,12 +280,12 @@ function UserDataCard({ id }: { id: string }) {
     queryFn: () => api.get(`/users/${id}/data`, { page, size: PAGE_SIZE }),
     placeholderData: keepPreviousData,
   });
-  if (!q.data) return <Card size="small" title="数据权限" loading={q.isLoading} />;
+  if (!q.data) return <Card size="small" title={t("data.permission")} loading={q.isLoading} />;
   const { total, items, types } = q.data;
   return (
-    <Card size="small" title={`数据权限（${total + types.length}）`}>
+    <Card size="small" title={t("data.permissionCount", { total: total + types.length })}>
       {[
-        ...types.map((t) => ({ key: t.data_code, code: t.data_code, name: `全部${t.name}`, level: t.level })),
+        ...types.map((type) => ({ key: type.data_code, code: type.data_code, name: t("data.allOf", { name: type.name }), level: type.level })),
         ...items.map((d) => ({ key: d.id, code: d.data_code, name: d.data_name, level: d.level })),
       ].map((d) => (
         <div key={d.key} className="uc-row" style={{ justifyContent: "space-between", padding: "4px 0" }}>
@@ -295,7 +296,7 @@ function UserDataCard({ id }: { id: string }) {
           <LevelTag level={d.level} />
         </div>
       ))}
-      {!types.length && !items.length && <span className="uc-muted">没有数据权限</span>}
+      {!types.length && !items.length && <span className="uc-muted">{t("data.noPermission")}</span>}
       {total > PAGE_SIZE && (
         <Pagination size="small" style={{ marginTop: 10 }} current={page} pageSize={PAGE_SIZE} total={total} showSizeChanger={false} onChange={setPage} />
       )}

@@ -8,6 +8,8 @@ from uuid import UUID
 
 from atlas_ucclient import Level
 
+from ..i18n import t
+
 __all__ = [
     "EditDecision",
     "EditRefusal",
@@ -51,12 +53,12 @@ class EditRefusal(StrEnum):
 
 
 _REFUSALS = {
-    EditRefusal.READ_ONLY: "你对这个项目是只读，不能修改；需要修改请联系项目的 Owner",
-    EditRefusal.PUSH_RULE: "仓库限制了直接修改默认分支，请联系项目的 Owner",
-    EditRefusal.ARCHIVED: "项目已归档，不能修改",
-    EditRefusal.CREATING: "项目还没创建好，请稍后再试",
-    EditRefusal.REPO_MISSING: "仓库不存在或无法访问，请联系项目的 Owner",
-    EditRefusal.GIT_DOWN: "Git 服务连接失败，暂时不能修改",
+    EditRefusal.READ_ONLY: t("refusal.readOnly"),
+    EditRefusal.PUSH_RULE: t("refusal.protectedBranch"),
+    EditRefusal.ARCHIVED: t("refusal.archived"),
+    EditRefusal.CREATING: t("refusal.notReady"),
+    EditRefusal.REPO_MISSING: t("refusal.repoGone"),
+    EditRefusal.GIT_DOWN: t("refusal.gitDown"),
 }
 
 

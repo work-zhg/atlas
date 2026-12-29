@@ -21,8 +21,10 @@ import { APPROVAL_MODE_LABEL, cliModeLabel, mcpDriftText } from "@atlas/chat-ui/
 import type { CompactionMark, Notice, PendingApproval, RunState, SubagentRun } from "@atlas/chat-ui/src/lib/run-reducer";
 import { useToolSteps } from "@atlas/chat-ui/src/api/tools";
 import { toolLabel } from "@atlas/chat-ui/src/lib/steps";
+import { t } from "@/i18n";
 import { Markdown } from "@/components/Markdown";
 import { Avatar, Button, Icon, Sheet, Spin, Tag, type IconName, type Tone } from "@/components/ui";
+import { Rich } from "@/components/Rich";
 import { C, F, MONO, R } from "@/theme";
 import { useChat } from "./context";
 
@@ -66,24 +68,24 @@ export function TakeoverCard({
     settled ?? (declined ? { decision: "rejected", note: note.trim() || undefined } : null);
 
   let status: { tone: Tone; label: string };
-  if (result?.decision === "approved") status = { tone: "success", label: "已交还" };
-  else if (result?.decision === "rejected") status = { tone: "default", label: "没有处理" };
-  else if (result) status = { tone: "default", label: "已失效" };
-  else if (canAct) status = { tone: "warning", label: "等待你接管" };
-  else if (closedElsewhere) status = { tone: "default", label: "已处理" };
-  else if (!waiting) status = { tone: "default", label: "已结束" };
-  else status = { tone: "default", label: "核对中…" };
+  if (result?.decision === "approved") status = { tone: "success", label: t("takeover.handedBack") };
+  else if (result?.decision === "rejected") status = { tone: "default", label: t("takeover.declined") };
+  else if (result) status = { tone: "default", label: t("takeover.expired") };
+  else if (canAct) status = { tone: "warning", label: t("takeover.waitingForYou") };
+  else if (closedElsewhere) status = { tone: "default", label: t("card.handled") };
+  else if (!waiting) status = { tone: "default", label: t("card.ended") };
+  else status = { tone: "default", label: t("card.checking") };
 
   return (
     <View style={[s.card, canAct && s.cardWarn]}>
       <View style={s.cardHead}>
         <Icon name="globe" size={18} />
-        <Text style={s.cardTitle}>需要你接管浏览器</Text>
+        <Text style={s.cardTitle}>{t("takeover.needsYou")}</Text>
         <View style={{ marginLeft: "auto" }}>
           <Tag tone={status.tone}>{status.label}</Tag>
         </View>
       </View>
-      <Text style={s.text}>{args.reason || "智能体需要你在浏览器里操作一下"}</Text>
+      <Text style={s.text}>{args.reason || t("takeover.defaultReason")}</Text>
       {args.url ? <Text style={[s.mono, { color: C.ink3, marginTop: 4 }]}>{args.url}</Text> : null}
 
       {result ? (
@@ -91,35 +93,35 @@ export function TakeoverCard({
       ) : canAct ? (
         <>
           <Text style={[s.muted, { marginTop: 8 }]}>
-            要在浏览器画面里操作（如登录），请在电脑上打开这个对话处理：密码、验证码不经过智能体。
+            {t("takeover.useComputer")}
           </Text>
           {showNote ? (
             <>
-              <Text style={s.label}>给智能体的说明（可选）</Text>
+              <Text style={s.label}>{t("takeover.noteLabel")}</Text>
               <TextInput
                 style={s.input}
                 multiline
                 maxLength={500}
                 value={note}
                 onChangeText={setNote}
-                placeholder="如「我现在不在电脑边，先跳过登录」"
+                placeholder={t("takeover.noteExample")}
                 placeholderTextColor={C.ink4}
               />
             </>
           ) : (
             <Pressable onPress={() => setShowNote(true)} hitSlop={8}>
-              <Text style={s.link}>写一句说明</Text>
+              <Text style={s.link}>{t("takeover.writeNote")}</Text>
             </Pressable>
           )}
           <View style={s.btns}>
             <Button style={{ flex: 1 }} loading={decline.isPending} onPress={doDecline}>
-              不处理
+              {t("takeover.decline")}
             </Button>
           </View>
-          <Text style={s.hint}>不处理不会中断这轮对话，智能体会换一种方式继续</Text>
+          <Text style={s.hint}>{t("takeover.declineNote")}</Text>
         </>
       ) : null}
-      {decline.isError && !result ? <Text style={s.error}>提交失败：{decline.error.message}</Text> : null}
+      {decline.isError && !result ? <Text style={s.error}>{t("card.submitFailed", { message: decline.error.message })}</Text> : null}
     </View>
   );
 }
@@ -130,14 +132,14 @@ function takeoverResultText(r: TakeoverResult): string {
   if (r.decision === "approved") {
     const saved =
       r.login?.saved === false
-        ? "，登录态没能存下来（下次可能要再登录）"
+        ? t("takeover.loginNotSaved")
         : r.login?.sites?.length
-          ? `，已记住 ${r.login.sites.join("、")} 的登录`
+          ? t("takeover.loginSaved", { sites: r.login.sites.join(t("common.listSeparator")) })
           : "";
-    return `已交还，智能体接着做${saved}${r.note ? `。你的说明：${r.note}` : ""}`;
+    return t("takeover.resultHandedBack", { saved, note: r.note ? t("takeover.yourNote", { note: r.note }) : "" });
   }
-  if (r.decision === "rejected") return `没有处理${r.note ? `：${r.note}` : ""}`;
-  return "接管已失效（这一轮已结束）";
+  if (r.decision === "rejected") return t("takeover.resultDeclined", { note: r.note ? t("takeover.noteAfter", { note: r.note }) : "" });
+  return t("takeover.resultExpired");
 }
 
 export function ApprovalCard({ approval, waiting }: { approval: PendingApproval; waiting: boolean }) {
@@ -175,18 +177,18 @@ export function ApprovalCard({ approval, waiting }: { approval: PendingApproval;
 
   let status: { tone: Tone; label: string };
   if (decided?.decision === "approved") {
-    status = { tone: "success", label: decided.mode ? `已批准 · ${APPROVAL_MODE_LABEL[decided.mode]}执行` : "已批准" };
-  } else if (decided) status = { tone: "danger", label: isPlan ? "已退回修改" : "已拒绝" };
-  else if (canDecide) status = { tone: "warning", label: "等待你确认" };
-  else if (closedElsewhere) status = { tone: "default", label: "已处理" };
-  else if (!waiting) status = { tone: "default", label: "已结束" };
-  else status = { tone: "default", label: "核对中…" };
+    status = { tone: "success", label: decided.mode ? t("approval.approvedMode", { mode: APPROVAL_MODE_LABEL[decided.mode] }) : t("approval.approved") };
+  } else if (decided) status = { tone: "danger", label: isPlan ? t("approval.sentBack") : t("common.rejected") };
+  else if (canDecide) status = { tone: "warning", label: t("approval.waitingForYou") };
+  else if (closedElsewhere) status = { tone: "default", label: t("card.handled") };
+  else if (!waiting) status = { tone: "default", label: t("card.ended") };
+  else status = { tone: "default", label: t("card.checking") };
 
   return (
     <View style={[s.card, canDecide && s.cardWarn]}>
       <View style={s.cardHead}>
         <Icon name={isPlan ? "list" : "shield"} size={18} />
-        <Text style={s.cardTitle}>{isPlan ? "计划待批准" : "需要你确认"}</Text>
+        <Text style={s.cardTitle}>{isPlan ? t("approval.planPending") : t("approval.needsYou")}</Text>
         {!isPlan && (
           <Text style={s.muted} numberOfLines={1}>
             {toolLabel(approval.toolName, vocab)}
@@ -201,7 +203,7 @@ export function ApprovalCard({ approval, waiting }: { approval: PendingApproval;
 
       {canDecide && isPlan && modes.length > 0 && (
         <>
-          <Text style={s.label}>批准后怎么执行</Text>
+          <Text style={s.label}>{t("approval.howToRun")}</Text>
           <View style={s.segm}>
             {modes.map((m) => (
               <Pressable key={m} style={[s.segmItem, planMode === m && s.segmOn]} onPress={() => setPlanMode(m)}>
@@ -215,20 +217,20 @@ export function ApprovalCard({ approval, waiting }: { approval: PendingApproval;
       {canDecide && approval.acceptsFeedback && (
         showFeedback || isPlan ? (
           <>
-            <Text style={s.label}>{isPlan ? "修改意见（可选）" : "拒绝原因（可选）"}</Text>
+            <Text style={s.label}>{isPlan ? t("approval.planFeedback") : t("approval.rejectReason")}</Text>
             <TextInput
               style={s.input}
               multiline
               maxLength={4000}
               value={feedback}
               onChangeText={setFeedback}
-              placeholder={isPlan ? "退回时交给智能体，它会继续完善计划" : "会告诉智能体为什么不行"}
+              placeholder={isPlan ? t("approval.planFeedbackHint") : t("approval.rejectReasonHint")}
               placeholderTextColor={C.ink4}
             />
           </>
         ) : (
           <Pressable onPress={() => setShowFeedback(true)} hitSlop={8}>
-            <Text style={s.link}>写拒绝原因</Text>
+            <Text style={s.link}>{t("approval.writeReason")}</Text>
           </Pressable>
         )
       )}
@@ -237,7 +239,7 @@ export function ApprovalCard({ approval, waiting }: { approval: PendingApproval;
         <>
           <View style={s.btns}>
             <Button kind="danger" style={{ flex: 1 }} loading={decide.isPending} onPress={() => submit("rejected")}>
-              {isPlan ? (feedback.trim() ? "提修改意见" : "不批准") : "拒绝"}
+              {isPlan ? (feedback.trim() ? t("approval.suggestChanges") : t("approval.disapprove")) : t("common.reject")}
             </Button>
             <Button
               kind="primary"
@@ -245,15 +247,15 @@ export function ApprovalCard({ approval, waiting }: { approval: PendingApproval;
               loading={decide.isPending}
               onPress={() => submit("approved", isPlan ? planMode : undefined)}
             >
-              批准
+              {t("approval.approve")}
             </Button>
           </View>
           <Text style={s.hint}>
-            {isPlan ? "批准后按所选方式在这一轮继续执行" : "拒绝不会中断这轮对话，智能体会换一种方式继续"}
+            {isPlan ? t("approval.planApproveNote") : t("approval.rejectNote")}
           </Text>
         </>
       )}
-      {decide.isError && !decided ? <Text style={s.error}>提交失败：{decide.error.message}</Text> : null}
+      {decide.isError && !decided ? <Text style={s.error}>{t("card.submitFailed", { message: decide.error.message })}</Text> : null}
     </View>
   );
 }
@@ -290,8 +292,7 @@ function ArgsView({ name, args }: { name: string; args: unknown }) {
               {path}
             </Text>
             <Text style={s.muted}>
-              {" "}
-              · {content.length.toLocaleString()} 字符 {open ? "收起" : "展开"}
+              {t("approval.fileSize", { count: content.length.toLocaleString(), action: open ? t("common.collapse") : t("approval.expand") })}
             </Text>
           </Pressable>
           {open && <Code>{content}</Code>}
@@ -306,28 +307,28 @@ function ArgsView({ name, args }: { name: string; args: unknown }) {
         <View>
           <Text style={s.mono}>
             {path}
-            {a.replace_all === true ? "（全部替换）" : ""}
+            {a.replace_all === true ? t("approval.replaceAll") : ""}
           </Text>
-          <Text style={s.label}>修改前</Text>
+          <Text style={s.label}>{t("approval.before")}</Text>
           <Code tint={C.dangerWeak}>{before}</Code>
-          <Text style={s.label}>修改后</Text>
+          <Text style={s.label}>{t("approval.after")}</Text>
           <Code tint={C.successWeak}>{after}</Code>
         </View>
       );
     }
     case "delete":
-      if (path !== undefined) return <Text style={s.text}>删除 <Text style={s.mono}>{path}</Text></Text>;
+      if (path !== undefined) return <Text style={s.text}><Rich>{t.rich("approval.deletePath", { path: <Text style={s.mono}>{path}</Text> })}</Rich></Text>;
       break;
     case "task": {
       const brief = str(a, "prompt");
       if (brief === undefined) break;
       return (
         <View>
-          <Text style={s.label}>委派给</Text>
+          <Text style={s.label}>{t("approval.delegateTo")}</Text>
           <Text style={s.text}>
             {str(a, "subagent_type")} {str(a, "description") ? `· ${str(a, "description")}` : ""}
           </Text>
-          <Text style={s.label}>任务书</Text>
+          <Text style={s.label}>{t("approval.taskBrief")}</Text>
           <Code>{brief}</Code>
         </View>
       );
@@ -409,24 +410,24 @@ export function QuestionCard({
 
   const shown = answered?.answers ?? submitted;
   let status: { tone: Tone; label: string };
-  if (answered || submitted) status = { tone: "success", label: "已回答" };
-  else if (canAnswer) status = { tone: "warning", label: "等你回答" };
-  else if (closedElsewhere) status = { tone: "default", label: "已处理" };
-  else if (!waiting) status = { tone: "default", label: "已结束" };
-  else status = { tone: "default", label: "核对中…" };
+  if (answered || submitted) status = { tone: "success", label: t("question.answered") };
+  else if (canAnswer) status = { tone: "warning", label: t("chat.waitingAnswer") };
+  else if (closedElsewhere) status = { tone: "default", label: t("card.handled") };
+  else if (!waiting) status = { tone: "default", label: t("card.ended") };
+  else status = { tone: "default", label: t("card.checking") };
 
   return (
     <View style={[s.card, canAnswer && s.cardWarn]}>
       <View style={s.cardHead}>
         <Icon name="help" size={18} />
-        <Text style={s.cardTitle}>向你提问</Text>
+        <Text style={s.cardTitle}>{t("question.asksYou")}</Text>
         <View style={{ marginLeft: "auto" }}>
           <Tag tone={status.tone}>{status.label}</Tag>
         </View>
       </View>
       {shown ? (
         shown.length === 0 ? (
-          <Text style={s.text}>{answered?.feedback ? `没有按选项回答：${answered.feedback}` : "没有回答，交给智能体决定"}</Text>
+          <Text style={s.text}>{answered?.feedback ? t("question.freeform", { feedback: answered.feedback }) : t("question.unanswered")}</Text>
         ) : (
           shown.map((a, i) => (
             <View key={i}>
@@ -443,7 +444,7 @@ export function QuestionCard({
               <View key={i}>
                 <Text style={s.question}>
                   {q.question}
-                  {q.multi_select ? <Text style={s.muted}>（可多选）</Text> : null}
+                  {q.multi_select ? <Text style={s.muted}>{t("question.multiSelect")}</Text> : null}
                 </Text>
                 {q.options.map((o) => {
                   const on = d.selected.includes(o.label);
@@ -466,7 +467,7 @@ export function QuestionCard({
                       <View style={{ flex: 1 }}>
                         <Text style={s.optText}>
                           {o.label}
-                          {o.recommended ? <Text style={{ color: C.primaryInk, fontSize: F.xs }}>  推荐</Text> : null}
+                          {o.recommended ? <Text style={{ color: C.primaryInk, fontSize: F.xs }}>  {t("question.recommended")}</Text> : null}
                         </Text>
                         {o.description ? <Text style={s.muted}>{o.description}</Text> : null}
                       </View>
@@ -475,7 +476,7 @@ export function QuestionCard({
                 })}
                 <TextInput
                   style={s.other}
-                  placeholder="其他（自己写）"
+                  placeholder={t("question.other")}
                   placeholderTextColor={C.ink4}
                   maxLength={500}
                   value={d.other}
@@ -486,10 +487,10 @@ export function QuestionCard({
           })}
           <View style={s.btns}>
             <Button style={{ flex: 1 }} loading={decide.isPending} onPress={() => submit(true)}>
-              跳过，你来定
+              {t("question.skip")}
             </Button>
             <Button kind="primary" style={{ flex: 1 }} loading={decide.isPending} onPress={() => submit(false)}>
-              提交
+              {t("common.submit")}
             </Button>
           </View>
         </>
@@ -500,21 +501,21 @@ export function QuestionCard({
           </Text>
         ))
       )}
-      {decide.isError && !submitted ? <Text style={s.error}>提交失败：{decide.error.message}</Text> : null}
+      {decide.isError && !submitted ? <Text style={s.error}>{t("card.submitFailed", { message: decide.error.message })}</Text> : null}
     </View>
   );
 }
 
 function answerText(a: QuestionAnswerData): string {
-  if (a.by === "skipped") return "交给智能体决定";
-  const parts = [...a.selected, ...(a.other ? [`其他：${a.other}`] : [])].join("、");
-  return a.by === "recommended" ? `${parts}（按推荐）` : parts;
+  if (a.by === "skipped") return t("question.leftToAgent");
+  const parts = [...a.selected, ...(a.other ? [t("question.otherAnswer", { other: a.other })] : [])].join(t("common.listSeparator"));
+  return a.by === "recommended" ? t("question.byRecommendation", { parts }) : parts;
 }
 
 const SUB_STATUS: Record<SubagentRun["status"], { tone: Tone; label: string }> = {
-  running: { tone: "primary", label: "执行中" },
-  ok: { tone: "success", label: "已完成" },
-  error: { tone: "danger", label: "失败" },
+  running: { tone: "primary", label: t("subAgent.running") },
+  ok: { tone: "success", label: t("common.completed") },
+  error: { tone: "danger", label: t("common.failed") },
 };
 
 export function SubAgentCard({ run, sub, subId, root }: { run: SubagentRun; sub?: RunState; subId?: string; root: RunState }) {
@@ -531,7 +532,7 @@ export function SubAgentCard({ run, sub, subId, root }: { run: SubagentRun; sub?
         <Text style={s.cardTitle} numberOfLines={1}>
           {run.name}
         </Text>
-        <Text style={s.muted}>子智能体</Text>
+        <Text style={s.muted}>{t("subAgent.title")}</Text>
         <View style={{ marginLeft: "auto" }}>
           <Tag tone={status.tone}>
             {run.status === "running" ? status.label : `${status.label} · ${durationMs(run.durationMs)}`}
@@ -541,9 +542,9 @@ export function SubAgentCard({ run, sub, subId, root }: { run: SubagentRun; sub?
       {run.title && run.title !== run.task ? <Text style={[s.text, { fontWeight: "600" }]}>{run.title}</Text> : null}
       {(run.task || !hasProcess) && (
         <Pressable onPress={() => setBriefOpen((o) => !o)}>
-          <Text style={s.label}>委派任务</Text>
+          <Text style={s.label}>{t("subAgent.delegate")}</Text>
           <Text style={s.text} numberOfLines={briefOpen ? undefined : 2}>
-            {run.task || "（未提供任务描述）"}
+            {run.task || t("subAgent.noDescription")}
           </Text>
         </Pressable>
       )}
@@ -551,16 +552,16 @@ export function SubAgentCard({ run, sub, subId, root }: { run: SubagentRun; sub?
         <Pressable style={s.linkRow} onPress={() => openSubRun(run, subId, root)}>
           {run.status === "running" ? <Spin /> : <Icon name="list" size={18} />}
           <Text style={{ flex: 1, fontSize: F.md, color: C.ink2 }}>
-            过程{steps ? ` · ${steps} 个步骤` : ""}
+            {t("subAgent.process", { steps: steps ? t("subAgent.steps", { count: steps }) : "" })}
           </Text>
           <Icon name="right" size={18} color={C.ink4} />
         </Pressable>
       )}
-      {sub?.status === "failed" && sub.error ? <Text style={s.error}>没有完成：{sub.error.message}</Text> : null}
-      {sub?.status === "cancelled" ? <Text style={s.muted}>已取消</Text> : null}
+      {sub?.status === "failed" && sub.error ? <Text style={s.error}>{t("subAgent.failed", { message: sub.error.message })}</Text> : null}
+      {sub?.status === "cancelled" ? <Text style={s.muted}>{t("common.canceled")}</Text> : null}
       {run.result && !spoke ? (
         <>
-          <Text style={s.label}>返回结果</Text>
+          <Text style={s.label}>{t("subAgent.returned")}</Text>
           <Text style={s.text} numberOfLines={6}>
             {run.result}
           </Text>
@@ -577,7 +578,7 @@ export function TodoCard({ todos }: { todos: Todo[] }) {
     <View style={s.card}>
       <View style={s.cardHead}>
         <Icon name="todo" size={18} />
-        <Text style={s.cardTitle}>执行计划</Text>
+        <Text style={s.cardTitle}>{t("todo.plan")}</Text>
         <View style={{ marginLeft: "auto" }}>
           <Tag>{`${done}/${todos.length}`}</Tag>
         </View>
@@ -610,11 +611,11 @@ export function CompactionDivider({ mark }: { mark: CompactionMark }) {
   const [open, setOpen] = useState(false);
   let text: string;
   if (mark.variant === "cleared") {
-    text = `${mark.reason === "idle" ? "距上次回复较久，" : "上下文较满，"}已清除 ${mark.cleared ?? 0} 个较早的工具结果（约 ${compactNumber(mark.tokensFreed ?? 0)} tokens）`;
+    text = t("compaction.cleared", { why: mark.reason === "idle" ? t("compaction.idle") : t("compaction.nearlyFull"), count: mark.cleared ?? 0, tokens: compactNumber(mark.tokensFreed ?? 0) });
   } else if (mark.degraded) {
-    text = `早期 ${mark.messagesSummarized} 条消息已截断（摘要生成失败）`;
+    text = t("compaction.truncated", { count: mark.messagesSummarized });
   } else {
-    text = `${mark.reason === "overflow" ? "上下文超出模型上限，" : "上下文较满，"}早期 ${mark.messagesSummarized} 条消息已压缩成摘要`;
+    text = t("compaction.summarized", { why: mark.reason === "overflow" ? t("compaction.overflow") : t("compaction.nearlyFull"), count: mark.messagesSummarized });
   }
   const hasSummary = mark.variant !== "cleared";
   return (
@@ -624,16 +625,16 @@ export function CompactionDivider({ mark }: { mark: CompactionMark }) {
         {text}
         {hasSummary ? (
           <Text style={{ color: C.primary, fontWeight: "700" }} onPress={() => setOpen(true)}>
-            {"  查看摘要"}
+            {t("compaction.viewSummary")}
           </Text>
         ) : null}
       </Text>
       <View style={s.dividerLine} />
       {open && (
-        <Sheet open onClose={() => setOpen(false)} title="早期对话的摘要" subtitle={`${mark.messagesSummarized} 条消息 · 原文仍完整保留，摘要只影响模型看到的内容`}>
+        <Sheet open onClose={() => setOpen(false)} title={t("compaction.summaryTitle")} subtitle={t("compaction.summaryNote", { count: mark.messagesSummarized })}>
           <View style={{ paddingHorizontal: 20, paddingBottom: 16 }}>
             <Text selectable style={[s.text, { lineHeight: 23 }]}>
-              {mark.summary || "（无摘要内容）"}
+              {mark.summary || t("compaction.noSummary")}
             </Text>
           </View>
         </Sheet>
@@ -654,27 +655,27 @@ function Line({ icon, children, tone }: { icon: IconName; children: ReactNode; t
 export function NoticeRow({ notice }: { notice: Notice }) {
   switch (notice.type) {
     case "skill.loaded":
-      return <Line icon="spark">{`加载技能 ${notice.data.slug} v${notice.data.version}`}</Line>;
+      return <Line icon="spark">{t("notice.loadedSkill", { slug: notice.data.slug, version: notice.data.version })}</Line>;
     case "skill.skipped":
       return (
         <Line icon="warn" tone="warn">
-          {`技能 ${notice.data.slug} v${notice.data.version} ${notice.data.reason === "revoked" ? "已被紧急下架，本轮未装载" : `未装载（${notice.data.reason}）`}`}
+          {t("notice.skillSkipped", { slug: notice.data.slug, version: notice.data.version, reason: notice.data.reason === "revoked" ? t("notice.skillRevoked") : t("notice.skillNotLoaded", { reason: notice.data.reason }) })}
         </Line>
       );
     case "knowledge.skipped": {
-      const [what, skipped] = notice.data.set_ids ? ["知识集", notice.data.set_ids] : ["知识库", notice.data.dataset_ids ?? []];
+      const [what, skipped] = notice.data.set_ids ? [t("notice.knowledgeCollection"), notice.data.set_ids] : [t("common.knowledgeBase"), notice.data.dataset_ids ?? []];
       return (
         <Line icon="book" tone="warn">
-          {`${skipped.length > 0 ? `${what}跳过 ${skipped.length} 个：` : ""}${notice.data.message}`}
+          {`${skipped.length > 0 ? t("notice.skipped", { what, count: skipped.length }) : ""}${notice.data.message}`}
         </Line>
       );
     }
     case "mcp.tool_skipped":
-      return <Line icon="plug" tone="warn">{`MCP ${notice.data.server}：${notice.data.message}`}</Line>;
+      return <Line icon="plug" tone="warn">{t("notice.mcpServer", { server: notice.data.server, message: notice.data.message })}</Line>;
     case "mcp.tool_drift":
       return (
         <Line icon="plug" tone={notice.data.action === "used" ? undefined : "warn"}>
-          {`MCP ${notice.data.tool}：${mcpDriftText(notice.data.action)}`}
+          {t("notice.mcpTool", { tool: notice.data.tool, action: mcpDriftText(notice.data.action) })}
         </Line>
       );
   }
@@ -682,12 +683,12 @@ export function NoticeRow({ notice }: { notice: Notice }) {
 
 export function ModeBadge({ mode }: { mode: AgentModeData }) {
   if (mode.source === "plan_approved") {
-    return <Line icon="check">{`计划已批准，以「${APPROVAL_MODE_LABEL[mode.effective as ApprovalMode] ?? mode.effective}」模式执行`}</Line>;
+    return <Line icon="check">{t("notice.planApproved", { mode: APPROVAL_MODE_LABEL[mode.effective as ApprovalMode] ?? mode.effective })}</Line>;
   }
-  if (!mode.degraded) return <Line icon="shield">{`CLI 权限模式：${cliModeLabel(mode.effective)}`}</Line>;
+  if (!mode.degraded) return <Line icon="shield">{t("notice.cliMode", { mode: cliModeLabel(mode.effective) })}</Line>;
   return (
     <Line icon="warn" tone="warn">
-      {`CLI 权限模式：${cliModeLabel(mode.requested)} → ${cliModeLabel(mode.effective)}，${mode.effective ? "要求的模式未能生效" : "CLI 不支持权限模式"}`}
+      {t("notice.cliModeDegraded", { requested: cliModeLabel(mode.requested), effective: cliModeLabel(mode.effective), why: mode.effective ? t("notice.modeNotApplied") : t("notice.modeUnsupported") })}
     </Line>
   );
 }

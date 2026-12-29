@@ -5,10 +5,17 @@ from datetime import UTC, date, datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from atlas_base import uuid7
+from atlas_base import DEFAULT_TIMEZONE, SOURCE_LOCALE, uuid7
 from atlas_engine.contracts import ApprovalMode
 from atlas_engine.contracts.permission import ApprovalKind
-from atlas_servicekit import JSONType, JSONTypeNullable, UTCDateTime, UUIDType
+from atlas_servicekit import (
+    JSONType,
+    JSONTypeNullable,
+    SpokenJSON,
+    SpokenText,
+    UTCDateTime,
+    UUIDType,
+)
 from atlas_tenancy import TenantOwned
 from pydantic import SecretStr
 from sqlalchemy import (
@@ -56,6 +63,12 @@ class AppUser(TenantOwned, Base):
     email: Mapped[str | None] = mapped_column(String(320), nullable=True)
     dept_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     dept_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    locale: Mapped[str] = mapped_column(
+        String(16), nullable=False, default=SOURCE_LOCALE, server_default=SOURCE_LOCALE
+    )
+    timezone: Mapped[str] = mapped_column(
+        String(64), nullable=False, default=DEFAULT_TIMEZONE, server_default=DEFAULT_TIMEZONE
+    )
     status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="active")
     last_seen_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     updated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
@@ -381,6 +394,10 @@ class Run(TenantOwned, Base):
     approval_mode: Mapped[ApprovalMode | None] = mapped_column(String(8), nullable=True)
     error_kind: Mapped[str | None] = mapped_column(String(48), nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_message_text: Mapped[dict | None] = mapped_column(JSONTypeNullable, nullable=True)
+    problem = SpokenText("error_message", "error_message_text")
+    locale: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
     last_seq: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     step_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     input_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
@@ -436,7 +453,7 @@ class RunEvent(TenantOwned, Base):
     ts: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
     type: Mapped[str] = mapped_column(String(48), nullable=False)
     depth: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default=text("0"))
-    data: Mapped[dict] = mapped_column(JSONType, nullable=False)
+    data: Mapped[dict] = mapped_column(SpokenJSON, nullable=False)
 
     __table_args__ = (
         UniqueConstraint("event_uuid", name="uk_run_event_uuid"),
@@ -472,6 +489,8 @@ class Approval(TenantOwned, Base):
     kind: Mapped[ApprovalKind] = mapped_column(String(8), nullable=False, server_default="tool")
     source: Mapped[str | None] = mapped_column(String(24), nullable=True)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reason_text: Mapped[dict | None] = mapped_column(JSONTypeNullable, nullable=True)
+    grounds = SpokenText("reason", "reason_text")
     outcome: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
     execution_modes: Mapped[list | None] = mapped_column(JSONType, nullable=True)
     decided_by_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
@@ -1082,6 +1101,8 @@ class KeyRegistration(TenantOwned, Base, TimestampMixin):
     remote_key_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     state: Mapped[RegistrationState] = mapped_column(String(16), nullable=False)
     error: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    error_text: Mapped[dict | None] = mapped_column(JSONTypeNullable, nullable=True)
+    problem = SpokenText("error", "error_text", most=256)
     actor_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
 
     __table_args__ = (
@@ -1095,13 +1116,13 @@ class KeyRegistration(TenantOwned, Base, TimestampMixin):
     )
 
     def registered(self, remote_key_id: str) -> None:
-        self.state, self.error, self.remote_key_id = "registered", None, remote_key_id
+        self.state, self.problem, self.remote_key_id = "registered", None, remote_key_id
 
     def failed(self, reason: str) -> None:
-        self.state, self.error = "failed", reason[:256]
+        self.state, self.problem = "failed", reason
 
     def delete_pending(self, reason: str) -> None:
-        self.state, self.error = "delete_pending", reason[:256]
+        self.state, self.problem = "delete_pending", reason
 
 
 class AgentBot(TenantOwned, Base, TimestampMixin):

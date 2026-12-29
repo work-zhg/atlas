@@ -3,6 +3,7 @@
 import { Icon } from "@atlas/ui";
 import { Dropdown } from "antd";
 
+import { t } from "../i18n";
 import type { ModelInfo } from "../api/types";
 import styles from "./chat.module.css";
 
@@ -25,13 +26,13 @@ export function ModelPicker({
   replaced?: ModelInfo;
   loading?: boolean;
 }) {
-  const label = models.find((m) => m.model === value)?.display_name || (loading ? "模型" : value);
+  const label = models.find((m) => m.model === value)?.display_name || (loading ? t("common.model") : value);
   const notice = replaced
-    ? `${replaced.model === defaultModel ? "默认模型" : "上次用的模型"}「${replaced.display_name || replaced.model}」暂不可用，已换成「${label}」`
+    ? t("model.replaced", { which: replaced.model === defaultModel ? t("model.defaultModel") : t("model.lastUsed"), old: replaced.display_name || replaced.model, label })
     : undefined;
   if (locked || models.length === 0) {
     return (
-      <span className={styles.pill} style={{ cursor: "default" }} title={locked ?? "模型"}>
+      <span className={styles.pill} style={{ cursor: "default" }} title={locked ?? t("common.model")}>
         <Icon name="brain" size={14} />
         {label}
       </span>
@@ -46,7 +47,7 @@ export function ModelPicker({
         selectedKeys: [value],
         onClick: ({ key }) => onChange(key),
         items: models.map((m) => {
-          const notes = [m.model === defaultModel && "智能体默认", !m.is_available && "暂不可用"].filter(Boolean);
+          const notes = [m.model === defaultModel && t("model.agentDefault"), !m.is_available && t("model.unavailable")].filter(Boolean);
           return {
             key: m.model,
             disabled: !m.is_available,
@@ -60,7 +61,7 @@ export function ModelPicker({
         }),
       }}
     >
-      <button type="button" className={styles.pill} disabled={disabled} title={notice ?? "选择模型"} aria-label="模型">
+      <button type="button" className={styles.pill} disabled={disabled} title={notice ?? t("model.choose")} aria-label={t("common.model")}>
         <Icon name={notice ? "alert" : "brain"} size={14} style={notice ? { color: "var(--warning)" } : undefined} />
         {label}
         <Icon name="down" size={13} />

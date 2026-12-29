@@ -11,10 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..common import require_text
 from ..db.models import App, Menu, Operation, Role, RoleMenu, RoleOperation
 from ..errors import Conflict, Forbidden, Invalid, NotFound
+from ..i18n import t
 from ..kernel.audit import Actor, record
 from ..kernel.tenancy import current_tenant, platform_scope
 from ..states import MenuType
-from .codes import describe, role_code
+from .codes import Names, describe, role_code
+from .codes import translations as read_translations
 
 __all__ = ["RoleService"]
 
@@ -38,7 +40,7 @@ class RoleService:
             await self.session.execute(select(Role).where(Role.uuid == uuid))
         ).scalar_one_or_none()
         if role is None:
-            raise NotFound("ROLE_NOT_FOUND", "角色不存在")
+            raise NotFound("ROLE_NOT_FOUND", t("role.notFound"))
         return role
 
     async def operations(self, role_uuid: UUID) -> list[UUID]:
@@ -80,17 +82,18 @@ class RoleService:
 
     def mutable(self, role: Role) -> Role:
         if role.is_builtin:
-            raise Conflict("BUILTIN_READONLY", "内置角色不能修改")
+            raise Conflict("BUILTIN_READONLY", t("role.builtinReadonly"))
         if role.shared and not self.in_catalog:
             raise Forbidden(
-                "SHARED_ROLE_READONLY", "应用内置角色由运营中心维护，可以复制为本租户的角色后再修改"
+                "SHARED_ROLE_READONLY",
+                t("role.sharedReadonly"),
             )
         return role
 
     async def _app(self, uuid: UUID) -> App:
         app = await self.session.scalar(select(App).where(App.uuid == uuid))
         if app is None:
-            raise NotFound("APP_NOT_FOUND", "应用不存在")
+            raise NotFound("APP_NOT_FOUND", t("app.notFound"))
         return app
 
     async def create(
@@ -100,9 +103,10 @@ class RoleService:
         code: str,
         description: str | None,
         copy_from: UUID | None = None,
+        translations: Names | None = None,
     ) -> Role:
         app = await self._app(app_uuid)
-        name = require_text(name, "name", "角色名称", 32)
+        name = require_text(name, "name", t("role.name"), 32)
         code = role_code(code)
         shared = self.in_catalog
         tenant_uuid = None if shared else current_tenant(self.session)
@@ -112,7 +116,7 @@ class RoleService:
         else:
             taken = await self.session.scalar(select(Role.uuid).where(Role.code == code))
         if taken:
-            raise Conflict("ROLE_CODE_EXISTS", "角色编码已存在")
+            raise Conflict("ROLE_CODE_EXISTS", t("role.codeExists"))
         if await self.session.scalar(
             select(Role.uuid).where(
                 Role.app_uuid == app.uuid,
@@ -120,16 +124,17 @@ class RoleService:
                 Role.tenant_uuid.is_(None) if shared else Role.tenant_uuid == tenant_uuid,
             )
         ):
-            raise Conflict("ROLE_NAME_EXISTS", "同一应用下已有同名角色")
+            raise Conflict("ROLE_NAME_EXISTS", t("role.nameExists"))
         src = await self.get(copy_from) if copy_from else None
         if src and src.app_uuid != app.uuid:
-            raise Invalid("CROSS_APP_REFERENCE", "只能复制本应用的角色")
+            raise Invalid("CROSS_APP_REFERENCE", t("role.copySameApp"))
         role = Role(
             app_uuid=app.uuid,
             tenant_uuid=tenant_uuid,
             code=code,
             name=name,
             description=describe(description),
+            translations=read_translations(translations, "name", "description") if shared else None,
             created_by=self.actor.user_uuid,
             updated_by=self.actor.user_uuid,
         )
@@ -157,16 +162,18 @@ class RoleService:
         role = await self.get(uuid)
         self.mutable(role)
         if "name" in data:
-            name = require_text(data["name"], "name", "角色名称", 32)
+            name = require_text(data["name"], "name", t("role.name"), 32)
             if await self.session.scalar(
                 select(Role.uuid).where(
                     Role.app_uuid == role.app_uuid, Role.name == name, Role.uuid != role.uuid
                 )
             ):
-                raise Conflict("ROLE_NAME_EXISTS", "同一应用下已有同名角色")
+                raise Conflict("ROLE_NAME_EXISTS", t("role.nameExists"))
             role.name = name
         if "description" in data:
             role.description = describe(data["description"])
+        if "translations" in data and role.shared:
+            role.translations = read_translations(data["translations"], "name", "description")
         role.version += 1
         role.updated_by = self.actor.user_uuid
         record(self.session, self.actor, "role.update", "role", role.uuid, role.name)
@@ -180,7 +187,7 @@ class RoleService:
             await self.session.scalars(select(Operation).where(Operation.uuid.in_(op_uuids)))
         )
         if len(ops) != len(set(op_uuids)) or any(o.app_uuid != role.app_uuid for o in ops):
-            raise Invalid("CROSS_APP_REFERENCE", "只能勾选本应用的操作")
+            raise Invalid("CROSS_APP_REFERENCE", t("role.operationsSameApp"))
         before = set(await self.operations(role.uuid))
         after = {o.uuid for o in ops}
         await self.session.execute(
@@ -207,7 +214,7 @@ class RoleService:
         self.mutable(role)
         menus = list(await self.session.scalars(select(Menu).where(Menu.uuid.in_(menu_uuids))))
         if len(menus) != len(set(menu_uuids)) or any(m.app_uuid != role.app_uuid for m in menus):
-            raise Invalid("CROSS_APP_REFERENCE", "只能勾选本应用的菜单")
+            raise Invalid("CROSS_APP_REFERENCE", t("role.menusSameApp"))
         keep = {m.uuid for m in menus if m.type == MenuType.MENU and not m.is_public}
         await self.session.execute(RoleMenu.table().delete().where(RoleMenu.role_uuid == role.uuid))
         for m in keep:

@@ -6,7 +6,7 @@ import time
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from atlas_base import InvalidCursor, decode_cursor, encode_cursor
+from atlas_base import InvalidCursor, decode_cursor, encode_cursor, said
 from atlas_engine.contracts import InvalidSpec
 from atlas_engine.contracts.mcp_naming import parse_tool_id
 from atlas_engine.runtime.tool_registry import TOOL_REGISTRY
@@ -28,6 +28,7 @@ from ..errors import (
     NotFound,
     SlugTaken,
 )
+from ..i18n import t
 from ..repositories.agent import AgentRepository
 from ..schemas.agent import (
     AgentArchivedOut,
@@ -166,7 +167,7 @@ class AgentService:
         try:
             after = decode_cursor(cursor) if cursor else None
         except InvalidCursor as exc:
-            raise BadCursor(str(exc)) from exc
+            raise BadCursor(said(exc)) from exc
         rows = await self._repo.list(
             q=q,
             status=status,
@@ -254,7 +255,7 @@ class AgentService:
     async def get_version(self, agent_id: UUID, version: int) -> AgentVersionDetailOut:
         found = await self._repo.release(agent_id, version)
         if found is None:
-            raise NotFound(f"智能体没有 v{version}", agent_id=str(agent_id))
+            raise NotFound(t("agent.noVersion", version=version), agent_id=str(agent_id))
         return AgentVersionDetailOut(
             id=found.agent_version_uuid,
             version=found.version,
@@ -267,7 +268,7 @@ class AgentService:
         self, payload: AgentCreate, *, user_id: UUID, principal: Principal | None = None
     ) -> AgentDetailOut:
         if await self._repo.get_by_slug(payload.slug):
-            raise SlugTaken(f"标识 {payload.slug!r} 已被占用", slug=payload.slug)
+            raise SlugTaken(t("agent.slugTaken", slug=repr(payload.slug)), slug=payload.slug)
 
         if payload.auth_subject == "agent":
             self._registrar.require()
@@ -372,7 +373,9 @@ class AgentService:
         rows = await self._session.scalars(select(AppUser).where(AppUser.user_uuid.in_(others)))
         names = {u.user_uuid: u.name for u in rows}
         return [
-            AgentEditorOut(user_id=uid, name=names.get(uid, "别人"), seen_s=int(now - at))
+            AgentEditorOut(
+                user_id=uid, name=names.get(uid, t("agent.someoneElse")), seen_s=int(now - at)
+            )
             for uid, at in sorted(others.items(), key=lambda x: -x[1])
         ]
 
@@ -393,9 +396,9 @@ class AgentService:
             return agent
         who = agent.draft_updated_by_uuid or version.created_by_uuid
         user = await fetch_one(self._session, AppUser, AppUser.user_uuid == who)
-        name = user.name if user is not None else "别人"
+        name = user.name if user is not None else t("agent.someoneElse")
         raise DraftConflict(
-            f"{name}刚改过这个智能体，你看到的不是最新的。载入最新的再改",
+            t("agent.justChanged", name=name),
             rev=agent.draft_rev,
             by=name,
         )
@@ -498,7 +501,7 @@ class AgentService:
                 try:
                     cli_adapter(cli.cli_type)
                 except UnknownCli as exc:
-                    raise InvalidSpec(str(exc)) from exc
+                    raise InvalidSpec(said(exc)) from exc
         if self._settings is not None:
             check_browser(engine_spec, self._settings)
 
@@ -533,7 +536,7 @@ class AgentService:
     async def _require(self, agent_id: UUID) -> tuple[Agent, AgentVersion]:
         found = await self._repo.get(agent_id)
         if found is None:
-            raise NotFound(f"智能体 {agent_id} 不存在", agent_id=str(agent_id))
+            raise NotFound(t("agent.missing", agent_id=agent_id), agent_id=str(agent_id))
         return found
 
 
@@ -542,9 +545,7 @@ __all__ = ["AgentService", "AgentSpecIn"]
 
 def _check_device_subject(spec: AgentSpecIn, auth_subject: str) -> None:
     if auth_subject == "agent" and spec.uses_device:
-        raise InvalidSpec(
-            "本机 CLI 智能体只能以人为权限：在使用者自己的电脑上跑，只能用使用者本人的权限"
-        )
+        raise InvalidSpec(t("agent.localPersonOnly"))
 
 
 def _check_cli_image(spec: AgentSpecIn) -> None:
@@ -557,4 +558,4 @@ def _check_placement_kept(spec: AgentSpecIn, previous: AgentSpecIn) -> None:
     before = previous.cli.placement if previous.cli is not None else None
     after = spec.cli.placement if spec.cli is not None else None
     if before is not None and after is not None and before != after:
-        raise InvalidSpec("运行位置建智能体时定下，之后不能改：要换就新建一个智能体")
+        raise InvalidSpec(t("agent.placementFixed"))

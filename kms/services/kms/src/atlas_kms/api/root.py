@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from ..audit import AuditAction, AuditLog
 from ..errors import Conflict
+from ..i18n import t
 from .deps import KmsDep, Operator, SessionDep, operator, operator_meta
 
 router = APIRouter(prefix="/root", tags=["root"], dependencies=[Depends(operator)])
@@ -65,7 +66,7 @@ async def rewrap_root(
 ) -> RewrapRootOut:
     """用当前根密钥重新加密。to = 页面显示的当前根密钥；落到还没重启的副本时回 409，可以重试。"""
     if body and body.to and body.to != kms.keyring.current().root_id:
-        raise Conflict("ROOT_KEY_OUTDATED", "服务正在重启，请稍后重试")
+        raise Conflict("ROOT_KEY_OUTDATED", t("root.restarting"))
     vault = kms.vault(session)
     total = 0
     for _ in range(_MAX_BATCHES):

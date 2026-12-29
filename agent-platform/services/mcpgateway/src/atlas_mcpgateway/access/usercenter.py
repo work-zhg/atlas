@@ -6,6 +6,7 @@ from typing import Protocol
 from uuid import UUID
 
 import httpx
+from atlas_base import localize
 from atlas_ucclient import (
     AuthzSnapshot,
     Fault,
@@ -20,6 +21,7 @@ from atlas_ucclient import (
 
 from ..db.models import DATA_SERVER, DATA_TOOL
 from ..errors import Conflict, Forbidden, Invalid, NotFound, Unauthorized, Unavailable
+from ..i18n import t
 from .identity import outbound_headers
 from .key_access import KeyAccess
 
@@ -163,9 +165,9 @@ class UserCenterGateway:
         try:
             snap = await self._snapshots.of(self._client, uid, tenant)
         except NotFound as exc:
-            raise Unauthorized("请先登录") from exc
+            raise Unauthorized(t("common.signInFirst")) from exc
         if snap.disabled:
-            raise Unauthorized("账号已停用")
+            raise Unauthorized(t("common.accountDisabled"))
         return snap
 
     async def register(self, data_code: str, objects: Sequence[NewObject]) -> None:
@@ -185,7 +187,11 @@ class UserCenterGateway:
             if exc.code != "OWNER_REQUIRED":
                 raise
             raise Conflict(
-                f"用户中心里已经登记过 {data_code} {'、'.join(o.data_id for o in objects)}",
+                t(
+                    "userCenter.registered",
+                    data_code=data_code,
+                    data_id=[o.data_id for o in objects],
+                ),
                 code="UC_REGISTERED",
             ) from exc
 
@@ -229,7 +235,7 @@ class UserCenterGateway:
             external_ref=ref,
             name=name[:32],
             owner=owner,
-            description="MCP 网关的 API Key（授权授给它）",
+            description=localize(t("key.subjectAbout")),
         )
         return str(created["id"])
 

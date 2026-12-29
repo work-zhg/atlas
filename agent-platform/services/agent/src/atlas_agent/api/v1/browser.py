@@ -26,6 +26,7 @@ from ...db.session import fetch_one, get_sessionmaker
 from ...deps import ApprovalServiceDep, RedisDep, SessionDep, SettingsDep
 from ...device.gateway import DeviceGateway, GatewayUnavailable
 from ...errors import AppError, Conflict, Forbidden, NotFound
+from ...i18n import t
 from ...redisx import shared_redis
 from ...sandbox.component import SandboxComponent
 from ...sandbox.provisioning.model import SandboxRef
@@ -60,7 +61,7 @@ BrowserDep = Annotated[BrowserComponent | None, Depends(get_browser)]
 
 def _sandbox(browser: BrowserComponent | None) -> BrowserComponent:
     if browser is None:
-        raise BrowserDisabled("这个部署没有开浏览器能力")
+        raise BrowserDisabled(t("browser.disabled"))
     return browser
 
 
@@ -146,7 +147,7 @@ async def decline_takeover(
 
 def _same_run(actual: UUID, run_id: UUID) -> None:
     if actual != run_id:
-        raise NotFound("接管不存在", run_id=str(run_id))
+        raise NotFound(t("takeover.missing"), run_id=str(run_id))
 
 
 @router.get("/threads/{thread_id}/browser", response_model=BrowserStatusOut)
@@ -180,20 +181,20 @@ async def _owned(session: SessionDep, thread_id: UUID, principal: PrincipalDep) 
     await ensure_thread_owner(session, thread_id, principal, write=True)
     thread = await fetch_one(session, Thread, Thread.thread_uuid == thread_id)
     if thread is None or not _operates(thread, principal):
-        raise Forbidden("只有会话的创建人能操作这个浏览器")
+        raise Forbidden(t("browser.creatorOnly"))
     return thread
 
 
 async def _running(thread: Thread, browser: BrowserComponent | None) -> SandboxRef:
     ref = await _sandbox(browser).hosts.current(thread)
     if ref is None:
-        raise BrowserNotRunning("浏览器没在运行")
+        raise BrowserNotRunning(t("browser.notRunning"))
     return ref
 
 
 def _on_device(device: DeviceBrowserHost | None) -> DeviceBrowserHost:
     if device is None:
-        raise BrowserNotRunning("这个部署没有设备网关，用不了电脑上的浏览器")
+        raise BrowserNotRunning(t("browser.noGateway"))
     return device
 
 
@@ -216,7 +217,7 @@ async def set_clipboard(
                 await _running(thread, browser), payload.text
             )
     except (DaemonError, BrowserUnavailable, GatewayUnavailable) as exc:
-        raise BrowserNotRunning(f"粘贴失败：{exc}") from exc
+        raise BrowserNotRunning(t("browser.pasteFailed", exc=exc)) from exc
     return Response(status_code=204)
 
 
@@ -236,7 +237,7 @@ async def get_clipboard(
         ref = await _running(thread, browser)
         return BrowserClipboard(text=await _sandbox(browser).daemon.clipboard_get(ref))
     except (DaemonError, BrowserUnavailable, GatewayUnavailable) as exc:
-        raise BrowserNotRunning(f"复制失败：{exc}") from exc
+        raise BrowserNotRunning(t("browser.copyFailed", exc=exc)) from exc
 
 
 @router.get("/browser/logins", response_model=BrowserLoginList)
@@ -263,10 +264,10 @@ async def forget_login(site: str, principal: PrincipalDep, browser: BrowserDep) 
     try:
         target = Site.of(site)
     except ValueError as exc:
-        raise NotFound("没有这个站点的登录") from exc
+        raise NotFound(t("browser.noSignIn")) from exc
     browser = _sandbox(browser)
     if not await browser.vault.forget(principal.uid, target):
-        raise NotFound("没有这个站点的登录", site=site)
+        raise NotFound(t("browser.noSignIn"), site=site)
     await browser.hosts.forget(principal.uid, target)
     return Response(status_code=204)
 

@@ -5,6 +5,7 @@ from collections.abc import Iterable, Sequence
 from typing import Any, Protocol
 from uuid import UUID
 
+from atlas_base import said
 from atlas_engine.contracts import ApprovalState, Decision
 from atlas_engine.runtime import resolve_answers
 from atlas_notices import Notices
@@ -12,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..db.models import Approval
 from ..errors import Conflict, InvalidAnswers, InvalidApprovalMode, NotFound
+from ..i18n import t
 from ..notices import APPROVAL_DECIDED
 from ..repositories.approval import ApprovalRepository
 from ..telemetry import semconv as _sc
@@ -58,7 +60,7 @@ class ApprovalService:
     ) -> Approval:
         approval = await self._pending(approval_id)
         if approval.kind == "takeover":
-            raise Conflict("接管要在接管卡片上「交还」或「不处理」", approval_id=str(approval_id))
+            raise Conflict(t("approval.takeoverOnCard"), approval_id=str(approval_id))
         outcome = DecisionRules.outcome(
             approval,
             decision=decision,
@@ -79,7 +81,7 @@ class ApprovalService:
     ) -> Approval:
         approval = await self._pending(approval_id)
         if approval.kind != "takeover":
-            raise Conflict("这不是一次接管", approval_id=str(approval_id))
+            raise Conflict(t("approval.notTakeover"), approval_id=str(approval_id))
         outcome: dict[str, Any] = {}
         if note and note.strip():
             outcome["feedback"] = note.strip()
@@ -90,9 +92,9 @@ class ApprovalService:
     async def _pending(self, approval_id: UUID) -> Approval:
         approval = await self._repo.get(approval_id)
         if approval is None:
-            raise NotFound("确认项不存在", approval_id=str(approval_id))
+            raise NotFound(t("approval.missing"), approval_id=str(approval_id))
         if approval.status != "pending":
-            raise Conflict("该确认已被处理过或已超时", approval_id=str(approval_id))
+            raise Conflict(t("approval.settled"), approval_id=str(approval_id))
         return approval
 
     async def _decide(
@@ -100,7 +102,7 @@ class ApprovalService:
     ) -> Approval:
         approval_id = approval.approval_uuid
         if not await self._repo.decide(approval_id, decision=decision, user_id=by, outcome=outcome):
-            raise Conflict("该确认已被处理过或已超时", approval_id=str(approval_id))
+            raise Conflict(t("approval.settled"), approval_id=str(approval_id))
         if self._notices is not None:
             self._notices.after_commit(self._session, APPROVAL_DECIDED, approval_id)
         await self._session.commit()
@@ -259,12 +261,12 @@ class DecisionRules:
             try:
                 outcome["answers"] = resolve_answers(questions, answers)
             except ValueError as exc:
-                raise InvalidAnswers(str(exc)) from exc
+                raise InvalidAnswers(said(exc)) from exc
         if approval.kind == "plan" and decision == "approved":
             allowed = list(approval.execution_modes or [])
             if approval_mode not in allowed:
                 raise InvalidApprovalMode(
-                    "批准计划时要选一个执行模式，且必须在智能体允许的范围里",
+                    t("approval.modeRequired"),
                     approval_mode=approval_mode,
                     allowed=allowed,
                 )

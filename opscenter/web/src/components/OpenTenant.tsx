@@ -7,6 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Button, Collapse, Form, Input, InputNumber, Modal, Select } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { type SetupSelection, SetupSwitches, useSetupItems } from "@/components/setup";
 import { useApps, useDefaultQuotas } from "@/lib/hooks";
 import type { OpenResult } from "@/lib/types";
@@ -50,7 +51,7 @@ export function OpenTenant({ onClose, onOpened }: { onClose: () => void; onOpene
       });
       await qc.invalidateQueries({ queryKey: ["tenants"] });
       if (out.tenant) setResult(out);
-      else setError(new ApiError(502, "TENANT_NOT_READY", out.message ?? "企业创建未完成，系统将自动重试"));
+      else setError(new ApiError(502, "TENANT_NOT_READY", out.message ?? t("open.unfinished")));
     } catch (e) {
       setError(e);
     } finally {
@@ -61,41 +62,41 @@ export function OpenTenant({ onClose, onOpened }: { onClose: () => void; onOpene
   if (result?.tenant) return <Opened result={result} loginUrl={`${apps.ucOrigin}/login`} onDone={() => onOpened(result.tenant!.id)} />;
 
   return (
-    <FormDrawer title="开通企业" okText="开通" width={680} busy={busy} onClose={onClose} onSubmit={() => form.submit()}>
+    <FormDrawer title={t("tenant.new")} okText={t("open.ok")} width={680} busy={busy} onClose={onClose} onSubmit={() => form.submit()}>
       <ErrorBox error={error} />
       <Form<OpenForm> form={form} layout="vertical" initialValues={{ blocked_apps: [] }} onFinish={(v) => void submit(v)}>
         <div className="ops-cols-2">
-          <Form.Item name="name" label="企业名称" rules={[{ required: true, whitespace: true, message: "请输入企业名称" }]}>
-            <Input placeholder="例如：北辰制造" />
+          <Form.Item name="name" label={t("open.name")} rules={[{ required: true, whitespace: true, message: t("open.enterName") }]}>
+            <Input placeholder={t("open.nameExample")} />
           </Form.Item>
           <Form.Item
             name="code"
-            label="企业代码"
-            tooltip="用户登录时输入，创建后不能修改"
-            rules={[{ required: true, pattern: /^[a-z][a-z0-9-]{1,31}$/, message: "2–32 位小写字母、数字或 -，以字母开头" }]}
+            label={t("common.organizationCode")}
+            tooltip={t("open.codeNote")}
+            rules={[{ required: true, pattern: /^[a-z][a-z0-9-]{1,31}$/, message: t("open.codeRule") }]}
           >
-            <Input placeholder="例如：beichen" />
+            <Input placeholder={t("open.codeExample")} />
           </Form.Item>
         </div>
-        <div className="ops-section">管理员</div>
+        <div className="ops-section">{t("open.admin")}</div>
         <div className="ops-cols-3">
-          <Form.Item name="admin_name" label="姓名" rules={[{ required: true, message: "请输入姓名" }]}>
+          <Form.Item name="admin_name" label={t("open.adminName")} rules={[{ required: true, message: t("open.enterAdminName") }]}>
             <Input />
           </Form.Item>
-          <Form.Item name="admin_account" label="账号" rules={[{ required: true, message: "请输入账号" }]}>
+          <Form.Item name="admin_account" label={t("common.account")} rules={[{ required: true, message: t("open.enterAccount") }]}>
             <Input />
           </Form.Item>
-          <Form.Item name="admin_email" label="邮箱" rules={[{ required: true, type: "email", message: "请输入邮箱" }]}>
+          <Form.Item name="admin_email" label={t("common.email")} rules={[{ required: true, type: "email", message: t("open.enterEmail") }]}>
             <Input />
           </Form.Item>
         </div>
-        <div className="ops-section">有效期与人数</div>
+        <div className="ops-section">{t("open.termAndSeats")}</div>
         <div className="ops-cols-2">
-          <Form.Item name="expires_on" label="到期日期" extra="留空为长期有效">
+          <Form.Item name="expires_on" label={t("tenant.expiresOn")} extra={t("open.noExpiry")}>
             <Input type="date" />
           </Form.Item>
-          <Form.Item name="max_users" label="人数上限">
-            <InputNumber min={1} style={{ width: "100%" }} placeholder="留空为不限" />
+          <Form.Item name="max_users" label={t("open.seats")}>
+            <InputNumber min={1} style={{ width: "100%" }} placeholder={t("open.noLimit")} />
           </Form.Item>
         </div>
         <Collapse
@@ -103,22 +104,22 @@ export function OpenTenant({ onClose, onOpened }: { onClose: () => void; onOpene
           items={[
             {
               key: "more",
-              label: "应用、配额与初始化内容",
+              label: t("open.appsAndSetup"),
               forceRender: true,
               children: (
                 <>
                   {apps.optional.length > 0 && (
-                    <Form.Item name="blocked_apps" label="停用的应用">
+                    <Form.Item name="blocked_apps" label={t("open.disabledApps")}>
                       <Select
                         mode="multiple"
                         allowClear
                         optionFilterProp="label"
-                        placeholder="不选则全部可用"
+                        placeholder={t("open.allApps")}
                         options={apps.optional.map((a) => ({ value: a.code!, label: a.name }))}
                       />
                     </Form.Item>
                   )}
-                  <Form.Item label="配额">
+                  <Form.Item label={t("tenant.quota")}>
                     <ErrorBox error={quotas.error} />
                     {quotas.systems.map((s) => (
                       <QuotaEditor
@@ -130,7 +131,7 @@ export function OpenTenant({ onClose, onOpened }: { onClose: () => void; onOpene
                       />
                     ))}
                   </Form.Item>
-                  <Form.Item label="初始化内容">
+                  <Form.Item label={t("open.setup")}>
                     <ErrorBox error={setupItems.error} />
                     {setupItems.data && (
                       <SetupSwitches items={setupItems.data.items} unavailable={setupItems.data.unavailable} value={setup} onChange={setSetup} />
@@ -148,27 +149,27 @@ export function OpenTenant({ onClose, onOpened }: { onClose: () => void; onOpene
 
 function Opened({ result, loginUrl, onDone }: { result: OpenResult; loginUrl: string; onDone: () => void }) {
   const rows: [string, string][] = [
-    ["登录地址", loginUrl],
-    ["企业代码", result.tenant!.code],
-    ["管理员账号", result.admin?.account ?? ""],
+    [t("open.loginUrl"), loginUrl],
+    [t("common.organizationCode"), result.tenant!.code],
+    [t("signup.admin"), result.admin?.account ?? ""],
   ];
-  if (result.temp_password) rows.push(["临时密码", result.temp_password]);
+  if (result.temp_password) rows.push([t("open.tempPassword"), result.temp_password]);
   return (
     <Modal
       open
-      title="企业已创建"
+      title={t("open.done")}
       maskClosable={false}
       onCancel={onDone}
       footer={
         <>
           <CopyAll rows={rows} />
           <Button type="primary" onClick={onDone}>
-            完成
+            {t("open.finish")}
           </Button>
         </>
       }
     >
-      <OnceBox rows={rows} warn="关闭后无法再次查看临时密码" />
+      <OnceBox rows={rows} warn={t("open.tempOnce")} />
     </Modal>
   );
 }

@@ -5,12 +5,13 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
+import { t } from "@/i18n";
 import { useDeleteThread, useRenameThread, useThreads } from "@/api/threads";
 import type { Thread } from "@/api/types";
 import styles from "@/components/shell/shell.module.css";
 import { avatarBackground, avatarLetter } from "@/features/agents/avatar";
 import { relativeTime } from "@/lib/format";
-import { errorText, Icon, useDebounced } from "@atlas/ui";
+import { errorText, Icon, Rich, useDebounced } from "@atlas/ui";
 import { appName, threadBadge } from "./threadState";
 
 const DAY = 86_400_000;
@@ -24,21 +25,26 @@ export function openThreadSearch(): void {
 
 type Origin = "direct" | "app" | "all";
 const ORIGINS: Record<Origin, { title: string; label: string }> = {
-  direct: { title: "最近对话", label: "我发起的对话" },
-  app: { title: "来自业务应用", label: "来自业务应用（TeamFlow 等）" },
-  all: { title: "全部对话", label: "全部对话" },
+  direct: { title: t("history.recent"), label: t("history.mine") },
+  app: { title: t("history.fromApps"), label: t("history.fromAppsHint") },
+  all: { title: t("history.all"), label: t("history.all") },
 };
 
 function groupThreads(threads: Thread[]): [string, Thread[]][] {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const buckets: Record<string, Thread[]> = { 今天: [], 昨天: [], "近 7 天": [], 更早: [] };
-  for (const t of threads) {
-    const ts = new Date(t.updated_at).getTime();
-    const key = ts >= today ? "今天" : ts >= today - DAY ? "昨天" : ts >= today - 6 * DAY ? "近 7 天" : "更早";
-    buckets[key]!.push(t);
+  const since: [string, number][] = [
+    [t("history.today"), today],
+    [t("common.yesterday"), today - DAY],
+    [t("history.last7Days"), today - 6 * DAY],
+    [t("history.earlier"), -Infinity],
+  ];
+  const buckets = since.map(([title]): [string, Thread[]] => [title, []]);
+  for (const one of threads) {
+    const ts = new Date(one.updated_at).getTime();
+    buckets[since.findIndex(([, from]) => ts >= from)]?.[1].push(one);
   }
-  return Object.entries(buckets).filter(([, list]) => list.length > 0);
+  return buckets.filter(([, list]) => list.length > 0);
 }
 
 function RenameModal({ thread, onClose }: { thread: Thread; onClose: () => void }) {
@@ -48,15 +54,15 @@ function RenameModal({ thread, onClose }: { thread: Thread; onClose: () => void 
   return (
     <Modal
       open
-      title="重命名对话"
-      okText="保存"
-      cancelText="取消"
+      title={t("thread.rename")}
+      okText={t("common.save")}
+      cancelText={t("common.cancel")}
       confirmLoading={rename.isPending}
       onCancel={onClose}
       onOk={() =>
         rename.mutate(title.trim() || thread.title, {
           onSuccess: onClose,
-          onError: (e) => message.error(errorText(e, "没有保存成功：")),
+          onError: (e) => message.error(errorText(e, t("thread.saveFailed"))),
         })
       }
     >
@@ -89,20 +95,20 @@ export function ThreadHistory() {
   const visible = useMemo(() => threadsQ.data?.pages.flatMap((p) => p.data) ?? [], [threadsQ.data]);
   const groups = useMemo(() => groupThreads(visible), [visible]);
 
-  const remove = (t: Thread) =>
+  const remove = (thread: Thread) =>
     modal.confirm({
-      title: "删除这个对话？",
-      content: "对话记录和它的文件会一起删除，不能恢复。",
-      okText: "删除",
+      title: t("thread.confirmDelete"),
+      content: t("history.deleteWarning"),
+      okText: t("common.delete"),
       okButtonProps: { danger: true },
-      cancelText: "取消",
+      cancelText: t("common.cancel"),
       onOk: () =>
-        del.mutateAsync(t.id).then(
+        del.mutateAsync(thread.id).then(
           () => {
-            if (pathname === `/chat/${t.id}`) router.push("/");
+            if (pathname === `/chat/${thread.id}`) router.push("/");
           },
           (e: Error) => {
-            message.error(errorText(e, "没有删除成功："));
+            message.error(errorText(e, t("thread.deleteFailed")));
           },
         ),
     });
@@ -121,15 +127,15 @@ export function ThreadHistory() {
               onClick: ({ key }) => setOrigin(key as Origin),
             }}
           >
-            <button type="button" className={styles.iconBtn} title="筛选对话" aria-label="筛选对话">
+            <button type="button" className={styles.iconBtn} title={t("history.filter")} aria-label={t("history.filter")}>
               <Icon name="filter" size={14} />
             </button>
           </Dropdown>
           <button
             type="button"
             className={styles.iconBtn}
-            title="搜索对话"
-            aria-label="搜索对话"
+            title={t("history.search")}
+            aria-label={t("history.search")}
             onClick={() => {
               setSearching((v) => !v);
               setKeyword("");
@@ -144,72 +150,72 @@ export function ThreadHistory() {
           size="small"
           allowClear
           autoFocus
-          placeholder="搜标题、智能体或聊过的内容（⌘K）"
+          placeholder={t("history.searchHint")}
           value={keyword}
           onChange={(e) => setKeyword(e.target.value)}
           style={{ margin: "2px 0 6px" }}
         />
       )}
 
-      {threadsQ.isPending && <div className={styles.histGroup}>加载中…</div>}
+      {threadsQ.isPending && <div className={styles.histGroup}>{t("common.loading")}</div>}
       {threadsQ.isLoadingError && (
         <div className={styles.histGroup} role="alert">
-          没有取到对话：{errorText(threadsQ.error)} <a onClick={() => void threadsQ.refetch()}>重试</a>
+          <Rich>{t.rich("history.loadFailed", { error: errorText(threadsQ.error), a: (said) => <a onClick={() => void threadsQ.refetch()}>{said}</a> })}</Rich>
         </div>
       )}
       {threadsQ.isSuccess && visible.length === 0 && (
-        <div className={styles.histGroup}>{query ? "没有找到" : "还没有对话"}</div>
+        <div className={styles.histGroup}>{query ? t("common.nothingFound") : t("history.empty")}</div>
       )}
 
       {groups.map(([label, list]) => (
         <div key={label}>
           <div className={styles.histGroup}>{label}</div>
-          {list.map((t) => {
-            const badge = threadBadge(t);
-            const active = pathname === `/chat/${t.id}`;
+          {list.map((one) => {
+            const badge = threadBadge(one);
+            const active = pathname === `/chat/${one.id}`;
             return (
               <Link
-                key={t.id}
-                href={`/chat/${t.id}`}
+                key={one.id}
+                href={`/chat/${one.id}`}
                 className={styles.histItem}
                 aria-current={active ? "page" : undefined}
-                title={`${t.title} · ${t.agent_name}`}
+                title={`${one.title} · ${one.agent_name}`}
               >
                 {badge?.needsMe ? (
-                  <span className={`${styles.dot} ${styles.dotWait}`} title="等你确认" />
+                  <span className={`${styles.dot} ${styles.dotWait}`} title={t("history.needsYou")} />
                 ) : badge?.live ? (
-                  <span className={`${styles.dot} ${styles.dotRun}`} title="进行中" />
+                  <span className={`${styles.dot} ${styles.dotRun}`} title={t("common.inProgress")} />
                 ) : null}
                 <span
                   className={styles.histAvatar}
-                  style={{ background: avatarBackground(t.agent_avatar_key, t.agent_id) }}
-                  title={t.agent_name}
+                  style={{ background: avatarBackground(one.agent_avatar_key, one.agent_id) }}
+                  title={one.agent_name}
                 >
-                  {avatarLetter(t.agent_name)}
+                  {avatarLetter(one.agent_name)}
                 </span>
-                <span className={styles.histTitle}>{t.title || "新对话"}</span>
-                {t.source_app && <span className={styles.histTag}>{appName(t.source_app)}</span>}
-                <span className={styles.histTime}>{relativeTime(t.updated_at)}</span>
+                <span className={styles.histTitle}>{one.title || t("common.newChat")}</span>
+                {one.source_app && <span className={styles.histTag}>{appName(one.source_app)}</span>}
+                <span className={styles.histTime}>{relativeTime(one.updated_at)}</span>
                 <Dropdown
                   trigger={["click"]}
                   menu={{
                     items: [
-                      { key: "rename", icon: <Icon name="pencil" size={14} />, label: "重命名" },
+                      { key: "rename", icon: <Icon name="pencil" size={14} />, label: t("common.rename") },
                       { type: "divider" },
-                      { key: "delete", icon: <Icon name="trash" size={14} />, label: "删除", danger: true },
+                      { key: "delete", icon: <Icon name="trash" size={14} />, label: t("common.delete"), danger: true },
                     ],
                     onClick: ({ key, domEvent }) => {
                       domEvent.preventDefault();
                       domEvent.stopPropagation();
-                      if (key === "rename") setRenaming(t);
-                      if (key === "delete") remove(t);
+                      if (key === "rename") setRenaming(one);
+                      if (key === "delete") remove(one);
                     },
                   }}
                 >
                   <button
                     type="button"
                     className={`${styles.iconBtn} ${styles.histMore}`}
-                    aria-label="更多"
+                    aria-label={t("common.more")}
                     onClick={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
@@ -232,7 +238,7 @@ export function ThreadHistory() {
           onClick={() => void threadsQ.fetchNextPage()}
           disabled={threadsQ.isFetchingNextPage}
         >
-          {threadsQ.isFetchingNextPage ? "加载中…" : "加载更多"}
+          {threadsQ.isFetchingNextPage ? t("common.loading") : t("history.loadMore")}
         </button>
       )}
 

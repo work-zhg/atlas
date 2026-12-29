@@ -5,7 +5,7 @@ from typing import Any
 from uuid import UUID
 
 from atlas_base import uuid7
-from atlas_servicekit import JSONType, UUIDType
+from atlas_servicekit import JSONType, JSONTypeNullable, SpokenText, UUIDType
 from sqlalchemy import Index, Integer, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -46,6 +46,8 @@ class ConfigVersion(Timestamps, Base):
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     definition: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
     summary: Mapped[str] = mapped_column(Text, nullable=False)
+    summary_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable)
+    changes = SpokenText("summary", "summary_text")
     author: Mapped[str] = mapped_column(Text, nullable=False)
 
     def read(self) -> Definition:

@@ -7,7 +7,10 @@ import os
 from pathlib import Path
 from typing import Any
 
+from atlas_base.texts import localize
+
 from .browser import BrowserDesk
+from .i18n import t
 from .link import Connector
 from .session import SessionHost
 
@@ -63,7 +66,7 @@ class ControlServer:
             return {"stopped": await self._host.stop(str(req.get("thread") or "-"))}
         if req.get("cmd") == "browser.ensure" and self._browser is not None:
             return await self._browser.ensure_for_command()
-        return {"error": f"不认识的命令：{req.get('cmd')}"}
+        return {"error": localize(t("control.unknown", command=req.get("cmd")))}
 
 
 async def ask(path: Path, req: dict[str, Any]) -> dict[str, Any] | None:

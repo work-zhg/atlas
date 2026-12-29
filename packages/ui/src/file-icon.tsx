@@ -1,4 +1,5 @@
 import styles from "./file-icon.module.css";
+import { t } from "./i18n";
 import { Icon, type IconName } from "./icon";
 
 export type FileKind = "markdown" | "csv" | "text" | "word" | "sheet" | "slides" | "pdf" | "image" | "old_office" | "other";
@@ -22,7 +23,7 @@ const LOOKS: Record<Exclude<FileKind, "old_office">, Look> = {
   sheet: SHEET,
   slides: SLIDES,
   pdf: { name: "PDF", tone: "pdf", letter: "PDF" },
-  image: { name: "图片", tone: "image", icon: "image" },
+  image: { name: t("file.image"), tone: "image", icon: "image" },
   other: { tone: "plain", icon: "box" },
 };
 const OLD: Record<string, Look> = { doc: WORD, xls: SHEET, ppt: SLIDES };
@@ -31,7 +32,7 @@ const extensionOf = (path: string) => /[^/]\.([^./]+)$/.exec(path)?.[1]?.toLower
 const lookOf = (kind: FileKind, path: string): Look => (kind === "old_office" ? (OLD[extensionOf(path)] ?? WORD) : LOOKS[kind]);
 
 export function fileTypeName(kind: FileKind, path: string): string {
-  return lookOf(kind, path).name ?? (extensionOf(path).toUpperCase() || "文件");
+  return lookOf(kind, path).name ?? (extensionOf(path).toUpperCase() || t("common.file"));
 }
 
 export function FileIcon({ kind, path, size = 16 }: { kind: FileKind; path: string; size?: number }) {

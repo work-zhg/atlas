@@ -6,12 +6,14 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from atlas_base import utcnow, uuid7
+from atlas_base import localize, localize_all, utcnow, uuid7
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access import AccessControl, Caller
 from ..datasets import DatasetDef, DatasetService
 from ..errors import Conflict, Forbidden, Invalid, NotFound
+from ..i18n import t
+from ..naming import PRESETS
 from ..query import Condition, StructuredQuery
 from .binding import Binding, FilterBinding, SkippedFilter
 from .docs import ChartDoc, DashboardDoc, FilterDoc
@@ -83,7 +85,7 @@ class DashboardService:
     async def get(self, caller: Caller, dashboard_uuid: UUID) -> Dashboard:
         d = await self.repo.get(dashboard_uuid)
         if d is None or not d.visible_to(caller):
-            raise NotFound("DASHBOARD_NOT_FOUND", "看板不存在或已被删除")
+            raise NotFound("DASHBOARD_NOT_FOUND", t("dashboard.missing"))
         return d
 
     async def starred(self, caller: Caller, dashboard_uuid: UUID) -> bool:
@@ -93,7 +95,7 @@ class DashboardService:
         self, caller: Caller, name: str, *, group: str | None = None, description: str | None = None
     ) -> Dashboard:
         if not name.strip():
-            raise Invalid("NAME_REQUIRED", "请输入看板名称")
+            raise Invalid("NAME_REQUIRED", t("dashboard.nameRequired"))
         d = Dashboard(
             dashboard_uuid=uuid7(),
             name=name.strip(),
@@ -114,14 +116,14 @@ class DashboardService:
     ) -> Dashboard:
         d = await self._editable(caller, dashboard_uuid, expected_version)
         if not doc.name.strip():
-            raise Invalid("NAME_REQUIRED", "请输入看板名称")
+            raise Invalid("NAME_REQUIRED", t("dashboard.nameRequired"))
         existing = {c.chart_uuid: c for c in d.charts}
         await self._check_datasets(caller, [c for c in doc.charts if _changed(c, existing)])
         charts: list[Chart] = []
         for i, c in enumerate(doc.charts):
             chart = existing.get(c.chart_uuid) if c.chart_uuid else None
             if c.chart_uuid and chart is None:
-                raise NotFound("CHART_NOT_FOUND", "图表已被删除，请刷新后重试")
+                raise NotFound("CHART_NOT_FOUND", t("chart.gone"))
             charts.append(self._fill(chart or self._new_chart(d), c, i))
         d.charts = charts
         keep = {str(c.chart_uuid) for c in charts}
@@ -143,7 +145,7 @@ class DashboardService:
         d = await self._editable(caller, dashboard_uuid, expected_version)
         chart = d.chart(doc.chart_uuid) if doc.chart_uuid else None
         if doc.chart_uuid and chart is None:
-            raise NotFound("CHART_NOT_FOUND", "图表已被删除")
+            raise NotFound("CHART_NOT_FOUND", t("chart.deleted"))
         if chart is None or _changed(doc, {chart.chart_uuid: chart}):
             await self._check_datasets(caller, [doc])
         if chart is None:
@@ -163,7 +165,7 @@ class DashboardService:
         d = await self._editable(caller, dashboard_uuid, expected_version)
         chart = d.chart(chart_uuid)
         if chart is None:
-            raise NotFound("CHART_NOT_FOUND", "图表已被删除")
+            raise NotFound("CHART_NOT_FOUND", t("chart.deleted"))
         d.charts.remove(chart)
         for f in d.filters:
             if str(chart_uuid) in (f.links or {}):
@@ -186,7 +188,7 @@ class DashboardService:
         d = await self.get(caller, dashboard_uuid)
         _own(d)
         if not d.editable_by(caller):
-            raise Forbidden("DASHBOARD_FORBIDDEN", "仅看板负责人和报表管理员可以删除")
+            raise Forbidden("DASHBOARD_FORBIDDEN", t("dashboard.whoCanDelete"))
         await self.repo.delete(d)
 
     async def copy(
@@ -195,9 +197,9 @@ class DashboardService:
         src = await self.get(caller, dashboard_uuid)
         d = Dashboard(
             dashboard_uuid=uuid7(),
-            name=(name or "").strip() or f"{src.name}（副本）",
-            description=src.description,
-            group_name=src.group_name,
+            name=(name or "").strip() or localize(t("dashboard.copyOf", name=src.shown)),
+            description=_own_words(src.description, src.preset),
+            group_name=_own_words(src.group_name, src.preset),
             owner_uid=caller.operator_uid,
             status=Status.DRAFT.value,
             style=dict(src.style or {}),
@@ -207,7 +209,7 @@ class DashboardService:
         remap: dict[str, str] = {}
         charts = []
         for c in src.charts:
-            new = _clone_chart(c, d.dashboard_uuid)
+            new = _clone_chart(c, d.dashboard_uuid, src.preset)
             remap[str(c.chart_uuid)] = str(new.chart_uuid)
             charts.append(new)
         d.charts = charts
@@ -216,7 +218,7 @@ class DashboardService:
                 filter_uuid=uuid7(),
                 dashboard_uuid=d.dashboard_uuid,
                 kind=f.kind,
-                title=f.title,
+                title=_own_words(f.title, src.preset),
                 field_code=f.field_code,
                 props=dict(f.props or {}),
                 links={remap[k]: v for k, v in (f.links or {}).items() if k in remap},
@@ -239,9 +241,9 @@ class DashboardService:
         src = await self.get(caller, dashboard_uuid)
         chart = src.chart(chart_uuid)
         if chart is None:
-            raise NotFound("CHART_NOT_FOUND", "图表已被删除")
+            raise NotFound("CHART_NOT_FOUND", t("chart.deleted"))
         target = await self._editable(caller, target_uuid, expected_version)
-        new = _clone_chart(chart, target.dashboard_uuid)
+        new = _clone_chart(chart, target.dashboard_uuid, src.preset)
         new.position = max((c.position for c in target.charts), default=-1) + 1
         target.charts.append(new)
         target.touch()
@@ -266,9 +268,12 @@ class DashboardService:
         d = await self.get(caller, dashboard_uuid)
         chart = d.chart(chart_uuid)
         if chart is None:
-            raise NotFound("CHART_NOT_FOUND", "图表已被删除")
+            raise NotFound("CHART_NOT_FOUND", t("chart.deleted"))
         q = StructuredQuery.model_validate(chart.query)
-        return await self._bind(d.filters, q, str(chart_uuid), values, now, chart.view, chart.title)
+        title = PRESETS.shown(chart.title, d.preset)
+        return await self._bind(
+            d.filters, q, str(chart_uuid), values, now, chart.view, title, d.preset
+        )
 
     async def bind_board(
         self, d: Dashboard, values: dict[str, Any], now: datetime
@@ -277,7 +282,15 @@ class DashboardService:
         defs = await self.datasets.definitions(list({q.dataset for q in queries}))
         return [
             self._bound(
-                d.filters, q, str(c.chart_uuid), values, now, c.view, c.title, defs.get(q.dataset)
+                d.filters,
+                q,
+                str(c.chart_uuid),
+                values,
+                now,
+                c.view,
+                PRESETS.shown(c.title, d.preset),
+                defs.get(q.dataset),
+                d.preset,
             )
             for c, q in zip(d.charts, queries, strict=True)
         ]
@@ -292,9 +305,11 @@ class DashboardService:
         *,
         chart_uuid: UUID | None = None,
     ) -> tuple[Bound, DatasetDef | None]:
-        filters = (await self.get(caller, dashboard_uuid)).filters if dashboard_uuid else []
+        d = await self.get(caller, dashboard_uuid) if dashboard_uuid else None
         key = str(chart_uuid) if chart_uuid else None
-        return await self._bind(filters, q, key, values, now, {}, "")
+        return await self._bind(
+            d.filters if d else [], q, key, values, now, {}, "", d.preset if d else None
+        )
 
     async def _bind(
         self,
@@ -305,9 +320,10 @@ class DashboardService:
         now: datetime,
         view: dict[str, Any],
         title: str,
+        preset: str | None,
     ) -> tuple[Bound, DatasetDef | None]:
         defn = await self.datasets.definition(q.dataset)
-        return self._bound(filters, q, key, values, now, view, title, defn)
+        return self._bound(filters, q, key, values, now, view, title, defn, preset)
 
     @staticmethod
     def _bound(
@@ -319,10 +335,11 @@ class DashboardService:
         view: dict[str, Any],
         title: str,
         defn: DatasetDef | None,
+        preset: str | None,
     ) -> tuple[Bound, DatasetDef | None]:
         if defn is None:
             return Bound(q, [], [], view, title), None
-        b: Binding = FilterBinding.bind(filters, values, key, defn, now)
+        b: Binding = FilterBinding.bind(filters, values, key, defn, now, preset)
         return Bound(q, b.conditions, b.skipped, view, title), defn
 
     async def usage(
@@ -360,9 +377,9 @@ class DashboardService:
         d = await self.get(caller, dashboard_uuid)
         _own(d)
         if not d.editable_by(caller):
-            raise Forbidden("DASHBOARD_FORBIDDEN", "仅看板负责人和报表管理员可以编辑")
+            raise Forbidden("DASHBOARD_FORBIDDEN", t("dashboard.whoCanEdit"))
         if d.row_version != expected_version:
-            raise Conflict("VERSION_CONFLICT", "看板已被其他人修改，请刷新后重试")
+            raise Conflict("VERSION_CONFLICT", t("dashboard.changed"))
         return d
 
     async def _check_datasets(self, caller: Caller, charts: list[ChartDoc]) -> None:
@@ -372,7 +389,7 @@ class DashboardService:
         for u in uuids:
             defn = defs.get(u)
             if defn is None:
-                raise NotFound("DATASET_NOT_FOUND", "图表使用的数据集不存在或已被删除")
+                raise NotFound("DATASET_NOT_FOUND", t("chart.noDataset"))
             await self.access.can_read(caller, defn.ref())
 
     def _new_chart(self, d: Dashboard) -> Chart:
@@ -395,9 +412,9 @@ class DashboardService:
         d: Dashboard, f: BoardFilter | None, doc: FilterDoc, position: int, charts: set[str]
     ) -> BoardFilter:
         if not doc.title.strip():
-            raise Invalid("FILTER_TITLE_REQUIRED", "请输入筛选器标题")
+            raise Invalid("FILTER_TITLE_REQUIRED", t("filter.titleRequired"))
         if doc.kind == "dimension" and not doc.field_code:
-            raise Invalid("FILTER_FIELD_REQUIRED", f"请为筛选器「{doc.title}」选择字段")
+            raise Invalid("FILTER_FIELD_REQUIRED", t("filter.fieldRequired", filter=doc.title))
         f = f or BoardFilter(filter_uuid=uuid7(), dashboard_uuid=d.dashboard_uuid)
         f.kind = doc.kind
         f.title = doc.title.strip()
@@ -410,15 +427,15 @@ class DashboardService:
 
 def _own(d: Dashboard) -> None:
     if d.preset is not None:
-        raise Forbidden("PRESET_READONLY", f"「{d.name}」为系统预置看板，不能修改")
+        raise Forbidden("PRESET_READONLY", t("dashboard.preset", name=d.shown))
 
 
 def _usage(row: ChartOn) -> ChartUsage:
     return ChartUsage(
         row.chart.chart_uuid,
-        row.chart.title,
+        PRESETS.shown(row.chart.title, row.preset),
         row.dashboard_uuid,
-        row.dashboard_name,
+        PRESETS.shown(row.dashboard_name, row.preset),
         row.owner_uid,
         row.status,
     )
@@ -436,14 +453,18 @@ def _changed(doc: ChartDoc, existing: dict[UUID, Chart]) -> bool:
     return existing[doc.chart_uuid].dataset_uuid != doc.query.dataset
 
 
-def _clone_chart(c: Chart, dashboard_uuid: UUID) -> Chart:
+def _own_words[T: str | None](stored: T, preset: str | None) -> T:
+    return localize_all(PRESETS.shown(stored, preset))
+
+
+def _clone_chart(c: Chart, dashboard_uuid: UUID, preset: str | None = None) -> Chart:
     return Chart(
         chart_uuid=uuid7(),
         dashboard_uuid=dashboard_uuid,
         dataset_uuid=c.dataset_uuid,
-        title=c.title,
+        title=_own_words(c.title, preset),
         query=dict(c.query),
-        view=dict(c.view),
+        view=dict(localize_all(PRESETS.shown_in(c.view, preset))),
         position=c.position,
         width=c.width,
         height=c.height,

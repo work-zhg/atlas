@@ -10,9 +10,11 @@ from atlas_base import (
     RequestContext,
     background,
     current_context,
+    current_locale,
     decode_cursor,
     encode_cursor,
     entering,
+    match_locale,
     new_request_id,
     outbound_headers,
     parse_request_id,
@@ -44,7 +46,7 @@ def test_request_id_format():
 def test_outbound_headers_follow_the_context():
     assert outbound_headers() == {}
     with entering(RequestContext("a" * 32)):
-        assert outbound_headers() == {"X-Request-Id": "a" * 32}
+        assert outbound_headers() == {"X-Request-Id": "a" * 32, "Accept-Language": "zh-CN"}
     assert current_context() is None
 
 
@@ -79,3 +81,32 @@ def test_a_cursor_comes_back_as_it_went_in() -> None:
 def test_a_broken_cursor_is_rejected(bad: str) -> None:
     with pytest.raises(InvalidCursor):
         decode_cursor(bad)
+
+
+def test_the_request_language_goes_along_with_outgoing_calls() -> None:
+    assert current_locale() == "zh-CN"
+    with entering(RequestContext("a" * 32, locale="en-US")):
+        assert outbound_headers()["Accept-Language"] == "en-US"
+        with background("job:sweep"):
+            assert current_locale() == "en-US"
+        with background("job:notify", locale="zh-CN"):
+            assert current_locale() == "zh-CN"
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [
+        ("en-US", "en-US"),
+        ("en-GB,zh;q=0.5", "en-US"),
+        ("fr-FR,fr;q=0.9,zh-TW;q=0.4,en;q=0.2", "zh-CN"),
+        ("zh-CN;q=0.1, en;q=0.9", "en-US"),
+        ("fr", None),
+        ("en;q=0", None),
+        ("en;q=oops", None),
+        ("*", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_the_best_supported_language_is_picked(header: str | None, expected: str | None) -> None:
+    assert match_locale(header) == expected

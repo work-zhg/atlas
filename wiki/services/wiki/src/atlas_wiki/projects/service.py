@@ -17,6 +17,7 @@ from ..access import (
 )
 from ..content import ContentService, Head, Tree
 from ..errors import Conflict, Invalid, NotFound, WikiError
+from ..i18n import t
 from ..members import MemberService
 from ..repo import RepoHost, RepoRef
 from .adoption import Adoption, private_only
@@ -85,7 +86,7 @@ class ProjectService:
     async def retry(self, project: Project) -> None:
         if project.status != ProjectStatus.CREATING:
             return
-        project.error = None
+        project.problem = None
         await self.session.commit()
         self._start(project)
 
@@ -93,7 +94,7 @@ class ProjectService:
         project = await self.repo.get(project_uuid)
         mine = project is not None and project.created_by == UUID(caller.auth_uid)
         if project is None or (project.status == ProjectStatus.CREATING and not mine):
-            raise NotFound("PROJECT_NOT_FOUND", "没有这个项目，或者没有权限查看")
+            raise NotFound("PROJECT_NOT_FOUND", t("project.missing"))
         if project.status == ProjectStatus.CREATING:
             return project, Level.OWNER
         return project, await self._access.require_view(caller, project)
@@ -101,7 +102,7 @@ class ProjectService:
     async def opened(self, caller: Caller, project_uuid: UUID) -> tuple[Project, Level]:
         project, level = await self.view(caller, project_uuid)
         if project.status == ProjectStatus.CREATING:
-            raise Conflict("PROJECT_NOT_READY", "项目还没创建好，请稍后再试")
+            raise Conflict("PROJECT_NOT_READY", t("refusal.notReady"))
         return project, level
 
     async def owned(self, caller: Caller, project_uuid: UUID) -> Project:
@@ -199,7 +200,7 @@ class ProjectService:
 
     async def remove(self, project: Project) -> None:
         if not project.removable:
-            raise Conflict("PROJECT_NOT_MISSING", "仓库还在，不能移除；不再使用的项目请归档")
+            raise Conflict("PROJECT_NOT_MISSING", t("project.repoStillThere"))
         try:
             await self._host.forget(project.project_uuid)
         except WikiError as exc:
@@ -214,5 +215,5 @@ class ProjectService:
 def _name(raw: str) -> str:
     name = " ".join(raw.split())
     if not name:
-        raise Invalid("NAME_REQUIRED", "项目名称不能为空")
+        raise Invalid("NAME_REQUIRED", t("project.nameRequired"))
     return name

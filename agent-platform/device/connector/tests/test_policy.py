@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
 import pytest
-from atlas_connect.config import DEFAULT_TOML, MODE_NAMES, PLATFORM_MODE, LocalPolicy
+from atlas_base import LOCALES, localize, speaking
+from atlas_connect.config import MODE_NAMES, PLATFORM_MODE, LocalPolicy, default_toml
 from atlas_connect.launch import SessionOpen
 from atlas_connect.session import ProjectDir, Rejected
 from cn_kit import policy
@@ -13,7 +15,7 @@ from cn_kit import policy
 def test_default_config_parses() -> None:
     import tomllib
 
-    p = LocalPolicy.parse(tomllib.loads(DEFAULT_TOML))
+    p = LocalPolicy.parse(tomllib.loads(default_toml()))
     assert p.allowed_roots == ("~/atlas-projects",)
     assert p.clis["claude-code"].command == ("claude-agent-acp",)
 
@@ -79,9 +81,12 @@ def test_default_dir_is_created_but_chosen_dir_must_exist(tmp_path: Path) -> Non
 
 
 def test_mode_names_are_the_ones_shown_on_the_web() -> None:
-    labels = Path(__file__).parents[4] / "packages/chat-ui/src/lib/labels.ts"
-    block = (
-        labels.read_text(encoding="utf-8").split("export const CLI_MODES", 1)[1].split("];", 1)[0]
-    )
-    shown = dict(re.findall(r'value: "(\w+)", label: "([^"]+)"', block))
-    assert {mode: MODE_NAMES[acp] for mode, acp in PLATFORM_MODE.items()} == shown
+    web = Path(__file__).parents[4] / "packages/chat-ui/src"
+    labels = (web / "lib/labels.ts").read_text(encoding="utf-8")
+    block = labels.split("export const CLI_MODES", 1)[1].split("];", 1)[0]
+    keys = dict(re.findall(r'value: "(\w+)", label: t\("([\w.]+)"\)', block))
+    for locale in LOCALES:
+        words = json.loads((web / f"locales/{locale}.json").read_text(encoding="utf-8"))
+        shown = {mode: words[key] for mode, key in keys.items()}
+        with speaking(locale):
+            assert {m: localize(MODE_NAMES[acp]) for m, acp in PLATFORM_MODE.items()} == shown

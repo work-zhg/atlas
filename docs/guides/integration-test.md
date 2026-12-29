@@ -132,6 +132,7 @@ make itest-check       # 只检查，在 make check 里
 
 怎么准备、怎么跑、怎么收尾见 [infra-platform/itest/README.md](../../infra-platform/itest/README.md)。
 
+- 页面用例中文跑完，再用英文跑一遍（`ITEST_LANGUAGE=en-US`），用例不用另写。所以找页面上的字用 `get_by_text`、`to_contain_text` 这些方法，不取出文字自己比。
 - 用专门开的临时企业，测完关掉。已有的企业不碰。
 - 查数据库用只读账号，只查这条用例自己产生的行。
 - 发现的问题先记到[问题清单](../../infra-platform/itest/issues.md)，一轮跑完再修，不当场改。

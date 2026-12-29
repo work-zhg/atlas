@@ -6,6 +6,7 @@ from typing import Any
 
 from ..db.models import DocForm, ProcessRules, RuleMode, SegmentationRule, StructureRule
 from ..errors import Invalid
+from ..i18n import t
 from ..parse.docir import Block, DocIR
 from ..ragdoc import Document, path_text, text_hash
 from .cleaner import clean
@@ -47,21 +48,25 @@ AUTOMATIC_RULES: ProcessRules = {
 _MIN_LENGTH = 50
 
 
+def _about(label: str, problem: str) -> str:
+    return t("segment.about", part=label, problem=problem) if label else problem
+
+
 def _segmentation(raw: Any, *, max_length: int, label: str) -> SegmentationRule:
     if not isinstance(raw, dict):
-        raise Invalid(f"{label}缺少分段设置")
+        raise Invalid(_about(label, t("segment.noSettings")))
     sep = raw.get("separator", raw.get("delimiter", "\n"))
     if not isinstance(sep, str):
-        raise Invalid(f"{label}分隔符必须是字符串")
+        raise Invalid(_about(label, t("segment.badSeparator")))
     try:
         size = int(raw.get("max_tokens", 500))
         overlap = int(raw.get("chunk_overlap", 0) or 0)
     except (TypeError, ValueError) as exc:
-        raise Invalid(f"{label}分段长度必须是整数") from exc
+        raise Invalid(_about(label, t("segment.lengthNumber"))) from exc
     if size < _MIN_LENGTH or size > max_length:
-        raise Invalid(f"{label}分段长度须在 {_MIN_LENGTH} ~ {max_length} 之间")
+        raise Invalid(_about(label, t("segment.lengthRange", least=_MIN_LENGTH, most=max_length)))
     if overlap < 0 or overlap >= size:
-        raise Invalid(f"{label}重叠长度须小于分段长度")
+        raise Invalid(_about(label, t("segment.overlap")))
     return {"separator": sep, "max_tokens": size, "chunk_overlap": overlap}
 
 
@@ -72,13 +77,13 @@ def _structure(raw: Any, *, defaults: StructureRule, max_length: int) -> Structu
         size = int(cfg["max_length"])
         small = int(cfg["min_length"])
     except (TypeError, ValueError) as exc:
-        raise Invalid("按标题分段的参数必须是整数") from exc
+        raise Invalid(t("segment.headingNumbers")) from exc
     if not 1 <= level <= 6:
-        raise Invalid("标题层级须在 1 ~ 6 之间")
+        raise Invalid(t("segment.headingLevel"))
     if size < 100 or size > max_length:
-        raise Invalid(f"按标题分段的最大长度须在 100 ~ {max_length} 之间")
+        raise Invalid(t("segment.headingMax", most=max_length))
     if small < 0 or small >= size:
-        raise Invalid("合并阈值须小于最大长度")
+        raise Invalid(t("segment.mergeBelow"))
     return {
         "max_heading_level": level,
         "max_length": size,
@@ -96,7 +101,7 @@ class Chunker:
 
         parser = (rules or {}).get("parser") or "auto"
         if parser not in PARSER_OPTIONS:
-            raise Invalid(f"parser 只能是 {' / '.join(PARSER_OPTIONS)}")
+            raise Invalid(t("segment.badParser", options=list(PARSER_OPTIONS)))
         kind, out = _normalize_rule(mode, rules, doc_form=doc_form, max_length=max_length)
         if parser != "auto":
             out["parser"] = parser
@@ -159,7 +164,7 @@ class Chunker:
                         return parents
             return parents
 
-        raise Invalid(f"暂不支持的分段结构：{doc_form}")
+        raise Invalid(t("segment.badForm", form=doc_form))
 
     @staticmethod
     def transform(
@@ -215,21 +220,21 @@ def _normalize_rule(
 ) -> tuple[RuleMode, ProcessRules]:
     if doc_form == "hierarchical_model":
         if mode != "hierarchical":
-            raise Invalid("父子分段只能用 hierarchical 规则")
+            raise Invalid(t("segment.parentRule"))
         merged: dict[str, Any] = {**copy.deepcopy(HIERARCHICAL_DEFAULT_RULES), **(rules or {})}
         parent_mode = merged.get("parent_mode")
         if parent_mode not in ("structure", "paragraph", "full_doc"):
-            raise Invalid("parent_mode 只能是 structure、paragraph 或 full_doc")
+            raise Invalid(t("segment.parentMode"))
         out: ProcessRules = {
             "pre_processing_rules": list(merged.get("pre_processing_rules") or []),
             "parent_mode": parent_mode,
             "subchunk_segmentation": _segmentation(
-                merged.get("subchunk_segmentation"), max_length=max_length, label="子块"
+                merged.get("subchunk_segmentation"), max_length=max_length, label=t("segment.chunk")
             ),
         }
         if parent_mode == "paragraph":
             out["segmentation"] = _segmentation(
-                merged.get("segmentation"), max_length=max_length, label="父块"
+                merged.get("segmentation"), max_length=max_length, label=t("segment.parent")
             )
         elif parent_mode == "structure":
             out["structure"] = _structure(
@@ -250,14 +255,14 @@ def _normalize_rule(
                 ),
             }
         if mode != "custom":
-            raise Invalid("通用分段只能用 automatic、custom 或 structure 规则")
+            raise Invalid(t("segment.generalRule"))
         return "custom", {
             "pre_processing_rules": list(rules.get("pre_processing_rules") or []),
             "segmentation": _segmentation(
                 rules.get("segmentation"), max_length=max_length, label=""
             ),
         }
-    raise Invalid(f"暂不支持的分段结构：{doc_form}")
+    raise Invalid(t("segment.badForm", form=doc_form))
 
 
 def _splitter(seg: SegmentationRule) -> RecursiveSplitter:

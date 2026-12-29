@@ -4,7 +4,7 @@ from collections.abc import Iterable, Sequence
 from typing import Any
 from uuid import UUID
 
-from atlas_base import utcnow, uuid7
+from atlas_base import dump_text, utcnow, uuid7
 from sqlalchemy import delete, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -61,7 +61,12 @@ class CatalogRepository:
         await self.session.execute(
             update(DataSource)
             .where(DataSource.source_uuid == source_uuid)
-            .values(status=status, status_reason=reason, checked_at=utcnow())
+            .values(
+                status=status,
+                status_reason=reason,
+                status_reason_text=dump_text(reason),
+                checked_at=utcnow(),
+            )
         )
 
     async def save_topics(self, topics: Sequence[TopicDef]) -> dict[str, UUID]:

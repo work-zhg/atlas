@@ -4,6 +4,9 @@ import { Alert, Button, Checkbox, Input, Progress, Select, Space, Tag } from "an
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
+import { Rich } from "@atlas/ui";
+
+import { t } from "@/i18n";
 import { type McpSubjectInfo, useSpecLimits } from "@/api/meta";
 import type { McpServerSummary, SkillListOut, SkillRefIn, ToolInfo } from "@/api/types";
 import styles from "./editor.module.css";
@@ -32,9 +35,9 @@ function Section({
 }
 
 const VERSION_STATUS: Record<string, { label: string; color: string }> = {
-  published: { label: "已发布", color: "success" },
-  disabled: { label: "已停用", color: "default" },
-  revoked: { label: "已下架", color: "error" },
+  published: { label: t("skill.published"), color: "success" },
+  disabled: { label: t("common.disabled"), color: "default" },
+  revoked: { label: t("skill.unlisted"), color: "error" },
 };
 
 export function SkillsSection({
@@ -70,14 +73,14 @@ export function SkillsSection({
   const over = budget != null && used > budget;
 
   return (
-    <Section id="e-skills" title="技能" desc="让它按固定的方法完成某类工作" bare={bare}>
+    <Section id="e-skills" title={t("common.skill")} desc={t("studio.skillsHint")} bare={bare}>
       {!configured && (
         <Alert
           type="info"
           showIcon
           style={{ marginBottom: 12 }}
-          message="运行时还没有接入技能目录"
-          description="只能手写「名称@版本」引用，保存时不校验是否存在；接入技能应用后可以直接选择。"
+          message={t("skill.noCatalog")}
+          description={t("skill.noCatalogHint")}
         />
       )}
 
@@ -90,7 +93,7 @@ export function SkillsSection({
           <div key={ref.slug} className={styles.toolRow}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <span className={styles.toolName}>{ref.slug}</span>
-              {item?.has_scripts && <Tag style={{ marginLeft: 6 }}>含脚本</Tag>}
+              {item?.has_scripts && <Tag style={{ marginLeft: 6 }}>{t("skill.hasScripts")}</Tag>}
               {st && current?.status !== "published" && (
                 <Tag color={st.color} style={{ marginLeft: 6 }}>
                   {st.label}
@@ -98,20 +101,20 @@ export function SkillsSection({
               )}
               {configured && !item && (
                 <Tag color="error" style={{ marginLeft: 6 }}>
-                  目录里没有
+                  {t("skill.notInCatalog")}
                 </Tag>
               )}
               <p className={styles.toolDesc}>
                 {current?.status === "revoked"
-                  ? "已被紧急下架：装配时会跳过它，保存前请移除。"
+                  ? t("skill.revoked")
                   : current?.status === "disabled"
-                    ? "已停用：沿用现有引用可以，但不能再新加。"
+                    ? t("skill.disabled")
                     : (item?.description ?? "")}
               </p>
             </div>
             {canUpgrade && !readOnly && (
               <Button size="small" type="link" onClick={() => replace(i, { slug: ref.slug, version: item.latest })}>
-                升级到 v{item.latest}
+                {t("skill.upgradeTo", { version: item.latest })}
               </Button>
             )}
             {configured && item ? (
@@ -134,7 +137,7 @@ export function SkillsSection({
             )}
             {!readOnly && (
               <Button size="small" type="text" danger onClick={() => onChange(skills.filter((_, j) => j !== i))}>
-                移除
+                {t("common.remove")}
               </Button>
             )}
           </div>
@@ -145,7 +148,7 @@ export function SkillsSection({
         (configured ? (
           <Select
             style={{ width: "100%", marginTop: 8 }}
-            placeholder="添加技能…"
+            placeholder={t("skill.add")}
             value={null}
             showSearch
             optionFilterProp="label"
@@ -153,7 +156,7 @@ export function SkillsSection({
             options={(catalog?.data ?? [])
               .filter((s) => s.latest != null && !skills.some((k) => k.slug === s.slug))
               .map((s) => ({ value: s.slug, label: `${s.slug} · v${s.latest} · ${s.description ?? ""}` }))}
-            notFoundContent={<Link href="/skills">没有可选的已发布技能 —— 去技能页上传</Link>}
+            notFoundContent={<Link href="/skills">{t("skill.noneToAdd")}</Link>}
           />
         ) : (
           <Space.Compact block style={{ marginTop: 8 }}>
@@ -161,15 +164,15 @@ export function SkillsSection({
               value={manual}
               onChange={(e) => setManual(e.target.value)}
               onPressEnter={addManual}
-              placeholder="名称@版本，如 sdk-migration@3"
+              placeholder={t("skill.manualPlaceholder")}
             />
-            <Button onClick={addManual}>添加</Button>
+            <Button onClick={addManual}>{t("common.add")}</Button>
           </Space.Compact>
         ))}
 
       {configured && skills.length > 0 && budget != null && (
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10, fontSize: 12 }}>
-          <span style={{ color: "var(--fg-2)", flex: "none" }}>描述预算</span>
+          <span style={{ color: "var(--fg-2)", flex: "none" }}>{t("skill.descriptionBudget")}</span>
           <Progress
             style={{ flex: 1, margin: 0 }}
             percent={Math.min(100, Math.round((used / budget) * 100))}
@@ -187,9 +190,9 @@ export function SkillsSection({
 }
 
 const REVIEW_TAG: Record<string, { label: string; color: string }> = {
-  invalid: { label: "定义不合规", color: "error" },
-  pending_review: { label: "待复核", color: "warning" },
-  rejected: { label: "复核拒绝", color: "error" },
+  invalid: { label: t("mcp.invalidDefinition"), color: "error" },
+  pending_review: { label: t("mcp.pendingReview"), color: "warning" },
+  rejected: { label: t("mcp.reviewRejected"), color: "error" },
 };
 
 function serverOf(t: ToolInfo): string {
@@ -197,9 +200,9 @@ function serverOf(t: ToolInfo): string {
 }
 
 const KEY_STATUS: Record<string, string> = {
-  active: "MCP Key 正常",
-  blocked: "MCP Key 已停用",
-  none: "保存后申请 MCP Key",
+  active: t("mcp.keyActive"),
+  blocked: t("mcp.keyDisabled"),
+  none: t("mcp.keyAfterSave"),
 };
 
 function McpSubjectBanner({ subject }: { subject: McpSubjectInfo }) {
@@ -208,12 +211,12 @@ function McpSubjectBanner({ subject }: { subject: McpSubjectInfo }) {
     <div style={{ marginBottom: 12, fontSize: 12.5, color: "var(--fg-2)" }}>
       {!keyOk && (
         <div>
-          这个智能体暂时用不了外部工具（{KEY_STATUS[subject.key_status] ?? subject.key_status}），请联系管理员
+          {t("mcp.unavailable", { status: KEY_STATUS[subject.key_status] ?? subject.key_status })}
         </div>
       )}
       {subject.hidden_servers > 0 && (
         <div style={{ marginTop: 4 }}>
-          另有 {subject.hidden_servers} 个服务没有开放给这个智能体，需要的话请联系服务负责人
+          {t("mcp.hiddenServers", { count: subject.hidden_servers })}
         </div>
       )}
       {subject.notes.map((n) => (
@@ -258,11 +261,11 @@ export function McpToolsSection({
   const missing = picked.filter((n) => n.startsWith("mcp:") && !known.has(n));
 
   return (
-    <Section id="e-mcp" title="工具" desc="连接外部系统，例如搜索网页、查询客户、创建工单" bare={bare}>
+    <Section id="e-mcp" title={t("studio.tools")} desc={t("studio.toolsHint")} bare={bare}>
       {subject && <McpSubjectBanner subject={subject} />}
       {groups.length === 0 && !subject && (
         <p className={styles.toolDesc}>
-          还没有能用的外部工具 —— 到 <Link href="/mcp">MCP</Link> 看看有哪些服务。
+          <Rich>{t.rich("mcp.empty", { link: <Link href="/mcp">MCP</Link> })}</Rich>
         </p>
       )}
       {missing.length > 0 && (
@@ -270,11 +273,11 @@ export function McpToolsSection({
           type={subject ? "warning" : "error"}
           showIcon
           style={{ marginBottom: 12 }}
-          message="引用的 MCP 工具不在目录里"
+          message={t("mcp.missingTitle")}
           description={
             subject
-              ? `${missing.join("、")} —— 服务或工具被停用、工具被删除，或这个智能体的 Key 没有被授权：运行时会跳过并提示。`
-              : `${missing.join("、")} —— server 被停用或工具被删除，保存会被拒绝，请取消勾选。`
+              ? t("mcp.missingRuntime", { tools: missing.join(t("common.listSeparator")) })
+              : t("mcp.missingSave", { tools: missing.join(t("common.listSeparator")) })
           }
         />
       )}
@@ -286,37 +289,37 @@ export function McpToolsSection({
             <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px" }}>
               <b>{server}</b>
               {info?.credential_scope === "user" ? (
-                <Tag color="blue">用户授权</Tag>
+                <Tag color="blue">{t("mcp.userAuthorization")}</Tag>
               ) : info?.credential_scope === "subject" ? (
-                <Tag>经 MCP 网关</Tag>
+                <Tag>{t("mcp.viaGateway")}</Tag>
               ) : (
-                <Tag>平台凭据</Tag>
+                <Tag>{t("mcp.platformCredential")}</Tag>
               )}
-              {info?.status === "changed" && <Tag color="warning">定义有变化</Tag>}
-              {info?.status === "stale" && <Tag color="warning">刷新失败·用缓存</Tag>}
+              {info?.status === "changed" && <Tag color="warning">{t("mcp.definitionChanged")}</Tag>}
+              {info?.status === "stale" && <Tag color="warning">{t("mcp.refreshFailed")}</Tag>}
               <span style={{ flex: 1 }} />
               <span style={{ fontSize: 12, color: "var(--fg-2)" }}>
-                已选 {count} / {list.length}
+                {t("mcp.selectedOf", { count, total: list.length })}
               </span>
             </div>
-            {list.map((t) => {
-              const on = picked.includes(t.name);
-              const recorded = digests[t.name];
-              const drifted = on && !!recorded && !!t.digest && recorded !== t.digest;
-              const review = t.review_status && t.review_status !== "ok" ? REVIEW_TAG[t.review_status] : undefined;
+            {list.map((one) => {
+              const on = picked.includes(one.name);
+              const recorded = digests[one.name];
+              const drifted = on && !!recorded && !!one.digest && recorded !== one.digest;
+              const review = one.review_status && one.review_status !== "ok" ? REVIEW_TAG[one.review_status] : undefined;
               return (
                 <div
-                  key={t.name}
-                  className={`${styles.toolRow} ${t.available || on ? "" : styles.toolRowDisabled}`}
+                  key={one.name}
+                  className={`${styles.toolRow} ${one.available || on ? "" : styles.toolRowDisabled}`}
                   style={{ borderTop: "1px dashed var(--line)", padding: "8px 12px", margin: 0 }}
                 >
                   <Checkbox
                     checked={on}
-                    disabled={readOnly || (!t.available && !on)}
-                    onChange={(e) => onToggle(t.name, e.target.checked)}
+                    disabled={readOnly || (!one.available && !on)}
+                    onChange={(e) => onToggle(one.name, e.target.checked)}
                   />
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <span className={styles.toolName}>{t.model_tool_names?.[0] ?? t.name}</span>
+                    <span className={styles.toolName}>{one.model_tool_names?.[0] ?? one.name}</span>
                     {review && (
                       <Tag color={review.color} style={{ marginLeft: 6 }}>
                         {review.label}
@@ -324,10 +327,10 @@ export function McpToolsSection({
                     )}
                     {drifted && (
                       <Tag color="warning" style={{ marginLeft: 6 }}>
-                        定义已变 · 保存即确认新定义
+                        {t("mcp.saveConfirmsDefinition")}
                       </Tag>
                     )}
-                    <p className={styles.toolDesc}>{t.description}</p>
+                    <p className={styles.toolDesc}>{one.description}</p>
                   </div>
                 </div>
               );
@@ -337,7 +340,7 @@ export function McpToolsSection({
       })}
       {groups.length > 0 && (
         <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--fg-2)" }}>
-          工具定义有变化时
+          {t("mcp.whenChanged")}
           <Select
             size="small"
             style={{ width: 260 }}
@@ -345,8 +348,8 @@ export function McpToolsSection({
             value={policy}
             onChange={onPolicy}
             options={[
-              { value: "warn", label: "提示后照常使用（默认）" },
-              { value: "block", label: "这一轮不装该工具" },
+              { value: "warn", label: t("mcp.useWithNotice") },
+              { value: "block", label: t("mcp.skipThisTurn") },
             ]}
           />
         </div>

@@ -1,7 +1,7 @@
 {
   "name": "atlas-mobile",
   "version": "0.2.0",
-  "main": "expo-router/entry",
+  "main": "index.ts",
   "dependencies": {
     "@atlas/api-types": "link:../../packages/api-types",
     "@atlas/chat-ui": "link:../../packages/chat-ui",
@@ -20,6 +20,7 @@
     "expo-sharing": "~58.0.23",
     "expo-status-bar": "~58.0.5",
     "expo-system-ui": "~58.0.7",
+    "i18next": "^27.2.17",
     "lucide-react-native": "^1.72.0",
     "react": "19.3.0",
     "react-native": "0.88.1",

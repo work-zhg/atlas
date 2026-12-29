@@ -84,7 +84,11 @@ class Env:
         return self.app.state.wiki
 
     async def call(self, who: Person, method: str, path: str, expect: int = 200, **kw: Any) -> Any:
-        headers = {"X-Uid": who.uid, "X-Tenant-Id": str(who.tenant)}
+        headers = {
+            "X-Uid": who.uid,
+            "X-Tenant-Id": str(who.tenant),
+            "Accept-Language": who.locale,
+        }
         r = await self.http.request(method, f"/v1{path}", headers=headers, **kw)
         assert r.status_code == expect, f"{method} {path} → {r.status_code} {r.text[:500]}"
         if r.headers.get("content-type", "").startswith("application/json"):

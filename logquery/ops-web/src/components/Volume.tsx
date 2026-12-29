@@ -4,6 +4,7 @@ import { ErrorBox } from "@atlas/ui";
 import { Tooltip } from "antd";
 import dayjs from "dayjs";
 
+import { t } from "@/i18n";
 import { LEVEL, type Level, type VolumeSlot } from "@/lib/logs";
 
 import styles from "./logs.module.css";
@@ -29,13 +30,13 @@ export function Volume({ data, error, onRetry, onPick }: { data: VolumeSlot[] | 
                 {at(s.at)}
                 {ORDER.map((l) => (
                   <div key={l}>
-                    {LEVEL[l].label} {s[l]} 条
+                    {t("volume.levelCount", { level: LEVEL[l].label, count: s[l] })}
                   </div>
                 ))}
               </>
             }
           >
-            <button type="button" aria-label={`${at(s.at)}，${total(s)} 条`} onClick={() => onPick(s.at, dayjs(s.at).add(step).toISOString())}>
+            <button type="button" aria-label={t("volume.at", { time: at(s.at), count: total(s) })} onClick={() => onPick(s.at, dayjs(s.at).add(step).toISOString())}>
               {ORDER.map((l) => (
                 <i key={l} style={{ height: `${(s[l] / top) * 100}%`, background: LEVEL[l].color }} />
               ))}

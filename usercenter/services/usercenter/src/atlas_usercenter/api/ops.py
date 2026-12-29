@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..authz.effective import EffectivePermissions, RoleUsageNumbers
 from ..catalog.apps import AppCatalog, AppCounts, RolesAffectedOut
+from ..catalog.codes import Names
 from ..catalog.enablement import AppEnablement
 from ..catalog.roles import RoleService
 from ..catalog.spec import CatalogSpec, DataTypeSpec, OperationSpec, RoleSpec
@@ -80,7 +81,13 @@ class AppSwitch(BaseModel):
     enabled: bool
 
 
-class AppCreate(BaseModel):
+class Translatable(BaseModel):
+    """translations：别的语言的名字，{"en-US": {"name": …}}；没有的显示中文。"""
+
+    translations: Names | None = None
+
+
+class AppCreate(Translatable):
     name: str
     code: str | None = None
     description: str | None = None
@@ -89,7 +96,7 @@ class AppCreate(BaseModel):
     system_only: bool = False
 
 
-class AppUpdate(BaseModel):
+class AppUpdate(Translatable):
     name: str | None = None
     code: str | None = None
     description: str | None = None
@@ -100,18 +107,18 @@ class AppUpdate(BaseModel):
     version: int | None = None
 
 
-class OpCreate(BaseModel):
+class OpCreate(Translatable):
     module: str
     code: str
     name: str
 
 
-class OpUpdate(BaseModel):
+class OpUpdate(Translatable):
     module: str | None = None
     name: str | None = None
 
 
-class MenuCreate(BaseModel):
+class MenuCreate(Translatable):
     type: MenuType
     code: str
     name: str
@@ -121,7 +128,7 @@ class MenuCreate(BaseModel):
     parent_id: UUID | None = None
 
 
-class MenuUpdate(BaseModel):
+class MenuUpdate(Translatable):
     name: str | None = None
     icon: str | None = None
     path: str | None = None
@@ -129,13 +136,13 @@ class MenuUpdate(BaseModel):
     parent_id: UUID | None = None
 
 
-class DataTypeCreate(BaseModel):
+class DataTypeCreate(Translatable):
     code: str
     name: str
     description: str | None = None
 
 
-class DataTypeUpdate(BaseModel):
+class DataTypeUpdate(Translatable):
     name: str | None = None
     description: str | None = None
 
@@ -366,7 +373,7 @@ async def tenant_apps(
         {
             "app": {
                 "id": str(a.uuid),
-                "name": a.name,
+                "name": a.said("name"),
                 "code": a.code,
                 "icon": a.icon,
                 "status": Status(a.status),
@@ -417,7 +424,13 @@ class AppSecretOut(TypedDict):
 async def create_app(body: AppCreate, session: CatalogDep, actor: OpsDep) -> AppSecretOut:
     """接入应用。接入后每个租户都能用；哪家不能用，用 PUT /tenants/{id}/apps/{app_id} 停掉。"""
     app, secret = await AppCatalog(session, actor).create(
-        body.name, body.description, body.icon, body.code, body.home_url, body.system_only
+        body.name,
+        body.description,
+        body.icon,
+        body.code,
+        body.home_url,
+        body.system_only,
+        body.translations,
     )
     return {"app": app_view(app), "app_secret": secret}
 
@@ -461,26 +474,26 @@ async def rotate_secret(app_id: UUID, session: CatalogDep, actor: OpsDep) -> App
     return {"app": app_view(app), "app_secret": secret}
 
 
-class CatalogOp(BaseModel):
+class CatalogOp(Translatable):
     module: str
     code: str
     name: str
 
 
-class CatalogDataType(BaseModel):
+class CatalogDataType(Translatable):
     code: str
     name: str
     description: str | None = None
 
 
-class CatalogRole(BaseModel):
+class CatalogRole(Translatable):
     code: str
     name: str
     description: str | None = None
     operations: list[str] = []
 
 
-class CatalogIn(BaseModel):
+class CatalogIn(Translatable):
     name: str
     description: str | None = None
     icon: str | None = None
@@ -507,11 +520,23 @@ async def sync_catalog(
             icon=body.icon,
             home_url=body.home_url,
             system_only=body.system_only,
-            operations=tuple(OperationSpec(o.module, o.code, o.name) for o in body.operations),
-            data_types=tuple(DataTypeSpec(d.code, d.name, d.description) for d in body.data_types),
-            roles=tuple(
-                RoleSpec(r.code, r.name, r.description, tuple(r.operations)) for r in body.roles
+            operations=tuple(
+                OperationSpec(o.module, o.code, o.name, o.translations) for o in body.operations
             ),
+            data_types=tuple(
+                DataTypeSpec(d.code, d.name, d.description, d.translations) for d in body.data_types
+            ),
+            roles=tuple(
+                RoleSpec(
+                    r.code,
+                    r.name,
+                    r.description,
+                    tuple(r.operations),
+                    translations=r.translations,
+                )
+                for r in body.roles
+            ),
+            translations=body.translations,
         )
     )
     return {**app_view(app), **await AppCatalog(session, actor).counts_of(app.uuid)}
@@ -531,7 +556,7 @@ async def create_op(
     app_id: UUID, body: OpCreate, session: CatalogDep, actor: OpsDep
 ) -> OperationRow:
     op = await AppCatalog(session, actor).create_operation(
-        app_id, body.module, body.code, body.name
+        app_id, body.module, body.code, body.name, body.translations
     )
     return {**op_view(op), "roles": []}
 
@@ -608,7 +633,7 @@ async def create_data_type(
     app_id: UUID, body: DataTypeCreate, session: CatalogDep, actor: OpsDep
 ) -> DataTypeRow:
     dt = await AppCatalog(session, actor).create_data_type(
-        app_id, body.code, body.name, body.description
+        app_id, body.code, body.name, body.description, body.translations
     )
     return {**data_type_view(dt), "data_count": 0}
 
@@ -648,7 +673,7 @@ async def create_role(
     app_id: UUID, body: RoleCreate, session: CatalogDep, actor: OpsDep
 ) -> RoleOut:
     role = await RoleService(session, actor).create(
-        app_id, body.name, body.code, body.description, body.copy_from
+        app_id, body.name, body.code, body.description, body.copy_from, body.translations
     )
     return role_view(role)
 

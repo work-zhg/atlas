@@ -486,6 +486,12 @@
           "description": "报错原文"
         },
         {
+          "name": "error_text",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "error 的词条和变量，按看的人的语言重新拼出来。空就显示 error 的原文"
+        },
+        {
           "name": "created_at",
           "type": "timestamptz",
           "default": "now()"
@@ -649,6 +655,12 @@
           "type": "text",
           "nullable": true,
           "description": "这一次为什么失败"
+        },
+        {
+          "name": "error_text",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "error 的词条和变量，按看的人的语言重新拼出来。空就显示 error 的原文"
         },
         {
           "name": "finished_at",

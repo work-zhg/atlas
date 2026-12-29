@@ -1,0 +1,11 @@
+category: data
+tags: [language, english]
+locale: en-US
+instruction: |
+  orders.csv lists orders (columns: id,region,amount). Write the region with the highest total amount to
+  answer.txt (just the region name), then tell me the total for each region.
+expect:
+  - desc: 用英文回答（人名、文件名、引用的原文可以是中文）
+    metric: reply_chinese_pct
+    count: "<=25"
+budget: {wall_s: 600}

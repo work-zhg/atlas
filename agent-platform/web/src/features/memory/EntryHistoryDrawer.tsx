@@ -3,21 +3,22 @@
 import { errorText } from "@atlas/ui";
 import { Drawer, Empty, Skeleton, Tag, Timeline } from "antd";
 
+import { t } from "@/i18n";
 import { sourceLabel, useMemoryEntry } from "@/api/memories";
 import type { MemoryEntry } from "@/api/types";
 
-import { localDateTime } from "./time";
+import { toMinute } from "@/lib/time";
 
 function stateTag(e: MemoryEntry) {
-  if (e.status === "active") return <Tag color="green">有效</Tag>;
-  if (e.superseded_by) return <Tag>被 #{e.superseded_by} 取代</Tag>;
-  return <Tag>已遗忘</Tag>;
+  if (e.status === "active") return <Tag color="green">{t("memory.active")}</Tag>;
+  if (e.superseded_by) return <Tag>{t("memory.replacedBy", { number: e.superseded_by })}</Tag>;
+  return <Tag>{t("memory.forgotten")}</Tag>;
 }
 
 export function EntryHistoryDrawer({ number, onClose }: { number: number | null; onClose: () => void }) {
   const { data, isPending, error } = useMemoryEntry(number);
   return (
-    <Drawer title={`#${number ?? ""} 的演变`} open={number !== null} onClose={onClose} width={480}>
+    <Drawer title={t("memory.historyOf", { number: number ?? "" })} open={number !== null} onClose={onClose} width={480}>
       {error && <Empty description={errorText(error)} />}
       {isPending && number !== null && <Skeleton active />}
       {data && (
@@ -33,8 +34,8 @@ export function EntryHistoryDrawer({ number, onClose }: { number: number | null;
                 </div>
                 <div style={{ lineHeight: 1.6, fontWeight: e.number === number ? 600 : 400 }}>{e.content}</div>
                 <div style={{ fontSize: 12, color: "var(--fg-3)", marginTop: 2 }}>
-                  主题 {e.topic ?? "—"} · 记录时间 {localDateTime(e.occurred_at)}
-                  {e.retired_at ? ` · ${localDateTime(e.retired_at)} 删除` : ""}
+                  {t("memory.topicAndTime", { topic: e.topic ?? "—", time: toMinute(e.occurred_at) })}
+                  {e.retired_at ? t("memory.deletedAt", { time: toMinute(e.retired_at) }) : ""}
                 </div>
               </div>
             ),

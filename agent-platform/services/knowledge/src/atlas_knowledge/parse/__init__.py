@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from ..errors import Invalid
+from ..i18n import t
 from . import office, pdf_layout, tabular, text
 from .docir import Block, DocIR
 from .extractor import SUPPORTED_EXTENSIONS as _LEGACY
@@ -50,7 +51,7 @@ class ParserRouter:
         ext = extension_of(filename)
         impl = _PARSERS.get(ext)
         if impl is None:
-            raise Invalid(f"不支持的文件类型：.{ext}", supported=sorted(SUPPORTED_EXTENSIONS))
+            raise Invalid(t("document.badType", ext=ext), supported=sorted(SUPPORTED_EXTENSIONS))
         if parser == "text" and ext in _LEGACY:
             impl = PlainTextParser.parse
         ir = impl(data, filename)

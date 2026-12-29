@@ -450,6 +450,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
+        /** @description 改自己的资料、语言、时区；只改传了的那几项。浏览器顺手换掉语言 Cookie。 */
         patch: {
             parameters: {
                 query?: never;
@@ -584,6 +585,42 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["TenantRequiredOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/locales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 开放了哪些语言（不用登录）：登录页、个人设置按它给选项，网关按它决定请求能用哪种语言。 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LocalesOut"];
                     };
                 };
             };
@@ -2737,7 +2774,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * @description 按 id 取一批人（含已停用的、数字员工）：显示名字用。查不到的不在结果里。
+         * @description 按 id 取一批人（含已停用的、数字员工）：显示名字、按对方的语言发消息用。查不到的不在结果里。
          *
          *     只有基本资料；要部门路径、直属上级的用 GET /users/{id}。
          */
@@ -5629,6 +5666,7 @@ export interface components {
             status: components["schemas"]["Status"];
         };
         AppCreate: {
+            translations?: components["schemas"]["Names"] | null;
             name: string;
             code?: string | null;
             description?: string | null;
@@ -5642,6 +5680,11 @@ export interface components {
             code: string;
             name: string;
             description: string | null;
+            translations: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
             app: string;
         };
         AppOut: {
@@ -5660,6 +5703,11 @@ export interface components {
             tenant_admin_role_id: string | null;
             created_at: string;
             version: number;
+            translations: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
         };
         AppPermissionsOut: {
             can_access: boolean;
@@ -5680,6 +5728,7 @@ export interface components {
             enabled: boolean;
         };
         AppUpdate: {
+            translations?: components["schemas"]["Names"] | null;
             name?: string | null;
             code?: string | null;
             description?: string | null;
@@ -5705,17 +5754,24 @@ export interface components {
             tenant_admin_role_id: string | null;
             created_at: string;
             version: number;
+            translations: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
             operations: number;
             menus: number;
             roles: number;
             data_types: number;
         };
         CatalogDataType: {
+            translations?: components["schemas"]["Names"] | null;
             code: string;
             name: string;
             description?: string | null;
         };
         CatalogIn: {
+            translations?: components["schemas"]["Names"] | null;
             name: string;
             description?: string | null;
             icon?: string | null;
@@ -5726,11 +5782,13 @@ export interface components {
             roles?: components["schemas"]["CatalogRole"][];
         };
         CatalogOp: {
+            translations?: components["schemas"]["Names"] | null;
             module: string;
             code: string;
             name: string;
         };
         CatalogRole: {
+            translations?: components["schemas"]["Names"] | null;
             code: string;
             name: string;
             description?: string | null;
@@ -5872,6 +5930,7 @@ export interface components {
             created_at: string;
         };
         DataTypeCreate: {
+            translations?: components["schemas"]["Names"] | null;
             code: string;
             name: string;
             description?: string | null;
@@ -5882,6 +5941,11 @@ export interface components {
             code: string;
             name: string;
             description: string | null;
+            translations: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
         };
         DataTypeRef: {
             id: string;
@@ -5895,9 +5959,15 @@ export interface components {
             code: string;
             name: string;
             description: string | null;
+            translations: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
             data_count: number;
         };
         DataTypeUpdate: {
+            translations?: components["schemas"]["Names"] | null;
             name?: string | null;
             description?: string | null;
         };
@@ -6150,10 +6220,18 @@ export interface components {
                 [key: string]: components["schemas"]["LevelName"];
             };
         };
+        LocaleOut: {
+            code: string;
+            name: string;
+        };
+        LocalesOut: {
+            locales: components["schemas"]["LocaleOut"][];
+        };
         LoginBody: {
             account: string;
             password: string;
             tenant?: string | null;
+            timezone?: string | null;
         };
         LoginLogOut: {
             time: string;
@@ -6185,6 +6263,8 @@ export interface components {
         MeBody: {
             email?: string | null;
             phone?: string | null;
+            locale?: string | null;
+            timezone?: string | null;
         };
         MeOut: {
             password_policy: string;
@@ -6202,6 +6282,7 @@ export interface components {
             leaders_to_clear: string[];
         };
         MenuCreate: {
+            translations?: components["schemas"]["Names"] | null;
             type: components["schemas"]["MenuType"];
             code: string;
             name: string;
@@ -6229,6 +6310,11 @@ export interface components {
             is_public: boolean;
             sort: number;
             source: components["schemas"]["CatalogSource"];
+            translations: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
         };
         MenuPreviewOut: {
             can_access: boolean;
@@ -6247,11 +6333,17 @@ export interface components {
             is_public: boolean;
             sort: number;
             source: components["schemas"]["CatalogSource"];
+            translations: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
             role_count: number;
         };
         /** @enum {string} */
         MenuType: "dir" | "menu";
         MenuUpdate: {
+            translations?: components["schemas"]["Names"] | null;
             name?: string | null;
             icon?: string | null;
             path?: string | null;
@@ -6282,11 +6374,18 @@ export interface components {
             disabled_reason: string | null;
             version: number;
             dept_path: string[];
+            locale: string;
+            timezone: string;
         };
         MyTenant: {
             id: string;
             code: string;
             name: string;
+        };
+        Names: {
+            [key: string]: {
+                [key: string]: string;
+            };
         };
         ObjectWrite: {
             data_id: string;
@@ -6303,11 +6402,13 @@ export interface components {
             operator_id?: string | null;
         };
         OpCreate: {
+            translations?: components["schemas"]["Names"] | null;
             module: string;
             code: string;
             name: string;
         };
         OpUpdate: {
+            translations?: components["schemas"]["Names"] | null;
             module?: string | null;
             name?: string | null;
         };
@@ -6366,6 +6467,8 @@ export interface components {
             source_app: string | null;
             external_ref: string | null;
             manager: components["schemas"]["OpenUserManager"] | null;
+            locale: string;
+            timezone: string;
         };
         OpenUserManager: {
             id: string;
@@ -6382,6 +6485,8 @@ export interface components {
             status: components["schemas"]["Status"];
             dept_id: string | null;
             owner_id: string | null;
+            locale: string;
+            timezone: string;
         };
         OpenUserPageOut: {
             total: number;
@@ -6393,6 +6498,11 @@ export interface components {
             code: string;
             name: string;
             source: components["schemas"]["CatalogSource"];
+            translations: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
         };
         OperationRow: {
             id: string;
@@ -6400,6 +6510,11 @@ export interface components {
             code: string;
             name: string;
             source: components["schemas"]["CatalogSource"];
+            translations: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
             roles: string[];
         };
         OpsAppOut: {
@@ -6418,6 +6533,11 @@ export interface components {
             tenant_admin_role_id: string | null;
             created_at: string;
             version: number;
+            translations: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
             operations: number;
             menus: number;
             roles: number;
@@ -6433,6 +6553,11 @@ export interface components {
             is_builtin: boolean;
             shared: boolean;
             version: number;
+            translations: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
             operation_count: number;
         };
         PasswordBody: {
@@ -6563,6 +6688,7 @@ export interface components {
             code: string;
             description?: string | null;
             copy_from?: string | null;
+            translations?: components["schemas"]["Names"] | null;
         };
         RoleDetailOut: {
             id: string;
@@ -6573,6 +6699,11 @@ export interface components {
             is_builtin: boolean;
             shared: boolean;
             version: number;
+            translations: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
             operation_ids: string[];
             menu_ids: string[];
         };
@@ -6604,6 +6735,11 @@ export interface components {
             is_builtin: boolean;
             shared: boolean;
             version: number;
+            translations: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
         };
         RolePositionOut: {
             id: string;
@@ -6619,6 +6755,11 @@ export interface components {
             is_builtin: boolean;
             shared: boolean;
             version: number;
+            translations: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
             operation_count: number;
             holder_count: number;
         };
@@ -6633,6 +6774,7 @@ export interface components {
         RoleUpdate: {
             name?: string | null;
             description?: string | null;
+            translations?: components["schemas"]["Names"] | null;
         };
         /** @description 删应用内置角色的影响面：各企业一共几条授权、几个岗位。 */
         RoleUsageNumbers: {
@@ -6712,6 +6854,11 @@ export interface components {
             tenant_admin_role_id: string | null;
             created_at: string;
             version: number;
+            translations: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
             operations: number;
             menus: number;
             roles: number;
@@ -6806,6 +6953,7 @@ export interface components {
             refresh_token: string;
             refresh_expires_in: number;
             must_change_password: boolean;
+            locale: string;
         };
         TypeBatch: {
             data_codes: components["schemas"]["DataCodes"];
@@ -6981,6 +7129,8 @@ export type JwksOut = components['schemas']['JwksOut'];
 export type LevelName = components['schemas']['LevelName'];
 export type LevelOut = components['schemas']['LevelOut'];
 export type LevelsOut = components['schemas']['LevelsOut'];
+export type LocaleOut = components['schemas']['LocaleOut'];
+export type LocalesOut = components['schemas']['LocalesOut'];
 export type LoginBody = components['schemas']['LoginBody'];
 export type LoginLogOut = components['schemas']['LoginLogOut'];
 export type LoginLogPageOut = components['schemas']['LoginLogPageOut'];
@@ -7001,6 +7151,7 @@ export type MoveBody = components['schemas']['MoveBody'];
 export type MoveInBody = components['schemas']['MoveInBody'];
 export type MyProfile = components['schemas']['MyProfile'];
 export type MyTenant = components['schemas']['MyTenant'];
+export type Names = components['schemas']['Names'];
 export type ObjectWrite = components['schemas']['ObjectWrite'];
 export type ObjectsDelete = components['schemas']['ObjectsDelete'];
 export type ObjectsWrite = components['schemas']['ObjectsWrite'];

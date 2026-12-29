@@ -1,13 +1,26 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Annotated
 
 from atlas_appconfig import code_default, param
+from atlas_base import LOCALES, SOURCE_LOCALE
 from atlas_servicekit import ServiceSettings
-from pydantic import Field
+from pydantic import AfterValidator, Field
 from pydantic_settings import SettingsConfigDict
 
+from .i18n import t
+
 __all__ = ["UCSettings", "get_settings"]
+
+
+def _known_locales(value: list[str]) -> list[str]:
+    unknown = [code for code in value if code not in LOCALES]
+    if unknown:
+        raise ValueError(t("language.unknown", unknown=list(unknown)))
+    if SOURCE_LOCALE not in value:
+        raise ValueError(t("language.cannotRemove", source_locale=SOURCE_LOCALE))
+    return [code for code in LOCALES if code in value]
 
 
 class UCSettings(ServiceSettings):
@@ -49,74 +62,70 @@ class UCSettings(ServiceSettings):
     jwt_audience: str = code_default("atlas-gateway")
 
     password_min_len: int = param(
-        8, name="password.min_length", ge=6, le=128, description="密码至少几位"
+        8, name="password.min_length", ge=6, le=128, description=t("param.passwordMinLength")
     )
     password_need_upper: bool = param(
-        True, name="password.need_upper", description="密码要不要有大写字母"
+        True, name="password.need_upper", description=t("param.passwordNeedUpper")
     )
     password_need_digit: bool = param(
-        True, name="password.need_digit", description="密码要不要有数字"
+        True, name="password.need_digit", description=t("param.passwordNeedDigit")
     )
     password_need_symbol: bool = param(
-        False, name="password.need_symbol", description="密码要不要有符号"
+        False, name="password.need_symbol", description=t("param.passwordNeedSymbol")
     )
     password_expire_days: int = param(
         90,
         name="password.expire_days",
         ge=0,
-        description="密码多少天必须改一次（登录时提示改密）。0 = 不过期",
+        description=t("param.passwordExpireDays"),
     )
     temp_password_days: int = param(
         7,
         name="password.temp_days",
         ge=1,
-        description="管理员重置、新建账号发的临时密码几天内有效",
+        description=t("param.tempPasswordDays"),
     )
     lock_after_failures: int = param(
-        5, name="login.lock_after_failures", ge=1, description="连续输错几次密码锁定账号"
+        5, name="login.lock_after_failures", ge=1, description=t("param.lockAfterFailures")
     )
-    lock_minutes: int = param(15, name="login.lock_minutes", ge=1, description="锁定多少分钟")
+    lock_minutes: int = param(
+        15, name="login.lock_minutes", ge=1, description=t("param.lockMinutes")
+    )
 
+    open_locales: Annotated[list[str], AfterValidator(_known_locales)] = param(
+        [SOURCE_LOCALE],
+        name="language.open",
+        description=(t("param.openLocales")),
+    )
     phone_apps: list[str] = param(
         ["message"],
         name="open.phone_apps",
-        description=(
-            "能经开放接口取员工手机号的应用（X-Caller-App）：消息服务按手机号找到员工在钉钉里的账号"
-        ),
+        description=(t("param.phoneApps")),
     )
 
     coderepo_url: str = param(
         "",
         name="coderepo.url",
-        description=(
-            "代码仓库的地址（只在集群内）：新建、停用、重新启用用户以后，在后台调它开通、停用、恢复"
-            "平台 Gitea 上的账号。空 = 不开通"
-        ),
+        description=(t("param.coderepoUrl")),
     )
 
     access_minutes: int = param(
         15,
         name="token.access_minutes",
         ge=1,
-        description=(
-            "访问令牌（JWT，网关本地验签）的有效期（分钟）：登出、停用在网关最多滞后这么久"
-            "（下游取授权快照时已拒绝）"
-        ),
+        description=(t("param.accessMinutes")),
     )
     refresh_days: int = param(
         14,
         name="token.refresh_days",
         ge=1,
-        description="刷新令牌从登录起算的绝对期限（天），轮换不续期：到期要重新登录",
+        description=t("param.refreshDays"),
     )
     refresh_grace_s: int = param(
         30,
         name="token.refresh_grace_s",
         ge=0,
-        description=(
-            "刷新令牌轮换后，旧的还能用多久（秒；两个标签页同时刷新、弱网重传）。"
-            "过了这段再用算被盗，整个会话作废"
-        ),
+        description=(t("param.refreshGrace")),
     )
 
 

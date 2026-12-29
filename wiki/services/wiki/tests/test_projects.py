@@ -36,6 +36,27 @@ async def test_create_resumes_where_it_stopped(env: Env) -> None:
     assert len(env.uc.grants) == 1
 
 
+async def test_an_english_user_gets_english(env: Env) -> None:
+    env.lin.locale = "en-US"
+    project = await env.project("Orders")
+    commit = env.host.repos[project].commits[0]
+    assert commit[0].message == "New project: Orders"
+    assert set(commit[1]) == {"Home.md", ".gitattributes"}
+    assert (await env.tree(project))["home"] == "Home.md"
+    files = [{"id": await env.stage("a.md", b"1"), "name": "a.md"}]
+    await env.call(env.lin, "POST", f"/projects/{project}/files/upload", json={"files": files})
+    assert env.host.repos[project].commits[-1][0].message.startswith("Upload: a.md")
+
+
+async def test_a_saved_failure_is_shown_in_the_language_of_the_reader(env: Env) -> None:
+    env.host.down = True
+    made = await env.call(env.lin, "POST", "/projects", 202, json={"name": "客服话术"})
+    await env.settle()
+    env.lin.locale = "en-US"
+    seen = await env.call(env.lin, "GET", f"/projects/{made['id']}")
+    assert seen["error"] == "Could not connect to the Git service. Try again later"
+
+
 def test_user_center_accepts_the_operation_code() -> None:
     code = WikiSettings.model_fields["create_operation"].default
     assert re.fullmatch(r"[a-z][a-z0-9_]*:[a-z][a-z0-9_]*", code)

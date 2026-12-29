@@ -11,6 +11,7 @@ from urllib.parse import quote
 import httpx
 
 from ...errors import Invalid, NotFound, NotSupported
+from ...i18n import t
 from ..files import (
     HostAuthor,
     HostCommit,
@@ -57,7 +58,7 @@ def _commit(c: dict[str, Any]) -> HostCommit:
     author = said.get("author") or {}
     at = _datetime(author.get("date")) or _datetime(c.get("created"))
     if at is None:
-        raise Invalid("INSTANCE_REJECTED", f"Gitea 返回的提交 {c['sha']} 没有时间")
+        raise Invalid("INSTANCE_REJECTED", t("gitea.commitHasNoTime", sha=c["sha"]))
     return HostCommit(
         id=str(c["sha"]),
         parents=[str(p["sha"]) for p in c.get("parents") or []],
@@ -118,7 +119,7 @@ class GiteaFiles(GiteaHost):
                 params={"recursive": "true", "page": page, "per_page": TREE_PAGE},
             )
             if r.status_code in (400, 404):
-                raise NotFound("COMMIT_NOT_FOUND", f"仓库里没有提交 {commit}")
+                raise NotFound("COMMIT_NOT_FOUND", t("repo.commitNotFound", commit=commit))
             if r.status_code >= 400:
                 raise self.rejected(r)
             body = r.json()
@@ -165,7 +166,7 @@ class GiteaFiles(GiteaHost):
             f"/repos/{path}/media/{quote(file, safe='/')}", params={"ref": commit}
         ) as r:
             if r.status_code == 404:
-                raise NotFound("FILE_NOT_FOUND", f"这次提交里没有文件 {file}")
+                raise NotFound("FILE_NOT_FOUND", t("repo.fileNotInCommit", file=file))
             if r.status_code >= 400:
                 raise self.rejected(r)
             size = r.headers.get("content-length")
@@ -189,7 +190,7 @@ class GiteaFiles(GiteaHost):
             },
         )
         if r.status_code == 404:
-            raise NotFound("COMMIT_NOT_FOUND", f"仓库里没有提交 {start}")
+            raise NotFound("COMMIT_NOT_FOUND", t("repo.commitMissing", start=start))
         if r.status_code >= 400:
             raise self.rejected(r)
         return HostCommits(
@@ -288,12 +289,14 @@ class GiteaFiles(GiteaHost):
             headers={"Accept": LFS_JSON, "Content-Type": LFS_JSON},
         )
         if r.status_code == 404:
-            raise NotSupported("这台 Gitea 没有打开大文件存储（Git LFS）")
+            raise NotSupported(t("gitea.lfsOff"))
         if r.status_code >= 400:
             raise self.rejected(r)
         [told] = r.json()["objects"]
         if error := told.get("error"):
-            raise Invalid("INSTANCE_REJECTED", f"Gitea 不收这个大文件：{error.get('message')}")
+            raise Invalid(
+                "INSTANCE_REJECTED", t("gitea.largeFileRejected", error=error.get("message"))
+            )
         upload = (told.get("actions") or {}).get("upload")
         if upload is None:
             return

@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import type { MgGrant, MgKey, MgPrice } from "@/api/model-gateway";
 
 export function fmtTokens(n: number | null | undefined): string {
@@ -18,27 +19,25 @@ export function money(v: string | number | null | undefined, digits = 2): string
 
 export function priceText(p: MgPrice): string {
   const [i, c, o] = [Number(p.input), Number(p.cache_hit), Number(p.output)];
-  if (!i && !c && !o) return "不计费";
-  return `¥${i} / ¥${o}${c ? `（缓存命中 ¥${c}）` : ""}`;
+  if (!i && !c && !o) return t("model.free");
+  return `¥${i} / ¥${o}${c ? t("model.cacheHitPrice", { price: c }) : ""}`;
 }
 
 export function grantLabel(g: MgGrant): string {
   const name = g.subject_name || g.subject_id;
-  return g.subject_type === "dept" ? `${name}${g.include_sub ? "（含下级）" : ""}` : name;
+  return g.subject_type === "dept" ? `${name}${g.include_sub ? t("model.includesSub") : ""}` : name;
 }
-
-export const fmtTime = (at: string | null | undefined) => (at ? at.slice(0, 16).replace("T", " ") : "—");
 
 export function keyExpired(k: Pick<MgKey, "expires_at">): boolean {
   return !!k.expires_at && new Date(k.expires_at).getTime() < Date.now();
 }
 
-const base = (gatewayUrl: string | null) => (gatewayUrl || "<模型网关地址，请咨询管理员>").replace(/\/+$/, "");
+const base = (gatewayUrl: string | null) => (gatewayUrl || t("model.gatewayUnknown")).replace(/\/+$/, "");
 
 export type SnippetKind = "claude-code" | "universal" | "anthropic" | "openai";
 
 export const FORMAT_HINT =
-  "通用接口按 Anthropic 格式传，模型的线路是哪种格式网关都会转换；Anthropic 格式、OpenAI 格式的接口不转换，模型没有这种格式的线路时会报错。拿不准就用通用接口。";
+  t("model.formatHint");
 
 export function snippet(kind: SnippetKind, gatewayUrl: string | null, model: string, key = "$MODEL_API_KEY"): string {
   const b = base(gatewayUrl);
@@ -50,7 +49,7 @@ export function snippet(kind: SnippetKind, gatewayUrl: string | null, model: str
       `curl ${b}/v1/chat/completions \\`,
       `  -H "Authorization: Bearer ${key}" \\`,
       `  -H "Content-Type: application/json" \\`,
-      `  -d '{"model": "${model}", "messages": [{"role": "user", "content": "你好"}]}'`,
+      `  -d '{"model": "${model}", "messages": [{"role": "user", "content": "${t("sample.hello")}"}]}'`,
     ].join("\n");
   }
   return [
@@ -58,6 +57,6 @@ export function snippet(kind: SnippetKind, gatewayUrl: string | null, model: str
     `  -H "x-api-key: ${key}" \\`,
     `  -H "anthropic-version: 2023-06-01" \\`,
     `  -H "Content-Type: application/json" \\`,
-    `  -d '{"model": "${model}", "max_tokens": 1024, "messages": [{"role": "user", "content": "你好"}]}'`,
+    `  -d '{"model": "${model}", "max_tokens": 1024, "messages": [{"role": "user", "content": "${t("sample.hello")}"}]}'`,
   ].join("\n");
 }

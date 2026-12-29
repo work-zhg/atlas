@@ -9,6 +9,7 @@ from atlas_ucclient import Grant
 from ..auth.catalog import AGENT_DATA
 from ..db.models import Agent
 from ..errors import Conflict
+from ..i18n import t
 from ..providers.mcp.gateway import delete_agent_key, register_agent_key, rename_agent_key
 from .model_access import ModelManagement
 
@@ -32,7 +33,7 @@ class AgentRegistrar:
 
     def require(self) -> UCClient:
         if self.uc is None:
-            raise Conflict("未接入用户中心，没有数字员工，不能「以 Agent 为权限」")
+            raise Conflict(t("agent.noUserCenter"))
         return self.uc
 
     async def on_created(self, agent: Agent, owner: UUID) -> None:

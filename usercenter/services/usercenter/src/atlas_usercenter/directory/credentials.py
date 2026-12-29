@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Credential, User
 from ..errors import Conflict, Forbidden, Invalid, UCError, Unauthorized
+from ..i18n import t
 from ..kernel.audit import Actor, record
 from ..security import hash_password, verify_password
 from ..settings import UCSettings
@@ -80,7 +81,7 @@ class CredentialService:
         now = utcnow()
         if user is None or cred is None:
             raise CredentialRefused(
-                Unauthorized("LOGIN_FAILED", "企业代码、账号或密码错误"), "账号不存在"
+                Unauthorized("LOGIN_FAILED", t("login.wrong")), t("login.accountNotFound")
             )
         self._refuse_barred(user, cred, now)
         checked = cred.password_hash
@@ -109,17 +110,22 @@ class CredentialService:
                 raise CredentialRefused(
                     Unauthorized(
                         "ACCOUNT_LOCKED",
-                        f"连续 {self.settings.lock_after_failures} 次密码错误，账号已锁定",
+                        t(
+                            "login.nowLocked",
+                            lock_after_failures=self.settings.lock_after_failures,
+                        ),
                     ),
-                    "密码错误",
+                    t("login.wrongPassword"),
                     user,
                 )
             await self.session.flush()
             raise CredentialRefused(
                 Unauthorized(
-                    "LOGIN_FAILED", f"企业代码、账号或密码错误（再错 {left} 次将锁定）", left=left
+                    "LOGIN_FAILED",
+                    t("login.wrongWithLeft", left=left),
+                    left=left,
                 ),
-                "密码错误",
+                t("login.wrongPassword"),
                 user,
             )
         if (
@@ -128,8 +134,8 @@ class CredentialService:
             and cred.temp_expires_at < now
         ):
             raise CredentialRefused(
-                Forbidden("TEMP_PASSWORD_EXPIRED", "临时密码已过期，请联系管理员重置"),
-                "临时密码已过期",
+                Forbidden("TEMP_PASSWORD_EXPIRED", t("password.tempExpired")),
+                t("login.tempPasswordExpired"),
                 user,
             )
         if (
@@ -145,15 +151,20 @@ class CredentialService:
     def _refuse_barred(user: User, cred: Credential, now: datetime) -> None:
         if user.status == Status.DISABLED:
             raise CredentialRefused(
-                Forbidden("USER_DISABLED", "账号已停用，请联系管理员"), "账号已停用", user
+                Forbidden("USER_DISABLED", t("login.disabledContactAdmin")),
+                t("account.disabled"),
+                user,
             )
         if cred.locked_until is None:
             return
         if cred.locked_until > now:
             minutes = max(1, int((cred.locked_until - now).total_seconds() // 60) + 1)
             raise CredentialRefused(
-                Forbidden("ACCOUNT_LOCKED", f"账号已锁定，请 {minutes} 分钟后重试或联系管理员解锁"),
-                "账号已锁定",
+                Forbidden(
+                    "ACCOUNT_LOCKED",
+                    t("login.lockedRetryIn", minutes=minutes),
+                ),
+                t("login.accountLocked"),
                 user,
             )
         cred.locked_until = None
@@ -166,9 +177,9 @@ class CredentialService:
             cred.failed_count = 0
 
     async def unlock(self, uuid: UUID) -> User:
-        user = human(await get_person(self.session, uuid), "数字员工不能登录，没有锁定")
+        user = human(await get_person(self.session, uuid), t("digital.noLock"))
         if user.status == Status.DISABLED:
-            raise Conflict("USER_DISABLED", "已停用的用户请先启用")
+            raise Conflict("USER_DISABLED", t("user.enableFirst"))
         await self.lift_lock(user)
         record(
             self.session,
@@ -182,9 +193,9 @@ class CredentialService:
         return user
 
     async def reset(self, uuid: UUID) -> tuple[User, str, datetime]:
-        user = human(await get_person(self.session, uuid), "数字员工不能登录，没有密码")
+        user = human(await get_person(self.session, uuid), t("digital.noPassword"))
         if user.status == Status.DISABLED:
-            raise Conflict("USER_DISABLED", "已停用的用户不能重置密码，请先启用")
+            raise Conflict("USER_DISABLED", t("password.enableUserFirst"))
         temp = self.policy.temp_password()
         cred = await self.of(user.uuid)
         expires = self._temp_expires()
@@ -211,10 +222,10 @@ class CredentialService:
     async def change(self, user: User, old: str, new: str, *, keep_session: UUID | None) -> None:
         cred = await self.of(user.uuid)
         if cred is None or not await verify_password(cred.password_hash, old):
-            raise Invalid("OLD_PASSWORD_WRONG", "当前密码错误")
+            raise Invalid("OLD_PASSWORD_WRONG", t("password.oldWrong"))
         self.policy.require(new)
         if await verify_password(cred.password_hash, new):
-            raise Invalid("PASSWORD_POLICY", "新密码不能与当前密码相同", unmet=["与当前密码不同"])
+            raise Invalid("PASSWORD_POLICY", t("password.sameAsOld"), unmet=["与当前密码不同"])
         cred.password_hash = await hash_password(new)
         cred.must_change_password = False
         cred.temp_expires_at = None

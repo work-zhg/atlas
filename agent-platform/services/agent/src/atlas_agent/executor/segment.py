@@ -9,6 +9,7 @@ from datetime import UTC, date, datetime
 from typing import Any, Literal, Protocol
 from uuid import UUID
 
+from atlas_base import SOURCE_LOCALE, clipped, localize, speaking
 from atlas_engine.contracts.events import EventType, TraceEvent
 from atlas_engine.contracts.messages import KIND_CHAT, StoredLike, StoredMessage, answered_calls
 from atlas_engine.contracts.spec import AgentSpec, spec_for_subagent
@@ -21,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from ..approval import ApprovalService
 from ..db.models import AgentVersion, Message, Run, Thread
 from ..domain.references import ReferenceBlocks
+from ..i18n import t
 from ..outbound import CallIdentity, use_identity
 from ..redisx import shared_events_redis, shared_redis
 from ..repositories.carried_state import CarriedStateRepository
@@ -116,6 +118,7 @@ class SegmentLoader:
             else run.approval_mode
         )
 
+        locale = run.locale or SOURCE_LOCALE
         cli: dict[str, Any] = {}
         cli_sessions = CliSessionRepository(session)
         if spec.kind == "cli" and (row := await cli_sessions.get(thread.thread_uuid)):
@@ -134,6 +137,8 @@ class SegmentLoader:
         if not rows:
             return Segment(
                 **cli,
+                locale=locale,
+                timezone=run.timezone,
                 compact_count=compacted,
                 compaction_failures=failures,
                 spec=spec,
@@ -169,6 +174,8 @@ class SegmentLoader:
 
         return Segment(
             **cli,
+            locale=locale,
+            timezone=run.timezone,
             compact_count=compacted,
             compaction_failures=failures,
             spec=spec,
@@ -316,6 +323,14 @@ class SegmentExecution:
     async def run(
         self, run_id: UUID, slot: SegmentControl, takeover: str | None = None
     ) -> SegmentOutcome:
+        async with self._sessionmaker() as session:
+            locale = await RunRecordRepository(session).locale(run_id)
+        with speaking(locale or SOURCE_LOCALE):
+            return await self._run(run_id, slot, takeover)
+
+    async def _run(
+        self, run_id: UUID, slot: SegmentControl, takeover: str | None
+    ) -> SegmentOutcome:
         redis = self._redis()
         relay = EventRelay(shared_events_redis(), ttl_s=self._settings.run_events_ttl_s)
         thread_id: UUID | None = None
@@ -335,7 +350,7 @@ class SegmentExecution:
                         last_seq=0,
                         usage={},
                         error_kind="orphaned",
-                        error_message="会话或配置版本已不存在",
+                        error_message=t("run.chatGone"),
                         owner=self._instance,
                     )
                     await ApprovalService(session).expire_run(run_id)
@@ -489,10 +504,11 @@ class SegmentExecution:
         error_message = None
         if terminal is not None and terminal.type is EventType.RUN_FAILED:
             error_kind = terminal.data.get("error_kind")
-            error_message = str(terminal.data.get("message", ""))[:2000]
+            message = terminal.data.get("message", "")
+            error_message = clipped(message if isinstance(message, str) else str(message), 2000)
         elif terminal is None and not suspended:
             error_kind = "interrupted"
-            error_message = "事件流未产出终止事件"
+            error_message = t("run.noEnd")
         waits = (segment_end.data.get("waiting_on") or []) if suspended and segment_end else []
         waiting_on = {
             str(wait["tool_call_id"]): {
@@ -523,7 +539,7 @@ class SegmentExecution:
             if title is not None:
                 await threads.set_generated_title(
                     thread_id,
-                    title=str(title.get("title", "")),
+                    title=localize(title.get("title", "")),
                     degraded=bool(title.get("degraded")),
                 )
             if suspended:
@@ -563,7 +579,7 @@ class SegmentExecution:
                 last_seq=0,
                 usage={},
                 error_kind="internal_error",
-                error_message="执行器内部错误",
+                error_message=t("run.internalError"),
                 owner=self._instance,
             )
             await ApprovalService(session).expire_run(run_id)

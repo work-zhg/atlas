@@ -7,7 +7,9 @@ import { useQuery } from "@tanstack/react-query";
 import { App, Button } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { useAct } from "@/lib/act";
+import { editable as withNames, english } from "@/lib/names";
 import type { DataTypeInfo } from "@/lib/types";
 
 import { FieldsDrawer } from "./FieldsDrawer";
@@ -25,7 +27,7 @@ export function DataTypes({ appId, editable, removable }: { appId: string; edita
         <ListToolbar
           extra={
             <Button icon={<Icon name="plus" />} onClick={() => setEdit("new")}>
-              新建数据编码
+              {t("dataType.new")}
             </Button>
           }
         />
@@ -37,31 +39,31 @@ export function DataTypes({ appId, editable, removable }: { appId: string; edita
         loading={q.isLoading}
         dataSource={q.data}
         pagination={LOCAL_PAGING}
-        empty="暂无数据编码"
+        empty={t("dataType.none")}
         columns={[
-          { title: "数据编码", minWidth: 220, render: (_, d) => <NameCell name={d.name} sub={d.code} mono /> },
-          { title: "描述", minWidth: 260, render: (_, d) => d.description || "—" },
+          { title: t("dataType.one"), minWidth: 220, render: (_, d) => <NameCell name={d.name} sub={d.code} mono /> },
+          { title: t("common.description"), minWidth: 260, render: (_, d) => d.description || "—" },
           {
-            title: "操作",
+            title: t("common.actions"),
             width: 110,
             hidden: !editable,
             render: (_, d) => (
               <RowActions
                 items={[
-                  { key: "edit", label: "编辑", primary: true, onClick: () => setEdit(d) },
+                  { key: "edit", label: t("common.edit"), primary: true, onClick: () => setEdit(d) },
                   {
                     key: "remove",
-                    label: "删除",
+                    label: t("common.delete"),
                     danger: true,
                     disabled: !removable || d.data_count > 0,
-                    hint: !removable ? "平台自带的应用在用，不能删" : d.data_count > 0 ? "已有企业数据使用该编码，不可删除" : undefined,
+                    hint: !removable ? t("dataType.usedByPlatform") : d.data_count > 0 ? t("dataType.inUse") : undefined,
                     onClick: () =>
                       modal.confirm({
-                        title: `删除数据编码「${d.name}」？`,
-                        content: "删除后不可恢复。",
-                        okText: "删除",
+                        title: t("dataType.confirmDelete", { name: d.name }),
+                        content: t("dataType.cantUndo"),
+                        okText: t("common.delete"),
                         okButtonProps: { danger: true },
-                        onOk: () => act(() => uc.del(`/data-types/${d.id}`), "已删除", [key]),
+                        onOk: () => act(() => uc.del(`/data-types/${d.id}`), t("common.deleted"), [key]),
                       }),
                   },
                 ]}
@@ -72,25 +74,27 @@ export function DataTypes({ appId, editable, removable }: { appId: string; edita
       />
       {edit && (
         <FieldsDrawer<DataTypeCreate>
-          title={edit === "new" ? "新建数据编码" : "编辑数据编码"}
-          initial={edit === "new" ? {} : edit}
+          title={edit === "new" ? t("dataType.new") : t("dataType.edit")}
+          initial={edit === "new" ? {} : withNames(edit)}
           fields={[
-            { name: "name", label: "名称", required: true },
+            { name: "name", label: t("field.name"), required: true },
+            { name: english("name"), label: t("field.nameEnglish"), placeholder: t("field.englishHint") },
             {
               name: "code",
-              label: "编码",
+              label: t("field.code"),
               required: true,
               disabled: edit !== "new",
-              placeholder: "例如：Contract",
-              tooltip: "创建后不可修改，需与应用代码一致",
+              placeholder: t("dataType.codeExample"),
+              tooltip: t("dataType.codeRule"),
             },
-            { name: "description", label: "描述", textarea: true },
+            { name: "description", label: t("field.description"), textarea: true },
+            { name: english("description"), label: t("field.descriptionEnglish"), textarea: true },
           ]}
           onClose={() => setEdit(null)}
           onSubmit={(v) =>
             edit === "new"
-              ? act(() => uc.post(`/apps/${appId}/data-types`, v), "已新建", [key])
-              : act(() => uc.patch(`/data-types/${edit.id}`, { name: v.name, description: v.description }), "已保存", [key])
+              ? act(() => uc.post(`/apps/${appId}/data-types`, v), t("field.created"), [key])
+              : act(() => uc.patch(`/data-types/${edit.id}`, { name: v.name, description: v.description, translations: v.translations }), t("common.saved"), [key])
           }
         />
       )}

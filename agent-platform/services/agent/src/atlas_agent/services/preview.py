@@ -12,6 +12,7 @@ from atlas_redis import RedisClient
 from ..db.models import Thread
 from ..device.files import DeviceTarget
 from ..errors import NotFound
+from ..i18n import t
 from ..providers.filesystem import WorkspaceListing, make_workspace
 from ..repositories.thread import ThreadRepository
 from ..settings import Settings
@@ -70,14 +71,14 @@ class PreviewTokens:
     async def issue(self, threads: ThreadRepository, thread_id: UUID) -> tuple[str, datetime]:
         found = await threads.get(thread_id)
         if found is None:
-            raise NotFound(f"会话 {thread_id} 不存在", thread_id=str(thread_id))
+            raise NotFound(t("chat.missingId", thread_id=thread_id), thread_id=str(thread_id))
         if not self._settings.workspace_configured:
-            raise NotFound("没有配置对象存储，这个部署没有文件能力")
+            raise NotFound(t("workspace.noStorage"))
         return await self._issue(PreviewToken.of_thread(found[0]).to_json())
 
     async def issue_files(self, owner: UUID) -> tuple[str, datetime]:
         if not self._settings.workspace_configured:
-            raise NotFound("没有配置对象存储，这个部署没有文件能力")
+            raise NotFound(t("workspace.noStorage"))
         return await self._issue(PreviewToken.of_files(owner).to_json())
 
     async def issue_device(self, target: DeviceTarget) -> tuple[str, datetime]:

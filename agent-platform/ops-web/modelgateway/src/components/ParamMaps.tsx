@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Collapse, Drawer, Form, Input, Select, Tag } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { CATALOG, gateway, useAct, useCan, useCatalog } from "@/lib/api";
 import type { ParamCatalog, ParamStyle } from "@/lib/types";
 
@@ -19,22 +20,22 @@ export function ParamMaps({ onClose }: { onClose: () => void }) {
 
   const remove = (s: ParamStyle) =>
     modal.confirm({
-      title: `删除参数映射「${s.name}」？`,
-      content: "删除后不可恢复。正在被模型使用或被其他映射继承时，无法删除。",
-      okText: "删除",
+      title: t("paramMap.confirmDelete", { name: s.name }),
+      content: t("paramMap.deleteWarning"),
+      okText: t("common.delete"),
       okButtonProps: { danger: true },
-      onOk: () => act(() => gateway.del(`/param-styles/${s.code}`), "已删除"),
+      onOk: () => act(() => gateway.del(`/param-styles/${s.code}`), t("common.deleted")),
     });
 
   return (
     <Drawer
       open
       width={820}
-      title="参数映射"
+      title={t("market.paramMaps")}
       onClose={onClose}
       extra={
         <Button icon={<Icon name="plus" size={14} />} disabled={!can.write || !q.data} title={can.writeHint} onClick={() => setEditing({})}>
-          新建映射
+          {t("paramMap.new")}
         </Button>
       }
     >
@@ -46,21 +47,21 @@ export function ParamMaps({ onClose }: { onClose: () => void }) {
         loading={q.isLoading}
         dataSource={styles}
         pagination={LOCAL_PAGING}
-        empty="暂无参数映射"
+        empty={t("paramMap.empty")}
         onOpen={(style) => setEditing({ style })}
         columns={[
-          { title: "映射", minWidth: 200, render: (_, s) => <NameCell name={s.name} sub={s.code} mono tags={s.builtin && <Tag>内置</Tag>} /> },
-          { title: "继承自", width: 140, render: (_, s) => (s.base ? (styles.find((x) => x.code === s.base)?.name ?? s.base) : "—") },
-          { title: "描述", minWidth: 200, render: (_, s) => s.description || "—" },
-          { title: "更新日期", width: 120, render: (_, s) => (s.updated_at ? day(s.updated_at) : "—") },
+          { title: t("paramMap.mapping"), minWidth: 200, render: (_, s) => <NameCell name={s.name} sub={s.code} mono tags={s.builtin && <Tag>{t("common.builtIn")}</Tag>} /> },
+          { title: t("paramMap.inheritsFrom"), width: 140, render: (_, s) => (s.base ? (styles.find((x) => x.code === s.base)?.name ?? s.base) : "—") },
+          { title: t("common.description"), minWidth: 200, render: (_, s) => s.description || "—" },
+          { title: t("paramMap.updatedOn"), width: 120, render: (_, s) => (s.updated_at ? day(s.updated_at) : "—") },
           {
-            title: "操作",
+            title: t("common.actions"),
             width: 110,
             render: (_, s) => (
               <RowActions
                 items={[
-                  { key: "edit", label: can.write ? "编辑" : "查看", primary: true, onClick: () => setEditing({ style: s }) },
-                  !s.builtin && { key: "remove", label: "删除", danger: true, disabled: !can.owner, hint: can.ownerHint, onClick: () => remove(s) },
+                  { key: "edit", label: can.write ? t("common.edit") : t("common.view"), primary: true, onClick: () => setEditing({ style: s }) },
+                  !s.builtin && { key: "remove", label: t("common.delete"), danger: true, disabled: !can.owner, hint: can.ownerHint, onClick: () => remove(s) },
                 ]}
               />
             ),
@@ -116,7 +117,7 @@ function MapForm({ catalog, style: s, onClose }: { catalog: ParamCatalog; style?
       if (s) await gateway.put(`/param-styles/${s.code}`, body);
       else await gateway.post("/param-styles", { ...body, code: v.code.trim() });
       await qc.invalidateQueries({ queryKey: CATALOG });
-      message.success("已保存，对使用该映射的模型立即生效");
+      message.success(t("paramMap.saved"));
       onClose();
     } catch (e) {
       setError(e);
@@ -127,7 +128,7 @@ function MapForm({ catalog, style: s, onClose }: { catalog: ParamCatalog; style?
 
   return (
     <FormDrawer
-      title={s ? "编辑映射" : "新建映射"}
+      title={s ? t("paramMap.edit") : t("paramMap.new")}
       width={720}
       busy={busy}
       disabled={!can.write}
@@ -150,29 +151,29 @@ function MapForm({ catalog, style: s, onClose }: { catalog: ParamCatalog; style?
         }}
       >
         <div className="ops-cols-2">
-          <Form.Item name="name" label="名称" rules={[{ required: true, whitespace: true, message: "请输入名称" }]}>
-            <Input maxLength={100} placeholder="例如：Kimi" />
+          <Form.Item name="name" label={t("common.name")} rules={[{ required: true, whitespace: true, message: t("common.enterName") }]}>
+            <Input maxLength={100} placeholder={t("paramMap.nameExample")} />
           </Form.Item>
           <Form.Item
             name="code"
-            label="编码"
-            tooltip="创建后不可修改"
-            rules={[{ required: !s, pattern: /^[a-z][a-z0-9_-]{0,63}$/, message: "应为小写字母、数字、- 或 _，以字母开头" }]}
+            label={t("paramMap.code")}
+            tooltip={t("common.cantChangeLater")}
+            rules={[{ required: !s, pattern: /^[a-z][a-z0-9_-]{0,63}$/, message: t("paramMap.codeRule") }]}
           >
-            <Input disabled={!can.write || !!s} className="ops-mono" placeholder="例如：kimi" />
+            <Input disabled={!can.write || !!s} className="ops-mono" placeholder={t("paramMap.codeExample")} />
           </Form.Item>
         </div>
-        <Form.Item name="base" label="继承自" tooltip="未定义的参数使用所继承映射的配置">
-          <Select allowClear placeholder="不继承" options={catalog.styles.filter((x) => x.code !== s?.code).map((x) => ({ value: x.code, label: x.name }))} />
+        <Form.Item name="base" label={t("paramMap.inheritsFrom")} tooltip={t("paramMap.inheritHint")}>
+          <Select allowClear placeholder={t("paramMap.noInherit")} options={catalog.styles.filter((x) => x.code !== s?.code).map((x) => ({ value: x.code, label: x.name }))} />
         </Form.Item>
-        <Form.Item name="description" label="描述">
+        <Form.Item name="description" label={t("common.description")}>
           <Input maxLength={2000} />
         </Form.Item>
         <Form.Item
           name="templates"
-          label="映射规则（JSON）"
-          tooltip={'结构为 {接口格式: {通用参数: {取值: 上游请求片段}}}。取值为 "*" 时匹配任意值，片段中的 "{value}" 替换为参数值'}
-          rules={[{ validator: async (_, v: string) => (parseTemplates(v ?? "") ? undefined : Promise.reject(new Error("JSON 格式不正确"))) }]}
+          label={t("paramMap.rules")}
+          tooltip={t("paramMap.rulesHint", { any: '"*"', slot: '"{value}"' })}
+          rules={[{ validator: async (_, v: string) => (parseTemplates(v ?? "") ? undefined : Promise.reject(new Error(t("paramMap.badJson")))) }]}
         >
           <Input.TextArea rows={14} className="ops-mono" spellCheck={false} />
         </Form.Item>
@@ -182,7 +183,7 @@ function MapForm({ catalog, style: s, onClose }: { catalog: ParamCatalog; style?
         items={[
           {
             key: "generic",
-            label: "通用参数列表",
+            label: t("paramMap.commonParams"),
             children: (
               <DataTable
                 inset
@@ -190,15 +191,15 @@ function MapForm({ catalog, style: s, onClose }: { catalog: ParamCatalog; style?
                 dataSource={catalog.generic}
                 pagination={LOCAL_PAGING}
                 columns={[
-                  { title: "参数", minWidth: 180, render: (_, g) => <NameCell name={g.label} sub={g.key} mono /> },
-                  { title: "描述", minWidth: 220, dataIndex: "description" },
-                  { title: "取值", width: 180, render: (_, g) => (g.placeholder_only ? `仅用于占位符 {${g.key}}` : g.choices?.length ? g.choices.join("、") : "数值") },
+                  { title: t("common.parameter"), minWidth: 180, render: (_, g) => <NameCell name={g.label} sub={g.key} mono /> },
+                  { title: t("common.description"), minWidth: 220, dataIndex: "description" },
+                  { title: t("paramMap.values"), width: 180, render: (_, g) => (g.placeholder_only ? t("paramMap.placeholderOnly", { key: g.key }) : g.choices?.length ? g.choices.join(t("common.listSeparator")) : t("paramMap.number")) },
                 ]}
               />
             ),
           },
           ...(base
-            ? [{ key: "base", label: `「${base.name}」的映射规则`, children: <pre className="ops-code">{JSON.stringify(base.templates, null, 2)}</pre> }]
+            ? [{ key: "base", label: t("paramMap.rulesOf", { name: base.name }), children: <pre className="ops-code">{JSON.stringify(base.templates, null, 2)}</pre> }]
             : []),
         ]}
       />

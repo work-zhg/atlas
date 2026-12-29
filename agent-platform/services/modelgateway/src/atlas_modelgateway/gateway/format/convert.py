@@ -5,6 +5,7 @@ import uuid
 from collections.abc import Mapping
 from typing import Any, Protocol
 
+from ...i18n import t
 from ...provider import ProviderDialect
 from ...shared.kernel import ErrorCategory, Format, GatewayError, ParamPlan, Usage
 from .sse import SSEEvent
@@ -76,7 +77,7 @@ def _text_of(content: Any) -> str:
                 else:
                     raise GatewayError(
                         ErrorCategory.BEYOND_CAPABILITY,
-                        "当前模型的线路是 OpenAI 格式，不支持直接读取 PDF 等二进制文档",
+                        t("route.openaiNoBinary"),
                         no_retry=True,
                     )
         return "".join(chunks)
@@ -219,7 +220,7 @@ class AnthropicToOpenAI:
                 else:
                     raise GatewayError(
                         ErrorCategory.BEYOND_CAPABILITY,
-                        "当前模型的线路是 OpenAI 格式，不支持直接读取 PDF 等二进制文档",
+                        t("route.openaiNoBinary"),
                         no_retry=True,
                     )
             else:

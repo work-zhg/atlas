@@ -743,6 +743,19 @@ async def test_upload_hints_identical_content(client: Any, rt: Any) -> None:
     assert first["name"] == "Async.md"
 
 
+async def test_why_a_document_failed_reads_in_each_language(client: Any, rt: Any) -> None:
+    ds = await _dataset(client)
+    blank = [("files", ("blank.txt", b"  \n \n", "text/plain"))]
+    r = await client.post(f"/v1/datasets/{ds['id']}/documents", files=blank, headers=ALICE)
+    url = f"/v1/datasets/{ds['id']}/documents/{r.json()['documents'][0]['id']}"
+    await run_indexing(rt)
+    said = [
+        (await client.get(url, headers={**ALICE, "Accept-Language": locale})).json()["error"]
+        for locale in ("zh-CN", "en-US")
+    ]
+    assert said == ["没有解析出任何文本内容", "No text could be extracted"]
+
+
 async def test_vector_store_unavailable_is_503(
     client: Any, rt: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Alert, Tag } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { t } from "../i18n";
 import { qk } from "../api/keys";
 import { resolveModel, selectableModels, useAgentModels } from "../api/models";
 import { useCancelRun, useSendMessage, type SubmitRun } from "../api/runs";
@@ -60,10 +61,10 @@ export interface ThreadConversationProps {
 
 function withAttachments(text: string, paths: string[]): string {
   if (paths.length === 0) return text;
-  return `${text}\n\n附件：\n${paths.map((p) => `- ${p}`).join("\n")}`;
+  return t("chat.withAttachments", { text, paths: paths.map((p) => `- ${p}`).join("\n") });
 }
 
-const RETRY_TEXT = "继续";
+const RETRY_TEXT = t("chat.continue");
 
 function cardsOf(source: ReferenceSource, { projects, changes, hidden }: Changes): AttachedCard[] {
   const known = new Map(projects.map((p) => [p.id, p]));
@@ -93,7 +94,7 @@ export function ThreadConversation({
   failureHint,
   hideHeader = false,
   beforeSend,
-  placeholder = "继续对话…",
+  placeholder = t("chat.placeholder"),
   hideModePicker = false,
   renderUserMessage,
 }: ThreadConversationProps) {
@@ -134,12 +135,12 @@ export function ThreadConversation({
   const liveTag = !running
     ? null
     : state.pendingApprovals.some((a) => a.kind === "question")
-      ? { label: "待回答 · 已挂起", color: "warning" }
+      ? { label: t("chat.waitingAnswer"), color: "warning" }
       : state.pendingApprovals.length > 0
-        ? { label: "待审批 · 已挂起", color: "warning" }
+        ? { label: t("chat.waitingApproval"), color: "warning" }
       : state.status === "suspended"
-        ? { label: "等待子智能体", color: "processing" }
-        : { label: "运行中", color: "success" };
+        ? { label: t("chat.waitingSubAgents"), color: "processing" }
+        : { label: t("common.running"), color: "success" };
 
   const [uploadError, setUploadError] = useState<ReactNode>(null);
   const handleSend = useCallback(
@@ -209,7 +210,7 @@ export function ThreadConversation({
       onChange={setPickedModel}
       loading={modelsQ.isPending && modelsQ.isFetching}
       disabled={running}
-      locked={modelChoice.switchable ? undefined : "CLI 智能体不能在对话里换模型，请到智能体配置里修改"}
+      locked={modelChoice.switchable ? undefined : t("chat.cliModelLocked")}
     />
   );
   const toolbar =
@@ -242,14 +243,14 @@ export function ThreadConversation({
   return (
     <ConversationReadOnly.Provider value={readOnly}>
     <ChatContext.Provider value={refsHere}>
-    <section className={`${styles.pane} ${styles.chat}`} aria-label="对话">
+    <section className={`${styles.pane} ${styles.chat}`} aria-label={t("chat.title")}>
       {!hideHeader && (
       <header className={`${styles.paneHead} ${styles.chatHead}`}>
         <div className={styles.chatHeadLeft}>
           {agent ? (
             <>
               <span className={styles.chatTitle} title={agent.title}>
-                {agent.title || "新对话"}
+                {agent.title || t("common.newChat")}
               </span>
               {(() => {
                 const chip = (
@@ -265,7 +266,7 @@ export function ThreadConversation({
                   </>
                 );
                 return onAgentClick ? (
-                  <button type="button" className={styles.agentChip} onClick={() => onAgentClick(agent.agent_id)} title="查看智能体">
+                  <button type="button" className={styles.agentChip} onClick={() => onAgentClick(agent.agent_id)} title={t("chat.viewAgent")}>
                     {chip}
                   </button>
                 ) : (
@@ -279,7 +280,7 @@ export function ThreadConversation({
               )}
             </>
           ) : (
-            <span style={{ color: "var(--fg-3)", fontSize: 13 }}>{threadQ.isLoadingError ? "对话" : "加载会话…"}</span>
+            <span style={{ color: "var(--fg-3)", fontSize: 13 }}>{threadQ.isLoadingError ? t("chat.title") : t("chat.loading")}</span>
           )}
         </div>
         <div style={{ marginLeft: "auto" }}>
@@ -305,7 +306,7 @@ export function ThreadConversation({
         onLoadMore={() => void messagesQ.fetchNextPage()}
         live={activeRunId ? state : undefined}
         liveRunId={activeRunId}
-        agentName={agent?.agent_name ?? "助手"}
+        agentName={agent?.agent_name ?? t("chat.assistant")}
         agentAvatarKey={agent?.agent_avatar_key ?? "general"}
         agentId={agent?.agent_id}
         reconnecting={reconnecting}
@@ -327,13 +328,13 @@ export function ThreadConversation({
 
       {uploadError && (
         <div style={{ maxWidth: 820, margin: "0 auto var(--s-3)", padding: "0 var(--s-6)", width: "100%" }}>
-          <Alert type="error" showIcon message="文件上传失败，消息没有发出" description={uploadError} closable onClose={() => setUploadError(null)} />
+          <Alert type="error" showIcon message={t("chat.uploadFailed")} description={uploadError} closable onClose={() => setUploadError(null)} />
         </div>
       )}
 
       {sendMessage.isError && (
         <div style={{ maxWidth: 820, margin: "0 auto var(--s-3)", padding: "0 var(--s-6)", width: "100%" }}>
-          <Alert type="error" showIcon message="发送失败" description={errorText(sendMessage.error)} closable />
+          <Alert type="error" showIcon message={t("chat.sendFailed")} description={errorText(sendMessage.error)} closable />
         </div>
       )}
 
@@ -352,7 +353,7 @@ export function ThreadConversation({
           placeholder={placeholder}
           acceptFiles={Boolean(uploadFile)}
           draftKey={threadId}
-          foot={hideHeader ? undefined : "内容由 AI 生成，请核实重要信息"}
+          foot={hideHeader ? undefined : t("chat.disclaimer")}
           fill={fill}
           sources={sources}
           references={references}

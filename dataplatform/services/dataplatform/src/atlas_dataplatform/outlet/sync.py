@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from atlas_base import utcnow
 from atlas_jobs import Job, JobContext, NoParams
 
+from ..i18n import t
 from .service import OutletService
 
 __all__ = ["OutletSync"]
@@ -16,7 +17,7 @@ SWEEP_AFTER = timedelta(days=1)
 
 class OutletSync(Job):
     type = "dataplatform.outlets"
-    description = "继续未完成的企业开通、补建视图、清理已关闭的企业"
+    description = t("job.outlet")
 
     def __init__(self, outlets: OutletService, clock: Callable[[], datetime] = utcnow) -> None:
         self._outlets = outlets

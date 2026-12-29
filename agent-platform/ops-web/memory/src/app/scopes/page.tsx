@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Form, Input, Select, Switch, Tag } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { memory, SYSTEM } from "@/lib/api";
 import type { MemoryScope } from "@/lib/types";
 
@@ -21,10 +22,10 @@ export default function ScopesPage() {
   return (
     <>
       <PageHead
-        title="记忆作用域"
+        title={t("scope.title")}
         extra={
           <Button type="primary" icon={<Icon name="plus" />} disabled={!admin} title={hint} onClick={() => setEdit("new")}>
-            新建作用域
+            {t("scope.new")}
           </Button>
         }
       />
@@ -34,12 +35,12 @@ export default function ScopesPage() {
         rowKey="code"
         loading={q.isLoading}
         dataSource={q.data?.data}
-        empty="暂无作用域"
+        empty={t("scope.none")}
         onOpen={setEdit}
         columns={[
-          { title: "作用域", minWidth: 220, render: (_, s) => <NameCell name={s.description || s.code} sub={s.description ? s.code : undefined} mono /> },
+          { title: t("scope.name"), minWidth: 220, render: (_, s) => <NameCell name={s.description || s.code} sub={s.description ? s.code : undefined} mono /> },
           {
-            title: "隔离维度",
+            title: t("scope.dimensions"),
             minWidth: 180,
             render: (_, s) => (
               <span className="ops-tags">
@@ -51,12 +52,12 @@ export default function ScopesPage() {
               </span>
             ),
           },
-          { title: "数据权限校验", width: 220, render: (_, s) => (s.check_permission ? s.data_code || "已开启" : "未开启") },
-          { title: "更新日期", width: 130, render: (_, s) => day(s.updated_at) },
+          { title: t("scope.check"), width: 220, render: (_, s) => (s.check_permission ? s.data_code || t("scope.on") : t("scope.off")) },
+          { title: t("scope.updatedOn"), width: 130, render: (_, s) => day(s.updated_at) },
           {
-            title: "操作",
+            title: t("common.actions"),
             width: 80,
-            render: (_, s) => <RowActions items={[{ key: "edit", label: admin ? "编辑" : "查看", primary: true, onClick: () => setEdit(s) }]} />,
+            render: (_, s) => <RowActions items={[{ key: "edit", label: admin ? t("common.edit") : t("common.view"), primary: true, onClick: () => setEdit(s) }]} />,
           },
         ]}
       />
@@ -88,7 +89,7 @@ function ScopeDrawer({ scope, admin, onClose }: { scope: MemoryScope | null; adm
       if (scope) await memory.patch(`/scopes/${scope.code}`, body);
       else await memory.post("/scopes", { ...body, code: v.code, key_fields: v.key_fields });
       await qc.invalidateQueries({ queryKey: KEY });
-      message.success("已保存");
+      message.success(t("common.saved"));
       onClose();
     } catch (e) {
       setError(e);
@@ -99,7 +100,7 @@ function ScopeDrawer({ scope, admin, onClose }: { scope: MemoryScope | null; adm
 
   return (
     <FormDrawer
-      title={scope ? "编辑作用域" : "新建作用域"}
+      title={scope ? t("scope.edit") : t("scope.new")}
       busy={busy}
       disabled={!admin}
       hint={admin ? undefined : NO_WRITE}
@@ -109,22 +110,22 @@ function ScopeDrawer({ scope, admin, onClose }: { scope: MemoryScope | null; adm
       <ErrorBox error={error} />
       <Form form={form} layout="vertical" disabled={!admin} initialValues={scope ?? { check_permission: false, key_fields: [] }} onFinish={(v) => void submit(v)}>
         <div className="ops-cols-2">
-          <Form.Item name="description" label="名称">
+          <Form.Item name="description" label={t("common.name")}>
             <Input />
           </Form.Item>
-          <Form.Item name="code" label="编码" rules={[{ required: true, message: "请输入编码" }]}>
-            <Input className="ops-mono" disabled={!admin || !!scope} placeholder="例如：user_project" />
+          <Form.Item name="code" label={t("scope.code")} rules={[{ required: true, message: t("scope.enterCode") }]}>
+            <Input className="ops-mono" disabled={!admin || !!scope} placeholder={t("scope.codeExample")} />
           </Form.Item>
         </div>
-        <Form.Item name="key_fields" label="隔离维度" tooltip="创建后不可修改" rules={[{ required: true, message: "请输入隔离维度" }]}>
-          <Select mode="tags" open={false} suffixIcon={null} disabled={!admin || !!scope} tokenSeparators={[",", "，", " "]} placeholder="例如：uid，输入后按回车添加" />
+        <Form.Item name="key_fields" label={t("scope.dimensions")} tooltip={t("common.cantChangeLater")} rules={[{ required: true, message: t("scope.enterDimensions") }]}>
+          <Select mode="tags" open={false} suffixIcon={null} disabled={!admin || !!scope} tokenSeparators={[",", "，", " "]} placeholder={t("scope.dimensionsHint")} />
         </Form.Item>
-        <Form.Item name="check_permission" label="校验数据权限" valuePropName="checked">
+        <Form.Item name="check_permission" label={t("scope.checkSwitch")} valuePropName="checked">
           <Switch />
         </Form.Item>
         {checking && (
-          <Form.Item name="data_code" label="数据编码" tooltip="留空时按作用域编码自动生成">
-            <Input className="ops-mono" placeholder="自动生成" />
+          <Form.Item name="data_code" label={t("scope.dataType")} tooltip={t("scope.dataTypeHint")}>
+            <Input className="ops-mono" placeholder={t("scope.generated")} />
           </Form.Item>
         )}
       </Form>

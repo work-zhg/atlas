@@ -6,6 +6,7 @@ from typing import Any
 from botocore.exceptions import ClientError
 
 from ...domain.workspace_layout import Area
+from ...i18n import t
 from .objects import is_missing
 from .paths import PathEscape
 from .workspace import Workspace, is_hidden
@@ -20,10 +21,10 @@ class WorkspaceListing:
     def _real(self, path: str) -> str:
         return path if path.startswith("/") else f"{self._fs.workdir}/{path}"
 
-    def _workspace_key(self, path: str, action: str) -> str:
+    def _workspace_key(self, path: str) -> str:
         fp = self._fs.gate.resolve(self._real(path))
         if fp.area is not Area.WORKSPACE:
-            raise PathEscape(f"只能{action}工作区里的文件：{path!r}")
+            raise PathEscape(t("file.workdirOnly", path=repr(path)))
         return self._fs.objects.key(fp)
 
     def list(self, *, max_keys: int = 2000) -> tuple[list[dict[str, Any]], bool]:
@@ -49,7 +50,7 @@ class WorkspaceListing:
         return files, False
 
     def open(self, path: str) -> tuple[Any, int]:
-        key = self._workspace_key(path, "下载")
+        key = self._workspace_key(path)
         try:
             obj = self._fs._s3.get_object(Bucket=self._fs._bucket, Key=key)
         except ClientError as exc:
@@ -60,8 +61,8 @@ class WorkspaceListing:
 
     async def put(self, path: str, data: bytes) -> int:
         if path.endswith("/"):
-            raise PathEscape(f"只能上传到工作区里的文件路径：{path!r}")
-        self._workspace_key(path, "上传到")
+            raise PathEscape(t("file.uploadPath", path=repr(path)))
+        self._workspace_key(path)
         result = await self._fs.aput(self._real(path), data)
         if result.error:
             raise OSError(result.error)
@@ -74,7 +75,7 @@ class WorkspaceListing:
         byte_range: str | None = None,
         if_none_match: str | None = None,
     ) -> PreviewObject:
-        key = self._workspace_key(path, "预览")
+        key = self._workspace_key(path)
         kwargs: dict[str, Any] = {"Bucket": self._fs._bucket, "Key": key}
         if byte_range:
             kwargs["Range"] = byte_range

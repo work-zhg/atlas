@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from ..errors import Invalid
+from ..i18n import t
 
 __all__ = ["FIELD_RE", "ScopeKey", "validate_fields"]
 
@@ -14,12 +15,12 @@ _VALUE_RE = re.compile(r"^[^\s,=/]{1,128}$")
 
 def validate_fields(fields: list[str]) -> list[str]:
     if not fields:
-        raise Invalid("关联主键至少要有一个字段")
+        raise Invalid(t("key.noFields"))
     if len(fields) != len(set(fields)):
-        raise Invalid("关联主键的字段名不能重复")
+        raise Invalid(t("key.duplicateFields"))
     for f in fields:
         if not FIELD_RE.match(f):
-            raise Invalid(f"字段名 {f!r} 不合法：小写字母开头，只含小写字母、数字、下划线")
+            raise Invalid(t("key.badField", f=repr(f)))
     return list(fields)
 
 
@@ -31,7 +32,7 @@ class ScopeKey:
     def of(cls, fields: list[str], values: Mapping[str, str]) -> ScopeKey:
         if set(values) != set(fields):
             raise Invalid(
-                f"关联主键的字段应为 {', '.join(fields)}", code="BAD_KEY", expected=list(fields)
+                t("key.wrongFields", fields=list(fields)), code="BAD_KEY", expected=list(fields)
             )
         return cls({f: _checked(f, str(values[f])) for f in fields})
 
@@ -42,7 +43,7 @@ class ScopeKey:
             name, sep, value = part.partition("=")
             if not sep or name in values:
                 raise Invalid(
-                    "关联主键写成 字段=值，多个字段用逗号分隔，例如 uid=…,project=…",
+                    t("key.format"),
                     code="BAD_KEY",
                     expected=list(fields),
                 )
@@ -55,7 +56,5 @@ class ScopeKey:
 
 def _checked(field: str, value: str) -> str:
     if not _VALUE_RE.match(value):
-        raise Invalid(
-            f"关联主键 {field} 的值不合法：1–128 个字符，不能含空白和 , = /", code="BAD_KEY"
-        )
+        raise Invalid(t("key.badValue", field=field), code="BAD_KEY")
     return value

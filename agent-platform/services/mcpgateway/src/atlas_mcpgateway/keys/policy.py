@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 
 from ..errors import Forbidden, NotFound
+from ..i18n import t
 
 __all__ = ["ClientTypePolicy"]
 
@@ -20,9 +21,11 @@ class ClientTypePolicy:
     def require(self, client_type: str, app: str) -> None:
         apps = self._types.get(client_type)
         if apps is None:
-            raise NotFound(f"没有登记的客户端类型：{client_type}", code="CLIENT_TYPE_UNKNOWN")
+            raise NotFound(
+                t("client.typeUnknown", client_type=client_type), code="CLIENT_TYPE_UNKNOWN"
+            )
         if app not in apps:
             raise Forbidden(
-                f"应用 {app or '（未知）'} 不能操作客户端类型 {client_type}",
+                t("client.appForbidden", app=app or t("app.unknown"), client_type=client_type),
                 code="CLIENT_TYPE_FORBIDDEN",
             )

@@ -8,6 +8,7 @@ from atlas_engine.contracts import ApprovalMode
 from atlas_engine.contracts.approval import Decision
 from atlas_engine.contracts.events import TraceEvent
 from atlas_engine.contracts.permission import ApprovalKind
+from atlas_servicekit import Said
 from pydantic import BaseModel, Field
 
 from ..domain.references import MAX_REFERENCES, Reference
@@ -61,7 +62,7 @@ class PendingApproval(BaseModel):
     tool_name: str
     args: dict[str, Any]
     kind: ApprovalKind = "tool"
-    reason: str | None = None
+    reason: Said | None = None
     execution_modes: list[ApprovalMode] | None = None
     created_at: datetime
 
@@ -99,7 +100,7 @@ class RunOut(BaseModel):
     status: RunStatus
     awaiting_user: bool = False
     error_kind: str | None
-    error_message: str | None
+    error_message: Said | None
     last_seq: int
     input_tokens: int
     output_tokens: int

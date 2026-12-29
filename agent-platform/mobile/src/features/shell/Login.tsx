@@ -3,8 +3,12 @@ import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } fro
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { t } from "@/i18n";
 import { Button, Icon } from "@/components/ui";
-import { fetchSignupOpen, fetchTenantRequired, signupPage, type TenantRequired, useSession } from "@/lib/session";
+import { Rich } from "@/components/Rich";
+import { locale } from "@atlas/web-core";
+import { followPhone, switchLanguage, type LocaleOption } from "@/lib/language";
+import { fetchLocales, fetchSignupOpen, fetchTenantRequired, signupPage, type TenantRequired, useSession } from "@/lib/session";
 import { C, F, R } from "@/theme";
 
 export function Login() {
@@ -16,6 +20,7 @@ export function Login() {
   const [password, setPassword] = useState("");
   const [need, setNeed] = useState<TenantRequired | null>(null);
   const [signupOpen, setSignupOpen] = useState(false);
+  const [locales, setLocales] = useState<LocaleOption[]>([]);
   const [showServer, setShowServer] = useState(!session.server);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -24,6 +29,10 @@ export function Login() {
     if (!target.trim()) return;
     void fetchTenantRequired(target).then(setNeed);
     void fetchSignupOpen(target).then(setSignupOpen);
+    void fetchLocales(target).then((opened) => {
+      setLocales(opened);
+      void followPhone(opened);
+    });
   };
   useEffect(() => checkTenant(session.server), [session.server]);
 
@@ -33,7 +42,7 @@ export function Login() {
     setError(null);
     try {
       const r = await session.login(server, account, password, need?.required === false ? undefined : tenant);
-      if (r.mustChangePassword) setError("这个账号要先修改密码：请在电脑上登录一次，改完再回来");
+      if (r.mustChangePassword) setError(t("login.changePasswordFirst"));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -44,39 +53,48 @@ export function Login() {
   return (
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: C.surface }}>
       <ScrollView contentContainerStyle={[s.page, { paddingTop: insets.top + 64, paddingBottom: insets.bottom + 24 }]} keyboardShouldPersistTaps="handled">
+        {locales.length > 1 ? (
+          <View style={[s.languages, { top: insets.top + 16 }]}>
+            {locales.map(({ code, name }) => (
+              <Pressable key={code} hitSlop={8} onPress={() => void switchLanguage(code)}>
+                <Text style={[s.language, code === locale() && s.languageOn]}>{name}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
         <View style={s.logo}>
           <Text style={s.logoText}>A</Text>
         </View>
-        <Text style={s.title}>登录 Atlas</Text>
-        <Text style={s.sub}>和电脑版用同一个账号</Text>
+        <Text style={s.title}>{t("login.title")}</Text>
+        <Text style={s.sub}>{t("login.sameAccount")}</Text>
 
         {needTenant ? (
           <>
-            <Text style={s.label}>企业代码</Text>
-            <TextInput style={s.input} value={tenant} onChangeText={setTenant} autoCapitalize="none" autoCorrect={false} placeholder="企业代码" placeholderTextColor={C.ink4} />
+            <Text style={s.label}>{t("common.organizationCode")}</Text>
+            <TextInput style={s.input} value={tenant} onChangeText={setTenant} autoCapitalize="none" autoCorrect={false} placeholder={t("common.organizationCode")} placeholderTextColor={C.ink4} />
           </>
         ) : need?.tenant ? (
           <>
-            <Text style={s.label}>企业</Text>
+            <Text style={s.label}>{t("common.organization")}</Text>
             <Text style={s.tenant}>{need.tenant.name}</Text>
           </>
         ) : null}
-        <Text style={s.label}>账号</Text>
-        <TextInput style={s.input} value={account} onChangeText={setAccount} autoCapitalize="none" autoCorrect={false} placeholder="账号" placeholderTextColor={C.ink4} />
-        <Text style={s.label}>密码</Text>
+        <Text style={s.label}>{t("common.account")}</Text>
+        <TextInput style={s.input} value={account} onChangeText={setAccount} autoCapitalize="none" autoCorrect={false} placeholder={t("common.account")} placeholderTextColor={C.ink4} />
+        <Text style={s.label}>{t("common.password")}</Text>
         <TextInput
           style={s.input}
           value={password}
           onChangeText={setPassword}
           secureTextEntry
-          placeholder="密码"
+          placeholder={t("common.password")}
           placeholderTextColor={C.ink4}
           onSubmitEditing={() => void submit()}
         />
 
         {showServer ? (
           <>
-            <Text style={s.label}>服务器地址</Text>
+            <Text style={s.label}>{t("login.server")}</Text>
             <TextInput
               style={s.input}
               value={server}
@@ -95,18 +113,18 @@ export function Login() {
             <Text style={s.serverText} numberOfLines={1}>
               {server.replace(/^https?:\/\//, "")}
             </Text>
-            <Text style={s.change}>更换</Text>
+            <Text style={s.change}>{t("common.replace")}</Text>
           </Pressable>
         )}
 
         {error ? <Text style={s.error}>{error}</Text> : null}
         <Button kind="primary" style={{ marginTop: 20 }} loading={busy} disabled={!account.trim() || !password || !server.trim() || (needTenant && !tenant.trim())} onPress={() => void submit()}>
-          登录
+          {t("login.signIn")}
         </Button>
         {signupOpen ? (
           <Pressable style={s.signupRow} onPress={() => void Linking.openURL(signupPage(server))} hitSlop={8}>
             <Text style={s.signupText}>
-              还没有企业？<Text style={s.change}>在网页上注册</Text>
+              <Rich>{t.rich("login.noOrganization", { text: (said) => <Text style={s.change}>{said}</Text> })}</Rich>
             </Text>
           </Pressable>
         ) : null}
@@ -117,6 +135,9 @@ export function Login() {
 
 const s = StyleSheet.create({
   page: { paddingHorizontal: 28 },
+  languages: { position: "absolute", right: 24, flexDirection: "row", gap: 16 },
+  language: { fontSize: F.sm, color: C.ink3 },
+  languageOn: { color: C.primary, fontWeight: "600" },
   logo: { width: 56, height: 56, borderRadius: 16, backgroundColor: C.primary2, alignItems: "center", justifyContent: "center", marginBottom: 20 },
   logoText: { color: "#fff", fontSize: 26, fontWeight: "800" },
   title: { fontSize: F.h1, fontWeight: "700", color: C.ink },

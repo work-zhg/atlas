@@ -40,35 +40,35 @@ make tf-dev        # 后端 http://localhost:8040 和前端一起起
 
 **应用**
 
-| 编码 | 名称 | 入口地址 |
-|---|---|---|
-| `teamflow` | AI TeamFlow | `/teamflow-ui` |
+| 编码 | 名称 | 英文名称 | 入口地址 |
+|---|---|---|---|
+| `teamflow` | AI TeamFlow | AI TeamFlow | `/teamflow-ui` |
 
 系统租户也要开通 TeamFlow：运营管理员在系统租户里维护流程市场、看定时任务，其余的人和别的企业一样用（TeamFlow 经开放接口 `GET /open/v1/tenants` 的 `is_system` 认系统租户）。
 
 **操作码**（系统角色决定「能做哪类事」，对哪个团队做看团队数据权限）
 
-| 模块 | 编码 | 名称 | 还要的团队级别 |
-|---|---|---|---|
-| 团队 | `team:create` | 新建团队 | — |
-| 团队 | `team:config` | 团队配置（成员、数字员工、通知渠道） | Owner |
-| 流程 | `flow:config` | 流程配置（流程模板、项目、给角色分配） | Owner |
-| 流程 | `process:run` | 发起、执行、评审、上传、终止 | 读写 |
-| 流程 | `process:view` | 看流程、流程空间、追溯 | 只读 |
+| 模块 | 编码 | 名称 | 英文名称 | 还要的团队级别 |
+|---|---|---|---|---|
+| 团队 | `team:create` | 新建团队 | Teams / Create teams | — |
+| 团队 | `team:config` | 团队配置（成员、数字员工、通知渠道） | Teams / Team settings (members, digital employees, notification channels) | Owner |
+| 流程 | `flow:config` | 流程配置（流程模板、项目、给角色分配） | Flows / Flow settings (templates, projects, role assignments) | Owner |
+| 流程 | `process:run` | 发起、执行、评审、上传、终止 | Flows / Start, run, review, upload to, and stop flows | 读写 |
+| 流程 | `process:view` | 看流程、流程空间、追溯 | Flows / View flows, flow workspaces, and history | 只读 |
 
 **数据编码**
 
-| 编码 | 名称 | 说明 |
-|---|---|---|
-| `Team` | 团队 | 一个团队一条数据：Owner = 团队管理员，读写 = 成员，只读 = 只能看；「全部团队」编码级授权 = 管本租户全部团队 |
-| `FlowMarket` | 流程市场 | 只用编码级授权：系统租户里有「读写」的人是运营管理员，能维护流程市场、看定时任务 |
+| 编码 | 名称 | 英文名称 | 说明 |
+|---|---|---|---|
+| `Team` | 团队 | Teams | 一个团队一条数据：Owner = 团队管理员，读写 = 成员，只读 = 只能看；「全部团队」编码级授权 = 管本租户全部团队 |
+| `FlowMarket` | 流程市场 | Flow market | 只用编码级授权：系统租户里有「读写」的人是运营管理员，能维护流程市场、看定时任务 |
 
 **建议的内置角色**
 
-| 编码 | 名称 | 操作码 |
-|---|---|---|
-| `TF_TEAM_ADMIN` | 团队管理员 | `team:create`、`team:config`、`flow:config`、`process:run`、`process:view` |
-| `TF_TEAM_MEMBER` | 团队成员 | `process:run`、`process:view` |
+| 编码 | 名称 | 英文名称 | 操作码 |
+|---|---|---|---|
+| `TF_TEAM_ADMIN` | 团队管理员 | Team administrator | `team:create`、`team:config`、`flow:config`、`process:run`、`process:view` |
+| `TF_TEAM_MEMBER` | 团队成员 | Team member | `process:run`、`process:view` |
 
 运营管理员不加角色：系统租户里的人，授「流程市场」编码级读写，再给 `TF_TEAM_MEMBER` 让他能登录 TeamFlow。
 

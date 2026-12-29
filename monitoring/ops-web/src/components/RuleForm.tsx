@@ -4,6 +4,7 @@ import { useDebounced } from "@atlas/ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Form, Input, InputNumber } from "antd";
 
+import { t } from "@/i18n";
 import { monitoring, useCan } from "@/lib/api";
 import type { Problem } from "@/lib/monitoring";
 
@@ -53,24 +54,24 @@ function One({ rule, draft, problem, set, remove }: { rule: Rule; draft: Draft; 
   return (
     <div className={styles.card}>
       <div className={styles.rule}>
-        <Form.Item label="条件名称" required>
-          <Input aria-label="条件名称" value={rule.name} maxLength={60} placeholder="例如：费用超限" onChange={(e) => set({ name: e.target.value })} />
+        <Form.Item label={t("condition.name")} required>
+          <Input aria-label={t("condition.name")} value={rule.name} maxLength={60} placeholder={t("condition.nameExample")} onChange={(e) => set({ name: e.target.value })} />
         </Form.Item>
-        <Form.Item label="持续时间" tooltip="持续满足条件达到该时间后触发，0 为立即触发">
-          <InputNumber aria-label="持续时间" min={0} max={1440} precision={0} suffix="分钟" style={{ width: "100%" }} value={rule.hold_minutes} onChange={(v) => set({ hold_minutes: v ?? 0 })} />
+        <Form.Item label={t("alert.lasted")} tooltip={t("condition.holdNote")}>
+          <InputNumber aria-label={t("alert.lasted")} min={0} max={1440} precision={0} suffix={t("condition.minutes")} style={{ width: "100%" }} value={rule.hold_minutes} onChange={(v) => set({ hold_minutes: v ?? 0 })} />
         </Form.Item>
-        {remove && <Remove label="删除条件" onClick={remove} />}
+        {remove && <Remove label={t("condition.remove")} onClick={remove} />}
       </div>
       <Form.Item
-        label="表达式"
+        label={t("condition.expression")}
         required
         className={styles.last}
         validateStatus={wrong ? "error" : late ? "warning" : undefined}
-        help={wrong || (late ? `持续时间小于执行周期（${draft.every_minutes} 分钟），将按执行周期判断` : said?.text)}
+        help={wrong || (late ? t("condition.holdTooShort", { minutes: draft.every_minutes }) : said?.text)}
       >
         <Input
           className={styles.code}
-          aria-label="表达式"
+          aria-label={t("condition.expression")}
           value={rule.expression}
           spellCheck={false}
           maxLength={1000}

@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Annotated, Any
 from uuid import UUID
 
+from atlas_base import said
 from atlas_kube import KubeError
 from atlas_opsapi import OperatorStamp
 from fastapi import APIRouter, Depends, Request
@@ -12,6 +13,7 @@ from pydantic import BaseModel, Field
 from ..db.models import SandboxTemplate
 from ..deps import SessionDep
 from ..errors import AppError, Conflict, DependencyUnavailable, NotFound
+from ..i18n import t
 from ..sandbox.base.lifecycle.templates import (
     SandboxTemplates,
     TemplateConflict,
@@ -100,13 +102,13 @@ async def _call[T](coro: Any) -> T:
     try:
         return await coro
     except TemplateRejected as exc:
-        raise InvalidTemplate(str(exc)) from exc
+        raise InvalidTemplate(said(exc)) from exc
     except TemplateNotFound as exc:
-        raise NotFound(str(exc)) from exc
+        raise NotFound(said(exc)) from exc
     except TemplateConflict as exc:
-        raise Conflict(str(exc)) from exc
+        raise Conflict(said(exc)) from exc
     except KubeError as exc:
-        raise DependencyUnavailable(f"发布失败：{exc}") from exc
+        raise DependencyUnavailable(t("ops.publishFailed", exc=exc)) from exc
 
 
 @RuntimeEnvOps.get("", response_model=list[TemplateOut])

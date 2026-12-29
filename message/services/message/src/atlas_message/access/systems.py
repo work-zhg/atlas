@@ -25,4 +25,4 @@ class SystemRegistry:
 
     def name(self, code: str) -> str:
         entry = self._entries.get(code)
-        return entry.name if entry is not None else code
+        return entry.title if entry is not None else code

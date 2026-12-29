@@ -13,6 +13,7 @@ from sqlalchemy.orm import aliased
 
 from ..db.models import Agent, AgentVersion, Thread
 from ..errors import CapabilityUnavailable, DependencyUnavailable, NotFound
+from ..i18n import t
 from ..providers.mcp import GatewayCatalog, make_mcp_catalog, review_status
 from ..providers.mcp.catalog import McpToolDef, ServerSnapshot
 from ..providers.mcp.config import McpServerConfig
@@ -65,7 +66,7 @@ class CatalogService:
         try:
             catalog = await directory.catalog()
         except SkillServiceUnavailable as exc:
-            raise DependencyUnavailable(f"技能目录暂时不可用：{exc}") from exc
+            raise DependencyUnavailable(t("skill.catalogDown", exc=exc)) from exc
         refs = Counter(r.skill for r in await self._skill_refs())
         loads: Counter[str] = Counter()
         for row in await SkillUsageRepository(self._session).summary(days=7, today=_today()):
@@ -108,7 +109,7 @@ class CatalogService:
         configs, catalog = await self._mcp_configs()
         config = next((c for c in configs if c.name == name), None)
         if config is None:
-            raise NotFound(f"MCP server {name} 不存在", server=name)
+            raise NotFound(t("mcp.noServer", name=name), server=name)
         reviews = self._reviews(catalog)
         snap = catalog.cached(name) if config.enabled else None
         refs = [r for r in await self._mcp_refs() if r[0] == name]
@@ -129,7 +130,7 @@ class CatalogService:
         try:
             catalog = await make_mcp_catalog(self._settings, self._redis)
         except CapabilityUnavailable as exc:
-            raise DependencyUnavailable(f"MCP 网关暂时不可用：{exc}") from exc
+            raise DependencyUnavailable(t("mcp.gatewayDown", reason=exc)) from exc
         return catalog.all_servers(), catalog
 
     @staticmethod
@@ -149,7 +150,7 @@ class CatalogService:
         if not config.enabled:
             status = "disabled"
         elif snap is None:
-            status, error = "error", "还没有成功发现过工具 —— 点刷新试一次"
+            status, error = "error", t("mcp.noToolsYet")
         elif snap.error:
             status, error = "stale", snap.error
         elif snap.changed_at and time.time() - snap.changed_at < _CHANGED_WINDOW_S:

@@ -17,6 +17,7 @@ from atlas_agent.credentials.delivery import CredentialDelivery, TurnCredentials
 from atlas_agent.credentials.repo import make_client
 from atlas_agent.errors import CapabilityUnavailable
 from atlas_agent.executor.segment_data import Segment
+from atlas_agent.i18n import t
 from atlas_agent.sandbox.component import SandboxComponent
 from atlas_agent.sandbox.exec import PollingPolicy, ShellSandbox
 from atlas_agent.sandbox.native import WorkspaceRef, credential_proxy
@@ -107,9 +108,7 @@ class ToolSurface:
         hint: str | None = None
         if BASH_TOOL in segment.spec.tool_names:
             if sandbox is None:
-                raise SandboxNotEnabled(
-                    "勾选了 Shell（bash）但服务端未开启沙箱（SANDBOX_ENABLED=false）"
-                )
+                raise SandboxNotEnabled(t("sandbox.shellNeedsSandbox"))
             settings = self._settings
             proxy = credential_proxy(segment.spec.sandbox)
             if self._credentials is not None and proxy:
@@ -123,7 +122,7 @@ class ToolSurface:
                 run_id=run_id,
                 spec=segment.spec.sandbox,
                 env={
-                    **agent_env(segment.spec.name, segment.thread.thread_uuid),
+                    **agent_env(segment.spec.name, segment.thread.thread_uuid, segment.locale),
                     **(session_env(segment.thread) if segment.spec.sandbox.browser else {}),
                 },
                 cancel=RedisCancelToken(relay, run_id),

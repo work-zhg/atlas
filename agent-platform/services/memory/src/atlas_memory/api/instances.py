@@ -24,6 +24,7 @@ from ..content.values import (
     topic_view,
 )
 from ..errors import Invalid
+from ..i18n import t
 from ..revision.log import RevisionFilter, RevisionOut, revision_view
 from .deps import AccessDep, ContentDep, OwnerGrant, ReadGrant, RevisionDep, WriteGrant
 from .schemas import (
@@ -384,7 +385,7 @@ def _origin_filter(raw: str | None) -> dict[str, Any] | None:
     try:
         value = json.loads(raw)
     except ValueError as exc:
-        raise Invalid("origin 要是 JSON 对象") from exc
+        raise Invalid(t("origin.notObject")) from exc
     if not isinstance(value, dict):
-        raise Invalid("origin 要是 JSON 对象")
+        raise Invalid(t("origin.notObject"))
     return value or None

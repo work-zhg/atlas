@@ -6,6 +6,7 @@ import { App, Button, Input, Modal, Select, Tag } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { MARKET_CATEGORIES } from "@/components/shell/AppShell";
 import { Empty, Icon, LoadError, Loading, Page } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -43,11 +44,11 @@ export default function MarketPage() {
   return (
     <Page>
       <PageHead
-        title={`流程市场${cat === "all" ? "" : ` · ${label}`}`}
+        title={t("market.titleWith", { label: cat === "all" ? "" : ` · ${label}` })}
         extra={
           maintainer && (
             <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>
-              新建模板
+              {t("market.new")}
             </Button>
           )
         }
@@ -58,7 +59,7 @@ export default function MarketPage() {
         <LoadError error={market.error} onRetry={() => void market.refetch()} />
       ) : !market.data?.items.length ? (
         <div className="card">
-          <Empty icon="grid" title="这个分类还没有模板" />
+          <Empty icon="grid" title={t("market.noneInCategory")} />
         </div>
       ) : (
         <CardGrid>
@@ -76,21 +77,21 @@ export default function MarketPage() {
               sub={[m.category_name, m.who].filter(Boolean).join(" · ")}
               desc={m.description ?? undefined}
               foot={[
-                m.latest_version ? `v${m.latest_version}` : "草稿",
-                maintainer && m.copies != null && `${m.copies} 次拷贝（${m.tenants} 个租户）`,
+                m.latest_version ? `v${m.latest_version}` : t("common.draft"),
+                maintainer && m.copies != null && t("market.copies", { copies: m.copies, tenants: m.tenants }),
               ]
                 .filter(Boolean)
                 .join(" · ")}
-              actions={copied(m.id).length > 0 && <Tag color="success">{team?.name}已拷贝</Tag>}
+              actions={copied(m.id).length > 0 && <Tag color="success">{t("market.copiedBy", { name: team?.name })}</Tag>}
             >
               {m.structure && <div className="mini">{summary(m.structure)}</div>}
             </ItemCard>
           ))}
         </CardGrid>
       )}
-      <Modal open={creating} title="新建市场模板" onCancel={() => setCreating(false)} onOk={() => void create()} okText="新建" okButtonProps={{ disabled: !name.trim() }}>
+      <Modal open={creating} title={t("market.newTitle")} onCancel={() => setCreating(false)} onOk={() => void create()} okText={t("common.new")} okButtonProps={{ disabled: !name.trim() }}>
         <div className="col" style={{ gap: 10 }}>
-          <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={64} placeholder="模板名称，市场里唯一" />
+          <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={64} placeholder={t("market.nameHint")} />
           <Select
             value={category}
             onChange={setCategory}

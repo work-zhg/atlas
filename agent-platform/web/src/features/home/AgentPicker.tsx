@@ -3,9 +3,11 @@
 import { Dropdown } from "antd";
 import { useRouter } from "next/navigation";
 
+import { t } from "@/i18n";
 import type { Agent } from "@/api/types";
 import { avatarBackground, avatarLetter } from "@/features/agents/avatar";
 import { Icon } from "@atlas/ui";
+import { byName } from "@atlas/web-core";
 import chat from "@atlas/chat-ui/src/chat/chat.module.css";
 
 function Avatar({ agent, size = 18 }: { agent: Pick<Agent, "id" | "name" | "avatar_key">; size?: number }) {
@@ -52,7 +54,7 @@ export function AgentPicker({
     .slice(0, 5);
   const others = agents
     .filter((a) => !recent.includes(a) && a.auth_subject !== "agent")
-    .sort((a, b) => a.name.localeCompare(b.name, "zh-CN"))
+    .sort((a, b) => byName(a.name, b.name))
     .slice(0, 8);
   const item = (a: Agent) => ({
     key: a.id,
@@ -62,7 +64,7 @@ export function AgentPicker({
         {a.name}
         {a.id === defaultId && (
           <span style={{ fontSize: 11, color: "var(--primary-text)", background: "var(--primary-soft)", borderRadius: 4, padding: "0 5px" }}>
-            默认
+            {t("agent.default")}
           </span>
         )}
       </span>
@@ -76,17 +78,17 @@ export function AgentPicker({
         selectedKeys: value ? [value.id] : [],
         style: { maxHeight: 460, overflowY: "auto" },
         items: [
-          ...(recent.length ? [{ key: "_recent", type: "group" as const, label: "最近用过", children: recent.map(item) }] : []),
-          ...(others.length ? [{ key: "_others", type: "group" as const, label: "其他智能体", children: others.map(item) }] : []),
+          ...(recent.length ? [{ key: "_recent", type: "group" as const, label: t("picker.recent"), children: recent.map(item) }] : []),
+          ...(others.length ? [{ key: "_others", type: "group" as const, label: t("picker.others"), children: others.map(item) }] : []),
           { type: "divider" },
-          { key: "_all", icon: <Icon name="grid" size={14} />, label: "浏览全部智能体" },
+          { key: "_all", icon: <Icon name="grid" size={14} />, label: t("picker.browseAll") },
         ],
         onClick: ({ key }) => (key === "_all" ? router.push("/agents") : onChange(key)),
       }}
     >
-      <button type="button" className={chat.pill} aria-label="选择智能体">
+      <button type="button" className={chat.pill} aria-label={t("picker.choose")}>
         {value ? <Avatar agent={value} /> : <Icon name="bot" size={14} />}
-        {value?.name ?? "选择智能体"}
+        {value?.name ?? t("picker.choose")}
         <Icon name="down" size={13} />
       </button>
     </Dropdown>

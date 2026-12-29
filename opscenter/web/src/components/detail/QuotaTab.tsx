@@ -19,6 +19,8 @@ import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { App, Tag } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
+
 interface Row {
   key: string;
   system: SystemInfo;
@@ -64,7 +66,7 @@ export function QuotaTab({ tenantId, open }: { tenantId: string; open: boolean }
     try {
       await capacityOps(system.code).put(`/quotas/${tenantId}`, body);
       await qc.invalidateQueries({ queryKey: ["usage", system.code, tenantId] });
-      message.success(body.use_default ? "已恢复默认配额" : "已保存");
+      message.success(body.use_default ? t("quota.restored") : t("common.saved"));
     } catch (e) {
       message.error(errorText(e));
       throw e;
@@ -80,15 +82,15 @@ export function QuotaTab({ tenantId, open }: { tenantId: string; open: boolean }
         rowKey="key"
         loading={all.some((q) => q.isLoading)}
         dataSource={rows}
-        empty="暂无配额"
+        empty={t("quota.none")}
         columns={[
-          { title: "系统", width: 160, onCell: merged, render: (_, r) => r.system.name },
-          { title: "资源", minWidth: 140, render: (_, r) => QUOTA_LABEL[r.field] },
-          { title: "已使用", width: 130, align: "right", render: (_, r) => quotaText(r.field, r.used) },
-          { title: "上限", width: 130, align: "right", render: (_, r) => quotaText(r.field, r.cap) },
-          { title: "配置方式", width: 110, onCell: merged, render: (_, r) => (r.isDefault ? <Tag>默认</Tag> : <Tag color="processing">自定义</Tag>) },
+          { title: t("backfill.system"), width: 160, onCell: merged, render: (_, r) => r.system.name },
+          { title: t("quota.resource"), minWidth: 140, render: (_, r) => QUOTA_LABEL[r.field] },
+          { title: t("quota.used"), width: 130, align: "right", render: (_, r) => quotaText(r.field, r.used) },
+          { title: t("quota.limit"), width: 130, align: "right", render: (_, r) => quotaText(r.field, r.cap) },
+          { title: t("quota.mode"), width: 110, onCell: merged, render: (_, r) => (r.isDefault ? <Tag>{t("quota.default")}</Tag> : <Tag color="processing">{t("common.custom")}</Tag>) },
           {
-            title: "操作",
+            title: t("common.actions"),
             width: 170,
             onCell: merged,
             render: (_, r) => {
@@ -97,10 +99,10 @@ export function QuotaTab({ tenantId, open }: { tenantId: string; open: boolean }
               return (
                 <RowActions
                   items={[
-                    { key: "edit", label: "调整", primary: true, disabled: !allowed, hint, onClick: () => setEditing(r.system) },
+                    { key: "edit", label: t("quota.adjust"), primary: true, disabled: !allowed, hint, onClick: () => setEditing(r.system) },
                     !r.isDefault && {
                       key: "reset",
-                      label: "恢复默认",
+                      label: t("models.restore"),
                       primary: true,
                       disabled: !allowed,
                       hint,
@@ -114,7 +116,7 @@ export function QuotaTab({ tenantId, open }: { tenantId: string; open: boolean }
         ]}
       />
       {editing && (
-        <QuotaModal title={`调整配额：${editing.name}`} quota={quotaOf(editing)} onSave={(body) => save(editing, body)} onClose={() => setEditing(null)} />
+        <QuotaModal title={t("quota.adjustTitle", { name: editing.name })} quota={quotaOf(editing)} onSave={(body) => save(editing, body)} onClose={() => setEditing(null)} />
       )}
     </>
   );

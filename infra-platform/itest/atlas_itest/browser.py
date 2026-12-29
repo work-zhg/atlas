@@ -16,6 +16,7 @@ from playwright.sync_api import (
 )
 
 from .company import Person
+from .language import LANGUAGE, WORDS
 
 
 class PageProblems:
@@ -100,7 +101,10 @@ def sign_in_page(context: BrowserContext, url: str, tenant: str, person: Person)
     page.wait_for_load_state("networkidle")
     fill_sign_in(page, tenant, person.account, person.password)
     expect(page).not_to_have_url(re.compile(r"/uc-ui/login"))
-    if not page.url.startswith(url):
+    if WORDS:
+        context.add_cookies([{"name": "uc_locale", "value": LANGUAGE, "url": url}])
+        page.goto(url)
+    elif not page.url.startswith(url):
         page.goto(url)
     return page
 

@@ -1,4 +1,5 @@
-import { STAGE } from "./format";
+import { t } from "@/i18n";
+import { STAGE_INLINE } from "./format";
 import type { ProcessEvent } from "./types";
 
 export type EventKind = "start" | "talk" | "review" | "pass" | "reject";
@@ -23,7 +24,7 @@ export function foldMilestones<T extends { m: Milestone; group: string }>(rows: 
   return out;
 }
 
-const quote = (v: unknown) => (v ? `：「${String(v)}」` : "");
+const quote = (v: unknown) => (v ? t("event.quote", { text: String(v) }) : "");
 
 export function describe(
   ev: ProcessEvent,
@@ -32,47 +33,47 @@ export function describe(
 ): Milestone | null {
   const d = ev.data as Record<string, unknown>;
   const actor = who(ev.actor);
-  const stage = STAGE[(d.stage as "admit" | "exit") ?? "exit"] ?? "";
+  const stage = STAGE_INLINE[(d.stage as "admit" | "exit") ?? "exit"] ?? "";
   const m = (text: string, kind: EventKind, review = false, follows = false): Milestone => ({ text, kind, review, follows });
   switch (ev.type) {
     case "process.started":
-      return m(`${actor} 发起了流程`, "start");
+      return m(t("event.started", { actor }), "start");
     case "node.started": {
       const round = Number(d.round ?? 1);
-      if (ev.actor && round <= 1) return m(`${actor} 开始了这一步`, "start");
-      return m(round > 1 ? `开始第 ${round} 轮` : "上一步完成后自动开始", "start", false, round > 1);
+      if (ev.actor && round <= 1) return m(t("event.nodeStarted", { actor }), "start");
+      return m(round > 1 ? t("event.roundStarted", { round }) : t("event.autoStarted"), "start", false, round > 1);
     }
     case "message.sent":
-      return m(`${actor} 给数字员工下了指令${quote(d.text)}`, "talk");
+      return m(t("event.instructed", { actor, text: quote(d.text) }), "talk");
     case "space.uploaded":
-      return m(`${actor} 上传了 ${String(d.path ?? "")}`, "talk");
+      return m(t("event.uploaded", { actor, path: String(d.path ?? "") }), "talk");
     case "submission.created": {
       const paths = (d.paths as string[] | undefined) ?? [];
-      return m(`${actor} 提交评审（第 ${d.round ?? 1} 轮）：${paths.join("、")}`, "review", true);
+      return m(t("event.submitted", { actor, round: Number(d.round ?? 1), paths: paths.join(t("common.listSeparator")) }), "review", true);
     }
     case "vote.cast":
-      return d.decision === "approve" ? m(`${actor} 同意${stage}${quote(d.comment)}`, "pass", true) : null;
+      return d.decision === "approve" ? m(t("event.approved", { actor, stage, comment: quote(d.comment) }), "pass", true) : null;
     case "review.rejected":
-      if (d.return_to) return m(`${actor} 没让它开始，退回「${nodeName(String(d.return_to))}」重做${quote(d.comment)}`, "reject", true);
-      return m(`${actor} 退回修改${quote(d.comment)}`, "reject", true);
+      if (d.return_to) return m(t("event.returnedTo", { actor, name: nodeName(String(d.return_to)), comment: quote(d.comment) }), "reject", true);
+      return m(t("event.returned", { actor, comment: quote(d.comment) }), "reject", true);
     case "node.exited":
-      return m("已准出", "pass", true, true);
+      return m(t("event.exited"), "pass", true, true);
     case "node.passed":
-      return m("这一步完成", "pass", true, true);
+      return m(t("event.nodePassed"), "pass", true, true);
     case "node.returned":
-      return m(`被「${nodeName(String(d.by ?? ""))}」退回，要重做${quote(d.comment)}`, "reject", true);
+      return m(t("event.returnedBy", { name: nodeName(String(d.by ?? "")), comment: quote(d.comment) }), "reject", true);
     case "node.taken_over":
-      return m(`${actor} 暂停了数字员工，自己改文件`, "talk");
+      return m(t("event.takenOver", { actor }), "talk");
     case "node.handed_back":
-      return m(`${actor} 让数字员工继续${quote(d.note)}`, "talk");
+      return m(t("event.handedBack", { actor, note: quote(d.note) }), "talk");
     case "process.completed":
-      return m("流程完成了", "pass");
+      return m(t("flow.completed"), "pass");
     case "process.terminated":
-      return m(`${actor} 终止了流程${quote(d.reason)}`, "reject");
+      return m(t("event.terminated", { actor, reason: quote(d.reason) }), "reject");
     case "form.updated": {
       const changes = (d.changes as { label: string; before: string; after: string }[] | undefined) ?? [];
-      const text = changes.map((c) => `${c.label} ${c.before} → ${c.after}`).join("；");
-      return m(`${actor}${d.by_agent ? "（数字员工）" : ""} 改了详情：${text}`, "talk");
+      const text = changes.map((c) => `${c.label} ${c.before} → ${c.after}`).join(t("common.clauseSeparator"));
+      return m(t("event.formUpdated", { actor, mark: d.by_agent ? t("event.byAgent") : "", text }), "talk");
     }
     default:
       return null;

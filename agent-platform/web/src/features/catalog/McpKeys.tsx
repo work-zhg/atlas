@@ -3,6 +3,7 @@
 import { Alert, App as AntdApp, Button, Modal, Select, Tag, Typography } from "antd";
 import { type ReactNode, useState } from "react";
 
+import { t } from "@/i18n";
 import { useAgentSearch } from "@/api/agents";
 import {
   GW_CLIENT_TYPE,
@@ -19,6 +20,7 @@ import {
   useGwServices,
 } from "@/api/mcp-gateway";
 import { PageFrame } from "@/components/PageFrame";
+import { toMinute } from "@/lib/time";
 import {
   DataTable,
   EmptyState,
@@ -35,7 +37,7 @@ import {
 import styles from "./catalog.module.css";
 import { AssignModal, KeyScopes } from "./McpGrants";
 import { GwGate } from "./McpPage";
-import { FormField, fmtTime } from "./McpForms";
+import { FormField } from "./McpForms";
 
 function KeysPage({ title, sub, action, children }: { title: string; sub?: string; action?: ReactNode; children: ReactNode }) {
   return <PageFrame head={<PageHead title={title} sub={sub} extra={action} />}>{children}</PageFrame>;
@@ -56,8 +58,8 @@ export function McpAgentKeysPage() {
         me.can_manage ? (
           <AgentKeys />
         ) : (
-          <KeysPage title="智能体 Key">
-            <EmptyState>只有管理员能管理智能体 Key</EmptyState>
+          <KeysPage title={t("nav.agentKeys")}>
+            <EmptyState>{t("key.adminOnly")}</EmptyState>
           </KeysPage>
         )
       }
@@ -77,9 +79,9 @@ function KeyMasked({ k }: { k: GwKey }) {
 }
 
 function clientConfig(me: GwMe, names: string[], secret = "${MCP_API_KEY}"): string {
-  const base = me.public_url ?? "<MCP 网关地址，请咨询管理员>";
+  const base = me.public_url ?? t("key.addressUnknown");
   const servers = Object.fromEntries(
-    (names.length ? names : ["<服务名>"]).map((n) => [
+    (names.length ? names : [t("key.serviceNameSlot")]).map((n) => [
       n,
       { type: "http", url: `${base}/mcp/${n}`, headers: { Authorization: `Bearer ${secret}` } },
     ]),
@@ -110,53 +112,53 @@ function UserKeys({ me }: { me: GwMe }) {
   const fail = (e: Error) => message.error(errorText(e));
   const apply = () =>
     modal.confirm({
-      title: "申请用户 Key",
-      okText: "申请",
-      content: "申请后马上能用公开的服务；需授权的服务要由服务负责人或管理员给这把 Key 授权。",
-      onOk: () => mine.apply.mutateAsync().then(show("已申请用户 Key"), fail),
+      title: t("key.requestUserKey"),
+      okText: t("key.request"),
+      content: t("key.requestHint"),
+      onOk: () => mine.apply.mutateAsync().then(show(t("key.requested")), fail),
     });
   const reset = (k: GwKey) =>
     modal.confirm({
-      title: "重置用户 Key",
-      okText: "重置",
-      content: `生成新的 Key，旧 Key ${k.masked} 立即失效，用旧 Key 的工具要换成新的。授权不变。`,
-      onOk: () => mine.reset.mutateAsync().then(show("已重置用户 Key"), fail),
+      title: t("key.resetUserKey"),
+      okText: t("common.reset"),
+      content: t("key.resetUserWarning", { masked: k.masked }),
+      onOk: () => mine.reset.mutateAsync().then(show(t("key.userKeyReset")), fail),
     });
   const block = (k: GwKey) =>
     modal.confirm({
-      title: "停用 Key",
-      okText: "停用",
+      title: t("key.disable"),
+      okText: t("common.disable"),
       okButtonProps: { danger: true },
-      content: "停用后用这把 Key 的调用都会失败。授权保留，可以随时启用。",
+      content: t("key.disableWarning"),
       onOk: () =>
         (k.id === own?.id ? mine.setBlocked.mutateAsync(true) : others.act.mutateAsync({ id: k.id, action: "block" })).then(
-          () => message.success("已停用"),
+          () => message.success(t("common.disabled")),
           fail,
         ),
     });
   const unblock = (k: GwKey) =>
     (k.id === own?.id ? mine.setBlocked.mutateAsync(false) : others.act.mutateAsync({ id: k.id, action: "unblock" })).then(
-      () => message.success("已启用"),
+      () => message.success(t("common.enabled")),
       fail,
     );
   const del = (k: GwKey) =>
     modal.confirm({
-      title: "删除用户 Key",
-      okText: "删除",
+      title: t("key.deleteUserKey"),
+      okText: t("common.delete"),
       okButtonProps: { danger: true },
-      content: `删除 Key ${k.masked}，不可恢复，它的授权也一起失效；重新申请后要重新授权。只是临时不用，请选「停用」。`,
-      onOk: () => mine.remove.mutateAsync().then(() => message.success("已删除"), fail),
+      content: t("key.deleteUserWarning", { masked: k.masked }),
+      onOk: () => mine.remove.mutateAsync().then(() => message.success(t("common.deleted")), fail),
     });
 
   return (
     <KeysPage
-      title="我的 Key"
-      sub="在 Claude Code、Cursor 这类工具里使用平台上的服务。公开的服务马上能用，需授权的服务由服务负责人或管理员授权"
+      title={t("nav.myKeys")}
+      sub={t("key.userKeyIntro")}
       action={
         !own &&
         myQ.isSuccess && (
           <Button type="primary" icon={<Icon name="plus" size={14} />} loading={mine.apply.isPending} onClick={apply}>
-            申请用户 Key
+            {t("key.requestUserKey")}
           </Button>
         )
       }
@@ -168,34 +170,34 @@ function UserKeys({ me }: { me: GwMe }) {
         onRetry={() => void Promise.all([myQ.refetch(), me.can_manage && allQ.refetch()])}
         dataSource={rows}
         pagination={me.can_manage && pagination(allQ.data?.total)}
-        empty={own || me.can_manage ? "还没有用户 Key" : "你还没有用户 Key，点右上角申请"}
+        empty={own || me.can_manage ? t("key.noUserKey") : t("key.noUserKeyHint")}
         columns={[
           {
-            title: "持有人",
+            title: t("key.holder"),
             render: (_, k) => (
               <span>
-                <b>{k.name}</b> {k.id === own?.id && <Tag color="blue">我</Tag>}
+                <b>{k.name}</b> {k.id === own?.id && <Tag color="blue">{t("nav.me")}</Tag>}
               </span>
             ),
           },
           { title: "Key", width: 170, render: (_, k) => <KeyMasked k={k} /> },
-          { title: "私有服务权限", render: (_, k) => <KeyScopes k={k} /> },
-          { title: "状态", width: 90, render: (_, k) => <KeyStatusTag k={k} /> },
-          { title: "申请时间", width: 140, render: (_, k) => fmtTime(k.created_at) },
+          { title: t("key.privateAccess"), render: (_, k) => <KeyScopes k={k} /> },
+          { title: t("common.status"), width: 90, render: (_, k) => <KeyStatusTag k={k} /> },
+          { title: t("key.requestedAt"), width: 140, render: (_, k) => toMinute(k.created_at) },
           {
-            title: "操作",
+            title: t("common.actions"),
             width: 170,
             render: (_, k) => {
               const isMine = k.id === own?.id;
               return (
                 <RowActions
                   items={[
-                    canAssign && { key: "assign", label: "分配权限", primary: true, onClick: () => setAssigning(k) },
-                    isMine && { key: "reset", label: "重置", primary: true, onClick: () => reset(k) },
+                    canAssign && { key: "assign", label: t("key.assignAccess"), primary: true, onClick: () => setAssigning(k) },
+                    isMine && { key: "reset", label: t("common.reset"), primary: true, onClick: () => reset(k) },
                     k.status === "active"
-                      ? { key: "block", label: "停用", danger: true, onClick: () => block(k) }
-                      : { key: "unblock", label: "启用", onClick: () => void unblock(k) },
-                    isMine && { key: "delete", label: "删除", danger: true, onClick: () => del(k) },
+                      ? { key: "block", label: t("common.disable"), danger: true, onClick: () => block(k) }
+                      : { key: "unblock", label: t("common.enable"), onClick: () => void unblock(k) },
+                    isMine && { key: "delete", label: t("common.delete"), danger: true, onClick: () => del(k) },
                   ]}
                 />
               );
@@ -207,17 +209,17 @@ function UserKeys({ me }: { me: GwMe }) {
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 24, marginTop: 16 }}>
           <div>
             <div className={styles.secTitle}>
-              能用的服务
+              {t("key.usableServices")}
             </div>
             <DataTable<GwService>
               inset
               rowKey="name"
               loading={servicesQ.isPending}
               dataSource={services}
-              empty="没有能用的服务"
+              empty={t("key.noServices")}
               columns={[
                 {
-                  title: "服务",
+                  title: t("gateway.service"),
                   render: (_, s) => (
                     <span>
                       {s.display_name} <code className={styles.muted}>{s.name}</code>
@@ -225,7 +227,7 @@ function UserKeys({ me }: { me: GwMe }) {
                   ),
                 },
                 {
-                  title: "能用的工具",
+                  title: t("key.usableTools"),
                   render: (_, s) =>
                     s.my.scope === "tools" ? (
                       s.my.tools.map((t) => (
@@ -234,24 +236,24 @@ function UserKeys({ me }: { me: GwMe }) {
                         </Tag>
                       ))
                     ) : (
-                      `全部 ${s.active_tool_count} 个`
+                      t("key.allTools", { count: s.active_tool_count })
                     ),
                 },
                 {
-                  title: "来源",
+                  title: t("common.source"),
                   width: 90,
-                  render: (_, s) => ({ public: "公开", all: "服务级", tools: "工具级" })[s.my.scope as "public" | "all" | "tools"],
+                  render: (_, s) => ({ public: t("gateway.public"), all: t("key.serviceLevel"), tools: t("key.toolLevel") })[s.my.scope as "public" | "all" | "tools"],
                 },
               ]}
             />
           </div>
           <div>
             <div className={styles.secTitle}>
-              在 Claude Code、Cursor 里使用
+              {t("key.useInClients")}
             </div>
             <pre className={styles.code}>{clientConfig(me, services.slice(0, 2).map((s) => s.name))}</pre>
             <div className={styles.muted} style={{ fontSize: 12 }}>
-              每个服务一个地址，只会列出这把 Key 能用的工具。
+              {t("key.addressHint")}
             </div>
           </div>
         </div>
@@ -265,15 +267,15 @@ function UserKeys({ me }: { me: GwMe }) {
           onCancel={() => setSecret(undefined)}
           footer={
             <Button type="primary" onClick={() => setSecret(undefined)}>
-              我已保存
+              {t("key.savedIt")}
             </Button>
           }
         >
           <Typography.Paragraph copyable={{ text: secret.value }} className={styles.code} style={{ marginBottom: 0 }}>
             {secret.value}
           </Typography.Paragraph>
-          <Alert type="warning" showIcon style={{ marginTop: 12 }} message="Key 只显示这一次，关闭后无法再查看；忘了可以「重置」（授权不变）。" />
-          <div className={styles.secTitle}>在 Claude Code、Cursor 里使用</div>
+          <Alert type="warning" showIcon style={{ marginTop: 12 }} message={t("key.onceNote")} />
+          <div className={styles.secTitle}>{t("key.useInClients")}</div>
           <pre className={styles.code}>{clientConfig(me, services.slice(0, 2).map((s) => s.name), secret.value)}</pre>
         </Modal>
       )}
@@ -299,43 +301,43 @@ function AgentKeys() {
 
   const reset = (k: GwKey) =>
     modal.confirm({
-      title: "重置智能体 Key",
-      okText: "重置",
-      content: `为「${title(k)}」生成新的 Key，旧 Key ${k.masked} 立即失效，智能体会自动换用新的。授权不变。`,
-      onOk: () => act.mutateAsync({ id: k.id, action: "reset" }).then(() => message.success("已重置"), fail),
+      title: t("key.resetAgentKey"),
+      okText: t("common.reset"),
+      content: t("key.resetAgentWarning", { name: title(k), masked: k.masked }),
+      onOk: () => act.mutateAsync({ id: k.id, action: "reset" }).then(() => message.success(t("key.reset")), fail),
     });
   const block = (k: GwKey) =>
     modal.confirm({
-      title: "停用智能体 Key",
-      okText: "停用",
+      title: t("key.disableAgentKey"),
+      okText: t("common.disable"),
       okButtonProps: { danger: true },
-      content: `停用后「${title(k)}」调不了任何服务。授权保留，可以随时启用。`,
-      onOk: () => act.mutateAsync({ id: k.id, action: "block" }).then(() => message.success("已停用"), fail),
+      content: t("key.disableAgentWarning", { name: title(k) }),
+      onOk: () => act.mutateAsync({ id: k.id, action: "block" }).then(() => message.success(t("common.disabled")), fail),
     });
   const del = (k: GwKey) =>
     modal.confirm({
-      title: "删除智能体 Key",
-      okText: "删除",
+      title: t("key.deleteAgentKey"),
+      okText: t("common.delete"),
       okButtonProps: { danger: true },
-      content: `删除「${title(k)}」的 Key（${k.masked}），不可恢复，授权一起失效。智能体下次运行时会重新申请一把，只能用公开的服务，需要重新授权。只是临时不用，请选「停用」。`,
-      onOk: () => remove.mutateAsync(k.id).then(() => message.success("已删除"), fail),
+      content: t("key.deleteAgentWarning", { name: title(k), masked: k.masked }),
+      onOk: () => remove.mutateAsync(k.id).then(() => message.success(t("common.deleted")), fail),
     });
 
   return (
     <KeysPage
-      title="智能体 Key"
-      sub="每个智能体一把 Key，创建智能体时自动申请。在这里给智能体授权它能用的服务"
+      title={t("nav.agentKeys")}
+      sub={t("key.agentKeyIntro")}
       action={
         <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>
-          为智能体申请 Key
+          {t("key.requestForAgent")}
         </Button>
       }
     >
       <ListToolbar>
-        <SearchInput value={keyword} onChange={setKeyword} placeholder="搜索智能体" />
+        <SearchInput value={keyword} onChange={setKeyword} placeholder={t("agent.search")} />
         <Select<GwKey["status"]>
           allowClear
-          placeholder="全部状态"
+          placeholder={t("common.allStatuses")}
           style={{ width: 130 }}
           value={status}
           onChange={setStatus}
@@ -349,10 +351,10 @@ function AgentKeys() {
         onRetry={() => void keysQ.refetch()}
         dataSource={keysQ.data?.data ?? []}
         pagination={pagination(keysQ.data?.total)}
-        empty="没有符合条件的智能体 Key"
+        empty={t("key.noAgentKeyMatch")}
         columns={[
           {
-            title: "智能体",
+            title: t("common.agent"),
             render: (_, k) => (
               <div>
                 <b>{k.name}</b>
@@ -363,26 +365,26 @@ function AgentKeys() {
             ),
           },
           { title: "Key", width: 170, render: (_, k) => <KeyMasked k={k} /> },
-          { title: "私有服务权限", render: (_, k) => <KeyScopes k={k} /> },
-          { title: "状态", width: 90, render: (_, k) => <KeyStatusTag k={k} /> },
-          { title: "申请时间", width: 140, render: (_, k) => fmtTime(k.created_at) },
+          { title: t("key.privateAccess"), render: (_, k) => <KeyScopes k={k} /> },
+          { title: t("common.status"), width: 90, render: (_, k) => <KeyStatusTag k={k} /> },
+          { title: t("key.requestedAt"), width: 140, render: (_, k) => toMinute(k.created_at) },
           {
-            title: "操作",
+            title: t("common.actions"),
             width: 130,
             render: (_, k) => (
               <RowActions
                 items={[
-                  { key: "assign", label: "分配权限", primary: true, onClick: () => setAssigning(k) },
-                  { key: "reset", label: "重置", onClick: () => reset(k) },
+                  { key: "assign", label: t("key.assignAccess"), primary: true, onClick: () => setAssigning(k) },
+                  { key: "reset", label: t("common.reset"), onClick: () => reset(k) },
                   k.status === "active"
-                    ? { key: "block", label: "停用", danger: true, onClick: () => block(k) }
+                    ? { key: "block", label: t("common.disable"), danger: true, onClick: () => block(k) }
                     : {
                         key: "unblock",
-                        label: "启用",
+                        label: t("common.enable"),
                         onClick: () =>
-                          act.mutate({ id: k.id, action: "unblock" }, { onSuccess: () => message.success("已启用"), onError: fail }),
+                          act.mutate({ id: k.id, action: "unblock" }, { onSuccess: () => message.success(t("common.enabled")), onError: fail }),
                       },
-                  { key: "delete", label: "删除", danger: true, onClick: () => del(k) },
+                  { key: "delete", label: t("common.delete"), danger: true, onClick: () => del(k) },
                 ]}
               />
             ),
@@ -420,8 +422,8 @@ function NewAgentKeyModal({ onClose, onCreated }: { onClose: () => void; onCreat
   return (
     <Modal
       open
-      title="为智能体申请 Key"
-      okText="申请并分配权限"
+      title={t("key.requestForAgent")}
+      okText={t("key.requestAndAssign")}
       okButtonProps={{ disabled: !agent, loading: createClient.isPending }}
       onCancel={onClose}
       onOk={() =>
@@ -430,7 +432,7 @@ function NewAgentKeyModal({ onClose, onCreated }: { onClose: () => void; onCreat
           { client_type: "Agent", client_code: agent.id, name: agent.name },
           {
             onSuccess: (k) => {
-              message.success(`已为「${agent.name}」申请 Key`);
+              message.success(t("key.requestedFor", { name: agent.name }));
               onCreated(k);
             },
             onError: (e) => message.error(errorText(e)),
@@ -442,9 +444,9 @@ function NewAgentKeyModal({ onClose, onCreated }: { onClose: () => void; onCreat
         type="info"
         showIcon
         style={{ marginBottom: 12 }}
-        message="创建智能体时会自动申请，这里给还没有 Key 的智能体补一把。"
+        message={t("key.requestForAgentHint")}
       />
-      <FormField label="智能体" hint="列表来自 Atlas；一个智能体只有一把 Key（按客户端类型 + 编码唯一）">
+      <FormField label={t("common.agent")} hint={t("key.agentListHint")}>
         <Select
           showSearch
           style={{ width: "100%" }}
@@ -454,8 +456,8 @@ function NewAgentKeyModal({ onClose, onCreated }: { onClose: () => void; onCreat
           labelInValue
           value={agent && { value: agent.id, label: agent.name }}
           onChange={(v) => setAgent(free.find((a) => a.id === v.value))}
-          placeholder="输入名字搜索"
-          notFoundContent={agentsQ.isPending ? null : "没有找到，或者都已经有 Key 了"}
+          placeholder={t("gateway.searchByName")}
+          notFoundContent={agentsQ.isPending ? null : t("key.noAgentFound")}
           options={free.map((a) => ({ value: a.id, label: a.name }))}
         />
       </FormField>

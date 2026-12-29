@@ -2,15 +2,33 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Annotated, Any
 from urllib.parse import quote, unquote
 from uuid import UUID
 
-__all__ = ["IDEMPOTENCY", "OPERATION", "OPERATOR", "OPERATOR_NAME", "OperatorStamp"]
+from atlas_base import localize
+from pydantic import BeforeValidator
+
+from .i18n import t
+
+__all__ = [
+    "IDEMPOTENCY",
+    "OPENED_BY_CENTER",
+    "OPERATION",
+    "OPERATOR",
+    "OPERATOR_NAME",
+    "OperatorName",
+    "OperatorStamp",
+]
 
 OPERATOR = "X-Ops-Operator"
 OPERATOR_NAME = "X-Ops-Operator-Name"
 OPERATION = "X-Ops-Operation"
 IDEMPOTENCY = "Idempotency-Key"
+
+_CENTER = "运营中心"
+_STAFF = "运营："
+OPENED_BY_CENTER = "运营中心（开通租户）"
 
 
 def _uuid(raw: str | None) -> UUID | None:
@@ -32,8 +50,17 @@ class OperatorStamp:
     @property
     def who(self) -> str:
         if self.operator_name:
-            return f"运营：{self.operator_name}"
-        return "运营中心" if self.operator_uuid is None else f"运营：{self.operator_uuid}"
+            return _STAFF + self.operator_name
+        return _CENTER if self.operator_uuid is None else f"{_STAFF}{self.operator_uuid}"
+
+    @staticmethod
+    def shown(who: str) -> str:
+        if who == _CENTER:
+            return t("operator.center")
+        if who == OPENED_BY_CENTER:
+            return t("operator.opening")
+        name = who.removeprefix(_STAFF)
+        return who if name == who else t("operator.named", name=name)
 
     def to_headers(self) -> dict[str, str]:
         h: dict[str, str] = {}
@@ -58,3 +85,10 @@ class OperatorStamp:
             operation_uuid=_uuid(get(OPERATION)),
             idempotency_key=_uuid(get(IDEMPOTENCY)),
         )
+
+
+def _shown(value: Any) -> Any:
+    return localize(OperatorStamp.shown(value)) if isinstance(value, str) else value
+
+
+OperatorName = Annotated[str, BeforeValidator(_shown)]

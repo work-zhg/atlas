@@ -6,7 +6,7 @@ from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID, uuid5
 
-from atlas_base import utcnow
+from atlas_base import SOURCE_LOCALE, localize_all, utcnow
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access import Visibility
@@ -23,6 +23,7 @@ from ..datasets import (
     Metric,
     TimeGrain,
 )
+from ..i18n import t
 from ..query import DimRef, Sort, StructuredQuery
 from .spec import PresetBoard, PresetChart, PresetDataset
 
@@ -72,7 +73,7 @@ class PresetInstaller:
             ds = Dataset(
                 dataset_uuid=uid,
                 preset=f"{board.code}/{spec.code}",
-                name=f"{spec.name}（系统预置）" if taken else spec.name,
+                name=str(t("preset.renamed", name=spec.name) if taken else spec.name),
                 created_by=SYSTEM,
                 schema_snapshot=[],
                 schema_missing=[],
@@ -84,15 +85,15 @@ class PresetInstaller:
             self._datasets.add(ds)
         ds.conn_uuid = conn
         ds.source, ds.table_name = DatasetSource.PROMQL.value, ""
-        ds.description = spec.description
+        ds.description = str(spec.description)
         ds.visibility = Visibility.PUBLIC.value
         ds.time_field, ds.time_grain = TIME_FIELD, TimeGrain.MINUTE.value
 
         old_fields = {f.code: f for f in ds.fields}
         fields = []
-        for i, (code, label) in enumerate({TIME_FIELD: "时间", **spec.labels}.items()):
+        for i, (code, label) in enumerate({TIME_FIELD: t("preset.time"), **spec.labels}.items()):
             f = old_fields.get(code) or DatasetField(dataset_uuid=uid, code=code)
-            f.label, f.position = label, i
+            f.label, f.position = str(label), i
             f.kind = (FieldKind.TIME if code == TIME_FIELD else FieldKind.DIMENSION).value
             fields.append(f)
         old_metrics = {m.metric_uuid: m for m in ds.metrics}
@@ -100,8 +101,9 @@ class PresetInstaller:
         for i, m in enumerate(spec.metrics):
             metric_uuid = self._ids.metric(board, spec.code, m.code)
             row = old_metrics.get(metric_uuid) or Metric(metric_uuid=metric_uuid, dataset_uuid=uid)
-            row.name, row.data_type, row.expr_text = m.name, m.data_type.value, m.promql
-            row.rollup, row.description, row.position = m.rollup.value, m.description, i
+            row.name, row.data_type = str(m.name), m.data_type.value
+            row.expr_text, row.rollup, row.position = m.promql, m.rollup.value, i
+            row.description = str(m.description) if m.description else None
             metrics.append(row)
         return await self._save(ds, (ds.fields, fields), (ds.metrics, metrics))
 
@@ -119,7 +121,7 @@ class PresetInstaller:
             )
             d.charts, d.filters = [], []
             self._session.add(d)
-        d.name, d.description, d.group_name = spec.name, spec.description, spec.group
+        d.name, d.description, d.group_name = map(str, (spec.name, spec.description, spec.group))
         d.status = Status.PUBLISHED.value
 
         old_charts = {c.chart_uuid: c for c in d.charts}
@@ -127,10 +129,11 @@ class PresetInstaller:
         for i, c in enumerate(spec.charts):
             chart_uuid = self._ids.of(spec.code, "chart", c.code)
             chart = old_charts.get(chart_uuid) or Chart(chart_uuid=chart_uuid, dashboard_uuid=uid)
-            chart.title, chart.position = c.title, i
+            chart.title, chart.position = str(c.title), i
             chart.width, chart.height = c.width, c.height
             chart.dataset_uuid = self._ids.of(spec.code, "dataset", c.dataset)
-            chart.query, chart.view = self._query(spec, c), self._view(spec, c)
+            chart.query = self._query(spec, c)
+            chart.view = localize_all(self._view(spec, c), SOURCE_LOCALE)
             charts.append(chart)
         old_filters = {f.filter_uuid: f for f in d.filters}
         filters = []
@@ -139,7 +142,7 @@ class PresetInstaller:
             row = old_filters.get(filter_uuid) or BoardFilter(
                 filter_uuid=filter_uuid, dashboard_uuid=uid, links={}
             )
-            row.kind, row.title, row.field_code = f.kind, f.title, f.field_code
+            row.kind, row.title, row.field_code = f.kind, str(f.title), f.field_code
             row.props, row.position = f.props, i
             filters.append(row)
         return await self._save(d, (d.charts, charts), (d.filters, filters))
@@ -180,12 +183,12 @@ class PresetInstaller:
 def _connection(url: str) -> ConnectionDraft:
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise ValueError(f"Prometheus 地址格式应为 http://主机:端口，当前为 {url}")
+        raise ValueError(t("preset.badAddress", url=url))
     return ConnectionDraft(
-        name="平台监控",
+        name=t("preset.monitoring"),
         kind=DbKind.PROMETHEUS,
         host=parts.hostname,
         port=parts.port,
         ssl_mode=SslMode.REQUIRE if parts.scheme == "https" else SslMode.DISABLE,
-        description="主机、容器和服务请求的监控指标，保留 15 天",
+        description=t("preset.sourceAbout"),
     )

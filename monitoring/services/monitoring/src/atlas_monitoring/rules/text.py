@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from ..i18n import t
 from .syntax import Arith, Column, Compare, Logic, Node, Number
 
 __all__ = ["ValueName", "amount", "to_text"]
@@ -37,13 +38,18 @@ def _say(node: Node, names: Mapping[str, ValueName], unit: str) -> str:
         case Compare(op, left, right):
             a = _say(left, names, _unit(right, names) if isinstance(left, Number) else "")
             b = _say(right, names, _unit(left, names) if isinstance(right, Number) else "")
-            return f"{a} {_COMPARE.get(op, op)} {b}"
+            return _pair(a, _COMPARE.get(op, op), b)
         case Logic(op, left, right):
-            word = "且" if op == "and" else "或"
-            return f"{_inner(left, op, names)} {word} {_inner(right, op, names)}"
+            sides = _inner(left, op, names), _inner(right, op, names)
+            word = t("condition.and") if op == "and" else t("condition.or")
+            return _pair(sides[0], word, sides[1])
         case Arith(op, left, right):
             sides = _inner(left, op, names), _inner(right, op, names, strict=op in "-/")
-            return f"{sides[0]} {_ARITH.get(op, op)} {sides[1]}"
+            return _pair(sides[0], _ARITH.get(op, op), sides[1])
+
+
+def _pair(left: str, sign: str, right: str) -> str:
+    return t("condition.pair", left=left, sign=sign, right=right)
 
 
 def _inner(node: Node, outer: str, names: Mapping[str, ValueName], *, strict: bool = False) -> str:
@@ -51,7 +57,9 @@ def _inner(node: Node, outer: str, names: Mapping[str, ValueName], *, strict: bo
     if not isinstance(node, Arith | Logic):
         return text
     mine, around = _TIGHT[node.op], _TIGHT[outer]
-    return f"（{text}）" if mine < around or (strict and mine == around) else text
+    if mine < around or (strict and mine == around):
+        return t("condition.grouped", inner=text)
+    return text
 
 
 def _unit(node: Node, names: Mapping[str, ValueName]) -> str:

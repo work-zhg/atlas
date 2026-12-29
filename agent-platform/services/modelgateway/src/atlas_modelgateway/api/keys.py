@@ -12,8 +12,10 @@ from pydantic import BaseModel, Field
 from ..auth import ClientAppDep, ManagerDep, OperatorDep
 from ..db.models import GwApiKey, KeyStatus, KeyType
 from ..errors import Forbidden, Invalid, NotFound
+from ..i18n import t
 from ..keys import KeyLimits, KeyService
 from ..shared.health import RouteHealth
+from ..shared.months import month_start
 from .deps import (
     CallsDep,
     HealthDep,
@@ -44,6 +46,8 @@ ClientCode = Annotated[str, Path(min_length=1, max_length=128)]
 class ClientKeyName(BaseModel):
     name: str = Field(default="", max_length=200)
 
+
+BLOCKED_BY_SELF = t("key.blockedBySelf")
 
 KeysRouter = APIRouter(prefix="/api/v1", tags=["keys"])
 
@@ -78,7 +82,7 @@ async def _keys_out(
     keys: KeyService, calls: CallsDep, rows: Sequence[GwApiKey], *, secret: str | None = None
 ) -> list[KeyOut]:
     models = await keys.registry.catalog()
-    month = datetime.now(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    month = month_start(datetime.now(UTC))
     ids = [k.uuid for k in rows]
     spent = await calls.spent(ids, since=month)
     used = await calls.last_used(ids, since=month.replace(year=month.year - 1))
@@ -135,7 +139,7 @@ async def block_my_key(
     key_id: UUID, operator: OperatorDep, keys: KeysDep, calls: CallsDep
 ) -> KeyOut:
     key = await keys.user_key(UUID(operator.uid), key_id)
-    await keys.block(key, reason="本人停用", actor=operator.uid)
+    await keys.block(key, reason=BLOCKED_BY_SELF, actor=operator.uid)
     return (await _keys_out(keys, calls, [key]))[0]
 
 
@@ -144,8 +148,8 @@ async def unblock_my_key(
     key_id: UUID, operator: OperatorDep, keys: KeysDep, calls: CallsDep
 ) -> KeyOut:
     key = await keys.user_key(UUID(operator.uid), key_id)
-    if key.block_reason and key.block_reason != "本人停用":
-        raise Forbidden("这把 Key 是管理员停用的，请联系模型管理员")
+    if key.block_reason and key.block_reason != BLOCKED_BY_SELF:
+        raise Forbidden(t("key.blockedByManager"))
     await keys.unblock(key, actor=operator.uid)
     return (await _keys_out(keys, calls, [key]))[0]
 
@@ -189,7 +193,7 @@ async def create_client_key(
     body: ClientKeyIn, operator: ManagerDep, keys: KeysDep, calls: CallsDep, settings: SettingsDep
 ) -> KeyOut:
     if body.client_type not in settings.client_types:
-        raise Invalid(f"没有登记的客户端类型：{body.client_type}")
+        raise Invalid(t("key.unknownClientType", type=body.client_type))
     key, created = await keys.ensure_client(
         client_type=body.client_type,
         client_code=body.client_code,
@@ -197,7 +201,7 @@ async def create_client_key(
         actor=operator.uid,
     )
     if not created:
-        raise Invalid(f"客户端 {body.client_type}:{body.client_code} 已经有 Key 了")
+        raise Invalid(t("key.clientHasOne", client=f"{body.client_type}:{body.client_code}"))
     await keys.update(
         key,
         label=body.label or None,
@@ -215,7 +219,7 @@ async def update_key(
     key = await keys.get(key_id)
     if key.key_type == "user":
         if body.models is not None or body.label is not None:
-            raise Forbidden("个人 Key 的用途和模型由本人定，管理员只能停用、删除或定限额的上限")
+            raise Forbidden(t("key.holderDecides"))
         await keys.cap(key, _limits(body, KeyLimits.cap_of(key)), actor=operator.uid)
     else:
         await keys.update(
@@ -232,7 +236,7 @@ async def update_key(
 async def reset_key(key_id: UUID, operator: ManagerDep, keys: KeysDep, calls: CallsDep) -> KeyOut:
     key = await keys.get(key_id)
     if key.key_type != "client":
-        raise Forbidden("个人 Key 只能本人重置（重置会把新原文交到管理员手上）")
+        raise Forbidden(t("key.resetByHolderOnly"))
     await keys.reset(key, actor=operator.uid)
     return (await _keys_out(keys, calls, [key]))[0]
 
@@ -242,7 +246,7 @@ async def block_key(
     key_id: UUID, body: BlockIn, operator: ManagerDep, keys: KeysDep, calls: CallsDep
 ) -> KeyOut:
     key = await keys.get(key_id)
-    await keys.block(key, reason=body.reason or "管理员停用", actor=operator.uid)
+    await keys.block(key, reason=body.reason or t("key.blockedByAdmin"), actor=operator.uid)
     return (await _keys_out(keys, calls, [key]))[0]
 
 
@@ -270,7 +274,8 @@ async def client_view(
     key = await keys.client_key(client_type, client_code)
     if key is None:
         raise NotFound(
-            f"客户端 {client_type}:{client_code} 还没有 Key", code="CLIENT_KEY_NOT_FOUND"
+            t("key.clientHasNone", client=f"{client_type}:{client_code}"),
+            code="CLIENT_KEY_NOT_FOUND",
         )
 
     def view(status: ClientKeyStatus) -> InternalClientKeyOut:
@@ -325,7 +330,7 @@ async def rename_client(
     """对象改名时同步。"""
     key = await keys.client_key(client_type, client_code)
     if key is None:
-        raise NotFound("客户端 Key 不存在", code="CLIENT_KEY_NOT_FOUND")
+        raise NotFound(t("key.clientNotFound"), code="CLIENT_KEY_NOT_FOUND")
     await keys.rename_client(key, body.name.strip() or client_code)
     return await client_view(keys, health, client_type, client_code)
 

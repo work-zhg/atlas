@@ -1,10 +1,12 @@
 "use client";
 
-import { DataTable, errorText, RowActions } from "@atlas/ui";
+import { dateTime, DataTable, errorText, RowActions } from "@atlas/ui";
 import { Alert, App as AntdApp, Tag } from "antd";
 
 import { type BrowserLogin, useBrowserLogins, useForgetLogin } from "@atlas/chat-ui/src/api/browser";
 import { ApiError } from "@atlas/web-core";
+
+import { t } from "@/i18n";
 
 export function BrowserLogins() {
   const { modal, message } = AntdApp.useApp();
@@ -12,32 +14,30 @@ export function BrowserLogins() {
   const forget = useForgetLogin();
 
   if (logins.error instanceof ApiError && logins.error.code === "BROWSER_DISABLED") {
-    return <Alert type="info" showIcon message="这个部署没有开浏览器能力" />;
+    return <Alert type="info" showIcon message={t("logins.unavailable")} />;
   }
 
   const remove = (row: BrowserLogin) =>
     modal.confirm({
-      title: `删除 ${row.site} 的登录？`,
-      content: "智能体以后再访问这个网站要重新登录。正在运行的浏览器里也会清掉。",
-      okText: "删除",
+      title: t("logins.confirmDelete", { site: row.site }),
+      content: t("logins.deleteWarning"),
+      okText: t("common.delete"),
       okButtonProps: { danger: true },
-      cancelText: "取消",
+      cancelText: t("common.cancel"),
       onOk: () =>
         forget.mutateAsync(row.site).then(
-          () => message.success(`已删除 ${row.site} 的登录`),
-          (e: Error) => message.error(errorText(e, "没有删除成功：")),
+          () => message.success(t("logins.deleted", { site: row.site })),
+          (e: Error) => message.error(errorText(e, t("thread.deleteFailed"))),
         ),
     });
 
   return (
     <div style={{ maxWidth: 760 }}>
       <p style={{ margin: "0 0 10px", color: "var(--fg-2)" }}>
-        你在接管卡片里登录过的网站，平台加密保管登录态，智能体下次换了浏览器也不用再登录。
-        这里只有站点和时间，看不到内容。
+        {t("logins.intro")}
       </p>
       <p style={{ margin: "0 0 10px", color: "var(--fg-3)", fontSize: 12.5 }}>
-        只含平台沙箱里的浏览器。本机 Claude Code 用的是你电脑上的浏览器，登录留在那台电脑上、不上传，
-        不在这里；要清掉在电脑上运行 atlas-connect browser reset。
+        {t("logins.sandboxOnly")}
       </p>
       <DataTable<BrowserLogin>
         rowKey="site"
@@ -45,43 +45,38 @@ export function BrowserLogins() {
         error={logins.error}
         onRetry={() => void logins.refetch()}
         dataSource={logins.data ?? []}
-        empty="还没有登录过的网站"
+        empty={t("logins.empty")}
         columns={[
           {
-            title: "网站",
+            title: t("logins.site"),
             dataIndex: "site",
             render: (site: string, row) => (
               <span>
                 {site}
                 {row.expired && (
                   <Tag style={{ marginLeft: 8 }} color="default">
-                    已过期
+                    {t("logins.expired")}
                   </Tag>
                 )}
               </span>
             ),
           },
-          { title: "最近保存", dataIndex: "captured_at", width: 180, render: when },
+          { title: t("logins.lastSaved"), dataIndex: "captured_at", width: 180, render: dateTime },
           {
-            title: "过期时间",
+            title: t("logins.expiresAt"),
             dataIndex: "expires_at",
             width: 180,
-            render: (v: string | null | undefined) => (v ? when(v) : "关掉浏览器前一直有效"),
+            render: (v: string | null | undefined) => (v ? dateTime(v) : t("logins.untilClosed")),
           },
           {
-            title: "操作",
+            title: t("common.actions"),
             width: 70,
             render: (_: unknown, row) => (
-              <RowActions items={[{ key: "delete", label: "删除", danger: true, onClick: () => remove(row) }]} />
+              <RowActions items={[{ key: "delete", label: t("common.delete"), danger: true, onClick: () => remove(row) }]} />
             ),
           },
         ]}
       />
     </div>
   );
-}
-
-function when(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString("zh-CN", { hour12: false });
 }

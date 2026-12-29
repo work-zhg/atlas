@@ -5,43 +5,38 @@ from typing import Protocol
 
 from atlas_appconfig import AppConfig, ConfigKey, param_keys
 
+from .i18n import t
 from .settings import WikiSettings
 
 __all__ = ["CONFIG_KEYS", "LimitSource", "Limiter", "Limits"]
 
 MB = 1024 * 1024
 
-FILE_MB = ConfigKey("limit.file_mb", int, default=100, description="单个文件最大多少 MB")
-FILES = ConfigKey("limit.files", int, default=5000, description="一个项目最多多少个文件")
-SOURCE_KB = ConfigKey(
-    "preview.source_kb", int, default=1024, description="文本文件最多显示前多少 KB"
-)
-SHEET_ROWS = ConfigKey(
-    "preview.sheet_rows", int, default=2000, description="Excel 每个工作表最多显示多少行"
-)
-SHEET_COLS = ConfigKey(
-    "preview.sheet_cols", int, default=100, description="Excel 每个工作表最多显示多少列"
-)
+FILE_MB = ConfigKey("limit.file_mb", int, default=100, description=t("params.fileMegabytes"))
+FILES = ConfigKey("limit.files", int, default=5000, description=t("params.projectFiles"))
+SOURCE_KB = ConfigKey("preview.source_kb", int, default=1024, description=t("params.textKilobytes"))
+SHEET_ROWS = ConfigKey("preview.sheet_rows", int, default=2000, description=t("params.sheetRows"))
+SHEET_COLS = ConfigKey("preview.sheet_cols", int, default=100, description=t("params.sheetColumns"))
 CONVERT_SECONDS = ConfigKey(
-    "preview.convert_seconds", int, default=60, description="一次转换最多多少秒，超过算失败"
+    "preview.convert_seconds", int, default=60, description=t("params.convertSeconds")
 )
 CONVERT_SLOTS = ConfigKey(
-    "preview.convert_slots", int, default=2, description="同时最多转几个文件，全部副本共用"
+    "preview.convert_slots", int, default=2, description=t("params.convertAtOnce")
 )
 WARM_FILES = ConfigKey(
     "preview.warm_files",
     int,
     default=5,
-    description="一次提交里的 Office 文件不超过这么多个，就提前转好；0 = 不提前转",
+    description=t("params.convertAhead"),
 )
 INDEX_CHARS = ConfigKey(
-    "search.max_chars", int, default=200_000, description="搜索最多收录一个文件的前多少个字"
+    "search.max_chars", int, default=200_000, description=t("params.searchCharacters")
 )
 INDEX_MB = ConfigKey(
     "search.max_file_mb",
     int,
     default=20,
-    description="超过这么多 MB 的文件不提取文字，只能按文件名搜",
+    description=t("params.searchMegabytes"),
 )
 
 _KEYS = [

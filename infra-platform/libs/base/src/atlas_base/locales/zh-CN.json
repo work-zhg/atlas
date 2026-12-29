@@ -1,0 +1,15 @@
+{
+  "common.accountDisabled": "账号已停用",
+  "common.both": "{first}；{second}",
+  "common.kmsBusy": "密钥管理暂时不可用，请稍后重试",
+  "common.lines": "{first}\n{second}",
+  "common.listed": "{first}，{second}",
+  "common.nameRequired": "请输入名称",
+  "common.noPermission": "没有权限",
+  "common.signInFirst": "请先登录",
+  "common.systemBusy": "系统忙不过来了，请稍后再试",
+  "common.tenantHeaderMissing": "缺少租户（X-Tenant-Id）",
+  "common.tenantMismatch": "请求头里的租户和用户所属的不一致",
+  "common.tenantMissing": "缺少租户",
+  "time.unknownTimezone": "没有这个时区：{name}"
+}

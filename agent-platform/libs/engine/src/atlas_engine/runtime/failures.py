@@ -8,6 +8,7 @@ from atlas_engine.contracts import (
     ModelUnavailable,
     error_category,
 )
+from atlas_engine.i18n import t
 
 __all__ = ["GatewayFailureExplainer", "ModelCallRefused"]
 
@@ -23,20 +24,19 @@ class GatewayFailureExplainer:
         category = error_category(exc)
         if category == "key_invalid":
             return ModelUnavailable(
-                "模型 Key 在本轮进行中被重置或停用，本轮已停止：重发即可换用新的 Key；"
-                "如果 Key 已被停用，请联系模型管理员",
+                t("model.keyReset"),
                 status_code=status,
                 reason=category,
             )
         if category == "model_forbidden":
             return ModelCallRefused(
-                "本轮已停止：这个模型已经不在智能体的模型 Key 里，请联系模型管理员重新分配",
+                t("model.notAssigned"),
                 status_code=status,
                 reason=category,
             )
         if category == "key_limit":
             return ModelCallRefused(
-                "本轮已停止：智能体的模型 Key 到了限额（预算或每分钟次数），请联系模型管理员",
+                t("model.keyLimit"),
                 status_code=status,
                 reason=category,
             )

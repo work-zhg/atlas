@@ -1,0 +1,6 @@
+{
+  "ios": {
+    "NSPhotoLibraryUsageDescription": "Choose photos to send to the agent",
+    "NSCameraUsageDescription": "Take photos to send to the agent"
+  }
+}

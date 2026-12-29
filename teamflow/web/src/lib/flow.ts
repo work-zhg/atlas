@@ -4,6 +4,7 @@ import { errorText } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App } from "antd";
 
+import { t } from "@/i18n";
 import { useNameOf } from "@/components/ui";
 
 import { api } from "./api";
@@ -30,7 +31,7 @@ export function useFlow(id: string | undefined) {
   ];
   const nameOf = useNameOf(ids);
   const byAtlasId = Object.fromEntries((agents.data ?? []).map((a) => [a.atlas_agent_id, a.name]));
-  const agentName = (atlasId: string | null | undefined) => (atlasId ? (byAtlasId[atlasId] ?? "数字员工") : null);
+  const agentName = (atlasId: string | null | undefined) => (atlasId ? (byAtlasId[atlasId] ?? t("common.digitalEmployee")) : null);
   const nodeName = (nid: string | null | undefined) => (nid ? (p?.structure.nodes[nid]?.name ?? nid) : "");
   const assignments = project.data?.bindings.find((b) => b.template.id === p?.template_id)?.assignments;
   const agentOf = (n: Pick<NodeRow, "atlas_agent_id" | "exec_role">) => {
@@ -49,11 +50,11 @@ export function useUpload(processId: string) {
     const path = dir ? `${dir}/${file.name}` : file.name;
     try {
       await api.putFile(`/processes/${processId}/space`, file, { path });
-      message.success(`已上传 ${path}`);
+      message.success(t("upload.done", { path }));
       await qc.invalidateQueries({ queryKey: ["process", processId, "space"] });
       return true;
     } catch (e) {
-      message.error(`${file.name}：${errorText(e)}`);
+      message.error(errorText(e, t("upload.failed", { name: file.name })));
       return false;
     }
   };

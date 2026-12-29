@@ -9,6 +9,7 @@ from uuid import UUID
 
 from atlas_kmsclient import KmsClient, KmsError
 
+from ..i18n import t
 from ..params import Params
 from .dialects import DbError, DbErrorKind, DbSession, Dialect, Driver, Pool, Rows
 from .guard import AddressGuard, UnresolvableAddress, UnsafeAddress
@@ -36,7 +37,7 @@ def hide_address(conn: Connection, exc: DbError) -> DbError:
     logger.warning("平台提供的数据源 %s 出错（%s）：%s", conn.conn_uuid, exc.kind, exc.message)
     return DbError(
         exc.kind,
-        "查询失败" if exc.kind is DbErrorKind.FAILED else "暂时无法连接，平台恢复后自动可用",
+        t("db.failed") if exc.kind is DbErrorKind.FAILED else t("source.willRecover"),
     )
 
 
@@ -96,7 +97,7 @@ class QueryRunner:
                         fn(session, limits.timeout_s), timeout=limits.timeout_s + 5
                     )
         except TimeoutError as exc:
-            raise DbError(DbErrorKind.TIMEOUT, "查询超时") from exc
+            raise DbError(DbErrorKind.TIMEOUT, t("db.queryTimeout")) from exc
         except DbError as exc:
             raise hide_address(conn, exc) from exc
 
@@ -118,7 +119,7 @@ class QueryRunner:
             async with pool.acquire() as session:
                 value = await asyncio.wait_for(fn(dialect, session), timeout=CONNECT_TIMEOUT_S * 3)
         except TimeoutError as exc:
-            raise DbError(DbErrorKind.TIMEOUT, "读取表结构超时") from exc
+            raise DbError(DbErrorKind.TIMEOUT, t("db.schemaTimeout")) from exc
         except DbError as exc:
             raise hide_address(conn, exc) from exc
         if cache_key is not None:
@@ -137,7 +138,7 @@ class QueryRunner:
     async def _pool(self, conn: Connection, system: Params) -> Pool[Any]:
         if conn.revoked:
             await self.drop(conn.conn_uuid)
-            raise DbError(DbErrorKind.REVOKED, "已被平台停用")
+            raise DbError(DbErrorKind.REVOKED, t("source.disabled"))
         key = (conn.conn_uuid, conn.row_version)
         pool = self._pools.get(key)
         if pool is not None:
@@ -181,7 +182,7 @@ class QueryRunner:
             return (await self._kms.decrypt(ciphertext)).get_secret_value()
         except KmsError as exc:
             logger.warning("解密数据源密码失败：%s", exc)
-            raise DbError(DbErrorKind.UNREACHABLE, "数据源密码解密失败（密钥管理不可用）") from exc
+            raise DbError(DbErrorKind.UNREACHABLE, t("source.passwordUnreadable")) from exc
 
     async def drop(self, conn_uuid: UUID) -> None:
         for key in [k for k in self._pools if k[0] == conn_uuid]:

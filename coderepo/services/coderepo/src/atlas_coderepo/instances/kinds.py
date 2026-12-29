@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from enum import StrEnum
 
+from ..i18n import t
+
 __all__ = ["CAPABILITY_TEXT", "Capability", "HostKind", "HumanUsernameRule"]
 
 
@@ -15,12 +17,12 @@ class Capability(StrEnum):
 
 
 CAPABILITY_TEXT = {
-    Capability.CREATE_USER: "创建账号",
-    Capability.MANAGE_KEYS: "代管 SSH 公钥",
-    Capability.GRANT: "项目授权",
-    Capability.EXPIRE: "权限到期",
-    Capability.BLOCK_USER: "停用账号",
-    Capability.FILTER_BY_USER: "按成员筛出能管的项目",
+    Capability.CREATE_USER: t("action.createAccount"),
+    Capability.MANAGE_KEYS: t("capability.manageKeys"),
+    Capability.GRANT: t("capability.grant"),
+    Capability.EXPIRE: t("capability.expire"),
+    Capability.BLOCK_USER: t("action.blockAccount"),
+    Capability.FILTER_BY_USER: t("capability.filterByUser"),
 }
 
 
@@ -40,7 +42,9 @@ class HostKind(StrEnum):
         return cap in _CAPS[self]
 
     def cannot_reason(self, cap: Capability) -> str:
-        return _WHY_NOT.get((self, cap)) or f"{self.label} 不支持「{CAPABILITY_TEXT[cap]}」"
+        return _WHY_NOT.get((self, cap)) or t(
+            "capability.unsupported", label=self.label, capability=CAPABILITY_TEXT[cap]
+        )
 
 
 class HumanUsernameRule(StrEnum):
@@ -59,18 +63,10 @@ _CAPS: dict[HostKind, frozenset[Capability]] = {
 }
 
 _WHY_NOT = {
-    (HostKind.GITHUB, Capability.CREATE_USER): (
-        "GitHub 不能用接口建账号：请对方先注册（机器人账号手工注册），再邀请进组织"
-    ),
-    (HostKind.GITHUB, Capability.MANAGE_KEYS): (
-        "GitHub 只能由本人在 GitHub 设置里添加 SSH 公钥，不能代管"
-    ),
-    (HostKind.GITHUB, Capability.BLOCK_USER): (
-        "GitHub 不能停用账号，只能移出组织：请到 GitHub 组织设置里移除"
-    ),
-    (HostKind.GITHUB, Capability.EXPIRE): "GitHub 没有权限到期",
-    (HostKind.GITHUB, Capability.FILTER_BY_USER): (
-        "GitHub 不能按你的身份筛出项目：请到 GitHub 上看，或请实例管理员操作"
-    ),
-    (HostKind.GITEA, Capability.EXPIRE): "Gitea 没有权限到期",
+    (HostKind.GITHUB, Capability.CREATE_USER): (t("github.cannotCreateUser")),
+    (HostKind.GITHUB, Capability.MANAGE_KEYS): (t("github.cannotManageKeys")),
+    (HostKind.GITHUB, Capability.BLOCK_USER): (t("github.cannotBlock")),
+    (HostKind.GITHUB, Capability.EXPIRE): t("github.noExpiry"),
+    (HostKind.GITHUB, Capability.FILTER_BY_USER): (t("github.cannotFilter")),
+    (HostKind.GITEA, Capability.EXPIRE): t("gitea.noExpiry"),
 }

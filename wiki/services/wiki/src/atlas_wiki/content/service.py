@@ -7,6 +7,7 @@ from uuid import UUID
 
 from atlas_base import utcnow
 
+from ..i18n import t
 from ..locks import Locks
 from ..params import Limiter
 from ..repo import Change, HeadResult, RepoFault, RepoHost, TreeEntry, repo_error
@@ -48,7 +49,7 @@ class ContentService:
             limit = (await self._limits.load()).files
             if len(entries) > limit:
                 raise repo_error(
-                    RepoFault.TOO_LARGE, f"仓库里有 {len(entries)} 个文件，最多 {limit} 个"
+                    RepoFault.TOO_LARGE, t("repo.tooManyFiles", count=len(entries), limit=limit)
                 )
             return Tree(commit_id, entries).dump()
 

@@ -20,6 +20,7 @@ from ..collab.atlas import AtlasSessions
 from ..collab.dispatcher import InstructionDispatcher
 from ..db.session import get_sessionmaker
 from ..errors import CATALOG, Forbidden
+from ..i18n import t
 from ..inbox.channels import NotifyChannel
 from ..inbox.notifier import Notifier
 from ..jobs import DispatchSweep, Notify, SyncAgents
@@ -144,7 +145,7 @@ async def _job_viewer(
     request: Request, access: AccessDep, p: Principal = Depends(current_principal)
 ) -> None:
     if access.market_level(p) is not MarketLevel.MAINTAIN:
-        raise Forbidden("PERMISSION_DENIED", "只有运营管理员能看定时任务")
+        raise Forbidden("PERMISSION_DENIED", t("access.jobsOnly"))
     request.state.job_viewer = p.uid
 
 

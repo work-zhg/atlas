@@ -8,6 +8,8 @@ from atlas_servicekit import ServiceSettings
 from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import SettingsConfigDict
 
+from .i18n import t
+
 __all__ = ["SkillSettings", "get_settings"]
 
 
@@ -60,60 +62,56 @@ class SkillSettings(ServiceSettings):
         "http://127.0.0.1:8030",
         name="uc.base_url",
         restart=True,
-        description="用户中心的地址（授权快照）",
+        description=t("param.usercenterUrl"),
     )
     uc_app_code: str = param(
         "skill",
         name="uc.app_code",
         restart=True,
-        description=(
-            "本应用在用户中心的应用编码：调开放接口时 X-Caller-App 写它，操作码 skill:* 在它名下"
-        ),
+        description=(t("param.appCode")),
     )
     authz_ttl_s: float = param(
         30.0,
         name="uc.authz_ttl_s",
         restart=True,
         ge=0,
-        description="授权快照缓存多久（秒）：权限收回最多滞后这么久",
+        description=t("param.snapshotTtl"),
     )
     allow_self_review: bool = param(
         False,
         name="review.allow_self",
-        description="允许上传人审查自己的技能。默认关（四眼原则，设计 §5.2）；单人开发时可以打开",
+        description=t("param.selfReview"),
     )
     market_install_apps: list[str] = param(
         ["atlas"],
         name="market.install_apps",
-        description=(
-            "能经内部接口按清单从市场装技能的应用（X-Caller-App）：Atlas 开通新租户时按它的配置装"
-        ),
+        description=(t("param.installApps")),
     )
 
     skill_max_bytes: int = param(
-        20 * 1024 * 1024, name="package.max_bytes", ge=1, description="一个技能包最大多少字节"
+        20 * 1024 * 1024, name="package.max_bytes", ge=1, description=t("param.packageBytes")
     )
     skill_max_files: int = param(
-        500, name="package.max_files", ge=1, description="一个技能包最多多少个文件"
+        500, name="package.max_files", ge=1, description=t("param.packageFiles")
     )
     skill_max_file_bytes: int = param(
         5 * 1024 * 1024,
         name="package.max_file_bytes",
         ge=1,
-        description="技能包里单个文件最大多少字节",
+        description=t("param.fileBytes"),
     )
     skill_description_max_chars: int = param(
         1024,
         name="package.description_max_chars",
         ge=1,
-        description="技能描述（SKILL.md 的 description）最多多少字",
+        description=t("param.descriptionMax"),
     )
     skill_similarity_warn: float = param(
         0.8,
         name="package.similarity_warn",
         ge=0,
         le=1,
-        description="和已有技能的描述相似度超过它，检查结果里记一条提醒",
+        description=t("param.similarity"),
     )
 
     @property

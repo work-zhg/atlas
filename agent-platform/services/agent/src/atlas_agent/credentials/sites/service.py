@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ...db.models import HostTrust
 from ...errors import AppError, Conflict
+from ...i18n import t
 from .builtin import BuiltinSites
 from .scanner import HostKeyScanner
 from .values import (
@@ -178,11 +179,11 @@ class SiteCatalog:
         match ref.source:
             case SiteSource.BUILTIN:
                 if (site := BuiltinSites.get(ref.ref)) is None:
-                    raise SiteNotFound("没有这个常见站点", site=ref.ref)
+                    raise SiteNotFound(t("site.unknownCommon"), site=ref.ref)
                 return site
             case SiteSource.CODEREPO:
                 if (inst := instances.get(ref.ref)) is None:
-                    raise SiteNotFound("代码仓库里没有这个实例", instance_id=ref.ref)
+                    raise SiteNotFound(t("repo.noInstance"), instance_id=ref.ref)
                 return Site.of_instance(inst)
             case SiteSource.CUSTOM:
                 return Site.custom(SshEndpoint.of_text(ref.ref))
@@ -238,7 +239,7 @@ class SiteCatalog:
     async def accept_new(self, endpoint: SshEndpoint, actor: UUID) -> HostTrustState:
         row = await self._repo.get(endpoint, lock=True)
         if row is None or row.state != CHANGED or not row.pending_keys:
-            raise Conflict(f"{endpoint} 的身份没有变，不用确认")
+            raise Conflict(t("host.unchanged", endpoint=endpoint))
         keys = HostKeys.from_text(row.pending_keys)
         row.accept(keys.text(), list(keys.fingerprints), actor, datetime.now(UTC))
         await self._repo.flush()

@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from ..access import Action
 from ..errors import Forbidden
+from ..i18n import t
 from .deps import AccessDep, PrincipalDep, ServicesDep
 
 __all__ = ["router"]
@@ -29,7 +30,7 @@ async def _executor(svc: Any, access: Any, p: Any, process_id: UUID, node_id: st
     await access.require(p, Action.PROCESS_RUN, proc.team_uuid)
     n = await svc.process.node(proc, node_id)
     if p.uid not in await svc.process.executors(proc, n):
-        raise Forbidden("NOT_EXECUTOR", "只有这个节点的执行人可以做这件事")
+        raise Forbidden("NOT_EXECUTOR", t("access.executorOnly"))
 
 
 class MessageSentOut(TypedDict):

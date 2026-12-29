@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..errors import Forbidden, Unauthorized
+from ..i18n import t
 from .grants import GATEWAY, OP_TEXT, CallerCode, GrantService, Operation
 
 __all__ = ["AccessControl", "CallerDenied"]
@@ -27,13 +28,11 @@ class AccessControl:
     def caller(headers: Any) -> CallerCode:
         raw = (headers.get("x-caller-app") or "").strip()
         if not raw:
-            raise CallerDenied(Unauthorized("NO_CALLER", "缺少请求头 X-Caller-App"), "no_caller")
+            raise CallerDenied(Unauthorized("NO_CALLER", t("access.noCaller")), "no_caller")
         if raw == GATEWAY:
-            raise CallerDenied(
-                Forbidden("GATEWAY_CANNOT_CRYPT", "不支持经 API 网关加解密"), "gateway"
-            )
+            raise CallerDenied(Forbidden("GATEWAY_CANNOT_CRYPT", t("access.gateway")), "gateway")
         if not CallerCode.well_formed(raw):
-            raise CallerDenied(Forbidden("INVALID_CALLER", "应用编码格式错误"), "invalid_caller")
+            raise CallerDenied(Forbidden("INVALID_CALLER", t("access.badCaller")), "invalid_caller")
         return CallerCode(raw)
 
     async def granted(
@@ -50,7 +49,7 @@ class AccessControl:
         raise CallerDenied(
             Forbidden(
                 "NOT_GRANTED",
-                f"应用 {caller} 没有密钥 {code} 的「{OP_TEXT[op]}」权限，请联系密钥管理员授权",
+                t("access.notGranted", caller=caller, code=code, op_text=OP_TEXT[op]),
                 caller=caller,
                 key=code,
                 operation=op.value,

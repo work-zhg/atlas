@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..db.models import Agent, AgentVersion, RunEvent, Thread
 from ..db.session import fetch_one
 from ..errors import Conflict, NotFound, ThreadLocked
+from ..i18n import t
 from ..repositories.run import RunRepository
 from ..repositories.thread_context import ThreadContextRepository
 from ..services.model_access import ModelResolver
@@ -56,7 +57,7 @@ class ContextPanel:
     async def _thread(self, thread_id: UUID) -> Thread:
         thread = await fetch_one(self._s, Thread, Thread.thread_uuid == thread_id)
         if thread is None:
-            raise NotFound(f"会话 {thread_id} 不存在", thread_id=str(thread_id))
+            raise NotFound(t("chat.missingId", thread_id=thread_id), thread_id=str(thread_id))
         return thread
 
     async def status(self, thread_id: UUID) -> ThreadContextOut:
@@ -94,9 +95,7 @@ class ContextPanel:
             async with self._serial.hold(thread_id):
                 return await self._compact(thread, focus=focus)
         except ThreadLocked as exc:
-            raise Conflict(
-                "会话里有正在执行的一轮，结束后再压缩", thread_id=str(thread_id)
-            ) from exc
+            raise Conflict(t("chat.condenseLater"), thread_id=str(thread_id)) from exc
 
     async def _compact(self, thread: Thread, *, focus: str) -> CompactedOut:
         thread_id = thread.thread_uuid
@@ -106,12 +105,12 @@ class ContextPanel:
             thread_id, after=context.summary_upto if context is not None else None
         )
         if len(rows) < 2:
-            raise Conflict("没有可压缩的新内容", thread_id=str(thread_id))
+            raise Conflict(t("chat.nothingToCondense"), thread_id=str(thread_id))
 
         agent = await fetch_one(self._s, Agent, Agent.agent_uuid == thread.agent_uuid)
         if agent is None:
             raise NotFound(
-                f"会话的智能体 {thread.agent_uuid} 不存在，不能压缩", thread_id=str(thread_id)
+                t("chat.agentGone", agent_uuid=thread.agent_uuid), thread_id=str(thread_id)
             )
         version = await self._s.scalar(
             select(AgentVersion)

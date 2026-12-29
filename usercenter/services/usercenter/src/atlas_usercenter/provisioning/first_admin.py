@@ -11,6 +11,7 @@ from ..authz.grants import GrantService
 from ..catalog.builtin import super_role_uuid
 from ..db.models import App, Role, Tenant, User
 from ..errors import Conflict
+from ..i18n import t
 from ..kernel.audit import Actor
 from ..kernel.tenancy import platform_scope, tenant_scope
 from ..settings import UCSettings
@@ -29,9 +30,9 @@ class FirstAdmin:
         self.grants = GrantService(session, actor)
 
     async def create(
-        self, t: Tenant, spec: AdminSpec, *, root_name: str, **detail: Any
+        self, tenant: Tenant, spec: AdminSpec, *, root_name: str, **detail: Any
     ) -> tuple[User, str | None]:
-        with tenant_scope(self.session, t.uuid):
+        with tenant_scope(self.session, tenant.uuid):
             org = assembly.org(self.session, self.actor)
             root = await org.root() or await org.create_root(root_name)
             profile = {
@@ -47,35 +48,35 @@ class FirstAdmin:
                 user, temp = await self.persons.create(profile)
             role_uuid = await super_role_uuid(self.session)
             if role_uuid is None:
-                raise Conflict("CATALOG_NOT_SYNCED", "内置角色还没有同步，请先执行 migrate")
+                raise Conflict("CATALOG_NOT_SYNCED", t("catalog.notSynced"))
             self.grants.grant_role(role_uuid, "超级管理员", user, **detail)
             root.leader_uuid = user.uuid
             await self.session.flush()
-        t.admin_uuid = user.uuid
+        tenant.admin_uuid = user.uuid
         await self.session.flush()
         return user, temp
 
-    async def of(self, t: Tenant) -> User:
-        if t.admin_uuid is None:
-            raise Conflict("ADMIN_UNKNOWN", "这个租户不是运营中心建的，没有记首个管理员")
-        with tenant_scope(self.session, t.uuid):
-            return await self.persons.get(t.admin_uuid)
+    async def of(self, tenant: Tenant) -> User:
+        if tenant.admin_uuid is None:
+            raise Conflict("ADMIN_UNKNOWN", t("tenant.adminUnknown"))
+        with tenant_scope(self.session, tenant.uuid):
+            return await self.persons.get(tenant.admin_uuid)
 
     @staticmethod
     def activated(user: User) -> bool:
         return user.last_login_at is not None or user.activated_at is not None
 
-    async def reissue(self, t: Tenant, user: User) -> str:
-        with tenant_scope(self.session, t.uuid):
+    async def reissue(self, tenant: Tenant, user: User) -> str:
+        with tenant_scope(self.session, tenant.uuid):
             _user, temp, _expires = await self.credentials.reset(user.uuid)
         return temp
 
-    async def grant_app_roles(self, t: Tenant, apps: Sequence[App]) -> None:
+    async def grant_app_roles(self, tenant: Tenant, apps: Sequence[App]) -> None:
         role_ids = [a.tenant_admin_role_uuid for a in apps if a.tenant_admin_role_uuid is not None]
-        if not role_ids or t.admin_uuid is None:
+        if not role_ids or tenant.admin_uuid is None:
             return
-        with tenant_scope(self.session, t.uuid):
-            admin = await self.session.scalar(select(User).where(User.uuid == t.admin_uuid))
+        with tenant_scope(self.session, tenant.uuid):
+            admin = await self.session.scalar(select(User).where(User.uuid == tenant.admin_uuid))
             if admin is None or admin.status != Status.ACTIVE:
                 return
             granted = await self.grants.direct_roles(admin.uuid, role_ids)
@@ -92,7 +93,7 @@ class FirstAdmin:
 
     async def grant_everywhere(self, app: App, tenants: Sequence[Tenant]) -> None:
         role_uuid = app.tenant_admin_role_uuid
-        admin_uuids = [t.admin_uuid for t in tenants if t.admin_uuid is not None]
+        admin_uuids = [tenant.admin_uuid for tenant in tenants if tenant.admin_uuid is not None]
         if role_uuid is None or not admin_uuids:
             return
         with platform_scope(self.session):

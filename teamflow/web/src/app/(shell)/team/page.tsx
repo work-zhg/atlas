@@ -8,6 +8,7 @@ import {
   LOCAL_PAGING,
   PageHead,
   PersonAvatar,
+  Rich,
   RowActions,
   SearchInput,
   useDebounced,
@@ -16,6 +17,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Checkbox, Modal, Select, Spin, Tag, TreeSelect } from "antd";
 import { useMemo, useState } from "react";
 
+import { t } from "@/i18n";
 import { AgentChip, Empty, Icon, LoadError, Loading, Page } from "@/components/ui";
 import { api, ATLAS_UI_BASE } from "@/lib/api";
 import { LEVEL, levelOptions } from "@/lib/format";
@@ -33,38 +35,38 @@ export default function TeamPage() {
 
   if (loading) return <Loading />;
   if (error) return <LoadError error={error} onRetry={retry} />;
-  if (!team) return <Page><div className="card"><Empty icon="users" title="你还不在任何团队里" /></div></Page>;
+  if (!team) return <Page><div className="card"><Empty icon="users" title={t("team.notInAny")} /></div></Page>;
   const adm = can.configTeam;
 
   return (
     <Page>
       <PageHead
-        title={`成员与数字员工 · ${team.name}`}
+        title={t("team.membersTitle", { name: team.name })}
         sub={
           adm
             ? undefined
-            : `加人、改权限、接入数字员工只有团队管理员能做；你在这个团队是${LEVEL[team.my_level ?? "NONE"].label}成员`
+            : t("team.adminOnlyNote", { label: LEVEL[team.my_level ?? "NONE"].label })
         }
         extra={
           adm && (
             <>
               <Button icon={<Icon name="plus" size={14} />} onClick={() => setAdding("member")}>
-                添加成员
+                {t("team.addMember")}
               </Button>
               <Button type="primary" icon={<Icon name="bot" size={14} />} onClick={() => setAdding("agent")}>
-                接入数字员工
+                {t("team.connectAgent")}
               </Button>
             </>
           )
         }
       />
-      <h2 style={{ marginBottom: 10 }}>数字员工</h2>
+      <h2 style={{ marginBottom: 10 }}>{t("common.digitalEmployees")}</h2>
       {agents.error ? (
         <LoadError error={agents.error} onRetry={() => void agents.refetch()} />
       ) : agents.data && !agents.data.length ? (
         <div className="card">
-          <Empty icon="bot" title="还没接入数字员工">
-            {adm ? "点右上角「接入数字员工」，从你在 Atlas 里建的数字员工中选" : "等团队管理员接入"}
+          <Empty icon="bot" title={t("team.noAgents")}>
+            {adm ? t("team.noAgentsNote") : t("team.waitAgents")}
           </Empty>
         </div>
       ) : (
@@ -81,7 +83,7 @@ export default function TeamPage() {
         </CardGrid>
       )}
       <div className="sec">
-        <h2>成员</h2>
+        <h2>{t("common.members")}</h2>
         {members.error ? (
           <LoadError error={members.error} onRetry={() => void members.refetch()} />
         ) : !members.data ? (
@@ -101,11 +103,11 @@ function AgentCardView({ team, agent: a, skills, admin }: { team: Team; agent: T
   const qc = useQueryClient();
   const remove = () =>
     modal.confirm({
-      title: `从团队移除「${a.name}」？`,
-      content: "项目配置里用它的角色要换一个",
-      okText: "移除",
+      title: t("team.confirmRemoveAgent", { name: a.name }),
+      content: t("team.removeAgentEffect"),
+      okText: t("common.remove"),
       okButtonProps: { danger: true },
-      cancelText: "取消",
+      cancelText: t("common.cancel"),
       onOk: async () => {
         try {
           await api.del(`/teams/${team.id}/agents/${a.id}`);
@@ -121,18 +123,18 @@ function AgentCardView({ team, agent: a, skills, admin }: { team: Team; agent: T
       title={a.name}
       tags={
         !a.available ? (
-          <Tag color="red">不可用</Tag>
+          <Tag color="red">{t("agent.unavailable")}</Tag>
         ) : a.stats.working ? (
-          <Tag color="blue">干活中 {a.stats.working}</Tag>
+          <Tag color="blue">{t("agent.working", { count: a.stats.working })}</Tag>
         ) : (
-          <Tag>空闲</Tag>
+          <Tag>{t("agent.idle")}</Tag>
         )
       }
       desc={a.description || undefined}
       foot={
         !!skills.length && (
           <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-            技能
+            {t("common.skill")}
             {skills.map((s) => (
               <span key={s} className="rtag">
                 {s}
@@ -147,10 +149,10 @@ function AgentCardView({ team, agent: a, skills, admin }: { team: Team; agent: T
             items={[
               {
                 key: "edit",
-                label: "去 Atlas 编辑",
+                label: t("agent.editInAtlas"),
                 onClick: () => window.open(`${ATLAS_UI_BASE}/agents/${a.atlas_agent_id}`, "_blank", "noreferrer"),
               },
-              { key: "remove", label: "从团队移除", danger: true, onClick: remove },
+              { key: "remove", label: t("team.removeAgent"), danger: true, onClick: remove },
             ]}
           />
         )
@@ -173,9 +175,9 @@ function Members({ team, grants, people, admin }: { team: Team; grants: TeamGran
   };
   const remove = (g: TeamGrant) =>
     modal.confirm({
-      title: `把「${g.subject.name ?? g.subject.id}」移出团队？`,
-      content: "TA 在项目里担任的角色要换人。至少保留一个团队管理员。",
-      okText: "移出",
+      title: t("team.confirmRemoveMember", { name: g.subject.name ?? g.subject.id }),
+      content: t("team.removeMemberEffect"),
+      okText: t("team.removeOk"),
       okButtonProps: { danger: true },
       onOk: async () => {
         try {
@@ -194,9 +196,9 @@ function Members({ team, grants, people, admin }: { team: Team; grants: TeamGran
         dataSource={people}
         pagination={LOCAL_PAGING}
         columns={[
-          { title: "成员", render: (_, m) => <span className="who"><PersonAvatar name={m.name} size={22} />{m.name}</span> },
-          { title: "账号", dataIndex: "account", render: (v: string) => <span className="sm muted">{v}</span> },
-          { title: "团队权限", width: 160, render: (_, m) => <Tag color={LEVEL[m.level].color}>{LEVEL[m.level].label}</Tag> },
+          { title: t("common.member"), render: (_, m) => <span className="who"><PersonAvatar name={m.name} size={22} />{m.name}</span> },
+          { title: t("common.account"), dataIndex: "account", render: (v: string) => <span className="sm muted">{v}</span> },
+          { title: t("team.permission"), width: 160, render: (_, m) => <Tag color={LEVEL[m.level].color}>{LEVEL[m.level].label}</Tag> },
         ]}
       />
     );
@@ -207,22 +209,22 @@ function Members({ team, grants, people, admin }: { team: Team; grants: TeamGran
       pagination={LOCAL_PAGING}
       columns={[
         {
-          title: "成员",
+          title: t("common.member"),
           render: (_, g) => (
             <span className="who">
               {g.subject.type === "DEPT" ? <Icon name="users" size={16} /> : <PersonAvatar name={g.subject.name ?? "?"} size={22} />}
               {g.subject.name ?? g.subject.id}
-              {g.subject.type === "DEPT" && <span className="xs faint">（部门{g.include_sub ? "，含下级" : ""}）</span>}
+              {g.subject.type === "DEPT" && <span className="xs faint">{t("team.fromDept", { scope: g.include_sub ? t("team.withChildren") : "" })}</span>}
             </span>
           ),
         },
         {
-          title: "团队权限",
+          title: t("team.permission"),
           width: 200,
           render: (_, g) => (
             <Select
               size="small"
-              style={{ width: 150 }}
+              style={{ width: 170 }}
               value={g.permission}
               onChange={(v: TeamLevel) => void setLevel(g, v)}
               options={levelOptions(["OWNER", "WRITE", "READ"])}
@@ -240,7 +242,7 @@ function Members({ team, grants, people, admin }: { team: Team; grants: TeamGran
           title: "",
           width: 60,
           render: (_, g) => (
-            <RowActions items={[{ key: "remove", label: "移出团队", danger: true, onClick: () => remove(g) }]} />
+            <RowActions items={[{ key: "remove", label: t("team.removeMember"), danger: true, onClick: () => remove(g) }]} />
           ),
         },
       ]}
@@ -301,20 +303,20 @@ function AddMembers({ team, onClose }: { team: Team; onClose: () => void }) {
     }
   };
   return (
-    <Modal open title={`添加成员 · ${team.name}`} onCancel={onClose} onOk={() => void ok()} okText="添加" confirmLoading={busy} okButtonProps={{ disabled: !picked.length && !pickedDepts.length }}>
+    <Modal open title={t("team.addMemberTitle", { name: team.name })} onCancel={onClose} onOk={() => void ok()} okText={t("common.add")} confirmLoading={busy} okButtonProps={{ disabled: !picked.length && !pickedDepts.length }}>
       <div className="col" style={{ gap: 12 }}>
         <Select
           mode="multiple"
           showSearch
           filterOption={false}
-          placeholder="搜本租户的人：姓名或账号"
+          placeholder={t("team.searchPeople")}
           searchValue={q}
           onSearch={(v) => void search(v)}
           onFocus={() => !found.length && void search("")}
           value={picked}
           onChange={setPicked}
-          options={found.map((u) => ({ value: u.id, label: `${u.name}（${u.account}）` }))}
-          notFoundContent={failed ? <span className="xs warn-text">没有取到人员：{errorText(failed)}</span> : undefined}
+          options={found.map((u) => ({ value: u.id, label: t("common.nameWithAccount", { name: u.name, account: u.account }) }))}
+          notFoundContent={failed ? <span className="xs warn-text"><Rich>{t.rich("team.peopleFailed", { error: errorText(failed) })}</Rich></span> : undefined}
           style={{ width: "100%" }}
         />
         <TreeSelect
@@ -322,21 +324,21 @@ function AddMembers({ team, onClose }: { team: Team; onClose: () => void }) {
           showSearch
           treeNodeFilterProp="title"
           treeDefaultExpandAll
-          placeholder="按部门添加：选一个或几个部门"
+          placeholder={t("team.byDept")}
           loading={depts.isLoading}
           treeData={tree}
           value={pickedDepts}
           onChange={setPickedDepts}
-          notFoundContent={depts.error ? <span className="xs warn-text">没有取到部门：{errorText(depts.error)}</span> : undefined}
+          notFoundContent={depts.error ? <span className="xs warn-text"><Rich>{t.rich("team.deptsFailed", { error: errorText(depts.error) })}</Rich></span> : undefined}
           style={{ width: "100%" }}
         />
         {pickedDepts.length > 0 && (
           <Checkbox checked={includeSub} onChange={(e) => setIncludeSub(e.target.checked)}>
-            包含下级部门；以后调进这些部门的人自动加入团队
+            {t("team.deptNote")}
           </Checkbox>
         )}
         <div className="row">
-          <span className="sm">团队权限</span>
+          <span className="sm">{t("team.permission")}</span>
           <Select
             style={{ width: 160 }}
             value={level}
@@ -344,7 +346,7 @@ function AddMembers({ team, onClose }: { team: Team; onClose: () => void }) {
             options={(["WRITE", "READ", "OWNER"] as const).map((l) => ({ value: l, label: LEVEL[l].label }))}
           />
         </div>
-        <div className="xs faint">只读的人不能在项目里担任角色</div>
+        <div className="xs faint">{t("team.readersNote")}</div>
       </div>
     </Modal>
   );
@@ -361,23 +363,23 @@ function AddAgent({ team, onClose }: { team: Team; onClose: () => void }) {
       await api.post(`/teams/${team.id}/agents`, { atlas_agent_id: id });
       await qc.invalidateQueries({ queryKey: ["team", team.id, "agents"] });
       await qc.invalidateQueries({ queryKey: ["team", team.id, "candidates"] });
-      message.success("已接入");
+      message.success(t("team.connected"));
     } catch (e) {
       message.error(errorText(e));
     }
   };
   return (
-    <Modal open title={`接入数字员工 · ${team.name}`} onCancel={onClose} footer={<Button onClick={onClose}>完成</Button>} width={600}>
+    <Modal open title={t("team.connectTitle", { name: team.name })} onCancel={onClose} footer={<Button onClick={onClose}>{t("text.done")}</Button>} width={600}>
       <div className="sm muted" style={{ marginBottom: 10 }}>
-        从你在 Atlas 里建的数字员工中选。它会什么（技能、知识库、模型）在 Atlas 里配
+        {t("team.connectNote")}
       </div>
-      <SearchInput value={typed} onChange={setTyped} placeholder="搜索智能体" style={{ width: "100%", marginBottom: 10 }} />
+      <SearchInput value={typed} onChange={setTyped} placeholder={t("team.searchAgents")} style={{ width: "100%", marginBottom: 10 }} />
       {cand.isPending ? (
         <Spin />
       ) : cand.error ? (
         <LoadError error={cand.error} />
       ) : !cand.data?.length ? (
-        <div className="sm muted">{q ? "没有找到" : "没有可接入的：先在 Atlas 里建一个数字员工"}</div>
+        <div className="sm muted">{q ? t("common.nothingFound") : t("team.nothingToConnect")}</div>
       ) : (
         <div className="col" style={{ gap: 8, maxHeight: 380, overflowY: "auto" }}>
           {cand.data.map((c) => (
@@ -387,10 +389,10 @@ function AddAgent({ team, onClose }: { team: Team; onClose: () => void }) {
                 {c.description}
               </span>
               {c.added ? (
-                <Tag>已接入</Tag>
+                <Tag>{t("team.connected")}</Tag>
               ) : (
                 <Button size="small" type="primary" onClick={() => void add(c.atlas_agent_id)}>
-                  接入
+                  {t("team.connect")}
                 </Button>
               )}
             </div>

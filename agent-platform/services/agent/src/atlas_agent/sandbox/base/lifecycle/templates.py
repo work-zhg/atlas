@@ -13,6 +13,7 @@ from atlas_kube import KubeApi, KubeError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ....db.models import SandboxTemplate, template_sha
+from ....i18n import t
 from ....repositories.sandbox import TemplateRepository
 from .spec import TEMPLATE_CODE
 
@@ -53,29 +54,32 @@ class TemplatePolicy:
         try:
             doc = yaml.safe_load(text)
         except yaml.YAMLError as exc:
-            raise TemplateRejected(f"模板不是合法的 YAML：{exc}") from exc
+            raise TemplateRejected(t("sandbox.badYaml", exc=exc)) from exc
         pod = _dig(doc, "spec", "template", "spec")
         if not isinstance(pod, dict):
-            raise TemplateRejected("模板要有 spec.template.spec（BatchSandbox 的 Pod 模板）")
+            raise TemplateRejected(t("sandbox.templateSpec"))
         for key in ("hostNetwork", "hostPID", "hostIPC"):
             if pod.get(key):
-                raise TemplateRejected(f"模板不能用宿主命名空间：{key}")
+                raise TemplateRejected(t("sandbox.hostNamespace", key=key))
         for vol in pod.get("volumes") or []:
             if isinstance(vol, dict) and "hostPath" in vol:
-                raise TemplateRejected(f"模板不能挂宿主目录：卷 {vol.get('name')!r} 是 hostPath")
+                raise TemplateRejected(t("sandbox.hostPath", vol=repr(vol.get("name"))))
         if pod.get("initContainers"):
-            raise TemplateRejected("模板不能加 initContainers：会被 OpenSandbox 覆盖")
+            raise TemplateRejected(t("sandbox.noInitContainers"))
         containers = pod.get("containers") or []
         names = [c.get("name") for c in containers if isinstance(c, dict)]
         if names != ["sandbox"]:
             raise TemplateRejected(
-                f"模板只能有一个名为 sandbox 的主容器，不能加 sidecar（现在是 {names}）"
+                t(
+                    "sandbox.oneContainer",
+                    names=names,
+                )
             )
         for where, ctx in _security_contexts(pod):
             if ctx.get("privileged"):
-                raise TemplateRejected(f"模板不能用特权容器：{where}")
+                raise TemplateRejected(t("sandbox.privileged", where=where))
         if not _has_seccomp(pod):
-            raise TemplateRejected("模板要设 seccompProfile（Pod 级或 sandbox 容器上）")
+            raise TemplateRejected(t("sandbox.seccomp"))
 
 
 def _dig(doc: Any, *keys: str) -> Any:
@@ -187,14 +191,14 @@ class SandboxTemplates:
         self, code: str, description: str, server: str, text: str, *, by: UUID
     ) -> SandboxTemplate:
         if not TEMPLATE_CODE.match(code):
-            raise TemplateRejected(f"模板 code 只能含小写字母、数字和 -：{code!r}")
+            raise TemplateRejected(t("sandbox.badTemplateCode", code=repr(code)))
         if not TEMPLATE_CODE.match(server):
-            raise TemplateRejected(f"server 名只能含小写字母、数字和 -：{server!r}")
+            raise TemplateRejected(t("sandbox.badServerName", server=repr(server)))
         self._policy.check(text)
         if await self._repo.get(code) is not None:
-            raise TemplateConflict(f"模板 {code} 已经存在")
+            raise TemplateConflict(t("sandbox.templateExists", code=code))
         if any(t.server == server for t in await self._repo.list()):
-            raise TemplateConflict(f"lifecycle server {server} 已经绑定了别的模板")
+            raise TemplateConflict(t("sandbox.serverTaken", server=server))
         template = SandboxTemplate(
             code=code, description=description, server=server, yaml=text, updated_by_uuid=by
         )
@@ -235,5 +239,5 @@ class SandboxTemplates:
     async def _get(self, code: str) -> SandboxTemplate:
         template = await self._repo.get(code)
         if template is None:
-            raise TemplateNotFound(f"沙箱模板 {code} 不存在")
+            raise TemplateNotFound(t("sandbox.noTemplate", code=code))
         return template

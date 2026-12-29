@@ -12,6 +12,7 @@ from ..access.authorization import Authorization
 from ..audit import AuditLog
 from ..db.models import ApiKey
 from ..errors import Conflict, Invalid, NotFound, Unavailable
+from ..i18n import t
 from ..kms import CLIENT_KEY, seal
 from .owner import KeyOwner
 from .repository import ApiKeyRepository
@@ -34,7 +35,7 @@ class ApiKeys:
     async def get(self, uuid: UUID) -> ApiKey:
         row = await self._repo.get(uuid)
         if row is None:
-            raise NotFound("API Key 不存在", key=str(uuid))
+            raise NotFound(t("key.missing"), key=str(uuid))
         return row
 
     async def user_key(self, uid: UUID) -> ApiKey | None:
@@ -56,7 +57,7 @@ class ApiKeys:
                 return (await self._need_kms().decrypt(key.secret_kms)).get_secret_value()
             except KmsError as exc:
                 if exc.kind is KmsErrorKind.UNAVAILABLE:
-                    raise Unavailable("密钥管理服务暂不可用", code="KMS_UNAVAILABLE") from exc
+                    raise Unavailable(t("kms.unavailable"), code="KMS_UNAVAILABLE") from exc
                 logger.error("智能体 Key %s 的原文解不开：%s", key.uuid, exc)
                 return None
         return key.secret
@@ -90,12 +91,12 @@ class ApiKeys:
 
     async def apply(self, uid: UUID, *, actor: str) -> tuple[ApiKey, str]:
         if await self.user_key(uid) is not None:
-            raise Conflict("你已经有一把用户 Key，需要新的请重置")
+            raise Conflict(t("key.alreadyHave"))
         info = await self._subjects.person(str(uid))
         if info is None or info.get("status") != "active":
-            raise Invalid("用户中心里找不到你，或账号已停用")
+            raise Invalid(t("key.youMissing"))
         if info.get("user_type") == "digital":
-            raise Invalid("数字员工不能申请用户 Key")
+            raise Invalid(t("key.digitalEmployee"))
         name = str(info.get("name") or info.get("account") or uid)
         key = ApiKey.of(KeyOwner.user(uid), name)
         secret = await self._create(

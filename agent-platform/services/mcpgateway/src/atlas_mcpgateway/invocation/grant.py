@@ -8,6 +8,8 @@ import json
 from dataclasses import dataclass
 from uuid import UUID
 
+from ..i18n import t
+
 __all__ = ["GRANT_HEADER", "GrantInvalid", "IdentityGrant", "sign", "verify"]
 
 GRANT_HEADER = "x-identity-grant"
@@ -41,12 +43,12 @@ def sign(secret: str, *, thread: str, auth_uid: str, uid: str, tenant: UUID) -> 
 
 def verify(secret: str, token: str, *, tenant: UUID) -> IdentityGrant:
     if not secret:
-        raise GrantInvalid("网关没有配置身份凭据的密钥，不认身份凭据")
+        raise GrantInvalid(t("identity.noSecret"))
     body, _, sig = token.strip().partition(".")
     if not body or not sig:
-        raise GrantInvalid("身份凭据格式不对")
+        raise GrantInvalid(t("identity.badFormat"))
     if not hmac.compare_digest(sig, _digest(secret, body)):
-        raise GrantInvalid("身份凭据签名不对")
+        raise GrantInvalid(t("identity.badSignature"))
     try:
         data = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
         grant = IdentityGrant(
@@ -56,9 +58,9 @@ def verify(secret: str, token: str, *, tenant: UUID) -> IdentityGrant:
             tenant=UUID(str(data["tenant"])),
         )
     except (binascii.Error, ValueError, KeyError, TypeError, AttributeError) as exc:
-        raise GrantInvalid("身份凭据内容不全") from exc
+        raise GrantInvalid(t("identity.incomplete")) from exc
     if not grant.auth_uid:
-        raise GrantInvalid("身份凭据里没有按谁判")
+        raise GrantInvalid(t("identity.noBasis"))
     if grant.tenant != tenant:
-        raise GrantInvalid("身份凭据的租户和 Key 所在的租户不一致")
+        raise GrantInvalid(t("identity.otherTenant"))
     return grant

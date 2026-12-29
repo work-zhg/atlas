@@ -4,6 +4,7 @@ import { copyText, errorText, ErrorBox, Icon } from "@atlas/ui";
 import { App, AutoComplete, Button, Form, Input, Modal, Segmented, Spin, Tag, Upload, type UploadFile, type UploadProps } from "antd";
 import { useEffect, useRef, useState } from "react";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { useClone, useMe, useRefresh, useSource } from "@/lib/hooks";
 import { sizeText } from "@/lib/size";
@@ -93,7 +94,7 @@ function useSubmit(project: string, onClose: () => void) {
 function useTooLarge(limit: number) {
   const { message } = App.useApp();
   return (file: File) => {
-    if (limit && file.size > limit) message.error(`${file.name} 超过 ${sizeText(limit)}`);
+    if (limit && file.size > limit) message.error(t("file.tooLarge", { name: file.name, limit: sizeText(limit) }));
   };
 }
 
@@ -114,17 +115,17 @@ export function UploadDialog({ project, tree, folder: start, onClose, onDone }: 
         const files = staging.staged.map(({ id, name }) => ({ id, name, expected: now.get(joined(at, name))?.blob_id }));
         return api.post(`/projects/${project}/files/upload`, { folder: at, files });
       },
-      (done) => onDone(staging.staged.length === 1 ? `已上传 ${staging.staged[0]!.name}` : `已上传 ${staging.staged.length} 个文件`, done),
+      (done) => onDone(staging.staged.length === 1 ? t("file.uploaded", { name: staging.staged[0]!.name }) : t("file.uploadedMany", { count: staging.staged.length }), done),
     );
   return (
-    <Modal open title="上传文件" okText="上传" okButtonProps={{ disabled: !staging.ready }} confirmLoading={busy} onOk={() => void upload()} onCancel={onClose}>
+    <Modal open title={t("file.upload")} okText={t("common.upload")} okButtonProps={{ disabled: !staging.ready }} confirmLoading={busy} onOk={() => void upload()} onCancel={onClose}>
       <Form layout="vertical">
-        <Form.Item label="目录" tooltip="可选择已有目录，或输入新目录的名称">
+        <Form.Item label={t("common.directory")} tooltip={t("file.dirHint")}>
           <AutoComplete
             allowClear
             value={folder}
             onChange={(value: string | undefined) => setFolder(value ?? "")}
-            placeholder="根目录"
+            placeholder={t("file.root")}
             options={allFolders(tree.files).map((value) => ({ value }))}
             filterOption={(typed, option) => !typed || typed === start || (option?.value ?? "").includes(typed)}
           />
@@ -140,14 +141,14 @@ export function UploadDialog({ project, tree, folder: start, onClose, onDone }: 
           itemRender={(node, file) => (
             <div className={styles.picked}>
               <div className="wk-grow">{node}</div>
-              {now.has(joined(at, file.name)) && <Tag color="warning">同名，作为新版本</Tag>}
+              {now.has(joined(at, file.name)) && <Tag color="warning">{t("file.sameName")}</Tag>}
               <span className="wk-sub">{sizeText(file.size)}</span>
             </div>
           )}
         >
           <Icon name="upload" size={22} style={{ color: "var(--fg-4)" }} />
-          <div>选择文件，或拖放到此处</div>
-          {limit > 0 && <div className="wk-sub">支持任意类型，单个文件不超过 {sizeText(limit)}</div>}
+          <div>{t("file.drop")}</div>
+          {limit > 0 && <div className="wk-sub">{t("file.anyType", { limit: sizeText(limit) })}</div>}
         </Upload.Dragger>
       </Form>
     </Modal>
@@ -168,17 +169,17 @@ export function ReplaceDialog({ project, file, onClose, onDone }: DialogProps & 
         const { id, name } = staging.staged[0]!;
         return api.post(`/projects/${project}/files/replace`, { path: file.path, file: { id, name, expected: file.blob_id } });
       },
-      (done) => onDone(`${baseOf(file.path)} 已更新为新版本`, done),
+      (done) => onDone(t("file.newVersion", { path: baseOf(file.path) }), done),
     );
   return (
-    <Modal open title="上传新版本" okText="上传" okButtonProps={{ disabled: !staging.ready }} confirmLoading={busy} onOk={() => void replace()} onCancel={onClose}>
+    <Modal open title={t("file.uploadVersion")} okText={t("common.upload")} okButtonProps={{ disabled: !staging.ready }} confirmLoading={busy} onOk={() => void replace()} onCancel={onClose}>
       <Upload.Dragger
         {...staging.props}
         maxCount={1}
         accept={extension ? `.${extension}` : undefined}
         beforeUpload={(chosen) => {
           if (extensionOf(chosen.name) !== extension) {
-            message.error(extension ? `请选择 .${extension} 文件` : "请选择没有扩展名的文件");
+            message.error(extension ? t("file.chooseExtension", { extension }) : t("file.chooseNoExtension"));
             return Upload.LIST_IGNORE;
           }
           warn(chosen);
@@ -186,8 +187,8 @@ export function ReplaceDialog({ project, file, onClose, onDone }: DialogProps & 
         }}
       >
         <Icon name="upload" size={22} style={{ color: "var(--fg-4)" }} />
-        <div>选择文件，或拖放到此处</div>
-        <div className="wk-sub">替换「{baseOf(file.path)}」，名称不变</div>
+        <div>{t("file.drop")}</div>
+        <div className="wk-sub">{t("file.replaceNote", { path: baseOf(file.path) })}</div>
       </Upload.Dragger>
     </Modal>
   );
@@ -202,12 +203,12 @@ export function RenameDialog({ project, file, onClose, onDone }: DialogProps & {
   const rename = () =>
     submit(
       () => api.post(`/projects/${project}/files/rename`, { path: file.path, expected: file.blob_id, name }),
-      (done) => onDone(done.updated_links.length ? `已重命名，并更新 ${done.updated_links.length} 个文件里的链接` : "已重命名", done),
+      (done) => onDone(done.updated_links.length ? t("file.renamedLinks", { count: done.updated_links.length }) : t("file.renamed"), done),
     );
   return (
-    <Modal open title="重命名" okText="重命名" okButtonProps={{ disabled: same }} confirmLoading={busy} onOk={() => void rename()} onCancel={onClose}>
+    <Modal open title={t("common.rename")} okText={t("common.rename")} okButtonProps={{ disabled: same }} confirmLoading={busy} onOk={() => void rename()} onCancel={onClose}>
       <Form layout="vertical" onFinish={() => !same && void rename()}>
-        <Form.Item label="名称">
+        <Form.Item label={t("common.name")}>
           <Input autoFocus value={stem} maxLength={200} addonAfter={extension && `.${extension}`} onChange={(e) => setStem(e.target.value)} />
         </Form.Item>
       </Form>
@@ -223,10 +224,10 @@ function Command({ children }: { children: string }) {
       <Button
         type="text"
         size="small"
-        aria-label="复制"
+        aria-label={t("common.copy")}
         icon={<Icon name="copy" size={14} />}
         onClick={async () => {
-          if (await copyText(children)) message.success("已复制");
+          if (await copyText(children)) message.success(t("common.copied"));
         }}
       />
     </div>
@@ -239,7 +240,7 @@ export function LocalDialog({ project, canPush, onClose }: DialogProps & { canPu
   const { clone_url: https, ssh_url: ssh } = clone.data ?? {};
   const url = way === "ssh" && ssh ? ssh : https;
   return (
-    <Modal open title="本地编辑" footer={<Button onClick={onClose}>关闭</Button>} onCancel={onClose}>
+    <Modal open title={t("file.editLocally")} footer={<Button onClick={onClose}>{t("common.close")}</Button>} onCancel={onClose}>
       {clone.isLoadingError ? (
         <ErrorBox error={clone.error} onRetry={() => void clone.refetch()} />
       ) : !url ? (
@@ -256,18 +257,18 @@ export function LocalDialog({ project, canPush, onClose }: DialogProps & { canPu
               ]}
             />
           )}
-          <h4>拉取</h4>
+          <h4>{t("local.pull")}</h4>
           <Command>git lfs install</Command>
           <Command>{`git clone ${url}`}</Command>
-          <div className="wk-sub">图片、PDF 和 Office 文件通过 Git LFS 存储，本机需安装 Git LFS</div>
-          <h4>推送</h4>
+          <div className="wk-sub">{t("local.lfs")}</div>
+          <h4>{t("local.push")}</h4>
           {canPush ? (
             <>
               <Command>git push</Command>
-              <div className="wk-sub">推送后直接生效</div>
+              <div className="wk-sub">{t("local.pushNote")}</div>
             </>
           ) : (
-            <div className="wk-sub">当前为只读权限，可拉取，不可推送</div>
+            <div className="wk-sub">{t("local.readOnly")}</div>
           )}
         </div>
       )}
@@ -279,7 +280,7 @@ export function SourceDialog({ project, path, commit, onClose }: DialogProps & {
   const source = useSource(project, path, commit);
   const { text = "", total = 0 } = source.data ?? {};
   return (
-    <Modal open width={860} title={baseOf(path)} footer={<Button onClick={onClose}>关闭</Button>} onCancel={onClose}>
+    <Modal open width={860} title={baseOf(path)} footer={<Button onClick={onClose}>{t("common.close")}</Button>} onCancel={onClose}>
       {source.isLoadingError ? (
         <ErrorBox error={source.error} onRetry={() => void source.refetch()} />
       ) : !source.data ? (
@@ -287,7 +288,7 @@ export function SourceDialog({ project, path, commit, onClose }: DialogProps & {
       ) : (
         <>
           <pre className={styles.source}>{text}</pre>
-          {text.length < total && <div className="wk-sub">内容较多，只显示了一部分，完整内容请下载后查看</div>}
+          {text.length < total && <div className="wk-sub">{t("preview.partialText")}</div>}
         </>
       )}
     </Modal>

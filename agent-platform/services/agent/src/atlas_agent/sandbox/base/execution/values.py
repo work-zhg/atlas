@@ -35,12 +35,13 @@ __all__ = [
 
 AGENT_NAME_ENV = "ATLAS_AGENT_NAME"
 THREAD_ENV = "ATLAS_THREAD_ID"
+LOCALE_ENV = "ATLAS_LOCALE"
 
 ACCOUNT_HOME = "/home/agent"
 
 
-def agent_env(name: str, thread: UUID) -> dict[str, str]:
-    env = {THREAD_ENV: str(thread)}
+def agent_env(name: str, thread: UUID, locale: str) -> dict[str, str]:
+    env = {THREAD_ENV: str(thread), LOCALE_ENV: locale}
     return {AGENT_NAME_ENV: name, **env} if name else env
 
 

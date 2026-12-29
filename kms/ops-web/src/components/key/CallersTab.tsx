@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Form, Input, Modal, Select } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { dateTime, OP_OPTIONS } from "@/lib/format";
 import { useGates } from "@/lib/access";
@@ -42,12 +43,12 @@ export function CallersTab({ k }: { k: KeyDetail }) {
 
   const revoke = ({ code }: Grant) =>
     modal.confirm({
-      title: `取消「${code}」的授权？`,
-      content: "取消后，该应用立即不能使用此密钥。",
-      okText: "取消授权",
-      cancelText: "关闭",
+      title: t("caller.confirmRevoke", { code }),
+      content: t("caller.revokeEffect"),
+      okText: t("caller.revoke"),
+      cancelText: t("common.close"),
       okButtonProps: { danger: true },
-      onOk: () => save(Object.fromEntries(Object.entries(k.callers).filter(([c]) => c !== code)), "已取消授权"),
+      onOk: () => save(Object.fromEntries(Object.entries(k.callers).filter(([c]) => c !== code)), t("caller.revoked")),
     });
 
   return (
@@ -58,10 +59,10 @@ export function CallersTab({ k }: { k: KeyDetail }) {
           type="warning"
           showIcon
           style={{ marginBottom: 12 }}
-          message={`应用「${d.caller}」未授权，请求被拒绝（${dateTime(d.last)}）`}
+          message={t("caller.denied", { caller: d.caller, last: dateTime(d.last) })}
           action={
             <Button size="small" disabled={g.disabled} title={g.title} onClick={() => add(d.caller)}>
-              授权
+              {t("caller.authorize")}
             </Button>
           }
         />
@@ -69,29 +70,29 @@ export function CallersTab({ k }: { k: KeyDetail }) {
       <ListToolbar
         extra={
           <Button icon={<Icon name="plus" size={14} />} disabled={g.disabled} title={g.title} onClick={() => add("")}>
-            添加授权
+            {t("caller.add")}
           </Button>
         }
       >
-        <SearchInput value={search} onChange={setSearch} placeholder="搜索应用" />
+        <SearchInput value={search} onChange={setSearch} placeholder={t("caller.search")} />
       </ListToolbar>
       <DataTable<Grant>
         rowKey="code"
         dataSource={rows.filter((r) => r.code.includes(search.trim().toLowerCase()))}
         pagination={LOCAL_PAGING}
-        empty={search.trim() ? "没有符合条件的应用" : "暂无授权应用"}
+        empty={search.trim() ? t("caller.noMatch") : t("caller.none")}
         columns={[
-          { title: "应用", minWidth: 200, render: (_, r) => <b>{r.code}</b> },
-          { title: "权限", minWidth: 240, render: (_, r) => <OpTags ops={r.ops} /> },
-          { title: "最近调用", width: 190, render: (_, r) => dateTime(lastCall.get(r.code)) },
+          { title: t("common.app"), minWidth: 200, render: (_, r) => <b>{r.code}</b> },
+          { title: t("common.permissions"), minWidth: 240, render: (_, r) => <OpTags ops={r.ops} /> },
+          { title: t("caller.lastCall"), width: 190, render: (_, r) => dateTime(lastCall.get(r.code)) },
           {
-            title: "操作",
+            title: t("common.actions"),
             width: 110,
             render: (_, r) => (
               <RowActions
                 items={[
-                  { key: "edit", label: "编辑", primary: true, disabled: g.disabled, hint: g.title, onClick: () => setEditing({ grant: r, fresh: false }) },
-                  { key: "revoke", label: "取消授权", danger: true, disabled: g.disabled, hint: g.title, onClick: () => revoke(r) },
+                  { key: "edit", label: t("common.edit"), primary: true, disabled: g.disabled, hint: g.title, onClick: () => setEditing({ grant: r, fresh: false }) },
+                  { key: "revoke", label: t("caller.revoke"), danger: true, disabled: g.disabled, hint: g.title, onClick: () => revoke(r) },
                 ]}
               />
             ),
@@ -103,7 +104,7 @@ export function CallersTab({ k }: { k: KeyDetail }) {
           {...editing}
           taken={Object.keys(k.callers)}
           onClose={() => setEditing(null)}
-          onSave={(v) => save({ ...k.callers, [v.code.trim()]: v.ops }, editing.fresh ? "已授权" : "已保存")}
+          onSave={(v) => save({ ...k.callers, [v.code.trim()]: v.ops }, editing.fresh ? t("caller.authorized") : t("common.saved"))}
         />
       )}
     </>
@@ -120,21 +121,21 @@ function GrantModal({ grant, fresh, taken, onSave, onClose }: { grant: Grant; fr
     if (ok) onClose();
   };
   return (
-    <Modal open title={fresh ? "添加授权" : "编辑授权"} okText="保存" confirmLoading={busy} onOk={() => form.submit()} onCancel={onClose}>
+    <Modal open title={fresh ? t("caller.add") : t("caller.edit")} okText={t("common.save")} confirmLoading={busy} onOk={() => form.submit()} onCancel={onClose}>
       <Form form={form} layout="vertical" initialValues={grant} onFinish={(v) => void submit(v)}>
         <Form.Item
           name="code"
-          label="应用编码"
+          label={t("caller.appCode")}
           required
           rules={
             fresh
-              ? [callerRule, { validator: (_, code: string) => (taken.includes((code ?? "").trim()) ? Promise.reject(new Error("该应用已授权")) : Promise.resolve()) }]
+              ? [callerRule, { validator: (_, code: string) => (taken.includes((code ?? "").trim()) ? Promise.reject(new Error(t("caller.taken"))) : Promise.resolve()) }]
               : []
           }
         >
-          <Input disabled={!fresh} placeholder="例如：teamflow" />
+          <Input disabled={!fresh} placeholder={t("caller.codeExample")} />
         </Form.Item>
-        <Form.Item name="ops" label="权限" rules={[{ required: true, message: "请选择权限" }]}>
+        <Form.Item name="ops" label={t("common.permissions")} rules={[{ required: true, message: t("caller.enterPermissions") }]}>
           <Select mode="multiple" options={OP_OPTIONS} />
         </Form.Item>
       </Form>

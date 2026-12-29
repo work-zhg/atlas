@@ -7,6 +7,7 @@ import type { CSSProperties, ReactNode } from "react";
 
 import { ApiError } from "@atlas/web-core";
 
+import { t } from "@/i18n";
 import { base, NODE_STATUS, PROCESS_STATUS } from "@/lib/format";
 import { useNames } from "@/lib/queries";
 import type { NodeStatus, ProcessStatus } from "@/lib/types";
@@ -97,7 +98,7 @@ export const viewHref = (processId: string, path: string) =>
 
 export function FileChip({ processId, path }: { processId: string; path: string }) {
   return (
-    <Link className="inchip" title={`${path}（在新标签页打开）`} href={viewHref(processId, path)} target="_blank" rel="noopener">
+    <Link className="inchip" title={t("panel.opensInTab", { path })} href={viewHref(processId, path)} target="_blank" rel="noopener">
       <Icon name="file" size={13} />
       <span className="ellipsis">{base(path)}</span>
     </Link>
@@ -111,13 +112,13 @@ export function Loading() {
 export function LoadError({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   const status = error instanceof ApiError ? error.status : 0;
   if (status === 403 || status === 404)
-    return <Result status="404" title="看不到这个页面" subTitle={errorText(error)} style={{ margin: "60px auto 0" }} />;
+    return <Result status="404" title={t("page.noAccess")} subTitle={errorText(error)} style={{ margin: "60px auto 0" }} />;
   return (
     <Result
       status="warning"
-      title={status >= 500 || !status ? "服务暂时不可用" : "加载失败"}
-      subTitle={status ? errorText(error) : "后端没有响应，请稍后重试"}
-      extra={onRetry && <Button onClick={onRetry}>重试</Button>}
+      title={status >= 500 || !status ? t("page.serviceDown") : t("common.loadFailed")}
+      subTitle={status ? errorText(error) : t("page.noAnswer")}
+      extra={onRetry && <Button onClick={onRetry}>{t("common.retry")}</Button>}
       style={{ margin: "60px auto 0" }}
     />
   );

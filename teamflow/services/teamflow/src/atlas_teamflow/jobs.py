@@ -3,6 +3,7 @@ from __future__ import annotations
 from atlas_jobs import Job, JobContext, NoParams
 
 from .collab.dispatcher import InstructionDispatcher
+from .i18n import t
 from .inbox.notifier import Notifier
 from .teams.sync import AgentSync
 
@@ -11,7 +12,7 @@ __all__ = ["DispatchSweep", "Notify", "SyncAgents"]
 
 class DispatchSweep(Job):
     type = "teamflow.dispatch_sweep"
-    description = "扫描排着的指令、要取消的 run"
+    description = t("job.dispatch")
 
     def __init__(self, dispatcher: InstructionDispatcher) -> None:
         self._dispatcher = dispatcher
@@ -22,7 +23,7 @@ class DispatchSweep(Job):
 
 class Notify(Job):
     type = "teamflow.notify"
-    description = "按流程事件生成通知"
+    description = t("job.notify")
 
     def __init__(self, notifier: Notifier) -> None:
         self._notifier = notifier
@@ -34,7 +35,7 @@ class Notify(Job):
 
 class SyncAgents(Job):
     type = "teamflow.sync_agents"
-    description = "把数字员工现在的名字、说明、能不能用同步到团队里"
+    description = t("job.syncAgents")
 
     def __init__(self, agents: AgentSync) -> None:
         self._agents = agents

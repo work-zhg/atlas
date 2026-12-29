@@ -585,17 +585,19 @@ async def test_pod_host_switches_to_the_browser_image() -> None:
 
     thread = SimpleNamespace(thread_uuid=uuid7(), sandbox_thread_id=uuid7())
     cli = CliSpec("claude-code", image="atlas-cli-bridge:1")
-    named = CliCapabilities(agent_name="文档助手")
+    named = CliCapabilities(agent_name="文档助手", locale="en-US")
     await PodHost(Pods()).ensure(thread, cli, named)  # type: ignore[arg-type]
     plan = BrowserPlan("cli", "atlas-cli-browser:1", None)
     await PodHost(Pods()).ensure(thread, cli, CliCapabilities(browser=plan))  # type: ignore[arg-type]
     (plain_cli, plain_kw), (browser_cli, browser_kw) = seen
     assert plain_cli.image == "atlas-cli-bridge:1" and "browser" not in plain_kw
     own = {"ATLAS_THREAD_ID": str(thread.thread_uuid)}
-    assert plain_kw["agent_env"] == {"ATLAS_AGENT_NAME": "文档助手", **own}
+    named_env = {"ATLAS_AGENT_NAME": "文档助手", "ATLAS_LOCALE": "en-US", **own}
+    assert plain_kw["agent_env"] == named_env
     assert browser_cli.image == "atlas-cli-browser:1" and browser_kw["browser"] is True
     assert browser_kw["agent_env"] == {
         **own,
+        "ATLAS_LOCALE": "zh-CN",
         "ATLAS_BROWSER_SESSION": str(thread.thread_uuid),
         "ATLAS_BROWSER_SCREEN": str(thread.sandbox_thread_id),
     }

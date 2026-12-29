@@ -8,6 +8,7 @@ from atlas_tenancy import TenantScope
 from fastapi import APIRouter, Header, Request, Response
 
 from ..errors import Invalid, Unauthorized
+from ..i18n import t
 from .deps import CodeRepoDep, SessionDep
 
 __all__ = ["router"]
@@ -24,7 +25,7 @@ async def _body(request: Request) -> bytes:
     async for chunk in request.stream():
         out += chunk
         if len(out) > MAX_BODY:
-            raise Invalid("PUSH_INVALID", "推送通知太大")
+            raise Invalid("PUSH_INVALID", t("push.tooLarge"))
     return bytes(out)
 
 
@@ -34,7 +35,7 @@ def _newest(body: bytes) -> str | None:
         ref, commit = str(said["ref"]), str(said["after"])
         default = str(said["repository"]["default_branch"])
     except (ValueError, KeyError, TypeError) as exc:
-        raise Invalid("PUSH_INVALID", "看不懂这条推送通知") from exc
+        raise Invalid("PUSH_INVALID", t("push.unreadable")) from exc
     if ref != f"{_HEADS}{default}" or commit.startswith(_NOTHING):
         return None
     return commit
@@ -55,7 +56,7 @@ async def pushed(
     """
     body = await _body(request)
     if not cr.pushes.signed(tenant, repo_uuid, body, x_gitea_signature):
-        raise Unauthorized("BAD_SIGNATURE", "推送通知的签名不对")
+        raise Unauthorized("BAD_SIGNATURE", t("push.badSignature"))
     TenantScope.bind(tenant)
     commit = _newest(body)
     if commit is not None:

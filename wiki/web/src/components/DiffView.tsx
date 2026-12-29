@@ -1,5 +1,6 @@
 import { FileIcon, fileTypeName } from "@atlas/ui";
 
+import { t } from "@/i18n";
 import { baseOf } from "@/lib/paths";
 import { sizeText } from "@/lib/size";
 import type { CellChange, FileDiff, RowChange } from "@/lib/types";
@@ -13,7 +14,7 @@ function sizes({ change, old_size, new_size }: FileDiff): string {
   return old_size === new_size ? sizeText(new_size) : `${sizeText(old_size)} → ${sizeText(new_size)}`;
 }
 
-const WORDS = { added: "新建", deleted: "删除", renamed: "重命名", modified: "" } as const;
+const WORDS = { added: t("diff.added"), deleted: t("diff.deleted"), renamed: t("diff.renamed"), modified: "" } as const;
 
 function Head({ diff }: { diff: FileDiff }) {
   const { path, old_path, kind, change, added, removed } = diff;
@@ -33,9 +34,9 @@ function Head({ diff }: { diff: FileDiff }) {
 }
 
 function nothingShown(diff: FileDiff): string {
-  if (diff.format_only) return "格式有调整，文字没有变化";
+  if (diff.format_only) return t("diff.formatOnly");
   if (diff.way === "size") return `${fileTypeName(diff.kind, diff.path)}　${sizes(diff)}`;
-  return diff.change === "renamed" ? "内容没有变化" : "没有可显示的文字改动";
+  return diff.change === "renamed" ? t("diff.same") : t("diff.nothing");
 }
 
 export function Cells({ cells }: { cells: readonly CellChange[] }) {
@@ -54,7 +55,7 @@ export function Cells({ cells }: { cells: readonly CellChange[] }) {
 export function Rows({ rows }: { rows: readonly RowChange[] }) {
   return rows.map((r) => (
     <div key={`${r.sheet}!${r.op}${r.row}`} className={styles.cell}>
-      <b>{[r.sheet, `第 ${r.row} 行`].filter(Boolean).join(" ")}</b>
+      <b>{[r.sheet, t("diff.row", { number: r.row })].filter(Boolean).join(" ")}</b>
       <span>{r.op === "-" ? <del>{r.values.join("　")}</del> : <ins>{r.values.join("　")}</ins>}</span>
     </div>
   ));
@@ -68,13 +69,13 @@ export function DiffView({ diff }: { diff: FileDiff }) {
       {empty && <div className={styles.place}>{nothingShown(diff)}</div>}
       {diff.hunks.map((h, i) => (
         <div key={i}>
-          {(h.label || i > 0) && <div className={styles.place}>{h.label ?? `第 ${h.new_start} 行`}</div>}
+          {(h.label || i > 0) && <div className={styles.place}>{h.label ?? t("diff.line", { number: h.new_start })}</div>}
           <LinesView lines={h.lines} />
         </div>
       ))}
       <Cells cells={diff.cells} />
       <Rows rows={diff.rows} />
-      {diff.truncated && <div className={styles.place}>改动较多，只显示了一部分</div>}
+      {diff.truncated && <div className={styles.place}>{t("diff.partial")}</div>}
     </div>
   );
 }

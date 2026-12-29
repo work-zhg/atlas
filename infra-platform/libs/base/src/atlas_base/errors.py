@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from .i18n import t
+
 __all__ = ["SYSTEM_BUSY", "AppError"]
 
-SYSTEM_BUSY = "系统忙不过来了，请稍后再试"
+SYSTEM_BUSY = t("common.systemBusy")
 
 
 class AppError(Exception):

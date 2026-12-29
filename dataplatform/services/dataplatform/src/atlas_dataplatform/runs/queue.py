@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from typing import Any
 from uuid import UUID
 
-from atlas_base import utcnow, uuid7
+from atlas_base import dump_text, utcnow, uuid7
 from atlas_servicekit import affected
 from sqlalchemy import Result, and_, func, insert, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +13,7 @@ from sqlalchemy.orm import aliased
 
 from ..db.session import Sessions
 from ..errors import Conflict, NotFound
+from ..i18n import t
 from .model import (
     ACTIVE,
     FailureKind,
@@ -75,6 +76,7 @@ class RunQueue:
                     "status": (RunStatus.FAILED if r.broken else RunStatus.WAITING).value,
                     "failure_kind": FailureKind.CONFIG.value if r.broken else None,
                     "error": r.broken,
+                    "error_text": dump_text(r.broken),
                     "finished_at": now if r.broken else None,
                     "priority": priority,
                     "source_uuid": r.source_uuid,
@@ -122,7 +124,7 @@ class RunQueue:
             select(TaskRun).where(TaskRun.run_uuid == run_uuid).with_for_update()
         )
         if run is None:
-            raise NotFound("RUN_NOT_FOUND", "运行记录不存在")
+            raise NotFound("RUN_NOT_FOUND", t("run.missing"))
         below = await self._downstream(session, run_uuid) if with_downstream else []
         busy = await session.scalar(
             select(func.count())
@@ -130,12 +132,13 @@ class RunQueue:
             .where(TaskRun.run_uuid.in_([run_uuid, *below]), TaskRun.status.in_(_ACTIVE))
         )
         if busy:
-            raise Conflict("RUN_ACTIVE", "任务或其下游正在运行，请稍后重试")
+            raise Conflict("RUN_ACTIVE", t("run.active"))
         fresh = {
             "retries": 0,
             "not_before": None,
             "failure_kind": None,
             "error": None,
+            "error_text": None,
             "lease_owner": None,
             "lease_until": None,
             "started_at": None,
@@ -345,6 +348,7 @@ class RunQueue:
             finished_at=now,
             failure_kind=None,
             error=None,
+            error_text=None,
         )
         await self._update_attempt(
             session,
@@ -363,7 +367,7 @@ class RunQueue:
                 raise LeaseLost
             delay = self._policy.next(kind, run.retries, copied=copied)
             run.lease_owner = run.lease_until = None
-            run.failure_kind, run.error = kind.value, error[:4000]
+            run.failure_kind, run.problem = kind.value, error
             if delay is not None:
                 run.status = RunStatus.QUEUED.value
                 run.retries += 1
@@ -371,7 +375,12 @@ class RunQueue:
             else:
                 run.status, run.finished_at = RunStatus.FAILED.value, now
             await self._update_attempt(
-                s, lease, outcome=Outcome.FAILED.value, finished_at=now, error=error[:4000]
+                s,
+                lease,
+                outcome=Outcome.FAILED.value,
+                finished_at=now,
+                error=error[:4000],
+                error_text=dump_text(error),
             )
         return delay is not None
 
@@ -454,7 +463,7 @@ class RunQueue:
         async with self._sessions() as s:
             run = await s.scalar(select(TaskRun).where(TaskRun.run_uuid == run_uuid))
             if run is None:
-                raise NotFound("RUN_NOT_FOUND", "运行记录不存在")
+                raise NotFound("RUN_NOT_FOUND", t("run.missing"))
             attempts = await s.scalars(
                 select(RunAttempt)
                 .where(RunAttempt.run_uuid == run_uuid)

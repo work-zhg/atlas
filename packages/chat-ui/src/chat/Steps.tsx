@@ -3,6 +3,7 @@
 import { Icon, type IconName } from "@atlas/ui";
 import { useEffect, useRef, useState } from "react";
 
+import { t } from "../i18n";
 import type { ToolCall } from "../lib/run-reducer";
 import { useToolSteps } from "../api/tools";
 import { stepDuration, stepsTitle, stepView } from "../lib/steps";
@@ -22,20 +23,20 @@ function json(v: unknown): string {
 function detail(call: ToolCall): string {
   const parts: string[] = [];
   if (call.args !== undefined && !(call.args && typeof call.args === "object" && Object.keys(call.args).length === 0)) {
-    parts.push(`参数\n${json(call.args)}`);
+    parts.push(t("step.args", { args: json(call.args) }));
   } else if (call.argsPreview) {
-    parts.push(`参数\n${call.argsPreview}`);
+    parts.push(t("step.args", { args: call.argsPreview }));
   }
   if (call.status === "error") {
-    parts.push(`没有成功\n${call.error ?? call.resultPreview ?? "（没有说明原因）"}`);
+    parts.push(t("step.failed", { error: call.error ?? call.resultPreview ?? t("step.noReason") }));
   } else if (call.resultPreview) {
-    parts.push(`结果\n${call.resultPreview}`);
+    parts.push(t("step.result", { result: call.resultPreview }));
   } else if (call.result !== undefined) {
-    parts.push(`结果\n${json(call.result)}`);
+    parts.push(t("step.result", { result: json(call.result) }));
   } else if (call.status === "running") {
-    parts.push("进行中…");
+    parts.push(t("step.inProgress"));
   }
-  return parts.join("\n\n") || "（没有更多信息）";
+  return parts.join("\n\n") || t("step.noDetails");
 }
 
 function Step({ call, live }: { call: ToolCall; live: boolean }) {
@@ -56,11 +57,11 @@ function Step({ call, live }: { call: ToolCall; live: boolean }) {
           {v.target}
         </span>
         {denied && (
-          <span className={styles.toolDenied} title="自动模式判定这一步有风险，没有执行">
-            被自动模式拦下{call.deniedReason ? `：${call.deniedReason}` : ""}
+          <span className={styles.toolDenied} title={t("step.blockedHint")}>
+            {t("step.blocked", { reason: call.deniedReason ? t("step.blockedReason", { deniedReason: call.deniedReason }) : "" })}
           </span>
         )}
-        {call.fallbackApplied && <span className={styles.toolDenied}>已降级</span>}
+        {call.fallbackApplied && <span className={styles.toolDenied}>{t("step.fallback")}</span>}
         <span className={styles.stepTime}>{running ? <span className={styles.spin} /> : stepDuration(call.durationMs)}</span>
       </button>
       {open && <div className={styles.stepDetail}>{detail(call)}</div>}

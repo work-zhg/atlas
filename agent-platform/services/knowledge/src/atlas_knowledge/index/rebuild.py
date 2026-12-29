@@ -4,6 +4,7 @@ import logging
 from typing import Any
 from uuid import UUID
 
+from atlas_base import said
 from atlas_redislock import LockBusy, LockLost, RedisLock
 from atlas_tenancy import SystemReason, TenantScope, TenantSweep
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -141,7 +142,7 @@ class Rebuilder:
             async with self._sm() as s:
                 version = await IndexRepository(s).version(vid)
                 if version is not None:
-                    version.fail(str(exc))
+                    version.fail(said(exc))
                     await s.commit()
             return
 

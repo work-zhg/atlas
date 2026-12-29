@@ -6,9 +6,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-import { ErrorBox, Icon } from "@atlas/ui";
+import { ErrorBox, Icon, Rich } from "@atlas/ui";
 import { ApiError } from "@atlas/web-core";
 
+import { t } from "@/i18n";
 import { AuthCard, AuthError, ruleList } from "@/components/auth/AuthCard";
 import styles from "@/components/auth/auth.module.css";
 import { api, authApi } from "@/lib/api";
@@ -57,7 +58,7 @@ export default function SignupPage() {
     try {
       const r = await signupApi.checkCode(raw);
       setCode({ code: raw, ok: r.available, reason: r.reason });
-      form.setFields([{ name: "code", errors: r.available ? [] : [r.reason ?? "不能用"] }]);
+      form.setFields([{ name: "code", errors: r.available ? [] : [r.reason ?? t("signup.unusable")] }]);
     } catch (e) {
       setCode(null);
       if (e instanceof ApiError && e.status === 429) form.setFields([{ name: "code", errors: [e.message] }]);
@@ -120,7 +121,7 @@ export default function SignupPage() {
         }
         if (r.status === "VOID") {
           setWaiting(null);
-          setErr(new Error("企业没有建成，请再提交一次"));
+          setErr(new Error(t("signup.notCreated")));
           return;
         }
       } catch {
@@ -151,34 +152,34 @@ export default function SignupPage() {
           <div className={styles.doneIcon}>
             <Icon name="check" size={24} />
           </div>
-          <h1 className={styles.title}>注册成功</h1>
+          <h1 className={styles.title}>{t("signup.done")}</h1>
           <p className={styles.sub} style={{ marginBottom: 0 }}>
-            「{done.tenantName}」已创建
+            {t("signup.created", { name: done.tenantName })}
           </p>
           <div className={styles.codeBox}>
-            <div className="uc-sub">你的企业代码，登录时要填，请记下来：</div>
+            <div className="uc-sub">{t("signup.rememberCode")}</div>
             <div className={styles.codeBig}>{done.code}</div>
           </div>
           <p className="uc-sub" style={{ marginTop: 0 }}>
-            你是这个企业的管理员，账号 <b className="uc-mono">{done.account}</b>
+            <Rich>{t.rich("signup.youAreAdmin", { account: <b className="uc-mono">{done.account}</b> })}</Rich>
           </p>
         </div>
         <div className={styles.next}>
-          <b>进去就能用</b>
-          <div style={{ marginTop: 4 }}>默认模型和「通用助手」会自动准备好，可以直接对话。以后想用自己的模型，到模型平台里登记</div>
+          <b>{t("signup.ready")}</b>
+          <div style={{ marginTop: 4 }}>{t("signup.readyNote")}</div>
         </div>
         {done.loggedIn ? (
           <>
             <Button type="primary" size="large" block onClick={() => (goNext() ? undefined : window.location.assign(done.atlas ?? "/"))}>
-              进入 Atlas
+              {t("signup.enter")}
             </Button>
             <div className={styles.signup}>
-              也可以先去<Link href="/users">用户中心添加同事</Link>
+              <Rich>{t.rich("signup.addPeople", { a: (said) => <Link href="/users">{said}</Link> })}</Rich>
             </div>
           </>
         ) : (
           <Button type="primary" size="large" block onClick={() => router.replace(withNext("/login"))}>
-            去登录
+            {t("login.go")}
           </Button>
         )}
       </AuthCard>
@@ -187,7 +188,7 @@ export default function SignupPage() {
   if (!status.data)
     return (
       <AuthCard>
-        <h1 className={styles.title}>注册新企业</h1>
+        <h1 className={styles.title}>{t("signup.title")}</h1>
         <ErrorBox error={status.error} onRetry={() => void status.refetch()} />
       </AuthCard>
     );
@@ -195,10 +196,10 @@ export default function SignupPage() {
   if (!status.data.enabled)
     return (
       <AuthCard>
-        <h1 className={styles.title}>注册新企业</h1>
-        <p className={styles.sub}>暂未开放注册新企业。要开通企业请联系平台运营人员</p>
+        <h1 className={styles.title}>{t("signup.title")}</h1>
+        <p className={styles.sub}>{t("signup.closed")}</p>
         <Button size="large" block onClick={() => router.replace(withNext("/login"))}>
-          返回登录
+          {t("login.back")}
         </Button>
       </AuthCard>
     );
@@ -209,9 +210,9 @@ export default function SignupPage() {
         <div className={styles.done}>
           <Spin size="large" />
           <h1 className={styles.title} style={{ marginTop: 16 }}>
-            正在确认企业有没有建好
+            {t("signup.confirming")}
           </h1>
-          <p className={styles.sub}>注册服务暂时没回答，后台在确认，可能要几分钟。不用重新提交，留在这个页面就好</p>
+          <p className={styles.sub}>{t("signup.confirmingNote")}</p>
         </div>
       </AuthCard>
     );
@@ -223,42 +224,42 @@ export default function SignupPage() {
       {hasNext && (
         <div className={styles.from}>
           <Icon name="arrowRight" size={14} />
-          注册后回到刚才的页面
+          {t("signup.backAfter")}
         </div>
       )}
-      <h1 className={styles.title}>注册新企业</h1>
-      <p className={styles.sub}>你会成为这个企业的管理员</p>
+      <h1 className={styles.title}>{t("signup.title")}</h1>
+      <p className={styles.sub}>{t("signup.about")}</p>
       {err !== undefined && <AuthError error={err} />}
       <Form<Values> form={form} layout="vertical" requiredMark={false} onFinish={(v) => void submit(v)}>
-        <Form.Item name="company_name" label="企业名称" rules={[{ required: true, whitespace: true, message: "请填写企业名称" }, { max: 64, message: "最多 64 个字" }]}>
-          <Input size="large" autoComplete="organization" autoFocus placeholder="如 星河科技" />
+        <Form.Item name="company_name" label={t("signup.orgName")} rules={[{ required: true, whitespace: true, message: t("signup.enterOrgName") }, { max: 64, message: t("signup.max64") }]}>
+          <Input size="large" autoComplete="organization" autoFocus placeholder={t("signup.orgNameExample")} />
         </Form.Item>
         <Form.Item
           name="code"
-          label="企业代码（登录时要填）"
+          label={t("signup.orgCode")}
           validateTrigger={["onBlur", "onSubmit"]}
-          rules={[{ required: true, message: "请填写企业代码" }, { pattern: CODE_RE, message: "小写字母开头，可以用小写字母、数字和 -，2–32 位" }]}
-          extra={code?.ok && code.code === form.getFieldValue("code")?.trim().toLowerCase() ? <span className={styles.codeOk}>✓ 可以使用</span> : "小写字母开头，可以用小写字母、数字和 -，2–32 位；建好不能改"}
+          rules={[{ required: true, message: t("signup.enterOrgCode") }, { pattern: CODE_RE, message: t("signup.orgCodeRule") }]}
+          extra={code?.ok && code.code === form.getFieldValue("code")?.trim().toLowerCase() ? <span className={styles.codeOk}>{t("signup.available")}</span> : t("signup.orgCodeHint")}
           normalize={(v: string) => v.toLowerCase()}
         >
-          <Input size="large" className="uc-mono" placeholder="如 xinghe" onBlur={() => void checkCode()}
+          <Input size="large" className="uc-mono" placeholder={t("signup.orgCodeExample")} onBlur={() => void checkCode()}
             onChange={() => {
               setCode(null);
               form.setFields([{ name: "code", errors: [] }]);
             }}
           />
         </Form.Item>
-        <Form.Item name="admin_name" label="你的姓名" rules={[{ required: true, whitespace: true, message: "请填写姓名" }, { max: 32, message: "最多 32 个字" }]}>
+        <Form.Item name="admin_name" label={t("signup.yourName")} rules={[{ required: true, whitespace: true, message: t("signup.enterYourName") }, { max: 32, message: t("signup.max32") }]}>
           <Input size="large" autoComplete="name" />
         </Form.Item>
-        <Form.Item name="account" label="账号" rules={[{ required: true, message: "请填写账号" }]} extra="小写字母、数字、点、下划线，3–32 位">
+        <Form.Item name="account" label={t("common.account")} rules={[{ required: true, message: t("signup.enterAccount") }]} extra={t("signup.accountRule")}>
           <Input size="large" autoComplete="username" />
         </Form.Item>
         <Form.Item
           name="password"
-          label="密码"
+          label={t("common.password")}
           style={{ marginBottom: 14 }}
-          rules={[{ required: true, message: "请设置密码" }, { validator: (_, v: string) => (rules.every((r) => r.ok(v ?? "")) ? Promise.resolve() : Promise.reject(new Error("密码不符合要求"))) }]}
+          rules={[{ required: true, message: t("signup.setPassword") }, { validator: (_, v: string) => (rules.every((r) => r.ok(v ?? "")) ? Promise.resolve() : Promise.reject(new Error(t("signup.weakPassword")))) }]}
         >
           <Input.Password size="large" autoComplete="new-password" onChange={(e) => setPw(e.target.value)} />
         </Form.Item>
@@ -272,12 +273,12 @@ export default function SignupPage() {
         </div>
         <Form.Item
           name="password2"
-          label="再输一次"
+          label={t("signup.repeatPassword")}
           dependencies={["password"]}
           rules={[
-            { required: true, message: "请再输一次密码" },
+            { required: true, message: t("signup.enterAgain") },
             ({ getFieldValue }) => ({
-              validator: (_, v: string) => (!v || v === getFieldValue("password") ? Promise.resolve() : Promise.reject(new Error("两次输入不一致"))),
+              validator: (_, v: string) => (!v || v === getFieldValue("password") ? Promise.resolve() : Promise.reject(new Error(t("password.mismatch")))),
             }),
           ]}
         >
@@ -287,22 +288,19 @@ export default function SignupPage() {
           <Form.Item
             name="accept_terms"
             valuePropName="checked"
-            rules={[{ validator: (_, v: boolean) => (v ? Promise.resolve() : Promise.reject(new Error("请先阅读并同意服务条款"))) }]}
+            rules={[{ validator: (_, v: boolean) => (v ? Promise.resolve() : Promise.reject(new Error(t("signup.acceptTerms")))) }]}
           >
             <Checkbox>
-              我已阅读并同意
-              <a href={terms} target="_blank" rel="noreferrer">
-                服务条款
-              </a>
+              <Rich>{t.rich("signup.agree", { a: (said) => <a href={terms} target="_blank" rel="noreferrer">{said}</a> })}</Rich>
             </Checkbox>
           </Form.Item>
         )}
         <Button type="primary" htmlType="submit" size="large" block loading={busy}>
-          创建企业
+          {t("signup.create")}
         </Button>
       </Form>
       <div className={styles.signup}>
-        已经有企业了？<Link href={withNext("/login")}>去登录</Link>
+        <Rich>{t.rich("signup.haveOrg", { a: (said) => <Link href={withNext("/login")}>{said}</Link> })}</Rich>
       </div>
     </AuthCard>
   );

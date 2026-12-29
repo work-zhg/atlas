@@ -9,7 +9,7 @@ from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from atlas_base import utcnow
+from atlas_base import said, utcnow
 from atlas_tenancy import SystemReason, TenantScope
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..audit import AuditLog
 from ..db.models import AnyService, AnyTool, McpPlatformService, McpService
 from ..errors import Conflict, Forbidden, Invalid
+from ..i18n import t
 from ..params import DISCOVERY_TIMEOUT_S, gateway_config
 from ..settings import GatewaySettings
 from ..upstream import DiscoveryFailed, UpstreamUnavailable
@@ -55,7 +56,7 @@ def _http_url(value: Any, label: str, *, required: bool = True) -> str:
         return ""
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.netloc:
-        raise Invalid(f"{label}要以 http:// 或 https:// 开头")
+        raise Invalid(t("service.badUrl", label=label))
     return url
 
 
@@ -64,23 +65,23 @@ def validate_connection(kind: str, raw: Mapping[str, Any]) -> dict[str, Any]:
     if kind == ServiceKind.MCP:
         transport = str(raw.get("transport") or "streamable")
         if transport not in TRANSPORTS:
-            raise Invalid("传输只能是 streamable（Streamable HTTP）或 sse（旧版协议）")
-        return {"url": _http_url(raw.get("url"), "MCP Server 地址"), "transport": transport}
+            raise Invalid(t("service.badTransport"))
+        return {"url": _http_url(raw.get("url"), t("service.mcpUrl")), "transport": transport}
     if kind == ServiceKind.REST:
         return {
             "base_url": _http_url(raw.get("base_url"), "Base URL"),
-            "spec_url": _http_url(raw.get("spec_url"), "OpenAPI 地址", required=False),
+            "spec_url": _http_url(raw.get("spec_url"), t("service.openApiUrl"), required=False),
         }
     if kind == ServiceKind.GRPC:
         address = str(raw.get("address") or "").strip()
         if not _ADDRESS.match(address):
-            raise Invalid("gRPC 地址写成 host:port")
+            raise Invalid(t("service.grpcAddress"))
         tls = str(raw.get("tls") or "plaintext")
         if tls not in grpc_up.TLS_MODES:
-            raise Invalid("传输安全只能是 plaintext、tls、mtls")
+            raise Invalid(t("service.badSecurity"))
         discovery = str(raw.get("discovery") or "reflection")
         if discovery not in _DISCOVERY:
-            raise Invalid("方法发现只能是 reflection（服务端反射）或 descriptor（上传描述文件）")
+            raise Invalid(t("service.badDiscovery"))
         return {"address": address, "tls": tls, "discovery": discovery, "services": []}
     raise AssertionError(kind)
 
@@ -174,7 +175,7 @@ class ServiceCatalog:
             if previous is not None and previous.descriptor is not None:
                 descriptor = previous.descriptor
             else:
-                raise Invalid("请上传描述文件（FileDescriptorSet）")
+                raise Invalid(t("grpc.descriptorRequired"))
         spec = UpstreamSpec(
             kind,
             conn,
@@ -187,14 +188,14 @@ class ServiceCatalog:
         try:
             found = await self.upstream.discover(spec, timeout_s=timeout)
         except DiscoveryFailed as exc:
-            raise Invalid(str(exc), code="DISCOVERY_FAILED") from exc
+            raise Invalid(said(exc), code="DISCOVERY_FAILED") from exc
         return Preview(found, [normalize(service, t) for t in found.tools])
 
     async def _check_addresses(self, spec: UpstreamSpec) -> None:
         try:
             await self.upstream.check_addresses(spec)
         except UpstreamUnavailable as exc:
-            raise Invalid(str(exc), code="UPSTREAM_ADDRESS") from exc
+            raise Invalid(said(exc), code="UPSTREAM_ADDRESS") from exc
 
     async def register(
         self,
@@ -213,21 +214,21 @@ class ServiceCatalog:
         actor: str,
     ) -> AnyService:
         if not _SERVICE_NAME.match(name):
-            raise Invalid("服务名：小写字母开头，2–24 位小写字母、数字、连字符")
+            raise Invalid(t("service.badName"))
         existing = await self.repo.find(name)
         if existing is not None and existing.platform and not self.platform:
-            raise Conflict(f"服务名 {name} 被平台服务占用了，换一个", code="SERVICE_EXISTS")
+            raise Conflict(t("service.nameReserved", name=name), code="SERVICE_EXISTS")
         if existing is not None or (self.platform and await self._taken_by_a_tenant(name)):
             raise Conflict(
-                f"MCP 服务 {name} 已存在（服务名是工具前缀，停用后也不能复用）",
+                t("service.exists", name=name),
                 code="SERVICE_EXISTS",
             )
         if self.platform:
             if kind == ServiceKind.MCP:
-                raise Invalid("平台服务只能是 REST、gRPC 转换（工具在登记时定好，不从上游拉）")
+                raise Invalid(t("service.platformKinds"))
             visibility = "public"
         if visibility not in ("public", "private"):
-            raise Invalid("可见性只能是 public 或 private")
+            raise Invalid(t("service.badVisibility"))
         conn = validate_connection(kind, connection)
         cred = UpstreamCredential.validate(kind, credential, secret, previous=None)
         preview = await self.discover(
@@ -259,9 +260,9 @@ class ServiceCatalog:
         )
         self.session.add(row)
         await self.session.flush()
-        for t in tools:
-            t.service_uuid = row.uuid
-            self.session.add(t)
+        for tool in tools:
+            tool.service_uuid = row.uuid
+            self.session.add(tool)
         if kind == ServiceKind.MCP:
             row.fetched_at = utcnow()
             row.content_hash = content_hash(t.digest for t in tools)
@@ -288,7 +289,7 @@ class ServiceCatalog:
     async def _editable(self, name: str) -> AnyService:
         row = await self.repo.get(name)
         if row.platform and not self.platform:
-            raise Forbidden(f"{name} 是平台服务：只能由运维命令行修改")
+            raise Forbidden(t("service.platformOnly", name=name))
         return row
 
     def _audit(self, *, actor: str, action: str, target: str, **detail: Any) -> None:
@@ -309,12 +310,12 @@ class ServiceCatalog:
             ops = [by_key.get(k) for k in wanted]
             missing = [k for k, o in zip(wanted, ops, strict=True) if o is None]
             if missing:
-                raise Invalid(f"接口定义里没有这些操作：{'、'.join(missing)}")
+                raise Invalid(t("rest.operationsMissing", missing=list(missing)))
             bad = [o.key for o in ops if o is not None and o.unsupported]
             if bad:
-                raise Invalid(f"这些操作不支持转换：{'、'.join(bad)}")
+                raise Invalid(t("rest.operationsUnsupported", bad=list(bad)))
             if found.operations and not wanted:
-                raise Invalid("请至少选一个接口")
+                raise Invalid(t("rest.selectOperation"))
             return [
                 self._rest_tool(service, o.name, o.description, o.effect, o.mapping())
                 for o in ops
@@ -324,12 +325,12 @@ class ServiceCatalog:
         methods = [method_of.get(k) for k in wanted]
         missing = [k for k, m in zip(wanted, methods, strict=True) if m is None]
         if missing:
-            raise Invalid(f"描述里没有这些方法：{'、'.join(missing)}")
+            raise Invalid(t("grpc.methodsMissing", missing=list(missing)))
         bad = [m.key for m in methods if m is not None and m.unsupported]
         if bad:
-            raise Invalid(f"这些方法不支持转换：{'、'.join(bad)}")
+            raise Invalid(t("grpc.methodsUnsupported", bad=list(bad)))
         if not wanted:
-            raise Invalid("请至少选一个方法")
+            raise Invalid(t("grpc.selectMethod"))
         return [self._grpc_tool(service, m) for m in methods if m is not None]
 
     def _rest_tool(
@@ -350,7 +351,7 @@ class ServiceCatalog:
     async def update(self, name: str, changes: Mapping[str, Any], *, actor: str) -> AnyService:
         row = await self._editable(name)
         if "visibility" in changes and changes["visibility"] not in ("public", "private"):
-            raise Invalid("可见性只能是 public 或 private")
+            raise Invalid(t("service.badVisibility"))
         renamed = bool(changes.get("display_name")) and changes["display_name"] != row.display_name
         for key in ("display_name", "description", "visibility"):
             if key in changes and changes[key] is not None:
@@ -429,13 +430,13 @@ class ServiceCatalog:
     ) -> builtins.list[str]:
         row = await self._editable(name)
         if row.kind == ServiceKind.MCP:
-            raise Invalid("MCP 代理的工具从上游拉取，用「立即刷新」")
+            raise Invalid(t("service.useRefresh"))
         preview = await self.preview_of(row, descriptor=descriptor)
         existing = {t.name for t in await self.repo.tools(row, include_removed=True)}
         tools = [t for t in self._pick(row.name, preview, selected) if t.name not in existing]
-        for t in tools:
-            t.service_uuid = row.uuid
-            self.session.add(t)
+        for tool in tools:
+            tool.service_uuid = row.uuid
+            self.session.add(tool)
         if row.kind == ServiceKind.GRPC:
             row.descriptor = preview.found.descriptor
             row.connection = {**row.connection, "services": preview.found.services}
@@ -464,19 +465,21 @@ class ServiceCatalog:
     ) -> Sequence[AnyTool]:
         row = await self._editable(name)
         if row.kind != ServiceKind.REST:
-            raise Invalid("只有 REST 转换的服务能手工添加接口")
+            raise Invalid(t("tool.restOnly"))
         taken = {t.name for t in await self.repo.tools(row, include_removed=True)}
         rows = []
-        for t in tools:
-            rest_up.check_name(t.name)
-            if not t.description.strip():
-                raise Invalid("请填写描述")
-            if t.effect not in ("read", "write", "destructive"):
-                raise Invalid("副作用只能是 read、write、destructive")
-            if t.name in taken:
-                raise Conflict(f"工具名 {t.name} 已存在")
-            taken.add(t.name)
-            tool = self._rest_tool(row.name, t.name, t.description.strip(), t.effect, t.mapping)
+        for new in tools:
+            rest_up.check_name(new.name)
+            if not new.description.strip():
+                raise Invalid(t("tool.descriptionRequired"))
+            if new.effect not in ("read", "write", "destructive"):
+                raise Invalid(t("tool.badEffect"))
+            if new.name in taken:
+                raise Conflict(t("tool.nameTaken", name=new.name))
+            taken.add(new.name)
+            tool = self._rest_tool(
+                row.name, new.name, new.description.strip(), new.effect, new.mapping
+            )
             tool.service_uuid = row.uuid
             rows.append(tool)
         self.session.add_all(rows)
@@ -497,12 +500,12 @@ class ServiceCatalog:
     ) -> AnyTool:
         row = await self._editable(name)
         if row.kind == ServiceKind.MCP:
-            raise Invalid("MCP 代理的工具定义来自上游，不能在网关里改")
+            raise Invalid(t("tool.proxyReadOnly"))
         tool = await self.repo.tool(row, tool_name)
         if effect is not None and effect not in ("read", "write", "destructive"):
-            raise Invalid("副作用只能是 read、write、destructive")
+            raise Invalid(t("tool.badEffect"))
         if description is not None and not description.strip():
-            raise Invalid("描述不能为空")
+            raise Invalid(t("tool.descriptionEmpty"))
         new_desc = description.strip() if description is not None else tool.description
         new_effect = effect or tool.effect
         new_mapping: Mapping[str, Any] | None
@@ -535,7 +538,7 @@ class ServiceCatalog:
     async def delete_tool(self, name: str, tool_name: str, *, actor: str) -> None:
         row = await self._editable(name)
         if row.kind == ServiceKind.MCP:
-            raise Invalid("MCP 代理的工具来自上游，不能删除，可以停用")
+            raise Invalid(t("tool.proxyNoDelete"))
         tool = await self.repo.tool(row, tool_name)
         await self.session.delete(tool)
         await self.session.flush()

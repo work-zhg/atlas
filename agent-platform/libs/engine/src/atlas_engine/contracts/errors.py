@@ -2,14 +2,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-SYSTEM_BUSY = "系统忙不过来了，请稍后再试"
-MODEL_QUOTA = "当前模型的额度用完了（或请求太频繁），可以换一个模型，或稍后再试"
-MODEL_NO_ROUTE = "这个模型暂时用不了，可以换一个模型，或者联系模型管理员"
-MODEL_BUSY = "当前模型正忙（请求太多），请稍等一会儿再试，或者换一个模型"
-CONTEXT_TOO_LONG = (
-    "对话内容超过了当前模型能处理的长度，"
-    "请缩短这次发送的内容、新开一个对话，或换一个上下文更长的模型"
-)
+from atlas_base import SYSTEM_BUSY
+
+from ..i18n import t
+
+MODEL_QUOTA = t("model.quotaSpent")
+MODEL_NO_ROUTE = t("model.noRoute")
+MODEL_BUSY = t("model.busy")
+CONTEXT_TOO_LONG = t("model.contextTooLong")
 
 
 class EngineError(Exception):

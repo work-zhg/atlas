@@ -4,10 +4,13 @@ database_url: "postgresql+asyncpg://__HOST_IP__:5433/atlas_message"
 redis_url: "redis://__HOST_IP__:6380/0"
 # 前端与后端同源（都经 API 网关），不需要 CORS
 cors_origins: []
-# 能来调的系统：code 是它请求头里的 X-Caller-App，收到的消息投到 receive_url（集群内地址）；只发通知的不写 receive_url
+# 能来调的系统：code 是它请求头里的 X-Caller-App，收到的消息投到 receive_url（集群内地址）；只发通知的不写 receive_url。
+# name 是中文名，translations 是其他语言的名称
 systems:
   - code: atlas
     name: Agent 平台
+    translations: {en-US: Agent Platform}
     receive_url: "http://atlas-server.atlas-system.svc.cluster.local:8080/internal/bots/events"
   - code: monitoring
     name: 监控告警
+    translations: {en-US: Monitoring}

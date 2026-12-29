@@ -8,6 +8,8 @@ from atlas_servicekit import ServiceSettings
 from pydantic import Field, SecretStr
 from pydantic_settings import SettingsConfigDict
 
+from .i18n import t
+
 __all__ = ["WikiSettings", "get_settings"]
 
 
@@ -42,57 +44,57 @@ class WikiSettings(ServiceSettings):
         "http://127.0.0.1:8030",
         name="uc.base_url",
         restart=True,
-        description="用户中心的地址（授权快照、项目的数据权限、成员名单）",
+        description=t("params.userCenterUrl"),
     )
     uc_app_code: str = param(
         "wiki",
         name="uc.app_code",
         restart=True,
-        description="本应用在用户中心、代码仓库里的编码：调它们的接口时 X-Caller-App 写它",
+        description=t("params.appCode"),
     )
     uc_timeout_s: float = param(
-        10.0, name="uc.timeout_s", restart=True, gt=0, description="调用户中心的超时（秒）"
+        10.0, name="uc.timeout_s", restart=True, gt=0, description=t("params.userCenterTimeout")
     )
     authz_ttl_s: float = param(
         30.0,
         name="uc.authz_ttl_s",
         restart=True,
         ge=0,
-        description="查看用的级别缓存多久（秒）：收回只读权限最多这么久生效。修改每次当场问",
+        description=t("params.levelCache"),
     )
 
     coderepo_url: str = param(
         "http://127.0.0.1:8120",
         name="coderepo.url",
         restart=True,
-        description="代码仓库服务的地址（只在集群内）：建仓库、读写文件、设成员",
+        description=t("params.codeRepoUrl"),
     )
     coderepo_timeout_s: float = param(
         60.0,
         name="coderepo.timeout_s",
         restart=True,
         gt=0,
-        description="调代码仓库服务的超时（秒）；读大文件时是两段数据之间的间隔",
+        description=t("params.codeRepoTimeout"),
     )
     coderepo_caller: str = param(
         "coderepo",
         name="internal.coderepo_caller",
         restart=True,
-        description="推送通知的内部接口只收这个调用方（X-Caller-App）",
+        description=t("params.notifyCaller"),
     )
 
     converter_url: str = param(
         "",
         name="preview.converter_url",
         restart=True,
-        description="文档转换组件 Gotenberg 的地址：把 Word、PPT 转成 PDF。空 = 没有，不能预览",
+        description=t("params.gotenbergUrl"),
     )
 
     mail_domain: str = param(
         "users.atlas.internal",
         name="commit.mail_domain",
         restart=True,
-        description="提交记录里作者邮箱的域名：用平台内部的地址，不用真实邮箱",
+        description=t("params.mailDomain"),
     )
 
     def oss_login(self) -> tuple[str, str] | None:

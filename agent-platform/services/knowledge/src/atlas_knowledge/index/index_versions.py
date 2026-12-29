@@ -11,6 +11,7 @@ from ..access.permission import DatasetAccess
 from ..dataset.events import DatasetCreated, DatasetDeleted, MetadataFieldDefined
 from ..db.models import Dataset, IndexVersion
 from ..errors import Conflict, Invalid, NotFound
+from ..i18n import t
 from ..runtime import Runtime
 from .repository import IndexRepository
 from .vdb import collection_name, shared_collection_name
@@ -68,7 +69,7 @@ class IndexVersions:
     async def get(self, ds: Dataset, version_uuid: UUID) -> IndexVersion:
         v = await self._repo.version(version_uuid)
         if v is None or v.dataset_uuid != ds.uuid:
-            raise NotFound("索引版本不存在")
+            raise NotFound(t("index.missing"))
         return v
 
     async def create(
@@ -81,7 +82,7 @@ class IndexVersions:
     ) -> IndexVersion:
         access.require_admin()
         if await self._repo.building(access.ds.uuid):
-            raise Conflict("已有正在构建的索引版本，请等它完成或删除后再建")
+            raise Conflict(t("index.building"))
         impl = await asyncio.to_thread(self._rt.registry.embedding, provider, model)
         return await self._build(
             access.ds, provider, model, impl.dim, auto_activate=auto_activate, by=access.p.uid
@@ -149,7 +150,7 @@ class IndexVersions:
         if v.status == "active":
             return v
         if v.status not in ("ready", "retired"):
-            raise Invalid(f"版本状态为 {v.status}，构建完成（ready）或已退役的版本才能切换")
+            raise Invalid(t("index.cantSwitch", status=v.status))
         await self.switch(self._s, access.ds, v)
         await self._s.flush()
         return v
@@ -157,7 +158,7 @@ class IndexVersions:
     async def delete(self, access: DatasetAccess, v: IndexVersion) -> None:
         access.require_admin()
         if v.status == "active":
-            raise Invalid("不能删除正在使用的版本")
+            raise Invalid(t("index.inUse"))
         if v.status == "deleted":
             return
         await self._rt.vectors.for_version(v).delete()
@@ -180,7 +181,7 @@ class IndexVersions:
     @staticmethod
     async def switch(session: AsyncSession, ds: Dataset, version: IndexVersion) -> None:
         if version.status not in ("ready", "retired", "active"):
-            raise ValueError(f"版本状态为 {version.status}，不能切换")
+            raise ValueError(t("index.notSwitchable", status=version.status))
         for v in await WriteTargets.live(session, ds):
             if v.status == "active" and v.uuid != version.uuid:
                 v.retire()

@@ -35,6 +35,7 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
+from ..i18n import t
 from ..providers.llm.model_platform import ParamValue
 
 AgentStatus = Literal["draft", "enabled", "archived"]
@@ -83,7 +84,7 @@ class ModelSpecIn(BaseModel):
         kept = {k: v for k, v in value.items() if v is not None}
         for key, item in kept.items():
             if not isinstance(item, str | int | float | bool) or len(key) > 64:
-                raise ValueError(f"参数 {key} 的值只能是数字、文字或真假")
+                raise ValueError(t("model.badParam", key=key))
         return kept
 
     def to_engine(self) -> ModelSpec:
@@ -112,7 +113,7 @@ class SkillRefIn(BaseModel):
 
     def to_engine(self) -> SkillRefSpec:
         if self.version is None:
-            raise InvalidSpec(f"技能 {self.slug} 没有钉死版本号", skill=self.slug)
+            raise InvalidSpec(t("skill.notPinned", slug=self.slug), skill=self.slug)
         return SkillRefSpec(slug=self.slug, version=self.version)
 
 

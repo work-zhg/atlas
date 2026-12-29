@@ -6,6 +6,8 @@ import type { Agent, Page, ThreadCreate } from "@atlas/chat-ui/src/api/types";
 import { useAtlasHttp } from "@atlas/chat-ui/src/client";
 import { ApiError, typedHttp, type ClientConfig } from "@atlas/web-core";
 
+import { t } from "@/i18n";
+
 export type {
   ChangeList as DeviceChanges,
   DeviceChoiceOut as DeviceChoice,
@@ -149,13 +151,13 @@ export async function uploadThreadFile(
     const query = { path: `uploads/${file.name}` };
     return (await typedHttp<paths>(client).putFile(`/v1/threads/${threadId}/files`, file.body, query)).path;
   } catch (e) {
-    throw new Error(`「${file.name}」上传失败：${(e as Error).message}`);
+    throw new Error(t("files.uploadFailed", { name: file.name, reason: (e as Error).message }));
   }
 }
 
 export function withAttachments(text: string, paths: string[]): string {
   if (paths.length === 0) return text;
-  return `${text}\n\n附件：\n${paths.map((p) => `- ${p}`).join("\n")}`;
+  return t("chat.withAttachments", { text, paths: paths.map((p) => `- ${p}`).join("\n") });
 }
 
 export function useWorkspaceOverview(enabled = true) {

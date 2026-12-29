@@ -75,6 +75,16 @@ def test_process_spec(tmp_path: Path) -> None:
     assert "ATLAS_BROWSER_VIEW_KEY" not in spec.env()
 
 
+@pytest.mark.parametrize(("given", "locale"), [("en-US", "en-US"), ("", "zh-CN")])
+def test_pages_open_in_the_language_of_the_person(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, given: str, locale: str
+) -> None:
+    monkeypatch.setenv("ATLAS_LOCALE", given)
+    spec = ProcessSpec(paths=Paths(tmp_path), view_key=None, chromium="c")
+    assert f"--lang={locale}" in spec.chromium_args()
+    assert spec.env()["LANGUAGE"] == locale.replace("-", "_")
+
+
 def test_device_spec_listens_on_unix_sockets_and_keeps_chrome_sandbox(tmp_path: Path) -> None:
     spec = ProcessSpec(
         paths=Paths(tmp_path),

@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 
 from pydantic import SecretStr
 
+from ..i18n import t
 from ..sandbox.base.execution.ports import SandboxExec
 from ..sandbox.base.execution.values import CommandGone, CommandSpec
 from ..sandbox.provisioning.model import SandboxRef
@@ -55,7 +56,7 @@ class ViewKey:
 
     def secret_for(self, sandbox_uuid: UUID) -> str:
         if not self._secret:
-            raise BrowserNotConfigured("没有配置画面密钥（BROWSER_VIEW_SECRET）")
+            raise BrowserNotConfigured(t("browser.noViewSecret"))
         digest = hmac.new(self._secret, str(sandbox_uuid).encode(), hashlib.sha256).digest()
         return base64.urlsafe_b64encode(digest).decode().rstrip("=")
 
@@ -155,15 +156,15 @@ class DaemonClient:
             while (status := await self._exec.status(sid, cmd_id)).running:
                 if time.monotonic() > deadline:
                     await self._exec.interrupt(sid, cmd_id)
-                    raise DaemonError(f"浏览器守护的命令 {args[0]} 超时")
+                    raise DaemonError(t("browser.daemonTimeout", args=args[0]))
                 await asyncio.sleep(self._poll_s)
             output = await self._output(ref, cmd_id)
         except CommandGone as exc:
-            raise DaemonError(f"浏览器守护的命令 {args[0]} 没有结果（沙箱重启过）") from exc
+            raise DaemonError(t("browser.daemonNoResult", args=args[0])) from exc
         result = _last_json(output)
         if status.exit_code != 0:
             reason = result.get("error") or output.decode(errors="replace")[-300:].strip()
-            raise DaemonError(f"浏览器守护的命令 {' '.join(args[:2])} 失败：{reason}")
+            raise DaemonError(t("browser.daemonFailed", args=" ".join(args[:2]), reason=reason))
         return result
 
     async def _output(self, ref: SandboxRef, cmd_id: str) -> bytes:
@@ -193,7 +194,7 @@ class DaemonClient:
         finally:
             files.close()
         if data is None:
-            raise DaemonError("浏览器守护没有写出结果文件")
+            raise DaemonError(t("browser.daemonNoFile"))
         return data
 
 

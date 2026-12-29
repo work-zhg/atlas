@@ -17,6 +17,7 @@ import { Tag } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { PersonCell, StatusTag } from "@/components/common";
 import { useUserActions } from "@/components/userActions";
 import { api } from "@/lib/api";
@@ -39,12 +40,12 @@ export default function DigitalPage() {
   return (
     <>
       <PageHead
-        title="数字员工"
-        sub="由来源应用自动创建和维护：智能体平台给每个智能体建一个；MCP 网关给每个 Key 也建一个，只用来授权 MCP 服务，所以同一个智能体会有两行。数字员工不能登录、不在组织架构里；权限只来自直接授给它的角色和岗位，授给部门的对它不生效。"
+        title={t("common.digitalEmployees")}
+        sub={t("digital.about")}
       />
       <ListToolbar>
-        <SearchInput placeholder="搜索名称、账号" value={typed} onChange={setTyped} />
-        <CountFilter value={status} onChange={setStatus} options={[tab("all", "全部"), tab("active", "正常"), tab("disabled", "已停用")]} />
+        <SearchInput placeholder={t("digital.search")} value={typed} onChange={setTyped} />
+        <CountFilter value={status} onChange={setStatus} options={[tab("all", t("common.all")), tab("active", t("common.normal")), tab("disabled", t("common.disabled"))]} />
       </ListToolbar>
       <DataTable<Person>
         rowKey="id"
@@ -52,36 +53,36 @@ export default function DigitalPage() {
         error={list.error}
         onRetry={() => void list.refetch()}
         dataSource={list.data?.items ?? []}
-        empty={q || status !== "all" ? "没有符合条件的数字员工" : "还没有数字员工：在智能体平台新建智能体以后会自动出现"}
+        empty={q || status !== "all" ? t("digital.noMatch") : t("digital.none")}
         onOpen={(u) => router.push(`/digital/${u.id}`)}
         pagination={pagination(list.data?.total)}
         columns={[
-          { title: "数字员工", render: (_, u) => <PersonCell digital name={u.name} account={u.account} /> },
+          { title: t("common.digitalEmployee"), render: (_, u) => <PersonCell digital name={u.name} account={u.account} /> },
           {
-            title: "负责人",
+            title: t("dept.leader"),
             render: (_, u) =>
               u.owner ? (
                 <span className="uc-row">
                   <PersonAvatar name={u.owner.name} size={22} />
                   {u.owner.name}
-                  {u.owner.status === "disabled" && <Tag color="warning">负责人已停用</Tag>}
+                  {u.owner.status === "disabled" && <Tag color="warning">{t("digital.ownerDisabled")}</Tag>}
                 </span>
               ) : (
                 "—"
               ),
           },
-          { title: "来源应用", render: (_, u) => u.source_app?.name ?? "—" },
-          { title: "说明", minWidth: 160, render: (_, u) => u.description || <span className="uc-muted">—</span> },
-          { title: "岗位", minWidth: 120, render: (_, u) => u.positions?.join("、") || <span className="uc-muted">—</span> },
-          { title: "状态", render: (_, u) => <StatusTag status={u.status} /> },
+          { title: t("digital.sourceApp"), render: (_, u) => u.source_app?.name ?? "—" },
+          { title: t("common.notes"), minWidth: 160, render: (_, u) => u.description || <span className="uc-muted">—</span> },
+          { title: t("position.title"), minWidth: 120, render: (_, u) => u.positions?.join(t("common.listSeparator")) || <span className="uc-muted">—</span> },
+          { title: t("common.status"), render: (_, u) => <StatusTag status={u.status} /> },
           {
             title: "",
             align: "right",
             render: (_, u) => (
               <RowActions
                 items={[
-                  can("user:disable") && u.status === "disabled" && { key: "enable", label: "启用", primary: true, onClick: () => void actions.enable(u) },
-                  can("user:disable") && u.status !== "disabled" && { key: "disable", label: "停用", danger: true, onClick: () => actions.disable(u) },
+                  can("user:disable") && u.status === "disabled" && { key: "enable", label: t("common.enable"), primary: true, onClick: () => void actions.enable(u) },
+                  can("user:disable") && u.status !== "disabled" && { key: "disable", label: t("common.disable"), danger: true, onClick: () => actions.disable(u) },
                 ]}
               />
             ),

@@ -9,6 +9,8 @@ from pydantic import SecretStr
 from pydantic_settings import SettingsConfigDict
 from sqlalchemy import make_url
 
+from .i18n import t
+
 __all__ = ["LogLevel", "Login", "ServiceSettings", "repo_root"]
 
 _MIGRATE_DIR = "atlas-migrate"
@@ -52,14 +54,12 @@ class ServiceSettings(AppSettings):
     redis_password: SecretStr | None = None
 
     #: 日志级别；改了几秒生效
-    log_level: LogLevel = param(
-        "INFO", name="log.level", description="日志级别。平时 INFO；查问题时调到 DEBUG，查完调回来"
-    )
+    log_level: LogLevel = param("INFO", name="log.level", description=t("param.logLevel"))
     #: 只调某个模块
     log_modules: dict[str, str] = param(
         {},
         name="log.modules",
-        description='单独调某个模块，如 {"atlas_report.query": "DEBUG"}。没写的跟 log.level',
+        description=t("param.logLevels"),
     )
 
     def database_login(self) -> Login | None:

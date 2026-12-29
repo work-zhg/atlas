@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { Markdown } from "@atlas/chat-ui";
 import { ApiError, apiUrl, goLogin, send } from "@atlas/web-core";
 
+import { t } from "@/i18n";
 import { API_ROOT, client } from "@/lib/api";
 
 const MARKDOWN = /\.(md|markdown)$/i;
@@ -50,7 +51,7 @@ export function FileViewer({ processId, path }: { processId: string; path: strin
     staleTime: 5_000,
     retry: false,
   });
-  if (kind === "other") return <div className="pcard sm muted">这种文件不能直接预览，点右上角「下载」</div>;
+  if (kind === "other") return <div className="pcard sm muted">{t("view.cantPreview")}</div>;
   if (q.isPending) return <Spin style={{ display: "block", margin: "80px auto" }} />;
   if (q.error) return <div className="pcard sm muted">{errorText(q.error)}</div>;
   const buf = q.data;
@@ -60,13 +61,13 @@ export function FileViewer({ processId, path }: { processId: string; path: strin
   return (
     <>
       {!text.trim() ? (
-        <div className="pcard sm muted">（空文件）</div>
+        <div className="pcard sm muted">{t("view.emptyFile")}</div>
       ) : kind === "markdown" ? (
         <Markdown className="mdoc">{text}</Markdown>
       ) : (
         <pre className="codedoc">{text}</pre>
       )}
-      {cut && <div className="xs faint" style={{ marginTop: 8 }}>文件太大，只显示了前 2 MB，完整内容请下载</div>}
+      {cut && <div className="xs faint" style={{ marginTop: 8 }}>{t("view.partial")}</div>}
     </>
   );
 }

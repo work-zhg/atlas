@@ -8,6 +8,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..errors import NotFound
+from ..i18n import t
 from ..settings import MessageSettings
 from .codes import CODE_LENGTH, VerifyCodes
 from .model import Contact
@@ -76,7 +77,7 @@ class AccountService:
 
     async def unlink(self, uid: str, channel: str) -> None:
         if not await self._unlink(uid, channel):
-            raise NotFound("ACCOUNT_NOT_LINKED", "该渠道账号尚未验证")
+            raise NotFound("ACCOUNT_NOT_LINKED", t("account.notLinked"))
 
     async def _unlink(self, uid: str, channel: str) -> bool:
         done = await self._session.execute(

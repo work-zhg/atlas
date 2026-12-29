@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..common import require_text
 from ..db.models import Tenant
 from ..errors import Conflict, Invalid, NotFound
+from ..i18n import t
 from ..kernel.audit import Actor, record
 from ..kernel.tenancy import platform_scope
 from ..states import TenantStatus
@@ -71,10 +72,10 @@ _IN_STATE: dict[TenantState, Callable[[datetime], ColumnElement[bool]]] = {
 
 
 async def get_tenant(session: AsyncSession, uuid: UUID) -> Tenant:
-    t = (await session.execute(select(Tenant).where(Tenant.uuid == uuid))).scalar_one_or_none()
-    if t is None:
-        raise NotFound("TENANT_NOT_FOUND", "租户不存在")
-    return t
+    tenant = (await session.execute(select(Tenant).where(Tenant.uuid == uuid))).scalar_one_or_none()
+    if tenant is None:
+        raise NotFound("TENANT_NOT_FOUND", t("tenant.notFound"))
+    return tenant
 
 
 async def find_by_code(session: AsyncSession, code: str | None) -> Tenant | None:
@@ -95,7 +96,7 @@ def check_code(code: str) -> str:
     if not TENANT_CODE_RE.match(code):
         raise Invalid(
             "VALIDATION_FAILED",
-            "企业代码：小写字母开头，小写字母、数字与 -，2–32 位",
+            t("tenant.codeFormat"),
             field="code",
         )
     return code
@@ -107,9 +108,9 @@ def check_quota(value: Any) -> int | None:
     try:
         n = int(value)
     except (TypeError, ValueError) as exc:
-        raise Invalid("VALIDATION_FAILED", "人员配额必须是正整数", field="max_users") from exc
+        raise Invalid("VALIDATION_FAILED", t("tenant.limitFormat"), field="max_users") from exc
     if n <= 0:
-        raise Invalid("VALIDATION_FAILED", "人员配额必须是正整数", field="max_users")
+        raise Invalid("VALIDATION_FAILED", t("tenant.limitFormat"), field="max_users")
     return n
 
 
@@ -123,10 +124,10 @@ class TenantDirectory:
             return await get_tenant(self.session, uuid)
 
     async def editable(self, uuid: UUID) -> Tenant:
-        t = await self.get(uuid)
-        if t.status == TenantStatus.CLOSED:
-            raise Conflict("TENANT_CLOSED", "企业已关闭，不能再改")
-        return t
+        tenant = await self.get(uuid)
+        if tenant.status == TenantStatus.CLOSED:
+            raise Conflict("TENANT_CLOSED", t("tenant.closed"))
+        return tenant
 
     async def all(self) -> list[Tenant]:
         with platform_scope(self.session):
@@ -185,50 +186,56 @@ class TenantDirectory:
             )
 
     async def update(self, uuid: UUID, data: dict[str, Any]) -> Tenant:
-        t = await self.editable(uuid)
+        tenant = await self.editable(uuid)
         changes: dict[str, Any] = {}
         if "name" in data:
-            name = require_text(data["name"], "name", "租户名称", 64)
-            if name != t.name:
-                changes["name"] = [t.name, name]
-                t.name = name
+            name = require_text(data["name"], "name", t("tenant.name"), 64)
+            if name != tenant.name:
+                changes["name"] = [tenant.name, name]
+                tenant.name = name
         if "max_users" in data:
-            t.max_users = check_quota(data["max_users"])
-            changes["max_users"] = t.max_users
+            tenant.max_users = check_quota(data["max_users"])
+            changes["max_users"] = tenant.max_users
         if "expires_at" in data:
             if data["expires_at"] is not None:
-                t.assert_not_system("设到期时间")
-            t.expires_at = data["expires_at"]
-            changes["expires_at"] = t.expires_at.isoformat() if t.expires_at else None
+                tenant.assert_not_system(t("tenant.actionSetExpiry"))
+            tenant.expires_at = data["expires_at"]
+            changes["expires_at"] = tenant.expires_at.isoformat() if tenant.expires_at else None
         if changes:
-            t.version += 1
+            tenant.version += 1
             record(
-                self.session, self.actor, "tenant.update", "tenant", t.uuid, t.name, changes=changes
+                self.session,
+                self.actor,
+                "tenant.update",
+                "tenant",
+                tenant.uuid,
+                tenant.name,
+                changes=changes,
             )
         await self.session.flush()
-        return t
+        return tenant
 
     async def block(self, uuid: UUID) -> Tenant:
-        t = await self.editable(uuid)
-        t.assert_not_system("停用")
-        return await self._set_status(t, TenantStatus.SUSPENDED, "tenant.block")
+        tenant = await self.editable(uuid)
+        tenant.assert_not_system(t("app.actionDisable"))
+        return await self._set_status(tenant, TenantStatus.SUSPENDED, "tenant.block")
 
     async def unblock(self, uuid: UUID) -> Tenant:
-        t = await self.editable(uuid)
-        return await self._set_status(t, TenantStatus.ACTIVE, "tenant.unblock")
+        tenant = await self.editable(uuid)
+        return await self._set_status(tenant, TenantStatus.ACTIVE, "tenant.unblock")
 
-    async def _set_status(self, t: Tenant, status: TenantStatus, action: str) -> Tenant:
-        if t.status != status:
+    async def _set_status(self, tenant: Tenant, status: TenantStatus, action: str) -> Tenant:
+        if tenant.status != status:
             record(
                 self.session,
                 self.actor,
                 action,
                 "tenant",
-                t.uuid,
-                t.name,
-                changes={"status": [t.status, status]},
+                tenant.uuid,
+                tenant.name,
+                changes={"status": [tenant.status, status]},
             )
-            t.status = status
-            t.version += 1
+            tenant.status = status
+            tenant.version += 1
         await self.session.flush()
-        return t
+        return tenant

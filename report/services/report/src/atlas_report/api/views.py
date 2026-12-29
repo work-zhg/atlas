@@ -18,6 +18,7 @@ from ..datasets import (
     TimeGrain,
 )
 from ..datasets.expr import ExprError
+from ..naming import PRESETS
 from ..query import StructuredQuery
 
 __all__ = [
@@ -61,8 +62,8 @@ def connection_view(c: Connection, datasets: int | None = None) -> ConnectionOut
     hidden = c.provided
     return {
         "conn_uuid": str(c.conn_uuid),
-        "name": c.name,
-        "description": c.description,
+        "name": c.shown,
+        "description": c.about,
         "kind": DbKind(c.kind),
         "kind_text": KIND_TEXT[DbKind(c.kind)],
         "source": ConnSource(c.source),
@@ -77,7 +78,7 @@ def connection_view(c: Connection, datasets: int | None = None) -> ConnectionOut
         "server_version": c.server_version,
         "writable": c.writable,
         "status": ConnStatus(c.status),
-        "status_reason": c.status_reason,
+        "status_reason": c.problem,
         "checked_at": iso(c.checked_at),
         "created_by": c.created_by,
         "created_at": iso(c.created_at),
@@ -114,8 +115,8 @@ def _dataset_head(
 ) -> DatasetHead:
     return {
         "dataset_uuid": str(d.dataset_uuid),
-        "name": d.name,
-        "description": d.description,
+        "name": d.shown,
+        "description": PRESETS.shown(d.description, d.preset),
         "conn_uuid": str(d.conn_uuid),
         "conn_name": conn_name,
         "source": DatasetSource(d.source),
@@ -183,7 +184,7 @@ class DatasetOut(DatasetHead):
 def dataset_view(
     d: Dataset, caller: Caller, *, conn_name: str | None = None, owner_name: str | None = None
 ) -> DatasetOut:
-    labels = {f.code: f.label for f in d.fields}
+    labels = {f.code: PRESETS.shown(f.label, d.preset) for f in d.fields}
     metrics: list[DatasetMetric] = []
     for m in d.metrics:
         try:
@@ -199,12 +200,12 @@ def dataset_view(
         metrics.append(
             {
                 "metric_uuid": str(m.metric_uuid),
-                "name": m.name,
+                "name": PRESETS.shown(m.name, d.preset),
                 "data_type": DataType(m.data_type),
                 "expr": m.expr_text,
                 "display": display,
                 "rollup": Rollup(m.rollup) if m.rollup else None,
-                "description": m.description,
+                "description": PRESETS.shown(m.description, d.preset),
                 "cols": cols,
                 "error": error,
                 "warnings": warnings,
@@ -217,7 +218,7 @@ def dataset_view(
         "fields": [
             {
                 "code": f.code,
-                "label": f.label,
+                "label": labels[f.code],
                 "kind": FieldKind(f.kind),
                 "hidden": f.hidden,
                 "order_by": f.order_by,
@@ -309,12 +310,12 @@ class ChartOut(TypedDict):
     position: int
 
 
-def chart_view(c: Chart) -> ChartOut:
+def chart_view(c: Chart, preset: str | None = None) -> ChartOut:
     return {
         "chart_uuid": str(c.chart_uuid),
-        "title": c.title,
+        "title": PRESETS.shown(c.title, preset),
         "query": StructuredQuery.model_validate(c.query),
-        "view": c.view,
+        "view": PRESETS.shown_in(c.view, preset),
         "width": c.width,
         "height": c.height,
         "card_style": c.card_style,
@@ -327,6 +328,7 @@ class DashboardBriefOut(TypedDict):
     name: str
     description: str | None
     group: str | None
+    group_title: str | None
     status: Status
     owner_uid: str
     owner_name: str
@@ -350,9 +352,10 @@ def dashboard_view(
 ) -> DashboardBriefOut:
     return {
         "dashboard_uuid": str(d.dashboard_uuid),
-        "name": d.name,
-        "description": d.description,
+        "name": d.shown,
+        "description": PRESETS.shown(d.description, d.preset),
         "group": d.group_name,
+        "group_title": PRESETS.shown(d.group_name, d.preset),
         "status": Status(d.status),
         "owner_uid": d.owner_uid,
         "owner_name": owner_name or d.owner_uid,
@@ -394,12 +397,12 @@ def dashboard_detail(
     return {
         **dashboard_view(d, caller, starred=starred, owner_name=owner_name),
         "style": d.style or {},
-        "charts": [chart_view(c) for c in d.charts],
+        "charts": [chart_view(c, d.preset) for c in d.charts],
         "filters": [
             {
                 "filter_uuid": str(f.filter_uuid),
                 "kind": FilterKind(f.kind),
-                "title": f.title,
+                "title": PRESETS.shown(f.title, d.preset),
                 "field_code": f.field_code,
                 "props": f.props or {},
                 "links": f.links or {},

@@ -2,18 +2,21 @@ from __future__ import annotations
 
 import logging
 from collections.abc import AsyncIterator
+from enum import StrEnum
 from typing import Any
 
 import httpx
 import pytest
-from atlas_base import SYSTEM_BUSY, AppError, current_context
+from atlas_base import SYSTEM_BUSY, AppError, RequestContext, current_context, entering
 from atlas_servicekit import ErrorBody, ErrorCatalog, install, internal_client
 from atlas_servicekit.http import observed_transport
+from atlas_servicekit.i18n import t
+from atlas_servicekit.validation import said_fields
 from fastapi import APIRouter, FastAPI, HTTPException, WebSocket
 from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
 from prometheus_client import REGISTRY
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 RID = "0123456789abcdef0123456789abcdef"
@@ -327,3 +330,122 @@ async def test_a_read_on_a_dropped_connection_is_asked_once_more(
         else:
             assert (await client.request(method, "http://x/")).status_code == 200
     assert asked == [method] * tries
+
+
+def test_errors_speak_the_language_of_the_request() -> None:
+    client = build()
+    english = client.get("/raise/upstream", headers={"Accept-Language": "en-US"}).json()
+    assert english["message"] == "The system is busy. Please try again later."
+    assert client.get("/raise/upstream").json()["message"] == SYSTEM_BUSY
+    unsupported = client.get("/nowhere", headers={"Accept-Language": "fr-FR"}).json()
+    assert unsupported["message"] == "没有这个地址"
+
+
+def spoken_api() -> APIRouter:
+    router = APIRouter(prefix="/spoken")
+    note = t("field.required")
+
+    @router.get("/awaited")
+    async def awaited() -> dict[str, Any]:
+        return {"note": note, "rows": [{"why": note, "n": 1}, {"why": "用户写的", "n": 2}]}
+
+    @router.get("/called")
+    def called() -> list[str]:
+        return [note]
+
+    @router.get("/file")
+    async def file() -> StreamingResponse:
+        return StreamingResponse(iter([b"raw"]), media_type="text/plain")
+
+    return router
+
+
+def test_answers_speak_the_language_of_the_request() -> None:
+    outer = APIRouter()
+    outer.include_router(spoken_api())
+    english = {"Accept-Language": "en-US"}
+    for _ in range(2):
+        app = FastAPI()
+        app.include_router(outer, prefix="/v1")
+        install(app)
+        client = TestClient(app)
+        assert client.get("/v1/spoken/awaited", headers=english).json() == {
+            "note": "Required",
+            "rows": [{"why": "Required", "n": 1}, {"why": "用户写的", "n": 2}],
+        }
+        assert client.get("/v1/spoken/awaited").json()["note"] == "必填"
+        assert client.get("/v1/spoken/called", headers=english).json() == ["Required"]
+        assert client.get("/v1/spoken/file", headers=english).text == "raw"
+        described = client.get("/openapi.json").json()["paths"]["/v1/spoken/called"]["get"]
+        assert described["summary"] == "Called"
+
+
+def test_untranslated_errors_stay_chinese() -> None:
+    r = build().get("/raise/taken", headers={"Accept-Language": "en-US"})
+    assert r.json()["message"] == "已经有同名的，换个名字"
+
+
+@pytest.mark.parametrize(
+    ("sent", "chinese", "english"),
+    [
+        ({}, "必填", "Required"),
+        ({"count": "x"}, "要填整数", "Must be a whole number"),
+    ],
+)
+def test_validation_messages_are_translated(
+    sent: dict[str, Any], chinese: str, english: str
+) -> None:
+    client = build()
+    assert client.post("/v1/boards", json=sent).json()["details"]["errors"][0]["msg"] == chinese
+    r = client.post("/v1/boards", json=sent, headers={"Accept-Language": "en-US"}).json()
+    assert r["details"]["errors"][0]["msg"] == english
+    assert r["message"] == "Some fields are invalid"
+
+
+class Level(StrEnum):
+    READ = "read"
+    WRITE = "write"
+
+
+class Grant(BaseModel):
+    level: Level
+    name: str = Field(max_length=3)
+    days: int = Field(default=1, ge=1)
+
+    @field_validator("name")
+    @classmethod
+    def plain(cls, value: str) -> str:
+        if value == "bad":
+            raise ValueError(t("field.tooShort", min_length=value))
+        return value
+
+
+def test_each_kind_of_mistake_says_what_is_expected() -> None:
+    with pytest.raises(ValidationError) as caught:
+        Grant.model_validate({"level": "own", "name": "abcd", "days": 0})
+    said = [e["msg"] for e in said_fields(caught.value.errors())]
+    assert said == ["只能是 'read'、'write'", "最多 3 个字符", "不能小于 1"]
+    with entering(RequestContext(RID, locale="en-US")):
+        said = [e["msg"] for e in said_fields(caught.value.errors())]
+    assert said == ["Must be 'read', 'write'", "At most 3 characters", "Must be at least 1"]
+
+
+def test_our_own_validators_keep_their_words() -> None:
+    with pytest.raises(ValidationError) as caught:
+        Grant.model_validate({"level": "read", "name": "bad"})
+    assert [e["msg"] for e in said_fields(caught.value.errors())] == ["至少 bad 个字符"]
+
+
+async def test_calls_to_our_own_services_carry_the_language() -> None:
+    seen: list[str | None] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers.get("accept-language"))
+        return httpx.Response(200)
+
+    with entering(RequestContext(RID, locale="en-US")):
+        async with internal_client(
+            "uc-test", "http://uc/", transport=httpx.MockTransport(answer)
+        ) as client:
+            await client.get("/v1/x")
+    assert seen == ["en-US"]

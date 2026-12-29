@@ -4,6 +4,7 @@ import { copyText, DataTable, Icon } from "@atlas/ui";
 import { App as AntdApp, Button, Modal, Tooltip } from "antd";
 import { Component, memo, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 
+import { t } from "../../i18n";
 import { cannotDraw, chartLabel, chartTable, chartTitle, chartTsv } from "../../lib/chart";
 import type { ChartSnapshot } from "../../lib/events";
 import styles from "../chat.module.css";
@@ -35,13 +36,13 @@ export function ChartCard({ chart }: { chart: ChartSnapshot }) {
   };
 
   const copy = async (text: string) => {
-    if (await copyText(text)) message.success("已复制");
-    else message.warning("复制失败，请手动复制");
+    if (await copyText(text)) message.success(t("common.copied"));
+    else message.warning(t("chart.copyFailed"));
   };
 
   const download = () => {
     const name = instance.current?.downloadImage?.(title);
-    if (!name) message.warning("图还没画好，稍后再试");
+    if (!name) message.warning(t("chart.notReady"));
   };
 
   return (
@@ -52,7 +53,7 @@ export function ChartCard({ chart }: { chart: ChartSnapshot }) {
           {title}
         </span>
         <span className={styles.chartMeta}>
-          {chartLabel(chart)} · {chart.rows} 行
+          {t("chart.rows", { chart: chartLabel(chart), count: chart.rows })}
         </span>
         <span className={styles.chartActions}>
           <ChartActions
@@ -70,7 +71,7 @@ export function ChartCard({ chart }: { chart: ChartSnapshot }) {
       {failure && (
         <div className={styles.chartFailure} role="status">
           <Icon name="warn" size={13} />
-          <span>这张图显示不出来（{failure}）。数据还在，下面是数据表。</span>
+          <span>{t("chart.failed", { failure })}</span>
           {!guard && (
             <Button
               size="small"
@@ -80,7 +81,7 @@ export function ChartCard({ chart }: { chart: ChartSnapshot }) {
                 setView("chart");
               }}
             >
-              重试
+              {t("common.retry")}
             </Button>
           )}
         </div>
@@ -136,33 +137,33 @@ function ChartActions({
     <>
       {drawable && (
         <Button size="small" type="text" onClick={() => onView(view === "chart" ? "table" : "chart")}>
-          {view === "chart" ? "查看数据" : "看图"}
+          {view === "chart" ? t("chart.viewData") : t("chart.viewChart")}
         </Button>
       )}
       {view === "table" && (
         <Button size="small" type="text" onClick={() => onCopy(chartTsv(chart))}>
-          复制表格
+          {t("chart.copyTable")}
         </Button>
       )}
       {drawable && view === "chart" && (
-        <Tooltip title="下载图片">
-          <Button size="small" type="text" aria-label="下载图片" icon={<Icon name="download" size={14} />} onClick={onDownload} />
+        <Tooltip title={t("chart.downloadImage")}>
+          <Button size="small" type="text" aria-label={t("chart.downloadImage")} icon={<Icon name="download" size={14} />} onClick={onDownload} />
         </Tooltip>
       )}
       {!readOnly && (
-        <Tooltip title="复制配置（ant-design-charts）">
+        <Tooltip title={t("chart.copyConfigHint")}>
           <Button
             size="small"
             type="text"
-            aria-label="复制配置"
+            aria-label={t("chart.copyConfig")}
             icon={<Icon name="copy" size={14} />}
             onClick={() => onCopy(JSON.stringify(chart.config, null, 2))}
           />
         </Tooltip>
       )}
       {!readOnly && drawable && (
-        <Tooltip title="放大">
-          <Button size="small" type="text" aria-label="放大" icon={<Icon name="expand" size={14} />} onClick={() => onEnlarge()} />
+        <Tooltip title={t("chart.enlarge")}>
+          <Button size="small" type="text" aria-label={t("chart.enlarge")} icon={<Icon name="expand" size={14} />} onClick={() => onEnlarge()} />
         </Tooltip>
       )}
     </>
@@ -202,9 +203,9 @@ function ChartView({
       (loaded) => {
         if (!alive) return;
         if (loaded[chart.kind]) setLib(loaded);
-        else failRef.current(`图表库里没有 ${chart.kind}`);
+        else failRef.current(t("chart.noSuchKind", { kind: chart.kind }));
       },
-      () => alive && failRef.current("图表库加载失败"),
+      () => alive && failRef.current(t("chart.libraryFailed")),
     );
     return () => {
       alive = false;
@@ -215,12 +216,12 @@ function ChartView({
     return (
       <div className={styles.chartLoading} style={{ height }}>
         <span className={styles.spin} />
-        正在画图…
+        {t("chart.drawing")}
       </div>
     );
   }
   return (
-    <ChartBoundary onError={() => failRef.current("渲染出错")}>
+    <ChartBoundary onError={() => failRef.current(t("chart.renderError"))}>
       <Plot Comp={lib[chart.kind]!} props={props} />
     </ChartBoundary>
   );

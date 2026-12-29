@@ -11,6 +11,7 @@ from ..access import AccessPolicy, required_level
 from ..audit import AuditLog
 from ..errors import Forbidden, Invalid, NotFound, Upstream
 from ..gateway import CallFailed, SystemOut, proxy_rule, sent_as_is, stamp_of
+from ..i18n import t
 from ..tenants import BackfillOut, TenantOps
 from .deps import CatalogDep, ClientDep, PrincipalDep, SessionDep, SettingsDep, TenantWriteDep
 
@@ -60,14 +61,16 @@ async def proxy(
 ) -> Response:
     entry = client.registry.get(system)
     if entry is None:
-        raise NotFound("SYSTEM_NOT_FOUND", f"没有登记系统 {system}")
+        raise NotFound("SYSTEM_NOT_FOUND", t("system.notRegistered", system=system))
     method = request.method.upper()
     sub = "/" + path.lstrip("/")
     if not sent_as_is(sub):
-        raise Invalid("BAD_PATH", "路径里不能有点段、? 或 #")
+        raise Invalid("BAD_PATH", t("request.badPath"))
     rule = proxy_rule(entry, method, sub)
     if rule is None:
-        raise Forbidden("NOT_ALLOWED", f"{entry.name} 的 {method} {sub} 不能从这里调")
+        raise Forbidden(
+            "NOT_ALLOWED", t("request.notAllowed", entry_name=entry.name, method=method, sub=sub)
+        )
     module = catalog.for_proxy(entry, rule)
     AccessPolicy.require(p, module, required_level(entry, method, sub))
     write = method != "GET"

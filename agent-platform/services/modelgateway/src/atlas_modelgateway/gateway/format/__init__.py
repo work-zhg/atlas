@@ -6,7 +6,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
+from atlas_base import said
 
+from ...i18n import t
 from ...provider import Op, ProviderCatalog, ProviderDialect
 from ...shared.kernel import (
     Entry,
@@ -115,8 +117,11 @@ class PathChooser:
             raise UpstreamError(
                 UpstreamFailure(
                     FailureKind.OVERLOADED,
-                    f"账号没有能接 {entry} 入口请求的地址"
-                    f"（登记了 {', '.join(map(str, route.account.endpoints)) or '无'}）",
+                    t(
+                        "route.noEntryAddress",
+                        entry=str(entry),
+                        formats=[str(f) for f in route.account.endpoints] or t("route.none"),
+                    ),
                 )
             )
         fmt, converter = target
@@ -206,8 +211,11 @@ class FormatGateway:
         if routes and not usable:
             raise GatewayError(
                 ErrorCategory.FORMAT_UNSUPPORTED,
-                f"模型 {model} 没有 {_LABEL[entry.wire]} 格式的线路，这个接口不转换格式；"
-                "对话请改用通用接口 /universal/v1/messages（按 Anthropic 格式传，网关按线路转换）",
+                t(
+                    "route.noNativeFormat",
+                    model=model,
+                    label=_LABEL[entry.wire],
+                ),
                 no_retry=True,
             )
         if summary is not None and summary.has_documents and entry is Entry.UNIVERSAL:
@@ -215,7 +223,10 @@ class FormatGateway:
             if usable and not doc_usable:
                 raise GatewayError(
                     ErrorCategory.BEYOND_CAPABILITY,
-                    f"模型 {model} 当前的线路是 OpenAI 格式，不支持直接读取 PDF 等二进制文档",
+                    t(
+                        "route.noBinaryDocuments",
+                        model=model,
+                    ),
                     no_retry=True,
                 )
             return doc_usable
@@ -252,7 +263,12 @@ class FormatGateway:
         if op is None:
             raise UpstreamError(
                 UpstreamFailure(
-                    FailureKind.OVERLOADED, f"{path.upstream} 格式的账号做不了{interface.label}"
+                    FailureKind.OVERLOADED,
+                    t(
+                        "route.noInterface",
+                        format=str(path.upstream),
+                        interface=interface.label,
+                    ),
                 )
             )
         url = dialect.url(path.upstream, path.base_url, op, plan.upstream_model)
@@ -348,4 +364,4 @@ async def _account_secret(route: Route) -> str:
     try:
         return await route.account.secret.reveal()
     except SecretUnavailable as exc:
-        raise UpstreamError(UpstreamFailure(FailureKind.OVERLOADED, str(exc))) from exc
+        raise UpstreamError(UpstreamFailure(FailureKind.OVERLOADED, said(exc))) from exc

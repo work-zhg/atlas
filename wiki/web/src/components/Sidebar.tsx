@@ -6,6 +6,7 @@ import { Button, Dropdown, Spin, type MenuProps } from "antd";
 import Link from "next/link";
 import { type ReactNode, useMemo, useState } from "react";
 
+import { t } from "@/i18n";
 import { useProjects, useSearch } from "@/lib/hooks";
 import { baseOf, fileHref } from "@/lib/paths";
 import type { Project, Tree, WikiFile } from "@/lib/types";
@@ -20,7 +21,7 @@ function ProjectSwitch({ project }: { project: Project }) {
   const [open, setOpen] = useState(false);
   const projects = useProjects("all", "", 1);
   const items: MenuProps["items"] = [
-    { key: "all", icon: <Icon name="grid" size={14} />, label: <Link href="/">全部项目</Link> },
+    { key: "all", icon: <Icon name="grid" size={14} />, label: <Link href="/">{t("project.all")}</Link> },
     { type: "divider" },
     ...(projects.data?.items ?? []).map((p) => ({
       key: p.id,
@@ -30,7 +31,7 @@ function ProjectSwitch({ project }: { project: Project }) {
   ];
   return (
     <Dropdown trigger={["click"]} open={open} onOpenChange={setOpen} menu={{ items, selectedKeys: [project.id], onClick: () => setOpen(false), className: styles.projects }}>
-      <button type="button" className={styles.project} aria-label="切换项目">
+      <button type="button" className={styles.project} aria-label={t("project.switch")}>
         <span className="wk-cut">{project.name}</span>
         {project.visibility === "private" && <Icon name="lock" size={13} />}
         <Icon name="down" size={14} />
@@ -88,10 +89,10 @@ function Hits({ project, q }: { project: string; q: string }) {
   if (search.isLoading) return <Spin style={{ display: "block", margin: "40px auto" }} />;
   const hits = search.data?.pages.flatMap((p) => p.items) ?? [];
   const indexing = search.data?.pages.at(-1)?.indexing;
-  if (!hits.length) return <div className={styles.nothing}>{indexing ? "正在建立搜索，请稍后再试" : "没有符合条件的文件"}</div>;
+  if (!hits.length) return <div className={styles.nothing}>{indexing ? t("search.building") : t("project.noFileMatch")}</div>;
   return (
     <>
-      {indexing && <div className={styles.nothing}>正在建立搜索，结果不完整</div>}
+      {indexing && <div className={styles.nothing}>{t("search.partial")}</div>}
       {hits.map((h) => (
         <Link key={h.path} href={fileHref(project, h.path)} className={styles.hit}>
           <span className="wk-row">
@@ -139,26 +140,26 @@ export function Sidebar({ project, settings, tree, current, onNewChat, onUpload 
           <ProjectSwitch project={project} />
           {settings}
         </div>
-        <SearchInput value={typed} onChange={setTyped} width="100%" placeholder="搜索文件" aria-label="搜索文件" />
+        <SearchInput value={typed} onChange={setTyped} width="100%" placeholder={t("search.files")} aria-label={t("search.files")} />
       </div>
-      <nav className={styles.tree} aria-label="文件目录">
+      <nav className={styles.tree} aria-label={t("file.tree")}>
         {q ? (
           <Hits project={project.id} q={q} />
         ) : (
           <>
             <div className={styles.treeHead}>
-              文件
+              {t("common.file")}
               {tree?.edit.allowed && (
                 <Dropdown
                   trigger={["click"]}
                   menu={{
                     items: [
-                      { key: "chat", icon: <Icon name="spark" size={14} />, label: "在对话中新建", onClick: onNewChat },
-                      { key: "upload", icon: <Icon name="upload" size={14} />, label: "上传文件", onClick: onUpload },
+                      { key: "chat", icon: <Icon name="spark" size={14} />, label: t("file.newInChat"), onClick: onNewChat },
+                      { key: "upload", icon: <Icon name="upload" size={14} />, label: t("file.upload"), onClick: onUpload },
                     ],
                   }}
                 >
-                  <Button type="text" size="small" icon={<Icon name="plus" size={15} />} aria-label="新建或上传" title="新建或上传" />
+                  <Button type="text" size="small" icon={<Icon name="plus" size={15} />} aria-label={t("file.newOrUpload")} title={t("file.newOrUpload")} />
                 </Dropdown>
               )}
             </div>

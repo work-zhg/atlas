@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal, NotRequired, TypedDict
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from atlas_base import dump_all, load_all, localize_all
+from pydantic import BaseModel, Field, field_serializer
+from pydantic_core import to_jsonable_python
 
 
 class EventType(StrEnum):
@@ -115,6 +118,19 @@ class TraceEvent(BaseModel):
     depth: int = Field(default=0, ge=0, description="0=主 agent，1=子 agent，前端缩进用")
     data: dict[str, Any] = Field(default_factory=dict)
     source_seq: int | None = Field(default=None, exclude=True)
+
+    @field_serializer("data")
+    def _shown(self, data: dict[str, Any]) -> dict[str, Any]:
+        return localize_all(data)
+
+    def to_store(self) -> str:
+        kept = self.model_dump(mode="json", exclude={"data"})
+        return json.dumps({**kept, "data": to_jsonable_python(dump_all(self.data))})
+
+    @classmethod
+    def from_store(cls, saved: str | bytes) -> TraceEvent:
+        event = cls.model_validate_json(saved)
+        return event.model_copy(update={"data": load_all(event.data)})
 
     @property
     def is_terminal(self) -> bool:

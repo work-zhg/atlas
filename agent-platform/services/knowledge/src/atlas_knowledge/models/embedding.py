@@ -9,6 +9,7 @@ import numpy as np
 from atlas_appconfig import ConfigKey
 
 from ..errors import Invalid
+from ..i18n import t
 from .llm import Breaker
 
 __all__ = [
@@ -25,9 +26,7 @@ DEFAULT_EMBEDDING_MODEL = ConfigKey(
     "embedding.default_model",
     str,
     default="",
-    description=(
-        "新建知识库默认的向量模型（模型平台上的名字，如 qwen3-embedding-4b）；空 = 镜像里的本地模型"
-    ),
+    description=(t("param.defaultEmbedding")),
 )
 
 
@@ -121,7 +120,7 @@ class ModelHub:
                     **self._remote_cfg("embedding"),
                 )
             else:
-                raise Invalid(f"不支持的向量模型提供方：{provider}")
+                raise Invalid(t("model.badEmbedder", provider=provider))
             self._embeddings[key] = impl
             return impl
 
@@ -145,7 +144,7 @@ class ModelHub:
                     **self._remote_cfg("rerank"),
                 )
             else:
-                raise Invalid(f"不支持的重排提供方：{provider}")
+                raise Invalid(t("model.badReranker", provider=provider))
             self._rerankers[key] = impl
             return impl
 
@@ -155,10 +154,7 @@ class ModelHub:
     def _remote_cfg(self, kind: str) -> dict[str, Any]:
         cfg = self._remote.get(kind) or {}
         if not cfg.get("base_url"):
-            client = (
-                "ATLAS_KB_EMBEDDING_CLIENT" if kind == "embedding" else "ATLAS_KB_RERANK_CLIENT"
-            )
-            raise Invalid(f"远程模型要经模型平台（ATLAS_KB_MODEL_PLATFORM_URL 与 {client}）")
+            raise Invalid(t("model.noPlatform"))
         return cfg
 
     def register_embedding(self, impl: EmbeddingModel) -> None:

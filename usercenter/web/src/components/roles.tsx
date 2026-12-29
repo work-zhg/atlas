@@ -1,10 +1,11 @@
 "use client";
 
-import { DataTable, ErrorBox, errorText, Icon, PAGE_SIZE, RowActions, usePaging } from "@atlas/ui";
+import { DataTable, ErrorBox, errorText, Icon, PAGE_SIZE, RowActions, usePaging, Rich } from "@atlas/ui";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Checkbox, Empty, Form, Input, Modal, Select, Space, Tabs, Tag } from "antd";
 import { useEffect, useMemo, useState } from "react";
 
+import { t } from "@/i18n";
 import { AppIcon, PersonCell, StatusTag } from "@/components/common";
 import { GrantToModal, useGrantMutations } from "@/components/grantActions";
 import { api } from "@/lib/api";
@@ -51,27 +52,27 @@ export function RoleForm({
     }
   }
   return (
-    <Modal open title={mode === "edit" ? `编辑角色 · ${role?.name}` : mode === "copy" ? `复制角色 · ${role?.name}` : "新建角色"} onCancel={onClose} onOk={() => form.submit()} okText="保存">
-      <Form form={form} layout="vertical" onFinish={submit} initialValues={mode === "edit" ? role ?? {} : mode === "copy" ? { name: `${role?.name}（副本）`, description: role?.description } : {}}>
+    <Modal open title={mode === "edit" ? t("role.editTitle", { name: role?.name }) : mode === "copy" ? t("role.copyTitle", { name: role?.name }) : t("role.new")} onCancel={onClose} onOk={() => form.submit()} okText={t("common.save")}>
+      <Form form={form} layout="vertical" onFinish={submit} initialValues={mode === "edit" ? role ?? {} : mode === "copy" ? { name: t("role.copyName", { name: role?.name }), description: role?.description } : {}}>
         {app ? (
           <div className="uc-muted" style={{ marginBottom: 12 }}>
-            所属应用：{app.name}（角色只能包含该应用的操作与菜单）
+            {t("role.appIs", { name: app.name })}
           </div>
         ) : (
-          <Form.Item name="app_id" label="所属应用" extra="角色只能包含该应用的操作与菜单，创建后不能换应用" rules={[{ required: true, message: "请选择应用" }]}>
-            <Select options={(apps ?? []).map((a) => ({ value: a.id, label: a.name }))} placeholder="选择应用" />
+          <Form.Item name="app_id" label={t("role.app")} extra={t("role.appNote")} rules={[{ required: true, message: t("role.enterApp") }]}>
+            <Select options={(apps ?? []).map((a) => ({ value: a.id, label: a.name }))} placeholder={t("role.chooseApp")} />
           </Form.Item>
         )}
-        <Form.Item name="name" label="角色名称" rules={[{ required: true }]}>
+        <Form.Item name="name" label={t("role.name")} rules={[{ required: true }]}>
           <Input maxLength={32} />
         </Form.Item>
-        <Form.Item name="code" label="角色编码" extra="全局唯一，各应用以编码识别角色，创建后不可修改" rules={mode === "edit" ? [] : [{ required: true, pattern: /^[A-Z][A-Z0-9_]{1,31}$/, message: "大写字母开头，大写字母、数字、下划线" }]}>
+        <Form.Item name="code" label={t("role.code")} extra={t("role.codeNote")} rules={mode === "edit" ? [] : [{ required: true, pattern: /^[A-Z][A-Z0-9_]{1,31}$/, message: t("position.codeRule") }]}>
           <Input disabled={mode === "edit"} />
         </Form.Item>
-        <Form.Item name="description" label="说明">
+        <Form.Item name="description" label={t("common.notes")}>
           <Input maxLength={200} />
         </Form.Item>
-        {mode === "copy" && <Alert type="info" showIcon message="将复制操作与菜单，不复制授权。" />}
+        {mode === "copy" && <Alert type="info" showIcon message={t("role.copyNote")} />}
       </Form>
     </Modal>
   );
@@ -111,7 +112,7 @@ export function RoleDetail({ app, roleId, onEdit, onDeleted }: { app: AppInfo; r
   const refreshLists = () => (qc.invalidateQueries({ queryKey: ["app", app.id] }), qc.invalidateQueries({ queryKey: ["roles"] }));
   const save = useMutation({
     mutationFn: (kind: "operations" | "menus") => api.put(`/roles/${roleId}/${kind}`, { ids: kind === "operations" ? opIds : menuIds }),
-    onSuccess: () => (qc.invalidateQueries({ queryKey: ["role", roleId] }), refreshLists(), message.success("已保存；拥有者的权限随之更新")),
+    onSuccess: () => (qc.invalidateQueries({ queryKey: ["role", roleId] }), refreshLists(), message.success(t("role.savedNote"))),
     onError: (e) => message.error(errorText(e)),
   });
   if (!r) return role.error ? <ErrorBox error={role.error} onRetry={() => void role.refetch()} /> : <Card loading />;
@@ -119,11 +120,11 @@ export function RoleDetail({ app, roleId, onEdit, onDeleted }: { app: AppInfo; r
   async function remove() {
     const pre = await api.del(`/roles/${roleId}`, { dry_run: true });
     modal.confirm({
-      title: `删除角色 · ${r!.name}`,
-      content: `将撤销 ${pre.grants} 条授权${pre.positions.length ? `，并从岗位 ${pre.positions.join("、")} 的默认角色中移除` : ""}；目前 ${pre.holders} 人拥有该角色。`,
-      okText: "删除",
+      title: t("role.deleteTitle", { name: r!.name }),
+      content: t("role.deleteEffect", { grants: pre.grants, more: pre.positions.length ? t("role.deleteFromPositions", { positions: pre.positions.join(t("common.listSeparator")) }) : "", holders: pre.holders }),
+      okText: t("common.delete"),
       okButtonProps: { danger: true },
-      onOk: async () => (await api.del(`/roles/${roleId}`), refreshLists(), onDeleted(), message.success("已删除")),
+      onOk: async () => (await api.del(`/roles/${roleId}`), refreshLists(), onDeleted(), message.success(t("common.deleted"))),
     });
   }
 
@@ -132,19 +133,19 @@ export function RoleDetail({ app, roleId, onEdit, onDeleted }: { app: AppInfo; r
   const saveBar = (kind: "operations" | "menus") =>
     editable ? (
       <div className="uc-row" style={{ marginTop: 12 }}>
-        <span className="uc-sub">保存后，拥有该角色的 {holders.data?.total ?? 0} 人在应用下次刷新授权时生效</span>
+        <span className="uc-sub">{t("role.saveEffect", { total: holders.data?.total ?? 0 })}</span>
         <div className="uc-grow" />
         <Button type="primary" onClick={() => save.mutate(kind)} loading={save.isPending}>
-          保存
+          {t("common.save")}
         </Button>
       </div>
     ) : (
       <div className="uc-sub" style={{ marginTop: 12 }}>
         {r.is_builtin
-          ? "内置角色随版本发布，不能修改"
+          ? t("role.builtInFixed")
           : r.shared
-            ? "应用内置角色由运营中心维护，所有租户共用；可以复制成本租户的角色再改"
-            : "你只能查看角色；修改需要「管理角色」权限"}
+            ? t("role.builtInShared")
+            : t("role.viewOnly")}
       </div>
     );
 
@@ -155,7 +156,7 @@ export function RoleDetail({ app, roleId, onEdit, onDeleted }: { app: AppInfo; r
           <div className="uc-row" style={{ flexWrap: "wrap" }}>
             <span style={{ fontSize: 18, fontWeight: 650 }}>{r.name}</span>
             <span className="uc-mono uc-muted">{r.code}</span>
-            {(r.is_builtin || r.shared) && <Tag>内置</Tag>}
+            {(r.is_builtin || r.shared) && <Tag>{t("common.builtIn")}</Tag>}
           </div>
           <div className="uc-row uc-sub" style={{ marginTop: 4 }}>
             <AppIcon app={app} size={18} />
@@ -165,9 +166,9 @@ export function RoleDetail({ app, roleId, onEdit, onDeleted }: { app: AppInfo; r
         </div>
         <RowActions
           items={[
-            editable && { key: "edit", label: "编辑", primary: true, onClick: () => onEdit("edit") },
-            can("role:manage") && { key: "copy", label: "复制", primary: true, onClick: () => onEdit("copy") },
-            editable && { key: "del", label: "删除", danger: true, onClick: () => void remove() },
+            editable && { key: "edit", label: t("common.edit"), primary: true, onClick: () => onEdit("edit") },
+            can("role:manage") && { key: "copy", label: t("common.copy"), primary: true, onClick: () => onEdit("copy") },
+            editable && { key: "del", label: t("common.delete"), danger: true, onClick: () => void remove() },
           ]}
         />
       </div>
@@ -176,7 +177,7 @@ export function RoleDetail({ app, roleId, onEdit, onDeleted }: { app: AppInfo; r
         items={[
           {
             key: "ops",
-            label: `操作权限 ${opIds.length}`,
+            label: t("role.ops", { count: opIds.length }),
             children: (
               <>
                 {modules.map(([mod, list]) => (
@@ -200,14 +201,14 @@ export function RoleDetail({ app, roleId, onEdit, onDeleted }: { app: AppInfo; r
                     </div>
                   </div>
                 ))}
-                {!modules.length && <Empty description="该应用还没有登记操作" />}
+                {!modules.length && <Empty description={t("role.noOps")} />}
                 {saveBar("operations")}
               </>
             ),
           },
           {
             key: "menus",
-            label: `菜单权限 ${menuIds.length}`,
+            label: t("role.menus", { count: menuIds.length }),
             children: (
               <>
                 {menuList.map((m) => {
@@ -223,15 +224,15 @@ export function RoleDetail({ app, roleId, onEdit, onDeleted }: { app: AppInfo; r
                           setMenuIds(e.target.checked ? [...new Set([...menuIds, ...ids])] : menuIds.filter((x) => !ids.includes(x)));
                         }}
                       >
-                        {m.type === "dir" ? <b>{m.name}</b> : m.name} {m.path && <span className="uc-mono uc-muted">{m.path}</span>} {m.type === "dir" && <Tag>目录</Tag>}
-                        {m.is_public && <Tag color="green">公共</Tag>}
+                        {m.type === "dir" ? <b>{m.name}</b> : m.name} {m.path && <span className="uc-mono uc-muted">{m.path}</span>} {m.type === "dir" && <Tag>{t("common.directory")}</Tag>}
+                        {m.is_public && <Tag color="green">{t("role.public")}</Tag>}
                       </Checkbox>
                     </div>
                   );
                 })}
-                {!menuList.length && <Empty description="该应用还没有菜单" />}
+                {!menuList.length && <Empty description={t("role.noMenus")} />}
                 <div className="uc-sub" style={{ marginTop: 8 }}>
-                  公共菜单所有人可见，无需绑定；目录只在至少有一个可见子菜单时显示。
+                  {t("role.menusNote")}
                 </div>
                 {saveBar("menus")}
               </>
@@ -239,17 +240,17 @@ export function RoleDetail({ app, roleId, onEdit, onDeleted }: { app: AppInfo; r
           },
           {
             key: "grants",
-            label: `授权 ${grants.data?.grants.length ?? 0}`,
+            label: t("role.grants", { count: grants.data?.grants.length ?? 0 }),
             children: (
               <Space direction="vertical" size={14} style={{ width: "100%" }}>
                 <Card
                   size="small"
-                  title="直接授予的人和组织"
+                  title={t("role.directTargets")}
                   styles={{ body: { padding: 0 } }}
                   extra={
                     can("grant:manage") && (
                       <Button size="small" type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setGrantTo(true)}>
-                        授权
+                        {t("grant.action")}
                       </Button>
                     )
                   }
@@ -258,25 +259,25 @@ export function RoleDetail({ app, roleId, onEdit, onDeleted }: { app: AppInfo; r
                     inset
                     rowKey="id"
                     dataSource={grants.data?.grants ?? []}
-                    empty="还没有直接授予"
+                    empty={t("role.noDirect")}
                     columns={[
-                      { title: "对象", render: (_, g) => <span className="uc-row"><Icon name={g.subject.type === "user" ? "user" : "building"} size={14} />{g.subject.name}</span> },
-                      { title: "范围", render: (_, g) => (g.subject.type === "user" ? "本人" : g.include_sub ? "本部门及下级部门" : "仅本部门") },
-                      { title: "覆盖人数", dataIndex: "covered" },
-                      { title: "", align: "right", width: 56, render: (_, g) => can("grant:manage") && <RowActions items={[{ key: "revoke", label: "撤销", danger: true, onClick: () => grantActs.revoke(g) }]} /> },
+                      { title: t("data.target"), render: (_, g) => <span className="uc-row"><Icon name={g.subject.type === "user" ? "user" : "building"} size={14} />{g.subject.name}</span> },
+                      { title: t("common.scope"), render: (_, g) => (g.subject.type === "user" ? t("role.self") : g.include_sub ? t("role.deptAndBelow") : t("data.onlyThis")) },
+                      { title: t("role.covers"), dataIndex: "covered" },
+                      { title: "", align: "right", width: 56, render: (_, g) => can("grant:manage") && <RowActions items={[{ key: "revoke", label: t("common.revoke"), danger: true, onClick: () => grantActs.revoke(g) }]} /> },
                     ]}
                   />
                 </Card>
-                <Card size="small" title="通过岗位授予" extra={<span className="uc-sub">以下岗位的默认角色包含「{r.name}」</span>}>
+                <Card size="small" title={t("role.viaPosition")} extra={<span className="uc-sub">{t("role.viaPositionNote", { name: r.name })}</span>}>
                   {grants.data?.positions.length ? (
                     grants.data.positions.map((p) => (
                       <div key={p.id} style={{ padding: "4px 0" }}>
-                        <b>{p.name}</b>：{p.grants.map((g) => <Tag key={g.id}>{g.subject.name}</Tag>)}
-                        {!p.grants.length && <span className="uc-muted">尚未授权</span>}
+                        <Rich>{t.rich("role.positionLine", { name: <b>{p.name}</b> })}</Rich>{p.grants.map((g) => <Tag key={g.id}>{g.subject.name}</Tag>)}
+                        {!p.grants.length && <span className="uc-muted">{t("role.notGranted")}</span>}
                       </div>
                     ))
                   ) : (
-                    <span className="uc-muted">没有岗位关联该角色</span>
+                    <span className="uc-muted">{t("role.noPosition")}</span>
                   )}
                 </Card>
               </Space>
@@ -284,7 +285,7 @@ export function RoleDetail({ app, roleId, onEdit, onDeleted }: { app: AppInfo; r
           },
           {
             key: "holders",
-            label: `拥有者 ${holders.data?.total ?? 0}`,
+            label: t("role.holders", { total: holders.data?.total ?? 0 }),
             children: (
               <DataTable
                 inset
@@ -293,12 +294,12 @@ export function RoleDetail({ app, roleId, onEdit, onDeleted }: { app: AppInfo; r
                 error={holders.error}
                 onRetry={() => void holders.refetch()}
                 dataSource={holders.data?.items ?? []}
-                empty="还没有人拥有这个角色"
+                empty={t("role.noHolders")}
                 pagination={pagination(holders.data?.total)}
                 columns={[
-                  { title: "拥有者", render: (_, h) => <PersonCell name={h.user.name} account={h.user.account} extra={h.user.status === "disabled" && <StatusTag status="disabled" />} /> },
-                  { title: "部门", dataIndex: "dept" },
-                  { title: "来源", render: (_, h) => <span className="uc-muted">{h.sources.join("、")}</span> },
+                  { title: t("role.holder"), render: (_, h) => <PersonCell name={h.user.name} account={h.user.account} extra={h.user.status === "disabled" && <StatusTag status="disabled" />} /> },
+                  { title: t("common.department"), dataIndex: "dept" },
+                  { title: t("common.source"), render: (_, h) => <span className="uc-muted">{h.sources.join(t("common.listSeparator"))}</span> },
                 ]}
               />
             ),

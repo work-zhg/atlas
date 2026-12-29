@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from typing import Any, NotRequired, TypedDict
 from uuid import UUID
 
-from atlas_base import iso
+from atlas_base import iso, localize
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +14,7 @@ from ..common import Page
 from ..db.models import App, DataAcl, DataObject, DataType, DataTypeAcl, Dept, User
 from ..directory.subjects import SubjectResolver
 from ..errors import Forbidden, Invalid, NotFound
+from ..i18n import t
 from ..states import AclSource, Status, SubjectType
 from .level import GrantLevel, Level, LevelName, grant_level, highest, level_name
 from .levels import Levels
@@ -210,9 +211,9 @@ class DataPermissions:
             stmt = stmt.where(lvl.c.level.in_([Level.READ, Level.WRITE]))
         elif scope == "all":
             if not can_view_all:
-                raise Forbidden("PERMISSION_DENIED", "缺少操作权限：data:view")
+                raise Forbidden("PERMISSION_DENIED", t("operation.missingDataView"))
         else:
-            raise Invalid("VALIDATION_FAILED", "scope 只能是 mine / access / all")
+            raise Invalid("VALIDATION_FAILED", t("data.scopeInvalid"))
         if data_code:
             stmt = stmt.where(DataType.code == data_code)
         if q:
@@ -224,7 +225,7 @@ class DataPermissions:
                 stmt.order_by(DataObject.created_at.desc()).offset(page.offset).limit(page.limit)
             )
         ).all()
-        apps = {a.uuid: a.name for a in await self.session.scalars(select(App))}
+        apps = {a.uuid: a.said("name") for a in await self.session.scalars(select(App))}
         acl_of: dict[UUID, list[DataAcl]] = defaultdict(list)
         for a in await self.session.scalars(
             select(DataAcl).where(DataAcl.data_object_uuid.in_([obj.uuid for obj, _, _ in rows]))
@@ -238,7 +239,7 @@ class DataPermissions:
                 {
                     "id": str(obj.uuid),
                     "data_code": dt.code,
-                    "data_type_name": dt.name,
+                    "data_type_name": dt.said("name"),
                     "app": apps.get(dt.app_uuid),
                     "data_id": obj.data_id,
                     "data_name": obj.data_name,
@@ -324,10 +325,10 @@ class DataPermissions:
             await self.session.execute(select(DataObject).where(DataObject.uuid == obj_uuid))
         ).scalar_one_or_none()
         if obj is None:
-            raise NotFound("DATA_NOT_FOUND", "数据不存在")
+            raise NotFound("DATA_NOT_FOUND", t("data.notFound"))
         level, hits = await self.levels.of(me, obj)
         if level == 0 and not can_view_all:
-            raise Forbidden("PERMISSION_DENIED", "没有这条数据的权限")
+            raise Forbidden("PERMISSION_DENIED", t("data.noPermission"))
         return obj, level, hits
 
     async def holders(
@@ -359,7 +360,9 @@ class DataPermissions:
                         "name": users[uid].name,
                         "account": users[uid].account,
                     },
-                    "dept": depts[d] if (d := users[uid].dept_uuid) else "数字员工",
+                    "dept": depts[d]
+                    if (d := users[uid].dept_uuid)
+                    else localize(t("digital.name")),
                     "level": grant_level(highest(granted[uid])),
                     "sources": describe(granted[uid], depts),
                 }
@@ -418,7 +421,7 @@ class DataPermissions:
                     "granted_by": users[a.granted_by].name
                     if a.granted_by and a.granted_by in users
                     else None,
-                    "granted_app": app.name if a.source == AclSource.API else None,
+                    "granted_app": app.said("name") if a.source == AclSource.API else None,
                     "granted_at": iso(a.granted_at),
                 }
             )
@@ -426,8 +429,8 @@ class DataPermissions:
         return {
             "id": str(obj.uuid),
             "data_code": dt.code,
-            "data_type_name": dt.name,
-            "app": app.name,
+            "data_type_name": dt.said("name"),
+            "app": app.said("name"),
             "data_id": obj.data_id,
             "data_name": obj.data_name,
             "created_at": iso(obj.created_at),
@@ -617,7 +620,7 @@ class DataPermissions:
     ) -> dict[UUID, dict[str, AccessibleDataOut]]:
         found = await self.objects.types_of(app, data_codes)
         if len(found) != len(set(data_codes)):
-            raise NotFound("DATA_TYPE_NOT_FOUND", "数据编码不存在")
+            raise NotFound("DATA_TYPE_NOT_FOUND", t("dataType.notFound"))
         types = {t.uuid: c for c, t in found.items()}
         lv = Level.parse(min_level or "READ")
         out: dict[UUID, dict[str, AccessibleDataOut]] = {

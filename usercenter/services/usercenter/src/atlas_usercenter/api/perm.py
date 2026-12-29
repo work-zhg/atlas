@@ -22,6 +22,7 @@ from ..dataperm.read import DataDetailOut, DataHolderPageOut, DataPageOut, DataP
 from ..dataperm.type_grants import TypeGrants, TypeGrantsOut
 from ..dataperm.views import AclOut
 from ..errors import Forbidden
+from ..i18n import t
 from ..states import GrantKind, SubjectType
 from .deps import Principal, PrincipalDep, SessionDep, require
 
@@ -141,7 +142,7 @@ async def role_holders(
 @router.get("/positions")
 async def list_positions(session: SessionDep, p: PrincipalDep) -> list[PositionOut]:
     if not (p.has("position:view") or p.has("grant:view")):
-        raise Forbidden("PERMISSION_DENIED", "缺少操作权限：position:view")
+        raise Forbidden("PERMISSION_DENIED", t("operation.missingPositionView"))
     return await PositionService(session, p.actor).list()
 
 

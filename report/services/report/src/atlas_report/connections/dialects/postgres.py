@@ -9,6 +9,7 @@ from typing import Any
 
 import asyncpg
 
+from ...i18n import t
 from ..model import ConnectionSpec, DbKind, SslMode
 from .base import ColumnInfo, DbError, DbErrorKind, Dialect, Rows, SqlWriter, TableInfo
 
@@ -224,17 +225,17 @@ def _translate(exc: BaseException) -> DbError:
         exc,
         asyncpg.InvalidPasswordError | asyncpg.InvalidAuthorizationSpecificationError,
     ):
-        return DbError(DbErrorKind.AUTH_FAILED, "账号或密码错误")
+        return DbError(DbErrorKind.AUTH_FAILED, t("db.badLogin"))
     if isinstance(exc, asyncpg.InvalidCatalogNameError):
-        return DbError(DbErrorKind.NO_DATABASE, f"数据库不存在：{msg}")
+        return DbError(DbErrorKind.NO_DATABASE, t("db.noDatabase", msg=msg))
     if isinstance(exc, asyncpg.QueryCanceledError):
-        return DbError(DbErrorKind.TIMEOUT, "查询超时，已被数据库终止")
+        return DbError(DbErrorKind.TIMEOUT, t("db.killed"))
     if isinstance(exc, asyncpg.UndefinedColumnError):
         m = _UNDEFINED_COLUMN.search(msg)
         col = m.group(1).split(".")[-1] if m else None
-        return DbError(DbErrorKind.MISSING_COLUMN, f"字段不存在：{msg}", column=col)
+        return DbError(DbErrorKind.MISSING_COLUMN, t("db.noColumn", msg=msg), column=col)
     if isinstance(exc, asyncpg.UndefinedTableError):
-        return DbError(DbErrorKind.MISSING_TABLE, f"数据表不存在：{msg}")
+        return DbError(DbErrorKind.MISSING_TABLE, t("db.noTable", msg=msg))
     if isinstance(
         exc,
         OSError
@@ -244,7 +245,7 @@ def _translate(exc: BaseException) -> DbError:
         | asyncpg.ConnectionDoesNotExistError
         | asyncpg.TooManyConnectionsError,
     ):
-        return DbError(DbErrorKind.UNREACHABLE, f"连接失败：{msg}")
+        return DbError(DbErrorKind.UNREACHABLE, t("db.connectFailed", msg=msg))
     if isinstance(exc, asyncpg.PostgresError):
-        return DbError(DbErrorKind.FAILED, f"查询失败：{msg}")
-    return DbError(DbErrorKind.UNREACHABLE, f"连接失败：{msg}")
+        return DbError(DbErrorKind.FAILED, t("db.queryFailed", msg=msg))
+    return DbError(DbErrorKind.UNREACHABLE, t("db.connectFailed", msg=msg))

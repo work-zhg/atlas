@@ -14,6 +14,7 @@ from ..access import AccessControl, CallerDenied, Operation
 from ..audit import AuditAction, AuditLog, Outcome, RequestMeta
 from ..crypto import CryptoFailure, CryptoService
 from ..errors import Forbidden, KmsError, TooLarge, Unavailable
+from ..i18n import t
 from ..keys import Key
 from ..wiring import Kms
 from .deps import request_id, uuid_header
@@ -180,7 +181,7 @@ async def _answer(
                 raise CryptoFailure(
                     "DECRYPT_FAILED",
                     "malformed",
-                    "解密失败：密文格式错误、不完整或已被修改",
+                    t("crypto.decryptFailed"),
                 )
             AccessControl.authorize(
                 call.caller, key.key_uuid if key else None, item.code, call.op, mine
@@ -241,4 +242,4 @@ async def _commit(session: AsyncSession) -> None:
         await session.commit()
     except Exception as exc:
         await session.rollback()
-        raise Unavailable("AUDIT_FAILED", "审计写入失败，请求未执行") from exc
+        raise Unavailable("AUDIT_FAILED", t("crypto.auditFailed")) from exc

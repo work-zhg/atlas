@@ -3,10 +3,11 @@
 import { DataTable, errorText, RowActions, usePaging } from "@atlas/ui";
 import { App, Button, Tag } from "antd";
 
+import { t } from "@/i18n";
 import { REVISION_KIND_LABEL, SOURCE_LABEL, memoryApi, useMemoryMutation, useMemoryRevisions } from "@/api/memories";
 import type { MemoryRevision } from "@/api/types";
 
-import { localDateTime } from "./time";
+import { toMinute } from "@/lib/time";
 
 function numbers(list: number[]) {
   return list.length ? list.map((n) => `#${n}`).join(" ") : "—";
@@ -20,12 +21,12 @@ export function RevisionsTab({ onOpenEntry }: { onOpenEntry: (n: number) => void
 
   const confirmUndo = (r: MemoryRevision) =>
     modal.confirm({
-      title: "撤销这次写入？",
-      content: "新增的条目会被删除，被它取代的旧条目会恢复。",
-      okText: "撤销",
+      title: t("memory.confirmRevoke"),
+      content: t("memory.revokeNote"),
+      okText: t("common.undo"),
       onOk: () =>
         undo.mutateAsync(r.id).then(
-          () => message.success("已撤销，下一轮对话生效"),
+          () => message.success(t("memory.revoked")),
           (e: Error) => message.error(errorText(e)),
         ),
     });
@@ -37,27 +38,27 @@ export function RevisionsTab({ onOpenEntry }: { onOpenEntry: (n: number) => void
       error={revisionsQ.error}
       onRetry={() => void revisionsQ.refetch()}
       dataSource={revisionsQ.data?.data ?? []}
-      empty="还没有修订"
+      empty={t("memory.noRevisions")}
       pagination={pagination(revisionsQ.data?.total)}
       columns={[
-        { title: "时间", width: 150, render: (_, r) => localDateTime(r.created_at) },
+        { title: t("common.time"), width: 150, render: (_, r) => toMinute(r.created_at) },
         {
-          title: "操作",
+          title: t("common.actions"),
           width: 90,
           render: (_, r) => (
             <span>
               {REVISION_KIND_LABEL[r.kind]}
               {r.undone_by && (
                 <Tag style={{ marginLeft: 6 }} color="default">
-                  已撤销
+                  {t("common.undone")}
                 </Tag>
               )}
             </span>
           ),
         },
-        { title: "主题", width: 140, render: (_, r) => r.topic ?? "—" },
+        { title: t("memory.topic"), width: 140, render: (_, r) => r.topic ?? "—" },
         {
-          title: "删除",
+          title: t("common.delete"),
           render: (_, r) =>
             r.removed.length ? (
               <span>
@@ -72,7 +73,7 @@ export function RevisionsTab({ onOpenEntry }: { onOpenEntry: (n: number) => void
             ),
         },
         {
-          title: "新增 / 恢复",
+          title: t("memory.addedOrRestored"),
           render: (_, r) =>
             r.added.length ? (
               <span>
@@ -87,16 +88,16 @@ export function RevisionsTab({ onOpenEntry }: { onOpenEntry: (n: number) => void
             ),
         },
         {
-          title: "来源",
+          title: t("common.source"),
           width: 110,
           render: (_, r) => (r.source ? SOURCE_LABEL[r.source] : "—"),
         },
         {
-          title: "操作",
+          title: t("common.actions"),
           width: 80,
           render: (_, r) => (
             <RowActions
-              items={[r.kind === "write" && !r.undone_by && { key: "undo", label: "撤销", primary: true, onClick: () => confirmUndo(r) }]}
+              items={[r.kind === "write" && !r.undone_by && { key: "undo", label: t("common.undo"), primary: true, onClick: () => confirmUndo(r) }]}
             />
           ),
         },

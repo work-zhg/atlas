@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import NamedTuple, Protocol
 
+from ..i18n import t
+
 __all__ = ["CliAdapter", "CliImageMissing", "CliModel", "UnknownCli", "cli_adapter"]
 
 
@@ -20,10 +22,7 @@ class UnknownCli(Exception):
 
 class CliImageMissing(ValueError):
     def __init__(self) -> None:
-        super().__init__(
-            "平台还没有配置编程智能体的运行镜像，现在用不了。"
-            "请平台运营人员在运营中心的「系统参数」里填写 cli.default_image"
-        )
+        super().__init__(t("cli.noImage"))
 
 
 class CliAdapter(Protocol):
@@ -69,5 +68,5 @@ _ADAPTERS: dict[str, CliAdapter] = {a.cli_type: a for a in (ClaudeCode(),)}
 def cli_adapter(cli_type: str) -> CliAdapter:
     found = _ADAPTERS.get(cli_type)
     if found is None:
-        raise UnknownCli(f"不支持的 CLI 类型「{cli_type}」，可选：{'、'.join(_ADAPTERS)}")
+        raise UnknownCli(t("cli.unsupported", cli_type=cli_type, adapters=list(_ADAPTERS)))
     return found

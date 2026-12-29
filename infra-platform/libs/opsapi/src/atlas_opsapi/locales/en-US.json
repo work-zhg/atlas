@@ -1,0 +1,18 @@
+{
+  "create.appsNotList": "basics.apps must be a list of strings",
+  "create.basicsNotObject": "basics must be a JSON object",
+  "create.notJson": "The creation request is not valid JSON",
+  "create.notObject": "The creation request must be a JSON object",
+  "create.paramsNotObject": "params must be a JSON object",
+  "create.setupShape": "setup must map each setup item code to true or false",
+  "create.unknownFields": "The creation request has unknown fields: {fields}. Parameters go inside params",
+  "operator.center": "Operations Center",
+  "operator.named": "Operations: {name}",
+  "operator.opening": "Operations Center (opening an organization)",
+  "ops.notEnabled": "The operations API is not enabled because no operations key is configured",
+  "ops.notFromCenter": "This request is not from the Operations Center: {exc}",
+  "signature.badTimestamp": "The timestamp has the wrong format",
+  "signature.expired": "The signature has expired",
+  "signature.missing": "The signature is missing",
+  "signature.wrong": "The signature is wrong"
+}

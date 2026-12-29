@@ -1,0 +1,14 @@
+{
+  "en-US": {
+    "conversation": "chat",
+    "conversations": "chats",
+    "digital worker": "digital employee",
+    "digital workers": "digital employees",
+    "knowledge set": "collection",
+    "knowledge sets": "collections",
+    "log in": "sign in",
+    "log out": "sign out",
+    "login": "sign-in",
+    "logout": "sign-out"
+  }
+}

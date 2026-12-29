@@ -1,4 +1,5 @@
 import type { ToolStepsResponse } from "@atlas/api-types/agent";
+import { t } from "../i18n";
 import type { ToolCall } from "./run-reducer";
 
 export interface StepView {
@@ -41,7 +42,7 @@ export function stepView(call: ToolCall, vocab: StepVocab): StepView {
     };
   }
   if (call.mcp) {
-    return { icon: "plug", label: `调用 ${call.mcp.server} · ${call.mcp.tool}`, target: oneLine(call.argsPreview ?? "") };
+    return { icon: "plug", label: t("step.callMcp", { server: call.mcp.server, tool: call.mcp.tool }), target: oneLine(call.argsPreview ?? "") };
   }
   return { icon: "wrench", label: call.name, target: oneLine(call.argsPreview ?? "") };
 }
@@ -54,12 +55,12 @@ export function stepsTitle(calls: ToolCall[], vocab: StepVocab, live = true): st
   const running = live ? [...calls].reverse().find((c) => c.status === "running") : undefined;
   if (running) {
     const v = stepView(running, vocab);
-    return `正在${v.label}${v.target ? ` ${v.target}` : ""}…`;
+    return t("step.doing", { label: v.label, target: v.target ? ` ${v.target}` : "" });
   }
   const failed = calls.filter((c) => c.status === "error").length;
   return failed
-    ? `已完成 ${calls.length} 个步骤，${failed} 个没成功`
-    : `已完成 ${calls.length} 个步骤`;
+    ? t("step.doneWithFailures", { count: calls.length, failed })
+    : t("step.done", { count: calls.length });
 }
 
 export function stepDuration(ms: number | undefined): string {

@@ -3,12 +3,14 @@ from __future__ import annotations
 from typing import Annotated, TypedDict
 from uuid import UUID
 
+from atlas_base import Versions
 from atlas_opsapi import OpsGuard
 from atlas_tenancy import TenantScope
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, SecretStr
 
 from ..connections import ConnectionDraft, DbKind, SslMode
+from ..i18n import t
 from .deps import ReportDep, SessionDep
 
 __all__ = ["ProvidedConnectionRoutes", "router"]
@@ -17,12 +19,17 @@ __all__ = ["ProvidedConnectionRoutes", "router"]
 async def verified_provider(provider: str, request: Request, rp: ReportDep) -> str:
     key = rp.settings.provider_keys.get(provider)
     if key is None:
-        raise HTTPException(403, f"没有登记过叫 {provider} 的提供方")
+        raise HTTPException(403, t("source.unknownProvider", provider=provider))
     await OpsGuard(key.get_secret_value()).verify(request)
     return provider
 
 
 ProviderDep = Annotated[str, Depends(verified_provider)]
+
+
+class ProvidedWords(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=500)
 
 
 class ProvidedConnectionIn(BaseModel):
@@ -36,12 +43,13 @@ class ProvidedConnectionIn(BaseModel):
     account: str = Field(min_length=1, max_length=128)
     password: SecretStr
     description: str | None = Field(default=None, max_length=500)
+    translations: dict[str, ProvidedWords] = Field(default_factory=dict)
 
     model_config = {"populate_by_name": True}
 
     def draft(self) -> ConnectionDraft:
         return ConnectionDraft(
-            name=self.name,
+            name=Versions(self.name, {k: v.name for k, v in self.translations.items()}),
             kind=self.kind,
             host=self.host,
             port=self.port,
@@ -50,8 +58,14 @@ class ProvidedConnectionIn(BaseModel):
             ssl_mode=self.ssl_mode,
             account=self.account,
             password=self.password,
-            description=self.description,
+            description=self._about(),
         )
+
+    def _about(self) -> str | None:
+        if self.description is None:
+            return None
+        others = {k: v.description for k, v in self.translations.items() if v.description}
+        return Versions(self.description, others)
 
 
 class RegisteredOut(TypedDict):

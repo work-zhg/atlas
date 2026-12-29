@@ -6,6 +6,7 @@ import { saveFile } from "@atlas/web-core";
 import Link from "next/link";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { FlowHeader } from "@/components/FlowHeader";
 import { Icon, LoadError, Loading, NodeStatusTag, Page, StepNo } from "@/components/ui";
 import { describe, foldMilestones } from "@/lib/events";
@@ -28,14 +29,14 @@ export default function RecordsPage() {
       .map((e) => ({ e, m: describe(e, nameOf, nodeName), group: e.node_id ?? "" }))
       .filter((x): x is { e: (typeof x)["e"]; m: NonNullable<(typeof x)["m"]>; group: string } => !!x.m),
   ).filter(({ e, m }) => (node === "all" || (e.node_id ?? "") === node) && (!reviewOnly || m.review));
-  const groups: [string, string][] = [["", "流程"], ...nodeIds(p.structure).map((n): [string, string] => [n, nodeName(n)])];
+  const groups: [string, string][] = [["", t("flow.flow")], ...nodeIds(p.structure).map((n): [string, string] => [n, nodeName(n)])];
   const byId = Object.fromEntries(p.nodes.map((n) => [n.id, n]));
 
   const exportJson = () => {
     const blob = new Blob([JSON.stringify({ process: { code: p.code, title: p.title }, events: events.data }, null, 2)], {
       type: "application/json",
     });
-    saveFile(blob, `${p.code}-记录.json`);
+    saveFile(blob, t("trace.fileName", { code: p.code }));
   };
 
   return (
@@ -46,14 +47,14 @@ export default function RecordsPage() {
           style={{ width: 160 }}
           value={node}
           onChange={setNode}
-          options={[{ value: "all", label: "全部步骤" }, ...nodeIds(p.structure).map((n) => ({ value: n, label: `${no[n]} ${nodeName(n)}` }))]}
+          options={[{ value: "all", label: t("trace.allSteps") }, ...nodeIds(p.structure).map((n) => ({ value: n, label: `${no[n]} ${nodeName(n)}` }))]}
         />
         <Checkbox checked={reviewOnly} onChange={(e) => setReviewOnly(e.target.checked)}>
-          只看评审
+          {t("trace.reviewsOnly")}
         </Checkbox>
         <span className="sp" />
         <Button icon={<Icon name="download" size={14} />} onClick={exportJson}>
-          导出
+          {t("trace.export")}
         </Button>
       </div>
       <div className="card pad">
@@ -88,7 +89,7 @@ export default function RecordsPage() {
                   ))}
               </div>
             ))}
-          {!rows.length && <div className="sm muted">没有这类记录</div>}
+          {!rows.length && <div className="sm muted">{t("trace.none")}</div>}
         </div>
       </div>
     </Page>

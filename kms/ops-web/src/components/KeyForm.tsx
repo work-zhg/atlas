@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { App, AutoComplete, Button, Form, Input, Select } from "antd";
 import { useRouter } from "next/navigation";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { callerProblem, KEY_RE, OP_OPTIONS } from "@/lib/format";
 import type { KeySummary, Op } from "@/lib/types";
@@ -31,48 +32,48 @@ export function KeyForm({ initial, callers, onClose }: { initial: Pick<KeySummar
     onSuccess: (k) => {
       qc.setQueryData(["key", k.id], k);
       void qc.invalidateQueries({ queryKey: ["keys"] });
-      message.success(initial ? "已保存" : "已创建");
+      message.success(initial ? t("common.saved") : t("common.created"));
       onClose();
       if (!initial) router.push(`/keys/${k.id}`);
     },
   });
 
   return (
-    <FormDrawer title={initial ? "编辑密钥" : "新建密钥"} okText={initial ? "保存" : "创建"} busy={save.isPending} onClose={onClose} onSubmit={() => form.submit()}>
+    <FormDrawer title={initial ? t("key.edit") : t("key.new")} okText={initial ? t("common.save") : t("common.create")} busy={save.isPending} onClose={onClose} onSubmit={() => form.submit()}>
       <ErrorBox error={save.error} />
       <Form form={form} layout="vertical" initialValues={initial ?? { callers: [{ code: "", ops: ["encrypt", "decrypt"] }] }} onFinish={(v) => save.mutate(v)}>
         <Form.Item
           name="code"
-          label="密钥编码"
-          tooltip="创建后不可修改"
+          label={t("key.code")}
+          tooltip={t("common.cantChangeLater")}
           rules={[
-            { required: true, message: "请输入密钥编码" },
-            { pattern: KEY_RE, message: "只支持小写字母、数字、点和连字符" },
+            { required: true, message: t("key.enterCode") },
+            { pattern: KEY_RE, message: t("key.codeRule") },
           ]}
         >
-          <Input className="ops-mono" maxLength={64} disabled={!!initial} placeholder="例如：teamflow.webhook" />
+          <Input className="ops-mono" maxLength={64} disabled={!!initial} placeholder={t("key.codeExample")} />
         </Form.Item>
-        <Form.Item name="purpose" label="用途" rules={[{ required: true, whitespace: true, message: "请输入用途" }]}>
-          <Input maxLength={200} placeholder="例如：应用的 Webhook 签名密钥" />
+        <Form.Item name="purpose" label={t("key.purpose")} rules={[{ required: true, whitespace: true, message: t("key.enterPurpose") }]}>
+          <Input maxLength={200} placeholder={t("key.purposeExample")} />
         </Form.Item>
         {!initial && (
-          <Form.Item label="授权应用" required style={{ marginBottom: 0 }}>
+          <Form.Item label={t("key.callers")} required style={{ marginBottom: 0 }}>
             <Form.List name="callers">
               {(rows, { add, remove }) => (
                 <>
                   {rows.map((row) => (
                     <div key={row.key} className={css.row}>
                       <Form.Item name={[row.name, "code"]} rules={[callerRule]}>
-                        <AutoComplete options={callers.map((value) => ({ value }))} filterOption placeholder="应用编码" aria-label="应用编码" />
+                        <AutoComplete options={callers.map((value) => ({ value }))} filterOption placeholder={t("caller.appCode")} aria-label={t("caller.appCode")} />
                       </Form.Item>
-                      <Form.Item name={[row.name, "ops"]} rules={[{ required: true, message: "请选择权限" }]}>
-                        <Select mode="multiple" options={OP_OPTIONS} placeholder="选择权限" aria-label="权限" />
+                      <Form.Item name={[row.name, "ops"]} rules={[{ required: true, message: t("caller.enterPermissions") }]}>
+                        <Select mode="multiple" options={OP_OPTIONS} placeholder={t("caller.choosePermissions")} aria-label={t("common.permissions")} />
                       </Form.Item>
-                      <Button type="text" aria-label="移除应用" title="移除应用" icon={<Icon name="x" size={14} />} disabled={rows.length === 1} onClick={() => remove(row.name)} />
+                      <Button type="text" aria-label={t("caller.remove")} title={t("caller.remove")} icon={<Icon name="x" size={14} />} disabled={rows.length === 1} onClick={() => remove(row.name)} />
                     </div>
                   ))}
                   <Button icon={<Icon name="plus" size={14} />} onClick={() => add({ code: "", ops: ["encrypt", "decrypt"] })}>
-                    添加应用
+                    {t("caller.addApp")}
                   </Button>
                 </>
               )}

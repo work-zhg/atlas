@@ -12,6 +12,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Audited, Base, Keys, Stamped
 from ..errors import Invalid
+from ..i18n import t
 
 __all__ = ["Category", "MarketCopy", "MarketStatus", "MarketTemplate", "MarketVersion"]
 
@@ -28,17 +29,17 @@ class Category(StrEnum):
         self._value_, self.label = code, label
         return self
 
-    RD = "rd", "软件研发"
-    CONTENT = "content", "内容"
-    LEGAL = "legal", "法务与合规"
-    DATA = "data", "数据分析"
+    RD = "rd", t("category.software")
+    CONTENT = "content", t("category.content")
+    LEGAL = "legal", t("category.legal")
+    DATA = "data", t("category.data")
 
     @classmethod
     def parse(cls, value: str) -> Category:
         try:
             return cls(value)  # type: ignore[call-arg]
         except ValueError:
-            raise Invalid("VALIDATION_FAILED", "分类不认识") from None
+            raise Invalid("VALIDATION_FAILED", t("category.unknown")) from None
 
 
 class MarketTemplate(Keys, Audited, Base):

@@ -22,6 +22,7 @@ import {
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 
+import { t } from "@/i18n";
 import { preloadCharts } from "@/components/ChartBody";
 import { ChartCard, isLive } from "@/components/ChartCard";
 import { FilterBar, useFieldValues, valueSource, type FilterValues } from "@/components/FilterBar";
@@ -101,9 +102,9 @@ export default function EditDashboardPage() {
   if (!board || !draft || !view) {
     if (!error) return <Spin style={{ display: "block", marginTop: 120 }} />;
     const missing = error instanceof ApiError && error.status === 404;
-    return <Result status={missing ? "404" : "error"} title={missing ? "看板不存在" : "看板没有取到"} subTitle={errorText(error)} />;
+    return <Result status={missing ? "404" : "error"} title={missing ? t("dashboard.missing") : t("dashboard.loadFailed")} subTitle={errorText(error)} />;
   }
-  if (!board.editable) return <Result status="403" title="无编辑权限" />;
+  if (!board.editable) return <Result status="403" title={t("common.noEditAccess")} />;
 
   const save = async (): Promise<Dashboard | null> => {
     setSaving(true);
@@ -146,7 +147,7 @@ export default function EditDashboardPage() {
       return asDashboard(saved);
     } catch (e) {
       if (e instanceof ApiError && e.code === "VERSION_CONFLICT") {
-        message.error("看板已被其他人修改，请刷新后重试");
+        message.error(t("dashboard.conflict"));
       } else message.error(errorText(e));
       return null;
     } finally {
@@ -161,7 +162,7 @@ export default function EditDashboardPage() {
 
   const done = async () => {
     if (!dirty || (await save())) {
-      message.success("已保存");
+      message.success(t("common.saved"));
       router.push(`/dashboards/${board.dashboard_uuid}`);
     }
   };
@@ -169,7 +170,7 @@ export default function EditDashboardPage() {
   const leave = () => {
     const go = () => router.push(`/dashboards/${board.dashboard_uuid}`);
     if (!dirty) return go();
-    modal.confirm({ title: "放弃未保存的修改？", okText: "放弃", okButtonProps: { danger: true }, onOk: go });
+    modal.confirm({ title: t("editor.confirmDiscard"), okText: t("editor.discard"), okButtonProps: { danger: true }, onOk: go });
   };
 
   const defaults: FilterValues = Object.fromEntries(
@@ -218,7 +219,7 @@ export default function EditDashboardPage() {
     const field = allFields.find((f) => f.code === arg);
     const f: BoardFilter =
       kind === "time"
-        ? { filter_uuid: fid, kind, title: arg === "day" ? "日期" : "时间", field_code: null, props: { grain: arg as TimeGrain, default: DEFAULT_RANGE[arg as TimeGrain] }, links: {} }
+        ? { filter_uuid: fid, kind, title: arg === "day" ? t("filter.date") : t("common.time"), field_code: null, props: { grain: arg as TimeGrain, default: DEFAULT_RANGE[arg as TimeGrain] }, links: {} }
         : { filter_uuid: fid, kind, title: field?.label ?? arg, field_code: arg, props: { mode: "multi", allow_all: true, default: [] }, links: {} };
     edit((d) => ({ ...d, filters: [...d.filters, { ...f, unsaved: true }] }));
     setSel({ kind: "filter", id: fid });
@@ -231,8 +232,8 @@ export default function EditDashboardPage() {
       <div style={{ flex: 1, minWidth: 0, overflow: "auto", background: draft.style.bg ?? "var(--bg)" }} onClick={() => setSel({ kind: "board" })}>
         <div className="rp-page" style={{ maxWidth: 1440 }} onClick={(e) => e.stopPropagation()}>
           <div className="rp-row" style={{ marginBottom: 12, gap: 10 }}>
-            <Tooltip title="退出编辑">
-              <Button type="text" icon={<Icon name="back" size={16} />} onClick={leave} aria-label="退出编辑" />
+            <Tooltip title={t("editor.exit")}>
+              <Button type="text" icon={<Icon name="back" size={16} />} onClick={leave} aria-label={t("editor.exit")} />
             </Tooltip>
             <Input
               variant="borderless"
@@ -241,14 +242,14 @@ export default function EditDashboardPage() {
               onChange={(e) => edit((d) => ({ ...d, name: e.target.value }))}
               maxLength={100}
             />
-            {dirty && <span className="rp-pill">未保存</span>}
+            {dirty && <span className="rp-pill">{t("editor.unsaved")}</span>}
             <span className="rp-grow" />
             <span className="rp-row rp-sm" style={{ gap: 6 }}>
               <Switch size="small" checked={draft.published} onChange={(v) => edit((d) => ({ ...d, published: v }))} />
-              发布
+              {t("common.publish")}
             </span>
             <Button type="primary" loading={saving} onClick={done}>
-              保存
+              {t("common.save")}
             </Button>
           </div>
           <div onClick={() => setSel({ kind: "board" })}>
@@ -264,11 +265,11 @@ export default function EditDashboardPage() {
               after={(f) => (
                 <>
                   {draft.filters.find((x) => x.filter_uuid === f.filter_uuid)?.unsaved && (
-                    <Tooltip title="保存后生效">
-                      <span className="rp-pill">未保存</span>
+                    <Tooltip title={t("editor.afterSave")}>
+                      <span className="rp-pill">{t("editor.unsaved")}</span>
                     </Tooltip>
                   )}
-                  <Tooltip title="筛选器属性">
+                  <Tooltip title={t("filter.properties")}>
                     <Button
                       size="small"
                       type={sel.kind === "filter" && sel.id === f.filter_uuid ? "primary" : "text"}
@@ -286,11 +287,11 @@ export default function EditDashboardPage() {
                   trigger={["click"]}
                   menu={{
                     items: [
-                      { key: "time:month", label: "时间（按月）" },
-                      { key: "time:day", label: "时间（按日）" },
-                      ...(hasLive ? [{ key: "time:minute", label: "时间（按分钟）" }] : []),
+                      { key: "time:month", label: t("filter.timeByMonth") },
+                      { key: "time:day", label: t("filter.timeByDay") },
+                      ...(hasLive ? [{ key: "time:minute", label: t("filter.timeByMinute") }] : []),
                       ...(allFields.length ? [{ type: "divider" as const }] : []),
-                      ...allFields.map((f) => ({ key: `dimension:${f.code}`, label: `${f.label}（${f.code}）` })),
+                      ...allFields.map((f) => ({ key: `dimension:${f.code}`, label: t("text.labelCode", { label: f.label, code: f.code }) })),
                     ],
                     onClick: ({ key }) => {
                       const [kind, arg] = key.split(":") as ["time" | "dimension", string];
@@ -299,7 +300,7 @@ export default function EditDashboardPage() {
                   }}
                 >
                   <Button type="text" icon={<Icon name="plus" size={14} />}>
-                    添加筛选器
+                    {t("filter.add")}
                   </Button>
                 </Dropdown>
               }
@@ -324,7 +325,7 @@ export default function EditDashboardPage() {
                     <span
                       className="rp-drag"
                       draggable
-                      title="拖动调整位置"
+                      title={t("editor.dragMove")}
                       onDragStart={(e) => {
                         setDragId(c.chart_uuid);
                         e.dataTransfer.effectAllowed = "move";
@@ -339,10 +340,10 @@ export default function EditDashboardPage() {
                   }
                   actions={
                     <>
-                      <Tooltip title="编辑图表">
+                      <Tooltip title={t("chart.edit")}>
                         <Button size="small" type="text" icon={<Icon name="pencil" size={13} />} onClick={() => void goEditor(c.chart_uuid)} />
                       </Tooltip>
-                      <Tooltip title="移除">
+                      <Tooltip title={t("common.remove")}>
                         <Button
                           size="small"
                           type="text"
@@ -371,7 +372,7 @@ export default function EditDashboardPage() {
                       setOverId(null);
                     }}
                   />
-                  <span className="rp-resize" title="拖动调整大小" onPointerDown={(e) => startResize(e, c)} style={{ zIndex: 2 }} />
+                  <span className="rp-resize" title={t("editor.dragResize")} onPointerDown={(e) => startResize(e, c)} style={{ zIndex: 2 }} />
                 </ChartCard>
               ))}
               <button
@@ -381,7 +382,7 @@ export default function EditDashboardPage() {
                 onClick={() => void goEditor("new")}
               >
                 <Icon name="plus" size={18} />
-                <div>添加图表</div>
+                <div>{t("chart.add")}</div>
               </button>
             </div>
           </div>
@@ -443,48 +444,48 @@ function BoardProps({ draft, edit }: { draft: Draft; edit: (fn: (d: Draft) => Dr
   const s = draft.style;
   const set = (patch: Partial<BoardStyle>) => edit((d) => ({ ...d, style: { ...d.style, ...patch } }));
   return (
-    <Props title="看板设置">
+    <Props title={t("dashboard.settings")}>
       <div className="rp-props">
-        <span className="k">分组</span>
+        <span className="k">{t("dashboard.group")}</span>
         <AutoComplete
           size="small"
           value={draft.group}
-          options={summary?.groups.map((g) => ({ value: g.name }))}
+          options={summary?.groups.map((g) => ({ value: g.name, label: g.title }))}
           onChange={(v) => edit((d) => ({ ...d, group: v }))}
-          placeholder="无"
+          placeholder={t("common.none")}
           maxLength={50}
         />
-        <span className="k">描述</span>
+        <span className="k">{t("common.description")}</span>
         <Input.TextArea rows={2} value={draft.description} maxLength={500} onChange={(e) => edit((d) => ({ ...d, description: e.target.value }))} />
       </div>
-      <Divider plain orientation="left" style={{ fontSize: 12 }}>画布</Divider>
+      <Divider plain orientation="left" style={{ fontSize: 12 }}>{t("style.canvas")}</Divider>
       <div className="rp-props">
-        <span className="k">背景</span>
+        <span className="k">{t("style.background")}</span>
         <Swatches colors={CANVAS_SWATCHES} value={s.bg ?? "#f6f7f9"} onChange={(v) => set({ bg: v })} />
-        <span className="k">卡片间距</span>
-        <Seg value={s.gap ?? 14} options={[[8, "紧凑"], [14, "标准"], [20, "宽松"], [28, "很宽"]]} onChange={(v) => set({ gap: v })} />
+        <span className="k">{t("style.gap")}</span>
+        <Seg value={s.gap ?? 14} options={[[8, t("style.compact")], [14, t("style.standard")], [20, t("style.loose")], [28, t("style.wide")]]} onChange={(v) => set({ gap: v })} />
       </div>
-      <Divider plain orientation="left" style={{ fontSize: 12 }}>卡片</Divider>
+      <Divider plain orientation="left" style={{ fontSize: 12 }}>{t("style.card")}</Divider>
       <div className="rp-props">
-        <span className="k">背景</span>
+        <span className="k">{t("style.background")}</span>
         <Swatches colors={BG_SWATCHES} value={s.cardBg ?? "#ffffff"} onChange={(v) => set({ cardBg: v })} />
-        <span className="k">圆角</span>
-        <Seg value={s.radius ?? 12} options={[[0, "直角"], [6, "小"], [12, "中"], [18, "大"]]} onChange={(v) => set({ radius: v })} />
-        <span className="k">边框</span>
+        <span className="k">{t("style.corner")}</span>
+        <Seg value={s.radius ?? 12} options={[[0, t("style.square")], [6, t("style.small")], [12, t("style.medium")], [18, t("style.large")]]} onChange={(v) => set({ radius: v })} />
+        <span className="k">{t("style.border")}</span>
         <Switch size="small" checked={s.border !== false} onChange={(v) => set({ border: v })} />
-        <span className="k">阴影</span>
+        <span className="k">{t("style.shadow")}</span>
         <Switch size="small" checked={!!s.shadow} onChange={(v) => set({ shadow: v })} />
       </div>
-      <Divider plain orientation="left" style={{ fontSize: 12 }}>卡片标题</Divider>
+      <Divider plain orientation="left" style={{ fontSize: 12 }}>{t("style.cardTitle")}</Divider>
       <div className="rp-props">
-        <span className="k">字号</span>
+        <span className="k">{t("style.fontSize")}</span>
         <Select size="small" value={s.titleSize ?? 14} onChange={(v) => set({ titleSize: v })} options={[12, 13, 14, 15, 16, 18].map((v) => ({ value: v, label: `${v} px` }))} />
-        <span className="k">粗细</span>
-        <Seg value={s.titleWeight ?? 600} options={[[400, "常规"], [600, "中粗"], [700, "粗"]]} onChange={(v) => set({ titleWeight: v })} />
-        <span className="k">颜色</span>
+        <span className="k">{t("style.weight")}</span>
+        <Seg value={s.titleWeight ?? 600} options={[[400, t("style.regular")], [600, t("style.semibold")], [700, t("style.bold")]]} onChange={(v) => set({ titleWeight: v })} />
+        <span className="k">{t("style.color")}</span>
         <Swatches colors={TEXT_SWATCHES} value={s.titleColor ?? "#0f172a"} onChange={(v) => set({ titleColor: v })} />
-        <span className="k">对齐</span>
-        <Seg value={s.titleAlign ?? "left"} options={[["left", "靠左"], ["center", "居中"]]} onChange={(v) => set({ titleAlign: v })} />
+        <span className="k">{t("style.align")}</span>
+        <Seg value={s.titleAlign ?? "left"} options={[["left", t("style.left")], ["center", t("style.center")]]} onChange={(v) => set({ titleAlign: v })} />
       </div>
     </Props>
   );
@@ -507,38 +508,38 @@ function CardProps({
     onChange({ card_style: Object.keys(next).length ? next : null });
   };
   return (
-    <Props title="卡片设置">
+    <Props title={t("style.cardSettings")}>
       <div className="rp-props">
-        <span className="k">标题</span>
+        <span className="k">{t("common.title")}</span>
         <Input size="small" value={chart.title} onChange={(e) => onChange({ title: e.target.value })} />
-        <span className="k">显示标题</span>
+        <span className="k">{t("style.showTitle")}</span>
         <Switch size="small" checked={cs.show !== false} onChange={(v) => setStyle({ show: v ? undefined : false })} />
-        <span className="k">字号</span>
+        <span className="k">{t("style.fontSize")}</span>
         <Select
           size="small"
           allowClear
-          placeholder="跟随看板"
+          placeholder={t("style.inherit")}
           value={cs.size}
           onChange={(v) => setStyle({ size: v })}
           options={[12, 13, 14, 15, 16, 18, 20].map((v) => ({ value: v, label: `${v} px` }))}
         />
-        <span className="k">颜色</span>
+        <span className="k">{t("style.color")}</span>
         <Swatches colors={TEXT_SWATCHES} value={cs.color} onChange={(v) => setStyle({ color: v })} allowInherit />
-        <span className="k">背景</span>
+        <span className="k">{t("style.background")}</span>
         <Swatches colors={BG_SWATCHES} value={cs.bg} onChange={(v) => setStyle({ bg: v })} allowInherit />
-        <span className="k">宽度</span>
+        <span className="k">{t("style.width")}</span>
         <span className="rp-row">
           <InputNumber size="small" min={1} max={12} value={chart.width} onChange={(v) => v && onChange({ width: v })} />
-          <span className="rp-xs rp-muted">/ 12 栏</span>
+          <span className="rp-xs rp-muted">{t("style.columns")}</span>
         </span>
-        <span className="k">高度</span>
+        <span className="k">{t("style.height")}</span>
         <span className="rp-row">
           <InputNumber size="small" min={80} max={1200} step={10} value={chart.height} onChange={(v) => v && onChange({ height: v })} />
           <span className="rp-xs rp-muted">px</span>
         </span>
       </div>
       <Button block style={{ marginTop: 16 }} icon={<Icon name="pencil" size={14} />} onClick={onEdit}>
-        编辑图表
+        {t("chart.edit")}
       </Button>
     </Props>
   );
@@ -567,52 +568,52 @@ function FilterProps({
   const list = presets?.[grain] ?? [];
   const options = (vals?.ok ? vals.values : []).map(String);
   return (
-    <Props title="筛选器设置">
+    <Props title={t("filter.settings")}>
       <div className="rp-props">
-        <span className="k">标题</span>
+        <span className="k">{t("common.title")}</span>
         <Input size="small" value={filter.title} onChange={(e) => onChange({ title: e.target.value })} />
         {filter.kind === "time" ? (
           <>
-            <span className="k">粒度</span>
+            <span className="k">{t("filter.grain")}</span>
             <Seg
               value={grain}
-              options={[["month", "按月"], ["day", "按日"], ["minute", "按分钟"]]}
+              options={[["month", t("filter.byMonth")], ["day", t("filter.byDay")], ["minute", t("filter.byMinute")]]}
               onChange={(v) => setProps({ grain: v, default: DEFAULT_RANGE[v], presets: undefined })}
             />
-            <span className="k">常用范围</span>
+            <span className="k">{t("filter.commonRanges")}</span>
             <Checkbox.Group
               value={p.presets?.length ? p.presets : list.map((x) => x.id)}
               onChange={(v) => setProps({ presets: v as string[] })}
               options={list.map((x) => ({ value: x.id, label: x.label }))}
             />
-            <span className="k">默认值</span>
+            <span className="k">{t("common.defaultValue")}</span>
             <Select size="small" value={(p.default as string) ?? "all"} onChange={(v) => setProps({ default: v })} options={list.map((x) => ({ value: x.id, label: x.label }))} />
           </>
         ) : (
           <>
-            <span className="k">字段</span>
+            <span className="k">{t("dataset.fields")}</span>
             <span className="rp-mono">{filter.field_code}</span>
-            <span className="k">选择方式</span>
-            <Seg value={p.mode ?? "multi"} options={[["multi", "多选"], ["single", "单选"]]} onChange={(v) => setProps({ mode: v })} />
-            <span className="k">允许全选</span>
+            <span className="k">{t("filter.selection")}</span>
+            <Seg value={p.mode ?? "multi"} options={[["multi", t("filter.multiple")], ["single", t("filter.single")]]} onChange={(v) => setProps({ mode: v })} />
+            <span className="k">{t("filter.allowAll")}</span>
             <Switch size="small" checked={p.allow_all !== false} onChange={(v) => setProps({ allow_all: v })} />
-            <span className="k">可选项</span>
+            <span className="k">{t("filter.options")}</span>
             <Select
               size="small"
               mode="multiple"
               allowClear
-              placeholder="全部"
+              placeholder={t("common.all")}
               value={p.options ?? []}
               onChange={(v) => setProps({ options: v.length ? v : undefined })}
               options={options.map((v) => ({ value: v, label: v }))}
               maxTagCount="responsive"
             />
-            <span className="k">默认值</span>
+            <span className="k">{t("common.defaultValue")}</span>
             <Select
               size="small"
               mode={p.mode === "single" ? undefined : "multiple"}
               allowClear
-              placeholder="全部"
+              placeholder={t("common.all")}
               value={(p.default as string[] | undefined) ?? []}
               onChange={(v) => setProps({ default: Array.isArray(v) ? v : v ? [v] : [] })}
               options={(p.options?.length ? p.options : options).map((v) => ({ value: v, label: v }))}
@@ -621,7 +622,7 @@ function FilterProps({
           </>
         )}
       </div>
-      <Divider plain orientation="left" style={{ fontSize: 12 }}>作用于</Divider>
+      <Divider plain orientation="left" style={{ fontSize: 12 }}>{t("filter.appliesTo")}</Divider>
       {charts.map((c) => {
         const ds = board.datasets[c.query.dataset];
         const linked = c.chart_uuid in filter.links;
@@ -630,15 +631,15 @@ function FilterProps({
         const auto =
           filter.kind === "time"
             ? ds?.time_field && (ds.time_grain ?? "month") === grain
-              ? `自动（${ds.fields.find((f) => f.code === ds.time_field)?.label}）`
-              : "不适用（粒度不同）"
+              ? t("filter.autoField", { label: ds.fields.find((f) => f.code === ds.time_field)?.label })
+              : t("filter.wrongGrain")
             : ds?.fields.some((f) => f.code === filter.field_code)
-              ? `自动（${ds.fields.find((f) => f.code === filter.field_code)?.label}）`
-              : "不适用（无此字段）";
+              ? t("filter.autoField", { label: ds.fields.find((f) => f.code === filter.field_code)?.label })
+              : t("filter.noField");
         return (
           <div key={c.chart_uuid} className="rp-row" style={{ marginBottom: 6 }}>
             <span className="rp-sm rp-grow" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={c.title}>
-              {c.title || "（无标题）"}
+              {c.title || t("text.untitled")}
             </span>
             <Select
               size="small"
@@ -653,14 +654,14 @@ function FilterProps({
               options={[
                 { value: "__auto", label: auto },
                 ...candidates.map((f) => ({ value: f.code, label: f.label })),
-                { value: "__none", label: "不关联" },
+                { value: "__none", label: t("filter.unlinked") },
               ]}
             />
           </div>
         );
       })}
       <Button danger block style={{ marginTop: 16 }} icon={<Icon name="trash" size={14} />} onClick={onRemove}>
-        删除筛选器
+        {t("filter.remove")}
       </Button>
     </Props>
   );

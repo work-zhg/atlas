@@ -8,6 +8,7 @@ import httpx
 from atlas_ucclient import AuthzSnapshot, Fault, Snapshots, UserCenterClient, UserCenterFault
 
 from ..errors import Forbidden, Unauthorized, Unavailable
+from ..i18n import t
 
 __all__ = ["UserCenterGateway"]
 
@@ -17,10 +18,10 @@ logger = logging.getLogger(__name__)
 def _error(fault: UserCenterFault) -> Exception:
     match fault.kind:
         case Fault.NOT_FOUND:
-            return Unauthorized("请先登录")
+            return Unauthorized(t("common.signInFirst"))
         case Fault.APP_NOT_ENABLED:
             return Forbidden(fault.message)
-    return Unavailable("暂时无法校验权限，请稍后重试")
+    return Unavailable(t("access.cannotCheck"))
 
 
 class UserCenterGateway:
@@ -33,7 +34,7 @@ class UserCenterGateway:
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._client = UserCenterClient(
-            base_url, app_name="技能", to_error=_error, timeout=5.0, transport=transport
+            base_url, app_name=t("app.name"), to_error=_error, timeout=5.0, transport=transport
         )
         self._app_code = app_code
         self._snapshots = Snapshots(snapshot_ttl_s)
@@ -56,7 +57,7 @@ class UserCenterGateway:
         client = self._client.acting({**identity, "X-Caller-App": self._app_code})
         snap = await self._snapshots.of(client, auth_uid, tenant)
         if snap.disabled:
-            raise Unauthorized("账号已停用")
+            raise Unauthorized(t("common.accountDisabled"))
         if not snap.can_access:
-            raise Forbidden("没有使用「技能」应用的权限")
+            raise Forbidden(t("access.notAllowed"))
         return snap

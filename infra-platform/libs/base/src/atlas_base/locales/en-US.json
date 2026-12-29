@@ -1,0 +1,15 @@
+{
+  "common.accountDisabled": "This account is disabled",
+  "common.both": "{first}; {second}",
+  "common.kmsBusy": "Key Management is temporarily unavailable. Try again later.",
+  "common.lines": "{first}\n{second}",
+  "common.listed": "{first}, {second}",
+  "common.nameRequired": "Enter a name",
+  "common.noPermission": "You don't have permission to do this",
+  "common.signInFirst": "Please sign in",
+  "common.systemBusy": "The system is busy. Please try again later.",
+  "common.tenantHeaderMissing": "The organization is missing (X-Tenant-Id)",
+  "common.tenantMismatch": "The organization in the request header does not match the one the user belongs to",
+  "common.tenantMissing": "No organization was given",
+  "time.unknownTimezone": "Unknown time zone: {name}"
+}

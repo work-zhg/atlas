@@ -16,12 +16,14 @@ token="$(kubectl -n atlas-system get secret atlas-monitoring -o jsonpath='{.data
 [ -n "$token" ] || { echo "Secret atlas-monitoring 里没有 alert_token：先跑 deploy/local/secrets.sh" >&2; exit 1; }
 
 bot="${ATLAS_OPS_BOT_URL:-}"
+locale="${ATLAS_OPS_LOCALE:-zh-CN}"
+grep -q "define \"ops.text.${locale}\"" "$FILES/message.tmpl" || { echo "ATLAS_OPS_LOCALE 只能是 zh-CN 或 en-US" >&2; exit 1; }
 case "$bot" in
   "") echo "★ 没配 ATLAS_OPS_BOT_URL：告警不会发到群里，只在「监控告警」页面上看得到" ;;
   https://open.feishu.cn/* | https://open.larksuite.com/*)
-    payload="{msg_type: text, content: {text: '{{ template \"ops.text\" . }}'}}" ;;
+    payload="{msg_type: text, content: {text: '{{ template \"ops.text.${locale}\" . }}'}}" ;;
   https://oapi.dingtalk.com/* | https://qyapi.weixin.qq.com/*)
-    payload="{msgtype: text, text: {content: '{{ template \"ops.text\" . }}'}}" ;;
+    payload="{msgtype: text, text: {content: '{{ template \"ops.text.${locale}\" . }}'}}" ;;
   *) echo "ATLAS_OPS_BOT_URL 不是飞书、钉钉、企业微信的机器人地址" >&2; exit 1 ;;
 esac
 alertmanager() {

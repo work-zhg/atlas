@@ -3,12 +3,14 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 
+from atlas_base import said
 from atlas_kmsclient import KmsClient, KmsError, KmsErrorKind
 
 from .auth import outbound_headers
 from .crypto import SecretCipher
 from .db.models import GwAccount, GwApiKey
 from .errors import Unavailable
+from .i18n import t
 from .settings import GatewaySettings
 from .shared.kernel import PlainSecret, Secret, SecretUnavailable
 
@@ -33,7 +35,7 @@ class KmsSecret:
         try:
             return (await self.kms.decrypt(self.ciphertext)).get_secret_value()
         except KmsError as exc:
-            raise SecretUnavailable(f"账号密钥取不到：{exc}") from exc
+            raise SecretUnavailable(t("secret.unreadable", reason=said(exc))) from exc
 
 
 class ModelSecrets:
@@ -67,7 +69,7 @@ class ModelSecrets:
                 return (await self.kms.decrypt(key.secret_kms)).get_secret_value()
             except KmsError as exc:
                 if exc.kind is KmsErrorKind.UNAVAILABLE:
-                    raise Unavailable("密钥管理服务暂不可用", code="KMS_UNAVAILABLE") from exc
+                    raise Unavailable(t("secret.unavailable"), code="KMS_UNAVAILABLE") from exc
                 logger.error("客户端 Key %s 的原文解不开：%s", key.uuid, exc)
                 return None
         if key.secret:
@@ -82,7 +84,7 @@ class ModelSecrets:
             return await self.kms.encrypt(code, secret)
         except KmsError as exc:
             if exc.kind is KmsErrorKind.UNAVAILABLE:
-                raise Unavailable(
-                    "密钥管理服务暂不可用，稍后再保存", code="KMS_UNAVAILABLE"
-                ) from exc
-            raise Unavailable(f"密钥管理服务没能加密：{exc}", code="KMS_REJECTED") from exc
+                raise Unavailable(t("secret.saveLater"), code="KMS_UNAVAILABLE") from exc
+            raise Unavailable(
+                t("secret.notEncrypted", reason=said(exc)), code="KMS_REJECTED"
+            ) from exc

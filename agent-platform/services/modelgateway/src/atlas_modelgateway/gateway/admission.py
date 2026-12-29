@@ -14,7 +14,9 @@ from uuid import UUID
 from atlas_redis import AtomicQuota, RedisClient, ScriptRegistry
 from atlas_tenancy import TenantScope
 
+from ..i18n import t
 from ..shared.kernel import ErrorCategory, GatewayError, Interface, key_digest
+from ..shared.months import month_start
 from .config import ConfigSnapshot, KeyEntry, ModelEntry
 from .market_limit import Lease, MarketLimiter
 
@@ -123,9 +125,8 @@ class QuotaGuard:
 
     @staticmethod
     def _month_window() -> tuple[str, datetime]:
-        now = datetime.now(UTC)
-        start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-        return now.strftime("%Y%m"), start
+        start = month_start(datetime.now(UTC))
+        return start.strftime("%Y%m"), start.astimezone(UTC)
 
     @classmethod
     def _month(cls) -> str:
@@ -138,8 +139,7 @@ class QuotaGuard:
         if spent >= key.monthly_budget:
             raise GatewayError(
                 ErrorCategory.KEY_LIMIT,
-                f"这把 Key 本月的预算 ¥{key.monthly_budget} 已经用完，下月 1 日恢复；"
-                "急用可以在「API Key」里调高；到了管理员定的上限，请联系模型管理员",
+                t("admit.budgetSpent", amount=key.monthly_budget),
             )
 
     async def consume_rpm(self, key: KeyEntry) -> None:
@@ -155,7 +155,7 @@ class QuotaGuard:
                 wait = 60 - int(time.time()) % 60
                 raise GatewayError(
                     ErrorCategory.KEY_LIMIT,
-                    f"这把 Key 每分钟最多 {key.rpm} 次请求，{wait} 秒后恢复",
+                    t("admit.tooFast", count=key.rpm, wait=wait),
                     retry_after_s=wait,
                 )
             return
@@ -170,7 +170,7 @@ class QuotaGuard:
             wait = 60 - int(time.time()) % 60
             raise GatewayError(
                 ErrorCategory.KEY_LIMIT,
-                f"这把 Key 每分钟最多 {key.rpm} 次请求，{wait} 秒后恢复",
+                t("admit.tooFast", count=key.rpm, wait=wait),
                 retry_after_s=wait,
             )
 
@@ -258,14 +258,14 @@ class Admission:
 
     async def authenticate(self, secret: str | None) -> KeyEntry:
         if not secret:
-            raise GatewayError(ErrorCategory.KEY_INVALID, "缺少 API Key")
+            raise GatewayError(ErrorCategory.KEY_INVALID, t("admit.keyMissing"))
         key = await self.config.key_by_digest(key_digest(secret))
         if key is None:
-            raise GatewayError(ErrorCategory.KEY_INVALID, "API Key 无效")
+            raise GatewayError(ErrorCategory.KEY_INVALID, t("admit.keyInvalid"))
         if key.status == "blocked":
-            raise GatewayError(ErrorCategory.KEY_INVALID, "这把 Key 已停用")
+            raise GatewayError(ErrorCategory.KEY_INVALID, t("admit.keyBlocked"))
         if key.expires_at is not None and key.expires_at <= datetime.now(UTC):
-            raise GatewayError(ErrorCategory.KEY_INVALID, "这把 Key 已过期")
+            raise GatewayError(ErrorCategory.KEY_INVALID, t("admit.keyExpired"))
         return key
 
     async def admit(
@@ -278,22 +278,20 @@ class Admission:
     ) -> Grant:
         key = await self.authenticate(secret)
         if key.status == "pending" or not key.models:
-            raise GatewayError(
-                ErrorCategory.MODEL_FORBIDDEN, "这把 Key 还没有分配模型，请联系模型管理员"
-            )
+            raise GatewayError(ErrorCategory.MODEL_FORBIDDEN, t("admit.noModels"))
         if model not in key.models:
             raise GatewayError(
-                ErrorCategory.MODEL_FORBIDDEN, f"这把 Key 不能用模型 {model}，请换一个已分配的模型"
+                ErrorCategory.MODEL_FORBIDDEN, t("admit.modelNotAllowed", model=model)
             )
         entry = await self.config.model(key.tenant_uuid, model)
         if entry is None:
-            raise GatewayError(ErrorCategory.MODEL_FORBIDDEN, f"模型 {model} 不存在")
+            raise GatewayError(ErrorCategory.MODEL_FORBIDDEN, t("admit.modelNotFound", model=model))
         if not entry.enabled:
-            raise GatewayError(ErrorCategory.MODEL_FORBIDDEN, f"模型 {model} 已停用")
+            raise GatewayError(ErrorCategory.MODEL_FORBIDDEN, t("admit.modelDisabled", model=model))
         if not entry.caps.serves(interface):
             raise GatewayError(
                 ErrorCategory.BEYOND_CAPABILITY,
-                f"{model} 没有登记{interface.label}接口，不能用来做{interface.label}",
+                t("admit.noInterface", model=model, interface=interface.label),
             )
         await self.quota.check_budget(key)
         grant = Grant(key, entry)

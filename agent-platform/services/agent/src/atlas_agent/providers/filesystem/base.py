@@ -16,6 +16,8 @@ from atlas_engine.contracts import (
     slice_read_response,
 )
 
+from ...i18n import t
+
 __all__ = ["FilesystemProtocol", "MemoryFilesystem"]
 
 
@@ -26,7 +28,7 @@ class MemoryFilesystem:
     def _norm(self, path: str) -> str:
         norm = posixpath.normpath(posixpath.join("/", path))
         if norm in ("/", "."):
-            msg = f"路径必须指向工作区内的文件：{path!r}"
+            msg = t("file.insideOnly", path=repr(path))
             raise ValueError(msg)
         return norm.lstrip("/")
 

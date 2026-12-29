@@ -6,7 +6,14 @@ from typing import Any, Literal
 from uuid import UUID
 
 from atlas_base import utcnow, uuid7
-from atlas_servicekit import JSONType, UTCDateTime, UUIDType
+from atlas_servicekit import (
+    JSONType,
+    JSONTypeNullable,
+    SpokenJSON,
+    SpokenText,
+    UTCDateTime,
+    UUIDType,
+)
 from atlas_tenancy import TenantOwned
 from sqlalchemy import (
     BigInteger,
@@ -95,6 +102,8 @@ class GwAccount(TenantOwned, _Row, Base):
     balance_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     check_error: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    check_error_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable, nullable=True)
+    check_problem = SpokenText("check_error", "check_error_text", most=1000)
     created_by: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     updated_by: Mapped[str] = mapped_column(String(64), default="", nullable=False)
 
@@ -145,6 +154,10 @@ class GwApiKey(TenantOwned, _Row, Base):
     cap_rpm: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cap_expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     block_reason: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    block_reason_text: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONTypeNullable, nullable=True
+    )
+    blocked_for = SpokenText("block_reason", "block_reason_text", most=200)
 
     created_by: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     rotated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
@@ -203,6 +216,8 @@ class GwMarketModel(_Row, Base):
     first_content_timeout_s: Mapped[int | None] = mapped_column(Integer, nullable=True)
     checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     check_error: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    check_error_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable, nullable=True)
+    check_problem = SpokenText("check_error", "check_error_text", most=1000)
     created_by: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     updated_by: Mapped[str] = mapped_column(String(64), default="", nullable=False)
 
@@ -279,7 +294,7 @@ class GwModelCall(TenantOwned, Base):
     entry_format: Mapped[str] = mapped_column(String(16), nullable=False)
     status: Mapped[CallStatus] = mapped_column(String(16), nullable=False)
     error_category: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    attempts: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, default=list, nullable=False)
+    attempts: Mapped[list[dict[str, Any]]] = mapped_column(SpokenJSON, default=list, nullable=False)
     first_content_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     duration_ms: Mapped[int] = mapped_column(Integer, nullable=False)
     input_tokens: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
@@ -289,7 +304,7 @@ class GwModelCall(TenantOwned, Base):
     estimated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     price: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
     cost: Mapped[Decimal] = mapped_column(Numeric(18, 6), default=0, nullable=False)
-    notes: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
+    notes: Mapped[dict[str, Any]] = mapped_column(SpokenJSON, default=dict, nullable=False)
 
     __table_args__ = (
         PrimaryKeyConstraint("id", "started_at", name="pk_gw_model_call"),

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from ..db.models import Skill
 from ..errors import Conflict, Forbidden, Invalid
+from ..i18n import t
 
 __all__ = ["ReviewPolicy"]
 
@@ -16,18 +17,20 @@ class ReviewPolicy:
 
     def check_source(self, source: str, origin_url: str | None) -> None:
         if source == "builtin":
-            raise Invalid("产品自带的技能发布到技能市场（运营中心），不能作为租户技能上传")
+            raise Invalid(t("policy.builtin"))
         if source not in UPLOAD_SOURCES:
-            raise Invalid(f"未知来源 {source!r}")
+            raise Invalid(t("policy.unknownSource", source=repr(source)))
         if source == "imported" and not origin_url:
-            raise Invalid("imported 技能必须给出出处（origin_url）")
+            raise Invalid(t("policy.originNeeded"))
 
     def check_new_version(self, skill: Skill, source: str) -> None:
         if skill.source == "market":
-            raise Conflict(f"技能 {skill.slug} 是从技能市场安装的，新版本请从技能市场安装")
+            raise Conflict(t("policy.fromMarket", slug=skill.slug))
         if skill.source != source:
-            raise Conflict(f"技能 {skill.slug} 的来源是 {skill.source}，不能以 {source} 上传新版本")
+            raise Conflict(
+                t("policy.otherSource", slug=skill.slug, source=skill.source, given=source)
+            )
 
     def check_reviewer(self, reviewer: str, uploader: str) -> None:
         if reviewer == uploader and not self.allow_self_review:
-            raise Forbidden("审查人不能是上传人（四眼原则）")
+            raise Forbidden(t("policy.fourEyes"))

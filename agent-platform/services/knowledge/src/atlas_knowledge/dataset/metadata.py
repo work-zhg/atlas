@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import MetadataField
 from ..errors import Invalid
+from ..i18n import t
 from .fields import BUILTIN_FIELDS, FieldDef, normalize_value
 from .repository import DatasetRepository
 
@@ -39,16 +40,16 @@ class MetadataSchema:
         if raw in (None, {}):
             return None
         if not isinstance(raw, dict):
-            raise Invalid("metadata 必须是对象")
+            raise Invalid(t("metadata.mustBeObject"))
         fields = (await self.fields([dataset_uuid]))[str(dataset_uuid)]
         out: dict[str, Any] = {}
         for k, v in raw.items():
             f = fields.get(k)
             if f is None or k in BUILTIN_FIELDS:
-                raise Invalid(f"没有元数据字段：{k}（先在知识库里定义）")
+                raise Invalid(t("metadata.undefined", field=k))
             if v is None:
                 continue
             if isinstance(v, list) and not f.multi:
-                raise Invalid(f"字段 {k} 不是多值字段")
+                raise Invalid(t("metadata.notMultiple", field=k))
             out[k] = normalize_value(f, v)
         return out or None

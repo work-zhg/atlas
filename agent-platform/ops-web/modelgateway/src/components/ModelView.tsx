@@ -5,6 +5,7 @@ import { THINKING_LABEL } from "@atlas/model-params-ui";
 import { type RowAction, RowActions } from "@atlas/ui";
 import { Alert, Descriptions, Drawer, Tag } from "antd";
 
+import { t } from "@/i18n";
 import type { OpsMarketModel } from "@/lib/types";
 
 import { ConnectionTag, limitText, StatusTag, typeText } from "./tags";
@@ -12,9 +13,9 @@ import { ConnectionTag, limitText, StatusTag, typeText } from "./tags";
 function abilities({ caps }: OpsMarketModel): string[] {
   if (!caps.interfaces.includes("chat")) return [];
   return [
-    caps.tools && "工具调用",
-    caps.vision && "图片理解",
-    caps.thinking !== "none" && `深度思考（${THINKING_LABEL[caps.thinking]}）`,
+    caps.tools && t("form.toolCalling"),
+    caps.vision && t("form.vision"),
+    caps.thinking !== "none" && t("view.thinking", { thinking: THINKING_LABEL[caps.thinking] }),
   ].filter((t): t is string => !!t);
 }
 
@@ -28,7 +29,7 @@ export function ModelView({ model: m, provider, actions, onClose }: { model: Ops
         items={[
           {
             key: "status",
-            label: "状态",
+            label: t("common.status"),
             children: (
               <span className="ops-tags">
                 <StatusTag status={m.status} />
@@ -36,41 +37,41 @@ export function ModelView({ model: m, provider, actions, onClose }: { model: Ops
               </span>
             ),
           },
-          { key: "id", label: "模型 ID", children: <span className="ops-mono">{m.name}</span> },
-          { key: "type", label: "类型", children: typeText(m) },
-          { key: "caps", label: "能力", children: abilities(m).length ? abilities(m).map((a) => <Tag key={a}>{a}</Tag>) : "—" },
-          { key: "context", label: "上下文长度", children: m.caps.context_window?.toLocaleString() ?? "—" },
-          { key: "output", label: "最大输出长度", children: m.caps.max_output?.toLocaleString() ?? "—" },
-          { key: "limit", label: "调用限制（单企业）", children: limitText(m.limit) },
-          { key: "desc", label: "描述", children: m.description || "—" },
+          { key: "id", label: t("form.modelId"), children: <span className="ops-mono">{m.name}</span> },
+          { key: "type", label: t("common.type"), children: typeText(m) },
+          { key: "caps", label: t("form.capabilities"), children: abilities(m).length ? abilities(m).map((a) => <Tag key={a}>{a}</Tag>) : "—" },
+          { key: "context", label: t("form.contextLength"), children: m.caps.context_window?.toLocaleString() ?? "—" },
+          { key: "output", label: t("form.maxOutput"), children: m.caps.max_output?.toLocaleString() ?? "—" },
+          { key: "limit", label: t("view.limits"), children: limitText(m.limit) },
+          { key: "desc", label: t("common.description"), children: m.description || "—" },
         ]}
       />
       <div className="ops-section" style={{ marginTop: 16 }}>
-        上游服务
+        {t("form.upstream")}
       </div>
       <Descriptions
         column={1}
         items={[
-          { key: "provider", label: "供应商", children: provider },
-          { key: "model", label: "上游模型", children: <span className="ops-mono">{u.upstream_model}</span> },
+          { key: "provider", label: t("model.vendor"), children: provider },
+          { key: "model", label: t("form.upstreamModel"), children: <span className="ops-mono">{u.upstream_model}</span> },
           {
             key: "endpoint",
-            label: "接口地址",
+            label: t("form.baseUrl"),
             children: (
               <div>
                 {Object.entries(u.endpoints).map(([format, url]) => (
                   <div key={format} className="ops-mono">
-                    {url || "—"}（{format}）
+                    {t("view.endpoint", { url: url || "—", format })}
                   </div>
                 ))}
               </div>
             ),
           },
-          { key: "secret", label: "API Key", children: <span className="ops-mono">{u.secret_masked ?? "未配置"}</span> },
-          { key: "egress", label: "网络出口", children: u.egress === "proxy" ? "代理" : "直连" },
+          { key: "secret", label: "API Key", children: <span className="ops-mono">{u.secret_masked ?? t("common.notConfigured")}</span> },
+          { key: "egress", label: t("form.egress"), children: u.egress === "proxy" ? t("form.proxy") : t("form.direct") },
           {
             key: "check",
-            label: "连接",
+            label: t("market.connection"),
             children: (
               <>
                 <ConnectionTag upstream={u} />

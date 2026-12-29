@@ -12,6 +12,7 @@ from uuid import UUID
 from atlas_engine.contracts.spec import SandboxProfile, SandboxSpec
 
 from ...domain.workspace_layout import DATA_MOUNT, SPACE_MOUNT, WorkspaceLayout
+from ...i18n import t
 from ..base.execution.ports import SandboxExec
 from ..base.execution.values import ENV_FILE
 from ..base.lifecycle.spec import CreateSpec, Labels, Resources, Volume
@@ -107,13 +108,16 @@ class ImagePolicy:
 
     async def check(self, image: str, profile: SandboxProfile) -> None:
         if profile == "bench" and not self._bench:
-            raise ImageDenied("这个部署没有评测档沙箱（未配置 OPENSANDBOX_BENCH_URL）")
+            raise ImageDenied(t("sandbox.noBench"))
         if image == self._default:
             return
         allow = self._allow if isinstance(self._allow, dict) else await self._allow()
         if not any(image.startswith(p) for p in allow.get(profile, [])):
-            scope = "评测档的" if profile == "bench" else ""
-            raise ImageDenied(f"沙箱镜像 {image!r} 不在{scope}允许范围内")
+            raise ImageDenied(
+                t("sandbox.benchImageDenied", image=repr(image))
+                if profile == "bench"
+                else t("sandbox.imageDenied", image=repr(image))
+            )
 
 
 def credential_proxy(spec: SandboxSpec) -> bool:

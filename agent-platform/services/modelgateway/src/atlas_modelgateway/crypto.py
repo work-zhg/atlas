@@ -4,6 +4,8 @@ from collections.abc import Sequence
 
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
+from .i18n import t
+
 __all__ = ["CipherError", "SecretCipher"]
 
 _VERSION = "v1"
@@ -28,7 +30,7 @@ class SecretCipher:
 
     def encrypt(self, secret: str) -> str:
         if self._master is None:
-            raise CipherError("没有配置主密钥（ATLAS_MODELGW_SECRET_KEYS），不能保存账号密钥")
+            raise CipherError(t("cipher.cannotSave"))
         dek = Fernet.generate_key()
         wrapped = self._master.encrypt(dek).decode()
         body = Fernet(dek).encrypt(secret.encode()).decode()
@@ -36,16 +38,16 @@ class SecretCipher:
 
     def decrypt(self, token: str) -> str:
         if self._master is None:
-            raise CipherError("没有配置主密钥（ATLAS_MODELGW_SECRET_KEYS），解不开账号密钥")
+            raise CipherError(t("cipher.cannotRead"))
         version, _, rest = token.partition(":")
         wrapped, _, body = rest.partition(":")
         if version != _VERSION or not wrapped or not body:
-            raise CipherError("账号密钥的格式不对")
+            raise CipherError(t("cipher.badFormat"))
         try:
             dek = self._master.decrypt(wrapped.encode())
             return Fernet(dek).decrypt(body.encode()).decode()
         except InvalidToken as exc:
-            raise CipherError("解不开账号密钥（主密钥不对）") from exc
+            raise CipherError(t("cipher.wrongKey")) from exc
 
     def rotate(self, token: str) -> str:
         return self.encrypt(self.decrypt(token))

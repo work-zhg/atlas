@@ -1,5 +1,6 @@
 import { palette } from "@atlas/ui";
 
+import { t } from "../i18n";
 import { formatValue, metricLook } from "./format";
 import type { ChartType, ChartViewSpec, QueryResult, RefLine } from "./types";
 
@@ -42,61 +43,61 @@ export interface ChartTypeInfo {
   slots: Slot[];
 }
 
-const X: Slot = { key: "x", label: "横轴", hint: "维度，通常为时间", kind: "dim", min: 1, max: 1 };
-const Y4: Slot = { key: "y", label: "纵轴", hint: "数值，最多 4 个", kind: "metric", min: 1, max: 4 };
-const Y1: Slot = { key: "y", label: "数值", hint: "数值", kind: "metric", min: 1, max: 1 };
+const X: Slot = { key: "x", label: t("shelf.xAxis"), hint: t("shelf.xAxisNote"), kind: "dim", min: 1, max: 1 };
+const Y4: Slot = { key: "y", label: t("shelf.yAxis"), hint: t("shelf.yAxisNote"), kind: "metric", min: 1, max: 4 };
+const Y1: Slot = { key: "y", label: t("field.number"), hint: t("field.number"), kind: "metric", min: 1, max: 1 };
 const COLOR: Slot = {
   key: "color",
-  label: "系列",
-  hint: "维度，仅单个指标时可用",
+  label: t("shelf.series"),
+  hint: t("shelf.seriesNote"),
   kind: "dim",
   min: 0,
   max: 1,
 };
 
 export const CHART_TYPES: ChartTypeInfo[] = [
-  { type: "Line", label: "折线图", use: "趋势", slots: [X, Y4, COLOR] },
-  { type: "Area", label: "面积图", use: "趋势，可堆叠显示总量", slots: [X, Y4, COLOR] },
-  { type: "Column", label: "柱状图", use: "分类对比，可分组、堆叠", slots: [X, Y4, COLOR] },
-  { type: "Bar", label: "条形图", use: "排行", slots: [{ ...X, label: "分类", hint: "维度" }, Y1] },
-  { type: "Pie", label: "饼图", use: "占比，超过 6 项合并为「其他」", slots: [{ ...X, label: "分类", hint: "维度" }, { ...Y1, label: "大小" }] },
+  { type: "Line", label: t("chartType.line"), use: t("chartType.lineNote"), slots: [X, Y4, COLOR] },
+  { type: "Area", label: t("chartType.area"), use: t("chartType.areaNote"), slots: [X, Y4, COLOR] },
+  { type: "Column", label: t("chartType.column"), use: t("chartType.columnNote"), slots: [X, Y4, COLOR] },
+  { type: "Bar", label: t("chartType.bar"), use: t("chartType.barNote"), slots: [{ ...X, label: t("shelf.category"), hint: t("chart.dimension") }, Y1] },
+  { type: "Pie", label: t("chartType.pie"), use: t("chartType.pieNote"), slots: [{ ...X, label: t("shelf.category"), hint: t("chart.dimension") }, { ...Y1, label: t("common.size") }] },
   {
     type: "Scatter",
-    label: "散点图",
-    use: "两个指标的相关性",
+    label: t("chartType.scatter"),
+    use: t("chartType.scatterNote"),
     slots: [
-      { ...X, key: "point", label: "数据点", hint: "维度" },
-      { ...Y1, key: "x", label: "横轴" },
-      { ...Y1, key: "y2", label: "纵轴" },
+      { ...X, key: "point", label: t("shelf.point"), hint: t("chart.dimension") },
+      { ...Y1, key: "x", label: t("shelf.xAxis") },
+      { ...Y1, key: "y2", label: t("shelf.yAxis") },
     ],
   },
   {
     type: "DualAxes",
-    label: "双轴图",
-    use: "柱线组合，两个刻度",
-    slots: [X, { ...Y1, key: "left", label: "左轴（柱）" }, { ...Y1, key: "right", label: "右轴（线）" }],
+    label: t("chartType.dual"),
+    use: t("chartType.dualNote"),
+    slots: [X, { ...Y1, key: "left", label: t("shelf.leftAxis") }, { ...Y1, key: "right", label: t("shelf.rightAxis") }],
   },
-  { type: "Funnel", label: "漏斗图", use: "阶段转化", slots: [{ ...X, label: "阶段", hint: "维度，顺序由数据集的排序依据决定" }, Y1] },
+  { type: "Funnel", label: t("chartType.funnel"), use: t("chartType.funnelNote"), slots: [{ ...X, label: t("shelf.stage"), hint: t("shelf.stageNote") }, Y1] },
   {
     type: "Radar",
-    label: "雷达图",
-    use: "多维对比",
-    slots: [{ ...X, label: "轴", hint: "维度" }, Y1, { ...COLOR, hint: "维度，最多 3 组" }],
+    label: t("chartType.radar"),
+    use: t("chartType.radarNote"),
+    slots: [{ ...X, label: t("shelf.axes"), hint: t("chart.dimension") }, Y1, { ...COLOR, hint: t("shelf.groupsNote") }],
   },
   {
     type: "Heatmap",
-    label: "热力图",
-    use: "两个维度的交叉分布",
-    slots: [X, { ...X, key: "y", label: "纵轴" }, { ...Y1, key: "value", label: "颜色" }],
+    label: t("chartType.heatmap"),
+    use: t("chartType.heatmapNote"),
+    slots: [X, { ...X, key: "y", label: t("shelf.yAxis") }, { ...Y1, key: "value", label: t("style.color") }],
   },
-  { type: "Kpi", label: "指标卡", use: "单个关键指标", slots: [Y1] },
+  { type: "Kpi", label: t("chart.kpi"), use: t("chartType.kpiNote"), slots: [Y1] },
   {
     type: "Table",
-    label: "表格",
-    use: "明细数据",
+    label: t("chartType.table"),
+    use: t("chartType.tableNote"),
     slots: [
-      { key: "dims", label: "行", hint: "维度，0–3 个", kind: "dim", min: 0, max: 3 },
-      { key: "metrics", label: "列", hint: "数值，1–6 个", kind: "metric", min: 1, max: 6 },
+      { key: "dims", label: t("chart.rows"), hint: t("shelf.rowsNote"), kind: "dim", min: 0, max: 3 },
+      { key: "metrics", label: t("shelf.columns"), hint: t("shelf.columnsNote"), kind: "metric", min: 1, max: 6 },
     ],
   },
 ];
@@ -137,10 +138,10 @@ export function queryParts(
 
 export function missingSlot(type: ChartType, slots: SlotValues): string | null {
   const miss = TYPE_INFO[type].slots.find((s) => (slots[s.key]?.length ?? 0) < s.min);
-  return miss ? `请选择「${miss.label}」` : null;
+  return miss ? t("shelf.choose", { label: miss.label }) : null;
 }
 
-const OTHER_TEXT = "其他";
+const OTHER_TEXT = t("chart.other");
 const OTHER_COLOR = palette.borderControl;
 
 function hashOf(s: string): number {
@@ -192,7 +193,7 @@ export function timeTicks(values: unknown[]): { shown: Set<unknown>; text: (v: u
 
 type Row = Record<string, QueryResult["rows"][number][number]>;
 
-export const EMPTY_TEXT = "（空）";
+export const EMPTY_TEXT = t("text.empty");
 
 function rowsOf(result: QueryResult): Row[] {
   return result.rows.map((r) =>

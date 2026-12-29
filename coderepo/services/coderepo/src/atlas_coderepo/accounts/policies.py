@@ -4,8 +4,11 @@ import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
+from atlas_base import localize
+
 from ..access import Member
 from ..errors import Invalid
+from ..i18n import t
 from ..instances import AccountRule, HostUser, HumanUsernameRule, UserSpec
 from .model import Account, LinkState
 
@@ -60,16 +63,17 @@ class AccountNaming:
                 base = slug(f"{prefix}{base}")
             if not self.rule.agent_mail_domain:
                 raise Invalid(
-                    "MAIL_DOMAIN_REQUIRED", "实例设置里没填数字员工的邮箱域名，建不了数字员工的账号"
+                    "MAIL_DOMAIN_REQUIRED",
+                    t("account.mailDomainMissing"),
                 )
             return UserSpec(
                 username=base,
                 email=f"{base}@{self.rule.agent_mail_domain}",
-                name=f"{member.name}（智能体）",
+                name=localize(t("account.agentName", member=member.name)),
                 external=True,
             )
         if not member.email:
-            raise Invalid("NO_EMAIL", f"{member.name} 在用户中心没有邮箱，建不了账号")
+            raise Invalid("NO_EMAIL", t("account.noEmail", member=member.name))
         if username:
             base = slug(username)
         elif self.rule.human_username is HumanUsernameRule.EMAIL_PREFIX:
@@ -77,7 +81,7 @@ class AccountNaming:
         else:
             base = slug(member.account)
         if not base:
-            raise Invalid("BAD_USERNAME", "定不出合法的用户名：请手动填写")
+            raise Invalid("BAD_USERNAME", t("account.noUsername"))
         return UserSpec(username=base, email=member.email, name=member.name, external=False)
 
     def with_username(self, spec: UserSpec, username: str) -> UserSpec:

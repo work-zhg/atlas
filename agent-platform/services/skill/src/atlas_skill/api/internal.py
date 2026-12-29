@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header
 
 from ..errors import Forbidden
+from ..i18n import t
 from ..schemas import (
     MarketInstallIn,
     MarketInstallReport,
@@ -57,7 +58,7 @@ async def install_listed(
     """按清单从市场装进当前租户（slug = 最新的已发布版本）：一个装不上不影响别的，逐个说明原因；
     已经装过的版本不再装一遍。"""
     if caller not in service.settings.market_install_apps:
-        raise Forbidden(f"应用 {caller or '（未知）'} 不能替租户装技能")
-    report = await service.install_listed(body.skills, actor=f"{caller}（开通租户）")
+        raise Forbidden(t("access.cannotInstall", caller=caller or t("access.unknownCaller")))
+    report = await service.install_listed(body.skills, actor=caller)
     await service.session.commit()
     return report

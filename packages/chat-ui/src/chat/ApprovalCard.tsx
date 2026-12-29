@@ -1,10 +1,11 @@
 "use client";
 
-import { errorText } from "@atlas/ui";
+import { errorText, Rich } from "@atlas/ui";
 import { ApiError } from "@atlas/web-core";
 import { Alert, Button, Input, Tag } from "antd";
 import { useState } from "react";
 
+import { t } from "../i18n";
 import { useApprovalStillPending, useDecideApproval, useSettledApproval } from "../api/runs";
 import { Markdown } from "../components/Markdown";
 import { argFields, knownCall } from "../lib/approval-args";
@@ -77,20 +78,20 @@ export function ApprovalCard({ approval, waiting }: Props) {
   if (decided?.decision === "approved") {
     status = {
       color: "success",
-      label: decided.mode ? `已批准 · ${APPROVAL_MODE_LABEL[decided.mode]}执行` : "已批准",
+      label: decided.mode ? t("approval.approvedMode", { mode: APPROVAL_MODE_LABEL[decided.mode] }) : t("approval.approved"),
     };
-  } else if (decided) status = { color: "error", label: isPlan ? "已退回修改" : "已拒绝" };
-  else if (canDecide) status = { color: "warning", label: "等待你确认" };
-  else if (pending) status = { color: "warning", label: "等待处理" };
-  else if (settled?.decision === "expired") status = { color: "default", label: "没有处理，已过期" };
-  else if (closedElsewhere) status = { color: "default", label: "已处理" };
-  else if (!waiting) status = { color: "default", label: "已结束" };
-  else status = { color: "default", label: "核对中…" };
+  } else if (decided) status = { color: "error", label: isPlan ? t("approval.sentBack") : t("common.rejected") };
+  else if (canDecide) status = { color: "warning", label: t("approval.waitingForYou") };
+  else if (pending) status = { color: "warning", label: t("card.pending") };
+  else if (settled?.decision === "expired") status = { color: "default", label: t("approval.expired") };
+  else if (closedElsewhere) status = { color: "default", label: t("card.handled") };
+  else if (!waiting) status = { color: "default", label: t("card.ended") };
+  else status = { color: "default", label: t("card.checking") };
 
   return (
     <div className={`${styles.approval} ${canDecide ? styles.approvalActive : ""}`}>
       <div className={styles.approvalHead}>
-        <span className={styles.saName}>{isPlan ? "计划待批准" : "需要你确认"}</span>
+        <span className={styles.saName}>{isPlan ? t("approval.planPending") : t("approval.needsYou")}</span>
         {!isPlan && <span style={{ color: "var(--fg-2)" }}>{toolLabel(approval.toolName, vocab)}</span>}
         <Tag color={status.color} style={{ marginInlineEnd: 0, marginLeft: "auto" }}>
           {status.label}
@@ -110,8 +111,8 @@ export function ApprovalCard({ approval, waiting }: Props) {
             onChange={(e) => setFeedback(e.target.value)}
             placeholder={
               isPlan
-                ? "修改意见（可选）：退回时交给智能体，它会继续完善计划"
-                : "拒绝原因（可选）：会告诉智能体为什么不行"
+                ? t("approval.planFeedbackHint")
+                : t("approval.rejectReasonHint")
             }
           />
         )}
@@ -120,11 +121,11 @@ export function ApprovalCard({ approval, waiting }: Props) {
           <div className={styles.approvalActions}>
             <span className={styles.approvalHint}>
               {isPlan
-                ? "批准后按所选模式在这一轮继续执行"
-                : "拒绝不会中断这轮对话，智能体会换一种方式继续"}
+                ? t("approval.planApproveNote")
+                : t("approval.rejectNote")}
             </span>
             <Button danger loading={decide.isPending} onClick={() => submit("rejected")}>
-              {isPlan ? (feedback.trim() ? "提修改意见" : "不批准") : "拒绝"}
+              {isPlan ? (feedback.trim() ? t("approval.suggestChanges") : t("approval.disapprove")) : t("common.reject")}
             </Button>
             {isPlan ? (
               approval.executionModes.map((mode) => (
@@ -134,12 +135,12 @@ export function ApprovalCard({ approval, waiting }: Props) {
                   loading={decide.isPending}
                   onClick={() => submit("approved", mode as ExecutionMode)}
                 >
-                  批准，{APPROVAL_MODE_LABEL[mode]}执行
+                  {t("approval.approveMode", { mode: APPROVAL_MODE_LABEL[mode] })}
                 </Button>
               ))
             ) : (
               <Button type="primary" loading={decide.isPending} onClick={() => submit("approved")}>
-                批准执行
+                {t("approval.approve")}
               </Button>
             )}
           </div>
@@ -150,7 +151,7 @@ export function ApprovalCard({ approval, waiting }: Props) {
             type="error"
             showIcon
             style={{ marginTop: 12 }}
-            message="提交失败"
+            message={t("card.submitFailed")}
             description={errorText(decide.error)}
           />
         )}
@@ -188,7 +189,7 @@ function ArgsView({ name, args }: { name: string; args: unknown }) {
       return (
         <details className={styles.approvalArgs}>
           <summary>
-            <code>{path}</code> · {content.length.toLocaleString()} 字符（展开查看内容）
+            <Rich>{t.rich("approval.writeFile", { path: <code>{path}</code>, count: content.length.toLocaleString() })}</Rich>
           </summary>
           <pre className={styles.approvalCode}>{content}</pre>
         </details>
@@ -201,10 +202,10 @@ function ArgsView({ name, args }: { name: string; args: unknown }) {
       return (
         <div className={styles.approvalArgs}>
           <code>{path}</code>
-          {a.replace_all === true && <Tag style={{ marginLeft: 6 }}>全部替换</Tag>}
-          <p className={styles.saLabel}>修改前</p>
+          {a.replace_all === true && <Tag style={{ marginLeft: 6 }}>{t("approval.replaceAll")}</Tag>}
+          <p className={styles.saLabel}>{t("approval.before")}</p>
           <pre className={`${styles.approvalCode} ${styles.approvalBefore}`}>{before}</pre>
-          <p className={styles.saLabel}>修改后</p>
+          <p className={styles.saLabel}>{t("approval.after")}</p>
           <pre className={`${styles.approvalCode} ${styles.approvalAfter}`}>{after}</pre>
         </div>
       );
@@ -213,7 +214,7 @@ function ArgsView({ name, args }: { name: string; args: unknown }) {
       if (path === undefined) break;
       return (
         <p className={styles.approvalArgs}>
-          删除 <code>{path}</code>
+          <Rich>{t.rich("approval.deletePath", { path: <code>{path}</code> })}</Rich>
         </p>
       );
     }
@@ -222,10 +223,10 @@ function ArgsView({ name, args }: { name: string; args: unknown }) {
       if (brief === undefined) break;
       return (
         <div className={styles.approvalArgs}>
-          <p className={styles.saLabel}>委派给</p>
+          <p className={styles.saLabel}>{t("approval.delegateTo")}</p>
           <Tag style={{ marginInlineEnd: 6 }}>{text(a, "subagent_type")}</Tag>
           {text(a, "description")}
-          <p className={styles.saLabel}>任务书</p>
+          <p className={styles.saLabel}>{t("approval.taskBrief")}</p>
           <pre className={styles.approvalCode}>{brief}</pre>
         </div>
       );

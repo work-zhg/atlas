@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Checkbox, Empty, Spin, Tag } from "antd";
 import type { ReactNode } from "react";
 
+import { t } from "@/i18n";
 import { AppIcon } from "@/components/common";
 import { api } from "@/lib/api";
 
@@ -22,7 +23,7 @@ export function useAllRoles(enabled = true) {
 export function RoleChecks({ value, onChange, disabled = [] }: { value: string[]; onChange: (v: string[]) => void; disabled?: string[] }) {
   const { data, isLoading } = useAllRoles();
   if (isLoading) return <Spin />;
-  if (!data?.length) return <Empty description="没有可选的角色" />;
+  if (!data?.length) return <Empty description={t("grant.noRolesToPick")} />;
   const toggle = (id: string, on: boolean) => onChange(on ? [...value, id] : value.filter((x) => x !== id));
   return (
     <div className="uc-roles">
@@ -69,7 +70,7 @@ export function CheckOption({
       <span className="uc-row" style={{ gap: 6, flexWrap: "wrap" }}>
         <b>{name}</b>
         {code && <span className="uc-mono uc-muted">{code}</span>}
-        {granted && <Tag style={{ marginInlineEnd: 0 }}>已授予</Tag>}
+        {granted && <Tag style={{ marginInlineEnd: 0 }}>{t("grant.alreadyGranted")}</Tag>}
       </span>
       {desc && <div className="uc-sub">{desc}</div>}
     </Checkbox>

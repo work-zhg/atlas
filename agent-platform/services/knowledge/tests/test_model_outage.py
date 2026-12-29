@@ -5,6 +5,7 @@ from typing import Any
 import httpx
 import pytest
 from atlas_knowledge.errors import ModelUnavailable
+from atlas_knowledge.i18n import t
 from atlas_knowledge.models import remote_models
 from atlas_knowledge.models.llm import Breaker
 from atlas_knowledge.models.remote_models import RemoteEmbedding, RemoteReranker
@@ -102,7 +103,9 @@ class FlakyEmbedding(FakeEmbedding):
 
     def embed_query(self, text: str) -> list[float]:
         if self.down:
-            raise ModelUnavailable("向量模型 flaky-embedding 暂时不可用（ConnectError）")
+            raise ModelUnavailable(
+                t("model.unavailable", model="flaky-embedding", reason="ConnectError")
+            )
         return super().embed_query(text)
 
 
@@ -153,6 +156,7 @@ async def test_libraries_on_a_down_embedding_model_are_skipped(client: Any, rt: 
     stages = (await _funnel(client, r.json()["retrieval_id"]))["stages"]
     skipped = [s for s in stages if s["name"] == "unavailable"]
     assert [s["dataset_name"] for s in skipped] == ["Colab"]
+    assert skipped[0]["attrs"]["reason"] == "flaky-embedding 暂时不可用（ConnectError）"
 
     r = await client.post(
         "/v1/retrieve", json={"dataset_ids": [bad["id"]], "query": "请假"}, headers=ALICE

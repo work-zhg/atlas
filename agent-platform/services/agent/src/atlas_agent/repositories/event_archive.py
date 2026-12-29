@@ -3,12 +3,14 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
+from atlas_base import LOCALES, localize
 from atlas_engine.contracts.events import EventType, TraceEvent
 from atlas_tenancy import TenantScope
 from sqlalchemy import func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Run, RunEvent
+from ..i18n import t
 from .run import (
     _ARCHIVED_EXCLUDED,
 )
@@ -119,16 +121,17 @@ class EventArchive:
 
 _MERGED = frozenset({EventType.MESSAGE_DELTA, EventType.THINKING_DELTA})
 _MAX_ARCHIVED_THINKING = 32_768
-_THINKING_CUT = "\n\n…（思考内容较长，后面的没有保存）"
+_THINKING_CUT = t("run.thinkingCut")
+_THINKING_CUTS = tuple(_THINKING_CUT.to(locale) for locale in LOCALES)
 
 
 def _capped(prev: str, more: str) -> str:
-    if prev.endswith(_THINKING_CUT):
+    if prev.endswith(_THINKING_CUTS):
         return prev
     text = prev + more
     if len(text) <= _MAX_ARCHIVED_THINKING:
         return text
-    return text[:_MAX_ARCHIVED_THINKING] + _THINKING_CUT
+    return text[:_MAX_ARCHIVED_THINKING] + localize(_THINKING_CUT)
 
 
 def _same_block(row: dict[str, Any], event: TraceEvent) -> bool:

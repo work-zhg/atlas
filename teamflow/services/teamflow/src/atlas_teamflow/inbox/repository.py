@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from atlas_base import utcnow, uuid7
+from atlas_base import dump_text, utcnow, uuid7
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -93,7 +93,8 @@ class InboxRepository:
                     "tenant_uuid": n.tenant_uuid,
                     "uid": n.uid,
                     "process_uuid": n.process_uuid,
-                    "text": n.text,
+                    "text": n.text[:300],
+                    "text_text": dump_text(n.text),
                     "link": n.link,
                     "event_id": n.event_id,
                     "created_at": now,
@@ -107,6 +108,7 @@ class InboxRepository:
                 constraint="uq_tf_notification_process",
                 set_={
                     "text": stmt.excluded.text,
+                    "text_text": stmt.excluded.text_text,
                     "link": stmt.excluded.link,
                     "event_id": stmt.excluded.event_id,
                     "updated_at": stmt.excluded.updated_at,

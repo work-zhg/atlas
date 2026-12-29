@@ -6,6 +6,7 @@ import httpx
 from atlas_servicekit import internal_client
 
 from ..errors import CapabilityUnavailable
+from ..i18n import t
 from ..outbound import outbound_headers
 
 __all__ = ["SkillClient", "SkillServiceUnavailable"]
@@ -39,7 +40,9 @@ class SkillClient:
             ) as client:
                 resp = await client.request(method, f"{self._base}{path}", headers=_headers(), **kw)
         except httpx.HTTPError as exc:
-            raise SkillServiceUnavailable(f"技能应用不可用（{type(exc).__name__}）") from exc
+            raise SkillServiceUnavailable(t("skill.unavailable", name=type(exc).__name__)) from exc
         if resp.status_code >= 400:
-            raise SkillServiceUnavailable(f"技能应用返回 {resp.status_code}：{resp.text[:200]}")
+            raise SkillServiceUnavailable(
+                t("skill.status", status_code=resp.status_code, resp=resp.text[:200])
+            )
         return resp.json()

@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from uuid import UUID
 
 from ..errors import Unauthorized
+from ..i18n import t
 from .usercenter import UserCenterGateway
 
 __all__ = [
@@ -46,7 +47,7 @@ class AccessControl:
         auth_uid = (headers.get("x-auth-uid") or "").strip() or uid
         snap = await self._uc.authz(auth_uid, tenant, _identity(headers))
         if snap.tenant is not None and snap.tenant != tenant:
-            raise Unauthorized("请求头里的租户和用户所属的不一致")
+            raise Unauthorized(t("common.tenantMismatch"))
         return Principal(user=uid, operations=snap.operations)
 
     async def names(self, headers: Mapping[str, str], uids: Collection[str]) -> dict[str, str]:

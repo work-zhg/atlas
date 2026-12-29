@@ -1,10 +1,11 @@
 "use client";
 
-import { errorText, Icon } from "@atlas/ui";
+import { errorText, Icon, Rich } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { App, Button, Input, Modal, Select, Tooltip } from "antd";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { AGG_FNS, check, insideAgg, segments, suggest, type ExprField } from "@/lib/expr";
 import { TYPE_TEXT, formatValue, typeFormat } from "@/lib/format";
@@ -17,7 +18,7 @@ import { TrialGroups } from "./TrialGroups";
 const FN_HELP: { fn: string; text?: string; sample: (n: string, d: string) => string }[] = [
   { fn: "SUM", sample: (n) => `SUM([${n}])` },
   { fn: "AVG", sample: (n) => `AVG([${n}])` },
-  { fn: "COUNT", text: "COUNT([字段]) 仅统计非空值", sample: () => "COUNT(*)" },
+  { fn: "COUNT", text: t("metric.countHint"), sample: () => "COUNT(*)" },
   { fn: "COUNT DISTINCT", sample: (_, d) => `COUNT(DISTINCT [${d}])` },
   { fn: "MAX", sample: (n) => `MAX([${n}])` },
   { fn: "MIN", sample: (n) => `MIN([${n}])` },
@@ -148,7 +149,7 @@ export function MetricEditor({
 
   const save = async () => {
     if (!name.trim()) {
-      message.warning("请输入指标名称");
+      message.warning(t("metric.enterName"));
       return;
     }
     setSaving(true);
@@ -157,7 +158,7 @@ export function MetricEditor({
       const out = metric
         ? await api.put(`/datasets/${ds.dataset_uuid}/metrics/${metric.metric_uuid}`, body)
         : await api.post(`/datasets/${ds.dataset_uuid}/metrics`, body);
-      message.success("已保存");
+      message.success(t("common.saved"));
       onSaved(out);
       onClose();
     } catch (e) {
@@ -168,15 +169,15 @@ export function MetricEditor({
   };
 
   const fmt = typeFormat(dataType);
-  const sampleNum = fields.find((f) => f.kind === "number")?.label ?? "销售额";
-  const sampleDim = fields.find((f) => f.kind === "dimension")?.label ?? "省份";
+  const sampleNum = fields.find((f) => f.kind === "number")?.label ?? t("metric.sampleSales");
+  const sampleDim = fields.find((f) => f.kind === "dimension")?.label ?? t("metric.sampleProvince");
   const shown = fields.filter((f) => !q || f.label.includes(q) || f.code.toLowerCase().includes(q.toLowerCase()));
   const groups = live?.ok ? live.groups : [];
   const warnings = live?.ok ? live.warnings : parsed.warnings;
 
   return (
     <Modal
-      title={metric ? "编辑指标" : "新建指标"}
+      title={metric ? t("metric.edit") : t("metric.new")}
       open={open}
       onCancel={onClose}
       width={1120}
@@ -185,20 +186,20 @@ export function MetricEditor({
       destroyOnHidden
       footer={
         <div className="rp-row" style={{ justifyContent: "flex-end" }}>
-          <Button onClick={onClose}>取消</Button>
+          <Button onClick={onClose}>{t("common.cancel")}</Button>
           <Button type="primary" loading={saving} disabled={!parsed.ok} onClick={save}>
-            保存
+            {t("common.save")}
           </Button>
         </div>
       }
     >
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1.2fr 1.4fr", gap: 16, marginBottom: 14 }}>
         <label>
-          <div className="rp-sm" style={{ marginBottom: 4 }}>名称</div>
-          <Input value={name} maxLength={100} onChange={(e) => setName(e.target.value)} placeholder="例如：毛利率" />
+          <div className="rp-sm" style={{ marginBottom: 4 }}>{t("common.name")}</div>
+          <Input value={name} maxLength={100} onChange={(e) => setName(e.target.value)} placeholder={t("metric.nameExample")} />
         </label>
         <div>
-          <div className="rp-sm" style={{ marginBottom: 4 }}>数据类型</div>
+          <div className="rp-sm" style={{ marginBottom: 4 }}>{t("metric.dataType")}</div>
           <span className="rp-row">
             <Seg
               value={dataType}
@@ -211,25 +212,25 @@ export function MetricEditor({
           </span>
         </div>
         <label>
-          <div className="rp-sm" style={{ marginBottom: 4 }}>描述</div>
-          <Input value={desc} maxLength={500} onChange={(e) => setDesc(e.target.value)} placeholder="可选" />
+          <div className="rp-sm" style={{ marginBottom: 4 }}>{t("common.description")}</div>
+          <Input value={desc} maxLength={500} onChange={(e) => setDesc(e.target.value)} placeholder={t("text.optional")} />
         </label>
       </div>
       <div className="rp-expr">
         <div className="rp-expr-col">
-          <div className="rp-sm" style={{ fontWeight: 600, marginBottom: 6 }}>字段</div>
-          <Input size="small" allowClear placeholder="搜索字段" value={q} onChange={(e) => setQ(e.target.value)} style={{ marginBottom: 6 }} />
+          <div className="rp-sm" style={{ fontWeight: 600, marginBottom: 6 }}>{t("dataset.fields")}</div>
+          <Input size="small" allowClear placeholder={t("metric.searchFields")} value={q} onChange={(e) => setQ(e.target.value)} style={{ marginBottom: 6 }} />
           {(["number", "other"] as const).map((g) => {
             const list = shown.filter((f) => (g === "number" ? f.kind === "number" : f.kind !== "number"));
             if (!list.length) return null;
             return (
               <div key={g}>
-                <div className="rp-xs rp-muted" style={{ margin: "8px 0 4px" }}>{g === "number" ? "数值" : "维度 / 时间"}</div>
+                <div className="rp-xs rp-muted" style={{ margin: "8px 0 4px" }}>{g === "number" ? t("field.number") : t("metric.dimensionsTime")}</div>
                 {list.map((f) => (
-                  <div key={f.code} className="rp-field-item" onClick={() => insertField(f)} title={`插入 ${f.label}`}>
+                  <div key={f.code} className="rp-field-item" onClick={() => insertField(f)} title={t("metric.insert", { label: f.label })}>
                     <FieldType kind={f.kind} />
                     <span className="rp-grow">{f.label}</span>
-                    {f.hidden && <span className="rp-pill" style={{ fontSize: 11 }}>隐藏</span>}
+                    {f.hidden && <span className="rp-pill" style={{ fontSize: 11 }}>{t("chart.hidden")}</span>}
                     <span className="t rp-mono">{f.code}</span>
                   </div>
                 ))}
@@ -239,8 +240,8 @@ export function MetricEditor({
         </div>
         <div style={{ minWidth: 0 }}>
           <div className="rp-sm rp-row" style={{ marginBottom: 6, gap: 6 }}>
-            <b>表达式</b>
-            <Tooltip title="字段格式为 [显示名]，例如 SUM([销售额]) / SUM([订单数])">
+            <b>{t("metric.expression")}</b>
+            <Tooltip title={t("metric.expressionHint")}>
               <span className="rp-muted" style={{ display: "inline-flex", cursor: "help" }}>
                 <Icon name="info" size={14} />
               </span>
@@ -259,7 +260,7 @@ export function MetricEditor({
               ref={box}
               spellCheck={false}
               value={expr}
-              aria-label="表达式"
+              aria-label={t("metric.expression")}
               onChange={(e) => {
                 setExpr(e.target.value);
                 setCursor(e.target.selectionStart);
@@ -303,7 +304,7 @@ export function MetricEditor({
             ))}
             <span className="rp-grow" />
             <Button size="small" type="link" onClick={() => setExpr("")}>
-              清空
+              {t("filter.clear")}
             </Button>
           </div>
           {!parsed.ok ? (
@@ -312,7 +313,7 @@ export function MetricEditor({
             </div>
           ) : !ds.readable ? (
             <div className="rp-sm rp-ok">
-              <Icon name="check" size={13} /> 校验通过 <span className="rp-muted">· 无数据权限，无法试算</span>
+              <Icon name="check" size={13} /> <Rich>{t.rich("metric.validNoAccess", { span: (said) => <span className="rp-muted">{said}</span> })}</Rich>
             </div>
           ) : live && !live.ok ? (
             <div className="rp-sm rp-warn-text">
@@ -320,11 +321,10 @@ export function MetricEditor({
             </div>
           ) : (
             <div className="rp-sm rp-ok">
-              <Icon name="check" size={13} /> 校验通过
+              <Icon name="check" size={13} /> {t("metric.valid")}
               {live?.ok && (
                 <>
-                  {" "}
-                  · 整体 <b>{formatValue(live.value, fmt)}</b>
+                  <Rich>{t.rich("metric.overall", { value: <b>{formatValue(live.value, fmt)}</b> })}</Rich>
                 </>
               )}
               {(trying || settled !== expr) && <span className="rp-spin" style={{ marginLeft: 8, verticalAlign: -2 }} />}
@@ -333,7 +333,7 @@ export function MetricEditor({
           {warnings.map((w) => (
             <div key={w} className="rp-xs rp-warn-text" style={{ marginTop: 4 }}>
               <span className="rp-pill" data-tone="warn" style={{ fontSize: 11 }}>
-                注意
+                {t("metric.warning")}
               </span>{" "}
               {w}
             </div>
@@ -341,22 +341,20 @@ export function MetricEditor({
           {parsed.ok && ds.readable && groupable.length > 0 && (
             <>
               <div className="rp-row rp-sm" style={{ margin: "12px 0 6px" }}>
-                按
-                <Select
+                <Rich>{t.rich("metric.tryBy", { select: <Select
                   size="small"
                   style={{ width: 140 }}
                   value={by}
                   onChange={setBy}
-                  options={[{ value: "", label: "不分组" }, ...groupable.map((f) => ({ value: f.code, label: f.label }))]}
-                />
-                试算
+                  options={[{ value: "", label: t("promql.noGroup") }, ...groupable.map((f) => ({ value: f.code, label: f.label }))]}
+                /> })}</Rich>
               </div>
               <TrialGroups groups={groups} fmt={fmt} />
             </>
           )}
         </div>
         <div className="rp-expr-col">
-          <div className="rp-sm" style={{ fontWeight: 600, marginBottom: 6 }}>函数</div>
+          <div className="rp-sm" style={{ fontWeight: 600, marginBottom: 6 }}>{t("metric.functions")}</div>
           {FN_HELP.map((h) => (
             <Tooltip key={h.fn} placement="left" title={<span className="rp-mono">{h.sample(sampleNum, sampleDim)}</span>}>
               <button
@@ -365,7 +363,7 @@ export function MetricEditor({
                 onClick={() => insertAt(h.fn === "COUNT DISTINCT" ? "COUNT(DISTINCT " : `${h.fn}(`)}
               >
                 <span className="rp-sm">
-                  <b className="rp-mono" style={{ color: "#7c3aed" }}>{h.fn}</b> {AGG_FNS[h.fn] ?? "去重计数"}
+                  <b className="rp-mono" style={{ color: "#7c3aed" }}>{h.fn}</b> {AGG_FNS[h.fn] ?? t("metric.countDistinct")}
                 </span>
                 {h.text && <span className="rp-xs rp-muted">{h.text}</span>}
               </button>

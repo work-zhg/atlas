@@ -10,6 +10,8 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
+from atlas_base import Text, dump_all, load_all
+
 from .kernel import Route
 
 __all__ = ["AccountIssue", "IssueRecord", "RouteHealth"]
@@ -33,7 +35,9 @@ class IssueRecord:
 
 def _issue(raw: bytes | str) -> IssueRecord:
     data = json.loads(raw)
-    return IssueRecord(AccountIssue(data["issue"]), float(data["since"]), data.get("message", ""))
+    return IssueRecord(
+        AccountIssue(data["issue"]), float(data["since"]), load_all(data.get("message", ""))
+    )
 
 
 class RouteHealth:
@@ -117,11 +121,17 @@ class RouteHealth:
         return True
 
     async def mark(self, account: UUID, issue: AccountIssue, message: str = "") -> None:
-        record = IssueRecord(issue, time.time(), message[:300])
+        record = IssueRecord(
+            issue, time.time(), message if isinstance(message, Text) else message[:300]
+        )
         self._issues[account] = record
         if self._redis is not None:
             try:
-                payload = {"issue": issue.value, "since": record.since, "message": record.message}
+                payload = {
+                    "issue": issue.value,
+                    "since": record.since,
+                    "message": dump_all(record.message),
+                }
                 await self._redis.set(
                     self._issue_key(account), json.dumps(payload, ensure_ascii=False)
                 )

@@ -13,6 +13,7 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from pydantic import SecretStr
 
 from ...errors import AppError
+from ...i18n import t
 from ..sites.values import fingerprint_of
 
 __all__ = [
@@ -54,12 +55,12 @@ class OpenSshPrivateKey:
     def parse(cls, text: str, passphrase: SecretStr | None = None) -> OpenSshPrivateKey:
         raw = (text or "").strip()
         if not raw:
-            raise PrivateKeyRejected("请粘贴私钥")
+            raise PrivateKeyRejected(t("key.paste"))
         if raw.split(maxsplit=1)[0].startswith(_PUBLIC_PREFIXES):
-            raise PrivateKeyRejected("这是公钥。请粘贴私钥：同名但不带 .pub 的那个文件")
+            raise PrivateKeyRejected(t("key.isPublic"))
         m = _BLOCK.search(raw)
         if m is None:
-            raise PrivateKeyRejected("没认出私钥，请粘贴完整内容（从 -----BEGIN 到 -----END）")
+            raise PrivateKeyRejected(t("key.unrecognized"))
         label = m.group(1).strip()
         body = "\n".join(x.strip() for x in m.group(2).strip().splitlines())
         tag = f"{m.group(1)}PRIVATE KEY-----"
@@ -71,34 +72,34 @@ class OpenSshPrivateKey:
             blob = _b64(body)
             encrypted = _openssh_encrypted(blob)
             if encrypted and not password:
-                raise PassphraseRequired("这把私钥设了密码，请输入一次")
+                raise PassphraseRequired(t("key.needsPassphrase"))
             try:
                 key = serialization.load_ssh_private_key(
                     pem.encode(), password=password if encrypted else None
                 )
             except (ValueError, TypeError) as exc:
                 if encrypted:
-                    raise PrivateKeyRejected("私钥密码不对") from exc
-                raise PrivateKeyRejected("私钥内容不完整，请重新复制整个文件") from exc
+                    raise PrivateKeyRejected(t("key.wrongPassphrase")) from exc
+                raise PrivateKeyRejected(t("key.incomplete")) from exc
             except UnsupportedAlgorithm as exc:
-                raise PrivateKeyRejected("不支持这种私钥（只支持 ED25519、RSA、ECDSA）") from exc
+                raise PrivateKeyRejected(t("key.unsupported")) from exc
             comment = _openssh_comment(blob, password)
         else:
             encrypted = label == "ENCRYPTED" or "ENCRYPTED" in body.split("\n\n", 1)[0]
             if encrypted and not password:
-                raise PassphraseRequired("这把私钥设了密码，请输入一次")
+                raise PassphraseRequired(t("key.needsPassphrase"))
             try:
                 key = serialization.load_pem_private_key(
                     pem.encode(), password=password if encrypted else None
                 )
             except TypeError as exc:
-                raise PassphraseRequired("这把私钥设了密码，请输入一次") from exc
+                raise PassphraseRequired(t("key.needsPassphrase")) from exc
             except ValueError as exc:
                 if encrypted:
-                    raise PrivateKeyRejected("私钥密码不对") from exc
-                raise PrivateKeyRejected("私钥内容不完整，请重新复制整个文件") from exc
+                    raise PrivateKeyRejected(t("key.wrongPassphrase")) from exc
+                raise PrivateKeyRejected(t("key.incomplete")) from exc
             except UnsupportedAlgorithm as exc:
-                raise PrivateKeyRejected("不支持这种私钥（只支持 ED25519、RSA、ECDSA）") from exc
+                raise PrivateKeyRejected(t("key.unsupported")) from exc
         return cls.of_key(key, comment)
 
     @classmethod
@@ -107,12 +108,12 @@ class OpenSshPrivateKey:
             key_type = "ED25519"
         elif isinstance(key, rsa.RSAPrivateKey):
             if key.key_size < 2048:
-                raise PrivateKeyRejected("RSA 密钥太短（不到 2048 位），代码托管网站会拒绝")
+                raise PrivateKeyRejected(t("key.rsaTooShort"))
             key_type = f"RSA {key.key_size}"
         elif isinstance(key, ec.EllipticCurvePrivateKey):
             key_type = f"ECDSA {key.curve.name.replace('secp', 'P-').replace('r1', '')}"
         else:
-            raise PrivateKeyRejected("不支持这种私钥（只支持 ED25519、RSA、ECDSA）")
+            raise PrivateKeyRejected(t("key.unsupported"))
         private = key.private_bytes(
             serialization.Encoding.PEM,
             serialization.PrivateFormat.OpenSSH,
@@ -142,7 +143,7 @@ def _b64(body: str) -> bytes:
     try:
         return base64.b64decode("".join(body.split()), validate=True)
     except (binascii.Error, ValueError) as exc:
-        raise PrivateKeyRejected("私钥内容不完整，请重新复制整个文件") from exc
+        raise PrivateKeyRejected(t("key.incomplete")) from exc
 
 
 class _Reader:
@@ -165,14 +166,14 @@ class _Reader:
 
 def _header(blob: bytes) -> tuple[str, str, bytes, _Reader]:
     if not blob.startswith(_OPENSSH_MAGIC):
-        raise PrivateKeyRejected("私钥内容不完整，请重新复制整个文件")
+        raise PrivateKeyRejected(t("key.incomplete"))
     r = _Reader(blob[len(_OPENSSH_MAGIC) :])
     try:
         cipher = r.string().decode()
         kdf = r.string().decode()
         kdf_options = r.string()
     except (ValueError, UnicodeDecodeError, struct.error) as exc:
-        raise PrivateKeyRejected("私钥内容不完整，请重新复制整个文件") from exc
+        raise PrivateKeyRejected(t("key.incomplete")) from exc
     return cipher, kdf, kdf_options, r
 
 

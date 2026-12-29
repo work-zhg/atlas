@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..audit import record
 from ..db.base import ArchiveStatus
 from ..errors import Conflict, Invalid, NotFound
+from ..i18n import t
 from ..notices import TEAM_CHANGED
 from ..outbound import acting_as
 from .agents import AgentCard, AgentDirectory
@@ -24,10 +25,10 @@ def _text(value: str | None, label: str, max_len: int, *, required: bool = True)
     v = (value or "").strip()
     if not v:
         if required:
-            raise Invalid("VALIDATION_FAILED", f"请填写{label}")
+            raise Invalid("VALIDATION_FAILED", t("input.required", label=label))
         return None
     if len(v) > max_len:
-        raise Invalid("VALIDATION_FAILED", f"{label}最多 {max_len} 个字符")
+        raise Invalid("VALIDATION_FAILED", t("input.tooLong", label=label, count=max_len))
     return v
 
 
@@ -46,10 +47,10 @@ class TeamService:
         self.directory = agents
 
     async def get(self, team_uuid: UUID) -> Team:
-        t = await self.repo.get(team_uuid)
-        if t is None:
-            raise NotFound("TEAM_NOT_FOUND", "团队不存在")
-        return t
+        team = await self.repo.get(team_uuid)
+        if team is None:
+            raise NotFound("TEAM_NOT_FOUND", t("team.missing"))
+        return team
 
     async def page(
         self,
@@ -68,25 +69,27 @@ class TeamService:
 
     async def _check_name(self, name: str, exclude: UUID | None = None) -> None:
         if await self.repo.by_name(name, exclude=exclude):
-            raise Conflict("NAME_CONFLICT", "团队名称已存在")
+            raise Conflict("NAME_CONFLICT", t("team.nameTaken"))
 
     async def create(
         self, name: str, description: str | None, members: list[dict[str, Any]], *, actor: UUID
     ) -> Team:
-        clean = _text(name, "团队名称", 64)
+        clean = _text(name, t("input.teamName"), 64)
         assert clean is not None
         await self._check_name(clean)
-        t = Team(
+        team = Team(
             name=clean,
-            description=_text(description, "说明", 500, required=False),
+            description=_text(description, t("input.description"), 500, required=False),
             created_by=actor,
             updated_by=actor,
         )
-        self.repo.add(t)
+        self.repo.add(team)
         await self.session.flush()
-        await self.members_acl.first_grant(t.uuid, t.name, actor, members)
-        record(self.session, actor, "team.create", "team", t.uuid, t.name, members=len(members))
-        return t
+        await self.members_acl.first_grant(team.uuid, team.name, actor, members)
+        record(
+            self.session, actor, "team.create", "team", team.uuid, team.name, members=len(members)
+        )
+        return team
 
     async def update(
         self,
@@ -97,41 +100,41 @@ class TeamService:
         version: int | None,
         actor: UUID,
     ) -> Team:
-        t = await self.get(team_uuid)
-        if version is not None and version != t.version:
-            raise Conflict("STALE_ROW_VERSION", "团队已被他人修改，请刷新后重试")
+        team = await self.get(team_uuid)
+        if version is not None and version != team.version:
+            raise Conflict("STALE_ROW_VERSION", t("team.changed"))
         if name is not None:
-            clean = _text(name, "团队名称", 64)
+            clean = _text(name, t("input.teamName"), 64)
             assert clean is not None
-            if clean != t.name:
-                await self._check_name(clean, exclude=t.uuid)
-                t.name = clean
-                await self.members_acl.rename(t.uuid, clean)
+            if clean != team.name:
+                await self._check_name(clean, exclude=team.uuid)
+                team.name = clean
+                await self.members_acl.rename(team.uuid, clean)
         if description is not None:
-            t.description = _text(description, "说明", 500, required=False)
-        t.version += 1
-        t.updated_by = actor
-        record(self.session, actor, "team.update", "team", t.uuid, t.name)
+            team.description = _text(description, t("input.description"), 500, required=False)
+        team.version += 1
+        team.updated_by = actor
+        record(self.session, actor, "team.update", "team", team.uuid, team.name)
         await self.session.flush()
-        return t
+        return team
 
     async def archive(self, team_uuid: UUID, archived: bool, *, actor: UUID) -> Team:
-        t = await self.get(team_uuid)
+        team = await self.get(team_uuid)
         status: ArchiveStatus = "archived" if archived else "active"
-        if t.status != status:
-            t.status = status
-            t.version += 1
-            t.updated_by = actor
+        if team.status != status:
+            team.status = status
+            team.version += 1
+            team.updated_by = actor
             record(
                 self.session,
                 actor,
                 f"team.{'archive' if archived else 'unarchive'}",
                 "team",
-                t.uuid,
-                t.name,
+                team.uuid,
+                team.name,
             )
             await self.session.flush()
-        return t
+        return team
 
     async def accepting(self, team_uuid: UUID) -> bool:
         return (await self.get(team_uuid)).status == "active"
@@ -147,39 +150,39 @@ class TeamService:
     async def add_members(
         self, team_uuid: UUID, subjects: list[dict[str, Any]], level: str, *, actor: UUID
     ) -> None:
-        t = await self.get(team_uuid)
+        team = await self.get(team_uuid)
         if not subjects:
-            raise Invalid("VALIDATION_FAILED", "请选择成员")
-        await self.members_acl.grant(t.uuid, t.name, subjects, level, operator=actor)
-        await self.notices.send(TEAM_CHANGED, t.uuid)
+            raise Invalid("VALIDATION_FAILED", t("member.choose"))
+        await self.members_acl.grant(team.uuid, team.name, subjects, level, operator=actor)
+        await self.notices.send(TEAM_CHANGED, team.uuid)
         record(
             self.session,
             actor,
             "team.member_add",
             "team",
-            t.uuid,
-            t.name,
+            team.uuid,
+            team.name,
             count=len(subjects),
             level=level,
         )
 
     async def set_member(self, team_uuid: UUID, acl_id: str, level: str, *, actor: UUID) -> None:
-        t = await self.get(team_uuid)
-        await self.members_acl.set_level(t.uuid, acl_id, level, operator=actor)
-        await self.notices.send(TEAM_CHANGED, t.uuid)
-        record(self.session, actor, "team.member_level", "team", t.uuid, t.name, level=level)
+        team = await self.get(team_uuid)
+        await self.members_acl.set_level(team.uuid, acl_id, level, operator=actor)
+        await self.notices.send(TEAM_CHANGED, team.uuid)
+        record(self.session, actor, "team.member_level", "team", team.uuid, team.name, level=level)
 
     async def remove_member(self, team_uuid: UUID, acl_id: str, *, actor: UUID) -> None:
-        t = await self.get(team_uuid)
-        row = await self.members_acl.revoke(t.uuid, acl_id, operator=actor)
-        await self.notices.send(TEAM_CHANGED, t.uuid)
+        team = await self.get(team_uuid)
+        row = await self.members_acl.revoke(team.uuid, acl_id, operator=actor)
+        await self.notices.send(TEAM_CHANGED, team.uuid)
         record(
             self.session,
             actor,
             "team.member_remove",
             "team",
-            t.uuid,
-            t.name,
+            team.uuid,
+            team.name,
             subject=row["subject"]["name"],
         )
 
@@ -190,7 +193,7 @@ class TeamService:
     async def agent(self, team_uuid: UUID, agent_uuid: UUID) -> DigitalEmployee:
         ta = next(iter(await self.repo.agents(team_uuid, [agent_uuid])), None)
         if ta is None:
-            raise NotFound("AGENT_NOT_FOUND", "团队里没有这个数字员工")
+            raise NotFound("AGENT_NOT_FOUND", t("team.noAgent"))
         return ta
 
     async def candidates(self, team_uuid: UUID, q: str | None) -> list[tuple[AgentCard, bool]]:
@@ -201,21 +204,21 @@ class TeamService:
     async def add_agent(
         self, team_uuid: UUID, atlas_agent_id: str, *, actor: UUID
     ) -> DigitalEmployee:
-        t = await self.get(team_uuid)
+        team = await self.get(team_uuid)
         card = await self.directory.detail(atlas_agent_id)
         if card is None or card.status != "enabled":
-            raise Invalid("AGENT_UNAVAILABLE", "智能体不存在或没有启用")
+            raise Invalid("AGENT_UNAVAILABLE", t("team.agentMissing"))
         if not card.is_digital_employee:
-            raise Invalid("NOT_DIGITAL_EMPLOYEE", "只能接入以数字员工为权限的智能体")
+            raise Invalid("NOT_DIGITAL_EMPLOYEE", t("team.agentKind"))
         if card.my_level != "OWNER":
             raise Invalid(
                 "AGENT_OWNER_REQUIRED",
-                "只有数字员工的 Owner 能把它接入团队（之后要以你的身份给流程里的人授使用权）",
+                t("team.agentOwnerOnly"),
             )
-        if await self.repo.agent_by_atlas_id(t.uuid, card.atlas_agent_id):
-            raise Conflict("AGENT_EXISTS", "这个数字员工已经在团队里")
+        if await self.repo.agent_by_atlas_id(team.uuid, card.atlas_agent_id):
+            raise Conflict("AGENT_EXISTS", t("team.agentAdded"))
         ta = DigitalEmployee(
-            team_uuid=t.uuid,
+            team_uuid=team.uuid,
             atlas_agent_id=card.atlas_agent_id,
             agent_uid=card.uid,
             name=card.name[:100],
@@ -225,15 +228,17 @@ class TeamService:
             added_by=actor,
         )
         self.repo.add(ta)
-        record(self.session, actor, "team.agent_add", "team", t.uuid, t.name, agent=ta.name)
+        record(self.session, actor, "team.agent_add", "team", team.uuid, team.name, agent=ta.name)
         await self.session.flush()
         return ta
 
     async def remove_agent(self, team_uuid: UUID, agent_uuid: UUID, *, actor: UUID) -> None:
-        t = await self.get(team_uuid)
-        ta = await self.agent(t.uuid, agent_uuid)
+        team = await self.get(team_uuid)
+        ta = await self.agent(team.uuid, agent_uuid)
         await self.repo.remove_agent(ta)
-        record(self.session, actor, "team.agent_remove", "team", t.uuid, t.name, agent=ta.name)
+        record(
+            self.session, actor, "team.agent_remove", "team", team.uuid, team.name, agent=ta.name
+        )
         await self.session.flush()
 
     async def agent_cards(self, team_uuid: UUID) -> list[tuple[DigitalEmployee, AgentCard | None]]:

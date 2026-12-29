@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..common import Page
 from ..db.models import Credential, Dept, User
 from ..errors import NotFound
+from ..i18n import t
 from ..states import Status, UserType
 from .subjects import path_uuids
 
@@ -51,7 +52,7 @@ class People:
     async def by_account(self, account: str) -> User:
         user = await self.session.scalar(select(User).where(User.account == account.lower()))
         if user is None:
-            raise NotFound("USER_NOT_FOUND", "用户不存在")
+            raise NotFound("USER_NOT_FOUND", t("user.notFound"))
         return user
 
     async def ids_of(self, accounts: Iterable[str]) -> dict[str, UUID]:

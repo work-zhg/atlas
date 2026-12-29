@@ -6,13 +6,14 @@ import { Alert, App, Button, Descriptions, Drawer, Skeleton, Space, Timeline } f
 import Link from "next/link";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { when } from "@/lib/format";
 import { useRecord, type RecordRef } from "@/lib/hooks";
 
 import { RecordStatus } from "./RecordStatus";
 
-const PERSON = { queued: "等待发送", sending: "发送中", sent: "已发送", failed: "发送失败", unknown: "结果未知" };
+const PERSON = { queued: t("send.waiting"), sending: t("send.sending"), sent: t("send.sent"), failed: t("send.failed"), unknown: t("send.unknown") };
 
 export function RecordDrawer({ at, onClose }: { at: RecordRef | null; onClose: () => void }) {
   const { message, modal } = App.useApp();
@@ -26,7 +27,7 @@ export function RecordDrawer({ at, onClose }: { at: RecordRef | null; onClose: (
     setBusy(true);
     try {
       await (what === "resend" ? api.post(`/records/out/${r.id}/resend`) : api.post(`/records/out/${r.id}/settle`));
-      message.success(what === "resend" ? "已重新提交发送" : "已标记为已送达");
+      message.success(what === "resend" ? t("record.resent") : t("record.markedDelivered"));
     } catch (e) {
       message.error(errorText(e));
     }
@@ -36,9 +37,9 @@ export function RecordDrawer({ at, onClose }: { at: RecordRef | null; onClose: (
   const resend = () =>
     r?.status === "unknown"
       ? modal.confirm({
-          title: "重新发送？",
-          content: "上次发送结果未知，重新发送可能导致接收人重复收到消息。",
-          okText: "重新发送",
+          title: t("record.confirmResend"),
+          content: t("record.resendEffect"),
+          okText: t("record.resend"),
           onOk: () => act("resend"),
         })
       : void act("resend");
@@ -47,21 +48,21 @@ export function RecordDrawer({ at, onClose }: { at: RecordRef | null; onClose: (
     <Drawer
       open={at !== null}
       width={560}
-      title="消息详情"
+      title={t("record.detail")}
       onClose={onClose}
       footer={
         r?.can_resend && (
           <Space style={{ display: "flex", justifyContent: "flex-end" }}>
             {(r.status === "unmatched" || r.status === "partial") && r.bot_name && (
-              <Link href={`/matches?bot=${r.bot_id}&show=unmatched`}>查看账号匹配</Link>
+              <Link href={`/matches?bot=${r.bot_id}&show=unmatched`}>{t("record.viewMatch")}</Link>
             )}
             {r.status === "unknown" && (
               <Button disabled={busy} onClick={() => void act("settle")}>
-                标记为已送达
+                {t("record.markDelivered")}
               </Button>
             )}
             <Button type="primary" loading={busy} onClick={resend}>
-              重新发送
+              {t("record.resend")}
             </Button>
           </Space>
         )
@@ -77,16 +78,16 @@ export function RecordDrawer({ at, onClose }: { at: RecordRef | null; onClose: (
             column={1}
             size="small"
             items={[
-              { key: "status", label: "状态", children: <RecordStatus record={r} /> },
-              { key: "direction", label: "方向", children: r.direction === "in" ? "接收" : "发送" },
-              { key: "who", label: r.direction === "in" ? "发送人" : "接收人", children: r.people > 1 ? `${r.people} 人` : r.who },
-              { key: "bot", label: "机器人", children: r.bot_name ?? "已删除" },
-              { key: "system", label: "所属应用", children: r.system_name ?? "—" },
-              { key: "channel", label: "渠道", children: r.channel_name ?? "—" },
-              { key: "at", label: "时间", children: when(r.at) },
+              { key: "status", label: t("common.status"), children: <RecordStatus record={r} /> },
+              { key: "direction", label: t("record.direction"), children: r.direction === "in" ? t("record.received") : t("common.send") },
+              { key: "who", label: r.direction === "in" ? t("record.sender") : t("record.recipients"), children: r.people > 1 ? t("record.people", { count: r.people }) : r.who },
+              { key: "bot", label: t("common.bot"), children: r.bot_name ?? t("common.deleted") },
+              { key: "system", label: t("bot.system"), children: r.system_name ?? "—" },
+              { key: "channel", label: t("bot.channel"), children: r.channel_name ?? "—" },
+              { key: "at", label: t("common.time"), children: when(r.at) },
             ]}
           />
-          <h3 className="ms-h3">处理过程</h3>
+          <h3 className="ms-h3">{t("record.process")}</h3>
           <Timeline
             items={r.steps.map((s, n) => ({
               key: n,
@@ -102,27 +103,27 @@ export function RecordDrawer({ at, onClose }: { at: RecordRef | null; onClose: (
           />
           {r.recipients.length > 0 && (
             <>
-              <h3 className="ms-h3">接收人</h3>
+              <h3 className="ms-h3">{t("record.recipients")}</h3>
               <ul className="ms-people">
                 {r.recipients.map((p, n) => (
                   <li key={n}>
                     <span>{p.name}</span>
                     <span className={p.status === "failed" ? "ms-bad" : "ms-muted"}>
                       {PERSON[p.status]}
-                      {p.reason && `：${p.reason}`}
+                      {p.reason && t("record.withReason", { reason: p.reason })}
                     </span>
                   </li>
                 ))}
               </ul>
             </>
           )}
-          <h3 className="ms-h3">消息内容</h3>
+          <h3 className="ms-h3">{t("record.content")}</h3>
           {r.private ? (
-            <Alert type="info" showIcon message="聊天内容涉及用户隐私，不可查看" />
+            <Alert type="info" showIcon message={t("record.private")} />
           ) : (
             <div className="ms-bubble">
               <b>{r.title}</b>
-              <div className="ms-muted">{r.text ?? "内容已过保留期"}</div>
+              <div className="ms-muted">{r.text ?? t("record.expired")}</div>
             </div>
           )}
         </>

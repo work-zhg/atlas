@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID
 
+from atlas_base import said
 from atlas_engine.contracts import SYSTEM_BUSY
 from atlas_engine.contracts.events import EventFactory, EventType, TraceEvent
 from atlas_engine.contracts.tool_names import CHART_TOOL, RENDER_CHART
@@ -18,6 +19,7 @@ from ..approval import ApprovalService, OnlineApprovals
 from ..browser.component import refresh_in_background
 from ..charts import ChartContext, ChartTool
 from ..errors import CapabilityUnavailable
+from ..i18n import t
 from ..providers.filesystem import make_workspace
 from ..redisx import shared_notices
 from .capabilities import CliCapabilities, CliCapabilityAssembly
@@ -122,7 +124,7 @@ class CliRuntime:
                 },
             )
         if cli is None:
-            yield events.make(*failed("invalid_spec", "acp agent 缺少 cli 配置"))
+            yield events.make(*failed("invalid_spec", t("cli.noConfig")))
             return
         try:
             caps = await self._capabilities.resolve(segment, redis)
@@ -130,16 +132,16 @@ class CliRuntime:
             logger.warning("run %s 的 CLI 能力装不上：%s", run_id, exc)
             yield events.make(*failed(CapabilityUnavailable.kind, exc.user_message))
             return
-        said = [(e.type, e.data) for e in published]
+        told = [(e.type, e.data) for e in published]
         for kind, data in caps.notices:
-            if (kind, data) not in said:
+            if (kind, data) not in told:
                 yield events.make(kind, data)
         caps.permission_mode = ModeMapping.platform_mode(cli, segment.approval_mode)
         try:
             access = await self._hosts.ensure(segment.thread, cli, caps)
         except HostUnavailable as exc:
             logger.info("run %s 的运行位置用不了：%s", run_id, exc)
-            yield events.make(*failed(exc.kind, str(exc)))
+            yield events.make(*failed(exc.kind, said(exc)))
             return
         except Exception as exc:
             logger.warning("run %s 的会话 Pod 不可用：%s", run_id, exc)
@@ -392,7 +394,7 @@ class CliRuntime:
                     return [
                         (
                             EventType.SESSION_LOST,
-                            {"reason": "CLI 进程重启后未能恢复会话 —— 之前的上下文不在了"},
+                            {"reason": t("cli.lostContext")},
                         )
                     ], None
             return [], None

@@ -1,3 +1,5 @@
+import { t } from "../i18n";
+
 type Args = Record<string, unknown>;
 
 export interface KnownCall {
@@ -6,14 +8,14 @@ export interface KnownCall {
 }
 
 const FIELD_LABEL: Record<string, string> = {
-  file_path: "文件",
-  path: "路径",
-  paths: "文件",
-  url: "网址",
-  query: "搜索",
-  pattern: "匹配",
-  prompt: "要求",
-  description: "说明",
+  file_path: t("common.file"),
+  path: t("common.path"),
+  paths: t("common.file"),
+  url: t("arg.url"),
+  query: t("common.search"),
+  pattern: t("arg.pattern"),
+  prompt: t("arg.prompt"),
+  description: t("common.notes"),
 };
 
 const text = (args: Args, key: string) => (typeof args[key] === "string" ? args[key] : undefined);

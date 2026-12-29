@@ -8,18 +8,44 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..common import require_text
-from ..db.models import App, DataType, Menu, Operation, Role, RoleMenu, RoleOperation
+from ..db.models import (
+    App,
+    DataType,
+    Menu,
+    Operation,
+    Role,
+    RoleMenu,
+    RoleOperation,
+    Translated,
+)
 from ..errors import Conflict
+from ..i18n import t
 from ..kernel.audit import Actor, record
 from ..kernel.tenancy import platform_scope
 from ..states import CatalogSource, MenuType
 from .apps import AppCatalog
 from .builtin import BUILTIN
-from .codes import data_code, describe, op_code, op_text, role_code
+from .codes import (
+    Names,
+    data_code,
+    describe,
+    op_code,
+    op_text,
+    role_code,
+    spelled,
+    translations,
+)
 from .roles import RoleService
-from .spec import CatalogSpec
+from .spec import CatalogSpec, DataTypeSpec, OperationSpec, RoleSpec
 
 __all__ = ["CatalogSync", "sync_builtin"]
+
+
+def _names(
+    spec: OperationSpec | DataTypeSpec | RoleSpec, row: Translated | None, *fields: str
+) -> Names | None:
+    said = translations(spec.translations or spelled(spec, *fields), *fields)
+    return said or (row.translations if row else None)
 
 
 async def sync_builtin(session: AsyncSession) -> None:
@@ -56,15 +82,25 @@ class CatalogSync:
                     name=spec.name, icon=spec.icon, description=spec.description, is_builtin=True
                 )
                 self.session.add(app)
-                await self.session.flush()
+            app.translations = translations(
+                spelled(spec, "name", "description"), "name", "description"
+            )
+            await self.session.flush()
             return app
         if app is None:
             app, _secret = await self.apps.create(
-                spec.name, spec.description, spec.icon, spec.code, spec.home_url, spec.system_only
+                spec.name,
+                spec.description,
+                spec.icon,
+                spec.code,
+                spec.home_url,
+                spec.system_only,
+                spec.translations,
             )
             return app
         wanted = {
-            k: getattr(spec, k) for k in ("name", "description", "icon", "home_url", "system_only")
+            k: getattr(spec, k)
+            for k in ("name", "description", "icon", "home_url", "system_only", "translations")
         }
         return await self.apps.update(app.uuid, {k: v for k, v in wanted.items() if v is not None})
 
@@ -75,6 +111,7 @@ class CatalogSync:
         for i, o in enumerate(spec.operations):
             module, name = op_text(o.module, o.name)
             row = ops.get(o.code)
+            said = _names(o, row, "module", "name")
             if row is None:
                 last += 1
                 row = ops[o.code] = Operation(
@@ -85,14 +122,15 @@ class CatalogSync:
                     name=name,
                     sort=i if spec.builtin else last,
                     source=source,
+                    translations=said,
                 )
                 self.session.add(row)
                 self._record(
                     spec, "operation.create", "operation", row.uuid, f"{app.name} · {row.code}"
                 )
                 continue
-            if (row.module, row.name) != (module, name):
-                row.module, row.name = module, name
+            if (row.module, row.name, row.translations) != (module, name, said):
+                row.module, row.name, row.translations = module, name, said
                 self._record(spec, "operation.update", "operation", row.uuid, row.code)
             if spec.builtin:
                 row.sort, row.source = i, source
@@ -116,6 +154,7 @@ class CatalogSync:
                 self.session.add(row)
             row.name, row.icon, row.path, row.is_public = m.name, m.icon, m.path, m.is_public
             row.sort, row.source = i, CatalogSource.BUILTIN
+            row.translations = translations(spelled(m, "name"), "name")
         gone = menus.keys() - {m.code for m in spec.menus}
         if gone:
             await self.session.execute(
@@ -134,8 +173,9 @@ class CatalogSync:
             )
         }
         for d in spec.data_types:
-            name = require_text(d.name, "name", "名称", 32)
+            name = require_text(d.name, "name", t("catalog.name"), 32)
             row = rows.get(d.code)
+            said = _names(d, row, "name", "description")
             if row is None:
                 row = DataType(
                     uuid=uuid7(),
@@ -143,15 +183,16 @@ class CatalogSync:
                     code=data_code(d.code),
                     name=name,
                     description=describe(d.description),
+                    translations=said,
                 )
                 self.session.add(row)
                 self._record(
                     spec, "data_type.create", "data_type", row.uuid, f"{app.name} · {d.code}"
                 )
             elif row.app_uuid != app.uuid:
-                raise Conflict("DATA_TYPE_EXISTS", f"数据编码 {d.code} 已登记在别的应用名下")
+                raise Conflict("DATA_TYPE_EXISTS", t("dataType.ownedByOther", d_code=d.code))
             else:
-                row.name, row.description = name, describe(d.description)
+                row.name, row.description, row.translations = name, describe(d.description), said
 
     async def _existing_roles(self, app: App, spec: CatalogSpec) -> dict[str, Role]:
         stmt = select(Role).where(Role.code.in_([role_code(r.code) for r in spec.roles]))
@@ -160,7 +201,7 @@ class CatalogSync:
         with platform_scope(self.session):
             rows = {r.code: r for r in await self.session.scalars(stmt)}
         if taken := [r.code for r in rows.values() if r.app_uuid != app.uuid or not r.shared]:
-            raise Conflict("ROLE_CODE_EXISTS", f"角色编码已存在：{'、'.join(sorted(taken))}")
+            raise Conflict("ROLE_CODE_EXISTS", t("role.codesExist", taken=sorted(taken)))
         return rows
 
     async def _roles(
@@ -170,9 +211,10 @@ class CatalogSync:
             return
         rows = await self._existing_roles(app, spec)
         for r in spec.roles:
-            name = require_text(r.name, "name", "角色名称", 32)
+            name = require_text(r.name, "name", t("role.name"), 32)
             description = describe(r.description)
             row = rows.get(r.code)
+            said = _names(r, row, "name", "description")
             if row is None:
                 row = rows[r.code] = Role(
                     uuid=uuid7(),
@@ -180,16 +222,17 @@ class CatalogSync:
                     code=r.code,
                     name=name,
                     description=description,
+                    translations=said,
                     is_builtin=spec.builtin,
                     created_by=self.actor.user_uuid,
                     updated_by=self.actor.user_uuid,
                 )
                 self.session.add(row)
                 action = "role.create"
-            elif (row.name, row.description) != (name, description):
+            elif (row.name, row.description, row.translations) != (name, description, said):
                 if not spec.builtin:
                     self.roles.mutable(row)
-                row.name, row.description = name, description
+                row.name, row.description, row.translations = name, description, said
                 row.version += 1
                 action = "role.update"
             else:

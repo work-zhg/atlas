@@ -1,0 +1,20 @@
+{
+  "access.askAdmin": "需要时请联系企业管理员给你授权。",
+  "access.denied": "没有权限查看这一页",
+  "error.copyReference": "复制编号 {id}",
+  "error.reference": "编号 {id}",
+  "error.referenceCopied": " 已复制",
+  "file.image": "图片",
+  "leave.leave": "不保存，离开",
+  "leave.stay": "留在这里",
+  "leave.title": "离开这个页面？",
+  "leave.unsaved": "改的内容还没有保存",
+  "leave.willLose": "{what}，离开以后就没有了。",
+  "list.empty": "暂无数据",
+  "list.loadMore": "加载更多",
+  "list.moreActions": "更多操作",
+  "list.stale": "刷新失败，当前显示的是上次的数据：{error}",
+  "list.total": "共 {count} 条",
+  "page.moved": "地址可能写错了，或者这个页面已经被移走。",
+  "page.notFound": "页面不存在"
+}

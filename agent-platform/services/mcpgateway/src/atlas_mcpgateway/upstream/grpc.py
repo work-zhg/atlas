@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import grpc
+from atlas_base import localize, localize_all
 from atlas_netguard import AddressGuard, IPAddress, host_port
 from google.protobuf import (  # noqa: F401
     any_pb2,
@@ -27,6 +28,7 @@ from grpc_reflection.v1alpha import reflection_pb2, reflection_pb2_grpc
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind
 
+from ..i18n import t
 from . import (
     DiscoveryFailed,
     InvalidArguments,
@@ -76,7 +78,7 @@ _SCALARS = {
 }
 _WELL_KNOWN: dict[str, dict[str, Any]] = {
     "google.protobuf.Timestamp": {"type": "string", "format": "date-time"},
-    "google.protobuf.Duration": {"type": "string", "description": "如 1.5s"},
+    "google.protobuf.Duration": {"type": "string", "description": t("grpc.durationExample")},
     "google.protobuf.FieldMask": {"type": "string"},
     "google.protobuf.Struct": {"type": "object"},
     "google.protobuf.Value": {},
@@ -196,9 +198,11 @@ async def reflect(
             await call.write(reflection_pb2.ServerReflectionRequest(**kw))
             resp = await call.read()
             if resp is grpc.aio.EOF:
-                raise DiscoveryFailed("服务端反射提前结束")
+                raise DiscoveryFailed(t("grpc.reflectionEnded"))
             if resp.HasField("error_response"):
-                raise DiscoveryFailed(f"服务端反射出错：{resp.error_response.error_message}")
+                raise DiscoveryFailed(
+                    t("grpc.reflectionError", error_message=resp.error_response.error_message)
+                )
             return resp
 
         def keep(resp: reflection_pb2.ServerReflectionResponse) -> None:
@@ -222,10 +226,12 @@ async def reflect(
         await call.done_writing()
     except grpc.aio.AioRpcError as exc:
         if exc.code() == grpc.StatusCode.UNIMPLEMENTED:
-            raise DiscoveryFailed("服务端没有开启反射：请上传描述文件") from exc
-        raise DiscoveryFailed(f"服务端反射失败：{exc.code().name} {exc.details()}") from exc
+            raise DiscoveryFailed(t("grpc.reflectionOff")) from exc
+        raise DiscoveryFailed(
+            t("grpc.reflectionFailed", name=exc.code().name, details=exc.details())
+        ) from exc
     if not files:
-        raise DiscoveryFailed("服务端反射没有返回任何服务")
+        raise DiscoveryFailed(t("grpc.noServices"))
     return descriptor_pb2.FileDescriptorSet(file=list(files.values())).SerializeToString()
 
 
@@ -241,7 +247,7 @@ def load_pool(data: bytes) -> descriptor_pool.DescriptorPool:
     try:
         fds = descriptor_pb2.FileDescriptorSet.FromString(data)
     except Exception as exc:
-        raise DiscoveryFailed("描述文件不是 FileDescriptorSet") from exc
+        raise DiscoveryFailed(t("grpc.badDescriptor")) from exc
     files = {f.name: f for f in fds.file}
     pool = descriptor_pool.DescriptorPool()
     added: set[str] = set()
@@ -250,15 +256,13 @@ def load_pool(data: bytes) -> descriptor_pool.DescriptorPool:
         if name in added:
             return
         if depth > 50:
-            raise DiscoveryFailed("描述文件的依赖有循环")
+            raise DiscoveryFailed(t("grpc.circular"))
         proto = files.get(name)
         if proto is None:
             try:
                 found = descriptor_pool.Default().FindFileByName(name)
             except KeyError as exc:
-                raise DiscoveryFailed(
-                    f"描述文件缺少依赖 {name}（生成时加 --include_imports）"
-                ) from exc
+                raise DiscoveryFailed(t("grpc.dependencyMissing", name=name)) from exc
             proto = descriptor_pb2.FileDescriptorProto()
             found.CopyToProto(proto)
         for dep in proto.dependency:
@@ -305,8 +309,11 @@ def methods(data: bytes) -> list[Method]:
                         request=m.input_type.full_name,
                         response=m.output_type.full_name,
                         name=name,
-                        input_schema=message_schema(m.input_type),
-                        unsupported={"client": "客户端流", "bidi": "双向流"}.get(stream),
+                        input_schema=localize_all(message_schema(m.input_type)),
+                        unsupported={
+                            "client": t("grpc.clientStream"),
+                            "bidi": t("grpc.bidiStream"),
+                        }.get(stream),
                     )
                 )
     return out
@@ -400,7 +407,12 @@ async def call(
             data: dict[str, Any] = {"messages": messages}
             text = json.dumps(messages, ensure_ascii=False)
             if truncated:
-                text += f"\n…（流里超过 {_STREAM_LIMIT} 条消息，只取了前 {_STREAM_LIMIT} 条）"
+                text += localize(
+                    t(
+                        "result.streamCut",
+                        count=_STREAM_LIMIT,
+                    )
+                )
             return tool_result(text, structured=data)
         response = await channel.unary_unary(
             path,
@@ -466,7 +478,7 @@ class GrpcConverter:
         identity: Mapping[str, str],
     ) -> dict[str, Any]:
         if spec.descriptor is None:
-            raise UpstreamUnavailable("这个 gRPC 服务还没有接口描述，请重新发现方法")
+            raise UpstreamUnavailable(t("grpc.notDescribed"))
         mapping = binding.mapping
         metadata = [*auth.metadata, *((k.lower(), v) for k, v in identity.items())]
         with _tracer.start_as_current_span(

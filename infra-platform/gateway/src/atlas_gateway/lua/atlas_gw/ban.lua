@@ -46,8 +46,8 @@ local function local_left(key)
   return until_ts and math.max(1, until_ts - ngx.now()) or 0
 end
 
-local function blocked(left, code, message)
-  return errors.exit(403, code, string.format(message, math.max(1, math.ceil(left / 60))))
+local function blocked(left, code, key)
+  return errors.exit(403, code, key, { minutes = tostring(math.max(1, math.ceil(left / 60))) })
 end
 
 function _M.check()
@@ -68,10 +68,10 @@ function _M.check()
     end
   end
   if by_ip > 0 then
-    return blocked(by_ip, "IP_BLOCKED", "这个网络登录失败的次数太多，暂时不能登录，约 %d 分钟后再试")
+    return blocked(by_ip, "IP_BLOCKED", "login.networkBlocked")
   end
   if by_account > 0 then
-    return blocked(by_account, "LOGIN_BLOCKED", "这个账号登录失败的次数太多，暂时不能登录，约 %d 分钟后再试")
+    return blocked(by_account, "LOGIN_BLOCKED", "login.accountBlocked")
   end
 end
 

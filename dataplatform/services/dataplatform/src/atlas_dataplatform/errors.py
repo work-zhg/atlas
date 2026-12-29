@@ -5,6 +5,8 @@ import socket
 from atlas_base import AppError
 from atlas_servicekit import ErrorCatalog
 
+from .i18n import t
+
 __all__ = [
     "CATALOG",
     "Conflict",
@@ -40,15 +42,15 @@ class Unavailable(PlatformError):
 def link_reason(exc: BaseException | None) -> str:
     match exc:
         case socket.gaierror():
-            return "地址解析失败"
+            return t("link.unresolved")
         case TimeoutError():
-            return "连接超时"
+            return t("link.timedOut")
         case ConnectionRefusedError():
-            return "连接被拒绝"
+            return t("link.refused")
         case None | ConnectionError() | EOFError():
-            return "连接中断"
+            return t("link.lost")
         case _:
-            return "网络异常"
+            return t("link.failed")
 
 
 CATALOG = ErrorCatalog(

@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from ..access import GrantService, Operation
 from ..audit import AuditAction, AuditLog
 from ..errors import Invalid, NotFound
+from ..i18n import t
 from ..keys import Key
 from .deps import KmsDep, Operator, SessionDep, operator, operator_meta
 from .views import KeyDetailOut, KeySummaryOut, key_detail, key_summary
@@ -47,7 +48,7 @@ class StatusIn(BaseModel):
 async def _load(kms: KmsDep, session: SessionDep, key_uuid: UUID) -> Key:
     key = await kms.keys(session).by_uuid(key_uuid)
     if key is None:
-        raise NotFound("KEY_NOT_FOUND", "密钥不存在")
+        raise NotFound("KEY_NOT_FOUND", t("key.notFound"))
     return key
 
 
@@ -120,7 +121,7 @@ async def create_key(
 ) -> KeyDetailOut:
     callers = {c: ops for c, ops in body.callers.items() if ops}
     if not callers:
-        raise Invalid("NO_CALLERS", "请至少授权一个应用")
+        raise Invalid("NO_CALLERS", t("key.noCallers"))
     now = utcnow()
     key = await kms.lifecycle(session).create(body.code, body.purpose, op.operator_uuid, now)
     added, _ = await GrantService(session).replace(key.key_uuid, callers, op.operator_uuid)
@@ -185,7 +186,7 @@ async def _set_status(
 ) -> KeyDetailOut:
     current = await _load(kms, session, key_uuid)
     if not enabled and body.confirm.strip() != current.code:
-        raise Invalid("CONFIRM_MISMATCH", "输入的编码与密钥编码不一致")
+        raise Invalid("CONFIRM_MISMATCH", t("key.confirmMismatch"))
     key = await kms.lifecycle(session).set_key_status(key_uuid, enabled)
     AuditLog(session).record(
         operator_meta(kms, op),
@@ -305,7 +306,7 @@ async def schedule_destroy(
 ) -> KeyDetailOut:
     key = await _load(kms, session, key_uuid)
     if body.confirm.strip() != key.code:
-        raise Invalid("CONFIRM_MISMATCH", "输入的编码与密钥编码不一致")
+        raise Invalid("CONFIRM_MISMATCH", t("key.confirmMismatch"))
     return await _version_op(
         key_uuid,
         n,

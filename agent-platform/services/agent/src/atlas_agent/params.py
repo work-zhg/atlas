@@ -11,6 +11,7 @@ from atlas_tenancy import TenantScope
 
 from .browser.plan import BrowserConfig, SkillPick, parse_skill_ref
 from .device.files import FileLimits
+from .i18n import t
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -53,140 +54,120 @@ class RuntimeKeys:
                 "capacity.sandboxes_per_person",
                 int,
                 default=settings.sandbox_quota_per_user,
-                description="每人同时几个沙箱 / 会话 Pod（原生沙箱与会话 Pod 合计，0 = 不限）",
+                description=t("param.sandboxesPerPerson"),
                 scope=ConfigScope.TENANT,
             ),
             sandbox_images=ConfigKey(
                 "sandbox.image_allow_prefixes",
                 list[str],
                 default=list(settings.sandbox_image_allow_prefixes),
-                description="strict 档可用的沙箱镜像前缀（平台默认镜像总是可用）",
+                description=t("param.strictImages"),
             ),
             bench_images=ConfigKey(
                 "sandbox.bench_image_allow_prefixes",
                 list[str],
                 default=list(settings.sandbox_bench_image_allow_prefixes),
-                description="评测档可用的沙箱镜像前缀（root、根可写：只该放评测题的镜像）",
+                description=t("param.benchImages"),
             ),
             default_agent=ConfigKey(
                 "tenant.default_agent",
                 str,
                 default="",
-                description="首页输入框默认用的智能体 id（空 = 没有默认）",
+                description=t("param.defaultAgent"),
                 scope=ConfigScope.TENANT,
             ),
             upload_max_mb=ConfigKey(
                 "workspace.upload_max_mb",
                 int,
                 default=settings.workspace_upload_max_mb,
-                description="单个文件上传的上限（MB）：工作空间上传、对话里添加文件都按它",
+                description=t("param.uploadMax"),
             ),
             quota_mb=ConfigKey(
                 "capacity.storage_mb_per_person",
                 int,
                 default=settings.workspace_quota_mb,
-                description=(
-                    "每人工作空间的存储配额（MB，0 = 不限）：上传时检查，智能体写的文件也算在内"
-                ),
+                description=(t("param.storagePerPerson")),
                 scope=ConfigScope.TENANT,
             ),
             runs_per_person=ConfigKey(
                 "capacity.runs_per_person",
                 int,
                 default=0,
-                description="每人同时运行的 run（0 = 不限）；多出来的排队，不算失败",
+                description=t("param.runsPerPerson"),
                 scope=ConfigScope.TENANT,
             ),
             default_running_runs=ConfigKey(
                 "capacity.default_running_runs",
                 int,
                 default=0,
-                description="未单独设置配额的企业：最大并发运行数（0 表示不限）",
+                description=t("param.defaultRuns"),
             ),
             default_sandboxes=ConfigKey(
                 "capacity.default_sandboxes",
                 int,
                 default=0,
-                description="未单独设置配额的企业：最大沙箱和会话 Pod 数（0 表示不限）",
+                description=t("param.defaultSandboxes"),
             ),
             default_storage_mb=ConfigKey(
                 "capacity.default_storage_mb",
                 int,
                 default=0,
-                description="未单独设置配额的企业：工作空间存储上限（MB，0 表示不限）",
+                description=t("param.defaultStorage"),
             ),
             device_preview_max_mb=ConfigKey(
                 "device.preview_max_mb",
                 int,
                 default=settings.device_preview_max_mb,
-                description="网页上预览本机 CLI 会话里文件的大小上限（MB），超过时请到电脑上打开",
+                description=t("param.previewMax"),
             ),
             device_download_max_mb=ConfigKey(
                 "device.download_max_mb",
                 int,
                 default=settings.device_download_max_mb,
-                description="网页上下载本机 CLI 会话里文件的大小上限（MB）",
+                description=t("param.downloadMax"),
             ),
             browser_sandbox_image=ConfigKey(
                 "browser.sandbox_image",
                 str,
                 default=settings.browser_sandbox_image,
-                description="开了浏览器的原生智能体用的沙箱镜像（空 = 原生智能体不能用浏览器）",
+                description=t("param.browserSandboxImage"),
             ),
             browser_cli_image=ConfigKey(
                 "browser.cli_image",
                 str,
                 default=settings.browser_cli_image,
-                description=(
-                    "开了浏览器的 CLI 智能体用的会话 Pod 镜像（空 = CLI 智能体不能用浏览器）"
-                ),
+                description=(t("param.browserCliImage")),
             ),
             browser_skill=ConfigKey(
                 "browser.skill",
                 str,
                 default=settings.browser_skill,
-                description=(
-                    "开了浏览器的智能体自动带上的浏览器技能：写 slug 用当前租户装的最新版本，"
-                    "写 slug@版本 钉死这个版本（空 = 不带）"
-                ),
+                description=(t("param.browserSkill")),
             ),
             browser_computer_use_skill=ConfigKey(
                 "browser.computer_use_skill",
                 str,
                 default=settings.browser_computer_use_skill,
-                description=(
-                    "模型能看图时再带上的 computer use 技能，写法同 browser.skill（空 = 不带）。"
-                    "本机 CLI 智能体用电脑上装的，不看这一项"
-                ),
+                description=(t("param.computerUseSkill")),
             ),
             setup_skills=ConfigKey(
                 "setup.skills",
                 list[str],
                 default=[],
-                description=(
-                    "新租户开通时从技能市场装的技能，slug 或 slug@版本。"
-                    "请在运营中心的「开通模板」里改"
-                ),
+                description=(t("param.setupSkills")),
             ),
             setup_mcp_services=ConfigKey(
                 "setup.mcp_services",
                 str,
                 default="",
-                description=(
-                    "新租户开通时在 MCP 网关替企业登记的服务（JSON 列表，登记文件格式，"
-                    "含上游密钥）。"
-                    "请在运营中心的「开通模板」里改"
-                ),
+                description=(t("param.setupMcpServices")),
                 secret=True,
             ),
             general_agent=ConfigKey(
                 "setup.general_agent",
                 str,
                 default="",
-                description=(
-                    "新租户初始化（和租户设置里的一键创建）建通用助手用的配置，JSON；"
-                    "空 = 内置那份。请在运营中心的「开通模板」里改"
-                ),
+                description=(t("param.setupAgent")),
             ),
         )
 

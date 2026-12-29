@@ -44,7 +44,7 @@ export function useProcessStream(processId: string | undefined, after: number | 
             headers: { Accept: "text/event-stream" },
             signal: ctl.signal,
           });
-          if (!res.body) throw new Error("没有事件流");
+          if (!res.body) throw new Error(String(res.status));
           tries = 0;
           const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
           let buf = "";

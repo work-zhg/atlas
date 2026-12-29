@@ -29,6 +29,7 @@ from ..db.models import (
     RuleMode,
 )
 from ..errors import Conflict, Invalid, NotFound
+from ..i18n import t
 from ..index.loader import VectorIndex
 from ..index.versions import WriteTargets
 from ..parse import SUPPORTED_EXTENSIONS, ParserRouter
@@ -53,9 +54,9 @@ def _when(raw: Any, label: str) -> datetime | None:
     try:
         dt = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
     except ValueError as exc:
-        raise Invalid(f"{label} 格式不对，应为 ISO 8601 时间") from exc
+        raise Invalid(t("document.badTime", field=label)) from exc
     if dt.tzinfo is None:
-        raise Invalid(f"{label} 须带时区")
+        raise Invalid(t("document.needZone", field=label))
     return dt
 
 
@@ -138,7 +139,7 @@ class DocumentService:
     async def get(self, access: DatasetAccess, document_uuid: UUID) -> Document:
         doc = (await self._repo.in_dataset(access.ds.uuid, [document_uuid])).get(document_uuid)
         if doc is None:
-            raise NotFound("文档不存在")
+            raise NotFound(t("document.missing"))
         return doc
 
     async def list(
@@ -188,11 +189,13 @@ class DocumentService:
     def _check_file(f: UploadFile, limits: UploadLimits) -> str:
         ext = extension_of(f.filename)
         if ext not in SUPPORTED_EXTENSIONS:
-            raise Invalid(f"不支持的文件类型：.{ext}", supported=sorted(SUPPORTED_EXTENSIONS))
+            raise Invalid(t("document.badType", ext=ext), supported=sorted(SUPPORTED_EXTENSIONS))
         if len(f.data) > limits.upload_max_bytes:
-            raise Invalid(f"文件「{f.filename}」超过 {limits.upload_max_bytes // MB}MB")
+            raise Invalid(
+                t("document.tooLarge", name=f.filename, limit=limits.upload_max_bytes // MB)
+            )
         if not f.data:
-            raise Invalid(f"文件「{f.filename}」是空的")
+            raise Invalid(t("document.empty", name=f.filename))
         return ext
 
     @staticmethod
@@ -262,7 +265,7 @@ class DocumentService:
         if "valid_to" in body:
             doc.valid_to = _when(body["valid_to"], "valid_to")
         if doc.valid_from and doc.valid_to and doc.valid_from >= doc.valid_to:
-            raise Invalid("生效时间须早于失效时间")
+            raise Invalid(t("document.badPeriod"))
         if "is_current" in body:
             doc.is_current = bool(body["is_current"])
         await self._s.flush()
@@ -281,7 +284,7 @@ class DocumentService:
         access.require_write()
         ds = access.ds
         if not files:
-            raise Invalid("请选择要上传的文件")
+            raise Invalid(t("document.chooseFile"))
         attrs = attrs or {}
         doc_metadata = await MetadataSchema(self._s).normalize(ds.uuid, attrs.get("metadata"))
         valid_from = _when(attrs.get("valid_from"), "valid_from")
@@ -289,18 +292,18 @@ class DocumentService:
         old: Document | None = None
         if attrs.get("supersedes"):
             if len(files) != 1:
-                raise Invalid("上传新版本时一次只能传一个文件")
+                raise Invalid(t("version.oneFile"))
             old_uuid = UUID(str(attrs["supersedes"]))
             old = (await self._repo.in_dataset(ds.uuid, [old_uuid])).get(old_uuid)
             if old is None:
-                raise NotFound("要替换的旧版本文档不存在")
+                raise NotFound(t("version.oldMissing"))
         doc_form = doc_form or ds.doc_form
         count = await self._repo.count(ds.uuid)
         if doc_form != ds.doc_form and count:
-            raise Invalid("同一知识库内的文档须使用相同的分段结构")
+            raise Invalid(t("document.sameForm"))
         limits = await UploadLimits.load(self._rt.config)
         if count + len(files) > limits.max_documents:
-            raise Invalid(f"单个知识库最多 {limits.max_documents} 份文档")
+            raise Invalid(t("document.tooMany", count=limits.max_documents))
         exts = [self._check_file(f, limits) for f in files]
         await self._rt.storage_capacity.check(self._s, sum(len(f.data) for f in files))
         mode, rules = self._rule(doc_form, process_rule, limits)
@@ -405,10 +408,10 @@ class DocumentService:
         access.require_write()
         named = [*pairs, *(o for olds in pairs.values() for o in olds)]
         if not all(pairs.values()) or len(named) != len(set(named)):
-            raise Invalid("请选择要被取代的旧版本：不能是它自己，一份旧文档只能被一份新文档取代")
+            raise Invalid(t("version.chooseOld"))
         docs = await self._repo.in_dataset(access.ds.uuid, named)
         if len(docs) != len(named):
-            raise NotFound("文档不存在，可能刚被删除")
+            raise NotFound(t("document.gone"))
 
         merged: dict[UUID, UUID] = {}
         owner: dict[UUID, UUID] = {}
@@ -416,7 +419,7 @@ class DocumentService:
             doc, olds = docs[new_uuid], [docs[u] for u in old_uuids]
             groups = [d.version_group for d in (doc, *olds) if d.version_group is not None]
             if any(owner.setdefault(g, new_uuid) != new_uuid for g in groups):
-                raise Invalid("选中的文档里有几份本来就是同一份文档的不同版本，请分开设置")
+                raise Invalid(t("version.sameFamily"))
             group = groups[0] if groups else olds[0].uuid
             merged |= {g: group for g in groups if g != group}
             for d in (doc, *olds):
@@ -444,9 +447,9 @@ class DocumentService:
     ) -> tuple[str, builtins.list[Document]]:
         access.require_write()
         if doc.data_source_type != "upload_file":
-            raise Invalid("只有上传的文件可以重新分段")
+            raise Invalid(t("document.onlyUploaded"))
         if doc.indexing_status not in (IndexingStatus.COMPLETED, IndexingStatus.ERROR):
-            raise Conflict("文档还在处理，处理完再重新分段")
+            raise Conflict(t("document.busy"))
         info = doc.data_source_info
         data = await asyncio.to_thread(self._rt.storage.get, info["object_key"])
         batch, docs = await self.upload(
@@ -466,7 +469,7 @@ class DocumentService:
     async def pause(self, access: DatasetAccess, doc: Document) -> Document:
         access.require_write()
         if doc.indexing_status not in UNFINISHED:
-            raise Conflict("只有入库中的文档可以暂停")
+            raise Conflict(t("document.cantPause"))
         await self._rt.redis.set(IngestionGuard.pause_key(doc.uuid), "1")
         doc.pause(access.p.uid)
         return doc
@@ -474,7 +477,7 @@ class DocumentService:
     async def resume(self, access: DatasetAccess, doc: Document) -> Document:
         access.require_write()
         if doc.indexing_status not in (IndexingStatus.PAUSED, *UNFINISHED):
-            raise Conflict("只有已暂停的文档可以恢复")
+            raise Conflict(t("document.cantResume"))
         await self._rt.redis.delete(IngestionGuard.pause_key(doc.uuid))
         doc.requeue()
         await self._s.commit()
@@ -487,7 +490,7 @@ class DocumentService:
         access.require_write()
         for doc in docs:
             if doc.indexing_status != IndexingStatus.ERROR:
-                raise Conflict(f"文档「{doc.name}」不是失败状态，不需要重试")
+                raise Conflict(t("document.notFailed", name=doc.name))
         await self._rt.redis.delete(*(IngestionGuard.pause_key(doc.uuid) for doc in docs))
         for doc in docs:
             doc.requeue()
@@ -516,7 +519,7 @@ class DocumentService:
         access.require_write()
         name = name.strip()
         if not name:
-            raise Invalid("文档名称不能为空")
+            raise Invalid(t("document.nameEmpty"))
         doc.name = name[:255]
         return doc
 
@@ -539,8 +542,8 @@ class DocumentService:
         self, access: DatasetAccess, document_uuids: builtins.list[UUID]
     ) -> builtins.list[Document]:
         if not document_uuids:
-            raise Invalid("请选择文档")
+            raise Invalid(t("document.choose"))
         rows = await self._repo.in_dataset(access.ds.uuid, document_uuids)
         if len(rows) != len(set(document_uuids)):
-            raise NotFound("部分文档不存在")
+            raise NotFound(t("document.someMissing"))
         return list(rows.values())

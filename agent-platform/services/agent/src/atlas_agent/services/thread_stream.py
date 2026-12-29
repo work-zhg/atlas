@@ -7,6 +7,7 @@ from atlas_engine.contracts.events import TraceEvent
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..errors import NotFound
+from ..i18n import t
 from ..repositories.event_archive import EventArchive
 from ..repositories.thread import ThreadRepository
 from ..settings import Settings
@@ -29,7 +30,7 @@ class ThreadStream:
 
     async def open(self, thread_id: UUID, *, after_seq: int | None) -> AsyncIterator[str]:
         if await self._threads.get(thread_id) is None:
-            raise NotFound(f"会话 {thread_id} 不存在", thread_id=str(thread_id))
+            raise NotFound(t("chat.missingId", thread_id=thread_id), thread_id=str(thread_id))
         slot = self._gate.enter()
         try:
             archived, cursor = await self._archived(thread_id, after_seq)

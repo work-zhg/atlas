@@ -12,6 +12,7 @@ from atlas_servicekit import Sessions
 from atlas_tenancy import SystemReason, TenantScope, TenantSweep
 
 from ..access import UserCenterGateway
+from ..i18n import t
 from .model import RoleSync
 from .repository import SyncRepository
 from .sync import RoleSyncer
@@ -39,7 +40,7 @@ async def _claimed(
 
 class RetryFailedJob(Job):
     type = "wiki.retry_members"
-    description = "重试没同步到 Git 的成员"
+    description = t("job.retryMembers")
 
     def __init__(self, sessions: Sessions, syncer: RoleSyncer) -> None:
         self._sessions = sessions
@@ -54,7 +55,7 @@ class RetryFailedJob(Job):
 
 class PollRostersJob(Job):
     type = "wiki.poll_rosters"
-    description = "取用户中心最新的成员名单，同步到 Git"
+    description = t("job.refreshMembers")
 
     def __init__(self, sessions: Sessions, uc: UserCenterGateway, syncer: RoleSyncer) -> None:
         self._sessions = sessions
@@ -88,7 +89,7 @@ class PollRostersJob(Job):
 
 class CheckGitJob(Job):
     type = "wiki.check_git"
-    description = "和 Git 核对成员的角色和推送规则，被改过的角色改回来"
+    description = t("job.checkMembers")
 
     def __init__(self, sessions: Sessions, *checks: ProjectCheck) -> None:
         self._sessions = sessions

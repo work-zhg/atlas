@@ -17,6 +17,7 @@ from .company import Company, Person, platform_api, sign_in
 from .config import Config
 from .db import Database
 from .desk import Desk
+from .language import LANGUAGE
 from .load import Server, Stats, keep
 
 VIEWPORT = {"width": 1440, "height": 900}
@@ -106,7 +107,7 @@ def new_context(browser: Browser, config: Config) -> Iterator[Callable[..., Brow
         viewport: dict[str, int] | None = None, cached: bool = True, **more: Any
     ) -> BrowserContext:
         context = browser.new_context(
-            viewport=viewport or VIEWPORT, locale="zh-CN", timezone_id="Asia/Shanghai", **more
+            viewport=viewport or VIEWPORT, locale=LANGUAGE, timezone_id="Asia/Shanghai", **more
         )
         context.set_default_timeout(12_000)
         context.set_default_navigation_timeout(40_000)

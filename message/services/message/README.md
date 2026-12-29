@@ -80,9 +80,12 @@ uv run python -m atlas_message connector     # 另开一个终端；和 serve �
 
 ## 接一个新系统
 
-1. `deploy/local/config/message.yaml` 的 `systems` 加一条：编码、名称、接收地址（集群内）。
+1. `deploy/local/config/message.yaml` 的 `systems` 加一条：编码、名称、其他语言的名称（`translations`）、接收地址（集群内）。
 2. 那个系统实现接收接口（先存下来再回 2xx，按 id 去重），用 `GET /v1/bots/selectable` 列出能选的机器人、自己记下选了哪个，用 `POST /v1/messages` 发消息。
    照 Agent 平台的 `atlas_agent/bots/` 写。
+
+收到的消息里 `skipped` 是没能转交的内容，写的是编码（`picture`），不是给人看的字，由所属系统按对方的语言说。
+机器人自己回的话（如「只发通知」）按对方在用户中心设的语言；认不出是谁时，用创建机器人的人的语言。
 
 只发通知、不收消息的系统，`systems` 里不写 `receive_url`，也不用做第 2 步的接收接口；有人对它的机器人说话，本服务回一句「只发通知」。
 
@@ -131,13 +134,13 @@ uv run python -m atlas_message connector     # 另开一个终端；和 serve �
 
 代码里只用到下面的编码，不往用户中心写应用目录。由运营人员在运营中心「系统 → 应用管理」里录入，编码必须一致。
 
-| 应用编码 | 名称 | 入口地址 | 说明 |
-|---|---|---|---|
-| `message` | 消息服务 | `/message-ui/` | 要和机器人对话的员工都要能进：在这里验证自己的渠道账号 |
+| 应用编码 | 名称 | 英文名称 | 入口地址 | 说明 |
+|---|---|---|---|---|
+| `message` | 消息服务 | Messaging | `/message-ui/` | 要和机器人对话的员工都要能进：在这里验证自己的渠道账号 |
 
-| 操作码 | 角色（建议） | 能做什么 |
-|---|---|---|
-| `message:manage` | 消息管理员 | 创建、编辑、停用、删除本企业的机器人，更换凭据，看消息记录和账号匹配 |
+| 操作码 | 英文名称 | 角色（建议） | 能做什么 |
+|---|---|---|---|
+| `message:manage` | Manage bots and view message history（模块 Messages） | 消息管理员 | 创建、编辑、停用、删除本企业的机器人，更换凭据，看消息记录和账号匹配 |
 
 选用哪个机器人不归这个操作码：由所属系统按自己的权限决定（智能体的机器人由智能体的 Owner 选）。
 

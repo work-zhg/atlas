@@ -20,6 +20,7 @@ import { App, Button, Result, Tag } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { CandidatesModal } from "@/components/CandidatesModal";
 import { Who } from "@/components/common";
 import { PickMemberModal } from "@/components/PickMemberModal";
@@ -71,38 +72,38 @@ export default function MembersView() {
     onSuccess: async () => {
       setLinking(null);
       await reload();
-      message.success("已关联");
+      message.success(t("account.linked"));
     },
   });
   const block = useMutation({
     mutationFn: (u: RemoteUser) => api.post(`/instances/${iid}/unmatched/${u.id}/block`),
     onSuccess: async () => {
       await reload();
-      message.success("已在实例上停用");
+      message.success(t("account.disabledOn"));
     },
     onError: (e) => message.error(errorText(e)),
   });
 
   if (!instance) return null;
   if (!readable) {
-    return <Result status="403" title="看成员要这个实例的只读权限" subTitle="请到用户中心申请「代码仓库实例」的数据权限" />;
+    return <Result status="403" title={t("access.needRead")} subTitle={t("access.applyInstance")} />;
   }
   const write = guard(instance.level, "WRITE");
 
   return (
     <>
       <PageHead
-        title="成员"
-        sub={`用户中心里的人和数字员工，在 ${instance.name} 上的账号`}
+        title={t("common.members")}
+        sub={t("member.about", { name: instance.name })}
         extra={
           <Button icon={<Icon name="link" size={14} />} onClick={() => setMatching(true)}>
-            确认邮箱匹配
+            {t("match.confirm")}
           </Button>
         }
       />
       <ListToolbar>
         <SearchInput
-          placeholder={filter === "unmatched" ? "搜索账号、邮箱" : "搜索姓名、账号、邮箱"}
+          placeholder={filter === "unmatched" ? t("account.search") : t("member.search")}
           value={typed}
           onChange={setTyped}
         />
@@ -110,11 +111,11 @@ export default function MembersView() {
           value={filter}
           onChange={setFilter}
           options={[
-            { value: "all", label: "全部" },
-            { value: "human", label: "人" },
-            { value: "digital", label: "数字员工" },
-            { value: "gap", label: "没有账号", count: members.data?.without_account },
-            { value: "unmatched", label: "对不上的账号" },
+            { value: "all", label: t("common.all") },
+            { value: "human", label: t("member.people") },
+            { value: "digital", label: t("common.digitalEmployees") },
+            { value: "gap", label: t("member.noAccount"), count: members.data?.without_account },
+            { value: "unmatched", label: t("account.unmatched") },
           ]}
         />
       </ListToolbar>
@@ -126,17 +127,17 @@ export default function MembersView() {
             onRetry={() => void unmatched.refetch()}
             loading={unmatched.isFetching && !unmatched.isFetchingNextPage}
             dataSource={users}
-            empty={unmatched.hasNextPage ? "前面的账号都有对应，后面还有没看过的" : q ? "没有匹配的账号" : "没有对不上的账号"}
+            empty={unmatched.hasNextPage ? t("account.moreBelow") : q ? t("account.noMatch") : t("account.noUnmatched")}
             columns={[
-              { title: `${instance.kind_title} 账号`, render: (_, u) => <b style={{ fontWeight: 550 }}>@{u.username}</b> },
+              { title: t("account.kindAccount", { kind: instance.kind_title }), render: (_, u) => <b style={{ fontWeight: 550 }}>@{u.username}</b> },
               {
-                title: "邮箱",
-                render: (_, u) => <span className={`cr-sm ${u.email ? "" : "cr-muted"}`}>{u.email ?? "实例上没有邮箱"}</span>,
+                title: t("common.email"),
+                render: (_, u) => <span className={`cr-sm ${u.email ? "" : "cr-muted"}`}>{u.email ?? t("account.noEmail")}</span>,
               },
               {
-                title: "状态",
+                title: t("common.status"),
                 render: (_, u) =>
-                  u.blocked ? <Tag>已停用</Tag> : <Tag color="warning">能用</Tag>,
+                  u.blocked ? <Tag>{t("common.disabled")}</Tag> : <Tag color="warning">{t("account.active")}</Tag>,
               },
               {
                 title: "",
@@ -144,18 +145,18 @@ export default function MembersView() {
                 render: (_, u) => (
                   <RowActions
                     items={[
-                      { key: "link", label: "关联到成员", primary: true, disabled: write.disabled, hint: write.title, onClick: () => setLinking(u) },
+                      { key: "link", label: t("account.linkToMember"), primary: true, disabled: write.disabled, hint: write.title, onClick: () => setLinking(u) },
                       !u.blocked && {
                         key: "block",
-                        label: "停用",
+                        label: t("common.disable"),
                         danger: true,
                         disabled: write.disabled || !can(instance, "block_user"),
                         hint: write.disabled ? write.title : cannotReason(instance, "block_user"),
                         onClick: () =>
                           modal.confirm({
-                            title: `在 ${instance.kind_title} 上停用 @${u.username}？`,
-                            content: "停用后不能再登录、拉代码。",
-                            okText: "停用",
+                            title: t("account.confirmDisableOn", { kind: instance.kind_title, username: u.username }),
+                            content: t("account.disableEffectShort"),
+                            okText: t("common.disable"),
                             okButtonProps: { danger: true },
                             onOk: () => block.mutateAsync(u),
                           }),
@@ -168,7 +169,7 @@ export default function MembersView() {
           />
           <LoadMore query={unmatched} />
           <p className="cr-xs cr-muted" style={{ marginTop: 8 }}>
-            从 {instance.kind_title} 现取账号，去掉有对应的；离职、外包、手工建的老账号通常在这里
+            {t("account.unmatchedNote", { kind: instance.kind_title })}
           </p>
         </>
       ) : (
@@ -181,11 +182,11 @@ export default function MembersView() {
             dataSource={members.data?.items ?? []}
             pagination={pagination(members.data?.total)}
             onOpen={(r) => router.push(`/i/${instance.instance_uuid}/members/${r.subject.uid}`)}
-            empty={q || filter !== "all" ? "没有匹配的成员" : "还没有成员：先在用户中心里建人"}
+            empty={q || filter !== "all" ? t("member.noMatch") : t("member.none")}
             columns={[
-              { title: "成员", render: (_, r) => <Who s={r.subject} /> },
+              { title: t("common.member"), render: (_, r) => <Who s={r.subject} /> },
               {
-                title: `${instance.kind_title} 账号`,
+                title: t("account.kindAccount", { kind: instance.kind_title }),
                 render: (_, r) =>
                   r.account ? (
                     <span className="cr-row">
@@ -193,7 +194,7 @@ export default function MembersView() {
                       {r.account.state !== "linked" && <Tag color={ACCOUNT_STATE[r.account.state].color}>{ACCOUNT_STATE[r.account.state].text}</Tag>}
                     </span>
                   ) : (
-                    <Tag>未关联</Tag>
+                    <Tag>{t("account.notLinked")}</Tag>
                   ),
               },
             ]}
@@ -203,8 +204,8 @@ export default function MembersView() {
       <CandidatesModal open={matching} instance={instance} onClose={() => setMatching(false)} onChanged={reload} />
       <PickMemberModal
         open={!!linking}
-        title={linking ? `把 @${linking.username} 关联到平台成员` : ""}
-        hint="写一条对应：这个实例账号就是他"
+        title={linking ? t("account.linkToTitle", { username: linking.username }) : ""}
+        hint={t("account.linkToNote")}
         loading={link.isPending}
         error={link.error}
         onClose={() => setLinking(null)}

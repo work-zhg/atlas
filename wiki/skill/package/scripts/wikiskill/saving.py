@@ -14,7 +14,7 @@ from .report import BUSY, SaveResult
 from .scope import ChangeScope
 from .stop import Stop
 from .tree import Changed
-from .workcopy import Pending, Pushed, WorkCopy, conversation
+from .workcopy import Pending, Pushed, WorkCopy, conversation, locale
 
 __all__ = ["TRIES", "UNSURE", "Asked", "Saving"]
 
@@ -182,7 +182,7 @@ class Saving:
                 asked.source,
                 conversation=conversation(),
             )
-            commit = work.commit(tree, tip, message.render())
+            commit = work.commit(tree, tip, message.render(locale()))
             after = work.trees.build(commit, rest.entries)
             work.save_state(pending=Pending(commit, snapshot, after))
             pushed = work.push(commit)

@@ -215,7 +215,7 @@ async def test_view_splices_to_the_conversation_block() -> None:
 
 
 @pytest.mark.parametrize(
-    ("remote_view", "running", "code"), [(False, True, 4403), (True, False, 4404)]
+    ("remote_view", "running", "code"), [(False, True, 4403), (True, False, 4405)]
 )
 async def test_view_refused_with_a_reason(
     tmp_path: Path, remote_view: bool, running: bool, code: int

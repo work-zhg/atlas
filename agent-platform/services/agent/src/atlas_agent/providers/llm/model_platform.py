@@ -8,11 +8,13 @@ from urllib.parse import quote
 from uuid import UUID
 
 import httpx
+from atlas_base import Text
 from atlas_servicekit import ErrorBody, internal_client
 from atlas_tenancy import TenantScope
 
 from ...caching import MISS, STALE_FOR_S, ExpiringCache
 from ...errors import CapabilityUnavailable
+from ...i18n import t
 from ...outbound import outbound_headers
 
 if TYPE_CHECKING:
@@ -140,12 +142,18 @@ class ClientKey:
     def allows(self, name: str) -> bool:
         return self.get(name) is not None
 
-    def problem(self) -> str | None:
-        who = f"智能体「{self.name}」" if self.client_type == AGENT_CLIENT else f"「{self.name}」"
+    @property
+    def who(self) -> Text:
+        if self.client_type == AGENT_CLIENT:
+            return t("model.agentNamed", name=self.name)
+        return t("model.named", name=self.name)
+
+    def problem(self) -> Text | None:
+        who = self.who
         return {
-            "pending_models": f"{who}还没有分配模型，请联系模型管理员在模型管理平台分配",
-            "blocked": f"{who}的模型 Key 已被停用，请联系模型管理员",
-            "no_models": f"{who}分配的模型都不可用了（已删除或暂时下线），请联系模型管理员重新分配",
+            "pending_models": t("model.noneAssigned", who=who),
+            "blocked": t("model.keyBlocked", who=who),
+            "no_models": t("model.allGone", who=who),
         }.get(self.status)
 
     @classmethod
@@ -187,14 +195,22 @@ class ModelPlatformClient:
                     headers=outbound_headers(),
                 )
         except httpx.HTTPError as exc:
-            raise ModelPlatformUnavailable(f"模型管理平台暂时不可用：{type(exc).__name__}") from exc
+            raise ModelPlatformUnavailable(
+                t("model.platformDown", reason=type(exc).__name__)
+            ) from exc
         if r.status_code == 404:
             return None
         if r.status_code >= 400:
             said = ErrorBody.read(r).message
             if r.status_code < 500:
                 raise ModelPlatformRejected(said)
-            raise ModelPlatformUnavailable(f"模型管理平台返回 HTTP {r.status_code}：{said}")
+            raise ModelPlatformUnavailable(
+                t(
+                    "model.status",
+                    status_code=r.status_code,
+                    said=said,
+                )
+            )
         return r.json()
 
     async def ensure(self, client_type: str, client_code: str, name: str) -> ClientKey:
@@ -202,7 +218,7 @@ class ModelPlatformClient:
             found = await self.get(client_type, client_code)
             if found is not None:
                 return found
-        raise ModelPlatformUnavailable(f"模型管理平台不认识客户端类型 {client_type}")
+        raise ModelPlatformUnavailable(t("model.unknownClientType", client_type=client_type))
 
     async def get(self, client_type: str, client_code: str) -> ClientKey | None:
         found = await self._call("GET", f"{_path(client_type, client_code)}/credential")
@@ -293,10 +309,12 @@ class ModelAdmission:
             raise ModelNotAllowed(problem)
         missing = [n for n in dict.fromkeys(names) if not key.allows(n)]
         if missing:
-            who = f"智能体「{key.name}」" if key.client_type == AGENT_CLIENT else f"「{key.name}」"
             raise ModelNotAllowed(
-                f"{who}没有分配模型 {', '.join(missing)}，请联系模型管理员分配，"
-                "或换一个已分配的模型"
+                t(
+                    "model.notAssigned",
+                    who=key.who,
+                    missing=missing,
+                )
             )
         if not key.key:
-            raise ModelNotAllowed("暂时取不到模型 Key，请稍后重试")
+            raise ModelNotAllowed(t("model.noKey"))

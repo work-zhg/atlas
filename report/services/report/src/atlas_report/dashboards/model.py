@@ -14,6 +14,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..access import Caller
 from ..db.base import Base, Timestamps, pk
+from ..naming import PRESETS
 
 __all__ = [
     "CHART_TYPES",
@@ -99,6 +100,10 @@ class Dashboard(TenantOwned, Timestamps, Base):
 
     def visible_to(self, caller: Caller) -> bool:
         return self.status == Status.PUBLISHED.value or self.owner_uid == caller.operator_uid
+
+    @property
+    def shown(self) -> str:
+        return PRESETS.shown(self.name, self.preset)
 
     def editable_by(self, caller: Caller) -> bool:
         if self.preset is not None:

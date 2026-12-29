@@ -11,6 +11,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import httpx
 
+from ..i18n import t
 from ..shared.kernel import AccountRef, FailureKind, Format, UpstreamFailure, Usage
 from .spec import AuthStyle, ProviderSpec
 
@@ -176,7 +177,7 @@ class StandardDialect:
     def url(self, fmt: Format, base: str, op: Op, model: str = "") -> str:
         path = _PATHS.get((fmt, op))
         if path is None:
-            raise ValueError(f"{fmt} 格式没有 {op} 接口")
+            raise ValueError(t("route.noOperation", format=str(fmt), op=str(op)))
         return join_url(base, path, model)
 
     def usage(self, fmt: Format, raw: Mapping[str, Any]) -> Usage:
@@ -223,7 +224,7 @@ class StandardDialect:
         rejected = failure in (FailureKind.BAD_REQUEST, FailureKind.CONTEXT_LENGTH_EXCEEDED)
         return UpstreamFailure(
             kind=failure,
-            message=text or "上游出错",
+            message=text or t("call.upstreamError"),
             status=status,
             retry_after_s=_retry_after(headers),
             body=body if rejected and isinstance(body, bytes) else None,

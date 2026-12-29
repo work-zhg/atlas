@@ -5,6 +5,7 @@ import { App, Button, Card, Form, Input, Skeleton } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
+import { t } from "@/i18n";
 import styles from "@/components/edit.module.css";
 import { blank, type Draft, filled, newRoute, newRule, problemAt } from "@/components/form";
 import { Add, MetricForm } from "@/components/MetricForm";
@@ -102,7 +103,7 @@ function Editor({ id, config, sqlOpen }: { id: string | null; config: AlertConfi
     let saved = "";
     const ok = await act(async () => {
       saved = await store();
-    }, "草稿已保存");
+    }, t("rule.draftSaved"));
     setBusy(null);
     if (!ok) return;
     setTouched(false);
@@ -115,7 +116,7 @@ function Editor({ id, config, sqlOpen }: { id: string | null; config: AlertConfi
       const saved = await store();
       setTouched(false);
       await monitoring.post(`/monitoring/configs/${saved}/publish`);
-      message.success("已发布，预计 1～2 分钟生效");
+      message.success(t("rule.published"));
       router.push("/configs");
     } catch (e) {
       setProblems(problemsOf(e));
@@ -128,12 +129,12 @@ function Editor({ id, config, sqlOpen }: { id: string | null; config: AlertConfi
 
   const discard = () =>
     modal.confirm({
-      title: "放弃未发布的修改？",
-      content: "修改将被删除，已发布的版本不受影响。",
-      okText: "放弃修改",
+      title: t("rule.confirmDiscard"),
+      content: t("rule.discardEffect"),
+      okText: t("rule.discard"),
       okButtonProps: { danger: true },
       onOk: async () => {
-        if (await act(() => monitoring.del(`/monitoring/configs/${id!}/draft`), "已放弃修改")) {
+        if (await act(() => monitoring.del(`/monitoring/configs/${id!}/draft`), t("rule.discarded"))) {
           setTouched(false);
           router.push("/configs");
         }
@@ -146,24 +147,24 @@ function Editor({ id, config, sqlOpen }: { id: string | null; config: AlertConfi
     <>
       <PageHead
         back="/configs"
-        title={config ? config.name : "新建规则"}
+        title={config ? config.name : t("rule.new")}
         tags={config && <StateTags row={{ state: config.state, release: config.release, dirty: !!config.draft }} />}
         extra={
           <>
             <Button disabled={!can.own || !!busy || !draft.query.trim()} title={can.ownHint} loading={busy === "preview"} onClick={() => void preview()}>
-              试运行
+              {t("rule.tryRun")}
             </Button>
             <Button disabled={!can.own || !!busy || !touched} title={can.ownHint} loading={busy === "save"} onClick={() => void save()}>
-              保存草稿
+              {t("rule.saveDraft")}
             </Button>
             <Button type="primary" disabled={!can.own || !!busy || !publishable} title={can.ownHint} loading={busy === "publish"} onClick={() => void publish()}>
-              发布
+              {t("common.publish")}
             </Button>
             {config && config.state !== "draft" && (
               <RowActions
                 items={[
-                  { key: "versions", label: "版本记录", onClick: () => setPanel("versions") },
-                  !!config.live && !!config.draft && { key: "discard", label: "放弃修改", danger: true, disabled: !can.own, hint: can.ownHint, onClick: discard },
+                  { key: "versions", label: t("rule.versions"), onClick: () => setPanel("versions") },
+                  !!config.live && !!config.draft && { key: "discard", label: t("rule.discard"), danger: true, disabled: !can.own, hint: can.ownHint, onClick: discard },
                 ]}
               />
             )}
@@ -172,16 +173,16 @@ function Editor({ id, config, sqlOpen }: { id: string | null; config: AlertConfi
       />
       <Form component={false} layout="vertical" disabled={!can.own}>
         <div className={styles.sections}>
-          <Card title="数据查询">
-            <Form.Item label="规则名称" required validateStatus={nameProblem ? "error" : undefined} help={nameProblem || undefined}>
-              <Input aria-label="规则名称" value={draft.name} maxLength={60} placeholder="例如：企业本月模型费用超限" onChange={(e) => change({ name: e.target.value })} />
+          <Card title={t("rule.query")}>
+            <Form.Item label={t("rule.name")} required validateStatus={nameProblem ? "error" : undefined} help={nameProblem || undefined}>
+              <Input aria-label={t("rule.name")} value={draft.name} maxLength={60} placeholder={t("rule.nameExample")} onChange={(e) => change({ name: e.target.value })} />
             </Form.Item>
             <MetricForm draft={draft} change={change} sqlOpen={sqlOpen} result={result} problems={problems} />
           </Card>
-          <Card title="触发条件" extra={<Add onClick={() => change({ rules: [...draft.rules, newRule()] })}>添加条件</Add>}>
+          <Card title={t("rule.conditions")} extra={<Add onClick={() => change({ rules: [...draft.rules, newRule()] })}>{t("rule.addCondition")}</Add>}>
             <RuleForm draft={draft} change={change} problems={problems} />
           </Card>
-          <Card title="通知策略" extra={<Add onClick={() => change({ routes: [...draft.routes, newRoute()] })}>添加接收对象</Add>}>
+          <Card title={t("rule.policy")} extra={<Add onClick={() => change({ routes: [...draft.routes, newRoute()] })}>{t("rule.addRecipient")}</Add>}>
             <RouteForm draft={draft} change={change} problems={problems} />
           </Card>
         </div>

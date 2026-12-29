@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Tooltip } from "antd";
 import type { CSSProperties, ReactNode } from "react";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { clock } from "@/lib/format";
 import type { BoardStyle, Chart, Dashboard, QueryOut, QueryResult } from "@/lib/types";
@@ -114,29 +115,29 @@ export function ChartCard({
             <Tooltip
               title={
                 <>
-                  未应用以下筛选：
+                  {t("chart.skippedTitle")}
                   {out.skipped.map((s) => (
                     <div key={s.filter}>
-                      {s.title}：{s.reason}
+                      {t("chart.skippedReason", { title: s.title, reason: s.reason })}
                     </div>
                   ))}
                 </>
               }
             >
-              <span className="rp-skip" aria-label="有筛选未应用">
+              <span className="rp-skip" aria-label={t("chart.hasSkipped")}>
                 <Icon name="filter" size={13} />
               </span>
             </Tooltip>
           )}
           {main.isRefetchError && (
-            <Tooltip title={`刷新失败，当前显示 ${clock(new Date(main.dataUpdatedAt).toISOString())} 的数据`}>
-              <span className="rp-skip rp-bad" aria-label="刷新失败">
+            <Tooltip title={t("chart.staleData", { time: clock(new Date(main.dataUpdatedAt).toISOString()) })}>
+              <span className="rp-skip rp-bad" aria-label={t("chart.refreshFailed")}>
                 <Icon name="warn" size={13} />
               </span>
             </Tooltip>
           )}
           {out?.ok && out.result?.truncated && !(chart.query.sort && out.result.limit === chart.query.limit) && (
-            <Tooltip title={`仅显示前 ${out.result.limit} 行`}>
+            <Tooltip title={t("chart.limited", { limit: out.result.limit })}>
               <span className="rp-skip">
                 <Icon name="warn" size={13} />
               </span>
@@ -175,9 +176,9 @@ function Body({
     if (error) {
       return (
         <div className="rp-msg" style={{ height: h }}>
-          <b>加载失败</b>
+          <b>{t("common.loadFailed")}</b>
           <span className="s">{fetchErrorText(error)}</span>
-          <a onClick={onRetry}>重试</a>
+          <a onClick={onRetry}>{t("common.retry")}</a>
         </div>
       );
     }
@@ -205,5 +206,5 @@ function Body({
 
 function fetchErrorText(error: unknown): ReactNode {
   if (error instanceof ApiError) return errorText(error);
-  return "网络连接失败，请重试";
+  return t("chart.offline");
 }

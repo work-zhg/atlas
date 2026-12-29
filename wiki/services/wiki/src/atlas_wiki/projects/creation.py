@@ -4,7 +4,7 @@ import logging
 from datetime import timedelta
 from uuid import UUID
 
-from atlas_base import utcnow
+from atlas_base import SOURCE_LOCALE, SYSTEM_BUSY, utcnow
 from atlas_jobs import Job, JobContext, NoParams
 from atlas_servicekit import Sessions
 from atlas_tenancy import TenantSweep
@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access import UserCenterGateway, Visibility
 from ..errors import WikiError
+from ..i18n import t
 from ..locks import Locks
 from ..members import MemberService
 from ..repo import Author, CommitRequest, RepoHost, RepoInfo, RepoRef, repo_error
@@ -80,7 +81,7 @@ class ProjectCreation:
                 await session.rollback()
                 project = await ProjectRepository(session).get(project_uuid)
                 if project is not None:
-                    project.fail(exc.message if isinstance(exc, WikiError) else "系统忙不过来了")
+                    project.fail(exc.message if isinstance(exc, WikiError) else SYSTEM_BUSY)
                     await session.commit()
                 return False
             project.advance()
@@ -105,13 +106,14 @@ class ProjectCreation:
                 creator = str(project.created_by)
                 people = await self._uc.users([creator])
                 name = people[creator]["name"] if creator in people else creator
+                locale = people[creator]["locale"] if creator in people else SOURCE_LOCALE
                 commit = await self._host.commit(
                     project.project_uuid,
                     CommitRequest(
                         project.project_uuid,
                         Author(name, f"{creator}@{self._mail_domain}"),
-                        f"新建项目「{project.name}」",
-                        first_files(project),
+                        t("commit.newProject", name=project.name).to(locale),
+                        first_files(project, locale),
                     ),
                 )
                 project.last_commit, project.last_commit_at = commit, utcnow()
@@ -145,7 +147,7 @@ class ProjectCreation:
 
 class CreationJob(Job):
     type = "wiki.create_project"
-    description = "接着做没做完的新建项目"
+    description = t("job.finishCreating")
 
     def __init__(self, sessions: Sessions, creation: ProjectCreation) -> None:
         self._sessions = sessions

@@ -12,7 +12,7 @@
 
 | 要做的事 | 用 |
 |---|---|
-| 编号、当前时间、错误基类、游标分页 | [atlas_base](../../infra-platform/libs/base/) |
+| 编号、当前时间、错误基类、游标分页、多语言的文字 | [atlas_base](../../infra-platform/libs/base/) |
 | 连库、日志、指标、错误响应、调内部服务 | [atlas_servicekit](../../infra-platform/libs/servicekit/) |
 | 按企业隔离数据 | [atlas_tenancy](../../infra-platform/libs/tenancy/) |
 | 问用户中心：授权快照、人和部门、数据权限 | [atlas_ucclient](../../infra-platform/libs/ucclient/) |
@@ -99,6 +99,40 @@
 - **先想用户能做什么**：能自己处理的（换模型、找管理员、改输入）说具体；处理不了的 5xx 一律只说「系统忙不过来了」，原文进日志。底座已经这么做，不要绕过。
 - 说的是用户该怎么办的 5xx，把 `public` 设成 `True`。
 - 依赖出错和「没有数据」要分开：对象存储连不上，不能当成文件不存在。
+
+## 给用户看的文字
+
+界面有中文和英文，以后还会加。**给用户看的话不直接写在代码里**，写成 key，每种语言一份词条。〔查：`make i18n`〕
+
+```python
+from ..i18n import t                                      # 每个包一个，i18n.py 里就一句 t = words("atlas_report")
+
+raise Conflict("DATASET_IN_USE", t("dataset.inUse", name=name, count=len(boards)))
+```
+
+```json
+"dataset.inUse": "{count} 个看板在用数据集「{name}」，不能删除",                          // locales/zh-CN.json
+"dataset.inUse_one": "Dataset “{name}” is used by {count} dashboard and can't be deleted",  // locales/en-US.json
+"dataset.inUse_other": "Dataset “{name}” is used by {count} dashboards and can't be deleted",
+```
+
+- **key 是 `哪一块.什么意思`**，只在自己的包里有效；各处都用得上的在 `atlas_base` 的 `common.*`。`t()` 的第一个参数只能直接写 key，不能是变量，变量逐个写出来，不用 `**`。
+- 数量的变量叫 `count`，英文分 `_one`、`_other` 两句。英文用弯引号 “…”。
+- `t()` 得到的是中文，同时记着 key 和变量，返回给用户时底座再换成他的语言。所以**中间不能把它弄成普通字符串**：
+
+  | 要做的事 | 用 | 不用 |
+  |---|---|---|
+  | 拼成一句 | 整句写成一条词条，变量填进去；几段并列用 `joined`、`listed`、`lined` | `f"{a}{b}"`、`"、".join(...)` |
+  | 取异常里的话 | `said(exc)` | `str(exc)` |
+  | 截短 | `clipped(text, 200)` | `text[:200]` |
+  | 接口返回 `BaseModel` 里的字段 | 类型写 `Said`、`SaidJSON` | `str`、`dict` |
+  | 流式接口、后台任务、发消息 | 自己换：`localize(text, locale)`；整段换用 `with speaking(locale):` | 指望底座换 |
+
+- **存进库的分两种**：系统产生、谁都会看的（失败原因、内置的名字），存 key 和变量，看的时候再换。JSON 列用 `SpokenJSON`；字符串列旁边加一列 `<列>_text`，用 `SpokenText` 配成一对。某个人自己操作产生的（新建时的默认标题），按他的语言存成普通文字：`localize(t(...))`。
+- 登记到别的系统的名字，把每种语言一起交过去：`spelled(name=t(...))` 得到 `{"en-US": {"name": …}}`。读别人这样交来的用 `heard(answer, "message")`。
+- 语言由 API 网关写在 `Accept-Language` 里，`current_locale()` 取；调内部服务自动带上。后台任务没有请求，问用户中心这个人的语言。
+- **不翻译**：日志、命令行输出、只有开发和部署的人看得到的错误、给模型的提示词和工具结果、用户自己填的内容。
+- 换语言不能改变程序的行为：不拿翻译出来的字做判断、当键、比较，用编码。
 
 ## 日志
 

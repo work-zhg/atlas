@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import Any
 from uuid import UUID
 
+from atlas_base.i18n import t
 from fastapi import Depends, HTTPException
 
 from .context import TenantScope
@@ -26,7 +27,7 @@ def tenant_dependency(get_tenant: Callable[..., Any]) -> Callable[..., Any]:
     async def _enter(tenant: Any = Depends(get_tenant)) -> UUID:
         value = parse_tenant(tenant)
         if value is None:
-            raise HTTPException(status_code=401, detail="缺少租户")
+            raise HTTPException(status_code=401, detail=t("common.tenantMissing"))
         TenantScope.bind(value)
         return value
 

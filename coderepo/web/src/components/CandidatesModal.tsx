@@ -5,6 +5,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Alert, App, Button, Modal } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { guard } from "@/lib/session";
 import type { Candidate, Instance } from "@/lib/types";
@@ -39,7 +40,7 @@ export function CandidatesModal({
         pairs: pairs.map((c) => ({ remote_user_id: c.remote.id, subject_uid: c.subject.uid })),
       }),
     onSuccess: async (accounts) => {
-      message.success(`已确认 ${accounts.length} 个`);
+      message.success(t("match.confirmed", { count: accounts.length }));
       setPicked([]);
       onChanged();
       await refetch();
@@ -48,7 +49,7 @@ export function CandidatesModal({
   const reject = useMutation({
     mutationFn: (c: Candidate) => api.post(`${base}/reject`, { remote_user_id: c.remote.id, subject_uid: c.subject.uid }),
     onSuccess: async () => {
-      message.success("记下了：不是同一个人");
+      message.success(t("match.rejected"));
       await refetch();
     },
   });
@@ -56,13 +57,13 @@ export function CandidatesModal({
   return (
     <Modal
       open={open}
-      title="确认邮箱匹配"
+      title={t("match.confirm")}
       width={760}
       onCancel={onClose}
       destroyOnHidden
       footer={
         <>
-          <Button onClick={onClose}>关闭</Button>
+          <Button onClick={onClose}>{t("common.close")}</Button>
           <Tip title={write.disabled ? write.title : undefined}>
             <Button
               type="primary"
@@ -70,14 +71,14 @@ export function CandidatesModal({
               loading={confirm.isPending}
               onClick={() => confirm.mutate(data.filter((c) => picked.includes(keyOf(c))))}
             >
-              确认选中的 {picked.length || ""}
+              {t("match.confirmSelected", { count: picked.length || "" })}
             </Button>
           </Tip>
         </>
       }
     >
       <p className="cr-sm cr-muted">
-        实例上的账号和用户中心的成员邮箱一致、还没有对应关系的。邮箱可能被复用，请确认确实是同一个人。
+        {t("match.about")}
       </p>
       <ErrorBox error={error} />
       {(confirm.error || reject.error) && (
@@ -90,10 +91,10 @@ export function CandidatesModal({
         dataSource={data}
         scroll={{ y: 420 }}
         rowSelection={write.disabled ? undefined : { selectedRowKeys: picked, onChange: (keys) => setPicked(keys as string[]) }}
-        empty="没有待确认的"
+        empty={t("match.none")}
         columns={[
           {
-            title: `${instance.kind_title} 账号`,
+            title: t("account.kindAccount", { kind: instance.kind_title }),
             render: (_, c) => (
               <div>
                 <div style={{ fontWeight: 550 }}>@{c.remote.username}</div>
@@ -101,13 +102,13 @@ export function CandidatesModal({
               </div>
             ),
           },
-          { title: "平台成员", render: (_, c) => <Who s={c.subject} size={24} /> },
+          { title: t("match.member"), render: (_, c) => <Who s={c.subject} size={24} /> },
           {
             width: 120,
             align: "right",
             render: (_, c) => (
               <Button size="small" type="text" disabled={write.disabled} loading={reject.isPending && reject.variables === c} onClick={() => reject.mutate(c)}>
-                不是
+                {t("match.no")}
               </Button>
             ),
           },

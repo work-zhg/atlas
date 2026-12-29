@@ -7,6 +7,7 @@ import { Drawer, Select } from "antd";
 import Link from "next/link";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import type { AuditCategory, AuditEntry } from "@/lib/types";
 
 const PAGE = 50;
@@ -45,12 +46,12 @@ export default function AuditPage() {
 
   return (
     <>
-      <PageHead title="操作审计" />
+      <PageHead title={t("audit.title")} />
       <ListToolbar>
         <Select
           allowClear
-          aria-label="模块"
-          placeholder="全部模块"
+          aria-label={t("audit.module")}
+          placeholder={t("audit.allModules")}
           style={{ width: 180 }}
           value={module}
           onChange={setModule}
@@ -58,8 +59,8 @@ export default function AuditPage() {
         />
         <Select
           allowClear
-          aria-label="操作类型"
-          placeholder="全部操作类型"
+          aria-label={t("audit.action")}
+          placeholder={t("audit.allActions")}
           style={{ width: 160 }}
           value={category}
           onChange={setCategory}
@@ -73,14 +74,14 @@ export default function AuditPage() {
         loading={q.isLoading}
         dataSource={q.data?.pages.flat()}
         onOpen={setOpen}
-        empty={category || module ? "没有符合条件的记录" : "暂无操作记录"}
+        empty={category || module ? t("audit.noMatch") : t("audit.none")}
         columns={[
-          { title: "操作", minWidth: 200, render: (_, e) => <NameCell name={e.action_label} sub={e.action} mono /> },
-          { title: "对象", minWidth: 200, render: (_, e) => <Target entry={e} /> },
-          { title: "模块", width: 150, render: (_, e) => modules.find((m) => m.code === e.module)?.name ?? e.module ?? "—" },
-          { title: "操作人", width: 160, render: (_, e) => <Operator name={e.operator} /> },
-          { title: "结果", width: 90, render: (_, e) => <ResultTag result={e.outcome} /> },
-          { title: "时间", width: 180, render: (_, e) => dateTime(e.at) },
+          { title: t("common.action"), minWidth: 200, render: (_, e) => <NameCell name={e.action_label} sub={e.action} mono /> },
+          { title: t("audit.target"), minWidth: 200, render: (_, e) => <Target entry={e} /> },
+          { title: t("audit.module"), width: 150, render: (_, e) => modules.find((m) => m.code === e.module)?.name ?? e.module ?? "—" },
+          { title: t("audit.actor"), width: 160, render: (_, e) => <Operator name={e.operator} /> },
+          { title: t("common.result"), width: 90, render: (_, e) => <ResultTag result={e.outcome} /> },
+          { title: t("common.time"), width: 180, render: (_, e) => dateTime(e.at) },
         ]}
       />
       <LoadMore query={q} />
@@ -93,31 +94,31 @@ function Detail({ entry: e, onClose }: { entry: AuditEntry; onClose: () => void 
   return (
     <Drawer open width={560} onClose={onClose} title={e.action_label}>
       <dl className="ops-kv">
-        <dt>结果</dt>
+        <dt>{t("common.result")}</dt>
         <dd>
           <ResultTag result={e.outcome} />
         </dd>
-        <dt>对象</dt>
+        <dt>{t("audit.target")}</dt>
         <dd>
           <Target entry={e} />
         </dd>
-        <dt>操作人</dt>
+        <dt>{t("audit.actor")}</dt>
         <dd>
           <Operator name={e.operator} />
         </dd>
-        <dt>操作编码</dt>
+        <dt>{t("audit.actionCode")}</dt>
         <dd className="ops-mono">{e.action}</dd>
-        <dt>操作时间</dt>
+        <dt>{t("audit.startedAt")}</dt>
         <dd>{dateTime(e.at)}</dd>
         {e.finished_at && (
           <>
-            <dt>完成时间</dt>
+            <dt>{t("audit.finishedAt")}</dt>
             <dd>{dateTime(e.finished_at)}</dd>
           </>
         )}
       </dl>
-      <div className="ops-subhead">请求参数</div>
-      {e.detail ? <pre className="ops-json">{JSON.stringify(e.detail, null, 2)}</pre> : <span className="ops-muted">无</span>}
+      <div className="ops-subhead">{t("audit.params")}</div>
+      {e.detail ? <pre className="ops-json">{JSON.stringify(e.detail, null, 2)}</pre> : <span className="ops-muted">{t("common.none")}</span>}
     </Drawer>
   );
 }

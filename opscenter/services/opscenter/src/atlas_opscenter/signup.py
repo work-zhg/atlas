@@ -16,11 +16,12 @@ from atlas_jobs import Job, JobContext, NoParams
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from .access import TENANT_MODULE
-from .audit import AuditLog, Who
+from .audit import SIGNUP_NAME, AuditLog, Who
 from .db.models import SignupRecord, SignupSettingsRow, StepStatus
 from .errors import Conflict, Forbidden, Invalid, NotFound, OpsError, TooMany
 from .gateway import Capability, OpsClient, stamp_of
 from .gateway_api import OpsGateway
+from .i18n import t
 from .operation_repository import OperationRepository
 from .setup import LEGACY_SKILLS_ITEM, SKILLS_ITEM, Quota, Selection, SetupCatalog, parse_selection
 from .signup_repository import SignupRepository
@@ -39,10 +40,10 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-SIGNUP_WHO = Who(None, "自助注册")
+SIGNUP_WHO = Who(None, SIGNUP_NAME)
 
 CODE_RE = re.compile(r"^[a-z][a-z0-9-]{1,31}$")
-CODE_RULE = "企业代码：小写字母开头，可以用小写字母、数字和 -，2–32 位"
+CODE_RULE = t("signup.codeRule")
 BUILTIN_RESERVED = frozenset(
     {"platform", "system", "admin", "default", "ops", "api", "www", "opscenter", "uc", "demo"}
 )
@@ -75,7 +76,9 @@ class SignupForm:
 
 def _int(raw: Any, name: str, *, low: int, high: int) -> int:
     if isinstance(raw, bool) or not isinstance(raw, int) or not low <= raw <= high:
-        raise Invalid("VALIDATION_FAILED", f"{name} 要是 {low}–{high} 之间的整数", field=name)
+        raise Invalid(
+            "VALIDATION_FAILED", t("signup.integerRange", name=name, low=low, high=high), field=name
+        )
     return raw
 
 
@@ -137,14 +140,14 @@ class SignupPlan:
         d = cls()
         blocked = raw.get("blocked_apps") or []
         if not isinstance(blocked, list) or not all(isinstance(a, str) for a in blocked):
-            raise Invalid("VALIDATION_FAILED", "停用的应用要是应用编码的列表", field="blocked_apps")
+            raise Invalid("VALIDATION_FAILED", t("signup.blockedNotList"), field="blocked_apps")
         quotas = raw.get("quotas") or {}
         if not isinstance(quotas, dict) or not all(isinstance(q, dict) for q in quotas.values()):
-            raise Invalid("VALIDATION_FAILED", "配额必须按系统编码设置", field="quotas")
+            raise Invalid("VALIDATION_FAILED", t("signup.quotasBySystem"), field="quotas")
         for q in quotas.values():
             for k, v in q.items():
                 if v is not None and (isinstance(v, bool) or not isinstance(v, int) or v < 0):
-                    raise Invalid("VALIDATION_FAILED", f"配额 {k} 必须为非负整数或留空", field=k)
+                    raise Invalid("VALIDATION_FAILED", t("quota.integer", k=k), field=k)
         return cls(
             blocked_apps=tuple(dict.fromkeys(a.strip() for a in blocked if a.strip())),
             max_users=_opt_int(raw.get("max_users", d.max_users), "max_users", low=1, high=100_000),
@@ -201,7 +204,7 @@ class CodePolicy:
         if not CODE_RE.match(code):
             return CODE_RULE
         if code in self.reserved:
-            return "这个企业代码是保留的，换一个"
+            return t("signup.codeReserved")
         return None
 
 
@@ -223,7 +226,7 @@ class SignupGate:
             retry_after = int((start + window - now).total_seconds()) + 1
             raise TooMany(
                 "SIGNUP_TOO_FREQUENT",
-                f"操作太频繁，请 {_wait_text(retry_after)}后再试",
+                _wait_text(retry_after),
                 retry_after=retry_after,
             )
 
@@ -234,7 +237,9 @@ class SignupGate:
 
 
 def _wait_text(seconds: int) -> str:
-    return f"{seconds} 秒" if seconds < 60 else f"{(seconds + 59) // 60} 分钟"
+    if seconds < 60:
+        return t("signup.waitSeconds", count=seconds)
+    return t("signup.waitMinutes", count=(seconds + 59) // 60)
 
 
 def _digest(receipt: str) -> str:
@@ -243,10 +248,10 @@ def _digest(receipt: str) -> str:
 
 def _rejected(exc: OpsError) -> OpsError:
     upstream = exc.details.get("upstream_code")
-    reason = exc.details.get("reason") or "注册没有成功，请检查填写的内容"
+    reason = exc.details.get("reason") or t("signup.failed")
     up_field = exc.details.get("field")
     if upstream == "TENANT_CODE_EXISTS":
-        return Conflict("TENANT_CODE_EXISTS", "企业代码已被占用，换一个", field="code")
+        return Conflict("TENANT_CODE_EXISTS", t("signup.codeTaken"), field="code")
     if upstream == "PASSWORD_POLICY":
         return Invalid("PASSWORD_POLICY", reason, field="password")
     form_field = {"code": "code", "account": "account"}.get(up_field or "")
@@ -334,7 +339,7 @@ class SignupService:
     @staticmethod
     def _ensure_open(row: SignupSettingsRow) -> None:
         if not row.enabled:
-            raise Forbidden("SIGNUP_CLOSED", "暂未开放注册新企业")
+            raise Forbidden("SIGNUP_CLOSED", t("signup.closed"))
 
     async def status(self) -> SignupStatusOut:
         row = await self._row()
@@ -350,7 +355,7 @@ class SignupService:
         code = (code or "").strip().lower()
         why = self._policy(row).check(code)
         if why is None and await self.tenants.code_taken(code, SIGNUP_WHO):
-            why = "企业代码已被占用，换一个"
+            why = t("signup.codeTaken")
         return {"code": code, "available": why is None, "reason": why}
 
     async def register(self, form: SignupForm, ip: str) -> SignedUpOut:
@@ -360,7 +365,7 @@ class SignupService:
         limits = SignupLimits.parse(row.limits)
         await self.gate.hit(ip, CounterKind.SUBMIT, limits.submits_per_ip_hour, timedelta(hours=1))
         if await self.gate.used_today() >= limits.signups_per_day:
-            raise TooMany("SIGNUP_DAILY_FULL", "今天的注册名额已满，请明天再来")
+            raise TooMany("SIGNUP_DAILY_FULL", t("signup.dailyFull"))
         why = self._policy(row).check(form.code)
         if why is not None:
             raise Invalid("CODE_UNAVAILABLE", why, field="code")
@@ -402,7 +407,7 @@ class SignupService:
     async def result(self, receipt: str) -> SignupResultOut:
         rec = await self.repo.by_receipt(_digest(receipt or ""))
         if rec is None:
-            raise NotFound("SIGNUP_NOT_FOUND", "没有这次注册")
+            raise NotFound("SIGNUP_NOT_FOUND", t("signup.notFound"))
         status = (await self._statuses([rec.operation_uuid]))[rec.operation_uuid]
         return {"status": status, "tenant_code": rec.tenant_code}
 
@@ -445,7 +450,7 @@ class SignupService:
     ) -> SignupSettingsOut:
         row = await self._row(lock=True)
         if row.version != version:
-            raise Conflict("VERSION_CONFLICT", "注册设置已被他人修改，请刷新后重试")
+            raise Conflict("VERSION_CONFLICT", t("signup.changedMeanwhile"))
         diff: dict[str, Any] = {}
         if "enabled" in changes and bool(changes["enabled"]) != row.enabled:
             row.enabled = bool(changes["enabled"])
@@ -471,7 +476,7 @@ class SignupService:
             if url is not None and (len(url) > 512 or not _TERMS_URL_RE.match(url)):
                 raise Invalid(
                     "VALIDATION_FAILED",
-                    "服务条款链接要是 http(s) 地址或 / 开头的路径",
+                    t("signup.termsUrl"),
                     field="terms_url",
                 )
             if url != row.terms_url:
@@ -487,7 +492,7 @@ class SignupService:
                 by,
                 "signup.settings",
                 module=TENANT_MODULE,
-                target="自助注册",
+                target=SIGNUP_NAME,
                 detail=diff,
                 result="OK",
             )
@@ -500,7 +505,9 @@ class SignupService:
         for code in plan.quotas:
             entry = registry.get(code)
             if entry is None or not entry.has(Capability.CAPACITY):
-                raise Invalid("VALIDATION_FAILED", f"系统 {code} 不支持配额", field="quotas")
+                raise Invalid(
+                    "VALIDATION_FAILED", t("quota.notSupported", code=code), field="quotas"
+                )
         if not plan.blocked_apps:
             return
         stamp = stamp_of(by.operator_uuid, by.name)
@@ -509,7 +516,7 @@ class SignupService:
         if missing := [a for a in plan.blocked_apps if a not in known]:
             raise Invalid(
                 "VALIDATION_FAILED",
-                f"应用 {'、'.join(missing)} 不存在，或只给平台企业用",
+                t("signup.appsUnavailable", missing=list(missing)),
                 field="blocked_apps",
             )
 
@@ -537,12 +544,12 @@ class SignupService:
 def _clean(form: SignupForm, *, terms_required: bool) -> SignupForm:
     name = form.company_name.strip()
     if not name or len(name) > 64:
-        raise Invalid("VALIDATION_FAILED", "请填写企业名称（最多 64 个字）", field="company_name")
+        raise Invalid("VALIDATION_FAILED", t("signup.companyName"), field="company_name")
     admin_name = form.admin_name.strip()
     if not admin_name or len(admin_name) > 32:
-        raise Invalid("VALIDATION_FAILED", "请填写你的姓名（最多 32 个字）", field="admin_name")
+        raise Invalid("VALIDATION_FAILED", t("signup.adminName"), field="admin_name")
     if terms_required and not form.accept_terms:
-        raise Invalid("TERMS_NOT_ACCEPTED", "请先阅读并同意服务条款", field="accept_terms")
+        raise Invalid("TERMS_NOT_ACCEPTED", t("signup.acceptTerms"), field="accept_terms")
     return SignupForm(
         company_name=name,
         code=form.code.strip().lower(),
@@ -555,19 +562,19 @@ def _clean(form: SignupForm, *, terms_required: bool) -> SignupForm:
 
 def _reserved(raw: Any) -> list[str]:
     if not isinstance(raw, list) or not all(isinstance(c, str) for c in raw):
-        raise Invalid("VALIDATION_FAILED", "保留的企业代码要是列表", field="reserved_codes")
+        raise Invalid("VALIDATION_FAILED", t("signup.reservedNotList"), field="reserved_codes")
     codes = list(dict.fromkeys(c.strip().lower() for c in raw if c.strip()))
     bad = [c for c in codes if not CODE_RE.match(c)]
     if bad:
         raise Invalid(
-            "VALIDATION_FAILED", f"{'、'.join(bad)} 不是合法的企业代码", field="reserved_codes"
+            "VALIDATION_FAILED", t("signup.badReserved", bad=list(bad)), field="reserved_codes"
         )
     return codes
 
 
 class SignupCounterSweep(Job):
     type = "opscenter.signup_counter_sweep"
-    description = "清理自助注册的限频计数"
+    description = t("job.signupSweep")
 
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self._sessions = sessions

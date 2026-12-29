@@ -10,7 +10,7 @@ import yaml
 from atlas_opscenter.systems import SELF, SYSTEMS
 
 ROOT = Path(__file__).resolve().parents[2]
-_PAGE = re.compile(r'\{ system: "(\w+)", href: "(/[^"]*)", label: "([^"]+)"')
+_PAGE = re.compile(r'\{ system: "(\w+)", href: "(/[^"]*)", label: t\("[\w.]+"\)')
 NAV = (ROOT / "packages/ops-ui/src/nav.ts").read_text("utf-8")
 PAGES = [(m[1], m[2]) for m in _PAGE.finditer(NAV)]
 SITES = sorted({system for system, _ in PAGES} - {SELF})

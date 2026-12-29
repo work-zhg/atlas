@@ -143,11 +143,12 @@ def test_kernel_imports_from_the_host_only_via_contracts() -> None:
     kernel = (
         Path(__file__).resolve().parents[3] / "libs" / "engine" / "src" / "atlas_engine" / "kernel"
     )
+    allowed = ("atlas_engine.kernel", "atlas_engine.contracts", "atlas_engine.i18n")
     pattern = re.compile(r"^\s*(?:from|import)\s+(atlas_engine[.\w]*)", re.M)
     offenders: list[str] = []
     for f in kernel.rglob("*.py"):
         for target in pattern.findall(f.read_text(encoding="utf-8")):
-            if not target.startswith(("atlas_engine.kernel", "atlas_engine.contracts")):
+            if not target.startswith(allowed):
                 offenders.append(f"{f.name} → {target}")
     assert offenders == [], f"kernel 越过 contracts 依赖了外层：{offenders}"
 

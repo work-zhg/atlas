@@ -3,6 +3,7 @@
 import { DataTable } from "@atlas/ui";
 import { Button, Checkbox, Input, InputNumber, Select, Space, Tag, Tooltip, Typography } from "antd";
 
+import { t } from "./i18n";
 import type { GenericKey, ParamSpec, ParamType } from "./types";
 
 export interface ParamSpecsEditorProps {
@@ -14,11 +15,11 @@ export interface ParamSpecsEditorProps {
 }
 
 const TYPE_OPTIONS: { value: ParamType; label: string }[] = [
-  { value: "bool", label: "布尔值" },
-  { value: "enum", label: "枚举" },
-  { value: "int", label: "整数" },
-  { value: "float", label: "小数" },
-  { value: "string", label: "字符串" },
+  { value: "bool", label: t("kind.boolean") },
+  { value: "enum", label: t("kind.enum") },
+  { value: "int", label: t("kind.integer") },
+  { value: "float", label: t("kind.decimal") },
+  { value: "string", label: t("kind.string") },
 ];
 
 const CUSTOM_KEY = /^[a-z][a-z0-9_]{0,63}$/;
@@ -49,13 +50,13 @@ function DefaultInput({
         size="small"
         allowClear
         disabled={disabled}
-        placeholder="无"
+        placeholder={t("common.none")}
         style={{ width: 110 }}
         value={value === undefined || value === null ? undefined : String(value)}
         onChange={(v: string | undefined) => onChange(v === undefined ? null : v === "true")}
         options={[
-          { value: "true", label: "开" },
-          { value: "false", label: "关" },
+          { value: "true", label: t("switch.on") },
+          { value: "false", label: t("switch.off") },
         ]}
       />
     );
@@ -66,7 +67,7 @@ function DefaultInput({
         size="small"
         allowClear
         disabled={disabled}
-        placeholder="无"
+        placeholder={t("common.none")}
         style={{ width: 130 }}
         value={(value as string | null | undefined) ?? undefined}
         onChange={(v: string | undefined) => onChange(v ?? null)}
@@ -79,7 +80,7 @@ function DefaultInput({
       <InputNumber
         size="small"
         disabled={disabled}
-        placeholder="无"
+        placeholder={t("common.none")}
         style={{ width: 110 }}
         precision={type === "int" ? 0 : undefined}
         value={typeof value === "number" ? value : null}
@@ -91,7 +92,7 @@ function DefaultInput({
     <Input
       size="small"
       disabled={disabled}
-      placeholder="无"
+      placeholder={t("common.none")}
       style={{ width: 130 }}
       value={(value as string | null | undefined) ?? ""}
       onChange={(e) => onChange(e.target.value || null)}
@@ -129,7 +130,7 @@ export function ParamSpecsEditor({ value = [], onChange, generic, accountOptions
         dataSource={generic}
         columns={[
           {
-            title: "通用参数",
+            title: t("param.common"),
             render: (_, g) => (
               <Checkbox
                 disabled={disabled}
@@ -144,10 +145,10 @@ export function ParamSpecsEditor({ value = [], onChange, generic, accountOptions
             ),
           },
           {
-            title: "可选值 / 范围",
+            title: t("param.options"),
             render: (_, g) => {
               const spec = byKey.get(g.key);
-              if (!spec) return <Typography.Text type="secondary">不支持</Typography.Text>;
+              if (!spec) return <Typography.Text type="secondary">{t("common.unsupported")}</Typography.Text>;
               if (g.type === "enum") {
                 return (
                   <Select
@@ -155,7 +156,7 @@ export function ParamSpecsEditor({ value = [], onChange, generic, accountOptions
                     mode="multiple"
                     disabled={disabled}
                     style={{ minWidth: 220 }}
-                    placeholder="全部"
+                    placeholder={t("common.all")}
                     value={(spec.choices as string[] | undefined) ?? []}
                     onChange={(choices: string[]) => {
                       const keep = spec.default !== undefined && spec.default !== null && choices.length > 0;
@@ -173,7 +174,7 @@ export function ParamSpecsEditor({ value = [], onChange, generic, accountOptions
                   <InputNumber
                     size="small"
                     disabled={disabled}
-                    placeholder={g.minimum === null || g.minimum === undefined ? "最小" : String(g.minimum)}
+                    placeholder={g.minimum === null || g.minimum === undefined ? t("param.min") : String(g.minimum)}
                     value={spec.minimum ?? null}
                     onChange={(v) => setGeneric(g.key, { minimum: v === null ? null : Number(v) })}
                   />
@@ -181,7 +182,7 @@ export function ParamSpecsEditor({ value = [], onChange, generic, accountOptions
                   <InputNumber
                     size="small"
                     disabled={disabled}
-                    placeholder={g.maximum === null || g.maximum === undefined ? "最大" : String(g.maximum)}
+                    placeholder={g.maximum === null || g.maximum === undefined ? t("param.max") : String(g.maximum)}
                     value={spec.maximum ?? null}
                     onChange={(v) => setGeneric(g.key, { maximum: v === null ? null : Number(v) })}
                   />
@@ -190,7 +191,7 @@ export function ParamSpecsEditor({ value = [], onChange, generic, accountOptions
             },
           },
           {
-            title: "默认值",
+            title: t("common.defaultValue"),
             width: 150,
             render: (_, g) => {
               const spec = byKey.get(g.key);
@@ -210,7 +211,7 @@ export function ParamSpecsEditor({ value = [], onChange, generic, accountOptions
         ]}
       />
 
-      <div style={{ marginTop: 12, marginBottom: 8, fontWeight: 500 }}>自定义参数</div>
+      <div style={{ marginTop: 12, marginBottom: 8, fontWeight: 500 }}>{t("param.custom")}</div>
       {custom.map((p, i) => {
         const type = p.type ?? "bool";
         const choices = (p.choices ?? []) as Scalar[];
@@ -223,7 +224,7 @@ export function ParamSpecsEditor({ value = [], onChange, generic, accountOptions
               disabled={disabled}
               status={keyBad ? "error" : undefined}
               style={{ width: 140 }}
-              placeholder="参数名，例如：enable_search"
+              placeholder={t("param.nameExample")}
               value={p.key}
               onChange={(e) => setCustom(i, { key: e.target.value.trim() })}
             />
@@ -231,7 +232,7 @@ export function ParamSpecsEditor({ value = [], onChange, generic, accountOptions
               size="small"
               disabled={disabled}
               style={{ width: 110 }}
-              placeholder="显示名称"
+              placeholder={t("common.displayName")}
               value={p.label ?? ""}
               onChange={(e) => setCustom(i, { label: e.target.value })}
             />
@@ -248,7 +249,7 @@ export function ParamSpecsEditor({ value = [], onChange, generic, accountOptions
               disabled={disabled}
               status={fieldBad ? "error" : undefined}
               style={{ width: 170 }}
-              placeholder="上游字段名"
+              placeholder={t("param.upstreamName")}
               value={p.field ?? ""}
               onChange={(e) => setCustom(i, { field: e.target.value.trim() })}
             />
@@ -258,7 +259,7 @@ export function ParamSpecsEditor({ value = [], onChange, generic, accountOptions
                 mode="tags"
                 disabled={disabled}
                 style={{ minWidth: 160 }}
-                placeholder="可选值，输入后按回车添加"
+                placeholder={t("param.optionsHint")}
                 value={choices.map(String)}
                 onChange={(cs: string[]) => setCustom(i, { choices: cs })}
               />
@@ -268,7 +269,7 @@ export function ParamSpecsEditor({ value = [], onChange, generic, accountOptions
                 <InputNumber
                   size="small"
                   disabled={disabled}
-                  placeholder="最小"
+                  placeholder={t("param.min")}
                   value={p.minimum ?? null}
                   onChange={(v) => setCustom(i, { minimum: v === null ? null : Number(v) })}
                 />
@@ -276,7 +277,7 @@ export function ParamSpecsEditor({ value = [], onChange, generic, accountOptions
                 <InputNumber
                   size="small"
                   disabled={disabled}
-                  placeholder="最大"
+                  placeholder={t("param.max")}
                   value={p.maximum ?? null}
                   onChange={(v) => setCustom(i, { maximum: v === null ? null : Number(v) })}
                 />
@@ -295,14 +296,14 @@ export function ParamSpecsEditor({ value = [], onChange, generic, accountOptions
                 mode="multiple"
                 disabled={disabled}
                 style={{ minWidth: 180 }}
-                placeholder="全部线路"
+                placeholder={t("param.allRoutes")}
                 value={p.accounts ?? []}
                 onChange={(accounts: string[]) => setCustom(i, { accounts })}
                 options={accountOptions}
               />
             )}
             <Button size="small" type="text" danger disabled={disabled} onClick={() => setCustom(i, null)}>
-              删除
+              {t("common.delete")}
             </Button>
           </Space>
         );
@@ -312,7 +313,7 @@ export function ParamSpecsEditor({ value = [], onChange, generic, accountOptions
         disabled={disabled}
         onClick={() => emit([...value, { key: "", custom: true, type: "bool", field: "" }])}
       >
-        添加自定义参数
+        {t("param.addCustom")}
       </Button>
     </div>
   );

@@ -14,6 +14,7 @@ import jwt
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
+from ..i18n import t
 from ..settings import UCSettings
 
 __all__ = ["AccessClaims", "KeyRing", "TokenError", "keyring"]
@@ -66,7 +67,7 @@ class KeyRing:
         if settings.jwt_signing_key.strip():
             key = serialization.load_pem_private_key(settings.jwt_signing_key.encode(), None)
             if not isinstance(key, Ed25519PrivateKey):
-                raise ValueError("ATLAS_UC_JWT_SIGNING_KEY 要是 Ed25519 私钥（PKCS#8 PEM）")
+                raise ValueError(t("token.badSigningKey"))
         else:
             logger.warning(
                 "没配 ATLAS_UC_JWT_SIGNING_KEY：临时生成签名私钥，"
@@ -88,7 +89,7 @@ class KeyRing:
         for kid, pem in (json.loads(settings.jwt_published_keys or "{}") or {}).items():
             pub = serialization.load_pem_public_key(pem.encode())
             if not isinstance(pub, Ed25519PublicKey):
-                raise ValueError(f"jwt_published_keys 里的 {kid} 不是 Ed25519 公钥")
+                raise ValueError(t("token.badPublishedKey", kid=kid))
             self._public[kid] = pub
 
     def issue(

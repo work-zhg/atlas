@@ -7,24 +7,25 @@ from atlas_base import iso
 from fastapi import APIRouter, Query, Response
 
 from ..console import Direction, Filter, Record, RecordDetail, RecordStatus
+from ..i18n import t
 from ..outbound import SendStatus
 from .deps import ManagerDep, MessageDep, SessionDep
 
 router = APIRouter(prefix="/v1/records", tags=["消息记录"])
 
 STATUSES: dict[RecordStatus, tuple[Direction, str]] = {
-    RecordStatus.SENT: (Direction.OUT, "已发送"),
-    RecordStatus.SENDING: (Direction.OUT, "发送中"),
-    RecordStatus.PARTIAL: (Direction.OUT, "部分未送达"),
-    RecordStatus.UNMATCHED: (Direction.OUT, "未匹配账号"),
-    RecordStatus.UNKNOWN: (Direction.OUT, "结果未知"),
-    RecordStatus.FAILED: (Direction.OUT, "发送失败"),
-    RecordStatus.HANDED: (Direction.IN, "已投递"),
-    RecordStatus.HANDLING: (Direction.IN, "投递中"),
-    RecordStatus.STUCK: (Direction.IN, "投递失败"),
-    RecordStatus.HELD: (Direction.IN, "待身份验证"),
-    RecordStatus.EXPIRED: (Direction.IN, "验证超时"),
-    RecordStatus.IGNORED: (Direction.IN, "未投递"),
+    RecordStatus.SENT: (Direction.OUT, t("status.sent")),
+    RecordStatus.SENDING: (Direction.OUT, t("status.sending")),
+    RecordStatus.PARTIAL: (Direction.OUT, t("status.partial")),
+    RecordStatus.UNMATCHED: (Direction.OUT, t("status.unmatched")),
+    RecordStatus.UNKNOWN: (Direction.OUT, t("status.unknown")),
+    RecordStatus.FAILED: (Direction.OUT, t("status.failed")),
+    RecordStatus.HANDED: (Direction.IN, t("status.handed")),
+    RecordStatus.HANDLING: (Direction.IN, t("status.handling")),
+    RecordStatus.STUCK: (Direction.IN, t("status.stuck")),
+    RecordStatus.HELD: (Direction.IN, t("status.held")),
+    RecordStatus.EXPIRED: (Direction.IN, t("status.expired")),
+    RecordStatus.IGNORED: (Direction.IN, t("status.ignored")),
 }
 
 

@@ -6,6 +6,7 @@ import { Button, Checkbox, DatePicker, Input, Popover, Radio, Spin } from "antd"
 import dayjs from "dayjs";
 import { useMemo, useState, type ReactNode } from "react";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { useTimePresets } from "@/lib/hooks";
 import type { BoardFilter, Dashboard, TimeGrain } from "@/lib/types";
@@ -45,7 +46,7 @@ export function timeText(value: unknown, presets: { id: string; label: string }[
     const v = value as { from?: string; to?: string };
     return `${v.from ?? "…"} ~ ${v.to ?? "…"}`.replaceAll("T", " ");
   }
-  return presets.find((p) => p.id === value)?.label ?? "全部";
+  return presets.find((p) => p.id === value)?.label ?? t("common.all");
 }
 
 export function FilterBar({
@@ -109,7 +110,7 @@ function FilterChip({
   if (filter.kind === "time") text = timeText(value, list);
   else {
     const arr = Array.isArray(value) ? (value as string[]) : value ? [String(value)] : [];
-    text = arr.length === 0 ? "全部" : arr.length <= 2 ? arr.join("、") : `${arr[0]} 等 ${arr.length} 个`;
+    text = arr.length === 0 ? t("common.all") : arr.length <= 2 ? arr.join(t("common.listSeparator")) : t("filter.andMore", { names: arr[0], count: arr.length });
   }
   const content =
     filter.kind === "time" ? (
@@ -161,7 +162,7 @@ function TimePanel({
         ))}
       </div>
       <div className="rp-xs rp-muted" style={{ margin: "12px 0 6px" }}>
-        自定义（含起止日期）
+        {t("filter.customRange")}
       </div>
       <DatePicker.RangePicker
         picker={grain === "month" ? "month" : "date"}
@@ -180,7 +181,7 @@ function TimePanel({
           disabled={!range?.[0] || !range?.[1]}
           onClick={() => onPick({ from: range![0]!.format(fmt), to: range![1]!.format(fmt) })}
         >
-          确定
+          {t("common.ok")}
         </Button>
       </div>
     </div>
@@ -209,10 +210,10 @@ function DimPanel({
   const picked = Array.isArray(value) ? (value as string[]) : [];
   const single = filter.props.mode === "single";
   const allowAll = filter.props.allow_all !== false;
-  if (!source) return <div className="rp-sm rp-muted" style={{ width: 220 }}>无可选值</div>;
+  if (!source) return <div className="rp-sm rp-muted" style={{ width: 220 }}>{t("filter.noValues")}</div>;
   return (
     <div style={{ width: 240 }}>
-      <Input size="small" placeholder="搜索" allowClear value={q} onChange={(e) => setQ(e.target.value)} />
+      <Input size="small" placeholder={t("common.search")} allowClear value={q} onChange={(e) => setQ(e.target.value)} />
       <div style={{ maxHeight: 260, overflow: "auto", margin: "8px 0" }}>
         {isLoading && <Spin size="small" />}
         {data && !data.ok && <div className="rp-sm rp-warn-text">{data.failure.message}</div>}
@@ -222,7 +223,7 @@ function DimPanel({
             onChange={(e) => onChange(e.target.value === "__all" ? [] : [e.target.value])}
             style={{ display: "flex", flexDirection: "column", gap: 4 }}
           >
-            {allowAll && <Radio value="__all">全部</Radio>}
+            {allowAll && <Radio value="__all">{t("common.all")}</Radio>}
             {shown.map((v) => (
               <Radio key={v} value={v}>
                 {v}
@@ -240,7 +241,7 @@ function DimPanel({
       </div>
       {!single && allowAll && (
         <Button size="small" type="link" style={{ padding: 0 }} onClick={() => onChange([])}>
-          清空
+          {t("filter.clear")}
         </Button>
       )}
     </div>

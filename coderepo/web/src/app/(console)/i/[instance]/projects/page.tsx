@@ -7,6 +7,7 @@ import { Alert, Tag } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { roleOf } from "@/lib/format";
 import { useCurrentInstance } from "@/lib/session";
@@ -37,22 +38,22 @@ export default function ProjectsPageView() {
   return (
     <>
       <PageHead
-        title="项目"
+        title={t("common.projects")}
         sub={
           admin
-            ? `${instance.name} 上的项目${instance.kind === "gitlab" ? "和群组" : ""}`
-            : `你能管理成员的项目（你在 ${instance.name} 上是${manageRole?.name ?? instance.manage_role}以上的）`
+            ? t("project.titleOn", { name: instance.name, groups: instance.kind === "gitlab" ? t("project.andGroups") : "" })
+            : t("project.about", { instance: instance.name, role: manageRole?.name ?? instance.manage_role })
         }
       />
       <ListToolbar>
-        <SearchInput placeholder="搜索项目路径" value={q} onChange={setQ} />
+        <SearchInput placeholder={t("project.search")} value={q} onChange={setQ} />
         {instance.kind === "gitlab" && (
           <CountFilter<ProjectKind>
             value={kind}
             onChange={setKind}
             options={[
-              { value: "project", label: "项目" },
-              { value: "group", label: "群组" },
+              { value: "project", label: t("common.project") },
+              { value: "group", label: t("project.group") },
             ]}
           />
         )}
@@ -67,11 +68,11 @@ export default function ProjectsPageView() {
         dataSource={items}
         onOpen={(p) => router.push(`/i/${instance.instance_uuid}/projects/${p.kind === "group" ? "groups" : "projects"}/${p.id}`)}
         empty={admin || search
-            ? "没有找到项目"
-            : `你在 ${instance.name} 上没有能管理成员的项目。要看自己有哪些项目，到 ${instance.kind_title} 上看`}
+            ? t("project.noMatch")
+            : t("project.noneManaged", { name: instance.name, kind: instance.kind_title })}
         columns={[
           {
-            title: kind === "group" ? "群组" : "项目",
+            title: kind === "group" ? t("project.group") : t("common.project"),
             render: (_, p) => (
               <div className="cr-row">
                 <Icon name={p.kind === "group" ? "folder" : "book"} style={{ color: "var(--fg-3)" }} />
@@ -80,7 +81,7 @@ export default function ProjectsPageView() {
                     {p.path}
                     {p.kind === "group" && (
                       <Tag style={{ marginLeft: 6 }} bordered={false}>
-                        群组
+                        {t("project.group")}
                       </Tag>
                     )}
                   </div>

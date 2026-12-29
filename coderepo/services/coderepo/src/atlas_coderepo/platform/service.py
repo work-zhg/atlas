@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..accounts import Account, AccountNaming, AccountRepository, LinkState
 from ..accounts.policies import slug
 from ..errors import CodeRepoError, Conflict, Unavailable
+from ..i18n import t
 from ..instances import HostFactory, HostKind, HostUser, Instance, InstanceRepository, PlatformGitea
 
 __all__ = [
@@ -161,7 +162,7 @@ class PlatformAccounts:
         instance = await self.instances.provided()
         if platform is None:
             if instance is None:
-                raise Conflict("PLATFORM_GIT_OFF", "没有配置平台提供的 Gitea，不能开通 Git 账号")
+                raise Conflict("PLATFORM_GIT_OFF", t("platform.notConfigured"))
             return instance
         if instance is None:
             instance = Instance(
@@ -196,7 +197,7 @@ class PlatformAccounts:
                 instance.everyone_team = await host.ensure_team(name, EVERYONE)
                 await self.session.commit()
                 return name, instance.everyone_team
-        raise Conflict("ORG_TAKEN", f"平台 Gitea 上建不了组织 {tenant.code}：名字都被占用了")
+        raise Conflict("ORG_TAKEN", t("platform.orgTaken", tenant=tenant.code))
 
     async def _open(
         self,
@@ -248,7 +249,7 @@ class PlatformAccounts:
             remote = await host.open_user(name, email, subject.name)
             if remote is not None:
                 return remote
-        raise Conflict("USERNAME_TAKEN", f"{base} 和加了数字后缀的用户名都被占用了")
+        raise Conflict("USERNAME_TAKEN", t("platform.usernameTaken", base=base))
 
     async def _seal(self, key: str, secret: SecretStr) -> str:
         try:
@@ -259,5 +260,5 @@ class PlatformAccounts:
 
 def _kms_failed(exc: KmsError) -> Unavailable:
     if exc.kind is KmsErrorKind.UNAVAILABLE:
-        return Unavailable("KMS_UNAVAILABLE", "密钥管理服务暂时连不上，请稍后重试")
-    return Unavailable("KMS_REJECTED", f"密钥管理服务没能处理：{exc.message}")
+        return Unavailable("KMS_UNAVAILABLE", t("kms.unavailable"))
+    return Unavailable("KMS_REJECTED", t("kms.failed", message=exc.message))

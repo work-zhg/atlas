@@ -5,6 +5,7 @@ from typing import Annotated
 from urllib.parse import quote
 from uuid import UUID
 
+from atlas_base import said
 from fastapi import APIRouter, Query, Request, Response, status
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import iterate_in_threadpool
@@ -13,6 +14,7 @@ from ...app_workspaces import AppWorkspaces
 from ...auth.authz import CallingAppDep, PrincipalDep
 from ...deps import SessionDep, SettingsDep
 from ...errors import AppError, Conflict, NotFound
+from ...i18n import t
 from ...providers.filesystem import PathEscape
 from ...schemas.workspace import (
     AppWorkspaceIn,
@@ -88,7 +90,7 @@ async def list_files(
     try:
         listed = await asyncio.to_thread(files.list_dir, dir)
     except PathEscape as exc:
-        raise AppError(str(exc), dir=dir) from exc
+        raise AppError(said(exc), dir=dir) from exc
     return WorkspaceDirOut.model_validate(listed)
 
 
@@ -134,9 +136,9 @@ async def upload(
     try:
         size = await files.put(path, data)
     except PathEscape as exc:
-        raise AppError(str(exc), path=path) from exc
+        raise AppError(said(exc), path=path) from exc
     except FileExistsError as exc:
-        raise Conflict(str(exc), path=path) from exc
+        raise Conflict(said(exc), path=path) from exc
     return WorkspacePathOut(path=files.rel(path), size=size)
 
 
@@ -152,9 +154,9 @@ async def download(
     try:
         body, size = await asyncio.to_thread(files.open, path)
     except PathEscape as exc:
-        raise AppError(str(exc), path=path) from exc
+        raise AppError(said(exc), path=path) from exc
     except FileNotFoundError as exc:
-        raise NotFound(f"空间里没有文件 {path}", path=path) from exc
+        raise NotFound(t("space.noFile", path=path), path=path) from exc
     name = path.rstrip("/").rsplit("/", 1)[-1] or "file"
     return StreamingResponse(
         iterate_in_threadpool(body.iter_chunks(64 * 1024)),

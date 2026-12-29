@@ -10,7 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Credential, Tenant, User
 from ..directory.credentials import CredentialRefused, CredentialService
+from ..directory.languages import Languages
 from ..errors import Forbidden, Unauthorized
+from ..i18n import t
 from ..kernel.audit import Actor
 from ..kernel.tenancy import platform_scope, set_tenant
 from ..security import hash_token
@@ -48,19 +50,28 @@ class LoginService:
             )
         if tenant is None:
             self.logs.add(
-                account.strip().lower(), None, ip, False, "企业代码不存在" if code else "缺企业代码"
+                account.strip().lower(),
+                None,
+                ip,
+                False,
+                t("login.tenantUnknown") if code else t("login.tenantMissing"),
             )
             if not code:
-                raise Unauthorized("TENANT_REQUIRED", "请填写企业代码")
-            raise Unauthorized("LOGIN_FAILED", "企业代码、账号或密码错误")
+                raise Unauthorized("TENANT_REQUIRED", t("login.enterTenant"))
+            raise Unauthorized("LOGIN_FAILED", t("login.wrong"))
         set_tenant(self.session, tenant.uuid)
         if not tenant.usable():
-            self.logs.add(account.strip().lower(), None, ip, False, "租户已停用")
-            raise Forbidden("TENANT_DISABLED", "企业账号已停用或已到期，请联系管理员")
+            self.logs.add(account.strip().lower(), None, ip, False, t("tenant.disabled"))
+            raise Forbidden("TENANT_DISABLED", t("tenant.disabledContactAdmin"))
         return tenant
 
     async def login(
-        self, account: str, password: str, ip: str | None, tenant_code: str | None = None
+        self,
+        account: str,
+        password: str,
+        ip: str | None,
+        tenant_code: str | None = None,
+        timezone: str | None = None,
     ) -> Issued:
         await self.enter_tenant(tenant_code, account, ip)
         account = (account or "").strip().lower()
@@ -72,6 +83,7 @@ class LoginService:
             raise exc.error from exc
         user.last_login_at = utcnow()
         user.last_login_ip = ip
+        Languages.remember(user, timezone)
         self.logs.add(account, user, ip, True)
         sess, refresh = await self.sessions.open(user.uuid, ip, self.settings.refresh_days)
         access = self.access_token(user, sess.uuid, cred.must_change_password)
@@ -85,25 +97,25 @@ class LoginService:
 
     async def refresh(self, raw: str | None) -> Issued:
         if not raw:
-            raise Unauthorized("REFRESH_INVALID", "登录已过期，请重新登录")
+            raise Unauthorized("REFRESH_INVALID", t("session.expired"))
         digest = hash_token(raw)
         now = utcnow()
         with platform_scope(self.session):
             sess = await self.sessions.lock_by_token(digest)
             if sess is None or sess.expires_at < now:
-                raise Unauthorized("REFRESH_INVALID", "登录已过期，请重新登录")
+                raise Unauthorized("REFRESH_INVALID", t("session.expired"))
             if sess.reused(digest, now, timedelta(seconds=self.settings.refresh_grace_s)):
                 await self.sessions.delete(sess)
-                raise Unauthorized("REFRESH_REUSED", "登录状态异常，请重新登录")
+                raise Unauthorized("REFRESH_REUSED", t("session.suspicious"))
             user = await self.session.scalar(select(User).where(User.uuid == sess.user_uuid))
             cred = await self.session.scalar(
                 select(Credential).where(Credential.user_uuid == sess.user_uuid)
             )
             if user is None or cred is None or user.status == Status.DISABLED:
-                raise Unauthorized("REFRESH_INVALID", "账号已停用")
+                raise Unauthorized("REFRESH_INVALID", t("account.disabled"))
             tenant = await get_tenant(self.session, user.tenant_uuid)
             if not tenant.usable():
-                raise Unauthorized("TENANT_DISABLED", "企业账号已停用或已到期，请联系管理员")
+                raise Unauthorized("TENANT_DISABLED", t("tenant.disabledContactAdmin"))
             fresh = keyring(self.settings).next_refresh(raw)
             fresh_digest = hash_token(fresh)
             if sess.token_hash != fresh_digest:

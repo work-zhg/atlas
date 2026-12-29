@@ -36,6 +36,7 @@ def test_demo_suite_loads() -> None:
         *load_suite("demo"),
         *load_suite("atlas-eng"),
         *load_suite("clarify"),
+        *load_suite("language"),
         *load_suite("sandbox-eng"),
         *load_suite("cli-eng"),
     ],

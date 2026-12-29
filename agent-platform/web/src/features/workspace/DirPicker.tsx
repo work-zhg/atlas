@@ -1,9 +1,10 @@
 "use client";
 
-import { errorText, Icon } from "@atlas/ui";
+import { errorText, Icon, Rich } from "@atlas/ui";
 import { Alert, Dropdown, Modal, Spin } from "antd";
 import { type ReactNode, useState } from "react";
 
+import { t } from "@/i18n";
 import { useWorkspaceDir } from "@/api/workspace";
 import chat from "@atlas/chat-ui/src/chat/chat.module.css";
 
@@ -38,17 +39,17 @@ export function DirPicker({ value, onChange }: { value: string; onChange: (dir: 
             {
               key: DEFAULT_DIR,
               icon: <Icon name="folder" size={14} />,
-              label: "默认文件夹",
+              label: t("dir.defaultFolder"),
             },
             { type: "divider" },
             top.isPending
-              ? { key: ".loading", disabled: true, label: "正在列工作空间里的目录…" }
+              ? { key: ".loading", disabled: true, label: t("dir.listing") }
               : top.error
                 ? { key: ".error", disabled: true, label: errorText(top.error) }
                 : {
                     key: GROUP,
                     type: "group" as const,
-                    label: folders.length || deeper.length ? "工作空间" : "工作空间里还没有目录",
+                    label: folders.length || deeper.length ? t("workspace.title") : t("dir.none"),
                     children: [...deeper, ...folders.map((f) => f.path)].map((path) => ({
                       key: path,
                       icon: <Icon name="folder" size={14} />,
@@ -56,7 +57,7 @@ export function DirPicker({ value, onChange }: { value: string; onChange: (dir: 
                     })),
                   },
             { type: "divider" },
-            { key: BROWSE, icon: <Icon name="search" size={14} />, label: "浏览更多目录…" },
+            { key: BROWSE, icon: <Icon name="search" size={14} />, label: t("dir.browseMore") },
           ],
           onClick: ({ key }) => {
             if (key === DEFAULT_DIR) onChange("");
@@ -66,13 +67,13 @@ export function DirPicker({ value, onChange }: { value: string; onChange: (dir: 
         }}
       >
         {value ? (
-          <button type="button" className={chat.pill} aria-label="选择工作目录" title={`在 ${value} 里工作`}>
+          <button type="button" className={chat.pill} aria-label={t("dir.choose")} title={t("dir.workIn", { directory: value })}>
             <Icon name="folder" size={14} />
             <span style={{ maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis" }}>{value}</span>
             <Icon name="down" size={13} />
           </button>
         ) : (
-          <button type="button" className={chat.iconBtn} aria-label="选择工作目录" title="在某个文件夹里工作…">
+          <button type="button" className={chat.iconBtn} aria-label={t("dir.choose")} title={t("dir.workInFolder")}>
             <Icon name="folder" size={16} />
           </button>
         )}
@@ -94,8 +95,8 @@ export function DirPicker({ value, onChange }: { value: string; onChange: (dir: 
 
 export function DirBrowser({
   start,
-  title = "选择工作目录",
-  okText = "使用这个目录",
+  title = t("dir.choose"),
+  okText = t("dir.use"),
   hint,
   refuse,
   busy,
@@ -122,16 +123,16 @@ export function DirBrowser({
       open
       title={title}
       okText={okText}
-      cancelText="取消"
+      cancelText={t("common.cancel")}
       confirmLoading={busy}
       okButtonProps={{ disabled: !!blocked || (refuse ? refuse(dir) : !dir) }}
       onCancel={onCancel}
       onOk={() => onPick(dir)}
     >
       {blocked}
-      <nav className={styles.pickCrumbs} aria-label="位置">
+      <nav className={styles.pickCrumbs} aria-label={t("dir.location")}>
         <button type="button" onClick={() => setDir("")}>
-          我的工作空间
+          {t("dir.myWorkspace")}
         </button>
         {parts.map((p, i) => (
           <span key={i} style={{ display: "contents" }}>
@@ -152,12 +153,12 @@ export function DirBrowser({
             <button key={f.path} type="button" className={styles.pickRow} onClick={() => setDir(f.path)}>
               <Icon name="folder" size={15} />
               <span className={styles.pickName}>{f.name}</span>
-              <span className={styles.count}>{f.files} 项</span>
+              <span className={styles.count}>{t("dir.items", { count: f.files })}</span>
               <Icon name="right" size={14} />
             </button>
           ))
         ) : (
-          <div className={styles.pickEmpty}>没有子目录</div>
+          <div className={styles.pickEmpty}>{t("dir.noSubdirectories")}</div>
         )}
       </div>
       <div className={styles.hint} style={{ marginTop: 10 }}>
@@ -165,10 +166,10 @@ export function DirBrowser({
           hint(dir)
         ) : dir ? (
           <span>
-            用 <code>{dir}</code> 作为工作目录
+            <Rich>{t.rich("dir.useAs", { dir: <code>{dir}</code> })}</Rich>
           </span>
         ) : (
-          "点进一个目录再使用：不能用工作空间的根目录"
+          t("dir.rootNotAllowed")
         )}
       </div>
     </Modal>
@@ -180,7 +181,7 @@ export function DirHint({ dir }: { dir: string }) {
     <span className={styles.hint}>
       <Icon name="folder" size={13} />
       <span>
-        工作目录 <code>{dir}</code>：智能体能读写这个目录里的文件，看不到工作空间的其他目录
+        <Rich>{t.rich("dir.scopeNote", { dir: <code>{dir}</code> })}</Rich>
       </span>
     </span>
   );

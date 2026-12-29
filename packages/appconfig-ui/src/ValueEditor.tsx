@@ -3,6 +3,7 @@
 import { Button, Flex, Input, Segmented, Select, Switch, Typography } from "antd";
 import { useState } from "react";
 
+import { t } from "./i18n";
 import { useMono } from "./ValueView";
 import { type ConfigValue, type Scalar, type ScalarKind, type ValueType, checkValue, parseScalar } from "./value";
 
@@ -64,7 +65,7 @@ export function readDraft(type: ValueType, draft: Draft): ReadResult {
     try {
       parsed = JSON.parse(draft.json);
     } catch {
-      return fail("JSON 格式不正确");
+      return fail(t("value.badJson"));
     }
     const error = checkValue(type, parsed);
     return error ? fail(error) : { ok: true, value: parsed as ConfigValue };
@@ -76,9 +77,9 @@ export function readDraft(type: ValueType, draft: Draft): ReadResult {
       const out: Scalar[] = [];
       draft.rows.forEach((r, i) => {
         const c = parseScalar(type.element, r.text);
-        if (r.text === "") rowErrors.set(r.id, { field: "value", message: `第 ${i + 1} 项为空，请填写或删除` });
+        if (r.text === "") rowErrors.set(r.id, { field: "value", message: t("value.itemEmpty", { index: i + 1 }) });
         else if (c.ok) out.push(c.value);
-        else rowErrors.set(r.id, { field: "value", message: `第 ${i + 1} 项：${c.error}` });
+        else rowErrors.set(r.id, { field: "value", message: t("value.itemError", { index: i + 1, error: c.error }) });
       });
       return fromRows(rowErrors, out);
     }
@@ -88,9 +89,9 @@ export function readDraft(type: ValueType, draft: Draft): ReadResult {
       const seen = new Set<string>();
       for (const r of draft.rows) {
         const c = parseScalar(type.element, r.text);
-        if (r.key === "") rowErrors.set(r.id, { field: "key", message: "键不能为空" });
-        else if (seen.has(r.key)) rowErrors.set(r.id, { field: "key", message: `键 ${r.key} 重复` });
-        else if (!c.ok) rowErrors.set(r.id, { field: "value", message: `${r.key}：${c.error}` });
+        if (r.key === "") rowErrors.set(r.id, { field: "key", message: t("value.keyEmpty") });
+        else if (seen.has(r.key)) rowErrors.set(r.id, { field: "key", message: t("value.keyDuplicate", { key: r.key }) });
+        else if (!c.ok) rowErrors.set(r.id, { field: "value", message: t("value.keyError", { key: r.key, error: c.error }) });
         else out[r.key] = c.value;
         seen.add(r.key);
       }
@@ -124,8 +125,8 @@ function ElementInput({
         onChange={onChange}
         style={{ width: 96 }}
         options={[
-          { value: "true", label: "开" },
-          { value: "false", label: "关" },
+          { value: "true", label: t("value.on") },
+          { value: "false", label: t("value.off") },
         ]}
       />
     );
@@ -163,8 +164,8 @@ export function ValueEditor({
         return (
           <Switch
             checked={draft.text === "true"}
-            checkedChildren="开"
-            unCheckedChildren="关"
+            checkedChildren={t("value.on")}
+            unCheckedChildren={t("value.off")}
             onChange={(checked) => onChange({ ...draft, text: String(checked) })}
           />
         );
@@ -212,7 +213,7 @@ export function ValueEditor({
       return;
     }
     if (!result.ok) {
-      setSwitchError("请先修正 JSON 格式");
+      setSwitchError(t("value.fixJson"));
       return;
     }
     setSwitchError(null);
@@ -227,7 +228,7 @@ export function ValueEditor({
           value={draft.mode}
           onChange={(v) => switchTo(v as Draft["mode"])}
           options={[
-            { value: "form", label: "逐项编辑" },
+            { value: "form", label: t("value.editItems") },
             { value: "json", label: "JSON" },
           ]}
         />
@@ -252,7 +253,7 @@ export function ValueEditor({
               {type.kind === "map" && (
                 <Input
                   value={r.key}
-                  placeholder="键"
+                  placeholder={t("value.key")}
                   status={rowErrors.get(r.id)?.field === "key" ? "error" : undefined}
                   style={{ ...mono, flex: 1, minWidth: 0 }}
                   onChange={(e) => patch(r.id, { key: e.target.value })}
@@ -261,27 +262,27 @@ export function ValueEditor({
               <ElementInput
                 kind={element}
                 value={r.text}
-                placeholder={type.kind === "map" ? "值" : undefined}
+                placeholder={type.kind === "map" ? t("value.value") : undefined}
                 invalid={rowErrors.get(r.id)?.field === "value"}
                 onChange={(text) => patch(r.id, { text })}
               />
               {type.kind === "list" && (
                 <>
-                  <Button disabled={i === 0} title="上移" onClick={() => move(i, -1)}>
+                  <Button disabled={i === 0} title={t("value.moveUp")} onClick={() => move(i, -1)}>
                     ↑
                   </Button>
-                  <Button disabled={i === draft.rows.length - 1} title="下移" onClick={() => move(i, 1)}>
+                  <Button disabled={i === draft.rows.length - 1} title={t("value.moveDown")} onClick={() => move(i, 1)}>
                     ↓
                   </Button>
                 </>
               )}
-              <Button danger title="删除" onClick={() => remove(r.id)}>
+              <Button danger title={t("common.delete")} onClick={() => remove(r.id)}>
                 ✕
               </Button>
             </Flex>
           ))}
           <Button size="small" onClick={() => setRows([...draft.rows, newRow("", blank(element))])}>
-            ＋ 添加一项
+            {t("value.addItem")}
           </Button>
         </>
       )}

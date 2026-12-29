@@ -6,6 +6,8 @@ from enum import IntEnum
 from typing import Any, Literal, NotRequired, TypedDict, cast
 from uuid import UUID
 
+from .i18n import t
+
 __all__ = [
     "Accessible",
     "AuthzSnapshot",
@@ -54,6 +56,8 @@ class UserInfo(TypedDict):
     status: UserStatus
     dept_id: str | None
     owner_id: str | None
+    locale: str
+    timezone: str
 
 
 class UserDept(TypedDict):
@@ -81,6 +85,8 @@ class UserDetail(TypedDict):
     source_app: str | None
     external_ref: str | None
     manager: ManagerInfo | None
+    locale: str
+    timezone: str
 
 
 class DeptInfo(TypedDict):
@@ -153,7 +159,12 @@ class Level(IntEnum):
         return _LEVEL_TEXT[self]
 
 
-_LEVEL_TEXT = {Level.NONE: "无", Level.READ: "只读", Level.WRITE: "读写", Level.OWNER: "Owner"}
+_LEVEL_TEXT = {
+    Level.NONE: t("level.none"),
+    Level.READ: t("level.read"),
+    Level.WRITE: t("level.write"),
+    Level.OWNER: "Owner",
+}
 
 
 class GrantSubject(TypedDict):

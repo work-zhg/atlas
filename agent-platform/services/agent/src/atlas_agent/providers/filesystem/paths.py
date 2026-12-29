@@ -4,6 +4,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from ...domain.workspace_layout import DATA_MOUNT, SPACE_DIR, SPACE_MOUNT, Area, WorkspaceLayout
+from ...i18n import t
 
 __all__ = ["FilePath", "PathEscape", "PathGate"]
 
@@ -29,7 +30,7 @@ def _normalize(parts: Iterable[str], original: str) -> list[str]:
             continue
         if part == "..":
             if not out:
-                raise PathEscape(f"路径越出了可用的目录：{original!r}")
+                raise PathEscape(t("file.escaped", original=repr(original)))
             out.pop()
             continue
         out.append(part)
@@ -48,7 +49,7 @@ class PathGate:
     def resolve(self, path: str) -> FilePath:
         parts, area = self._resolve(path)
         if any(parts == root for root, _ in self._roots):
-            raise PathEscape(f"路径必须指向一个文件，而不是目录本身：{path!r}")
+            raise PathEscape(t("file.notFolder", path=repr(path)))
         return FilePath(area, "/".join(parts))
 
     def resolve_prefix(self, prefix: str) -> FilePath:
@@ -79,7 +80,7 @@ class PathGate:
 
     def _resolve(self, path: str) -> tuple[list[str], Area]:
         if "\x00" in path:
-            raise PathEscape(f"路径含空字节：{path!r}")
+            raise PathEscape(t("file.nulInPath", path=repr(path)))
         raw = [p for p in path.split("/") if p not in ("", ".")]
         if path.startswith("/") and raw[:1] == [_SPACE] and self._layout.space is not None:
             parts = _normalize([SPACE_DIR, *raw[1:]], path)
@@ -87,15 +88,16 @@ class PathGate:
             parts = _normalize(raw[1:], path)
         elif path.startswith("/") and raw[:1] and raw[0] in _LEGACY_ROOTS:
             raise PathEscape(
-                f"{path!r} 是旧的路径。工作区在 {self._layout.workdir}，"
-                f"技能在 {DATA_MOUNT}/skills/<技能>/<版本>/（见技能清单里给的路径）"
+                t(
+                    "file.oldPath",
+                    path=repr(path),
+                    workdir=self._layout.workdir,
+                    data_mount=DATA_MOUNT,
+                )
             )
         else:
             parts = self._workspace + _normalize(raw, path)
         for root, area in self._roots:
             if parts[: len(root)] == root:
                 return parts, area
-        raise PathEscape(
-            f"路径不在本会话能用的目录里：{path!r}。工作区是 {self._layout.workdir}，"
-            f"技能只能用本智能体绑定的版本"
-        )
+        raise PathEscape(t("file.outsideChat", path=repr(path), workdir=self._layout.workdir))

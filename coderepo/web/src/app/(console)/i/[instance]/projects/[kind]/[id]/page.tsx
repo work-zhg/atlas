@@ -1,16 +1,17 @@
 "use client";
 
 import { usePathParams } from "@atlas/site";
-import { DataTable, errorText, Icon, LOCAL_PAGING, PageHead, type RowAction, RowActions } from "@atlas/ui";
+import { DataTable, date, errorText, Icon, LOCAL_PAGING, PageHead, type RowAction, RowActions } from "@atlas/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Select, Tag } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { AddMembersModal } from "@/components/AddMembersModal";
 import { Who } from "@/components/common";
 import { PickMemberModal } from "@/components/PickMemberModal";
 import { api } from "@/lib/api";
-import { fmtDate, projectUrl, roleOf, roleText, sourceText } from "@/lib/format";
+import { projectUrl, roleOf, roleText, sourceText } from "@/lib/format";
 import { can, guard, useCurrentInstance } from "@/lib/session";
 import type { MemberRow } from "@/lib/types";
 
@@ -38,7 +39,7 @@ export default function ProjectMembersView() {
       api.patch(`${base}/${m.remote_user_id}`, { role, expires_on: m.expires_on }),
     onSuccess: async () => {
       await reload();
-      message.success("已改角色");
+      message.success(t("member.roleChanged"));
     },
     onError: (e) => message.error(errorText(e)),
   });
@@ -46,7 +47,7 @@ export default function ProjectMembersView() {
     mutationFn: (m: MemberRow) => api.del(`${base}/${m.remote_user_id}`),
     onSuccess: async () => {
       await reload();
-      message.success("已移除");
+      message.success(t("common.removed"));
     },
     onError: (e) => message.error(errorText(e)),
   });
@@ -56,7 +57,7 @@ export default function ProjectMembersView() {
     onSuccess: async () => {
       setLinking(null);
       await reload();
-      message.success("已关联");
+      message.success(t("account.linked"));
     },
   });
 
@@ -86,13 +87,13 @@ export default function ProjectMembersView() {
     canManage &&
     !!m.direct_role && {
       key: "remove",
-      label: "移除",
+      label: t("common.remove"),
       danger: true,
       onClick: () =>
         modal.confirm({
-          title: `把 @${m.username} 从这里移除？`,
-          content: m.source === "direct" ? undefined : "只移除直接授权；继承、共享来的权限还在。",
-          okText: "移除",
+          title: t("member.confirmRemove", { username: m.username }),
+          content: m.source === "direct" ? undefined : t("member.removeEffect"),
+          okText: t("common.remove"),
           okButtonProps: { danger: true },
           onOk: () => remove.mutateAsync(m),
         }),
@@ -105,16 +106,16 @@ export default function ProjectMembersView() {
         back={`/i/${instance.instance_uuid}/projects`}
         icon={<Icon name={kind === "groups" ? "folder" : "book"} size={20} style={{ color: "var(--fg-3)", marginTop: 4 }} />}
         title={p?.path ?? "…"}
-        tags={kind === "groups" && <Tag bordered={false}>群组</Tag>}
+        tags={kind === "groups" && <Tag bordered={false}>{t("project.group")}</Tag>}
         sub={
           p && (
             <>
               {p.description && <div>{p.description}</div>}
               {(p.ancestors.length > 0 || p.shares.length > 0) && (
                 <div>
-                  {p.ancestors.length > 0 && <>上级群组 {p.ancestors.map((g) => g.path).join(" / ")}　</>}
+                  {p.ancestors.length > 0 && <>{t("project.parents", { names: p.ancestors.map((g) => g.path).join(" / ") })}　</>}
                   {p.shares.length > 0 && (
-                    <>共享给 {p.shares.map((s) => `${s.path}（最高${roleOf(roles, s.max_role)?.name ?? s.max_role}）`).join("、")}</>
+                    <>{t("project.sharedTo", { names: p.shares.map((s) => t("project.shareLine", { path: s.path, role: roleOf(roles, s.max_role)?.name ?? s.max_role })).join(t("common.listSeparator")) })}</>
                   )}
                 </div>
               )}
@@ -124,7 +125,7 @@ export default function ProjectMembersView() {
         extra={
           p && (
             <Button icon={<Icon name="ext" size={14} />} href={projectUrl(instance, p.path, p.web_url)} target="_blank" rel="noopener noreferrer">
-              在 {instance.kind_title} 打开
+              {t("project.openIn", { kind: instance.kind_title })}
             </Button>
           )
         }
@@ -136,24 +137,24 @@ export default function ProjectMembersView() {
           style={{ marginBottom: 14 }}
           message={
             data.my_role
-              ? `你是这个项目的${roleOf(roles, data.my_role)?.name ?? data.my_role}，只能查看。管理成员需要${manageRole?.name ?? ""}以上的角色。`
+              ? t("project.viewOnly", { role: roleOf(roles, data.my_role)?.name ?? data.my_role, needed: manageRole?.name ?? "" })
               : instance.health !== "ok"
-                ? "实例连接失败，暂时不能修改"
-                : "你对这个实例只读，只能查看"
+                ? t("project.unreachable")
+                : t("project.instanceReadOnly")
           }
         />
       )}
       <Card
         title={
           <div className="cr-card-h">
-            <h2>成员</h2>
+            <h2>{t("common.members")}</h2>
             <span className="cr-muted cr-sm">{data ? data.members.length + data.unmatched.length : ""}</span>
           </div>
         }
         extra={
           canManage && (
             <Button type="primary" size="small" icon={<Icon name="plus" size={14} />} onClick={() => setAdding(true)}>
-              添加成员
+              {t("member.add")}
             </Button>
           )
         }
@@ -167,22 +168,22 @@ export default function ProjectMembersView() {
           onRetry={() => void refetch()}
           dataSource={data?.members ?? []}
           pagination={LOCAL_PAGING}
-          empty="还没有成员"
+          empty={t("member.noneInProject")}
           columns={[
-            { title: "成员", render: (_, m) => (m.subject ? <Who s={m.subject} /> : null) },
+            { title: t("common.member"), render: (_, m) => (m.subject ? <Who s={m.subject} /> : null) },
             {
-              title: "账号",
+              title: t("common.account"),
               render: (_, m) => (
                 <span className="cr-sm">
                   @{m.username}
-                  {m.blocked && <Tag style={{ marginLeft: 6 }}>已停用</Tag>}
+                  {m.blocked && <Tag style={{ marginLeft: 6 }}>{t("common.disabled")}</Tag>}
                 </span>
               ),
             },
-            { title: "角色", render: (_, m) => roleCell(m) },
-            { title: "来源", render: (_, m) => <span className="cr-sm cr-muted">{sourceText(m)}</span> },
+            { title: t("common.role"), render: (_, m) => roleCell(m) },
+            { title: t("common.source"), render: (_, m) => <span className="cr-sm cr-muted">{sourceText(m)}</span> },
             ...(expire
-              ? [{ title: "到期", render: (_: unknown, m: MemberRow) => <span className="cr-sm">{m.expires_on ? fmtDate(m.expires_on) : <span className="cr-muted">不过期</span>}</span> }]
+              ? [{ title: t("member.expires"), render: (_: unknown, m: MemberRow) => <span className="cr-sm">{m.expires_on ? date(m.expires_on) : <span className="cr-muted">{t("member.neverExpires")}</span>}</span> }]
               : []),
             { title: "", width: 56, align: "right" as const, render: (_: unknown, m: MemberRow) => <RowActions items={[removal(m)]} /> },
           ]}
@@ -194,9 +195,9 @@ export default function ProjectMembersView() {
           title={
             <div className="cr-card-h">
               <Icon name="alert" style={{ color: "#b45309" }} />
-              <h2>对不上平台成员的账号</h2>
+              <h2>{t("member.unmatched")}</h2>
               <span className="cr-sm cr-muted" style={{ fontWeight: 400 }}>
-                离职、外包或在 {instance.kind_title} 上手工加的，建议确认后移除
+                {t("member.unmatchedNote", { kind: instance.kind_title })}
               </span>
             </div>
           }
@@ -209,23 +210,23 @@ export default function ProjectMembersView() {
             pagination={LOCAL_PAGING}
             columns={[
               {
-                title: "账号",
+                title: t("common.account"),
                 render: (_, m) => (
                   <span style={{ fontWeight: 550 }}>
                     @{m.username}
-                    {m.blocked && <Tag style={{ marginLeft: 6 }}>已停用</Tag>}
+                    {m.blocked && <Tag style={{ marginLeft: 6 }}>{t("common.disabled")}</Tag>}
                   </span>
                 ),
               },
-              { title: "角色", render: (_, m) => <Tag style={{ margin: 0 }}>{roleText(roles, m.role)}</Tag> },
-              { title: "来源", render: (_, m) => <span className="cr-sm cr-muted">{sourceText(m)}</span> },
+              { title: t("common.role"), render: (_, m) => <Tag style={{ margin: 0 }}>{roleText(roles, m.role)}</Tag> },
+              { title: t("common.source"), render: (_, m) => <span className="cr-sm cr-muted">{sourceText(m)}</span> },
               {
                 title: "",
                 align: "right",
                 render: (_, m) => (
                   <RowActions
                     items={[
-                      { key: "link", label: "关联到成员", primary: true, disabled: write.disabled, hint: write.title, onClick: () => setLinking(m) },
+                      { key: "link", label: t("account.linkToMember"), primary: true, disabled: write.disabled, hint: write.title, onClick: () => setLinking(m) },
                       removal(m),
                     ]}
                   />
@@ -252,8 +253,8 @@ export default function ProjectMembersView() {
       )}
       <PickMemberModal
         open={!!linking}
-        title={linking ? `把 @${linking.username} 关联到平台成员` : ""}
-        hint="写一条对应：这个实例账号就是他。他在这个实例上不能已经有别的账号"
+        title={linking ? t("account.linkToTitle", { username: linking.username }) : ""}
+        hint={t("account.linkToNoteFull")}
         loading={link.isPending}
         error={link.error}
         onClose={() => setLinking(null)}

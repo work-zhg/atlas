@@ -13,6 +13,7 @@ from atlas_ucclient import AuthzSnapshot
 from fastapi import Depends, HTTPException, Request
 
 from ..errors import NotFound, Unavailable
+from ..i18n import t
 from ..settings import get_settings
 
 logger = logging.getLogger(__name__)
@@ -88,24 +89,24 @@ async def _snapshot(request: Request, auth_uid: str, tenant: UUID) -> AuthzSnaps
     try:
         snap: AuthzSnapshot = await request.app.state.runtime.user_center.snapshot(auth_uid, tenant)
     except NotFound as exc:
-        raise HTTPException(status_code=401, detail="请先登录") from exc
+        raise HTTPException(status_code=401, detail=t("common.signInFirst")) from exc
     except Unavailable as exc:
-        raise HTTPException(status_code=503, detail="暂时无法校验权限，请稍后重试") from exc
+        raise HTTPException(status_code=503, detail=t("access.cannotCheck")) from exc
     return snap
 
 
 async def verified_tenant(request: Request) -> UUID:
     tenant = parse_tenant(request.headers.get("x-tenant-id"))
     if tenant is None:
-        raise HTTPException(status_code=401, detail="缺少租户（X-Tenant-Id）")
+        raise HTTPException(status_code=401, detail=t("common.tenantHeaderMissing"))
     h = request.headers
     uid = (h.get("x-uid") or "").strip()
     if not uid:
-        raise HTTPException(status_code=401, detail="请先登录")
+        raise HTTPException(status_code=401, detail=t("common.signInFirst"))
     auth_uid = (h.get("x-auth-uid") or "").strip() or uid
     snap = await _snapshot(request, auth_uid, tenant)
     if snap.tenant is not None and snap.tenant != tenant:
-        raise HTTPException(status_code=401, detail="请求头里的租户和用户所属的不一致")
+        raise HTTPException(status_code=401, detail=t("common.tenantMismatch"))
     TenantScope.bind(tenant)
     return tenant
 
@@ -118,10 +119,10 @@ async def current_principal(
     auth_uid = (h.get("x-auth-uid") or "").strip() or uid
     caller = (h.get("x-caller-app") or "").strip() or "unknown"
     if not uid:
-        raise HTTPException(status_code=401, detail="请先登录")
+        raise HTTPException(status_code=401, detail=t("common.signInFirst"))
     snap = await _snapshot(request, auth_uid, tenant)
     if snap.disabled:
-        raise HTTPException(status_code=401, detail="账号已停用")
+        raise HTTPException(status_code=401, detail=t("common.accountDisabled"))
     if not snap.can_access:
-        raise HTTPException(status_code=403, detail="没有使用 Atlas 的权限")
+        raise HTTPException(status_code=403, detail=t("access.noApp"))
     return Principal(uid=uid, auth_uid=auth_uid, caller_app=caller, operations=snap.operations)

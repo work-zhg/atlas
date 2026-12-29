@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from ..authz.effective import EffectivePermissions, RoleUsageOut
 from ..catalog.apps import AppCatalog, AppCounts
+from ..catalog.codes import Names
 from ..catalog.enablement import AppEnablement
 from ..catalog.menus import MenuNode, visible_menus
 from ..catalog.roles import RoleService
@@ -15,6 +16,7 @@ from ..dataperm.objects import DataObjects
 from ..db.models import App
 from ..directory.lookup import get_person
 from ..errors import Forbidden, NotFound
+from ..i18n import t
 from ..states import Status
 from .deps import Principal, PrincipalDep, SessionDep, require
 from .views import (
@@ -37,7 +39,7 @@ router = APIRouter(prefix="/api/v1", tags=["apps"])
 
 def _can_view_meta(p: Principal) -> None:
     if not p.has("role:view"):
-        raise Forbidden("PERMISSION_DENIED", "缺少操作权限：role:view")
+        raise Forbidden("PERMISSION_DENIED", t("operation.missingRoleView"))
 
 
 class RoleCreate(BaseModel):
@@ -45,11 +47,13 @@ class RoleCreate(BaseModel):
     code: str
     description: str | None = None
     copy_from: UUID | None = None
+    translations: Names | None = None
 
 
 class RoleUpdate(BaseModel):
     name: str | None = None
     description: str | None = None
+    translations: Names | None = None
 
 
 class IdsBody(BaseModel):
@@ -84,7 +88,7 @@ async def get_app(app_id: UUID, session: SessionDep, p: PrincipalDep) -> TenantA
     svc = AppCatalog(session, p.actor)
     app = next((a for a in await _usable_apps(svc, session, p) if a.uuid == app_id), None)
     if app is None:
-        raise NotFound("APP_NOT_FOUND", "应用不存在")
+        raise NotFound("APP_NOT_FOUND", t("app.notFound"))
     return _tenant_view(app, await svc.counts_of(app.uuid))
 
 
@@ -136,7 +140,7 @@ async def preview_menus(
     )
     return {
         "can_access": access,
-        "roles": [v.role.name for v in mine.values()],
+        "roles": [v.role.said("name") for v in mine.values()],
         "menus": tree,
         "visible_ids": [str(v) for v in visible],
     }

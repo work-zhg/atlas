@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { canEdit, defaultInput, emptyValue, formOf, isRequired, START, violationsOf } from "@/lib/form";
 import { useTeamMembers } from "@/lib/queries";
@@ -16,7 +17,7 @@ import type { Binding, FormField, ProjectDetail } from "@/lib/types";
 import { FieldInput } from "./FormFields";
 import { Icon, useNameOf } from "./ui";
 
-const MISSING = { no_member: "没有成员", no_agent: "没有数字员工", not_published: "模板还没发布" } as Record<string, string>;
+const MISSING = { no_member: t("start.noMember"), no_agent: t("start.noAgent"), not_published: t("start.notPublished") } as Record<string, string>;
 
 export function StartFlowModal({ project, onClose }: { project: ProjectDetail; onClose: () => void }) {
   const { message } = App.useApp();
@@ -35,7 +36,7 @@ export function StartFlowModal({ project, onClose }: { project: ProjectDetail; o
 
   const first = picked?.structure;
   const firstRoles = first ? first.flow.slice(0, 1).flatMap((st) => (st.type === "node" ? [st.id] : st.tracks.map((t) => t.nodes[0]!))).map((n) => first.nodes[n]?.exec_role ?? "") : [];
-  const firstOwners = [...new Set(firstRoles.flatMap((r) => picked?.assignments[r]?.members ?? []))].map(nameOf).join("、");
+  const firstOwners = [...new Set(firstRoles.flatMap((r) => picked?.assignments[r]?.members ?? []))].map(nameOf).join(t("common.listSeparator"));
 
   const form = formOf(first ?? {});
   const required = form.fields.filter((f) => isRequired(form, f.key, START));
@@ -103,14 +104,14 @@ export function StartFlowModal({ project, onClose }: { project: ProjectDetail; o
         <div className="grow">
           <div className="row">
             <b className="sm">{b.template.name}</b>
-            <span className="xs faint">{b.version_no ? `v${b.version_no}` : "还没发布"}</span>
+            <span className="xs faint">{b.version_no ? `v${b.version_no}` : t("template.notPublished")}</span>
           </div>
           {b.structure && <div className="mini">{summary(b.structure)}</div>}
           {!b.ready && (
             <div className="xs warn-text" style={{ marginTop: 6 }}>
-              还差：{b.missing.map((m) => `${b.roles_of_template[m.role] ?? m.role}${MISSING[m.what] ?? ""}`).join("、")}，配齐才能发起 ·{" "}
+              {t("start.missing", { roles: b.missing.map((m) => t("start.missingRole", { role: b.roles_of_template[m.role] ?? m.role, what: MISSING[m.what] ?? m.what })).join(t("common.listSeparator")) })}
               <Link href={`/projects/${project.id}/config`} onClick={onClose}>
-                去项目配置
+                {t("project.goConfig")}
               </Link>
             </div>
           )}
@@ -123,33 +124,33 @@ export function StartFlowModal({ project, onClose }: { project: ProjectDetail; o
     <Modal
       open
       width={620}
-      title={`发起流程 · ${project.name}`}
+      title={t("start.title", { name: project.name })}
       onCancel={onClose}
       onOk={go}
-      okText="发起"
+      okText={t("form.stageStart")}
       confirmLoading={busy}
       okButtonProps={{ disabled: !tpl || !title.trim() }}
     >
       <div className="sm" style={{ margin: "4px 0 6px", fontWeight: 600 }}>
-        流程模板
+        {t("template.title")}
       </div>
       <div className="col" style={{ gap: 8, marginBottom: 14 }}>
-        {project.bindings.length ? project.bindings.map(card) : <div className="sm muted">项目还没绑定流程模板</div>}
+        {project.bindings.length ? project.bindings.map(card) : <div className="sm muted">{t("start.noTemplates")}</div>}
       </div>
       <div className="sm" style={{ marginBottom: 6, fontWeight: 600 }}>
-        标题
+        {t("common.title")}
       </div>
-      <Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder="一句话说清要做什么" />
+      <Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder={t("start.titleHint")} />
       {!!form.fields.length && (
         <div style={{ marginTop: 16, borderTop: "1px solid var(--tf-line-soft)", paddingTop: 10 }}>
           <div className="sm row" style={{ marginBottom: 8, fontWeight: 600, gap: 8 }}>
-            信息
+            {t("form.info")}
           </div>
           {required.map((f) => block(f, true))}
           {!!rest.length && (
             <a className="sm row" style={{ gap: 4, margin: "4px 0 8px" }} onClick={() => setMore((x) => !x)}>
               <Icon name={more ? "up" : "down"} size={14} />
-              {more ? "收起" : "展开"}其他 {rest.length} 项
+              {t("start.otherFields", { action: more ? t("common.collapse") : t("panel.expand"), count: rest.length })}
             </a>
           )}
           {more && rest.map((f) => block(f, false))}
@@ -157,7 +158,7 @@ export function StartFlowModal({ project, onClose }: { project: ProjectDetail; o
       )}
       {firstOwners && (
         <div className="xs muted" style={{ marginTop: 10 }}>
-          发起后先上传资料，再由 {firstOwners} 开始第一步
+          {t("start.after", { names: firstOwners })}
         </div>
       )}
     </Modal>

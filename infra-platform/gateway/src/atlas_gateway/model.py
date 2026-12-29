@@ -114,6 +114,16 @@ class JwksSettings:
 
 
 @dataclass(frozen=True)
+class LocaleSettings:
+    source: str = "zh-CN"
+    fallback: str = "en-US"
+    cookie: str = "uc_locale"
+    path: str = "/api/v1/auth/locales"
+    refresh: int = 60
+    retry: int = 5
+
+
+@dataclass(frozen=True)
 class RedisTarget:
     host: str
     port: int
@@ -163,6 +173,7 @@ class Settings:
     http_port: int = 80
     jwt: JwtSettings = field(default_factory=JwtSettings)
     jwks: JwksSettings = field(default_factory=JwksSettings)
+    locales: LocaleSettings = field(default_factory=LocaleSettings)
     ban: BanSettings = field(default_factory=BanSettings)
 
     @property

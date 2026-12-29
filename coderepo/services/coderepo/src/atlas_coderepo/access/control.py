@@ -10,6 +10,7 @@ from atlas_tenancy import parse_tenant
 from atlas_ucclient import Level
 
 from ..errors import Forbidden, Unauthorized
+from ..i18n import t
 from .actor import Actor, AuthSnapshot, Via
 from .directory import MemberDirectory
 from .usercenter import UserCenterGateway
@@ -37,7 +38,7 @@ class AccessControl:
         caller = (headers.get("x-caller-app") or "").strip()
         if caller != expected:
             raise Forbidden(
-                "INTERNAL_ONLY", f"内部接口只收 {expected} 的调用", caller=caller or None
+                "INTERNAL_ONLY", t("access.internalOnly", expected=expected), caller=caller or None
             )
 
     def known_app(self, headers: Mapping[str, str], expected: Collection[str]) -> tuple[str, UUID]:
@@ -45,7 +46,7 @@ class AccessControl:
         if caller not in expected:
             raise Forbidden(
                 "INTERNAL_ONLY",
-                f"内部接口只收 {'、'.join(expected)} 的调用",
+                t("access.internalOnly", expected=list(expected)),
                 caller=caller or None,
             )
         return caller, self.app_tenant(headers, caller)
@@ -54,19 +55,17 @@ class AccessControl:
         self.require_caller(headers, expected)
         tenant = parse_tenant(headers.get("x-tenant-id"))
         if tenant is None:
-            raise Unauthorized("NOT_LOGGED_IN", "请求头里没有租户")
+            raise Unauthorized("NOT_LOGGED_IN", t("access.tenantHeader"))
         return tenant
 
     async def actor(self, headers: Mapping[str, str], *, via: Via, require_app: bool) -> Actor:
         uid = (headers.get("x-uid") or "").strip()
         tenant = parse_tenant(headers.get("x-tenant-id"))
         if not uid or tenant is None:
-            raise Unauthorized("NOT_LOGGED_IN", "请先登录")
+            raise Unauthorized("NOT_LOGGED_IN", t("common.signInFirst"))
         snap = await self._snapshot(uid, tenant)
         if require_app and not snap.can_access:
-            raise Forbidden(
-                "APP_FORBIDDEN", "你还没有使用「代码仓库」的权限：请管理员在用户中心给你授权"
-            )
+            raise Forbidden("APP_FORBIDDEN", t("access.appForbidden"))
         return Actor(uid=uid, tenant_uuid=tenant, via=via, snapshot=snap)
 
     async def _snapshot(self, uid: str, tenant: UUID) -> AuthSnapshot:
@@ -84,7 +83,7 @@ class AccessControl:
         if actor.level(instance_uuid) < need:
             raise Forbidden(
                 "INSTANCE_LEVEL_FORBIDDEN",
-                f"{what or '这个操作'}要这个实例的「{need.text}」权限",
+                t("access.instanceLevel", what=what or t("action.this"), need=need.text),
                 need=need.name,
                 scope="instance",
             )
@@ -94,7 +93,7 @@ class AccessControl:
         if actor.all_level < need:
             raise Forbidden(
                 "INSTANCE_LEVEL_FORBIDDEN",
-                f"{what or '这个操作'}要「全部实例」的「{need.text}」权限",
+                t("access.allLevel", what=what or t("action.this"), need=need.text),
                 need=need.name,
                 scope="all",
             )
@@ -117,7 +116,7 @@ class SubjectGuard:
         if basis is None:
             raise Forbidden(
                 "SUBJECT_FORBIDDEN",
-                "你不能替这个成员操作：只能是本人、数字员工的所有者，或者对这个实例有读写权限",
+                t("access.subjectForbidden"),
                 subject=subject_uid,
             )
         logger.info("%s 替 %s 操作（依据 %s）", actor.uid, subject_uid, basis.value)

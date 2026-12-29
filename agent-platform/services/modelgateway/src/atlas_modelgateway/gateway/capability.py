@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import hashlib
 
+from atlas_base import joined
+
+from ..i18n import t
 from ..shared.kernel import (
     ErrorCategory,
     GatewayError,
@@ -23,14 +26,14 @@ class CapabilityCheck:
         found: list[str] = []
         if not caps.serves(summary.interface):
             label = summary.interface.label
-            found.append(f"{model} 没有登记{label}接口，不能用来做{label}")
+            found.append(t("admit.noInterface", model=model, interface=label))
             return found
         if summary.has_images and not caps.vision:
-            found.append(f"{model} 不能看图")
+            found.append(t("ability.noImages", model=model))
         if summary.has_documents and not caps.vision:
-            found.append(f"{model} 不能读取文档")
+            found.append(t("ability.noDocuments", model=model))
         if summary.has_tools and not caps.tools:
-            found.append(f"{model} 不能调用工具")
+            found.append(t("ability.noTools", model=model))
         return found
 
     @staticmethod
@@ -53,9 +56,7 @@ class ParamPolicy:
         notes: list[str] = []
         max_output = summary.max_output
         if max_output and caps.max_output and max_output > caps.max_output:
-            notes.append(
-                f"最大输出 {max_output} 超过上限 {caps.max_output}，改成 {caps.max_output}"
-            )
+            notes.append(t("ability.outputCut", asked=max_output, most=caps.max_output))
             max_output = caps.max_output
         resolved = normalize(
             summary.params,
@@ -80,10 +81,15 @@ class CapabilityGate:
     def check(self, model: str, caps: ModelCaps, summary: RequestSummary) -> None:
         found = CapabilityCheck.violations(model, caps, summary)
         if found:
-            raise GatewayError(ErrorCategory.BEYOND_CAPABILITY, "；".join(found))
+            raise GatewayError(ErrorCategory.BEYOND_CAPABILITY, joined(found))
         if CapabilityCheck.too_long(caps, summary):
             raise GatewayError.context_length_exceeded(
-                f"大约 {summary.approx_input_tokens} token，{model} 最多 {caps.context_window}"
+                t(
+                    "ability.tooLong",
+                    tokens=summary.approx_input_tokens,
+                    model=model,
+                    most=caps.context_window,
+                )
             )
 
     def plan(self, caps: ModelCaps, route: Route, summary: RequestSummary) -> ParamPlan:

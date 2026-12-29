@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 from typing import Literal, Protocol
 
+from atlas_base import localize
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
@@ -46,10 +48,10 @@ class JobsOut(BaseModel):
     instances: list[InstanceOut] = Field(description="全部实例，含回应这个请求的")
 
 
-def _out(m: InstanceMetrics) -> InstanceJobOut:
+def _out(m: InstanceMetrics, description: str) -> InstanceJobOut:
     return InstanceJobOut(
         type=m.type,
-        description=m.description,
+        description=localize(description or m.description),
         scope="instance",
         every=m.every,
         jitter=m.jitter,
@@ -65,11 +67,11 @@ def _out(m: InstanceMetrics) -> InstanceJobOut:
     )
 
 
-def _instance_out(report: InstanceReport) -> InstanceOut:
+def _instance_out(report: InstanceReport, describe: Callable[[str], str]) -> InstanceOut:
     return InstanceOut(
         instance=report.instance,
         reported_at=report.reported_at,
-        jobs=sorted((_out(m) for m in report.jobs), key=lambda j: j.type),
+        jobs=sorted((_out(m, describe(m.type)) for m in report.jobs), key=lambda j: j.type),
     )
 
 
@@ -82,6 +84,6 @@ class JobRoutes:
 
     async def list(self, request: Request) -> JobsOut:
         await self._guard.view(request)
-        instances = [_instance_out(r) for r in await self._jobs.reports()]
+        instances = [_instance_out(r, self._jobs.describe) for r in await self._jobs.reports()]
         mine = next(i for i in instances if i.instance == self._jobs.instance)
         return JobsOut(instance=mine.instance, jobs=mine.jobs, instances=instances)

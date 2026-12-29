@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
+from ..i18n import t
 from ..keys import Key, KeyVersion
 from ..material import MaterialVault
 from .ciphertext import AeadCipher, Ciphertext, OpenFailed
@@ -28,7 +29,7 @@ class CryptoFailure(Exception):
         self.state = state
 
 
-_DECRYPT_FAILED = "解密失败：密文格式错误、不完整或已被修改"
+_DECRYPT_FAILED = t("crypto.decryptFailed")
 
 
 @dataclass(frozen=True)
@@ -50,7 +51,9 @@ class CryptoService:
 
     def _usable_key(self, key: Key) -> None:
         if not key.enabled:
-            raise CryptoFailure("KEY_DISABLED", "key_disabled", f"密钥 {key.code} 已停用")
+            raise CryptoFailure(
+                "KEY_DISABLED", "key_disabled", t("crypto.keyDisabled", key_code=key.code)
+            )
 
     async def _seal(self, key: Key, plain: bytes) -> Sealed:
         primary = key.primary()
@@ -69,7 +72,12 @@ class CryptoService:
             raise CryptoFailure(
                 "VERSION_UNUSABLE",
                 f"version_{v.state}",
-                f"{key.code} 的 v{v.version} {_STATE_TEXT[v.state]}，不能使用",
+                t(
+                    "crypto.versionUnusable",
+                    key_code=key.code,
+                    version=v.version,
+                    state_text=_STATE_TEXT[v.state],
+                ),
                 version=v.version,
                 state=v.state,
             )
@@ -91,7 +99,7 @@ class CryptoService:
             raise CryptoFailure(
                 "TOO_LARGE",
                 "too_large",
-                f"明文超过 {self.max_plaintext // 1024} KB，请使用数据密钥（seal / open）",
+                t("crypto.tooLarge", max_plaintext=self.max_plaintext // 1024),
             )
         return await self._seal(key, plaintext)
 
@@ -115,7 +123,7 @@ class CryptoService:
 
 
 _STATE_TEXT = {
-    "disabled": "已停用",
-    "pending_destroy": "待销毁",
-    "destroyed": "已销毁",
+    "disabled": t("version.disabled"),
+    "pending_destroy": t("version.pendingDestroy"),
+    "destroyed": t("version.destroyed"),
 }

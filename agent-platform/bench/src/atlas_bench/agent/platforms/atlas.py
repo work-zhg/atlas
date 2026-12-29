@@ -95,6 +95,11 @@ def _fingerprint(spec: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest()[:8]
 
 
+def _run_headers(task: Task) -> dict[str, str]:
+    key = f"bench-{uuid.uuid4().hex}"
+    return {"Idempotency-Key": key, "Accept-Language": task.locale}
+
+
 class AtlasAgentPlatform:
     name = "atlas"
 
@@ -235,7 +240,7 @@ class AtlasAgentPlatform:
                     "POST",
                     f"/v1/threads/{tr.thread_id}/runs",
                     json={"content": [{"type": "text", "text": text}]},
-                    headers={"Idempotency-Key": f"bench-{uuid.uuid4().hex}"},
+                    headers=_run_headers(task),
                 )
                 tr.run_ids.append(accepted["run_id"])
                 tr.run_id = tr.run_id or accepted["run_id"]
@@ -509,7 +514,7 @@ class AtlasAgentPlatform:
                 "POST",
                 f"/v1/threads/{thread_id}/runs",
                 json={"content": [{"type": "text", "text": text}]},
-                headers={"Idempotency-Key": f"bench-{uuid.uuid4().hex}"},
+                headers=_run_headers(task),
             )
             while True:
                 run = await self._req("GET", f"/v1/runs/{accepted['run_id']}")

@@ -22,6 +22,9 @@ importers:
       '@atlas/ui':
         specifier: workspace:*
         version: link:../../../packages/ui
+      '@atlas/web-core':
+        specifier: workspace:*
+        version: link:../../../packages/web-core
       '@tanstack/react-query':
         specifier: ^5.62.0
         version: 5.104.1(react@19.3.0)
@@ -62,6 +65,9 @@ importers:
       '@atlas/ui':
         specifier: workspace:*
         version: link:../../../packages/ui
+      '@atlas/web-core':
+        specifier: workspace:*
+        version: link:../../../packages/web-core
       '@tanstack/react-query':
         specifier: ^5.62.0
         version: 5.104.1(react@19.3.0)
@@ -105,6 +111,9 @@ importers:
       '@atlas/ui':
         specifier: workspace:*
         version: link:../../../packages/ui
+      '@atlas/web-core':
+        specifier: workspace:*
+        version: link:../../../packages/web-core
       '@tanstack/react-query':
         specifier: ^5.62.0
         version: 5.104.1(react@19.3.0)
@@ -145,6 +154,9 @@ importers:
       '@atlas/ui':
         specifier: workspace:*
         version: link:../../../packages/ui
+      '@atlas/web-core':
+        specifier: workspace:*
+        version: link:../../../packages/web-core
       '@tanstack/react-query':
         specifier: ^5.62.0
         version: 5.104.1(react@19.3.0)
@@ -319,6 +331,9 @@ importers:
       '@atlas/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@atlas/web-core':
+        specifier: workspace:*
+        version: link:../../packages/web-core
       '@tanstack/react-query':
         specifier: ^5.62.0
         version: 5.104.1(react@19.3.0)
@@ -408,6 +423,9 @@ importers:
       '@atlas/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@atlas/web-core':
+        specifier: workspace:*
+        version: link:../../packages/web-core
       '@tanstack/react-query':
         specifier: ^5.62.0
         version: 5.104.1(react@19.3.0)
@@ -506,6 +524,9 @@ importers:
       '@atlas/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@atlas/web-core':
+        specifier: workspace:*
+        version: link:../../packages/web-core
       '@tanstack/react-query':
         specifier: ^5.62.0
         version: 5.104.1(react@19.3.0)
@@ -724,6 +745,9 @@ importers:
       '@atlas/ui':
         specifier: workspace:*
         version: link:../ui
+      '@atlas/web-core':
+        specifier: workspace:*
+        version: link:../web-core
     devDependencies:
       '@types/react':
         specifier: ^19.0.0
@@ -746,6 +770,9 @@ importers:
       '@atlas/ui':
         specifier: workspace:*
         version: link:../ui
+      '@atlas/web-core':
+        specifier: workspace:*
+        version: link:../web-core
     devDependencies:
       '@types/react':
         specifier: ^19.0.0
@@ -874,6 +901,13 @@ importers:
         version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(supports-color@10.2.2)(tsx@4.23.15)
 
   packages/ui:
+    dependencies:
+      '@atlas/web-core':
+        specifier: workspace:*
+        version: link:../web-core
+      dayjs:
+        specifier: ^1.11.13
+        version: 1.11.23
     devDependencies:
       '@types/react':
         specifier: ^19.0.0
@@ -895,6 +929,10 @@ importers:
         version: 5.7.2
 
   packages/web-core:
+    dependencies:
+      i18next:
+        specifier: ^27.2.17
+        version: 27.2.17(typescript@5.7.2)
     devDependencies:
       '@types/node':
         specifier: ^22.10.0
@@ -1045,6 +1083,9 @@ importers:
       '@atlas/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@atlas/web-core':
+        specifier: workspace:*
+        version: link:../../packages/web-core
       '@tanstack/react-query':
         specifier: ^5.62.0
         version: 5.104.1(react@19.3.0)
@@ -1088,6 +1129,9 @@ importers:
       '@atlas/api-types':
         specifier: workspace:*
         version: link:../../packages/api-types
+      '@atlas/shell-ui':
+        specifier: workspace:*
+        version: link:../../packages/shell-ui
       '@atlas/site':
         specifier: workspace:*
         version: link:../../packages/site
@@ -2823,6 +2867,15 @@ packages:
   https-proxy-agent@7.0.6:
     resolution: {integrity: sha512-vK9P5/iUfdl95AI+JVyUuIcVtd4ofvtrOr3HNtM2yxC9bnMbEdp3x01OhQNnjb8IJYi38VlTE3mBXwcfvywuSw==}
     engines: {node: '>= 14'}
+
+  i18next@27.2.17:
+    resolution: {integrity: sha512-VZAEDI25uGsPVmOAeYk8a29XSGmTrJEP83ajqUNXWO301xSAV7/tWMcobE3nkPnI74dZtyo+f7qBLxHCQJYF1w==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      typescript: ^5 || ^6 || ^7
+    peerDependenciesMeta:
+      typescript:
+        optional: true
 
   iconv-lite@0.6.0:
     resolution: {integrity: sha512-43ZpGYZ9QtuutX5l6WC1DSO8ane9N+Ct5qPLF2OV7vM9abM69gnAbVkh66ibaZd3aOGkoP1ZmringlKhLBkw2Q==}
@@ -5499,6 +5552,10 @@ snapshots:
       debug: 4.4.3(supports-color@10.2.2)
     transitivePeerDependencies:
       - supports-color
+
+  i18next@27.2.17(typescript@5.7.2):
+    optionalDependencies:
+      typescript: 5.7.2
 
   iconv-lite@0.6.0:
     dependencies:

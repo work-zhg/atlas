@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
+from atlas_servicekit import Said
 from pydantic import BaseModel, Field
 
 from ..access.authorization import GrantedScope, GrantScope
@@ -133,7 +134,7 @@ class ServiceOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     fetched_at: datetime | None
-    fetch_error: str | None
+    fetch_error: Said | None
     changed_at: datetime | None
     tool_count: int
     active_tool_count: int
@@ -150,7 +151,7 @@ class ToolOut(BaseModel):
     effect: Effect
     mapping: dict[str, Any] | None
     status: ToolStatus
-    issues: list[str]
+    issues: list[Said]
     digest: str
     changed_at: datetime | None
     previous: dict[str, Any] | None
@@ -183,8 +184,8 @@ class DiscoveredToolOut(BaseModel):
     input_schema: dict[str, Any]
     label: str
     stream: GrpcStream | None = None
-    unsupported: str | None = None
-    issues: list[str] = []
+    unsupported: Said | None = None
+    issues: list[Said] = []
     exists: bool = False
 
 
@@ -214,7 +215,7 @@ class TryIn(BaseModel):
 
 class RpcErrorOut(BaseModel):
     code: int
-    message: str
+    message: Said
     data: dict[str, Any] = {}
 
 
@@ -228,7 +229,7 @@ class TryOut(BaseModel):
 
 class TestOut(BaseModel):
     ok: bool
-    detail: str
+    detail: Said
 
 
 class KeyRefOut(BaseModel):
@@ -328,7 +329,7 @@ class MetadataToolOut(BaseModel):
     read_only: bool
     effect: Effect
     digest: str
-    issues: list[str]
+    issues: list[Said]
     status: Literal["ok", "invalid"]
     changed_at: datetime | None
     previous: dict[str, Any] | None
@@ -345,7 +346,7 @@ class MetadataServiceOut(BaseModel):
     review_required: bool = False
     call_timeout_s: float | None = None
     fetched_at: datetime | None
-    fetch_error: str | None
+    fetch_error: Said | None
     changed_at: datetime | None
     content_hash: str
     tools: list[MetadataToolOut]

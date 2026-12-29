@@ -4,7 +4,10 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, TypedDict
 
-from .dialects import DbError, DbErrorKind, Driver
+from atlas_base import said
+
+from ..i18n import t
+from .dialects import DbError, DbErrorKind, Driver, Probe
 from .guard import AddressGuard, UnresolvableAddress, UnsafeAddress
 from .model import ConnectionSpec
 
@@ -79,24 +82,29 @@ class ConnectionTester:
                 else await self._guard.pinned(spec.host, denied, allowed)
             )
         except UnsafeAddress as exc:
-            return TestReport(False, failure=TestFailure.UNSAFE_ADDRESS, message=str(exc))
+            return TestReport(False, failure=TestFailure.UNSAFE_ADDRESS, message=said(exc))
         except UnresolvableAddress as exc:
-            return TestReport(False, failure=TestFailure.UNREACHABLE, message=str(exc))
+            return TestReport(False, failure=TestFailure.UNREACHABLE, message=said(exc))
         try:
             async with await driver.connect(ip, spec, password, timeout=TEST_TIMEOUT_S) as s:
                 seen = await driver.probe(s, spec)
         except DbError as exc:
             failure = _KIND_TO_FAILURE.get(exc.kind, TestFailure.FAILED)
             return TestReport(False, failure=failure, message=exc.message)
-        message = f"连接正常 · {seen.version}"
-        if seen.tables is not None:
-            message += f" · {seen.tables} 张表"
-        if seen.writable:
-            message += "。账号有写权限，建议使用只读账号"
         return TestReport(
             True,
             version=seen.version,
             tables=seen.tables,
             writable=seen.writable,
-            message=message,
+            message=_summary(seen),
         )
+
+
+def _summary(seen: Probe) -> str:
+    if seen.tables is None:
+        found = t("source.connected", version=seen.version)
+    else:
+        found = t("source.connectedTables", version=seen.version, count=seen.tables)
+    if not seen.writable:
+        return found
+    return t("source.writable", found=found)

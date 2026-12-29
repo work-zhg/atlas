@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { t } from "@/i18n";
 import { ChartBody, preloadCharts } from "@/components/ChartBody";
 import { ChartCard, isLive, useChartData } from "@/components/ChartCard";
 import { FailureView } from "@/components/common";
@@ -32,7 +33,7 @@ export default function DashboardPage() {
 
   if (isLoading) return <Spin style={{ display: "block", marginTop: 120 }} />;
   if (error || !board) {
-    return <Result status="404" title="看板不存在" subTitle={error ? errorText(error) : undefined} />;
+    return <Result status="404" title={t("dashboard.missing")} subTitle={error ? errorText(error) : undefined} />;
   }
   const gap = board.style.gap ?? 14;
   return (
@@ -43,10 +44,10 @@ export default function DashboardPage() {
         {board.charts.length === 0 ? (
           <div className="rp-panel rp-empty">
             <Icon name="chart" size={32} />
-            <h2>暂无图表</h2>
+            <h2>{t("chart.none")}</h2>
             {board.editable && (
               <Link href={`/dashboards/${board.dashboard_uuid}/edit`}>
-                <Button type="primary">添加图表</Button>
+                <Button type="primary">{t("chart.add")}</Button>
               </Link>
             )}
           </div>
@@ -63,7 +64,7 @@ export default function DashboardPage() {
                 live={isLive(board, c)}
                 style={{ gridColumn: `span ${c.width}` }}
                 actions={
-                  <Tooltip title="放大">
+                  <Tooltip title={t("chart.enlarge")}>
                     <Button size="small" type="text" icon={<Icon name="expand" size={13} />} onClick={() => setBig(c)} />
                   </Tooltip>
                 }
@@ -115,7 +116,7 @@ function Head({ board, values, onRefresh }: { board: Dashboard; values: FilterVa
     try {
       const d = await api.post(`/dashboards/${board.dashboard_uuid}/copy`, {});
       await qc.invalidateQueries({ queryKey: ["dashboards"] });
-      message.success("已复制");
+      message.success(t("common.copied"));
       router.push(`/dashboards/${d.dashboard_uuid}/edit`);
     } catch (e) {
       setErr(e);
@@ -130,7 +131,7 @@ function Head({ board, values, onRefresh }: { board: Dashboard; values: FilterVa
         method: "POST",
         body: { filters: values },
       });
-      saveFile(blob, name || "导出.xlsx");
+      saveFile(blob, name || t("chart.exportXlsx"));
     } catch (e) {
       message.error(errorText(e));
     } finally {
@@ -141,16 +142,16 @@ function Head({ board, values, onRefresh }: { board: Dashboard; values: FilterVa
     try {
       await api.post(`/dashboards/${board.dashboard_uuid}/publish`, { published: on, version: board.version });
       await reload();
-      message.success(on ? "已发布" : "已撤回为草稿");
+      message.success(on ? t("dashboard.published") : t("dashboard.unpublished"));
     } catch (e) {
       setErr(e);
     }
   };
   const remove = () =>
     modal.confirm({
-      title: `删除「${board.name}」？`,
-      content: "看板和其中的图表将被删除，且无法恢复。",
-      okText: "删除",
+      title: t("common.confirmDelete", { name: board.name }),
+      content: t("dashboard.deleteEffect"),
+      okText: t("common.delete"),
       okButtonProps: { danger: true },
       onOk: async () => {
         await api.del(`/dashboards/${board.dashboard_uuid}`);
@@ -171,19 +172,19 @@ function Head({ board, values, onRefresh }: { board: Dashboard; values: FilterVa
                 </span>
               </Tooltip>
             )}
-            <Tooltip title={board.starred ? "取消收藏" : "收藏"}>
+            <Tooltip title={board.starred ? t("dashboard.unfavorite") : t("dashboard.favorite")}>
               <button
                 type="button"
                 className="rp-icon-btn"
                 onClick={star}
-                aria-label={board.starred ? "取消收藏" : "收藏"}
+                aria-label={board.starred ? t("dashboard.unfavorite") : t("dashboard.favorite")}
                 style={{ color: board.starred ? "#f59e0b" : "var(--fg-4)" }}
               >
                 <Icon name="star" size={17} fill={board.starred ? "#f59e0b" : undefined} />
               </button>
             </Tooltip>
-            {board.status === "draft" && <span className="rp-pill" data-tone="warn">草稿</span>}
-            {board.preset && <span className="rp-pill">系统预置</span>}
+            {board.status === "draft" && <span className="rp-pill" data-tone="warn">{t("common.draft")}</span>}
+            {board.preset && <span className="rp-pill">{t("dataset.preset")}</span>}
           </>
         }
         sub={
@@ -193,11 +194,11 @@ function Head({ board, values, onRefresh }: { board: Dashboard; values: FilterVa
                 <PersonAvatar name={board.owner_name} size={18} />
                 {board.owner_name}
                 <span>·</span>
-                <span title={board.updated_at}>更新于 {relTime(board.updated_at)}</span>
+                <span title={board.updated_at}>{t("dashboard.updatedAt", { time: relTime(board.updated_at) })}</span>
               </>
             )}
             {live && !board.preset && <span>·</span>}
-            {live && <span>每 30 秒自动刷新</span>}
+            {live && <span>{t("dashboard.autoRefresh")}</span>}
           </span>
         }
         extra={
@@ -206,37 +207,37 @@ function Head({ board, values, onRefresh }: { board: Dashboard; values: FilterVa
               items={[
                 board.editable &&
                   (board.status === "published"
-                    ? { key: "draft", label: "撤回为草稿", onClick: () => void publish(false) }
-                    : { key: "publish", label: "发布", onClick: () => void publish(true) }),
-                board.editable && { key: "copy", label: "复制", onClick: () => void copy() },
-                board.editable && { key: "delete", label: "删除", danger: true, onClick: remove },
+                    ? { key: "draft", label: t("dashboard.unpublish"), onClick: () => void publish(false) }
+                    : { key: "publish", label: t("common.publish"), onClick: () => void publish(true) }),
+                board.editable && { key: "copy", label: t("common.copy"), onClick: () => void copy() },
+                board.editable && { key: "delete", label: t("common.delete"), danger: true, onClick: remove },
               ]}
             />
-            <Tooltip title="刷新数据">
-              <Button icon={<Icon name="refresh" size={15} />} onClick={onRefresh} aria-label="刷新数据" />
+            <Tooltip title={t("dashboard.refreshData")}>
+              <Button icon={<Icon name="refresh" size={15} />} onClick={onRefresh} aria-label={t("dashboard.refreshData")} />
             </Tooltip>
             <Dropdown
               menu={{
                 items: [
-                  { key: "data", label: "导出 Excel" },
-                  { key: "pdf", label: "打印 / 导出 PDF" },
+                  { key: "data", label: t("dashboard.exportExcel") },
+                  { key: "pdf", label: t("dashboard.printPdf") },
                 ],
                 onClick: ({ key }) => (key === "data" ? void exportData() : window.print()),
               }}
             >
               <Button loading={busy} icon={<Icon name="download" size={14} />}>
-                导出
+                {t("dashboard.export")}
               </Button>
             </Dropdown>
             {board.editable ? (
               <Link href={`/dashboards/${board.dashboard_uuid}/edit`} prefetch={false}>
                 <Button type="primary" icon={<Icon name="pencil" size={14} />}>
-                  编辑
+                  {t("common.edit")}
                 </Button>
               </Link>
             ) : (
               <Button icon={<Icon name="copy" size={14} />} onClick={copy} loading={busy}>
-                复制到我的看板
+                {t("dashboard.copyToMine")}
               </Button>
             )}
           </>

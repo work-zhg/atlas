@@ -6,6 +6,7 @@ import httpx
 from atlas_ucclient import Fault, UserCenterClient, UserCenterFault
 
 from .errors import Conflict, Forbidden, Invalid, NotFound, Unavailable
+from .i18n import t
 from .settings import GatewaySettings
 
 __all__ = ["user_center"]
@@ -20,7 +21,7 @@ _ERRORS = {
 
 def _error(fault: UserCenterFault) -> Exception:
     if fault.kind is Fault.UNAVAILABLE:
-        return Unavailable("用户中心暂不可用，暂时无法校验模型的授权", code="AUTHZ_UNAVAILABLE")
+        return Unavailable(t("grant.ucUnavailable"), code="AUTHZ_UNAVAILABLE")
     return _ERRORS.get(fault.kind, Invalid)(fault.message, code=fault.code or None)
 
 

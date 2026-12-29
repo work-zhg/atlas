@@ -11,7 +11,7 @@ import mock_pg
 import pytest
 from atlas_agent.api.app import create_app
 from atlas_agent.bots import MessageClient
-from atlas_agent.db.models import Agent, AgentBot, Approval, Reminder, Run, Thread
+from atlas_agent.db.models import Agent, AgentBot, Approval, AppUser, Reminder, Run, Thread
 from atlas_agent.db.session import get_sessionmaker
 from atlas_agent.redisx import shared_redis
 from atlas_agent.reminders import (
@@ -356,3 +356,22 @@ async def test_old_rows_are_cleaned(world: World) -> None:
         await session.commit()
     await ReminderCleanupJob(get_sessionmaker()).execute(None, NoParams())  # type: ignore[arg-type]
     assert world.outcomes == []
+
+
+async def test_told_in_the_language_of_the_person(world: World) -> None:
+    async with get_sessionmaker()() as session:
+        await session.execute(
+            update(AppUser).where(AppUser.user_uuid == UUID(TEST_USER)).values(locale="en-US")
+        )
+        await session.commit()
+    await world.add_bot(world.agent)
+    thread = await world.thread("Fix the login page")
+    await world.ask(await world.run(thread, "suspended"), reason=None)
+    await world.run(await world.thread("Weekly report"), "succeeded", minutes=72)
+    await world.tick()
+    told = {n["title"]: n for n in world.message.sent.values()}
+    assert set(told) == {"Waiting for your approval: Fix the login page", "Done: Weekly report"}
+    first = told["Waiting for your approval: Fix the login page"]
+    assert first["text"] == "Agent “日志助手”: wants to use send_message"
+    assert first["button"]["text"] == "Review"
+    assert told["Done: Weekly report"]["text"].endswith("took 1 h 12 min")

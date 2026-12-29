@@ -11,10 +11,12 @@ from dataclasses import dataclass
 from typing import Any
 
 import httpx
+from atlas_base import SOURCE_LOCALE, current_locale, localize
 from atlas_devicelink import GOING_AWAY, Channel, Mux
 from fastapi import WebSocket
 from starlette.websockets import WebSocketDisconnect
 
+from .i18n import t
 from .settings import GatewaySettings
 from .store import Presence, PresenceTable
 
@@ -88,7 +90,13 @@ class VersionGate:
         minimum = self._settings.min_connector_version
         if _version_tuple(version) >= _version_tuple(minimum):
             return None
-        return f"连接器 {version} 版本太旧（最低 {minimum}），请运行 atlas-connect upgrade"
+        return localize(
+            t(
+                "link.outdated",
+                version=version,
+                minimum=minimum,
+            )
+        )
 
 
 class StarletteTransport:
@@ -132,13 +140,14 @@ class DeviceLink:
     link: str
     report: dict[str, Any]
     mux: Mux
+    locale: str = SOURCE_LOCALE
 
     async def open_channel(self, kind: str, head: dict[str, Any]) -> Channel:
         return await self.mux.open(kind, head)
 
     async def supersede(self) -> None:
         self.mux.lost_code, self.mux.lost_reason = GOING_AWAY, "设备换了一条连接"
-        await self.mux.close(SUPERSEDED, "被同一台设备的新连接取代")
+        await self.mux.close(SUPERSEDED, localize(t("link.superseded"), self.locale))
 
 
 class Heartbeat:
@@ -198,7 +207,8 @@ class LinkServer:
         link = self.local(device)
         if link is None:
             return False
-        await link.mux.close(UNAUTHORIZED, reason)
+        said = reason or localize(t("link.revoked"), link.locale)
+        await link.mux.close(UNAUTHORIZED, said)
         return True
 
     async def accept(self, ws: WebSocket) -> None:
@@ -212,14 +222,14 @@ class LinkServer:
         try:
             hello = json.loads(await asyncio.wait_for(ws.receive_text(), HELLO_TIMEOUT_S))
         except (TimeoutError, WebSocketDisconnect, json.JSONDecodeError, RuntimeError):
-            await transport.close(4400, "握手后第一条消息应当是 hello")
+            await transport.close(4400, localize(t("link.helloFirst")))
             return
         report = hello.get("report") if isinstance(hello, dict) else None
         if not isinstance(report, dict):
-            await transport.close(4400, "hello 里要有 report")
+            await transport.close(4400, localize(t("link.noReport")))
             return
         if token is None:
-            await transport.close(UNAUTHORIZED, "缺少设备令牌")
+            await transport.close(UNAUTHORIZED, localize(t("link.noToken")))
             return
         try:
             identity = await self._auth.authenticate(
@@ -227,10 +237,10 @@ class LinkServer:
             )
         except AuthUnavailable as exc:
             logger.warning("核对设备令牌时 Agent 服务不可用：%s", exc)
-            await transport.close(TRY_AGAIN_LATER, "平台暂时不可用，稍后重连")
+            await transport.close(TRY_AGAIN_LATER, localize(t("link.tryLater")))
             return
         if identity is None:
-            await transport.close(UNAUTHORIZED, "设备令牌无效或设备已吊销，请重新配对")
+            await transport.close(UNAUTHORIZED, localize(t("link.badToken")))
             return
         device, link_id = str(identity["device_uuid"]), uuid.uuid4().hex
         link = DeviceLink(
@@ -240,6 +250,7 @@ class LinkServer:
             link=link_id,
             report=report,
             mux=Mux(transport, opener=True, stall_s=self._settings.stall_s),
+            locale=current_locale(),
         )
         previous = self._links.get(device)
         self._links[device] = link

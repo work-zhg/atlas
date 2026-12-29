@@ -21,6 +21,7 @@ from ..connections import (
 from ..connections.tester import TestReportOut
 from ..datasets import Dataset, FieldKind, kind_of, labels_of
 from ..errors import Invalid, SourceUnreachable
+from ..i18n import t
 from .deps import ManagerDep, ReportDep, SessionDep
 from .views import ConnectionOut, connection_view
 
@@ -43,36 +44,42 @@ _KINDS: list[KindOut] = [
         "name": KIND_TEXT[DbKind.POSTGRESQL],
         "port": 5432,
         "enabled": True,
-        "note": "使用 PostgreSQL 协议连接，可指定 Schema",
+        "note": t("source.postgresAbout"),
     },
     {
         "kind": DbKind.DORIS.value,
         "name": KIND_TEXT[DbKind.DORIS],
         "port": 9030,
         "enabled": True,
-        "note": "使用 MySQL 协议连接 FE 的查询端口",
+        "note": t("source.mysqlAbout"),
     },
     {
         "kind": DbKind.STARROCKS.value,
         "name": KIND_TEXT[DbKind.STARROCKS],
         "port": 9030,
         "enabled": True,
-        "note": "使用 MySQL 协议连接 FE 的查询端口",
+        "note": t("source.mysqlAbout"),
     },
     {
         "kind": DbKind.PROMETHEUS.value,
         "name": KIND_TEXT[DbKind.PROMETHEUS],
         "port": 9090,
         "enabled": True,
-        "note": "使用 PromQL 查询；无需认证时账号留空",
+        "note": t("source.prometheusAbout"),
     },
-    {"kind": "mysql", "name": "MySQL", "port": 3306, "enabled": False, "note": "即将支持"},
+    {
+        "kind": "mysql",
+        "name": "MySQL",
+        "port": 3306,
+        "enabled": False,
+        "note": t("source.comingSoon"),
+    },
     {
         "kind": "clickhouse",
         "name": "ClickHouse",
         "port": 8123,
         "enabled": False,
-        "note": "即将支持",
+        "note": t("source.comingSoon"),
     },
 ]
 
@@ -97,7 +104,7 @@ class ConnectionIn(BaseModel):
     @model_validator(mode="after")
     def _filled(self) -> Self:
         if self.kind.sql and not (self.database.strip() and self.account.strip()):
-            raise ValueError("请输入数据库和账号")
+            raise ValueError(t("source.accountRequired"))
         return self
 
     def draft(self) -> ConnectionDraft:
@@ -221,11 +228,16 @@ async def tables(
         )
     ).all()
     by_table: dict[str, list[str]] = {}
-    for t, n in used:
-        by_table.setdefault(t, []).append(n)
+    for table, name in used:
+        by_table.setdefault(table, []).append(name)
     return [
-        {"name": t.name, "comment": t.comment, "rows": t.rows, "datasets": by_table.get(t.name, [])}
-        for t in await rp.connections(session).tables(conn_uuid)
+        {
+            "name": info.name,
+            "comment": info.comment,
+            "rows": info.rows,
+            "datasets": by_table.get(info.name, []),
+        }
+        for info in await rp.connections(session).tables(conn_uuid)
     ]
 
 
@@ -288,8 +300,8 @@ async def try_promql(
         found = await connections.sample(conn, body.expr)
     except DbError as exc:
         if exc.kind is DbErrorKind.BAD_QUERY:
-            raise Invalid("EXPR_INVALID", f"PromQL 错误：{exc.message}", pos=0) from exc
-        raise SourceUnreachable(conn.name, exc.message) from exc
+            raise Invalid("EXPR_INVALID", t("promql.wrong", problem=exc.message), pos=0) from exc
+        raise SourceUnreachable(conn.shown, exc.message) from exc
     return {
         "series": len(found),
         "labels": [

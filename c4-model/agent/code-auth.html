@@ -414,6 +414,18 @@
           "description": "姓名"
         },
         {
+          "name": "locale",
+          "type": "varchar(16)",
+          "default": "zh-CN",
+          "description": "这个人的语言：用户中心里的个人设置，每次同步时更新"
+        },
+        {
+          "name": "timezone",
+          "type": "varchar(64)",
+          "default": "Asia/Shanghai",
+          "description": "这个人的时区，同上"
+        },
+        {
           "name": "external_id",
           "type": "varchar(255)",
           "nullable": true,

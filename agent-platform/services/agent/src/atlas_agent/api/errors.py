@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from atlas_base import AppError
+from atlas_base import AppError, said
 from atlas_engine.contracts import EngineError
 from atlas_servicekit import install
 from fastapi import FastAPI, Request
@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 
 from ..device.gateway import GatewayUnavailable
 from ..errors import CATALOG, CapabilityUnavailable
+from ..i18n import t
 from ..providers.filesystem import STORAGE_ERRORS
 from ..stream.gate import StreamsBusy
 
@@ -31,17 +32,17 @@ def _engine(exc: EngineError) -> AppError:
 
 
 def _streams(exc: StreamsBusy) -> AppError:
-    return _Translated(503, "STREAMS_BUSY", str(exc), retry_after_s=5)
+    return _Translated(503, "STREAMS_BUSY", said(exc), retry_after_s=5)
 
 
 def _capability(exc: CapabilityUnavailable) -> AppError | None:
     if not exc.system_fault:
         return None
-    return _Translated(503, exc.kind.upper(), str(exc), retry_after_s=5)
+    return _Translated(503, exc.kind.upper(), said(exc), retry_after_s=5)
 
 
 def _device(exc: GatewayUnavailable) -> AppError:
-    return _Translated(503, "DEVICE_GATEWAY_UNAVAILABLE", f"设备网关不可用：{exc}")
+    return _Translated(503, "DEVICE_GATEWAY_UNAVAILABLE", t("device.gatewayUnavailable", exc=exc))
 
 
 def install_errors(app: FastAPI) -> None:

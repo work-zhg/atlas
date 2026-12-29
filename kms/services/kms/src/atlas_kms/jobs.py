@@ -7,6 +7,7 @@ from atlas_jobs import Job, JobContext, NoParams
 
 from .audit import AuditAction, AuditLog, RequestMeta
 from .audit.retention import RetentionPolicy
+from .i18n import t
 from .wiring import Kms
 
 __all__ = ["AuditPurgeJob", "KeyRotationJob", "VersionDestroyJob"]
@@ -20,7 +21,7 @@ def _meta(kms: Kms, job: str) -> RequestMeta:
 
 class KeyRotationJob(Job):
     type = "kms.key_rotation"
-    description = "密钥自动轮换"
+    description = t("job.rotation")
 
     def __init__(self, kms: Kms) -> None:
         self.kms = kms
@@ -60,7 +61,7 @@ class KeyRotationJob(Job):
 
 class VersionDestroyJob(Job):
     type = "kms.version_destroy"
-    description = "销毁到期的密钥版本"
+    description = t("job.destroy")
 
     def __init__(self, kms: Kms) -> None:
         self.kms = kms
@@ -101,7 +102,7 @@ class VersionDestroyJob(Job):
 
 class AuditPurgeJob(Job):
     type = "kms.audit_purge"
-    description = "清理过期的审计记录"
+    description = t("job.auditPurge")
 
     MAX_BATCHES = 50
 

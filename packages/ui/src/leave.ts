@@ -3,6 +3,8 @@
 import { App } from "antd";
 import { useEffect } from "react";
 
+import { t } from "./i18n";
+
 function plainClick(e: MouseEvent): boolean {
   return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
 }
@@ -15,7 +17,7 @@ export function linkLeavingPage(e: MouseEvent, here: Location): HTMLAnchorElemen
   return to.origin === here.origin && to.pathname + to.search === here.pathname + here.search ? null : a;
 }
 
-export function useLeaveGuard(dirty: boolean, what = "改的内容还没有保存") {
+export function useLeaveGuard(dirty: boolean, what = t("leave.unsaved")) {
   const { modal } = App.useApp();
   useEffect(() => {
     if (!dirty) return;
@@ -30,11 +32,11 @@ export function useLeaveGuard(dirty: boolean, what = "改的内容还没有保�
       e.preventDefault();
       e.stopImmediatePropagation();
       modal.confirm({
-        title: "离开这个页面？",
-        content: `${what}，离开以后就没有了。`,
-        okText: "不保存，离开",
+        title: t("leave.title"),
+        content: t("leave.willLose", { what }),
+        okText: t("leave.leave"),
         okButtonProps: { danger: true },
-        cancelText: "留在这里",
+        cancelText: t("leave.stay"),
         onOk: () => {
           passing = true;
           if (link.isConnected) link.click();

@@ -7,7 +7,9 @@ import { useQuery } from "@tanstack/react-query";
 import { App, Button, Tag } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { useAct } from "@/lib/act";
+import { editable as withNames, english } from "@/lib/names";
 import type { OpInfo } from "@/lib/types";
 
 import { FieldsDrawer } from "./FieldsDrawer";
@@ -26,13 +28,13 @@ export function Operations({ appId, editable, removable }: { appId: string; edit
     try {
       const impact = await uc.del(`/operations/${op.id}`, { dry_run: true });
       modal.confirm({
-        title: `删除操作码「${op.name}」？`,
+        title: t("operation.confirmDelete", { name: op.name }),
         content: impact.roles.length
-          ? `将同时从内置角色「${impact.roles.join("、")}」及企业自定义角色中移除。`
-          : "将同时从企业自定义角色中移除。",
-        okText: "删除",
+          ? t("operation.deleteFromRoles", { roles: impact.roles.join(t("common.listSeparator")) })
+          : t("operation.deleteFromCustom"),
+        okText: t("common.delete"),
         okButtonProps: { danger: true },
-        onOk: () => act(() => uc.del(`/operations/${op.id}`), "已删除", [key, ["role"]]),
+        onOk: () => act(() => uc.del(`/operations/${op.id}`), t("common.deleted"), [key, ["role"]]),
       });
     } catch (e) {
       message.error(errorText(e));
@@ -45,12 +47,12 @@ export function Operations({ appId, editable, removable }: { appId: string; edit
         extra={
           editable && (
             <Button icon={<Icon name="plus" />} onClick={() => setEdit("new")}>
-              新建操作码
+              {t("operation.new")}
             </Button>
           )
         }
       >
-        <SearchInput placeholder="搜索名称、编码、模块" value={keyword} onChange={setKeyword} />
+        <SearchInput placeholder={t("operation.search")} value={keyword} onChange={setKeyword} />
       </ListToolbar>
       <DataTable<OpInfo>
         error={q.error}
@@ -59,12 +61,12 @@ export function Operations({ appId, editable, removable }: { appId: string; edit
         loading={q.isLoading}
         dataSource={rows}
         pagination={LOCAL_PAGING}
-        empty={kw ? "没有符合条件的操作码" : "暂无操作码"}
+        empty={kw ? t("operation.noMatch") : t("operation.none")}
         columns={[
-          { title: "操作码", minWidth: 220, render: (_, o) => <NameCell name={o.name} sub={o.code} mono /> },
-          { title: "模块", width: 160, dataIndex: "module" },
+          { title: t("operation.one"), minWidth: 220, render: (_, o) => <NameCell name={o.name} sub={o.code} mono /> },
+          { title: t("operation.module"), width: 160, dataIndex: "module" },
           {
-            title: "所属内置角色",
+            title: t("operation.builtInRoles"),
             minWidth: 220,
             render: (_, o) =>
               o.roles.length ? (
@@ -78,19 +80,19 @@ export function Operations({ appId, editable, removable }: { appId: string; edit
               ),
           },
           {
-            title: "操作",
+            title: t("common.actions"),
             width: 110,
             hidden: !editable,
             render: (_, o) => (
               <RowActions
                 items={[
-                  { key: "edit", label: "编辑", primary: true, onClick: () => setEdit(o) },
+                  { key: "edit", label: t("common.edit"), primary: true, onClick: () => setEdit(o) },
                   {
                     key: "remove",
-                    label: "删除",
+                    label: t("common.delete"),
                     danger: true,
                     disabled: !removable,
-                    hint: removable ? undefined : "平台自带的应用在用，不能删",
+                    hint: removable ? undefined : t("dataType.usedByPlatform"),
                     onClick: () => void remove(o),
                   },
                 ]}
@@ -101,25 +103,27 @@ export function Operations({ appId, editable, removable }: { appId: string; edit
       />
       {edit && (
         <FieldsDrawer<OpCreate>
-          title={edit === "new" ? "新建操作码" : "编辑操作码"}
-          initial={edit === "new" ? {} : edit}
+          title={edit === "new" ? t("operation.new") : t("operation.edit")}
+          initial={edit === "new" ? {} : withNames(edit)}
           fields={[
-            { name: "name", label: "名称", required: true },
+            { name: "name", label: t("field.name"), required: true },
+            { name: english("name"), label: t("field.nameEnglish"), placeholder: t("field.englishHint") },
             {
               name: "code",
-              label: "编码",
+              label: t("field.code"),
               required: true,
               disabled: edit !== "new",
-              placeholder: "例如：contract:create",
-              tooltip: "创建后不可修改，需与应用代码一致",
+              placeholder: t("operation.codeExample"),
+              tooltip: t("dataType.codeRule"),
             },
-            { name: "module", label: "模块", required: true },
+            { name: "module", label: t("operation.moduleName"), required: true },
+            { name: english("module"), label: t("operation.moduleEnglish"), placeholder: t("field.englishHint") },
           ]}
           onClose={() => setEdit(null)}
           onSubmit={(v) =>
             edit === "new"
-              ? act(() => uc.post(`/apps/${appId}/operations`, v), "已新建", [key])
-              : act(() => uc.patch(`/operations/${edit.id}`, { module: v.module, name: v.name }), "已保存", [key])
+              ? act(() => uc.post(`/apps/${appId}/operations`, v), t("field.created"), [key])
+              : act(() => uc.patch(`/operations/${edit.id}`, { module: v.module, name: v.name, translations: v.translations }), t("common.saved"), [key])
           }
         />
       )}

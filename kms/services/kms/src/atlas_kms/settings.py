@@ -8,6 +8,8 @@ from atlas_servicekit import ServiceSettings
 from pydantic import SecretStr
 from pydantic_settings import SettingsConfigDict
 
+from .i18n import t
+
 __all__ = ["KmsSettings", "get_settings"]
 
 
@@ -31,24 +33,24 @@ class KmsSettings(ServiceSettings):
         365,
         name="key.rotation_days",
         ge=1,
-        description="自动轮换周期（天），对全部密钥生效",
+        description=t("param.rotationDays"),
     )
     destroy_min_days: int = param(
-        7, name="key.destroy_min_days", ge=1, description="销毁等待期下限（天）"
+        7, name="key.destroy_min_days", ge=1, description=t("param.destroyMinDays")
     )
     destroy_max_days: int = param(
-        30, name="key.destroy_max_days", ge=1, description="销毁等待期上限（天）"
+        30, name="key.destroy_max_days", ge=1, description=t("param.destroyMaxDays")
     )
 
     max_plaintext: int = param(
         32 * 1024,
         name="crypto.max_plaintext",
         ge=1,
-        description="直接加解密的明文上限（字节）",
+        description=t("param.maxPlaintext"),
     )
 
     audit_retention_days: int = param(
-        180, name="audit.retention_days", ge=1, description="审计记录保留天数"
+        180, name="audit.retention_days", ge=1, description=t("param.auditDays")
     )
 
     rotate_interval_s: float = param(
@@ -56,21 +58,21 @@ class KmsSettings(ServiceSettings):
         name="jobs.rotate_interval_s",
         restart=True,
         gt=0,
-        description="检查待轮换密钥的间隔（秒）",
+        description=t("param.rotationInterval"),
     )
     destroy_interval_s: float = param(
         3600.0,
         name="jobs.destroy_interval_s",
         restart=True,
         gt=0,
-        description="检查待销毁版本的间隔（秒）",
+        description=t("param.destroyInterval"),
     )
     purge_interval_s: float = param(
         3600.0,
         name="jobs.purge_interval_s",
         restart=True,
         gt=0,
-        description="清理审计记录的间隔（秒）",
+        description=t("param.auditInterval"),
     )
 
     @property

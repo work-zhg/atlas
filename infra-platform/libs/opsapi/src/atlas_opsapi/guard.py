@@ -5,6 +5,7 @@ from typing import Any
 
 from fastapi import HTTPException, Request
 
+from .i18n import t
 from .signature import SignatureError, verify
 from .stamp import OperatorStamp
 
@@ -22,13 +23,13 @@ class OpsGuard:
 
     async def verify(self, request: Request) -> OperatorStamp:
         if not self._key:
-            raise HTTPException(403, "运营接口没有启用（没有配置运营密钥）")
+            raise HTTPException(403, t("ops.notEnabled"))
         path = request.url.path + (f"?{request.url.query}" if request.url.query else "")
         body = await request.body()
         try:
             verify(self._key, request.method, path, body, request.headers, window=self._window)
         except SignatureError as exc:
-            raise HTTPException(401, f"不是运营中心的请求：{exc}") from exc
+            raise HTTPException(401, t("ops.notFromCenter", exc=exc)) from exc
         return OperatorStamp.from_headers(request.headers)
 
     async def view(self, request: Request) -> str:

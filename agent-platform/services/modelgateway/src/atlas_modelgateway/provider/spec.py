@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from ..i18n import t
 from ..shared.kernel import Format
 
 __all__ = ["PROVIDERS", "AuthStyle", "ProviderSpec"]
@@ -41,6 +42,8 @@ class ProviderSpec:
 
 _A, _O, _G = Format.ANTHROPIC, Format.OPENAI, Format.GOOGLE
 
+_AZURE_URL = "https://<resource>.openai.azure.com/openai/deployments/{model}?api-version=<version>"
+
 PROVIDERS: dict[str, ProviderSpec] = {
     s.name: s
     for s in (
@@ -75,25 +78,22 @@ PROVIDERS: dict[str, ProviderSpec] = {
             (_O,),
             {_O: ""},
             {_O: AuthStyle.API_KEY_HEADER},
-            model_hint=(
-                "地址填 https://<资源名>.openai.azure.com/openai/deployments/{model}"
-                "?api-version=<API 版本>，上游模型名填部署名"
-            ),
+            model_hint=t("vendor.azureHint", url=_AZURE_URL),
         ),
         ProviderSpec(
             "dashscope",
-            "通义千问（百炼）",
+            t("vendor.qwen"),
             (_O,),
             {_O: "https://dashscope.aliyuncs.com/compatible-mode/v1"},
             param_style="qwen",
         ),
         ProviderSpec(
             "volcengine",
-            "火山方舟",
+            t("vendor.ark"),
             (_O,),
             {_O: "https://ark.cn-beijing.volces.com/api/v3"},
             list_models=False,
-            model_hint="火山方舟按接入点调用：上游模型名填接入点 ID（ep-…）",
+            model_hint=t("vendor.arkHint"),
         ),
         ProviderSpec(
             "moonshot",
@@ -109,11 +109,11 @@ PROVIDERS: dict[str, ProviderSpec] = {
             (_A, _O),
             {_A: "https://api.minimax.cn/anthropic", _O: "https://api.minimax.cn/v1"},
             list_models=False,
-            model_hint="国内站；国际站是 https://api.minimax.io/anthropic",
+            model_hint=t("vendor.minimaxHint"),
         ),
         ProviderSpec(
             "zhipu",
-            "智谱 GLM",
+            t("vendor.zhipu"),
             (_O, _A),
             {
                 _O: "https://open.bigmodel.cn/api/paas/v4",
@@ -122,16 +122,16 @@ PROVIDERS: dict[str, ProviderSpec] = {
         ),
         ProviderSpec(
             "siliconflow",
-            "硅基流动",
+            t("vendor.siliconflow"),
             (_O,),
             {_O: "https://api.siliconflow.cn/v1"},
             balance_url="https://api.siliconflow.cn/v1/user/info",
             balance_path="data.totalBalance",
         ),
-        ProviderSpec("vllm", "vLLM 自部署", (_O,), {_O: ""}, key_optional=True),
-        ProviderSpec("custom_openai", "其他（OpenAI 兼容）", (_O,), {_O: ""}),
+        ProviderSpec("vllm", t("vendor.vllm"), (_O,), {_O: ""}, key_optional=True),
+        ProviderSpec("custom_openai", t("vendor.openaiLike"), (_O,), {_O: ""}),
         ProviderSpec(
-            "custom_anthropic", "其他（Anthropic 兼容）", (_A,), {_A: ""}, list_models=False
+            "custom_anthropic", t("vendor.anthropicLike"), (_A,), {_A: ""}, list_models=False
         ),
     )
 }

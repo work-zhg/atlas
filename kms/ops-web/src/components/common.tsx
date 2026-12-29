@@ -3,6 +3,7 @@
 import { Form, Input, Tag } from "antd";
 import type { ReactNode } from "react";
 
+import { t } from "@/i18n";
 import { OP_ORDER, OP_TEXT, VSTATE } from "@/lib/format";
 import type { Op, VersionState } from "@/lib/types";
 
@@ -38,8 +39,8 @@ export function Callers({ codes }: { codes: string[] }) {
 export function ConfirmInput({ code, onChange }: { code: string; onChange: (ok: boolean) => void }) {
   return (
     <Form layout="vertical" component="div">
-      <Form.Item label={`输入 ${code} 确认`} style={{ margin: "14px 0 0" }}>
-        <Input className="ops-mono" placeholder={code} aria-label="确认编码" onChange={(e) => onChange(e.target.value.trim() === code)} />
+      <Form.Item label={t("confirm.typeCode", { code })} style={{ margin: "14px 0 0" }}>
+        <Input className="ops-mono" placeholder={code} aria-label={t("confirm.code")} onChange={(e) => onChange(e.target.value.trim() === code)} />
       </Form.Item>
     </Form>
   );

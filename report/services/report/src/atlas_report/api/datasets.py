@@ -23,6 +23,7 @@ from ..datasets import (
     TimeGrain,
 )
 from ..errors import Conflict
+from ..i18n import t
 from ..wiring import Report
 from .deps import CallerDep, ManagerDep, ReportDep, SessionDep
 from .views import DatasetBriefOut, DatasetOut, dataset_brief, dataset_view
@@ -428,9 +429,9 @@ async def usage(
         seen = u.status == Status.PUBLISHED.value or u.owner_uid == c.operator_uid
         return {
             "chart_uuid": str(u.chart_uuid),
-            "title": u.title if seen else "（草稿）",
+            "title": u.title if seen else t("usage.draft"),
             "dashboard_uuid": str(u.dashboard_uuid) if seen else None,
-            "dashboard_name": u.dashboard_name if seen else "他人的草稿",
+            "dashboard_name": u.dashboard_name if seen else t("usage.othersDraft"),
             "owner_name": owners.get(u.owner_uid, u.owner_uid),
             "status": Status(u.status),
         }
@@ -442,6 +443,6 @@ async def usage(
 async def delete(dataset_uuid: UUID, c: ManagerDep, rp: ReportDep, session: SessionDep) -> Response:
     used = await rp.dashboards(session).charts_on(dataset_uuid)
     if used:
-        raise Conflict("DATASET_IN_USE", f"数据集正被 {used} 个图表使用，无法删除", charts=used)
+        raise Conflict("DATASET_IN_USE", t("dataset.inUse", count=used), charts=used)
     await rp.datasets(session).delete(c, dataset_uuid)
     return Response(status_code=204)

@@ -1,10 +1,11 @@
 "use client";
 
-import { errorText } from "@atlas/ui";
+import { errorText, Rich } from "@atlas/ui";
 import { Alert, Button, Checkbox, Input, Modal, Radio, Skeleton, Space, Tag } from "antd";
 import Link from "next/link";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { type KnowledgeSetInfo, useCatalogPreview, useKnowledgeSets, useSpecLimits } from "@/api/meta";
 import type { AgentSpecIn } from "@/api/types";
 
@@ -14,8 +15,8 @@ type Knowledge = NonNullable<AgentSpecIn["knowledge"]>;
 type Choice = "none" | "selected" | "all_readable";
 
 export function knowledgeSummary(k: Knowledge): string {
-  if (k.scope === "all_readable") return "使用者能读的全部知识集";
-  return k.set_ids?.length ? `${k.set_ids.length} 个知识集` : "不使用";
+  if (k.scope === "all_readable") return t("knowledge.allReadable");
+  return k.set_ids?.length ? t("knowledge.collections", { count: k.set_ids.length }) : t("knowledge.unused");
 }
 
 export function KnowledgeSection({
@@ -57,10 +58,9 @@ export function KnowledgeSection({
   return (
     <div id="e-knowledge">
       <p className={styles.sectionDesc} style={{ marginTop: 0 }}>
-        选这个智能体能查哪些知识集。每个知识集的介绍由它的维护人在 <Link href="/knowledge">知识集</Link>{" "}
-        里写，模型据此判断什么时候查。
+        <Rich>{t.rich("knowledge.chooseHint", { a: (said) => <Link href="/knowledge">{said}</Link> })}</Rich>
       </p>
-      {sets.error && <Alert type="warning" showIcon message={errorText(sets.error, "读取知识集失败：")} />}
+      {sets.error && <Alert type="warning" showIcon message={errorText(sets.error, t("knowledge.loadFailed"))} />}
       {subject?.notes.map((n) => (
         <div key={n} style={{ marginBottom: 6, fontSize: 12, color: "var(--fg-2)" }}>
           ⚠ {n}
@@ -70,12 +70,12 @@ export function KnowledgeSection({
       <Radio.Group value={choice} disabled={readOnly} onChange={(e) => choose(e.target.value as Choice)} style={{ width: "100%" }}>
         <Space direction="vertical" style={{ width: "100%" }} size={10}>
           <Radio value="none">
-            <b>不使用知识库</b>
-            <div className={styles.sideHint}>这个智能体不查知识库</div>
+            <b>{t("knowledge.none")}</b>
+            <div className={styles.sideHint}>{t("knowledge.noneHint")}</div>
           </Radio>
           <Radio value="selected">
-            <b>指定知识集</b>
-            <div className={styles.sideHint}>只能查选中的知识集；每个人仍然只查到自己有权限的知识库</div>
+            <b>{t("knowledge.selected")}</b>
+            <div className={styles.sideHint}>{t("knowledge.selectedHint")}</div>
           </Radio>
           {choice === "selected" && (
             <div style={{ marginLeft: 24 }}>
@@ -93,17 +93,17 @@ export function KnowledgeSection({
                   );
                 })}
                 <Button size="small" disabled={readOnly || (maxSets != null && ids.length >= maxSets)} onClick={() => setPicking(true)}>
-                  + 选择知识集
+                  {t("knowledge.choose")}
                 </Button>
               </Space>
             </div>
           )}
           <Radio value="all_readable" disabled={acting && choice !== "all_readable"}>
-            <b>使用者能读的全部知识集</b>
+            <b>{t("knowledge.allReadable")}</b>
             <div className={styles.sideHint}>
               {acting
-                ? "以智能体为权限时不可用"
-                : `每个人能用的知识集不同；以后新建的知识集也自动可用（你现在能用 ${options.length} 个）`}
+                ? t("knowledge.notForAgentIdentity")
+                : t("knowledge.allReadableHint", { count: options.length })}
             </div>
           </Radio>
         </Space>
@@ -111,7 +111,7 @@ export function KnowledgeSection({
 
       {choice !== "none" && shown.length > 0 && (
         <Button size="small" type="link" style={{ paddingLeft: 0, marginTop: 8 }} onClick={() => setPreview(true)}>
-          预览提示词里追加的「可查的知识」
+          {t("knowledge.previewPrompt")}
         </Button>
       )}
 
@@ -151,17 +151,16 @@ function PreviewModal({
     kind,
   );
   return (
-    <Modal open title="平台会在提示词末尾追加这一节" footer={null} width={680} onCancel={onClose}>
+    <Modal open title={t("knowledge.previewTitle")} footer={null} width={680} onCancel={onClose}>
       {q.error ? (
-        <Alert type="warning" showIcon message={errorText(q.error, "生成预览失败：")} />
+        <Alert type="warning" showIcon message={errorText(q.error, t("knowledge.previewFailed"))} />
       ) : q.data ? (
         <pre style={{ whiteSpace: "pre-wrap", fontSize: 12.5, margin: 0 }}>{q.data.text}</pre>
       ) : (
         <Skeleton active paragraph={{ rows: 6 }} />
       )}
       <p style={{ fontSize: 12, color: "var(--fg-3)", marginTop: 8, marginBottom: 0 }}>
-        {dynamic && "这里按你现在的权限展示，每个人看到的不一样。"}
-        每一轮按使用者的权限确定：一个库都读不到的知识集不会出现。介绍由各知识集的维护人写。
+        {t("knowledge.previewNote", { dynamic: dynamic ? t("knowledge.previewDynamic") : "" })}
       </p>
     </Modal>
   );
@@ -188,16 +187,16 @@ function SetCard({
         ) : (
           <b style={{ fontSize: 13 }}>🔒 {id.slice(0, 8)}…</b>
         )}
-        {set && <span style={{ fontSize: 12, color: "var(--fg-3)" }}>{set.datasets.length} 个知识库</span>}
+        {set && <span style={{ fontSize: 12, color: "var(--fg-3)" }}>{t("knowledge.bases", { count: set.datasets.length })}</span>}
         <span style={{ marginLeft: "auto" }} />
         <Button size="small" type="text" danger disabled={readOnly} onClick={onRemove}>
-          移除
+          {t("common.remove")}
         </Button>
       </div>
       <div style={{ fontSize: 12.5, color: set && !set.description ? "var(--warning, #b7791f)" : "var(--fg-2)" }}>
         {!set
-          ? "用不了：知识集已删除，或里面没有能读的知识库（运行时跳过并提示）"
-          : set.description || "维护人还没写介绍：智能体只能看到库名"}
+          ? t("knowledge.unusable")
+          : set.description || t("knowledge.noIntro")}
       </div>
     </div>
   );
@@ -228,23 +227,23 @@ function SetPicker({
   return (
     <Modal
       open
-      title="选择知识集"
+      title={t("knowledge.chooseTitle")}
       width={680}
-      okText={`确定（${picked.length}）`}
-      cancelText="取消"
+      okText={t("knowledge.okCount", { count: picked.length })}
+      cancelText={t("common.cancel")}
       onCancel={onCancel}
       onOk={() => onOk(picked)}
     >
       <Input
         allowClear
-        placeholder="搜索知识集"
+        placeholder={t("knowledge.search")}
         value={keyword}
         onChange={(e) => setKeyword(e.target.value)}
         style={{ marginBottom: 8 }}
       />
       <Space direction="vertical" style={{ width: "100%", maxHeight: 420, overflow: "auto" }} size={6}>
-        {loading && <span style={{ fontSize: 12.5, color: "var(--fg-3)" }}>加载中…</span>}
-        {!loading && rows.length === 0 && <span style={{ fontSize: 12.5, color: "var(--fg-3)" }}>没有能用的知识集</span>}
+        {loading && <span style={{ fontSize: 12.5, color: "var(--fg-3)" }}>{t("common.loading")}</span>}
+        {!loading && rows.length === 0 && <span style={{ fontSize: 12.5, color: "var(--fg-3)" }}>{t("knowledge.noneUsable")}</span>}
         {rows.map((s) => {
           const on = picked.includes(s.id);
           return (
@@ -261,17 +260,17 @@ function SetPicker({
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <Checkbox checked={on} style={{ pointerEvents: "none" }} />
                 <b style={{ fontSize: 13 }}>{s.name}</b>
-                <Tag style={{ marginInlineEnd: 0 }}>{s.datasets.length} 个知识库</Tag>
+                <Tag style={{ marginInlineEnd: 0 }}>{t("knowledge.bases", { count: s.datasets.length })}</Tag>
               </div>
               <div style={{ fontSize: 12.5, marginLeft: 24, color: s.description ? "var(--fg-3)" : "var(--warning, #b7791f)" }}>
-                {s.description || "还没写介绍"}
+                {s.description || t("knowledge.introMissing")}
               </div>
             </div>
           );
         })}
       </Space>
       <div style={{ fontSize: 12, color: "var(--fg-3)", marginTop: 8 }}>
-        列出的是能用的知识集（其中至少有一个公有的库，或有数据权限的私有库）。{max != null && `最多选 ${max} 个；`}不能单独选知识库。
+        {t("knowledge.listNote", { max: max != null ? t("knowledge.max", { max }) : "" })}
       </div>
     </Modal>
   );

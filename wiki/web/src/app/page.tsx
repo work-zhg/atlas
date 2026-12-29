@@ -5,6 +5,7 @@ import { Button, Pagination, Spin, Tag } from "antd";
 import Link from "next/link";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { CreateDrawer } from "@/components/CreateDrawer";
 import { SettingsDrawer } from "@/components/SettingsDrawer";
 import { PROJECTS_PER_PAGE, type Scope, useCounts, useMe, useProjects, useSearch } from "@/lib/hooks";
@@ -21,10 +22,10 @@ function ProjectCard({ project, q, onSettings }: { project: Project; q: string; 
       title={<Highlight text={project.name} q={q} />}
       tags={
         <>
-          {!open && <Tag>私有</Tag>}
-          {project.archived && <Tag>已归档</Tag>}
-          {project.status === "creating" && (project.error ? <Tag color="error">创建失败</Tag> : <Tag color="processing">创建中</Tag>)}
-          {project.status === "missing" && <Tag color="error">仓库无法访问</Tag>}
+          {!open && <Tag>{t("project.private")}</Tag>}
+          {project.archived && <Tag>{t("project.archived")}</Tag>}
+          {project.status === "creating" && (project.error ? <Tag color="error">{t("project.createFailed")}</Tag> : <Tag color="processing">{t("project.creating")}</Tag>)}
+          {project.status === "missing" && <Tag color="error">{t("project.unreachable")}</Tag>}
         </>
       }
       desc={project.description}
@@ -32,13 +33,13 @@ function ProjectCard({ project, q, onSettings }: { project: Project; q: string; 
       muted={project.archived}
       foot={
         <span className={styles.foot}>
-          <span>{project.files} 个文件</span>
-          <span>{date(project.changed_at)} 更新</span>
+          <span>{t("project.fileCount", { count: project.files })}</span>
+          <span>{t("project.updated", { time: date(project.changed_at) })}</span>
         </span>
       }
       actions={
         project.level === "OWNER" && (
-          <Button type="text" size="small" icon={<Icon name="sliders" size={15} />} title="设置" aria-label={`${project.name}的设置`} onClick={onSettings} />
+          <Button type="text" size="small" icon={<Icon name="sliders" size={15} />} title={t("common.settings")} aria-label={t("project.settingsOf", { name: project.name })} onClick={onSettings} />
         )
       }
     />
@@ -51,14 +52,14 @@ function FileHits({ q }: { q: string }) {
   return (
     <>
       <h3 className="wk-h3">
-        文件 <span className="wk-muted">{search.data?.pages[0]?.total}</span>
+        {t("common.file")} <span className="wk-muted">{search.data?.pages[0]?.total}</span>
       </h3>
       {search.isLoadingError ? (
         <ErrorBox error={search.error} onRetry={() => void search.refetch()} />
       ) : search.isLoading ? (
         <Spin />
       ) : hits.length === 0 ? (
-        <div className="wk-muted">没有符合条件的文件</div>
+        <div className="wk-muted">{t("project.noFileMatch")}</div>
       ) : (
         <div className={styles.hits}>
           {hits.map((h) => (
@@ -98,7 +99,7 @@ export default function ProjectsPage() {
   const total = projects.data?.total ?? 0;
   const create = me?.can_create && (
     <Button type="primary" icon={<Icon name="plus" size={15} />} onClick={() => setCreating(true)}>
-      新建项目
+      {t("project.new")}
     </Button>
   );
   const nothing = !q && counts.data?.all === 0 && counts.data.archived === 0;
@@ -108,19 +109,19 @@ export default function ProjectsPage() {
       <PageHead title="Wiki" extra={!nothing && create} />
       {!nothing && (
         <ListToolbar>
-          <SearchInput value={typed} onChange={setTyped} width={300} placeholder="搜索项目、文件内容" aria-label="搜索项目、文件内容" />
+          <SearchInput value={typed} onChange={setTyped} width={300} placeholder={t("project.search")} aria-label={t("project.search")} />
           <CountFilter<Scope>
             value={scope}
             onChange={setScope}
             options={[
-              { value: "all", label: "全部", count: counts.data?.all },
-              { value: "mine", label: "我参与的", count: counts.data?.mine },
-              ...(counts.data?.archived ? [{ value: "archived" as const, label: "已归档", count: counts.data.archived }] : []),
+              { value: "all", label: t("common.all"), count: counts.data?.all },
+              { value: "mine", label: t("project.mine"), count: counts.data?.mine },
+              ...(counts.data?.archived ? [{ value: "archived" as const, label: t("project.archived"), count: counts.data.archived }] : []),
             ]}
           />
         </ListToolbar>
       )}
-      {q && <h3 className="wk-h3">项目</h3>}
+      {q && <h3 className="wk-h3">{t("common.project")}</h3>}
       {projects.isLoadingError ? (
         <ErrorBox error={projects.error} onRetry={() => void projects.refetch()} />
       ) : projects.isLoading ? (
@@ -132,12 +133,12 @@ export default function ProjectsPage() {
           ))}
         </CardGrid>
       ) : q ? (
-        <div className="wk-muted">没有符合条件的项目</div>
+        <div className="wk-muted">{t("project.noMatch")}</div>
       ) : (
-        <EmptyState action={nothing && create}>{scope === "mine" ? "暂无参与的项目" : "暂无 Wiki 项目"}</EmptyState>
+        <EmptyState action={nothing && create}>{scope === "mine" ? t("project.noneMine") : t("project.none")}</EmptyState>
       )}
       <div className="wk-pager">
-        <Pagination {...pagination(total)} pageSize={PROJECTS_PER_PAGE} showTotal={(n) => `共 ${n} 个`} />
+        <Pagination {...pagination(total)} pageSize={PROJECTS_PER_PAGE} showTotal={(n) => t("project.total", { count: n })} />
       </div>
       {q && <FileHits q={q} />}
       {creating && <CreateDrawer onClose={() => setCreating(false)} />}

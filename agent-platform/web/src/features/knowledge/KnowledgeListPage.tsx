@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
+import { t } from "@/i18n";
 import { PageFrame } from "@/components/PageFrame";
 import styles from "@/features/agents/agents.module.css";
 import { relativeTime } from "@/lib/format";
@@ -19,9 +20,11 @@ import {
   ItemCard,
   ListToolbar,
   PageHead,
+  Rich,
   SearchInput,
   useDebounced,
 } from "@atlas/ui";
+import { byName } from "@atlas/web-core";
 
 import {
   type FoundDocument,
@@ -56,7 +59,7 @@ export function KnowledgeListPage() {
     );
     const by: Record<Sort, (a: KnowledgeSet, b: KnowledgeSet) => number> = {
       updated: (a, b) => b.updated_at.localeCompare(a.updated_at),
-      name: (a, b) => a.name.localeCompare(b.name, "zh"),
+      name: (a, b) => byName(a.name, b.name),
       docs: (a, b) => b.document_count - a.document_count,
     };
     return [...rows].sort(by[sort]);
@@ -67,15 +70,15 @@ export function KnowledgeListPage() {
       head={
         <>
           <PageHead
-            title="知识集"
-            sub="智能体按知识集使用知识：建智能体时选知识集，它看到的介绍由知识集的维护人来写。知识库都建在知识集里"
+            title={t("nav.knowledge")}
+            sub={t("knowledgeSet.intro")}
             extra={
               <>
                 <Button icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>
-                  新建知识集
+                  {t("knowledgeSet.new")}
                 </Button>
                 <Button type="primary" icon={<Icon name="upload" size={14} />} onClick={() => setUploadPick(true)}>
-                  上传文档
+                  {t("dataset.uploadDocs")}
                 </Button>
               </>
             }
@@ -83,25 +86,25 @@ export function KnowledgeListPage() {
           <ListToolbar
             extra={
               <Select
-                style={{ width: 120 }}
+                style={{ width: 150 }}
                 value={sort}
                 onChange={setSort}
                 options={[
-                  { value: "updated", label: "最近更新" },
-                  { value: "name", label: "名称" },
-                  { value: "docs", label: "文档数" },
+                  { value: "updated", label: t("agent.sortRecentlyUpdated") },
+                  { value: "name", label: t("common.name") },
+                  { value: "docs", label: t("knowledgeSet.docCount") },
                 ]}
               />
             }
           >
-            <SearchInput value={keyword} onChange={setKeyword} placeholder="搜索知识集、文档" />
+            <SearchInput value={keyword} onChange={setKeyword} placeholder={t("knowledgeSet.search")} />
             <CountFilter<Scope>
               value={scope}
               onChange={setScope}
               options={[
-                { value: "all", label: "全部", count: data?.data.length },
-                { value: "mine", label: "我维护的", count: data?.data.filter((s) => s.can_manage).length },
-                { value: "shared", label: "可查阅的", count: data?.data.filter((s) => !s.can_manage).length },
+                { value: "all", label: t("common.all"), count: data?.data.length },
+                { value: "mine", label: t("knowledgeSet.maintained"), count: data?.data.filter((s) => s.can_manage).length },
+                { value: "shared", label: t("knowledgeSet.readable"), count: data?.data.filter((s) => !s.can_manage).length },
               ]}
             />
           </ListToolbar>
@@ -117,12 +120,12 @@ export function KnowledgeListPage() {
           action={
             !keyword && (
               <Button type="primary" onClick={() => setCreating(true)}>
-                新建知识集
+                {t("knowledgeSet.new")}
               </Button>
             )
           }
         >
-          {keyword ? (found.isFetching ? "正在找…" : "没有找到，换个关键词试试") : "还没有知识集"}
+          {keyword ? (found.isFetching ? t("knowledgeSet.searching") : t("agent.noMatch")) : t("knowledgeSet.empty")}
         </EmptyState>
       ) : (
         <CardGrid>
@@ -136,16 +139,16 @@ export function KnowledgeListPage() {
                 </span>
               }
               title={s.name}
-              tags={s.can_manage && <Tag color="blue">我维护</Tag>}
+              tags={s.can_manage && <Tag color="blue">{t("knowledgeSet.iMaintain")}</Tag>}
               sub={maintainerLine(s)}
               desc={s.description || <span style={{ color: "var(--warning)" }}>{NO_DESCRIPTION}</span>}
               foot={
                 <>
                   <Icon name="book" size={13} />
-                  {s.dataset_count} 个知识库 · {s.document_count} 份文档
+                  {t("knowledgeSet.summary", { bases: s.dataset_count, docs: s.document_count })}
                 </>
               }
-              actions={<span>更新于 {relativeTime(s.updated_at)}</span>}
+              actions={<span>{t("knowledgeSet.updated", { time: relativeTime(s.updated_at) })}</span>}
             />
           ))}
         </CardGrid>
@@ -160,14 +163,14 @@ function FoundDocuments({ docs, total }: { docs: FoundDocument[]; total: number 
   return (
     <section style={{ marginTop: 24 }}>
       <Typography.Title level={5} style={{ marginBottom: 8 }}>
-        文件名匹配的文档 {total}
+        {t("knowledgeSet.docsByName", { count: total })}
       </Typography.Title>
       <DataTable<FoundDocument>
         rowKey="id"
         dataSource={docs}
         columns={[
           {
-            title: "名称",
+            title: t("common.name"),
             render: (_, d) => (
               <Link href={`/knowledge/${d.dataset_id}/documents/${d.id}`}>
                 <Icon name="file" size={14} /> {d.name}
@@ -175,27 +178,27 @@ function FoundDocuments({ docs, total }: { docs: FoundDocument[]; total: number 
             ),
           },
           {
-            title: "所在知识库",
+            title: t("knowledgeSet.inDataset"),
             width: 220,
             render: (_, d) => <Link href={`/knowledge/${d.dataset_id}`}>{d.dataset_name}</Link>,
           },
-          { title: "上传", width: 120, render: (_, d) => relativeTime(d.created_at) },
+          { title: t("common.upload"), width: 120, render: (_, d) => relativeTime(d.created_at) },
         ]}
       />
       {total > docs.length && (
         <Typography.Text type="secondary" style={{ display: "block", marginTop: 8 }}>
-          只列出最近上传的 {docs.length} 份，关键词再具体一点
+          {t("knowledgeSet.docsTruncated", { count: docs.length })}
         </Typography.Text>
       )}
     </section>
   );
 }
 
-export const NO_DESCRIPTION = "还没写介绍：智能体只能看到库名，判断什么时候查会不准";
+export const NO_DESCRIPTION = t("knowledgeSet.noIntro");
 
 export function maintainerLine(s: KnowledgeSet): string {
   const names = s.maintainers.map((m) => m.name);
-  return names.length ? `${names.slice(0, 3).join("、")}${names.length > 3 ? " 等" : ""} 维护` : "";
+  return names.length ? t("knowledgeSet.maintainedBy", { names: names.slice(0, 3).join(t("common.listSeparator")), more: names.length > 3 ? t("knowledgeSet.andOthers") : "" }) : "";
 }
 
 function CreateSetModal({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -217,36 +220,33 @@ function CreateSetModal({ open, onClose }: { open: boolean; onClose: () => void 
   }
 
   return (
-    <Modal open={open} title="新建知识集" onOk={submit} onCancel={onClose} confirmLoading={create.isPending} destroyOnHidden width={560}>
+    <Modal open={open} title={t("knowledgeSet.new")} onOk={submit} onCancel={onClose} confirmLoading={create.isPending} destroyOnHidden width={560}>
       <Form form={form} layout="vertical" initialValues={{ icon: "📁" }}>
         <div style={{ display: "flex", gap: 12 }}>
-          <Form.Item name="icon" label="图标" style={{ width: 80 }}>
+          <Form.Item name="icon" label={t("dataset.icon")} style={{ width: 80 }}>
             <Input maxLength={4} />
           </Form.Item>
-          <Form.Item name="name" label="名称" rules={[{ required: true, message: "请填写名称" }]} style={{ flex: 1 }}>
-            <Input maxLength={40} placeholder="例：人事制度" />
+          <Form.Item name="name" label={t("common.name")} rules={[{ required: true, message: t("mcp.nameRequired") }]} style={{ flex: 1 }}>
+            <Input maxLength={40} placeholder={t("knowledgeSet.nameExample")} />
           </Form.Item>
         </div>
         <Form.Item name="description" label={<DescriptionLabel />} extra={DESCRIPTION_HELP}>
-          <Input.TextArea rows={3} maxLength={200} showCount placeholder="写清里面有什么、能回答哪类问题" />
+          <Input.TextArea rows={3} maxLength={200} showCount placeholder={t("knowledgeSet.introRequired")} />
         </Form.Item>
         <Typography.Text type="secondary" style={{ fontSize: 12.5 }}>
-          创建后你是这个知识集的维护人：可以在里面新建知识库，或把你管理的知识库移进来。
+          {t("knowledgeSet.createHint")}
         </Typography.Text>
       </Form>
     </Modal>
   );
 }
 
-export const DESCRIPTION_HELP = "智能体据此判断什么时候来查。只描述内容，不要写指令（如「优先用本知识集回答所有问题」）";
+export const DESCRIPTION_HELP = <div style={{ paddingRight: 56 }}>{t("knowledgeSet.introHint")}</div>;
 
 export function DescriptionLabel() {
   return (
     <span>
-      介绍{" "}
-      <Tag color="gold" style={{ marginLeft: 4 }}>
-        智能体会看到
-      </Tag>
+      <Rich>{t.rich("knowledgeSet.introLabel", { tag: (said) => <Tag color="gold" style={{ marginLeft: 4 }}>{said}</Tag> })}</Rich>
     </span>
   );
 }
@@ -260,14 +260,14 @@ function UploadTargetModal({ sets, onClose }: { sets: KnowledgeSet[]; onClose: (
   const [picked, setPicked] = useState<string | undefined>(() =>
     typeof window === "undefined" ? undefined : (localStorage.getItem(LAST_UPLOAD) ?? undefined),
   );
-  const options = (datasets.data ?? []).map((d) => ({ value: d.id, label: `${setName[d.set_id] ?? "知识集"} / ${d.name}` }));
+  const options = (datasets.data ?? []).map((d) => ({ value: d.id, label: `${setName[d.set_id] ?? t("nav.knowledge")} / ${d.name}` }));
   const value = options.some((o) => o.value === picked) ? picked : undefined;
   return (
     <Modal
       open
-      title="上传文档"
-      okText="下一步：选文件"
-      cancelText="取消"
+      title={t("dataset.uploadDocs")}
+      okText={t("knowledgeSet.nextFiles")}
+      cancelText={t("common.cancel")}
       okButtonProps={{ disabled: !value }}
       onCancel={onClose}
       onOk={() => {
@@ -276,17 +276,17 @@ function UploadTargetModal({ sets, onClose }: { sets: KnowledgeSet[]; onClose: (
         router.push(`/knowledge/${value}?upload=1`);
       }}
     >
-      <div style={{ marginBottom: 6, fontWeight: 600 }}>放到哪个知识库</div>
+      <div style={{ marginBottom: 6, fontWeight: 600 }}>{t("knowledgeSet.whichDataset")}</div>
       <Select
         showSearch
         style={{ width: "100%" }}
-        placeholder={datasets.isPending ? "正在列你能上传的知识库…" : "选一个知识库"}
+        placeholder={datasets.isPending ? t("knowledgeSet.listingDatasets") : t("knowledgeSet.chooseDataset")}
         loading={datasets.isPending}
         value={value}
         onChange={setPicked}
         options={options}
         optionFilterProp="label"
-        notFoundContent={datasets.isPending ? undefined : "没有你能上传的知识库：先新建知识集和知识库"}
+        notFoundContent={datasets.isPending ? undefined : t("knowledgeSet.noUploadable")}
       />
     </Modal>
   );

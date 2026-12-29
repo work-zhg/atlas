@@ -4,6 +4,7 @@ import { Icon } from "@atlas/ui";
 import { Alert } from "antd";
 import { useState } from "react";
 
+import { t } from "../i18n";
 import { compactNumber } from "../lib/format";
 import type { CompactionMark } from "../lib/run-reducer";
 import styles from "./chat.module.css";
@@ -17,8 +18,7 @@ export function CompactionDivider({ mark }: { mark: CompactionMark }) {
         <div className={styles.compaction}>
           <Icon name="layers" size={13} />
           <span>
-            {mark.reason === "idle" ? "距上次回复较久，" : "上下文较满，"}已清除 {mark.cleared ?? 0}{" "}
-            个较早的工具结果（约 {compactNumber(mark.tokensFreed ?? 0)} tokens）；模型需要时会重新获取
+            {t("compaction.cleared", { why: mark.reason === "idle" ? t("compaction.idle") : t("compaction.nearlyFull"), count: mark.cleared ?? 0, tokens: compactNumber(mark.tokensFreed ?? 0) })}
           </span>
         </div>
       </div>
@@ -30,14 +30,12 @@ export function CompactionDivider({ mark }: { mark: CompactionMark }) {
       <div className={styles.compaction}>
         <Icon name="layers" size={13} />
         {mark.degraded ? (
-          <span>早期 {mark.messagesSummarized} 条消息已截断（摘要生成失败）</span>
+          <span>{t("compaction.truncated", { count: mark.messagesSummarized })}</span>
         ) : (
           <span>
-            {mark.reason === "overflow" ? "上下文超出模型上限，" : ""}早期 {mark.messagesSummarized}{" "}
-            条消息已压缩为摘要（{compactNumber(mark.tokensBefore)} → {compactNumber(mark.tokensAfter)}{" "}
-            tokens）
+            {t("compaction.summarized", { why: mark.reason === "overflow" ? t("compaction.overflow") : "", count: mark.messagesSummarized, before: compactNumber(mark.tokensBefore), after: compactNumber(mark.tokensAfter) })}
             {mark.restoredFiles && mark.restoredFiles.length > 0 && (
-              <>，已重新附上 {mark.restoredFiles.length} 个正在处理的文件</>
+              <>{t("compaction.restored", { count: mark.restoredFiles.length })}</>
             )}
           </span>
         )}
@@ -53,7 +51,7 @@ export function CompactionDivider({ mark }: { mark: CompactionMark }) {
             padding: 0,
           }}
         >
-          {open ? "收起" : "查看摘要"}
+          {open ? t("common.collapse") : t("compaction.viewSummary")}
         </button>
       </div>
 
@@ -63,7 +61,7 @@ export function CompactionDivider({ mark }: { mark: CompactionMark }) {
           style={{ marginTop: "var(--s-3)" }}
           message={
             <span style={{ fontSize: 12.5, whiteSpace: "pre-wrap" }}>
-              {mark.summary || "（无摘要内容）"}
+              {mark.summary || t("compaction.noSummary")}
             </span>
           }
         />
@@ -71,9 +69,9 @@ export function CompactionDivider({ mark }: { mark: CompactionMark }) {
 
       {open && !mark.degraded && (
         <p style={{ fontSize: 11, color: "var(--fg-3)", marginTop: 6 }}>
-          原始消息仍完整保留，向上滚动可以看到。摘要只影响模型看到的内容。
+          {t("compaction.note")}
           {mark.restoredFiles && mark.restoredFiles.length > 0 && (
-            <> 重新附上的文件：{mark.restoredFiles.join("、")}</>
+            <> {t("compaction.restoredFiles", { files: mark.restoredFiles.join(t("common.listSeparator")) })}</>
           )}
         </p>
       )}

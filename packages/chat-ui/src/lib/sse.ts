@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { isTerminalEvent, parseTraceEvent, type AnyTraceEvent } from "./events";
 import { ApiError, apiUrl, type ClientConfig } from "@atlas/web-core";
 
@@ -96,10 +97,10 @@ export async function streamThreadEvents(opts: ThreadStreamOptions): Promise<voi
         if (await client.refresh()) continue;
       }
       if (res.status >= 400 && res.status < 500) {
-        throw new FatalError(res.status, `事件流被拒绝（${res.status}）`);
+        throw new FatalError(res.status, t("run.streamRejected", { status: res.status }));
       }
       if (!res.ok || !res.body) {
-        throw new Error(`事件流连接失败（${res.status}）`);
+        throw new Error(String(res.status));
       }
 
       attempt = 0;
@@ -128,7 +129,7 @@ export async function streamThreadEvents(opts: ThreadStreamOptions): Promise<voi
     onDisconnect?.();
 
     if (++attempt > maxRetries) {
-      onError?.(new Error(`事件流连接中断，已重试 ${maxRetries} 次`));
+      onError?.(new Error(t("run.streamLost", { tries: maxRetries })));
       return;
     }
     const delay = BACKOFF_MS[Math.min(attempt - 1, BACKOFF_MS.length - 1)]!;

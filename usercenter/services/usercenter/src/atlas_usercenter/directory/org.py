@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..common import UNSET, Page, advisory_lock, require_text
 from ..db.models import Dept, User
 from ..errors import Conflict, Invalid, NotFound
+from ..i18n import t
 from ..kernel.audit import Actor, record
 from ..states import ManagerSource, Status
 from .leader_rule import LeaderRule
@@ -24,9 +25,9 @@ MAX_DEPTH = 10
 
 
 def _check_name(name: str | None) -> str:
-    v = require_text(name, "name", "部门名称", 50)
+    v = require_text(name, "name", t("dept.name"), 50)
     if "/" in v:
-        raise Invalid("VALIDATION_FAILED", "部门名称不能包含「/」", field="name")
+        raise Invalid("VALIDATION_FAILED", t("dept.nameNoSlash"), field="name")
     return v
 
 
@@ -99,7 +100,7 @@ class OrgService:
             await self.session.execute(select(Dept).where(Dept.uuid == uuid))
         ).scalar_one_or_none()
         if dept is None:
-            raise NotFound("DEPT_NOT_FOUND", "部门不存在")
+            raise NotFound("DEPT_NOT_FOUND", t("dept.notFound"))
         return dept
 
     async def root(self) -> Dept | None:
@@ -243,7 +244,7 @@ class OrgService:
         parent = await self.get(parent_uuid)
         name = _check_name(name)
         if parent.depth >= MAX_DEPTH:
-            raise Invalid("DEPTH_EXCEEDED", f"部门最多 {MAX_DEPTH} 级")
+            raise Invalid("DEPTH_EXCEEDED", t("dept.tooDeep", max_depth=MAX_DEPTH))
         await self._check_sibling(parent.uuid, name)
         sort = await self.session.scalar(
             select(func.coalesce(func.max(Dept.sort), 0) + 1).where(Dept.parent_uuid == parent.uuid)
@@ -266,7 +267,7 @@ class OrgService:
 
     async def create_root(self, name: str) -> Dept:
         if await self.root() is not None:
-            raise Conflict("ROOT_EXISTS", "根部门已存在")
+            raise Conflict("ROOT_EXISTS", t("dept.rootExists"))
         uuid = uuid7()
         dept = Dept(uuid=uuid, parent_uuid=None, name=_check_name(name), path=f"/{uuid}/", depth=1)
         self.session.add(dept)
@@ -281,7 +282,7 @@ class OrgService:
         if exclude:
             stmt = stmt.where(Dept.uuid != exclude)
         if await self.session.scalar(stmt) is not None:
-            raise Conflict("DEPT_NAME_EXISTS", "同一上级下已有同名部门")
+            raise Conflict("DEPT_NAME_EXISTS", t("dept.nameExists"))
 
     async def update(
         self,
@@ -293,7 +294,7 @@ class OrgService:
     ) -> Dept:
         dept = await self.get(uuid)
         if version is not None and version != dept.version:
-            raise Conflict("VERSION_CONFLICT", "该部门已被他人修改，请刷新后重试")
+            raise Conflict("VERSION_CONFLICT", t("dept.changed"))
         changes: dict[str, Any] = {}
         if name is not None:
             new = _check_name(name)
@@ -320,17 +321,22 @@ class OrgService:
         await advisory_lock(self.session, "uc_dept_tree")
         dept = await self.get(uuid)
         if dept.parent_uuid is None:
-            raise Conflict("ROOT_IMMUTABLE", "根部门不能移动")
+            raise Conflict("ROOT_IMMUTABLE", t("dept.rootNotMovable"))
         target = await self.get(parent_uuid)
         if target.path.startswith(dept.path):
-            raise Invalid("MOVE_INTO_SUBTREE", "不能移动到自己或自己的下级部门下")
+            raise Invalid("MOVE_INTO_SUBTREE", t("dept.moveIntoSelf"))
         deepest = await self.session.scalar(
             select(func.max(Dept.depth)).where(Dept.path.like(dept.path + "%"))
         )
         height = (deepest or dept.depth) - dept.depth
         if target.depth + 1 + height > MAX_DEPTH:
             raise Invalid(
-                "DEPTH_EXCEEDED", f"移动后超过 {MAX_DEPTH} 级（被移动部门有 {height + 1} 层）"
+                "DEPTH_EXCEEDED",
+                t(
+                    "dept.moveTooDeep",
+                    max_depth=MAX_DEPTH,
+                    height=height + 1,
+                ),
             )
         await self._check_sibling(target.uuid, dept.name, exclude=dept.uuid)
 
@@ -390,7 +396,7 @@ class OrgService:
         await advisory_lock(self.session, "uc_dept_tree")
         dept = await self.get(uuid)
         if dept.parent_uuid is None:
-            raise Conflict("ROOT_IMMUTABLE", "根部门不能删除")
+            raise Conflict("ROOT_IMMUTABLE", t("dept.rootNotDeletable"))
         children = await self.session.scalar(
             select(func.count()).select_from(Dept).where(Dept.parent_uuid == dept.uuid)
         )
@@ -400,7 +406,11 @@ class OrgService:
         if children or members:
             raise Conflict(
                 "DEPT_NOT_EMPTY",
-                f"部门下还有 {children} 个子部门、{members} 名成员，请先移走或删除",
+                t(
+                    "dept.notEmpty",
+                    children=children,
+                    members=members,
+                ),
                 children=children,
                 members=members,
             )
@@ -420,9 +430,9 @@ class OrgService:
         dept = await self.get(uuid)
         users = list(await self.session.scalars(select(User).where(User.uuid.in_(user_uuids))))
         if len(users) != len(set(user_uuids)):
-            raise Invalid("SUBJECT_NOT_FOUND", "有用户不存在")
+            raise Invalid("SUBJECT_NOT_FOUND", t("user.someNotFound"))
         if any(u.is_digital for u in users):
-            raise Invalid("DIGITAL_NOT_ALLOWED", "数字员工不进组织树，不能调入部门")
+            raise Invalid("DIGITAL_NOT_ALLOWED", t("digital.notInDept"))
         moving = {u.dept_uuid for u in users if u.dept_uuid not in (None, dept.uuid)}
         old_names = {
             d.uuid: d.name

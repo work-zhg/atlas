@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import secrets
 
+from atlas_base import Text
+
 from ..errors import Invalid
+from ..i18n import t
 from ..settings import UCSettings
 
 __all__ = ["PasswordPolicy"]
@@ -17,34 +20,34 @@ class PasswordPolicy:
     def __init__(self, settings: UCSettings) -> None:
         self.settings = settings
 
-    def violations(self, raw: str) -> list[str]:
-        errs: list[str] = []
+    def violations(self, raw: str) -> list[Text]:
+        errs: list[Text] = []
         if len(raw) < self.settings.password_min_len:
-            errs.append(f"至少 {self.settings.password_min_len} 位")
+            errs.append(t("password.ruleMinLength", min_len=self.settings.password_min_len))
         if len(raw) > 128:
-            errs.append("最多 128 位")
+            errs.append(t("password.ruleMaxLength"))
         if self.settings.password_need_upper and not any(c.isupper() for c in raw):
-            errs.append("含大写字母")
+            errs.append(t("password.ruleUpper"))
         if self.settings.password_need_digit and not any(c.isdigit() for c in raw):
-            errs.append("含数字")
+            errs.append(t("password.ruleDigit"))
         if self.settings.password_need_symbol and all(c.isalnum() for c in raw):
-            errs.append("含特殊字符")
+            errs.append(t("password.ruleSymbol"))
         return errs
 
     def require(self, raw: str) -> None:
         errs = self.violations(raw)
         if errs:
-            raise Invalid("PASSWORD_POLICY", f"密码不符合要求：{'、'.join(errs)}", unmet=errs)
+            raise Invalid("PASSWORD_POLICY", t("password.notMet", errs=list(errs)), unmet=errs)
 
-    def text(self) -> str:
-        parts = [f"至少 {self.settings.password_min_len} 位"]
+    def text(self) -> Text:
+        parts = [t("password.ruleMinLength", min_len=self.settings.password_min_len)]
         if self.settings.password_need_upper:
-            parts.append("含大写字母")
+            parts.append(t("password.ruleUpper"))
         if self.settings.password_need_digit:
-            parts.append("含数字")
+            parts.append(t("password.ruleDigit"))
         if self.settings.password_need_symbol:
-            parts.append("含特殊字符")
-        return "、".join(parts)
+            parts.append(t("password.ruleSymbol"))
+        return t("password.rules", rules=parts)
 
     def temp_password(self) -> str:
         length = max(12, self.settings.password_min_len)

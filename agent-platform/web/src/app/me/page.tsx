@@ -5,6 +5,7 @@ import { Tabs } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect } from "react";
 
+import { t } from "@/i18n";
 import { PageFrame } from "@/components/PageFrame";
 import { BrowserLogins } from "@/features/me/BrowserLogins";
 import { InstructionEditor } from "@/features/me/InstructionEditor";
@@ -19,30 +20,30 @@ function Personalize() {
     if (asked === "credentials") router.replace("/credentials");
   }, [asked, router]);
   return (
-    <PageFrame head={<PageHead title="个性化" />}>
+    <PageFrame head={<PageHead title={t("me.personalization")} />}>
       <Tabs
         activeKey={tab}
         onChange={(k) => router.replace(k === "memory" ? "/me" : `/me?tab=${k}`)}
         items={[
-          { key: "memory", label: "记忆", children: <MemoryPage /> },
+          { key: "memory", label: t("me.memory"), children: <MemoryPage /> },
           {
             key: "instructions",
-            label: "自定义指令",
+            label: t("me.instructions"),
             children: (
               <div style={{ maxWidth: 760 }}>
                 <p style={{ margin: "0 0 10px", fontWeight: 600, color: "var(--fg-2)" }}>
-                  希望智能体了解你哪些情况、怎样回答？
+                  {t("me.instructionsHint")}
                 </p>
                 <InstructionEditor
                   scope="me"
-                  placeholder="例如：我是后端工程师，主要用 Python；回答尽量简洁，先给结论；代码注释用中文。"
-                  hint="对你的所有对话生效"
+                  placeholder={t("me.instructionsExample")}
+                  hint={t("me.instructionsScope")}
                 />
               </div>
             ),
           },
-          { key: "logins", label: "我的登录", children: <BrowserLogins /> },
-          { key: "reminders", label: "通知", children: <ReminderSettings /> },
+          { key: "logins", label: t("me.logins"), children: <BrowserLogins /> },
+          { key: "reminders", label: t("me.notifications"), children: <ReminderSettings /> },
         ]}
       />
     </PageFrame>

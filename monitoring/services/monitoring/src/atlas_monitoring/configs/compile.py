@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
+from ..i18n import t
 from ..metrics import Source, label_of, metric_name
 from ..rules import Node, ValueName, parse, to_promql, to_text
 from .definition import Definition, Rule
@@ -16,7 +17,9 @@ def tree(definition: Definition, rule: Rule) -> Node:
 def condition_text(definition: Definition, rule: Rule) -> str:
     names = {v.column: ValueName(v.title, v.unit) for v in definition.values}
     text = to_text(tree(definition, rule), names)
-    return f"{text}，持续 {rule.hold_minutes} 分钟" if rule.hold_minutes else text
+    if not rule.hold_minutes:
+        return text
+    return t("condition.held", condition=text, count=rule.hold_minutes)
 
 
 def alert_labels(definition: Definition) -> dict[str, str]:

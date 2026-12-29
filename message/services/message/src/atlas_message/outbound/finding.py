@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from uuid import UUID
 
-from atlas_base import utcnow
+from atlas_base import said, utcnow
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,6 +20,7 @@ from ..channels import (
     LookupRefused,
 )
 from ..errors import MessageError
+from ..i18n import t
 from ..inbound.model import Chat
 from .model import Match, Miss
 
@@ -80,26 +81,24 @@ class PeopleFinder:
         # 逐个：渠道的接口一次只能查一个手机号；找到以后存下来，不会每次都查
         for uid in rest:
             if uid not in phones:
-                found.missing[uid] = Missing(Miss.GONE, "员工不存在或已停用")
+                found.missing[uid] = Missing(Miss.GONE, t("match.gone"))
             elif uid in verified:
                 new[uid] = verified[uid]
             elif not (phone := phones[uid]):
-                found.missing[uid] = Missing(Miss.NO_PHONE, "未填写手机号")
+                found.missing[uid] = Missing(Miss.NO_PHONE, t("match.noPhone"))
             elif down is not None or time.monotonic() > until:
-                self._later(found, [uid], stale, down or "正在匹配，请稍后查看")
+                self._later(found, [uid], stale, down or t("match.later"))
             else:
                 try:
                     peer = await adapter.find(credential, phone)
                 except ChannelUnavailable as exc:
-                    down = str(exc)
+                    down = said(exc)
                     self._later(found, [uid], stale, down)
                 except (LookupRefused, CredentialRejected) as exc:
-                    found.missing[uid] = Missing(Miss.REFUSED, str(exc))
+                    found.missing[uid] = Missing(Miss.REFUSED, said(exc))
                 else:
                     if peer is None:
-                        found.missing[uid] = Missing(
-                            Miss.NOT_FOUND, f"{name}中未找到该手机号对应的员工"
-                        )
+                        found.missing[uid] = Missing(Miss.NOT_FOUND, t("match.notFound", name=name))
                     else:
                         new[uid] = peer
         found.peers |= new
@@ -153,7 +152,7 @@ class PeopleFinder:
                     Match(bot_uuid=bot_uuid, uid=uid, external_id=peer) for uid, peer in new.items()
                 )
                 self._session.add_all(
-                    Match(bot_uuid=bot_uuid, uid=uid, miss=m.kind.value, error=m.reason)
+                    Match(bot_uuid=bot_uuid, uid=uid, miss=m.kind.value, problem=m.reason)
                     for uid, m in missing.items()
                 )
         except IntegrityError:

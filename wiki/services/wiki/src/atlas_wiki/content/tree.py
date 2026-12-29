@@ -12,7 +12,7 @@ from .kinds import FileKind, kind_of
 
 __all__ = ["HOME_NAMES", "Head", "Tree"]
 
-HOME_NAMES = ("首页.md", "README.md", "readme.md", "Readme.md")
+HOME_NAMES = ("首页.md", "Home.md", "README.md", "readme.md", "Readme.md")
 
 _NUMBERS = re.compile(r"(\d+)")
 

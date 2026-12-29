@@ -5,6 +5,7 @@ import { errorText, useDebounced } from "@atlas/ui";
 import { App, Form, Modal, Radio, Select } from "antd";
 import { type ReactNode, useState } from "react";
 
+import { t } from "@/i18n";
 import { gateway } from "@/lib/api";
 import type { OpsMarketModel } from "@/lib/types";
 
@@ -21,7 +22,7 @@ export function OfferModal({ model: m, onClose }: { model: OpsMarketModel; onClo
     try {
       const chosen = scope === "all" ? await allActiveTenantIds() : picked.map((p) => p.value);
       const out = await gateway.post(`/market/models/${m.id}/offer`, { tenants: chosen });
-      message.success(out.skipped ? `已添加到 ${out.added} 个企业，${out.skipped} 个企业已有该模型` : `已添加到 ${out.added} 个企业`);
+      message.success(out.skipped ? t("offer.addedAndSkipped", { count: out.added, skipped: out.skipped }) : t("offer.added", { count: out.added }));
       onClose();
     } catch (e) {
       message.error(errorText(e));
@@ -33,36 +34,36 @@ export function OfferModal({ model: m, onClose }: { model: OpsMarketModel; onClo
   return (
     <Modal
       open
-      title={`将「${m.display_name}」添加到企业`}
-      okText="添加"
+      title={t("offer.title", { name: m.display_name })}
+      okText={t("common.add")}
       okButtonProps={{ disabled: scope === "some" && !picked.length }}
       confirmLoading={busy}
       onCancel={onClose}
       onOk={() => void submit()}
     >
       <Form layout="vertical">
-        <Form.Item label="范围">
+        <Form.Item label={t("common.scope")}>
           <Radio.Group
             value={scope}
             onChange={(e) => setScope(e.target.value as "some" | "all")}
             options={[
-              { value: "some", label: "指定企业" },
-              { value: "all", label: "全部企业" },
+              { value: "some", label: t("offer.selected") },
+              { value: "all", label: t("offer.all") },
             ]}
           />
         </Form.Item>
         {scope === "some" && (
-          <Form.Item label="企业">
+          <Form.Item label={t("common.organization")}>
             <Select
               mode="multiple"
               labelInValue
-              placeholder="搜索企业名称、企业代码"
+              placeholder={t("offer.search")}
               loading={tenants.isFetching}
               value={picked}
               onChange={setPicked}
               filterOption={false}
               onSearch={setTyped}
-              options={(tenants.data?.data ?? []).map((t) => ({ value: t.id, label: `${t.name}（${t.code}）` }))}
+              options={(tenants.data?.data ?? []).map((one) => ({ value: one.id, label: t("offer.option", { name: one.name, code: one.code }) }))}
             />
           </Form.Item>
         )}

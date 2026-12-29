@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Dept, User
 from ..errors import Invalid
+from ..i18n import t
 from ..states import SubjectType
 
 __all__ = ["Subject", "check_subjects", "on_subjects"]
@@ -27,11 +28,11 @@ def on_subjects(model: Any, subjects: Iterable[Subject]) -> Any:
 
 async def check_subjects(session: AsyncSession, subjects: Sequence[Subject]) -> list[str]:
     if any(st not in SubjectType for st, _ in subjects):
-        raise Invalid("VALIDATION_FAILED", "授权对象类型只能是 user 或 dept")
+        raise Invalid("VALIDATION_FAILED", t("grant.subjectTypeInvalid"))
     names: dict[Subject, str] = {}
     for kind, model, missing in (
-        ("user", User, "用户不存在"),
-        ("dept", Dept, "部门不存在"),
+        ("user", User, t("user.notFound")),
+        ("dept", Dept, t("dept.notFound")),
     ):
         ids = {sid for st, sid in subjects if st == kind}
         if not ids:

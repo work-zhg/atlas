@@ -130,6 +130,7 @@ class Task(BaseModel):
     category: Literal["cli", "code", "data", "tool", "dialog", "security", "eng"] = "cli"
     tags: list[str] = Field(default_factory=list)
     instruction: str
+    locale: str = "zh-CN"
     files: dict[str, str | bytes] = Field(default_factory=dict)
     verifier: Verifier = Field(default_factory=Verifier)
     budget: Budget = Field(default_factory=Budget)

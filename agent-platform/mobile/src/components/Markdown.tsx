@@ -3,6 +3,7 @@ import { memo, useMemo, type ReactNode } from "react";
 import { ScrollView, StyleSheet, Text, View, type TextStyle, type ViewStyle } from "react-native";
 import { Renderer, useMarkdown, type MarkedStyles } from "react-native-marked";
 
+import { t } from "@/i18n";
 import { C, F, MONO } from "@/theme";
 import { IconButton, useToast } from "./ui";
 
@@ -15,8 +16,8 @@ class AtlasRenderer extends Renderer {
     return (
       <View key={this.getKey()} style={s.code}>
         <View style={s.codeHead}>
-          <Text style={s.codeLang}>{language || "代码"}</Text>
-          <IconButton name="copy" label="复制代码" size={16} color={C.ink4} onPress={() => this.onCopy(text)} />
+          <Text style={s.codeLang}>{language || t("markdown.code")}</Text>
+          <IconButton name="copy" label={t("markdown.copyCode")} size={16} color={C.ink4} onPress={() => this.onCopy(text)} />
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ padding: 12 }}>
           <View>
@@ -57,7 +58,7 @@ const asideStyles: MarkedStyles = {
 export const Markdown = memo(function Markdown({ children, aside = false }: { children: string; aside?: boolean }) {
   const toast = useToast();
   const renderer = useMemo(
-    () => new AtlasRenderer((text) => void Clipboard.setStringAsync(text).then(() => toast("已复制"))),
+    () => new AtlasRenderer((text) => void Clipboard.setStringAsync(text).then(() => toast(t("common.copied")))),
     [toast],
   );
   const elements = useMarkdown(children, { renderer, styles: aside ? asideStyles : styles, colorScheme: "light" });

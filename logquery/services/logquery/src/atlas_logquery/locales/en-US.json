@@ -1,0 +1,15 @@
+{
+  "job.purge": "Cleans up expired query records",
+  "logs.busy": "Too many people are searching right now. Please try again later",
+  "logs.refused": "The query failed: {response}",
+  "logs.unreachable": "The log store is temporarily unavailable. Please try again later",
+  "param.maxHours": "Maximum time range of a single query, in hours",
+  "param.maxRows": "Maximum number of rows a single query returns",
+  "param.queryTimeout": "Timeout of a single query, in seconds",
+  "param.recordDays": "Days to keep query records",
+  "param.storeUrl": "Address of the VictoriaLogs log store. It is only reachable inside the cluster and has no sign-in, so only this service may connect to it",
+  "time.noTimezone": "The time must include a time zone",
+  "time.order": "The start time must be earlier than the end time",
+  "time.tooLong_one": "The time range cannot be longer than {count} hour",
+  "time.tooLong_other": "The time range cannot be longer than {count} hours"
+}

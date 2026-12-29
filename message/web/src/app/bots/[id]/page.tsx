@@ -1,11 +1,13 @@
 "use client";
 
+import type { LastSendOut } from "@atlas/api-types/message";
 import { usePathParams } from "@atlas/site";
 import { ErrorBox, errorText, PageHead, RowActions } from "@atlas/ui";
 import { Alert, App, Button, Card, Descriptions, Skeleton } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { BotStatus, CredentialModal, EditBotDrawer, useDeleteBot, useSwitchBot } from "@/components/bots";
 import { Manager } from "@/components/Manager";
 import { RecordDrawer } from "@/components/RecordDrawer";
@@ -13,7 +15,7 @@ import { api } from "@/lib/api";
 import { when } from "@/lib/format";
 import { useBot, type RecordRef } from "@/lib/hooks";
 
-const SENT = { queued: "等待发送", sending: "发送中", sent: "成功", failed: "失败", unknown: "结果未知" };
+const SENT = { queued: t("send.waiting"), sending: t("send.sending"), sent: t("common.succeeded"), failed: t("common.failed"), unknown: t("send.unknown") };
 
 function BotDetail() {
   const { id } = usePathParams("/bots/[id]");
@@ -50,24 +52,24 @@ function BotDetail() {
         tags={<BotStatus bot={bot} />}
         extra={
           <>
-            {bot.kind === "app" && <Button onClick={() => router.push(`/matches?bot=${bot.id}`)}>账号匹配</Button>}
-            <Button onClick={() => router.push(`/records?bot=${bot.id}`)}>消息记录</Button>
+            {bot.kind === "app" && <Button onClick={() => router.push(`/matches?bot=${bot.id}`)}>{t("bot.matches")}</Button>}
+            <Button onClick={() => router.push(`/records?bot=${bot.id}`)}>{t("bot.records")}</Button>
             {bot.status === "ready" && (
               <Button type="primary" loading={testing} onClick={() => void test()}>
-                发送测试消息
+                {t("bot.sendTest")}
               </Button>
             )}
             {bot.status === "disabled" && (
               <Button type="primary" onClick={() => void switching.enable(bot)}>
-                启用
+                {t("common.enable")}
               </Button>
             )}
             <RowActions
               items={[
-                { key: "edit", label: "编辑", onClick: () => setEditing("info") },
-                { key: "credential", label: "更换凭据", onClick: () => setEditing("credential") },
+                { key: "edit", label: t("common.edit"), onClick: () => setEditing("info") },
+                { key: "credential", label: t("bot.changeCredential"), onClick: () => setEditing("credential") },
                 bot.status !== "disabled" && switching.item(bot),
-                { key: "delete", label: "删除", danger: true, onClick: () => remove(bot) },
+                { key: "delete", label: t("common.delete"), danger: true, onClick: () => remove(bot) },
               ]}
             />
           </>
@@ -78,10 +80,10 @@ function BotDetail() {
           type="error"
           showIcon
           style={{ marginBottom: 16 }}
-          message={bot.reason ?? "凭据已失效"}
+          message={bot.reason ?? t("bot.badCredential")}
           action={
             <Button size="small" onClick={() => setEditing("credential")}>
-              更换凭据
+              {t("bot.changeCredential")}
             </Button>
           }
         />
@@ -90,15 +92,15 @@ function BotDetail() {
         <Descriptions
           column={2}
           items={[
-            { key: "system", label: "所属应用", children: bot.system_name },
-            { key: "channel", label: "渠道", children: bot.channel_name },
-            { key: "by", label: "创建人", children: bot.created_by },
-            { key: "at", label: "创建时间", children: when(bot.created_at) },
-            ...(bot.kind === "app" ? [{ key: "in", label: "最近收到消息", children: when(bot.last_in_at) }] : []),
+            { key: "system", label: t("bot.system"), children: bot.system_name },
+            { key: "channel", label: t("bot.channel"), children: bot.channel_name },
+            { key: "by", label: t("bot.createdBy"), children: bot.created_by },
+            { key: "at", label: t("common.createdAt"), children: when(bot.created_at) },
+            ...(bot.kind === "app" ? [{ key: "in", label: t("bot.lastReceived"), children: when(bot.last_in_at) }] : []),
             {
               key: "out",
-              label: "最近发送消息",
-              children: last ? `${when(last.at)}（${SENT[last.status]}${last.reason ? `：${last.reason}` : ""}）` : "—",
+              label: t("bot.lastSent"),
+              children: last ? sentText(last) : "—",
             },
           ]}
         />
@@ -108,6 +110,11 @@ function BotDetail() {
       <RecordDrawer at={shown} onClose={() => setShown(null)} />
     </>
   );
+}
+
+function sentText({ at, status, reason }: NonNullable<LastSendOut>) {
+  const said = { time: when(at), status: SENT[status] };
+  return reason ? t("bot.lastSentBecause", { ...said, reason }) : t("bot.lastSentWith", said);
 }
 
 export default function BotPage() {

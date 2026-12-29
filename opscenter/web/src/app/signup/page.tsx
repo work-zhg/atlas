@@ -8,15 +8,16 @@ import { App, Button, Switch, Tag } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { SettingsDrawer } from "@/components/signup/SettingsDrawer";
 import { useApps } from "@/lib/hooks";
 import type { SignupRecord, SignupSettings, SignupStatus } from "@/lib/types";
 
 const STATUS: Record<SignupStatus, { label: string; color: string }> = {
-  OPENING: { label: "开通中", color: "processing" },
-  READY: { label: "初始化中", color: "processing" },
-  DONE: { label: "已完成", color: "success" },
-  VOID: { label: "已作废", color: "default" },
+  OPENING: { label: t("signup.opening"), color: "processing" },
+  READY: { label: t("signup.preparing"), color: "processing" },
+  DONE: { label: t("common.completed"), color: "success" },
+  VOID: { label: t("signup.void"), color: "default" },
 };
 
 const PAGE = 50;
@@ -37,13 +38,13 @@ export default function SignupPage() {
   return (
     <>
       <PageHead
-        title="自助注册"
+        title={t("signup.title")}
         extra={
           settings.data && (
             <>
               <SignupSwitch settings={settings.data} />
               <Button icon={<Icon name="sliders" size={15} />} onClick={() => setEditing(true)}>
-                注册设置
+                {t("signup.settings")}
               </Button>
             </>
           )
@@ -51,7 +52,7 @@ export default function SignupPage() {
       />
       <ErrorBox error={settings.error} onRetry={() => void settings.refetch()} />
       <ListToolbar>
-        <SearchInput placeholder="搜索来源 IP" value={ip} onChange={setIp} />
+        <SearchInput placeholder={t("signup.search")} value={ip} onChange={setIp} />
       </ListToolbar>
       <DataTable<SignupRecord>
         error={q.error}
@@ -59,16 +60,16 @@ export default function SignupPage() {
         rowKey="id"
         loading={q.isLoading}
         dataSource={q.data?.pages.flat()}
-        empty={filter ? "没有符合条件的注册记录" : "暂无注册记录"}
+        empty={filter ? t("signup.noMatch") : t("signup.none")}
         onOpen={(r) => {
           if (r.status !== "VOID") router.push(`/tenants/${r.tenant_id}`);
         }}
         columns={[
-          { title: "企业", minWidth: 200, render: (_, r) => <NameCell name={r.tenant_name} sub={r.tenant_code} mono /> },
-          { title: "管理员账号", minWidth: 160, dataIndex: "admin_account" },
-          { title: "来源 IP", width: 160, render: (_, r) => <span className="ops-mono">{r.ip}</span> },
-          { title: "状态", width: 110, render: (_, r) => <Tag color={STATUS[r.status].color}>{STATUS[r.status].label}</Tag> },
-          { title: "注册时间", width: 180, render: (_, r) => dateTime(r.created_at) },
+          { title: t("common.organization"), minWidth: 200, render: (_, r) => <NameCell name={r.tenant_name} sub={r.tenant_code} mono /> },
+          { title: t("signup.admin"), minWidth: 160, dataIndex: "admin_account" },
+          { title: t("signup.sourceIp"), width: 160, render: (_, r) => <span className="ops-mono">{r.ip}</span> },
+          { title: t("common.status"), width: 110, render: (_, r) => <Tag color={STATUS[r.status].color}>{STATUS[r.status].label}</Tag> },
+          { title: t("signup.time"), width: 180, render: (_, r) => dateTime(r.created_at) },
         ]}
       />
       <LoadMore query={q} />
@@ -86,16 +87,16 @@ function SignupSwitch({ settings }: { settings: SignupSettings }) {
 
   function toggle(on: boolean) {
     modal.confirm({
-      title: on ? "开放自助注册？" : "关闭自助注册？",
-      content: on ? "登录页将显示注册入口，任何人都可以注册企业。" : "登录页将隐藏注册入口，已注册的企业不受影响。",
-      okText: on ? "开放" : "关闭",
+      title: on ? t("signup.confirmOpen") : t("signup.confirmClose"),
+      content: on ? t("signup.openEffect") : t("signup.closeEffect"),
+      okText: on ? t("signup.open") : t("common.close"),
       onOk: async () => {
         const { plan, limits, reserved_codes, terms_url, version } = settings;
         try {
           await api.put("/signup/settings", { enabled: on, plan, limits, reserved_codes, terms_url, version });
-          message.success(on ? "已开放自助注册" : "已关闭自助注册");
+          message.success(on ? t("signup.opened") : t("signup.closed"));
         } catch (e) {
-          if (e instanceof ApiError && e.code === "VERSION_CONFLICT") message.warning("注册设置已被其他人修改，请重试");
+          if (e instanceof ApiError && e.code === "VERSION_CONFLICT") message.warning(t("signup.conflict"));
           else message.error(errorText(e));
         }
         await qc.invalidateQueries({ queryKey: ["signup-settings"] });
@@ -106,13 +107,13 @@ function SignupSwitch({ settings }: { settings: SignupSettings }) {
   return (
     <>
       {settings.enabled && (
-        <Button icon={<Icon name="copy" size={14} />} onClick={() => void copyText(url).then((ok) => (ok ? message.success("已复制") : message.error("复制失败")))}>
-          复制注册链接
+        <Button icon={<Icon name="copy" size={14} />} onClick={() => void copyText(url).then((ok) => (ok ? message.success(t("common.copied")) : message.error(t("signup.copyFailed"))))}>
+          {t("signup.copyLink")}
         </Button>
       )}
       <label className="ops-row ops-nw">
-        开放注册
-        <Switch aria-label="开放注册" checked={settings.enabled} disabled={!admin} title={admin ? undefined : NO_WRITE} onChange={toggle} />
+        {t("signup.openSwitch")}
+        <Switch aria-label={t("signup.openSwitch")} checked={settings.enabled} disabled={!admin} title={admin ? undefined : NO_WRITE} onChange={toggle} />
       </label>
     </>
   );

@@ -18,6 +18,7 @@ import { Alert, App as AntdApp, Button, Drawer, Input, Modal, Select, Skeleton, 
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
+import { t } from "@/i18n";
 import { useSkillCatalog, useSkillReferences, useSkillUsage } from "@/api/catalog";
 import {
   type SkillAction,
@@ -36,29 +37,29 @@ import pageStyles from "@/features/agents/agents.module.css";
 import styles from "./catalog.module.css";
 
 export const SKILL_STATUS: Record<string, { label: string; color: string }> = {
-  pending_review: { label: "待审查", color: "warning" },
-  rejected: { label: "已拒绝", color: "default" },
-  published: { label: "已发布", color: "success" },
-  disabled: { label: "已停用", color: "default" },
-  revoked: { label: "已下架", color: "error" },
+  pending_review: { label: t("nav.toReview"), color: "warning" },
+  rejected: { label: t("common.rejected"), color: "default" },
+  published: { label: t("skill.published"), color: "success" },
+  disabled: { label: t("common.disabled"), color: "default" },
+  revoked: { label: t("skill.unlisted"), color: "error" },
 };
 
 const SOURCE_LABEL: Record<string, string> = {
-  builtin: "内置",
-  tenant: "团队",
-  imported: "第三方",
-  market: "技能市场",
+  builtin: t("common.builtIn"),
+  tenant: t("skill.team"),
+  imported: t("skill.thirdParty"),
+  market: t("nav.skillMarket"),
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
 
 export type SkillsView = "market" | "mine" | "review";
 
-const VIEW_TITLE: Record<SkillsView, string> = { market: "技能广场", mine: "我上传的", review: "待审查" };
+const VIEW_TITLE: Record<SkillsView, string> = { market: t("nav.skillPlaza"), mine: t("nav.myUploads"), review: t("nav.toReview") };
 const VIEW_EMPTY: Record<SkillsView, string> = {
-  market: "还没有发布的技能",
-  mine: "你还没有上传过技能",
-  review: "没有等待审查的技能",
+  market: t("skill.nonePublished"),
+  mine: t("skill.noneUploaded"),
+  review: t("skill.noneToReview"),
 };
 
 interface Row {
@@ -115,7 +116,7 @@ export function SkillsPage({ view = "market" }: { view?: SkillsView }) {
             extra={
               me?.can_upload && (
                 <Button type="primary" icon={<Icon name="upload" size={14} />} onClick={() => setUploading(true)}>
-                  上传技能
+                  {t("skill.upload")}
                 </Button>
               )
             }
@@ -124,27 +125,27 @@ export function SkillsPage({ view = "market" }: { view?: SkillsView }) {
             extra={
               view === "market" && (
                 <Select
-                  style={{ width: 120 }}
+                  style={{ width: 150 }}
                   value={sort}
                   onChange={setSort}
                   options={[
-                    { value: "uses", label: "最多使用" },
-                    { value: "updated", label: "最近更新" },
+                    { value: "uses", label: t("skill.sortMostUsed") },
+                    { value: "updated", label: t("agent.sortRecentlyUpdated") },
                   ]}
                 />
               )
             }
           >
-            <SearchInput value={keyword} onChange={setKeyword} placeholder="搜索技能" />
+            <SearchInput value={keyword} onChange={setKeyword} placeholder={t("market.searchSkills")} />
             {view === "market" && (
               <CountFilter
                 value={source}
                 onChange={setSource}
                 options={[
-                  { value: "", label: "全部" },
-                  { value: "tenant", label: "团队" },
-                  { value: "market", label: "技能市场" },
-                  { value: "imported", label: "第三方" },
+                  { value: "", label: t("common.all") },
+                  { value: "tenant", label: t("skill.team") },
+                  { value: "market", label: t("nav.skillMarket") },
+                  { value: "imported", label: t("skill.thirdParty") },
                 ]}
               />
             )}
@@ -158,11 +159,11 @@ export function SkillsPage({ view = "market" }: { view?: SkillsView }) {
           type="warning"
           showIcon
           style={{ marginBottom: 16 }}
-          message="暂时看不到技能的使用情况"
+          message={t("skill.usageUnavailable")}
           description={errorText(runtimeQ.error)}
           action={
             <Button size="small" loading={runtimeQ.isFetching} onClick={() => void runtimeQ.refetch()}>
-              重试
+              {t("common.retry")}
             </Button>
           }
         />
@@ -172,13 +173,13 @@ export function SkillsPage({ view = "market" }: { view?: SkillsView }) {
           type="warning"
           showIcon
           style={{ marginBottom: 16 }}
-          message="技能目录还没有接入"
-          description="接入之前，智能体里暂时不能选择技能。请联系管理员。"
+          message={t("skill.catalogMissing")}
+          description={t("skill.catalogMissingHint")}
         />
       )}
       {skillsQ.isPending && <Skeleton active paragraph={{ rows: 6 }} />}
       {skillsQ.data && visible.length === 0 && (
-        <EmptyState>{keyword ? "没有找到，换个关键词试试" : VIEW_EMPTY[view]}</EmptyState>
+        <EmptyState>{keyword ? t("agent.noMatch") : VIEW_EMPTY[view]}</EmptyState>
       )}
       {view === "market" && visible.length > 0 && (
         <CardGrid>
@@ -192,13 +193,13 @@ export function SkillsPage({ view = "market" }: { view?: SkillsView }) {
                 </span>
               }
               title={r.skill.slug}
-              tags={r.latest?.has_scripts && <Tag>含脚本</Tag>}
+              tags={r.latest?.has_scripts && <Tag>{t("skill.hasScripts")}</Tag>}
               sub={SOURCE_LABEL[r.skill.source] ?? r.skill.source}
-              desc={r.latest?.description || "（没有描述）"}
+              desc={r.latest?.description || t("common.noDescription")}
               foot={
                 <>
                   <Icon name="bot" size={13} />
-                  {r.references} 个智能体在用
+                  {t("skill.usedByAgents", { count: r.references })}
                 </>
               }
               actions={<span style={{ fontFamily: "var(--mono)" }}>v{r.latest?.version}</span>}
@@ -213,11 +214,11 @@ export function SkillsPage({ view = "market" }: { view?: SkillsView }) {
           onOpen={(r) => setSelected(r.skill.slug)}
           columns={[
             {
-              title: "技能",
+              title: t("common.skill"),
               render: (_, r) => (
                 <div>
                   <b>{r.skill.slug}</b>{" "}
-                  {(r.latest ?? r.pending)?.has_scripts && <Tag>含脚本</Tag>}
+                  {(r.latest ?? r.pending)?.has_scripts && <Tag>{t("skill.hasScripts")}</Tag>}
                   <div className={styles.desc2}>
                     {(r.latest ?? r.pending)?.description ?? "—"}
                   </div>
@@ -225,21 +226,21 @@ export function SkillsPage({ view = "market" }: { view?: SkillsView }) {
               ),
             },
             {
-              title: "最新版本",
+              title: t("skill.latestVersion"),
               width: 130,
               render: (_, r) => (
                 <span style={{ fontFamily: "var(--mono)" }}>
                   {r.latest ? `v${r.latest.version}` : "—"}
                   {r.pending && (
                     <Tag color="warning" style={{ marginLeft: 6 }}>
-                      新上传待审
+                      {t("skill.newUploadPending")}
                     </Tag>
                   )}
                 </span>
               ),
             },
             {
-              title: "状态",
+              title: t("common.status"),
               width: 90,
               render: (_, r) => {
                 const st = SKILL_STATUS[(r.latest ?? r.pending)?.status ?? ""];
@@ -247,13 +248,13 @@ export function SkillsPage({ view = "market" }: { view?: SkillsView }) {
               },
             },
             {
-              title: "来源",
+              title: t("common.source"),
               width: 80,
               render: (_, r) => <Tag>{SOURCE_LABEL[r.skill.source] ?? r.skill.source}</Tag>,
             },
-            { title: "使用中", width: 100, render: (_, r) => `${r.references} 个智能体` },
+            { title: t("studio.inUse"), width: 100, render: (_, r) => t("skill.agentCount", { count: r.references }) },
             {
-              title: "7 天加载",
+              title: t("skill.loads7Days"),
               width: 90,
               render: (_, r) => (
                 <span style={{ color: r.loads7d === 0 && r.references > 0 ? "var(--warning)" : undefined }}>
@@ -312,7 +313,7 @@ function SkillDetail({ skill }: { skill: ManagedSkill }) {
         <Input.TextArea
           autoFocus
           rows={3}
-          placeholder={required ? "必填" : "可选"}
+          placeholder={required ? t("common.required") : t("skill.reasonOptional")}
           onChange={(e) => {
             text = e.target.value;
           }}
@@ -320,7 +321,7 @@ function SkillDetail({ skill }: { skill: ManagedSkill }) {
       ),
       onOk: async () => {
         if (required && !text.trim()) {
-          message.warning("请填写");
+          message.warning(t("skill.required"));
           throw new Error("required");
         }
         try {
@@ -334,9 +335,9 @@ function SkillDetail({ skill }: { skill: ManagedSkill }) {
   };
 
   const doReview = (approve: boolean) =>
-    ask(approve ? "批准并发布" : "拒绝这次上传", true, (note) =>
+    ask(approve ? t("skill.approveAndPublish") : t("skill.rejectUpload"), true, (note) =>
       review.mutateAsync({ uploadId: version.id, approve, note }).then((v) => {
-        message.success(approve ? `已发布 v${v.version}` : "已拒绝");
+        message.success(approve ? t("studio.published", { version: v.version }) : t("common.rejected"));
         setVersionId(v.id);
       }),
     );
@@ -345,10 +346,10 @@ function SkillDetail({ skill }: { skill: ManagedSkill }) {
     ask(label, required, (reason) =>
       action
         .mutateAsync({ slug: skill.slug, version: version.version!, action: act, reason: reason || undefined })
-        .then(() => message.success(`${label}：完成`)),
+        .then(() => message.success(t("skill.actionDone", { label }))),
     );
 
-  const who = (id: string) => skill.people?.[id] ?? (UUID.test(id) ? "已不在企业的用户" : id);
+  const who = (id: string) => skill.people?.[id] ?? (UUID.test(id) ? t("skill.formerEmployee") : id);
   const scan = version.scan_result as Record<string, { result?: string; hits?: string[]; by?: string; note?: string } | null>;
 
   return (
@@ -357,8 +358,7 @@ function SkillDetail({ skill }: { skill: ManagedSkill }) {
         <div style={{ flex: 1, minWidth: 0 }}>
           <h2 className={styles.detailTitle}>{skill.slug}</h2>
           <div className={styles.sub}>
-            {SOURCE_LABEL[skill.source] ?? skill.source} · {who(skill.created_by)} · 创建于{" "}
-            {relativeTime(skill.created_at)}
+            {t("skill.origin", { source: SOURCE_LABEL[skill.source] ?? skill.source, createdBy: who(skill.created_by), time: relativeTime(skill.created_at) })}
           </div>
         </div>
         {st && <Tag color={st.color}>{st.label}</Tag>}
@@ -372,37 +372,37 @@ function SkillDetail({ skill }: { skill: ManagedSkill }) {
           onChange={setVersionId}
           options={ordered.map((v) => ({
             value: v.id,
-            label: `${v.version != null ? `v${v.version}` : "上传"} · ${SKILL_STATUS[v.status]?.label ?? v.status}`,
+            label: `${v.version != null ? `v${v.version}` : t("common.upload")} · ${SKILL_STATUS[v.status]?.label ?? v.status}`,
           }))}
         />
         {canReview && version.status === "pending_review" && (
           <>
             <Button size="small" type="primary" onClick={() => doReview(true)}>
-              批准
+              {t("skill.approve")}
             </Button>
             <Button size="small" danger onClick={() => doReview(false)}>
-              拒绝
+              {t("common.reject")}
             </Button>
           </>
         )}
         {canReview && version.status === "published" && (
-          <Button size="small" onClick={() => doAction("disable", "停用（不可被新引用）")}>
-            停用
+          <Button size="small" onClick={() => doAction("disable", t("skill.disableNote"))}>
+            {t("common.disable")}
           </Button>
         )}
         {canReview && version.status === "disabled" && (
-          <Button size="small" onClick={() => doAction("enable", "重新启用")}>
-            启用
+          <Button size="small" onClick={() => doAction("enable", t("skill.enableAgain"))}>
+            {t("common.enable")}
           </Button>
         )}
         {canReview && (version.status === "published" || version.status === "disabled") && (
-          <Button size="small" danger onClick={() => doAction("revoke", "紧急下架（不可撤销，写明原因）", true)}>
-            紧急下架
+          <Button size="small" danger onClick={() => doAction("revoke", t("skill.emergencyTakedownReason"), true)}>
+            {t("skill.emergencyTakedown")}
           </Button>
         )}
         {canReview && version.version != null && version.status !== "rejected" && (
-          <Button size="small" type="text" onClick={() => doAction("rescan", "按当前规则重新检查")}>
-            重新检查
+          <Button size="small" type="text" onClick={() => doAction("rescan", t("skill.recheckHint"))}>
+            {t("skill.recheck")}
           </Button>
         )}
       </div>
@@ -412,19 +412,19 @@ function SkillDetail({ skill }: { skill: ManagedSkill }) {
           type="error"
           showIcon
           style={{ marginTop: 12 }}
-          message="已紧急下架"
-          description={`${version.status_reason ?? ""}。几秒以后，用到它的智能体新开始的每一轮都不会再加载它；正在运行的那一轮不受影响。`}
+          message={t("skill.takenDown")}
+          description={t("skill.takenDownNote", { reason: version.status_reason ?? "" })}
         />
       )}
 
-      <div className={styles.secTitle}>描述</div>
+      <div className={styles.secTitle}>{t("common.description")}</div>
       <pre className={styles.code}>{version.description}</pre>
       <div className={styles.muted} style={{ marginTop: 4 }}>
-        {version.description.length} 字符
+        {t("skill.characters", { count: version.description.length })}
       </div>
 
       <div className={styles.secTitle}>
-        文件 · {version.file_count} 个 · {(version.size_bytes / 1024).toFixed(1)} KB
+        {t("skill.filesSummary", { count: version.file_count, size: (version.size_bytes / 1024).toFixed(1) })}
       </div>
       {version.files.map((f) => (
         <button
@@ -436,13 +436,13 @@ function SkillDetail({ skill }: { skill: ManagedSkill }) {
         >
           <Icon name="file" size={13} />
           <span style={{ flex: 1 }}>{f.path}</span>
-          {f.executable && <Tag color="warning">可执行</Tag>}
+          {f.executable && <Tag color="warning">{t("skill.executable")}</Tag>}
           <span className={styles.muted}>{f.size} B</span>
         </button>
       ))}
       <div style={{ marginTop: 8 }}>
         {version.status === "rejected" ? (
-          <span className={styles.muted}>被拒的上传已删除包内容</span>
+          <span className={styles.muted}>{t("skill.rejectedDeleted")}</span>
         ) : fileQ.isPending && fileQ.fetchStatus !== "idle" ? (
           <Skeleton active paragraph={{ rows: 3 }} />
         ) : fileQ.error ? (
@@ -457,15 +457,15 @@ function SkillDetail({ skill }: { skill: ManagedSkill }) {
 
       <div className={styles.secTitle}>
         <Icon name="shield" size={13} />
-        安全检查
+        {t("skill.safetyCheck")}
       </div>
       {(
         [
-          ["archive", "压缩包安全"],
-          ["structure", "文件结构"],
-          ["content", "没有敏感内容"],
-          ["similarity", "与已有技能不冲突"],
-          ["review", "人工审查"],
+          ["archive", t("skill.checkArchive")],
+          ["structure", t("skill.checkStructure")],
+          ["content", t("skill.checkSensitive")],
+          ["similarity", t("skill.checkConflict")],
+          ["review", t("skill.checkHuman")],
         ] as const
       ).map(([key, label]) => {
         const layer = scan[key];
@@ -474,7 +474,7 @@ function SkillDetail({ skill }: { skill: ManagedSkill }) {
         return (
           <div key={key} className={styles.scan}>
             <Tag color={color} style={{ minWidth: 56, textAlign: "center" }}>
-              {{ pass: "通过", warn: "提示", reject: "拒绝", skipped: "免审", adopted: "登记", pending: "待审" }[result] ?? result}
+              {{ pass: t("skill.passed"), warn: t("skill.notice"), reject: t("common.reject"), skipped: t("skill.reviewExempt"), adopted: t("skill.registered"), pending: t("skill.pending") }[result] ?? result}
             </Tag>
             <div style={{ flex: 1 }}>
               <b>{label}</b>
@@ -497,7 +497,7 @@ function SkillDetail({ skill }: { skill: ManagedSkill }) {
         );
       })}
 
-      <div className={styles.secTitle}>在用的智能体</div>
+      <div className={styles.secTitle}>{t("service.agentsUsing")}</div>
       {refsQ.data?.data.length ? (
         refsQ.data.data.map((r) => (
           <div key={`${r.agent_id}-${r.subagent ?? ""}`} className={styles.kv}>
@@ -506,24 +506,24 @@ function SkillDetail({ skill }: { skill: ManagedSkill }) {
               {r.subagent && ` → ${r.subagent}`}
             </span>
             <span>
-              v{r.skill_version} · {r.active_threads} 个会话
+              {t("skill.versionChats", { version: r.skill_version, count: r.active_threads })}
             </span>
           </div>
         ))
       ) : (
-        <div className={styles.muted}>{refsQ.isPending ? "加载中…" : "没有智能体引用它"}</div>
+        <div className={styles.muted}>{refsQ.isPending ? t("common.loading") : t("service.noAgentReferences")}</div>
       )}
 
-      <div className={styles.secTitle}>效果 · 近 7 天</div>
+      <div className={styles.secTitle}>{t("skill.effect7Days")}</div>
       <div className={styles.kv}>
-        <span>加载过它的运行</span>
+        <span>{t("skill.runsLoaded")}</span>
         <span>{loads}</span>
       </div>
       <div className={styles.kv}>
-        <span>其中正常完成</span>
+        <span>{t("skill.runsCompleted")}</span>
         <span>
           {completed}
-          {loads > 0 && `（${Math.round((completed / loads) * 100)}%）`}
+          {loads > 0 && t("skill.percent", { percent: Math.round((completed / loads) * 100) })}
         </span>
       </div>
     </div>
@@ -555,10 +555,10 @@ function UploadModal({
 
   return (
     <Modal
-      title="上传技能"
+      title={t("skill.upload")}
       open={open}
       onCancel={close}
-      okText="上传"
+      okText={t("common.upload")}
       okButtonProps={{ disabled: !file || (source === "imported" && !origin), loading: upload.isPending }}
       onOk={() =>
         file &&
@@ -567,7 +567,7 @@ function UploadModal({
           {
             onSuccess: (v) => {
               message.success(
-                v.status === "published" ? `已发布 ${v.slug} v${v.version}` : `已上传 ${v.slug}，等待审查`,
+                v.status === "published" ? t("skill.publishedVersion", { slug: v.slug, version: v.version }) : t("skill.uploadedPending", { slug: v.slug }),
               );
               onDone(v.slug);
               close();
@@ -587,8 +587,8 @@ function UploadModal({
         onRemove={() => setFile(undefined)}
         fileList={file ? [{ uid: "1", name: file.name, status: "done" }] : []}
       >
-        <p style={{ margin: "8px 0" }}>把技能包（zip，根目录或唯一子目录里有 SKILL.md）拖到这里</p>
-        <p className={styles.muted}>≤ 20MB · ≤ 500 个文件 · 不允许符号链接与二进制可执行文件</p>
+        <p style={{ margin: "8px 0" }}>{t("skill.dropPackage")}</p>
+        <p className={styles.muted}>{t("skill.packageRules")}</p>
       </Upload.Dragger>
       <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
         <Select
@@ -596,12 +596,12 @@ function UploadModal({
           onChange={setSource}
           style={{ width: 200 }}
           options={[
-            { value: "tenant", label: "团队" },
-            { value: "imported", label: "第三方" },
+            { value: "tenant", label: t("skill.team") },
+            { value: "imported", label: t("skill.thirdParty") },
           ]}
         />
         {source === "imported" && (
-          <Input value={origin} onChange={(e) => setOrigin(e.target.value)} placeholder="出处 URL（必填）" />
+          <Input value={origin} onChange={(e) => setOrigin(e.target.value)} placeholder={t("skill.sourceUrl")} />
         )}
       </div>
       {err && (
@@ -609,7 +609,7 @@ function UploadModal({
           type="error"
           showIcon
           style={{ marginTop: 12 }}
-          message={err.code === "SCAN_BLOCKED" ? "包没有通过检查" : "上传失败"}
+          message={err.code === "SCAN_BLOCKED" ? t("skill.checkFailed") : t("skill.uploadFailed")}
           description={
             hits.length ? (
               <ul className={styles.hits}>

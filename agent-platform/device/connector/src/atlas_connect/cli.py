@@ -11,6 +11,9 @@ import sys
 import time
 import urllib.request
 
+from atlas_base.context import speaking
+from atlas_base.texts import localize, said
+
 from . import __version__
 from .audit import AuditLog
 from .browser import BrowserDesk, BrowserEnv, DaemonLauncher
@@ -18,12 +21,18 @@ from .config import LocalPolicy, Paths
 from .control import ControlServer, ask
 from .credentials import CredentialStore
 from .files import FileDesk
+from .i18n import computer_locale, t
 from .link import Connector, Fatal, ReportBuilder, gateway_url, pair
 from .session import SessionHost
 
 __all__ = ["main"]
 
 OK, BAD = "✓", "✗"
+
+
+def _say(text: str, mark: str = "", *, wrong: bool = False) -> None:
+    told = localize(text)
+    print(f"{mark} {told}" if mark else told, file=sys.stderr if wrong else sys.stdout)
 
 
 def _store(paths: Paths) -> CredentialStore:
@@ -33,27 +42,24 @@ def _store(paths: Paths) -> CredentialStore:
 def cmd_pair(args: argparse.Namespace, paths: Paths) -> int:
     paths.ensure()
     policy = LocalPolicy.load(paths.config)
-    code = args.code or input("配对码: ").strip()
+    code = args.code or input(localize(t("pair.askCode"))).strip()
     gateway = args.gateway or gateway_url(args.server)
     try:
         cred = pair(gateway, code, ReportBuilder(policy).build())
     except (Fatal, ConnectionError) as exc:
-        print(f"{BAD} {exc}", file=sys.stderr)
+        _say(said(exc), BAD, wrong=True)
         return 1
     _store(paths).save(cred)
-    print(f"{OK} 已配对：{getpass.getuser()} 的 {cred.name or '这台电脑'}")
-    print(f"{OK} 设备令牌已保存（{paths.device}）")
-    print("  下一步：atlas-connect run")
+    _say(t("pair.done", user=getpass.getuser(), device=cred.name or t("pair.thisComputer")), OK)
+    _say(t("pair.tokenSaved", path=paths.device), OK)
+    _say(t("pair.next"), " ")
     return 0
 
 
 async def _run(paths: Paths) -> int:
     cred = _store(paths).load()
     if cred is None:
-        print(
-            f"{BAD} 还没有配对：在网页「我的设备」里添加设备，再运行 atlas-connect pair",
-            file=sys.stderr,
-        )
+        _say(t("run.notPaired"), BAD, wrong=True)
         return 1
     paths.ensure()
     policy = LocalPolicy.load(paths.config)
@@ -83,19 +89,20 @@ async def _run(paths: Paths) -> int:
         while True:
             await asyncio.sleep(60)
             for thread in await host.bridges.reap_idle():
-                audit.record("闲置停止", thread)
+                audit.record(t("log.idleStopped"), thread)
             with contextlib.suppress(Exception):
                 await browser.tick()
 
-    print(f"{OK} 连接器 {__version__} 启动，设备：{cred.name or cred.device_uuid}")
+    device = cred.name or cred.device_uuid
+    _say(t("run.started", version=__version__, device=device), OK)
     run = asyncio.create_task(connector.run())
     reaper = asyncio.create_task(reap())
     waiter = asyncio.create_task(stop.wait())
     code = 0
     try:
         done, _ = await asyncio.wait({run, waiter}, return_when=asyncio.FIRST_COMPLETED)
-        if run in done and run.exception() is not None:
-            print(f"{BAD} {run.exception()}", file=sys.stderr)
+        if run in done and (failed := run.exception()) is not None:
+            _say(said(failed), BAD, wrong=True)
             code = 1
     finally:
         reaper.cancel()
@@ -107,35 +114,36 @@ async def _run(paths: Paths) -> int:
         with contextlib.suppress(Exception):
             await browser.shutdown()
         await control.close()
-        print("连接器已退出，正在跑的会话都已停止")
+        _say(t("run.exited"))
     return code
 
 
 def cmd_status(paths: Paths) -> int:
     status = asyncio.run(ask(paths.socket, {"cmd": "status"}))
     if status is None:
-        print("连接器没在运行（atlas-connect run）")
+        _say(t("status.notRunningHint"))
         return 1
-    print(f"设备    {status['device']}    {status['state']}")
+    _say(t("status.device", device=status["device"], state=status["state"]))
     sessions = status["sessions"]
-    print(f"会话    {len(sessions)} 个")
+    _say(t("status.sessions", count=len(sessions)))
     for s in sessions:
         age = int((time.time() - s["started_at"]) // 60)
-        mark = "接着平台" if s["attached"] else "空闲"
-        print(f"  {s['thread'][:8]}  {s['cli_type']:<12} {s['project']:<40} {mark}  {age} 分钟")
+        mark = localize(t("status.attached") if s["attached"] else t("status.idle"))
+        lasted = localize(t("status.minutes", count=age))
+        print(f"  {s['thread'][:8]}  {s['cli_type']:<12} {s['project']:<40} {mark}  {lasted}")
     return 0
 
 
 def cmd_stop(args: argparse.Namespace, paths: Paths) -> int:
     result = asyncio.run(ask(paths.socket, {"cmd": "stop", "thread": args.thread}))
     if result is None:
-        print("连接器没在运行")
+        _say(t("status.notRunning"))
         return 1
     if not result.get("stopped"):
-        print(f"{BAD} 没有以 {args.thread} 开头的会话")
+        _say(t("stop.noMatch", prefix=args.thread), BAD)
         return 1
     for thread in result["stopped"]:
-        print(f"{OK} 已结束会话 {thread}")
+        _say(t("stop.done", thread=thread), OK)
     return 0
 
 
@@ -148,43 +156,40 @@ def cmd_log(args: argparse.Namespace, paths: Paths) -> int:
 def cmd_doctor(paths: Paths) -> int:
     policy = LocalPolicy.load(paths.config)
     ok = True
-    print(f"{OK} 连接器 {__version__}")
+    _say(t("doctor.version", version=__version__), OK)
     node = shutil.which("node")
-    print(f"{OK} Node.js（{node}）" if node else f"{BAD} 没有 Node.js：CLI 适配器要用它")
+    _say(t("doctor.node", path=node) if node else t("doctor.noNode"), OK if node else BAD)
     report = ReportBuilder(policy).build()
     for name, cli in policy.clis.items():
         if name in report["clis"]:
-            print(f"{OK} {name}：{report['clis'][name]}（{' '.join(cli.command)}）")
+            version = report["clis"][name] or t("doctor.installed")
+            _say(t("doctor.cli", name=name, version=version, command=" ".join(cli.command)), OK)
         else:
             ok = False
-            print(
-                f"{BAD} {name}：没找到 {cli.command[0]}"
-                + (f"        修复：{cli.install}" if cli.install else "")
-            )
+            _say(t("doctor.noCli", name=name, command=cli.command[0]), BAD)
+            if cli.install:
+                _say(t("doctor.fixCli", command=cli.install), " ")
     for raw, real in zip(policy.allowed_roots, policy.roots(), strict=True):
-        print(
-            f"{OK} 允许的目录：{raw}"
-            if real.is_dir()
-            else f"{BAD} 允许的目录不存在：{raw}（会话里用不了）"
-        )
+        found = real.is_dir()
+        text = t("doctor.root", path=raw) if found else t("doctor.noRoot", path=raw)
+        _say(text, OK if found else BAD)
     browser = BrowserDesk(policy, paths, AuditLog(paths.audit)).report()
     if browser["installed"]:
-        state = "在跑" if browser["running"] else "没在跑（用时自动拉起）"
-        view = "允许" if browser["remote_view"] else "不允许"
-        print(f"{OK} 本机浏览器 {browser['version']}：{state}，远程查看画面{view}")
+        state = t("doctor.browserUp") if browser["running"] else t("doctor.browserDown")
+        view = t("browser.viewOn") if browser["remote_view"] else t("browser.viewOff")
+        _say(t("doctor.browser", version=browser["version"], state=state, view=view), OK)
     else:
-        missing = "、".join(browser["missing"])
-        print(f"- 本机浏览器没装（可选）：缺 {missing}；atlas-connect browser install")
+        _say(t("doctor.noBrowser", missing=browser["missing"]), "-")
     cred = _store(paths).load()
     if cred is None:
-        print(f"{BAD} 还没有配对")
+        _say(t("doctor.notPaired"), BAD)
         return 1
     try:
         with urllib.request.urlopen(cred.gateway + "/healthz", timeout=10):
-            print(f"{OK} 能访问平台（{cred.gateway}）")
+            _say(t("doctor.reachable", address=cred.gateway), OK)
     except OSError as exc:
         ok = False
-        print(f"{BAD} 连不上平台（{cred.gateway}）：{exc}")
+        _say(t("doctor.unreachable", address=cred.gateway, reason=exc), BAD)
     return 0 if ok else 1
 
 
@@ -197,7 +202,7 @@ def cmd_config(paths: Paths) -> int:
 
 def cmd_unpair(paths: Paths) -> int:
     _store(paths).clear()
-    print(f"{OK} 已删掉这台电脑上的设备令牌。网页上的设备还在，不用了请在「我的设备」里吊销")
+    _say(t("unpair.done"), OK)
     return 0
 
 
@@ -212,31 +217,33 @@ def cmd_browser(args: argparse.Namespace, paths: Paths) -> int:
         try:
             BrowserInstaller(env, browserd=args.browserd, system=not args.no_system).install()
         except InstallFailed as exc:
-            print(f"{BAD} {exc}", file=sys.stderr)
+            _say(said(exc), BAD, wrong=True)
             return 1
         report = desk.report()
         if not report["installed"]:
-            print(f"{BAD} 还缺：{'、'.join(report['missing'])}", file=sys.stderr)
+            _say(t("install.stillMissing", missing=report["missing"]), BAD, wrong=True)
             return 1
-        print(f"{OK} 本机浏览器组件已装好（{report['version']}）")
-        print("  重启连接器后生效（atlas-connect run；systemd：systemctl restart atlas-connect）")
+        _say(t("install.done", version=report["version"]), OK)
+        _say(t("install.restart"), " ")
         return 0
     if args.action == "status":
         report = desk.report()
-        missing = "、".join(report["missing"])
-        view = "允许" if report["remote_view"] else "不允许"
-        print(f"装好了吗   {'是' if report['installed'] else '否：缺 ' + missing}")
-        print(f"版本       {report['version'] or '-'}")
-        print(f"在跑吗     {'是' if report['running'] else '否'}")
-        print(f"远程查看   {view}（{paths.config} 的 [browser]）")
+        if report["installed"]:
+            _say(t("browser.installed"))
+        else:
+            _say(t("browser.notInstalled", missing=report["missing"]))
+        _say(t("browser.version", version=report["version"] or "-"))
+        _say(t("browser.running") if report["running"] else t("browser.stopped"))
+        view = t("browser.viewOn") if report["remote_view"] else t("browser.viewOff")
+        _say(t("browser.view", view=view, path=paths.config))
         print(f"profile    {env.root / 'profile'}")
         return 0
     stopped = asyncio.run(DaemonLauncher(env).stop())
     if args.action == "stop":
-        print(f"{OK} 已关掉本机浏览器" if stopped else "本机浏览器没在跑")
+        _say(t("browser.closed"), OK) if stopped else _say(t("browser.wasNotRunning"))
         return 0
     if not args.yes:
-        answer = input("会清掉这台电脑上本机浏览器里的全部登录，继续？[y/N] ").strip().lower()
+        answer = input(localize(t("browser.askReset"))).strip().lower()
         if answer not in ("y", "yes"):
             return 1
     shutil.rmtree(env.root / "profile", ignore_errors=True)
@@ -246,46 +253,50 @@ def cmd_browser(args: argparse.Namespace, paths: Paths) -> int:
             shutil.rmtree(target, ignore_errors=True)
         else:
             target.unlink(missing_ok=True)
-    AuditLog(paths.audit).record("清浏览器登录", str(env.root / "profile"))
-    print(f"{OK} 已清掉本机浏览器里的全部登录")
+    AuditLog(paths.audit).record(t("log.signinsCleared"), str(env.root / "profile"))
+    _say(t("browser.reset"), OK)
     return 0
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="atlas-connect", description="Atlas 连接器")
+    parser = argparse.ArgumentParser(prog="atlas-connect", description=localize(t("help.about")))
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True)
-    p = sub.add_parser("pair", help="用网页上的配对码配对这台电脑")
-    p.add_argument("server", nargs="?", default="", help="平台地址，如 https://atlas.example.com")
+    p = sub.add_parser("pair", help=localize(t("help.pair")))
+    p.add_argument("server", nargs="?", default="", help=localize(t("help.server")))
     p.add_argument("--code")
-    p.add_argument("--gateway", help="直接给设备网关的地址（开发用）")
-    sub.add_parser("run", help="启动")
-    sub.add_parser("status", help="正在跑的会话")
-    s = sub.add_parser("stop", help="结束会话")
-    s.add_argument("thread", help="会话 id（前几位就行）")
-    lg = sub.add_parser("log", help="本机日志")
+    p.add_argument("--gateway", help=localize(t("help.gateway")))
+    sub.add_parser("run", help=localize(t("help.run")))
+    sub.add_parser("status", help=localize(t("help.status")))
+    s = sub.add_parser("stop", help=localize(t("help.stop")))
+    s.add_argument("thread", help=localize(t("help.thread")))
+    lg = sub.add_parser("log", help=localize(t("help.log")))
     lg.add_argument("-n", type=int, default=50)
-    sub.add_parser("doctor", help="自检")
-    sub.add_parser("config", help="本机策略")
-    sub.add_parser("unpair", help="删掉这台电脑上的设备令牌")
-    br = sub.add_parser("browser", help="本机浏览器").add_subparsers(dest="action", required=True)
-    inst = br.add_parser("install", help="装本机浏览器组件")
-    inst.add_argument("--browserd", help="atlas-browserd 的轮子（已经装过就不用给）")
-    inst.add_argument("--no-system", action="store_true", help="不装系统包（已经自己装好了）")
-    br.add_parser("status", help="装没装、在不在跑")
-    br.add_parser("stop", help="关掉本机浏览器")
-    reset = br.add_parser("reset", help="关掉并清掉全部登录")
+    sub.add_parser("doctor", help=localize(t("help.doctor")))
+    sub.add_parser("config", help=localize(t("help.config")))
+    sub.add_parser("unpair", help=localize(t("help.unpair")))
+    browser = sub.add_parser("browser", help=localize(t("help.browser")))
+    br = browser.add_subparsers(dest="action", required=True)
+    inst = br.add_parser("install", help=localize(t("help.browserInstall")))
+    inst.add_argument("--browserd", help=localize(t("help.browserd")))
+    inst.add_argument("--no-system", action="store_true", help=localize(t("help.noSystem")))
+    br.add_parser("status", help=localize(t("help.browserStatus")))
+    br.add_parser("stop", help=localize(t("help.browserStop")))
+    reset = br.add_parser("reset", help=localize(t("help.browserReset")))
     reset.add_argument("--yes", action="store_true")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    args = _parser().parse_args(argv)
-    paths = Paths.default()
+    with speaking(computer_locale()):
+        return _command(_parser().parse_args(argv), Paths.default())
+
+
+def _command(args: argparse.Namespace, paths: Paths) -> int:
     if args.command == "pair":
         if not (args.server or args.gateway):
-            print(f"{BAD} 给出平台地址：atlas-connect pair https://你的平台地址", file=sys.stderr)
+            _say(t("pair.needAddress"), BAD, wrong=True)
             return 2
         return cmd_pair(args, paths)
     if args.command == "run":

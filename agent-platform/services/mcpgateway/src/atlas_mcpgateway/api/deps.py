@@ -14,6 +14,7 @@ from ..access.usercenter import UserCenter
 from ..catalog.service import ServiceCatalog
 from ..db.session import get_session
 from ..errors import Forbidden, Unauthorized
+from ..i18n import t
 from ..invocation.service import ToolInvocation
 from ..keys.policy import ClientTypePolicy
 from ..keys.service import ApiKeys
@@ -96,7 +97,7 @@ def _identity(request: Request) -> tuple[str, str] | None:
 async def verified_tenant(request: Request, authz: AuthzDep) -> UUID:
     tenant = parse_tenant(request.headers.get("x-tenant-id"))
     if tenant is None:
-        raise Unauthorized("缺少租户（X-Tenant-Id）")
+        raise Unauthorized(t("common.tenantHeaderMissing"))
     who = _identity(request)
     if who is not None:
         await authz.operator(who[0], who[1], tenant)
@@ -109,13 +110,13 @@ async def current_operator(
 ) -> Operator:
     who = _identity(request)
     if who is None:
-        raise Unauthorized("请先登录")
+        raise Unauthorized(t("common.signInFirst"))
     return await authz.operator(who[0], who[1], tenant)
 
 
 async def require_manager(operator: Annotated[Operator, Depends(current_operator)]) -> Operator:
     if not operator.can_manage:
-        raise Forbidden("没有 MCP 管理权限（mcp:manage）")
+        raise Forbidden(t("access.manageRequired"))
     return operator
 
 

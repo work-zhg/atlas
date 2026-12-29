@@ -36,6 +36,7 @@ from atlas_engine.contracts.events import Answer, EventFactory, EventType, Think
 from atlas_engine.contracts.mcp_naming import mcp_calls
 from atlas_engine.contracts.messages import StoredLike
 from atlas_engine.contracts.spec import AgentSpec
+from atlas_engine.i18n import t
 from atlas_engine.kernel.context.recovery import is_output_truncated
 from atlas_engine.kernel.middleware.subagents import SUBAGENT_TOOL, task_brief
 from atlas_engine.runtime.failures import GatewayFailureExplainer
@@ -465,7 +466,7 @@ class TurnDriver:
         if refused:
             return {
                 "error_kind": ModelRefused.kind,
-                "message": text or "模型拒绝作答",
+                "message": text or t("model.refused"),
                 "retryable": False,
             }
 
@@ -476,8 +477,7 @@ class TurnDriver:
             )
             return {
                 "error_kind": ModelOutputTruncated.kind,
-                "message": "回复超过了模型一次能写的长度，没写完。可以让它分几步做"
-                "（大段内容分几个文件写），或者换一个输出上限更大的模型",
+                "message": t("model.outputCut"),
                 "retryable": ModelOutputTruncated.retryable,
             }
 
@@ -485,7 +485,7 @@ class TurnDriver:
             logger.warning("run %s 模型（%s）这一轮没有任何输出", self._run_id, spec.model.model)
             return {
                 "error_kind": ModelEmptyResponse.kind,
-                "message": "模型这次没有给出回复，请重试，或者换一个模型",
+                "message": t("model.noReply"),
                 "retryable": ModelEmptyResponse.retryable,
             }
         return None

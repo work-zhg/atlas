@@ -4,6 +4,9 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from atlas_base import joined
+
+from ..i18n import t
 from .model import Column
 
 __all__ = ["ColumnPolicy", "SchemaChange", "warehouse_type"]
@@ -62,13 +65,15 @@ class SchemaChange:
         return bool(self.missing or self.misfit)
 
     def describe(self) -> str:
-        parts = []
+        parts: list[str] = []
         if self.missing:
-            parts.append(f"缺少列 {', '.join(self.missing)}")
-        parts += [f"列 {name} 由 {old} 变更为 {new}，类型不兼容" for name, old, new in self.misfit]
+            parts.append(t("schema.missing", missing=list(self.missing)))
+        parts += [
+            t("schema.changed", name=name, old=old, new=new) for name, old, new in self.misfit
+        ]
         if self.added:
-            parts.append(f"新增列 {', '.join(c.name for c in self.added)}")
-        return "；".join(parts)
+            parts.append(t("schema.added", added=[c.name for c in self.added]))
+        return joined(parts)
 
 
 class ColumnPolicy:

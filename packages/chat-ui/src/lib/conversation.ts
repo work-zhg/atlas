@@ -1,5 +1,6 @@
 import type { ChatRef } from "@atlas/web-core";
 
+import { t } from "../i18n";
 import type { Message } from "../api/types";
 import { chartOf } from "./chart";
 import type { ChartSnapshot } from "./events";
@@ -142,7 +143,7 @@ export function timelineEntries(state: RunState, root: RunState = state): Timeli
       const sub = root.subRuns[id]!;
       const run: SubagentRun = {
         runId: id,
-        name: sub.meta?.agent_name || "子智能体",
+        name: sub.meta?.agent_name || t("subAgent.defaultName"),
         task: "",
         status: ORPHAN_STATUS[sub.status],
       };

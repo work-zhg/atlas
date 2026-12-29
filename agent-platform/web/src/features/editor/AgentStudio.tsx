@@ -1,6 +1,6 @@
 "use client";
 
-import { ErrorBox, errorText, Icon, type IconName, LoadMore } from "@atlas/ui";
+import { ErrorBox, errorText, Icon, type IconName, LoadMore, Rich } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -23,6 +23,7 @@ import {
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { t } from "@/i18n";
 import {
   agentDraftApi,
   useAgent,
@@ -85,8 +86,8 @@ function BrowserCap({
         <Icon name="globe" size={16} />
       </span>
       <div className={styles.capText}>
-        <b>浏览器</b>
-        <div>{hint ?? "打开网页、点击、填表；遇到登录、验证码时请你在画面里自己登录"}</div>
+        <b>{t("device.browser")}</b>
+        <div>{hint ?? t("studio.browserHint")}</div>
       </div>
       <Switch checked={on} disabled={disabled} onChange={onChange} />
     </div>
@@ -110,11 +111,11 @@ function VisionCap({
         <Icon name="eye" size={16} />
       </span>
       <div className={styles.capText}>
-        <b>识图</b>
+        <b>{t("studio.vision")}</b>
         <div>
           {vision === false
-            ? "当前模型不能看图，换一个能看图的模型才用得上"
-            : "看截图和图片回答问题；图片不进对话，长任务不会越来越慢"}
+            ? t("studio.visionUnsupported")
+            : t("studio.visionHint")}
         </div>
       </div>
       <Switch checked={on && vision !== false} disabled={disabled || vision === false} onChange={onChange} />
@@ -139,11 +140,11 @@ function ChartCap({
         <Icon name="chart" size={16} />
       </span>
       <div className={styles.capText}>
-        <b>图表</b>
+        <b>{t("studio.charts")}</b>
         <div>
           {onDevice
-            ? "在对话里画折线图、柱状图、饼图等；电脑上的文件平台读不到，数据由智能体直接给"
-            : "在对话里画折线图、柱状图、饼图等，数据可以直接给或来自工作区文件"}
+            ? t("studio.chartsLocalHint")
+            : t("studio.chartsHint")}
         </div>
       </div>
       <Switch checked={on} disabled={disabled} onChange={onChange} />
@@ -231,9 +232,9 @@ function BasicInfoModal({ detail, onClose }: { detail: AgentDetail; onClose: () 
   return (
     <Modal
       open
-      title="基本信息"
-      okText="保存"
-      cancelText="取消"
+      title={t("common.basicInfo")}
+      okText={t("common.save")}
+      cancelText={t("common.cancel")}
       confirmLoading={update.isPending}
       okButtonProps={{ disabled: !name.trim() }}
       onCancel={onClose}
@@ -244,13 +245,13 @@ function BasicInfoModal({ detail, onClose }: { detail: AgentDetail; onClose: () 
         )
       }
     >
-      <span className={styles.label}>头像</span>
+      <span className={styles.label}>{t("studio.avatar")}</span>
       <div className={styles.row} style={{ marginBottom: 16 }}>
         {AVATAR_KEYS.map((k) => (
           <button
             key={k}
             type="button"
-            aria-label={`头像 ${k}`}
+            aria-label={t("studio.avatarOf", { number: k })}
             aria-pressed={avatar === k}
             onClick={() => setAvatar(k)}
             className={styles.avatar}
@@ -260,21 +261,21 @@ function BasicInfoModal({ detail, onClose }: { detail: AgentDetail; onClose: () 
               outlineOffset: 2,
             }}
           >
-            {avatarLetter(name || "新")}
+            {avatarLetter(name || t("studio.avatarLetter"))}
           </button>
         ))}
       </div>
-      <span className={styles.label}>名称</span>
+      <span className={styles.label}>{t("common.name")}</span>
       <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={64} style={{ marginBottom: 16 }} />
-      <span className={styles.label}>描述</span>
+      <span className={styles.label}>{t("common.description")}</span>
       <Input.TextArea
         rows={3}
         value={description}
         onChange={(e) => setDescription(e.target.value)}
-        placeholder="一句话说明它擅长什么"
+        placeholder={t("studio.descriptionPlaceholder")}
       />
       <p className={styles.hint} style={{ marginTop: 6 }}>
-        显示在智能体列表里，帮别人判断要不要用它
+        {t("studio.descriptionHint")}
       </p>
     </Modal>
   );
@@ -301,28 +302,28 @@ function VersionsDrawer({
       onError: (e) => message.error(errorText(e)),
     });
   return (
-    <Drawer open onClose={onClose} title="历史版本" width={460}>
+    <Drawer open onClose={onClose} title={t("studio.versions")} width={460}>
       {versionsQ.isPending && <Skeleton active />}
       {versionsQ.error && <Alert type="error" showIcon message={errorText(versionsQ.error)} />}
       {hasDraft && (
         <div className={styles.version}>
-          <b style={{ width: 52 }}>草稿</b>
+          <b style={{ width: 52 }}>{t("common.draft")}</b>
           <div style={{ flex: 1 }}>
-            <div>未发布的修改</div>
+            <div>{t("studio.unpublished")}</div>
             <div className={styles.saveState}>{detail.draft_updated_at ? relativeTime(detail.draft_updated_at) : ""}</div>
           </div>
-          <Tag color="warning">未发布</Tag>
+          <Tag color="warning">{t("studio.notPublished")}</Tag>
         </div>
       )}
       {versions.map((v) => (
         <div key={v.id} className={styles.version}>
           <b style={{ width: 52 }}>v{v.version}</b>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div>{v.note || (v.version === 1 ? "首次保存" : "（没有说明）")}</div>
+            <div>{v.note || (v.version === 1 ? t("studio.firstSave") : t("memory.noNotes"))}</div>
             <div className={styles.saveState}>{relativeTime(v.created_at)}</div>
           </div>
           {v.version === detail.version ? (
-            <Tag color="success">使用中</Tag>
+            <Tag color="success">{t("studio.inUse")}</Tag>
           ) : (
             <Button
               size="small"
@@ -330,7 +331,7 @@ function VersionsDrawer({
               disabled={pick.isPending}
               onClick={() => restore(v.version)}
             >
-              恢复
+              {t("memoryOp.restore")}
             </Button>
           )}
         </div>
@@ -355,25 +356,25 @@ function PublishModal({
   return (
     <Modal
       open
-      title={firstTime ? "发布智能体" : "发布新版本"}
-      okText="发布"
-      cancelText="取消"
+      title={firstTime ? t("studio.publishAgent") : t("studio.publishVersion")}
+      okText={t("common.publish")}
+      cancelText={t("common.cancel")}
       confirmLoading={busy}
       onCancel={onClose}
       onOk={() => onPublish(note.trim())}
     >
-      <span className={styles.label}>这次改了什么（可选）</span>
+      <span className={styles.label}>{t("studio.whatChanged")}</span>
       <Input.TextArea
         rows={3}
         value={note}
         onChange={(e) => setNote(e.target.value)}
-        placeholder="例如：开启了记忆，增加了网页搜索"
+        placeholder={t("studio.whatChangedExample")}
         maxLength={500}
       />
       <p className={styles.hint} style={{ marginTop: 8 }}>
         {firstTime
-          ? "发布后就能在对话里使用它；共享给别人后，别人也能用。"
-          : "发布后新对话使用新版本，进行中的对话不受影响。随时可以在历史版本里恢复。"}
+          ? t("studio.publishHint")
+          : t("studio.publishVersionHint")}
       </p>
     </Modal>
   );
@@ -412,10 +413,10 @@ function Preview({
   };
 
   return (
-    <aside className={styles.preview} aria-label="调试预览">
+    <aside className={styles.preview} aria-label={t("studio.testPreview")}>
       <div className={styles.previewHead}>
-        <b>调试预览</b>
-        <Tag style={{ marginInlineEnd: 0 }}>使用当前修改</Tag>
+        <b>{t("studio.testPreview")}</b>
+        <Tag style={{ marginInlineEnd: 0 }}>{t("studio.usesChanges")}</Tag>
         <span style={{ flex: 1 }} />
         <Button
           size="small"
@@ -423,7 +424,7 @@ function Preview({
           icon={<Icon name="refresh" size={14} />}
           disabled={!threadId}
           onClick={() => setThreadId(null)}
-          title="清空对话"
+          title={t("studio.clearChat")}
         />
       </div>
       <div className={styles.previewBody}>
@@ -433,22 +434,21 @@ function Preview({
             threadId={threadId}
             hideHeader
             beforeSend={flush}
-            placeholder="输入消息试一试"
+            placeholder={t("studio.tryMessage")}
           />
         ) : (
           <>
             <div className={styles.previewEmpty}>
               <Icon name="chat" size={28} style={{ color: "var(--primary)" }} />
-              <b style={{ color: "var(--fg)", marginTop: 10 }}>和「{name}」试一试</b>
-              <div style={{ fontSize: 13, marginTop: 4 }}>修改立即生效，不用先发布</div>
+              <b style={{ color: "var(--fg)", marginTop: 10 }}>{t("studio.tryWith", { name })}</b>
+              <div style={{ fontSize: 13, marginTop: 4 }}>{t("studio.immediate")}</div>
               {onDevice && (
                 <div style={{ fontSize: 12.5, marginTop: 6, color: "var(--fg-3)", maxWidth: 320 }}>
-                  跑在你自己的默认设备上，目录是「默认项目地址 / 调试对话 id」。没有默认设备或它不在线时用不了：
-                  先在「我的设备」里配对，并在电脑上启动连接器。
+                  {t("studio.testOnDevice")}
                 </div>
               )}
               <div className={styles.chips}>
-                {["你能做什么？", "帮我写一份周报", "总结一下这段话"].map((q) => (
+                {[t("studio.askAbility"), t("studio.askReport"), t("studio.askSummary")].map((q) => (
                   <button
                     key={q}
                     type="button"
@@ -461,7 +461,7 @@ function Preview({
               </div>
             </div>
             <div className={styles.previewFoot}>
-              <Composer bare running={false} placeholder="输入消息试一试" fill={fill} onSend={(t) => start(t)} />
+              <Composer bare running={false} placeholder={t("studio.tryMessage")} fill={fill} onSend={(t) => start(t)} />
             </div>
           </>
         )}
@@ -605,25 +605,25 @@ export function AgentStudio({ agentId }: { agentId: string }) {
     const base = baseRef.current;
     const merged = mine && base && mergeSpec(base, mine, (data.draft_spec ?? data.spec) as unknown as ResolvedSpec);
     if (!merged || !merged.mine.length) {
-      modal.warning({ title: "别人刚改过这个智能体", content: why, okText: "载入最新", keyboard: false, onOk: takeLatest });
+      modal.warning({ title: t("studio.changedByOthers"), content: why, okText: t("studio.loadLatest"), keyboard: false, onOk: takeLatest });
       return;
     }
     modal.confirm({
-      title: "别人刚改过这个智能体",
+      title: t("studio.changedByOthers"),
       width: 520,
       keyboard: false,
       content: (
         <>
-          <p>你还没保存的修改：{merged.mine.join("、")}。</p>
+          <p>{t("studio.unsavedMine", { fields: merged.mine.join(t("common.listSeparator")) })}</p>
           <p>
             {merged.clashes.length
-              ? `「${merged.clashes.join("、")}」两边都改了。保留你的，会盖掉对方在这几项上的修改；其余用最新的。`
-              : "和对方改的不是同一处，可以合在一起。"}
+              ? t("studio.clashes", { fields: merged.clashes.join(t("common.listSeparator")) })
+              : t("studio.noClash")}
           </p>
         </>
       ),
-      okText: "保留我的修改",
-      cancelText: "载入最新，不要我的",
+      okText: t("studio.keepMine"),
+      cancelText: t("studio.discardMine"),
       onOk: () => {
         takeLatest();
         setSpec(merged.spec);
@@ -643,7 +643,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
     return (
       <div className={styles.studio} style={{ padding: 32 }}>
         {hidden ? (
-          <Alert type="error" showIcon message="智能体不存在，或你没有权限查看" />
+          <Alert type="error" showIcon message={t("studio.notFound")} />
         ) : (
           <ErrorBox error={detailQ.error} onRetry={() => void detailQ.refetch()} />
         )}
@@ -678,7 +678,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
       revRef.current = out.draft_rev ?? 0;
       setHasDraft(false);
       setDialog(null);
-      message.success(`已发布 v${out.version}`);
+      message.success(t("studio.published", { version: out.version }));
     } catch (e) {
       if (!onConflict(e)) setPublishError(e as ApiError);
       setDialog(null);
@@ -689,11 +689,11 @@ export function AgentStudio({ agentId }: { agentId: string }) {
 
   const discard = () =>
     modal.confirm({
-      title: "放弃未发布的修改？",
-      content: "回到当前发布的版本，草稿里的修改会丢失。",
-      okText: "放弃修改",
+      title: t("studio.confirmDiscard"),
+      content: t("studio.discardWarning"),
+      okText: t("studio.discard"),
       okButtonProps: { danger: true },
-      cancelText: "取消",
+      cancelText: t("common.cancel"),
       onOk: async () => {
         if (timer.current) clearTimeout(timer.current);
         pending.current = null;
@@ -713,7 +713,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
     createAgent.mutate(
       {
         slug: newSlug("agent"),
-        name: `${detail.name} 副本`,
+        name: t("agent.copyName", { name: detail.name }),
         description: detail.description,
         avatar_key: detail.avatar_key,
         spec,
@@ -721,7 +721,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
       },
       {
         onSuccess: (a) => {
-          message.success("已复制为新的智能体（草稿）");
+          message.success(t("agent.duplicated"));
           router.push(`/agents/${a.id}`);
         },
         onError: (e) => message.error(errorText(e)),
@@ -730,14 +730,14 @@ export function AgentStudio({ agentId }: { agentId: string }) {
 
   const archive = () =>
     modal.confirm({
-      title: `归档「${detail.name}」？`,
-      content: "归档后不能再发起新对话，已有的对话仍然保留。可以随时在「已归档」里恢复。",
-      okText: "归档",
+      title: t("common.confirmArchive", { name: detail.name }),
+      content: t("agent.archiveHint"),
+      okText: t("common.archive"),
       okButtonProps: { danger: true },
-      cancelText: "取消",
+      cancelText: t("common.cancel"),
       onOk: () =>
         setStatus.mutateAsync("archived").then(() => {
-          message.success("已归档");
+          message.success(t("agent.archived"));
           router.push("/agents");
         }),
     });
@@ -745,16 +745,16 @@ export function AgentStudio({ agentId }: { agentId: string }) {
   const switchIdentity = (next: AuthSubject) => {
     if (next === detail.auth_subject) return;
     modal.confirm({
-      title: next === "agent" ? "改为以智能体自己的身份访问资料？" : "改为以使用者的身份访问资料？",
+      title: next === "agent" ? t("studio.confirmAsAgent") : t("studio.confirmAsUser"),
       content:
         next === "agent"
-          ? "之后所有使用者经它拿到的结果都一样，与本人权限无关；它没有被授权的知识库、外部工具将不可用。"
-          : "之后每个人只能经它访问自己本来就有权限的资料。",
-      okText: "确定",
-      cancelText: "取消",
+          ? t("studio.asAgentNote")
+          : t("studio.asUserNote"),
+      okText: t("common.ok"),
+      cancelText: t("common.cancel"),
       onOk: () =>
         setSubject.mutateAsync(next).then(
-          () => message.success("已修改"),
+          () => message.success(t("studio.changed")),
           (e: Error) => {
             message.error(errorText(e));
           },
@@ -770,45 +770,45 @@ export function AgentStudio({ agentId }: { agentId: string }) {
   const mcpPicked = spec.tool_names.filter((n) => n.startsWith("mcp:"));
   const status =
     detail.status === "draft" ? (
-      <Tag color="warning">草稿</Tag>
+      <Tag color="warning">{t("common.draft")}</Tag>
     ) : detail.status === "archived" ? (
-      <Tag>已归档</Tag>
+      <Tag>{t("agent.archived")}</Tag>
     ) : (
-      <Tag color="success">已发布 v{detail.version}</Tag>
+      <Tag color="success">{t("studio.published", { version: detail.version })}</Tag>
     );
   const saveText =
     saveState === "saving"
-      ? "正在保存…"
+      ? t("studio.saving")
       : saveState === "error"
-        ? errorText(saveError, "没有保存成功：")
+        ? errorText(saveError, t("thread.saveFailed"))
         : hasDraft
-          ? "有未发布的修改 · 已自动保存"
+          ? t("studio.autoSaved")
           : detail.status === "draft"
-            ? "还没有发布"
-            : "所有修改已发布";
+            ? t("studio.neverPublished")
+            : t("studio.allPublished");
   const canPublish = !readOnly && (hasDraft || detail.status === "draft" || saveState === "saving");
 
   const moreItems = [
-    { key: "dup", icon: <Icon name="copy" size={14} />, label: "复制为新智能体" },
+    { key: "dup", icon: <Icon name="copy" size={14} />, label: t("agent.duplicate") },
     ...(can(me, "settings:manage") && detail.status === "enabled" && !isDefault
-      ? [{ key: "default", icon: <Icon name="star" size={14} />, label: "设为默认智能体" }]
+      ? [{ key: "default", icon: <Icon name="star" size={14} />, label: t("agent.makeDefault") }]
       : []),
-    ...(hasDraft && !readOnly ? [{ key: "discard", icon: <Icon name="retry" size={14} />, label: "放弃未发布的修改" }] : []),
+    ...(hasDraft && !readOnly ? [{ key: "discard", icon: <Icon name="retry" size={14} />, label: t("studio.discardUnpublished") }] : []),
     ...(isOwner && detail.status !== "archived"
-      ? [{ type: "divider" as const }, { key: "archive", icon: <Icon name="archive" size={14} />, label: "归档", danger: true }]
+      ? [{ type: "divider" as const }, { key: "archive", icon: <Icon name="archive" size={14} />, label: t("common.archive"), danger: true }]
       : []),
   ];
 
   return (
     <div className={styles.studio}>
       <header className={styles.head}>
-        <Button type="text" icon={<Icon name="left" size={16} />} onClick={() => router.push("/agents")} aria-label="返回" />
+        <Button type="text" icon={<Icon name="left" size={16} />} onClick={() => router.push("/agents")} aria-label={t("common.back")} />
         <button
           type="button"
           className={styles.avatar}
           style={{ background: avatarBackground(detail.avatar_key, detail.id) }}
           onClick={() => !readOnly && setDialog("basic")}
-          title={readOnly ? detail.name : "修改名称、描述、头像"}
+          title={readOnly ? detail.name : t("studio.editBasicsHint")}
         >
           {avatarLetter(detail.name)}
         </button>
@@ -816,27 +816,27 @@ export function AgentStudio({ agentId }: { agentId: string }) {
           <div className={styles.row} style={{ gap: 6 }}>
             <span className={styles.name}>{detail.name}</span>
             {!readOnly && (
-              <Button size="small" type="text" icon={<Icon name="pencil" size={13} />} onClick={() => setDialog("basic")} aria-label="修改基本信息" />
+              <Button size="small" type="text" icon={<Icon name="pencil" size={13} />} onClick={() => setDialog("basic")} aria-label={t("studio.editBasics")} />
             )}
             {status}
-            {isDefault && <Tag color="processing">默认</Tag>}
+            {isDefault && <Tag color="processing">{t("agent.default")}</Tag>}
             {coEditors.length > 0 && (
-              <Tooltip title="同时改会互相冲突（后保存的要载入最新再改）：先商量好谁来改，或等对方改完">
+              <Tooltip title={t("studio.coEditingHint")}>
                 <Tag color="warning">{coEditorsText(coEditors)}</Tag>
               </Tooltip>
             )}
           </div>
           <div className={styles.saveState} style={saveState === "error" ? { color: "var(--danger)" } : undefined}>
-            {readOnly ? "你可以使用它，但不能修改" : saveText}
+            {readOnly ? t("studio.readOnly") : saveText}
           </div>
         </div>
         <span style={{ flex: 1 }} />
         {isOwner && (
           <Button icon={<Icon name="share" size={14} />} onClick={() => setDialog("share")}>
-            共享
+            {t("share.share")}
           </Button>
         )}
-        <Button type="text" icon={<Icon name="clock" size={16} />} onClick={() => setDialog("versions")} title="历史版本" />
+        <Button type="text" icon={<Icon name="clock" size={16} />} onClick={() => setDialog("versions")} title={t("studio.versions")} />
         <Dropdown
           trigger={["click"]}
           placement="bottomRight"
@@ -846,7 +846,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
               if (key === "dup") duplicate();
               if (key === "default")
                 setDefault.mutate(detail.id, {
-                  onSuccess: () => message.success("已设为默认智能体"),
+                  onSuccess: () => message.success(t("agent.madeDefault")),
                   onError: (e) => message.error(errorText(e)),
                 });
               if (key === "discard") discard();
@@ -854,15 +854,15 @@ export function AgentStudio({ agentId }: { agentId: string }) {
             },
           }}
         >
-          <Button type="text" icon={<Icon name="more" size={16} />} aria-label="更多" />
+          <Button type="text" icon={<Icon name="more" size={16} />} aria-label={t("common.more")} />
         </Dropdown>
         {readOnly ? (
           <Button type="primary" onClick={() => router.push(`/?agent=${detail.id}`)}>
-            开始对话
+            {t("agent.startChat")}
           </Button>
         ) : (
           <Button type="primary" disabled={!canPublish} onClick={() => setDialog("publish")}>
-            发布
+            {t("common.publish")}
           </Button>
         )}
       </header>
@@ -878,10 +878,10 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                 onClose={() => setPublishError(null)}
                 message={
                   publishError.code === "INVALID_SPEC"
-                    ? "配置有问题，没有发布"
+                    ? t("studio.invalidConfig")
                     : publishError.code === "INVALID_REFERENCE"
-                      ? "用到的技能或工具有问题，没有发布"
-                      : "没有发布成功"
+                      ? t("studio.invalidTools")
+                      : t("studio.publishFailed")
                 }
                 description={errorText(publishError)}
               />
@@ -889,24 +889,24 @@ export function AgentStudio({ agentId }: { agentId: string }) {
 
             {cli && spec.cli && (
               <Group
-                title="运行环境"
-                summary={onDevice ? "使用者自己的电脑" : "平台的隔离环境"}
+                title={t("studio.runtime")}
+                summary={onDevice ? t("agent.ownComputer") : t("agent.sandbox")}
                 open={open.env!}
                 onToggle={() => toggle("env")}
               >
                 <div style={{ display: "grid", gridTemplateColumns: "96px 1fr", rowGap: 10, fontSize: 13 }}>
-                  <span style={{ color: "var(--fg-3)" }}>运行在哪里</span>
+                  <span style={{ color: "var(--fg-3)" }}>{t("studio.runsOn")}</span>
                   <span>
-                    <Tag color={onDevice ? "green" : "blue"}>{onDevice ? "使用者自己的电脑" : "平台的隔离环境"}</Tag>
-                    <span className={styles.hint}>建好后不能改</span>
+                    <Tag color={onDevice ? "green" : "blue"}>{onDevice ? t("agent.ownComputer") : t("agent.sandbox")}</Tag>
+                    <span className={styles.hint}>{t("studio.fixedAfterCreation")}</span>
                   </span>
                   <span style={{ color: "var(--fg-3)" }}>CLI</span>
                   <span>
-                    {spec.cli.cli_type} <span className={styles.hint}>建好后不能改</span>
+                    {spec.cli.cli_type} <span className={styles.hint}>{t("studio.fixedAfterCreation")}</span>
                   </span>
                   {onDevice && (
                     <>
-                      <span style={{ color: "var(--fg-3)", paddingTop: 5 }}>默认项目地址</span>
+                      <span style={{ color: "var(--fg-3)", paddingTop: 5 }}>{t("studio.projectAddress")}</span>
                       <div>
                         <Input
                           style={{ width: 320, fontFamily: "var(--mono)" }}
@@ -916,8 +916,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                           onChange={(e) => spec.cli && patch({ cli: { ...spec.cli, default_project_dir: e.target.value } })}
                         />
                         <p className={styles.hint} style={{ marginTop: 6 }}>
-                          新对话默认在「默认项目地址 / 对话 id」这个新目录里工作，被别的智能体委派时也用它；
-                          <code>~</code> 是每个人电脑上的主目录。改了只影响之后的新对话。这个地址要在使用者电脑允许的目录里，否则那台电脑会拒绝。
+                          <Rich>{t.rich("studio.projectAddressHint", { code: <code>~</code> })}</Rich>
                         </p>
                       </div>
                     </>
@@ -927,8 +926,8 @@ export function AgentStudio({ agentId }: { agentId: string }) {
             )}
 
             <Group
-              title="人设与指令"
-              summary={spec.system_prompt ? `${spec.system_prompt.length} 字` : "未填写"}
+              title={t("studio.persona")}
+              summary={spec.system_prompt ? t("studio.characters", { count: spec.system_prompt.length }) : t("studio.notFilled")}
               open={open.prompt!}
               onToggle={() => toggle("prompt")}
             >
@@ -937,13 +936,13 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                 value={spec.system_prompt}
                 disabled={readOnly}
                 onChange={(e) => patch({ system_prompt: e.target.value })}
-                placeholder="告诉它扮演什么角色、怎么工作、有哪些要求…"
+                placeholder={t("studio.personaPlaceholder")}
               />
             </Group>
 
             <Group
-              title="模型"
-              summary={localLogin ? "电脑上 CLI 自己的登录" : modelInfo ? modelLabel(modelInfo) : spec.model.model}
+              title={t("common.model")}
+              summary={localLogin ? t("studio.cliLogin") : modelInfo ? modelLabel(modelInfo) : spec.model.model}
               open={open.model!}
               onToggle={() => toggle("model")}
             >
@@ -951,8 +950,8 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                 <div className={styles.choices} style={{ marginBottom: 12 }}>
                   {(
                     [
-                      ["platform", "平台的模型", "经平台的模型网关调用，用量记在这个智能体名下"],
-                      ["local_login", "电脑上 CLI 自己的登录", "CLI 用电脑上已登录的账号直接连供应商，平台看不到用量"],
+                      ["platform", t("studio.platformModel"), t("studio.platformModelHint")],
+                      ["local_login", t("studio.cliLogin"), t("studio.cliLoginHint")],
                     ] as const
                   ).map(([v, title, desc]) => (
                     <Choice
@@ -985,7 +984,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                   }))}
                 />
                 <Button type="link" onClick={() => setShowParams((v) => !v)}>
-                  {showParams ? "收起生成参数" : "生成参数"}
+                  {showParams ? t("studio.hideGeneration") : t("studio.generation")}
                 </Button>
               </div>
               {modelsQ.data?.key && modelsQ.data.gateway_reachable && !modelInfo && (
@@ -993,7 +992,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                   type="error"
                   showIcon
                   style={{ marginTop: 10 }}
-                  message="当前模型用不了（没有分配给这个智能体，或已经下线），请换一个"
+                  message={t("studio.modelUnusable")}
                 />
               )}
               {modelsQ.data?.key?.status === "pending_models" && (
@@ -1001,15 +1000,15 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                   type="warning"
                   showIcon
                   style={{ marginTop: 10 }}
-                  message="还没有给它分配模型，分配之前不能对话"
-                  description="请模型管理员在「模型 › Key 管理」里给它分配模型。"
+                  message={t("studio.noModel")}
+                  description={t("studio.askModelAdmin")}
                 />
               )}
               {showParams && (
                 <div style={{ marginTop: 14 }}>
                   <div className={styles.grid2}>
                     <div>
-                      <span className={styles.label}>回答长度上限（token）</span>
+                      <span className={styles.label}>{t("studio.maxTokens")}</span>
                       <InputNumber
                         style={{ width: "100%" }}
                         min={256}
@@ -1037,7 +1036,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
 
             {cli ? (
               <Group
-                title="操作权限"
+                title={t("studio.permissionMode")}
                 summary={CLI_MODES.find((m) => m.value === (spec.cli?.permission_mode ?? "auto"))?.label}
                 open={open.caps!}
                 onToggle={() => toggle("caps")}
@@ -1058,7 +1057,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                 </div>
                 {onDevice && (
                   <p className={styles.hint} style={{ marginTop: 8 }}>
-                    电脑可以在本机设上限（连接器的本机策略），要求的权限超过上限时，那台电脑会拒绝开对话。
+                    {t("studio.localPolicyHint")}
                   </p>
                 )}
                 <BrowserCap
@@ -1066,7 +1065,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                   disabled={readOnly}
                   hint={
                     onDevice
-                      ? "用电脑上的浏览器打开网页；遇到登录在网页里看画面、自己登录。电脑上要先运行 atlas-connect browser install"
+                      ? t("studio.localBrowserHint")
                       : undefined
                   }
                   onChange={(v) => patch({ browser: v })}
@@ -1085,7 +1084,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                 />
               </Group>
             ) : (
-              <Group title="能力" summary={`已开启 ${capOn} 项`} open={open.caps!} onToggle={() => toggle("caps")}>
+              <Group title={t("studio.capabilities")} summary={t("studio.enabledCount", { count: capOn })} open={open.caps!} onToggle={() => toggle("caps")}>
                 {toolsQ.isPending && <Skeleton active paragraph={{ rows: 3 }} />}
                 {capsList.map((t) => {
                   const on = spec.tool_names.includes(t.name);
@@ -1120,7 +1119,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                 <BrowserCap
                   on={Boolean(spec.browser)}
                   disabled={readOnly || Boolean(spec.sandbox?.image)}
-                  hint={spec.sandbox?.image ? "用了自定义工作环境的智能体不能开浏览器" : undefined}
+                  hint={spec.sandbox?.image ? t("studio.customEnvNoBrowser") : undefined}
                   onChange={(v) =>
                     patch({
                       browser: v,
@@ -1133,7 +1132,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
               </Group>
             )}
 
-            <Group title="知识" summary={knowledgeSummary(spec.knowledge)} open={open.knowledge!} onToggle={() => toggle("knowledge")}>
+            <Group title={t("studio.knowledge")} summary={knowledgeSummary(spec.knowledge)} open={open.knowledge!} onToggle={() => toggle("knowledge")}>
               <KnowledgeSection
                 value={spec.knowledge}
                 readOnly={readOnly}
@@ -1145,16 +1144,16 @@ export function AgentStudio({ agentId }: { agentId: string }) {
             </Group>
 
             <Group
-              title="技能"
-              summary={spec.skills.length ? spec.skills.map((s) => s.slug).join("、") : "未添加"}
+              title={t("common.skill")}
+              summary={spec.skills.length ? spec.skills.map((s) => s.slug).join(t("common.listSeparator")) : t("studio.notAdded")}
               open={open.skills!}
               onToggle={() => toggle("skills")}
             >
               {onDevice ? (
-                <p className={styles.hint}>本机智能体用电脑上 CLI 自己的配置，平台的技能不下发。</p>
+                <p className={styles.hint}>{t("studio.localSkillsNote")}</p>
               ) : (
                 <>
-                  <p className={styles.hint}>让它按固定的方法完成某类工作</p>
+                  <p className={styles.hint}>{t("studio.skillsHint")}</p>
                   <SkillsSection
                     bare
                     skills={spec.skills}
@@ -1167,12 +1166,12 @@ export function AgentStudio({ agentId }: { agentId: string }) {
             </Group>
 
             <Group
-              title="工具"
-              summary={mcpPicked.length ? `已选 ${mcpPicked.length} 个` : "未添加"}
+              title={t("studio.tools")}
+              summary={mcpPicked.length ? t("studio.selectedCount", { count: mcpPicked.length }) : t("studio.notAdded")}
               open={open.tools!}
               onToggle={() => toggle("tools")}
             >
-              <p className={styles.hint}>连接外部系统，例如搜索网页、查询客户、创建工单</p>
+              <p className={styles.hint}>{t("studio.toolsHint")}</p>
               <McpToolsSection
                 bare
                 tools={(toolsQ.data?.data ?? []).filter((t) => t.kind === "mcp")}
@@ -1191,12 +1190,12 @@ export function AgentStudio({ agentId }: { agentId: string }) {
 
             {!cli && (
               <Group
-                title="协作智能体"
-                summary={spec.subagents.length ? spec.subagents.map((s) => s.name).join("、") : "未添加"}
+                title={t("studio.subAgents")}
+                summary={spec.subagents.length ? spec.subagents.map((s) => s.name).join(t("common.listSeparator")) : t("studio.notAdded")}
                 open={open.collab!}
                 onToggle={() => toggle("collab")}
               >
-                <p className={styles.hint}>遇到合适的子任务，交给这些智能体去完成</p>
+                <p className={styles.hint}>{t("studio.subAgentsHint")}</p>
                 <SubagentPicker
                   spec={spec}
                   agentId={agentId}
@@ -1208,12 +1207,12 @@ export function AgentStudio({ agentId }: { agentId: string }) {
             )}
 
             <Group
-              title="推荐问题"
-              summary={questions.length ? `${questions.length} 条` : "未添加"}
+              title={t("studio.suggested")}
+              summary={questions.length ? t("studio.suggestedCount", { count: questions.length }) : t("studio.notAdded")}
               open={open.questions!}
               onToggle={() => toggle("questions")}
             >
-              <p className={styles.hint}>首页选中它时显示在输入框下面，点一下填进输入框，不会直接发送</p>
+              <p className={styles.hint}>{t("studio.suggestedHint")}</p>
               <SuggestedQuestions
                 value={spec.suggested_questions}
                 readOnly={readOnly}
@@ -1223,8 +1222,8 @@ export function AgentStudio({ agentId }: { agentId: string }) {
 
             {botsQ.data?.enabled && (
               <Group
-                title="机器人"
-                summary={`已添加 ${botsQ.data.channels.filter((c) => c.bot).length} 个`}
+                title={t("common.bot")}
+                summary={t("studio.addedCount", { count: botsQ.data.channels.filter((c) => c.bot).length })}
                 open={open.bots!}
                 onToggle={() => toggle("bots")}
               >
@@ -1232,11 +1231,11 @@ export function AgentStudio({ agentId }: { agentId: string }) {
               </Group>
             )}
 
-            <Group title="高级设置" open={open.advanced!} onToggle={() => toggle("advanced")}>
+            <Group title={t("common.advancedSettings")} open={open.advanced!} onToggle={() => toggle("advanced")}>
               {!cli && (
                 <div style={{ marginBottom: 18 }}>
-                  <span className={styles.label}>执行前确认</span>
-                  <p className={styles.hint}>新对话的默认方式；对话时可以在允许的范围里切换</p>
+                  <span className={styles.label}>{t("studio.confirmMode")}</span>
+                  <p className={styles.hint}>{t("studio.confirmModeHint")}</p>
                   <Checkbox.Group
                     disabled={readOnly}
                     value={spec.approval.allowed_modes}
@@ -1260,7 +1259,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                       </Checkbox>
                     ))}
                   </Checkbox.Group>
-                  <span className={styles.label}>默认</span>
+                  <span className={styles.label}>{t("agent.default")}</span>
                   <Segmented
                     disabled={readOnly}
                     value={spec.approval.default_mode}
@@ -1274,28 +1273,28 @@ export function AgentStudio({ agentId }: { agentId: string }) {
               )}
 
               <div style={{ marginBottom: 18 }}>
-                <span className={styles.label}>访问权限</span>
+                <span className={styles.label}>{t("studio.dataAccess")}</span>
                 <div className={styles.choices}>
                   <Choice
                     checked={detail.auth_subject === "user"}
-                    title="以使用者的身份"
-                    desc="每个人只能经它访问自己本来就有权限的资料，适合个人助手"
+                    title={t("studio.asUser")}
+                    desc={t("studio.asUserHint")}
                     disabled={!isOwner || setSubject.isPending}
                     onClick={() => switchIdentity("user")}
                   />
                   <Choice
                     checked={detail.auth_subject === "agent"}
-                    title="以智能体自己的身份"
+                    title={t("studio.asAgent")}
                     desc={
                       onDevice
-                        ? "本机智能体不能选：它在使用者自己的电脑上运行，只能用使用者本人的权限"
-                        : "所有使用者拿到相同的结果，适合岗位型、流程型智能体"
+                        ? t("studio.asAgentLocal")
+                        : t("studio.asAgentHint")
                     }
                     disabled={!isOwner || setSubject.isPending || onDevice}
                     onClick={() => switchIdentity("agent")}
                   />
                 </div>
-                {!isOwner && <p className={styles.hint} style={{ marginTop: 6 }}>只有所有者能修改</p>}
+                {!isOwner && <p className={styles.hint} style={{ marginTop: 6 }}>{t("studio.ownerOnly")}</p>}
                 {detail.auth_subject === "agent" && <IdentityPanel agentId={detail.id} />}
                 {!onDevice && <CredentialSummaryLine agentId={detail.id} actsAsItself={detail.auth_subject === "agent"} />}
               </div>
@@ -1303,17 +1302,17 @@ export function AgentStudio({ agentId }: { agentId: string }) {
               <div className={styles.grid2}>
                 {!cli && (
                   <div>
-                    <span className={styles.label}>工作环境</span>
+                    <span className={styles.label}>{t("studio.environment")}</span>
                     <Input
                       disabled={readOnly}
                       value={spec.sandbox?.image ?? ""}
-                      placeholder="默认环境"
+                      placeholder={t("studio.defaultEnvironment")}
                       onChange={(e) => patch({ sandbox: { profile: spec.sandbox?.profile ?? "strict", image: e.target.value } })}
                     />
                   </div>
                 )}
                 <div>
-                  <span className={styles.label}>单次对话最多步数</span>
+                  <span className={styles.label}>{t("studio.maxSteps")}</span>
                   <InputNumber
                     style={{ width: "100%" }}
                     min={1}
@@ -1323,7 +1322,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                   />
                 </div>
                 <div>
-                  <span className={styles.label}>单次对话最多用量（token，不含缓存命中）</span>
+                  <span className={styles.label}>{t("studio.maxUsage")}</span>
                   <InputNumber
                     style={{ width: "100%" }}
                     min={1000}
@@ -1342,7 +1341,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
           <aside className={styles.preview}>
             <div className={styles.previewEmpty}>
               <Icon name="lock" size={24} />
-              <div style={{ marginTop: 8 }}>只有能编辑的人可以在这里试</div>
+              <div style={{ marginTop: 8 }}>{t("studio.editorsOnly")}</div>
             </div>
           </aside>
         ) : (
@@ -1352,7 +1351,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
 
       {dialog === "basic" && <BasicInfoModal detail={detail} onClose={() => setDialog(null)} />}
       {dialog === "share" && (
-        <Modal open title="共享" footer={null} width={640} onCancel={() => setDialog(null)}>
+        <Modal open title={t("share.share")} footer={null} width={640} onCancel={() => setDialog(null)}>
           <SharingPanel detail={detail} />
         </Modal>
       )}
@@ -1364,7 +1363,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
           onRestore={(raw, v) => {
             setSpec(raw as ResolvedSpec);
             setDialog(null);
-            message.success(`已恢复 v${v} 的配置为草稿，发布后生效`);
+            message.success(t("studio.restored", { version: v }));
           }}
         />
       )}
@@ -1399,21 +1398,21 @@ function SuggestedQuestions({
             value={q}
             disabled={readOnly}
             maxLength={limits?.suggested_question_chars}
-            placeholder="例如：整理本周的工作周报"
+            placeholder={t("studio.suggestedExample")}
             onChange={(e) => onChange(value.map((x, j) => (j === i ? e.target.value : x)))}
           />
-          {!readOnly && <Button onClick={() => onChange(value.filter((_, j) => j !== i))}>移除</Button>}
+          {!readOnly && <Button onClick={() => onChange(value.filter((_, j) => j !== i))}>{t("common.remove")}</Button>}
         </Space.Compact>
       ))}
       {!readOnly && (
         <div>
           <Button size="small" disabled={full} onClick={() => onChange([...value, ""])}>
-            + 添加
+            {t("studio.addOne")}
           </Button>
-          {limits != null && <span className={styles.hint} style={{ marginLeft: 8 }}>最多 {limits.max_suggested_questions} 条，空的不保存</span>}
+          {limits != null && <span className={styles.hint} style={{ marginLeft: 8 }}>{t("studio.suggestedLimit", { max: limits.max_suggested_questions })}</span>}
         </div>
       )}
-      {readOnly && value.length === 0 && <span className={styles.hint}>没有添加</span>}
+      {readOnly && value.length === 0 && <span className={styles.hint}>{t("studio.noneAdded")}</span>}
     </div>
   );
 }
@@ -1475,11 +1474,11 @@ function SubagentPicker({
           </span>
           <div className={styles.capText}>
             <b>{(sub.source_agent_id && names.get(sub.source_agent_id)) || sub.name}</b>
-            <div>{sub.description || "没有描述：主智能体不知道什么时候该交给它"}</div>
+            <div>{sub.description || t("studio.subAgentNoDescription")}</div>
           </div>
           {!readOnly && (
             <Button size="small" type="text" danger onClick={() => onChange(spec.subagents.filter((_, j) => j !== i))}>
-              移除
+              {t("common.remove")}
             </Button>
           )}
         </div>
@@ -1487,7 +1486,7 @@ function SubagentPicker({
       {!readOnly && (
         <Select
           style={{ width: "100%", marginTop: spec.subagents.length ? 10 : 0 }}
-          placeholder="添加一个已发布的智能体"
+          placeholder={t("studio.addPublishedAgent")}
           value={null}
           loading={adding}
           showSearch
@@ -1496,12 +1495,12 @@ function SubagentPicker({
           options={candidates
             .filter((a) => a.id !== agentId && !spec.subagents.some((s) => s.source_agent_id === a.id))
             .map((a) => ({ value: a.id, label: a.name }))}
-          notFoundContent="没有可添加的智能体"
+          notFoundContent={t("studio.noAgentsToAdd")}
         />
       )}
       {spec.subagents.length > 0 && (
         <p className={styles.hint} style={{ marginTop: 10 }}>
-          加入的是它现在的配置；之后它再修改，这里不会跟着变，需要时移除后重新添加。
+          {t("studio.subAgentSnapshot")}
         </p>
       )}
     </>

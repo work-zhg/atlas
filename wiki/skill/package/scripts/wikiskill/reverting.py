@@ -8,7 +8,7 @@ from .report import BUSY, SaveResult, link_of
 from .saving import TRIES, UNSURE, Saving
 from .stop import Stop
 from .tree import Changed, Entry
-from .workcopy import Pending, Pushed, WorkCopy, conversation
+from .workcopy import Pending, Pushed, WorkCopy, conversation, locale
 
 __all__ = ["Reverting"]
 
@@ -42,8 +42,9 @@ class Reverting:
                 edited_by=work.state.agent or None,
                 source=self._source,
                 conversation=conversation(),
+                locale=locale(),
             )
-            made = work.commit(tree, tip, undoing.render())
+            made = work.commit(tree, tip, undoing.render(locale()))
             work.save_state(pending=Pending(made, work.snapshot(), made))
             pushed = work.push(made)
             if pushed is Pushed.UNKNOWN:

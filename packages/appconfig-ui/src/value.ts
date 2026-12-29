@@ -1,3 +1,5 @@
+import { t } from "./i18n";
+
 export type ScalarKind = "string" | "int" | "float" | "bool";
 
 export type ValueType =
@@ -19,10 +21,10 @@ export function parseType(text: string): ValueType | null {
 }
 
 export const KIND_LABEL: Record<ScalarKind, string> = {
-  string: "文本",
-  int: "整数",
-  float: "小数",
-  bool: "开关",
+  string: t("kind.text"),
+  int: t("kind.integer"),
+  float: t("kind.decimal"),
+  bool: t("kind.switch"),
 };
 
 const INT = /^[-+]?\d+$/;
@@ -35,24 +37,24 @@ export function parseScalar(kind: ScalarKind, text: string): Checked<Scalar> {
     case "string":
       return { ok: true, value: text };
     case "bool":
-      return text === "true" || text === "false" ? { ok: true, value: text === "true" } : { ok: false, error: "请选择开或关" };
+      return text === "true" || text === "false" ? { ok: true, value: text === "true" } : { ok: false, error: t("value.chooseOnOff") };
     case "int": {
-      const t = text.trim();
-      if (!INT.test(t)) return { ok: false, error: "请输入整数" };
-      const n = Number(t);
-      return Number.isSafeInteger(n) ? { ok: true, value: n } : { ok: false, error: "数值过大" };
+      const one = text.trim();
+      if (!INT.test(one)) return { ok: false, error: t("value.enterInteger") };
+      const n = Number(one);
+      return Number.isSafeInteger(n) ? { ok: true, value: n } : { ok: false, error: t("value.tooLarge") };
     }
     case "float": {
-      const t = text.trim();
-      const n = Number(t);
-      return FLOAT.test(t) && Number.isFinite(n) ? { ok: true, value: n } : { ok: false, error: "请输入数字" };
+      const one = text.trim();
+      const n = Number(one);
+      return FLOAT.test(one) && Number.isFinite(n) ? { ok: true, value: n } : { ok: false, error: t("value.enterNumber") };
     }
   }
 }
 
 export function scalarLabel(kind: ScalarKind, value: Scalar): string {
-  if (kind === "bool") return value ? "开" : "关";
-  if (kind === "string" && value === "") return "（空）";
+  if (kind === "bool") return value ? t("value.on") : t("value.off");
+  if (kind === "string" && value === "") return t("value.empty");
   return String(value);
 }
 
@@ -65,7 +67,7 @@ function checkScalar(kind: ScalarKind, value: unknown, where: string): string | 
         : kind === "float"
           ? typeof value === "number" && Number.isFinite(value)
           : typeof value === "string";
-  return ok ? null : `${where}应为 ${kind}，实际为 ${JSON.stringify(value)}`;
+  return ok ? null : t("value.wrongKind", { where, kind, value: JSON.stringify(value) });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -75,21 +77,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export function checkValue(type: ValueType, value: unknown): string | null {
   switch (type.kind) {
     case "list":
-      if (!Array.isArray(value)) return `应为列表 list<${type.element}>`;
+      if (!Array.isArray(value)) return t("value.notList", { element: type.element });
       for (const [i, item] of value.entries()) {
-        const error = checkScalar(type.element, item, `第 ${i + 1} 项`);
+        const error = checkScalar(type.element, item, t("value.item", { index: i + 1 }));
         if (error) return error;
       }
       return null;
     case "map":
-      if (!isRecord(value)) return `应为映射 map<${type.element}>`;
+      if (!isRecord(value)) return t("value.notMap", { element: type.element });
       for (const [k, item] of Object.entries(value)) {
-        const error = checkScalar(type.element, item, `键 ${JSON.stringify(k)} 的值`);
+        const error = checkScalar(type.element, item, t("value.valueOfKey", { key: JSON.stringify(k) }));
         if (error) return error;
       }
       return null;
     default:
-      return checkScalar(type.kind, value, "值");
+      return checkScalar(type.kind, value, t("value.value"));
   }
 }
 

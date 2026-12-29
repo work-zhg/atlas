@@ -4,6 +4,7 @@ import { PersonAvatar } from "@atlas/ui";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { t } from "@/i18n";
 import { NODE_STATUS, RULE } from "@/lib/format";
 import { roleNames, stepNos } from "@/lib/structure";
 import type { NodeStatus, Structure } from "@/lib/types";
@@ -45,8 +46,8 @@ export function FlowGraph(p: Props) {
       <>
         <div className="nm">
           <StepNo n={no[id]} status={st?.status} />
-          <span className="grow ellipsis">{n.name || "（未命名）"}</span>
-          {st && st.round > 1 && <span className="rtag">第 {st.round} 轮</span>}
+          <span className="grow ellipsis">{n.name || t("graph.unnamed")}</span>
+          {st && st.round > 1 && <span className="rtag">{t("node.round", { round: st.round })}</span>}
         </div>
         {st ? (
           <>
@@ -55,7 +56,7 @@ export function FlowGraph(p: Props) {
             </div>
             <div className="whoexec">
               {st.agent && (
-                <span className="who ellipsis" title={`数字员工：${st.agent}`}>
+                <span className="who ellipsis" title={t("graph.agent", { agent: st.agent })}>
                   <PersonAvatar name={st.agent} size={16} digital />
                   <span className="ellipsis">{st.agent}</span>
                 </span>
@@ -65,7 +66,7 @@ export function FlowGraph(p: Props) {
                   <PersonAvatar name={u.name} size={16} />
                 </span>
               ))}
-              {!st.agent && !st.people?.length && <span className="faint">还没配人</span>}
+              {!st.agent && !st.people?.length && <span className="faint">{t("graph.noOne")}</span>}
             </div>
             {st.now && <div className="fnow">{st.now}</div>}
           </>
@@ -73,16 +74,16 @@ export function FlowGraph(p: Props) {
           <>
             <div className="whoexec">
               <Icon name="bot" size={13} />
-              <span className="ellipsis">{s.roles[n.exec_role] ?? (n.exec_role || "还没选")} 做</span>
+              <span className="ellipsis">{t("graph.does", { role: s.roles[n.exec_role] ?? (n.exec_role || t("graph.notChosen")) })}</span>
             </div>
             <div className="rv">
               {n.admit && (
-                <span className="rtag admit" title="准入评审：开始前审上一步交付的文件">
-                  准入 {roleNames(s, n.admit.roles) || "—"}
+                <span className="rtag admit" title={t("graph.admitNote")}>
+                  {t("graph.admit", { state: roleNames(s, n.admit.roles) || "—" })}
                 </span>
               )}
-              <span className="rtag exit" title={`准出评审：交付前审这一步的文件，${RULE[n.exit?.rule ?? "any"]}`}>
-                准出 {roleNames(s, n.exit?.roles) || "—"}
+              <span className="rtag exit" title={t("graph.exitNote", { rule: RULE[n.exit?.rule ?? "any"] })}>
+                {t("graph.exit", { state: roleNames(s, n.exit?.roles) || "—" })}
               </span>
             </div>
           </>
@@ -115,7 +116,7 @@ export function FlowGraph(p: Props) {
               box(step.id)
             ) : (
               <div className="par">
-                <span className="plabel">同时进行</span>
+                <span className="plabel">{t("graph.parallel")}</span>
                 {step.tracks.map((t, ti) => (
                   <div key={ti} className="track">
                     {t.nodes.map((id, j) => (

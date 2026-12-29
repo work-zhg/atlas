@@ -7,6 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Input, Modal, Select, Tag } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { MARKET_CATEGORIES } from "@/components/shell/AppShell";
 import { TemplateEditor } from "@/components/TemplateEditor";
 import { Icon, LoadError, Loading } from "@/components/ui";
@@ -17,7 +18,7 @@ import type { MarketCategory, MarketTemplate, Structure } from "@/lib/types";
 const BLANK: Structure = {
   roles: {},
   flow: [{ type: "node", id: "n1" }],
-  nodes: { n1: { name: "步骤 1", instructions: "", exec_role: "", admit: null, exit: { roles: [], rule: "any" } } },
+  nodes: { n1: { name: t("market.step1"), instructions: "", exec_role: "", admit: null, exit: { roles: [], rule: "any" } } },
 };
 
 export default function MarketEditor() {
@@ -28,8 +29,8 @@ export default function MarketEditor() {
 
   if (m.error) return <LoadError error={m.error} />;
   if (!m.data) return <Loading />;
-  const t = m.data;
-  if (t.draft === undefined) return <LoadError error={new ApiError(403, "FORBIDDEN", "只有运营管理员能编辑流程市场的模板")} />;
+  const one = m.data;
+  if (one.draft === undefined) return <LoadError error={new ApiError(403, "FORBIDDEN", t("market.opsOnly"))} />;
 
   const save = async (structure: Structure) => {
     const r = await api.put(`/market/${id}/draft`, { structure });
@@ -43,41 +44,41 @@ export default function MarketEditor() {
   return (
     <>
       <TemplateEditor
-        key={t.id}
-        title={t.name}
-        backHref={`/market/${t.id}`}
-        structure={t.draft ?? t.structure ?? BLANK}
-        nextVersion={t.latest_version + 1}
+        key={one.id}
+        title={one.name}
+        backHref={`/market/${one.id}`}
+        structure={one.draft ?? one.structure ?? BLANK}
+        nextVersion={one.latest_version + 1}
         save={save}
         publish={publish}
-        roleHint="角色只是占位：租户拷贝后在项目配置里分配成员和数字员工"
-        publishHint={`发布后：各租户在流程市场看到 v${t.latest_version + 1}，之后拷贝的拿到这一版；已经拷走的是租户自己的，不受影响${t.status === "draft" ? "。这是第一个版本，发布即上架" : ""}`}
+        roleHint={t("market.rolesNote")}
+        publishHint={t("market.publishNote", { version: one.latest_version + 1, more: one.status === "draft" ? t("market.firstVersion") : "" })}
         tags={
           <>
-            <Tag color="purple">流程市场</Tag>
-            {t.latest_version > 0 && <Tag>v{t.latest_version}</Tag>}
+            <Tag color="purple">{t("market.title")}</Tag>
+            {one.latest_version > 0 && <Tag>v{one.latest_version}</Tag>}
             <Button size="small" type="text" icon={<Icon name="pencil" size={13} />} onClick={() => setMeta(true)}>
-              基本信息
+              {t("common.basicInfo")}
             </Button>
           </>
         }
       />
-      {meta && <MetaModal t={t} onClose={() => setMeta(false)} />}
+      {meta && <MetaModal t={one} onClose={() => setMeta(false)} />}
     </>
   );
 }
 
-function MetaModal({ t, onClose }: { t: MarketTemplate; onClose: () => void }) {
+function MetaModal({ t: one, onClose }: { t: MarketTemplate; onClose: () => void }) {
   const { message } = App.useApp();
   const qc = useQueryClient();
-  const [name, setName] = useState(t.name);
-  const [category, setCategory] = useState<MarketCategory>(t.category);
-  const [description, setDescription] = useState(t.description ?? "");
-  const [who, setWho] = useState(t.who ?? "");
-  const [color, setColor] = useState(t.color ?? "");
+  const [name, setName] = useState(one.name);
+  const [category, setCategory] = useState<MarketCategory>(one.category);
+  const [description, setDescription] = useState(one.description ?? "");
+  const [who, setWho] = useState(one.who ?? "");
+  const [color, setColor] = useState(one.color ?? "");
   const ok = async () => {
     try {
-      await api.put(`/market/${t.id}/draft`, { name: name.trim(), category, description, who, color: color || null });
+      await api.put(`/market/${one.id}/draft`, { name: name.trim(), category, description, who, color: color || null });
       await qc.invalidateQueries({ queryKey: ["market"] });
       onClose();
     } catch (e) {
@@ -85,13 +86,13 @@ function MetaModal({ t, onClose }: { t: MarketTemplate; onClose: () => void }) {
     }
   };
   return (
-    <Modal open title="基本信息" onCancel={onClose} onOk={() => void ok()} okText="保存" okButtonProps={{ disabled: !name.trim() }}>
+    <Modal open title={t("common.basicInfo")} onCancel={onClose} onOk={() => void ok()} okText={t("common.save")} okButtonProps={{ disabled: !name.trim() }}>
       <div className="col" style={{ gap: 10 }}>
-        <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={64} placeholder="名称" />
+        <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={64} placeholder={t("common.name")} />
         <Select value={category} onChange={setCategory} options={MARKET_CATEGORIES.filter((c) => c.key !== "all").map((c) => ({ value: c.key, label: c.label }))} />
-        <Input value={who} onChange={(e) => setWho(e.target.value)} maxLength={64} placeholder="适合谁，如：研发团队" />
-        <Input.TextArea value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} autoSize={{ minRows: 3 }} placeholder="说明" />
-        <Input value={color} onChange={(e) => setColor(e.target.value)} maxLength={16} placeholder="卡片颜色，如 #6366f1（可选）" />
+        <Input value={who} onChange={(e) => setWho(e.target.value)} maxLength={64} placeholder={t("market.whoExample")} />
+        <Input.TextArea value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} autoSize={{ minRows: 3 }} placeholder={t("common.notes")} />
+        <Input value={color} onChange={(e) => setColor(e.target.value)} maxLength={16} placeholder={t("market.colorExample")} />
       </div>
     </Modal>
   );

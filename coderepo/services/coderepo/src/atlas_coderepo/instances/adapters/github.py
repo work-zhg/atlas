@@ -13,6 +13,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from ...errors import Conflict, Invalid, NotFound
+from ...i18n import t
 from ..host import (
     PROJECTS_PAGE,
     HostGroup,
@@ -48,7 +49,7 @@ _REQUIRED = {"members": "write", "administration": "write"}
 def github_org(base_url: str) -> str:
     path = urlsplit(base_url).path.strip("/")
     if not path or "/" in path:
-        raise Invalid("BAD_GITHUB_URL", "GitHub 实例的地址要写成 https://github.com/{组织}")
+        raise Invalid("BAD_GITHUB_URL", t("github.badUrl"))
     return path
 
 
@@ -65,11 +66,9 @@ def app_jwt(app_id: int, private_key_pem: str, now: float | None = None) -> str:
     try:
         key = serialization.load_pem_private_key(private_key_pem.encode(), password=None)
     except (ValueError, TypeError) as exc:
-        raise Invalid(
-            "BAD_GITHUB_KEY", "GitHub App 的私钥读不出来：要 PEM 格式的 RSA 私钥"
-        ) from exc
+        raise Invalid("BAD_GITHUB_KEY", t("github.keyUnreadable")) from exc
     if not isinstance(key, rsa.RSAPrivateKey):
-        raise Invalid("BAD_GITHUB_KEY", "GitHub App 的私钥要是 RSA 私钥")
+        raise Invalid("BAD_GITHUB_KEY", t("github.keyNotRsa"))
     issued = int(now if now is not None else time.time()) - 60
     header = _b64(json.dumps({"alg": "RS256", "typ": "JWT"}).encode())
     payload = _b64(json.dumps({"iat": issued, "exp": issued + 540, "iss": str(app_id)}).encode())
@@ -147,9 +146,7 @@ class GitHubHost(HttpHost):
                 auth=self._app_auth(),
             )
             if r.status_code == 404:
-                raise NotFound(
-                    "GITHUB_INSTALLATION_NOT_FOUND", "GitHub 上没有这个 App 安装：检查安装号"
-                )
+                raise NotFound("GITHUB_INSTALLATION_NOT_FOUND", t("github.installationMissing"))
             if r.status_code >= 400:
                 raise self.rejected(r)
             token = str(r.json()["token"])
@@ -159,12 +156,12 @@ class GitHubHost(HttpHost):
     async def _login(self, user_id: str) -> str:
         u = await self.user(user_id)
         if u is None:
-            raise NotFound("REMOTE_USER_NOT_FOUND", "GitHub 上没有这个用户")
+            raise NotFound("REMOTE_USER_NOT_FOUND", t("github.userMissing"))
         return u.username
 
     async def _repo(self, ref: ProjectRef) -> dict[str, Any]:
         if ref.kind is not ProjectKind.PROJECT:
-            raise NotFound("NOT_FOUND_ON_INSTANCE", "GitHub 只有仓库，没有群组")
+            raise NotFound("NOT_FOUND_ON_INSTANCE", t("github.noGroups"))
         return dict(await self.get_json(f"/repositories/{quote(ref.id, safe='')}"))
 
     async def info(self) -> HostInfo:
@@ -172,25 +169,23 @@ class GitHubHost(HttpHost):
             "GET", f"/app/installations/{self._installation_id}", auth=self._app_auth()
         )
         if r.status_code == 404:
-            raise NotFound(
-                "GITHUB_INSTALLATION_NOT_FOUND", "GitHub 上没有这个 App 安装：检查安装号"
-            )
+            raise NotFound("GITHUB_INSTALLATION_NOT_FOUND", t("github.installationMissing"))
         if r.status_code >= 400:
             raise self.rejected(r)
         inst = r.json()
         account = (inst.get("account") or {}).get("login") or ""
         perms = inst.get("permissions") or {}
-        problems = []
+        problems: list[str] = []
         if account.lower() != self.org.lower():
-            problems.append(f"这个 App 安装在 {account} 上，不是组织 {self.org}")
+            problems.append(t("github.wrongAccount", account=account, org=self.org))
         for name, need in _REQUIRED.items():
             if perms.get(name) != need:
-                problems.append(f"App 缺「{name}」{need} 权限")
+                problems.append(t("github.permissionMissing", name=name, need=need))
         await self._auth_headers()
         host = urlsplit(self.base_url).hostname or "github.com"
         return HostInfo(
             kind=self.kind,
-            version=f"GitHub 组织 {self.org}",
+            version=f"GitHub · {self.org}",
             holder=f"App {inst.get('app_slug') or self._app_id}",
             is_admin=not problems,
             scopes=sorted(f"{k}:{v}" for k, v in perms.items()),
@@ -222,7 +217,9 @@ class GitHubHost(HttpHost):
     async def invite(self, username: str) -> HostUser:
         r = await self.request("GET", f"/users/{quote(username, safe='')}")
         if r.status_code == 404:
-            raise NotFound("REMOTE_USER_NOT_FOUND", f"GitHub 上没有用户 {username}：请对方先注册")
+            raise NotFound(
+                "REMOTE_USER_NOT_FOUND", t("github.userNotRegistered", username=username)
+            )
         if r.status_code >= 400:
             raise self.rejected(r)
         user = _user(r.json())
@@ -234,7 +231,7 @@ class GitHubHost(HttpHost):
         if r.status_code == 422:
             text = error_text(r).lower()
             if "already" not in text:
-                raise Invalid("INSTANCE_REJECTED", f"GitHub 拒绝了邀请：{error_text(r)}")
+                raise Invalid("INSTANCE_REJECTED", t("github.inviteRejected", error=error_text(r)))
         elif r.status_code >= 400:
             raise self.rejected(r)
         return user
@@ -374,7 +371,7 @@ class GitHubHost(HttpHost):
         self, ref: ProjectRef, user_id: str, role: str, expires_on: date | None
     ) -> None:
         if role not in _PERMISSION_OF:
-            raise Invalid("UNKNOWN_ROLE", f"GitHub 没有这个仓库角色：{role}")
+            raise Invalid("UNKNOWN_ROLE", t("github.roleUnknown", role=role))
         repo = await self._repo(ref)
         login = await self._login(user_id)
         r = await self.request(
@@ -391,7 +388,7 @@ class GitHubHost(HttpHost):
         if await self.member(ref, user_id, effective=False) is None:
             raise Conflict(
                 "NOT_DIRECT_MEMBER",
-                "他不是这个仓库的直接协作者：团队、组织来的权限要到 GitHub 组织上改",
+                t("github.notCollaborator"),
             )
         r = await self.request(
             "DELETE", f"/repos/{repo['full_name']}/collaborators/{quote(login, safe='')}"

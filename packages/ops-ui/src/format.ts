@@ -1,7 +1,9 @@
+import { t } from "./i18n";
+
 export { date as day, dateTime } from "@atlas/ui";
 
 export function bytes(n: number | null | undefined): string {
-  if (n === null || n === undefined) return "不限";
+  if (n === null || n === undefined) return t("common.unlimited");
   if (n < 1024) return `${n} B`;
   const units = ["KB", "MB", "GB", "TB"];
   let v = n / 1024;
@@ -14,7 +16,7 @@ export function bytes(n: number | null | undefined): string {
 }
 
 export function limit(n: number | null | undefined): string {
-  return n === null || n === undefined ? "不限" : String(n);
+  return n === null || n === undefined ? t("common.unlimited") : String(n);
 }
 
 export const GB = 1024 * 1024 * 1024;

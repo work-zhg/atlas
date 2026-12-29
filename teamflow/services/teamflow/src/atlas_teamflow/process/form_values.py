@@ -4,7 +4,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, TypedDict
 
+from atlas_base import joined
+
 from ..errors import Invalid
+from ..i18n import t
 from ..structure.form import (
     START,
     AtNode,
@@ -112,7 +115,7 @@ def raise_violations(bad: list[Violation]) -> None:
     if bad:
         raise Invalid(
             "FORM_INVALID",
-            "；".join(v.message for v in bad[:5]) + ("…" if len(bad) > 5 else ""),
+            joined([*(v.message for v in bad[:5]), *(["…"] if len(bad) > 5 else [])]),
             violations=[v.json() for v in bad],
         )
 
@@ -137,7 +140,7 @@ class FormValues:
         spec = form.spec
         values, bad = spec.resolve(raw, people=people.by_account)
         bad += [
-            Violation(f.label, "value", f"「{f.label}」发起后才能选：那时流程空间还是空的")
+            Violation(f.label, "value", t("form.chooseAfterStart", field=f.label))
             for f in spec.fields
             if f.type == "file" and not empty(values.get(f.key))
         ]

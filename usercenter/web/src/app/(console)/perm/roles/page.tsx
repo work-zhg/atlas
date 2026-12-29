@@ -6,6 +6,7 @@ import { App, Button, Card, Empty, Select, Spin, Tag } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 
+import { t } from "@/i18n";
 import { AppIcon } from "@/components/common";
 import { useAllRoles } from "@/components/grantPickers";
 import { RoleDetail, RoleForm } from "@/components/roles";
@@ -43,12 +44,12 @@ function RolesInner() {
   return (
     <>
       <PageHead
-        title="角色"
-        sub="角色属于应用：一组操作权限与可见菜单。授给人、部门或放进岗位后生效。"
+        title={t("role.title")}
+        sub={t("role.about")}
         extra={
           can("role:manage") && (
             <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setForm({ open: true, mode: "new" })}>
-              新建角色
+              {t("role.new")}
             </Button>
           )
         }
@@ -59,7 +60,7 @@ function RolesInner() {
             <Select
               allowClear
               style={{ width: "100%" }}
-              placeholder="全部应用"
+              placeholder={t("app.all")}
               value={appFilter}
               onChange={setApp}
               options={(apps.data ?? []).map((a) => ({ value: a.id, label: a.name }))}
@@ -79,11 +80,11 @@ function RolesInner() {
                     <div className="uc-grow">
                       <div className="uc-row" style={{ gap: 6 }}>
                         <b style={{ fontSize: 13.5 }}>{r.name}</b>
-                        {(r.is_builtin || r.shared) && <Tag style={{ marginInlineEnd: 0 }}>内置</Tag>}
+                        {(r.is_builtin || r.shared) && <Tag style={{ marginInlineEnd: 0 }}>{t("common.builtIn")}</Tag>}
                       </div>
                       <div className="uc-sub uc-mono">{r.code}</div>
                     </div>
-                    <span className="uc-sub uc-nw">{r.holder_count ?? 0} 人</span>
+                    <span className="uc-sub uc-nw">{t("role.holderCount", { count: r.holder_count ?? 0 })}</span>
                   </button>
                 ))}
               </div>
@@ -101,7 +102,7 @@ function RolesInner() {
         ) : (
           <Card>
             <ErrorBox error={all.error} onRetry={() => void all.refetch()} />
-            {all.isSuccess && <Empty description="还没有角色：先在应用的「操作」里登记操作，再新建角色" />}
+            {all.isSuccess && <Empty description={t("role.none")} />}
           </Card>
         )}
       </div>
@@ -116,7 +117,7 @@ function RolesInner() {
             qc.invalidateQueries({ queryKey: ["roles"] });
             qc.invalidateQueries({ queryKey: ["app", appId] });
             setSel(id);
-            message.success("已保存");
+            message.success(t("common.saved"));
           }}
         />
       )}

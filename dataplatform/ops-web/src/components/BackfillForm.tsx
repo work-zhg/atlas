@@ -6,6 +6,7 @@ import { App, Checkbox, DatePicker, Form, Input, Select } from "antd";
 import type { Dayjs } from "dayjs";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { pipeline } from "@/lib/api";
 import { LAYER, useOverview, useTables } from "@/lib/pipeline";
 
@@ -31,7 +32,7 @@ export function BackfillForm({ onClose }: { onClose: () => void }) {
     try {
       await pipeline.post("/pipeline/backfills", { ...v, date_from: from.format("YYYY-MM-DD"), date_to: to.format("YYYY-MM-DD") });
       await qc.invalidateQueries({ queryKey: ["pipeline"] });
-      message.success("补数任务已提交");
+      message.success(t("backfill.submitted"));
       onClose();
     } catch (e) {
       setError(e);
@@ -41,25 +42,25 @@ export function BackfillForm({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <FormDrawer title="补数" okText="提交" busy={busy} onClose={onClose} onSubmit={() => form.submit()}>
+    <FormDrawer title={t("run.backfill")} okText={t("common.submit")} busy={busy} onClose={onClose} onSubmit={() => form.submit()}>
       <ErrorBox error={error ?? tables.error} />
       <Form form={form} layout="vertical" initialValues={{ with_downstream: true }} onFinish={(v) => void submit(v)}>
-        <Form.Item name="range" label="业务日期" rules={[{ required: true, message: "请选择业务日期" }]}>
+        <Form.Item name="range" label={t("run.bizDate")} rules={[{ required: true, message: t("backfill.enterDates") }]}>
           <DatePicker.RangePicker style={{ width: "100%" }} disabledDate={(d) => !!overview && d.format("YYYY-MM-DD") > overview.due} />
         </Form.Item>
-        <Form.Item name="tasks" label="数据表" rules={[{ required: true, message: "请选择数据表" }]}>
+        <Form.Item name="tasks" label={t("table.title")} rules={[{ required: true, message: t("backfill.enterTables") }]}>
           <Select
             mode="multiple"
             optionFilterProp="label"
-            placeholder="选择数据表"
+            placeholder={t("backfill.chooseTables")}
             loading={tables.isLoading}
-            options={(tables.data?.data ?? []).map((t) => ({ value: t.code, label: `${t.title}（${LAYER[t.layer]}）` }))}
+            options={(tables.data?.data ?? []).map((one) => ({ value: one.code, label: t("table.withLayer", { title: one.title, layer: LAYER[one.layer] }) }))}
           />
         </Form.Item>
         <Form.Item name="with_downstream" valuePropName="checked">
-          <Checkbox>同时重新计算下游表</Checkbox>
+          <Checkbox>{t("backfill.downstream")}</Checkbox>
         </Form.Item>
-        <Form.Item name="reason" label="原因" rules={[{ required: true, whitespace: true, message: "请输入原因" }]}>
+        <Form.Item name="reason" label={t("common.reason")} rules={[{ required: true, whitespace: true, message: t("backfill.enterReason") }]}>
           <Input.TextArea rows={2} maxLength={500} />
         </Form.Item>
       </Form>

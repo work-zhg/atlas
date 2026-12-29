@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { t } from "@/i18n";
 import { type AgentEditor, agentEditingApi } from "@/api/agents";
 
 const HEARTBEAT_MS = 20_000;
@@ -31,6 +32,6 @@ export function useCoEditors(agentId: string, enabled: boolean): AgentEditor[] {
 }
 
 export function coEditorsText(editors: AgentEditor[]): string {
-  const names = editors.slice(0, 2).map((e) => e.name).join("、");
-  return editors.length > 2 ? `${names} 等 ${editors.length} 人也在编辑` : `${names} 也在编辑`;
+  const names = editors.slice(0, 2).map((e) => e.name).join(t("common.listSeparator"));
+  return editors.length > 2 ? t("editors.others", { names, count: editors.length }) : t("editors.some", { names });
 }

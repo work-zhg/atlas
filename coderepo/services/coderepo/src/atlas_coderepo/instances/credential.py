@@ -27,7 +27,7 @@ class HostCredential:
         github_installation_id: int | None = None,
     ) -> HostCredential:
         if github_app_id is not None:
-            hint = f"{info.holder} · 安装 {github_installation_id}"
+            hint = f"{info.holder} · #{github_installation_id}"
         else:
             hint = f"{info.holder} ••••{secret[-4:]}"
         day = info.expires_at

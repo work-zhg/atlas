@@ -1,8 +1,9 @@
 "use client";
 
-import { DataTable } from "@atlas/ui";
+import { DataTable, Rich } from "@atlas/ui";
 import { Button, Input, InputNumber, Select, Tooltip } from "antd";
 
+import { t } from "./i18n";
 import { FormField, MONO, Muted, SectionTitle } from "./fields";
 import type { GwEffect, GwRestMapping, GwRestParam } from "./types";
 
@@ -52,16 +53,16 @@ export function RestMappingFields({
     setMapping({ ...mapping, params: mapping.params.map((p, j) => (j === i ? { ...p, ...patch } : p)) });
   return (
     <>
-      <SectionTitle>请求映射</SectionTitle>
+      <SectionTitle>{t("rest.mapping")}</SectionTitle>
       <div style={{ display: "grid", gridTemplateColumns: "140px 1fr", gap: 12 }}>
         <FormField label="Method">
           <Select value={mapping.method} onChange={(method) => setMapping({ ...mapping, method })} options={REST_METHODS.map((m) => ({ value: m, label: m }))} />
         </FormField>
         <FormField
-          label="路径"
+          label={t("common.path")}
           hint={
             <>
-              相对 Base URL <code>{baseUrl}</code>；<code>{"{id}"}</code> 这样的占位符取位置为 path 的参数
+              <Rich>{t.rich("rest.pathHint", { baseUrl: <code>{baseUrl}</code>, example: <code>{"{id}"}</code> })}</Rich>
             </>
           }
         >
@@ -72,47 +73,47 @@ export function RestMappingFields({
         inset
         rowKey="i"
         dataSource={mapping.params.map((p, i) => ({ ...p, i }))}
-        empty="没有参数"
+        empty={t("rest.noParams")}
         columns={[
-          { title: "参数", width: 140, render: (_, p) => <Input size="small" value={p.name} onChange={(e) => setParam(p.i, { name: e.target.value.trim() })} /> },
+          { title: t("common.parameter"), width: 140, render: (_, p) => <Input size="small" value={p.name} onChange={(e) => setParam(p.i, { name: e.target.value.trim() })} /> },
           {
-            title: "位置",
+            title: t("auth.where"),
             width: 96,
             render: (_, p) => (
               <Select size="small" style={{ width: "100%" }} value={p.in} onChange={(v) => setParam(p.i, { in: v })} options={PARAM_IN.map((x) => ({ value: x, label: x }))} />
             ),
           },
           {
-            title: "类型",
+            title: t("common.type"),
             width: 104,
             render: (_, p) => (
               <Select size="small" style={{ width: "100%" }} value={p.type} onChange={(v) => setParam(p.i, { type: v })} options={PARAM_TYPES.map((x) => ({ value: x, label: x }))} />
             ),
           },
           {
-            title: "必填",
+            title: t("common.required"),
             width: 50,
             render: (_, p) => (
               <input type="checkbox" checked={p.required || p.in === "path"} disabled={p.in === "path"} onChange={(e) => setParam(p.i, { required: e.target.checked })} />
             ),
           },
           {
-            title: "上游字段",
+            title: t("rest.upstreamField"),
             width: 110,
             render: (_, p) => (
-              <Tooltip title="发给上游时用的名字，缺省同参数名；$ = 整个请求体">
-                <Input size="small" value={p.field === p.name ? "" : p.field} placeholder="同参数名" onChange={(e) => setParam(p.i, { field: e.target.value.trim() || p.name })} />
+              <Tooltip title={t("rest.upstreamHint")}>
+                <Input size="small" value={p.field === p.name ? "" : p.field} placeholder={t("rest.sameName")} onChange={(e) => setParam(p.i, { field: e.target.value.trim() || p.name })} />
               </Tooltip>
             ),
           },
-          { title: "固定值", width: 110, render: (_, p) => <Input size="small" value={p.fixed} placeholder="—" onChange={(e) => setParam(p.i, { fixed: e.target.value })} /> },
-          { title: "说明（给模型看）", render: (_, p) => <Input size="small" value={p.description} onChange={(e) => setParam(p.i, { description: e.target.value })} /> },
+          { title: t("rest.fixedValue"), width: 110, render: (_, p) => <Input size="small" value={p.fixed} placeholder="—" onChange={(e) => setParam(p.i, { fixed: e.target.value })} /> },
+          { title: t("rest.forModel"), render: (_, p) => <Input size="small" value={p.description} onChange={(e) => setParam(p.i, { description: e.target.value })} /> },
           {
             title: "",
             width: 50,
             render: (_, p) => (
               <Button size="small" type="link" danger onClick={() => setMapping({ ...mapping, params: mapping.params.filter((_x, j) => j !== p.i) })}>
-                删除
+                {t("common.delete")}
               </Button>
             ),
           },
@@ -128,20 +129,20 @@ export function RestMappingFields({
             })
           }
         >
-          ＋ 添加参数
+          {t("rest.addParam")}
         </Button>
-        <Muted>填了固定值的参数每次都按固定值调用，模型看不到它</Muted>
+        <Muted>{t("rest.fixedHint")}</Muted>
       </div>
-      <SectionTitle>结果</SectionTitle>
+      <SectionTitle>{t("common.result")}</SectionTitle>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-        <FormField label="只取响应里的字段（可选）" hint="JSONPath，如 $.items；不填返回整个响应体">
+        <FormField label={t("rest.pick")} hint={t("rest.pickHint")}>
           <Input value={mapping.pick} onChange={(e) => setMapping({ ...mapping, pick: e.target.value.trim() })} placeholder="$.items" style={{ fontFamily: MONO }} />
         </FormField>
-        <FormField label="结果上限（KB）" hint="超过截断，并在结果里注明">
+        <FormField label={t("rest.maxResult")} hint={t("rest.maxResultHint")}>
           <InputNumber min={1} max={1024} value={mapping.limit_kb} onChange={(v) => setMapping({ ...mapping, limit_kb: v ?? 32 })} />
         </FormField>
       </div>
-      <Muted>非 2xx 响应作为工具错误返回（isError = true，带状态码和响应摘要）。</Muted>
+      <Muted>{t("rest.errorHint")}</Muted>
     </>
   );
 }

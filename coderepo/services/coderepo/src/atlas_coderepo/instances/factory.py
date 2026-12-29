@@ -10,6 +10,7 @@ from atlas_kmsclient import KmsClient, KmsError, KmsErrorKind
 from atlas_netguard import AddressGuard, pin
 
 from ..errors import InstanceFailed, Invalid, NotSupported, Unavailable
+from ..i18n import t
 from .adapters import (
     GiteaFiles,
     GiteaHost,
@@ -59,11 +60,9 @@ class HostFactory:
             return (await self._kms.decrypt(instance.credential_kms)).get_secret_value()
         except KmsError as exc:
             if exc.kind is KmsErrorKind.UNAVAILABLE:
-                raise Unavailable("KMS_UNAVAILABLE", "密钥管理服务暂时连不上，请稍后重试") from exc
+                raise Unavailable("KMS_UNAVAILABLE", t("kms.unavailable")) from exc
             logger.warning("解不开实例的凭据：%s", exc.message)
-            raise InstanceFailed(
-                "KMS_REJECTED", "解不开这个实例的凭据，请实例管理员重新填一次令牌"
-            ) from exc
+            raise InstanceFailed("KMS_REJECTED", t("instance.badCredential")) from exc
 
     def _reporter(self, instance: Instance) -> HealthReport | None:
         sink = self.health_sink
@@ -94,7 +93,7 @@ class HostFactory:
         if instance.provided:
             return await self.platform(instance)
         if instance.host_kind is not HostKind.GITEA:
-            raise NotSupported(f"还不能读写 {instance.host_kind.label} 上的文件")
+            raise NotSupported(t("host.filesUnsupported", label=instance.host_kind.label))
         return GiteaFiles(
             self._http,
             base_url=instance.base_url,
@@ -121,7 +120,7 @@ class HostFactory:
         if kind is HostKind.GITEA:
             return GiteaHost(self._http, base_url=base_url, token=secret, **common)
         if not github_app_id or not github_installation_id:
-            raise Invalid("GITHUB_APP_REQUIRED", "GitHub 实例要填 App id 和安装号")
+            raise Invalid("GITHUB_APP_REQUIRED", t("github.idsRequired"))
         return GitHubHost(
             self._http,
             base_url=base_url,

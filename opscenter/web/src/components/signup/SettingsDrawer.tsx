@@ -7,6 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { App, Collapse, Form, Input, InputNumber, Select } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { type SetupSelection, SetupSwitches, useSetupItems } from "@/components/setup";
 import { useApps, useDefaultQuotas } from "@/lib/hooks";
 import type { SignupSettings } from "@/lib/types";
@@ -22,7 +23,7 @@ interface SettingsForm {
   terms_url: string;
 }
 
-const required = [{ required: true, message: "必填" }];
+const required = [{ required: true, message: t("common.required") }];
 const full = { width: "100%" };
 
 export function SettingsDrawer({ settings: s, onClose }: { settings: SignupSettings; onClose: () => void }) {
@@ -51,12 +52,12 @@ export function SettingsDrawer({ settings: s, onClose }: { settings: SignupSetti
         version: s.version,
       });
       await qc.invalidateQueries({ queryKey: ["signup-settings"] });
-      message.success("已保存，对新注册的企业生效");
+      message.success(t("signup.saved"));
       onClose();
     } catch (e) {
       if (e instanceof ApiError && e.code === "VERSION_CONFLICT") {
         await qc.invalidateQueries({ queryKey: ["signup-settings"] });
-        message.warning("注册设置已被其他人修改，请重新打开后编辑");
+        message.warning(t("signup.conflictReopen"));
         onClose();
       } else setError(e);
     } finally {
@@ -66,7 +67,7 @@ export function SettingsDrawer({ settings: s, onClose }: { settings: SignupSetti
 
   return (
     <FormDrawer
-      title="注册设置"
+      title={t("signup.settings")}
       width={640}
       busy={busy}
       disabled={!admin}
@@ -89,32 +90,32 @@ export function SettingsDrawer({ settings: s, onClose }: { settings: SignupSetti
         }}
         onFinish={(v) => void save(v)}
       >
-        <Form.Item name="blocked_apps" label="停用的应用">
+        <Form.Item name="blocked_apps" label={t("open.disabledApps")}>
           <Select
             mode={optional.length ? "multiple" : "tags"}
             allowClear
             optionFilterProp="label"
-            placeholder="不选则全部可用"
+            placeholder={t("open.allApps")}
             options={optional.map((a) => ({ value: a.code!, label: a.name }))}
           />
         </Form.Item>
         <div className="ops-cols-2">
-          <Form.Item name="valid_days" label="试用期">
-            <InputNumber min={1} max={3650} style={full} placeholder="不限" suffix="天" />
+          <Form.Item name="valid_days" label={t("signup.trial")}>
+            <InputNumber min={1} max={3650} style={full} placeholder={t("common.unlimited")} suffix={t("unit.days")} />
           </Form.Item>
-          <Form.Item name="max_users" label="人数上限">
-            <InputNumber min={1} style={full} placeholder="不限" suffix="人" />
+          <Form.Item name="max_users" label={t("open.seats")}>
+            <InputNumber min={1} style={full} placeholder={t("common.unlimited")} suffix={t("unit.people")} />
           </Form.Item>
         </div>
         <div className="ops-cols-3">
-          <Form.Item name="signups_per_day" label="每日注册上限" tooltip="填 0 时暂停注册" rules={required}>
-            <InputNumber min={0} style={full} suffix="个" />
+          <Form.Item name="signups_per_day" label={t("signup.dailyLimit")} tooltip={t("signup.zeroPauses")} rules={required}>
+            <InputNumber min={0} style={full} suffix={t("unit.items")} />
           </Form.Item>
-          <Form.Item name="submits_per_ip_hour" label="单 IP 每小时注册" rules={required}>
-            <InputNumber min={1} style={full} suffix="次" />
+          <Form.Item name="submits_per_ip_hour" label={t("signup.ipHourly")} rules={required}>
+            <InputNumber min={1} style={full} suffix={t("unit.times")} />
           </Form.Item>
-          <Form.Item name="checks_per_ip_minute" label="单 IP 每分钟查询" tooltip="查询企业代码是否可用的次数" rules={required}>
-            <InputNumber min={1} style={full} suffix="次" />
+          <Form.Item name="checks_per_ip_minute" label={t("signup.ipLookups")} tooltip={t("signup.lookupNote")} rules={required}>
+            <InputNumber min={1} style={full} suffix={t("unit.times")} />
           </Form.Item>
         </div>
         <Collapse
@@ -122,7 +123,7 @@ export function SettingsDrawer({ settings: s, onClose }: { settings: SignupSetti
           items={[
             {
               key: "quota",
-              label: "配额",
+              label: t("tenant.quota"),
               forceRender: true,
               children: defaults.systems.map((sy) => (
                 <QuotaEditor
@@ -143,7 +144,7 @@ export function SettingsDrawer({ settings: s, onClose }: { settings: SignupSetti
             },
             {
               key: "setup",
-              label: "初始化内容",
+              label: t("open.setup"),
               forceRender: true,
               children: (
                 <>
@@ -156,14 +157,14 @@ export function SettingsDrawer({ settings: s, onClose }: { settings: SignupSetti
             },
             {
               key: "more",
-              label: "企业代码与服务条款",
+              label: t("signup.codesAndTerms"),
               forceRender: true,
               children: (
                 <>
-                  <Form.Item name="reserved_codes" label="保留的企业代码" tooltip={`系统已保留：${s.builtin_reserved_codes.join("、")}`}>
-                    <Select mode="tags" tokenSeparators={[",", " ", "，"]} placeholder="输入后按回车添加" />
+                  <Form.Item name="reserved_codes" label={t("signup.reserved")} tooltip={t("signup.builtInReserved", { codes: s.builtin_reserved_codes.join(t("common.listSeparator")) })}>
+                    <Select mode="tags" tokenSeparators={[",", " ", t("models.join")]} placeholder={t("signup.enterToAdd")} />
                   </Form.Item>
-                  <Form.Item name="terms_url" label="服务条款链接" tooltip="填写后，注册时需勾选同意服务条款">
+                  <Form.Item name="terms_url" label={t("signup.termsUrl")} tooltip={t("signup.termsNote")}>
                     <Input placeholder="https://" />
                   </Form.Item>
                 </>

@@ -20,6 +20,7 @@ import {
 import { effortOptions, INTERFACE_LABEL, ParamSpecsEditor, THINKING_OPTIONS } from "@atlas/model-params-ui";
 import { useMemo, useState } from "react";
 
+import { t } from "@/i18n";
 import {
   type MgCaps,
   type MgGrantIn,
@@ -134,7 +135,7 @@ export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel;
       : { kind: "edit" as const, id: m.id, body };
     save.mutate(input, {
       onSuccess: () => {
-        message.success(isNew ? `已添加 ${v.name.trim()}` : "已保存");
+        message.success(isNew ? t("model.added", { name: v.name.trim() }) : t("common.saved"));
         onClose();
       },
       onError: (e) => message.error(errorText(e)),
@@ -145,15 +146,15 @@ export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel;
     <Modal
       open
       width={760}
-      title={isNew ? "添加模型" : `编辑模型 · ${m.name}`}
-      okText={isNew ? "添加" : "保存"}
+      title={isNew ? t("model.add") : t("model.editTitle", { name: m.name })}
+      okText={isNew ? t("common.add") : t("common.save")}
       okButtonProps={{ loading: save.isPending }}
       onCancel={onClose}
       onOk={submit}
       destroyOnHidden
     >
       {!accountsQ.isPending && !accounts.length && (
-        <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="还没有账号：先在「账号」里登记供应商账号，模型的线路要指向账号。" />
+        <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={t("model.noAccounts")} />
       )}
       <Form
         form={form}
@@ -161,71 +162,71 @@ export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel;
         initialValues={initial}
         requiredMark
       >
-        <div className={styles.secTitle}>基本信息</div>
+        <div className={styles.secTitle}>{t("common.basicInfo")}</div>
         <Space.Compact block style={{ gap: 12 }}>
           <Form.Item
             name="name"
-            label="模型名"
+            label={t("model.name")}
             style={{ flex: 1 }}
-            extra={isNew ? "调用时传的 model；添加后不能改" : undefined}
+            extra={isNew ? t("model.nameHint") : undefined}
             rules={[
-              { required: true, whitespace: true, message: "请填写模型名" },
-              { pattern: NAME_RE, message: "只能包含字母、数字和 . _ : / -，最长 128 个字符" },
+              { required: true, whitespace: true, message: t("model.nameRequired") },
+              { pattern: NAME_RE, message: t("model.nameRule") },
               {
                 validator: (_, value: string) =>
                   isNew && models.some((x) => x.name === value?.trim())
-                    ? Promise.reject(new Error("已有同名模型；模型名就是调用名，不能重复"))
+                    ? Promise.reject(new Error(t("model.nameTaken")))
                     : Promise.resolve(),
               },
             ]}
           >
-            <Input disabled={!isNew} placeholder="如 deepseek-v4-pro" />
+            <Input disabled={!isNew} placeholder={t("model.nameExample")} />
           </Form.Item>
-          <Form.Item name="display_name" label="显示名称" style={{ flex: 1 }}>
-            <Input placeholder="不填用模型名" maxLength={100} />
+          <Form.Item name="display_name" label={t("common.displayName")} style={{ flex: 1 }}>
+            <Input placeholder={t("model.displayNameHint")} maxLength={100} />
           </Form.Item>
         </Space.Compact>
         <Space.Compact block style={{ gap: 12 }}>
           <Form.Item
             name={["caps", "interfaces"]}
-            label="支持的接口"
+            label={t("model.interfaces")}
             style={{ flex: 1 }}
-            rules={[{ type: "array", min: 1, message: "至少勾一个" }]}
+            rules={[{ type: "array", min: 1, message: t("model.interfacesRequired") }]}
           >
             <Checkbox.Group options={(["chat", "embedding", "rerank"] as const).map((i) => ({ value: i, label: INTERFACE_LABEL[i] }))} />
           </Form.Item>
           <Form.Item
             name="visibility"
-            label="谁能用"
+            label={t("mcp.whoCanUse")}
             style={{ flex: 1 }}
             extra={
               !isNew && visibility !== m.visibility
                 ? visibility === "public"
-                  ? "改成公有后所有人都能用，已有的授权保留但不再起作用。"
-                  : "改成私有后，没被授权的人的 Key 里它会失效；客户端 Key 不受影响。"
+                  ? t("model.toPublicNote")
+                  : t("model.toPrivateNote")
                 : undefined
             }
           >
             <Radio.Group>
-              <Radio value="private">私有（授权后才能用）</Radio>
-              <Radio value="public">公有（所有人）</Radio>
+              <Radio value="private">{t("model.privateOption")}</Radio>
+              <Radio value="public">{t("model.publicOption")}</Radio>
             </Radio.Group>
           </Form.Item>
         </Space.Compact>
-        <Form.Item name="description" label="描述">
-          <Input.TextArea rows={2} maxLength={2000} placeholder="用途、特点，给使用的人看" />
+        <Form.Item name="description" label={t("common.description")}>
+          <Input.TextArea rows={2} maxLength={2000} placeholder={t("model.descriptionHint")} />
         </Form.Item>
 
-        <div className={styles.secTitle}>线路</div>
+        <div className={styles.secTitle}>{t("account.routes")}</div>
         <p className={styles.muted} style={{ marginTop: -4, marginBottom: 8 }}>
-          优先级数字小的先用，出错（限流、过载、欠费）自动换下一条；同一优先级按权重分流。
+          {t("model.routesHint")}
         </p>
         <Form.List
           name="routes"
           rules={[
             {
               validator: (_, routes: RouteValues[]) =>
-                routes?.length ? Promise.resolve() : Promise.reject(new Error("至少要有一条线路")),
+                routes?.length ? Promise.resolve() : Promise.reject(new Error(t("model.needRoute"))),
             },
           ]}
         >
@@ -235,32 +236,32 @@ export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel;
                 <div key={field.key} style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 4 }}>
                   <Form.Item
                     name={[field.name, "account_id"]}
-                    rules={[{ required: true, message: "选账号" }]}
+                    rules={[{ required: true, message: t("model.chooseAccount") }]}
                     style={{ flex: "1 1 0", minWidth: 0, marginBottom: 8 }}
                   >
                     <Select
-                      placeholder="账号"
+                      placeholder={t("common.account")}
                       loading={accountsQ.isPending}
                       options={accounts.map((a) => ({
                         value: a.id,
-                        label: `${a.name}（${a.provider_name}）${a.enabled ? "" : " · 已停用"}`,
+                        label: t("model.accountOption", { name: a.name, vendor: a.provider_name, note: a.enabled ? "" : t("model.disabledMark") }),
                       }))}
                     />
                   </Form.Item>
                   <Form.Item name={[field.name, "upstream_model"]} style={{ flex: "1 1 0", minWidth: 0, marginBottom: 8 }}>
-                    <Input placeholder="上游模型（空 = 同模型名）" />
+                    <Input placeholder={t("model.upstreamModelHint")} />
                   </Form.Item>
                   <Form.Item name={[field.name, "priority"]} style={{ width: 90, marginBottom: 8 }}>
-                    <InputNumber min={0} max={100} prefix={<span className={styles.muted}>优先</span>} style={{ width: "100%" }} />
+                    <InputNumber min={0} max={100} prefix={<span className={styles.muted}>{t("model.prioritize")}</span>} style={{ width: "100%" }} />
                   </Form.Item>
                   <Form.Item name={[field.name, "weight"]} style={{ width: 100, marginBottom: 8 }}>
-                    <InputNumber min={1} max={1000} prefix={<span className={styles.muted}>权重</span>} style={{ width: "100%" }} />
+                    <InputNumber min={1} max={1000} prefix={<span className={styles.muted}>{t("model.weight")}</span>} style={{ width: "100%" }} />
                   </Form.Item>
                   <Form.Item name={[field.name, "param_style"]} style={{ width: 130, marginBottom: 8 }}>
                     <Select
                       allowClear
-                      placeholder="参数映射"
-                      title="通用参数对应该厂商的哪个字段，不选则使用供应商的默认映射"
+                      placeholder={t("model.paramMapping")}
+                      title={t("model.paramMappingHint")}
                       loading={catalogQ.isPending}
                       options={(catalogQ.data?.styles ?? []).map((st) => ({ value: st.code, label: st.name }))}
                     />
@@ -269,7 +270,7 @@ export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel;
                 </div>
               ))}
               <Button size="small" icon={<Icon name="plus" size={14} />} onClick={() => add({ priority: 2, weight: 1 })}>
-                加一条线路
+                {t("model.addRoute")}
               </Button>
               <Form.ErrorList errors={errors} />
             </>
@@ -278,9 +279,9 @@ export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel;
 
         {chat && (
           <>
-            <div className={styles.secTitle}>参数</div>
+            <div className={styles.secTitle}>{t("common.parameters")}</div>
             <p className={styles.muted} style={{ marginTop: -4, marginBottom: 8 }}>
-              登记了什么，调用方就能传什么；没登记的网关去掉。照供应商文档登记（比如有的模型不收温度、思考关不掉）。
+              {t("model.paramsHint")}
             </p>
             <Form.Item name={["caps", "params"]} style={{ marginBottom: 12 }}>
               <ParamSpecsEditor generic={catalogQ.data?.generic ?? []} accountOptions={routeAccounts} />
@@ -288,52 +289,52 @@ export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel;
             <Space.Compact block style={{ gap: 12 }}>
               <Form.Item
                 name={["caps", "history_thinking"]}
-                label="历史里的思考块"
+                label={t("model.pastThinking")}
                 style={{ flex: 1 }}
-                extra="同一个上游模型产生的思考块：有的上游要原样带回，有的不收"
+                extra={t("model.pastThinkingHint")}
               >
                 <Radio.Group size="small">
-                  <Radio.Button value="keep">带回</Radio.Button>
-                  <Radio.Button value="strip">去掉</Radio.Button>
+                  <Radio.Button value="keep">{t("model.sendBack")}</Radio.Button>
+                  <Radio.Button value="strip">{t("model.strip")}</Radio.Button>
                 </Radio.Group>
               </Form.Item>
-              <Form.Item name={["caps", "off_max_effort"]} label="关闭思考时力度最高" style={{ flex: 1 }}>
-                <Select allowClear placeholder="不限" options={effortOptions(catalogQ.data?.generic)} />
+              <Form.Item name={["caps", "off_max_effort"]} label={t("model.effortWhenOff")} style={{ flex: 1 }}>
+                <Select allowClear placeholder={t("common.unlimited")} options={effortOptions(catalogQ.data?.generic)} />
               </Form.Item>
             </Space.Compact>
           </>
         )}
 
-        <div className={styles.secTitle}>能力与价格</div>
+        <div className={styles.secTitle}>{t("model.capsAndPrice")}</div>
         <Space.Compact block style={{ gap: 12 }}>
-          <Form.Item name={["caps", "context_window"]} label="上下文窗口（token）" style={{ flex: 1 }}>
-            <InputNumber min={1} style={{ width: "100%" }} placeholder="如 131072" />
+          <Form.Item name={["caps", "context_window"]} label={t("model.contextWindow")} style={{ flex: 1 }}>
+            <InputNumber min={1} style={{ width: "100%" }} placeholder={t("model.contextExample")} />
           </Form.Item>
-          <Form.Item name={["caps", "max_output"]} label="最大输出（token）" style={{ flex: 1 }}>
-            <InputNumber min={1} style={{ width: "100%" }} placeholder="如 8192" />
+          <Form.Item name={["caps", "max_output"]} label={t("model.maxOutput")} style={{ flex: 1 }}>
+            <InputNumber min={1} style={{ width: "100%" }} placeholder={t("model.maxOutputExample")} />
           </Form.Item>
         </Space.Compact>
         {chat && (
           <Space size={24} wrap style={{ marginBottom: 12 }}>
             <Form.Item name={["caps", "vision"]} valuePropName="checked" noStyle>
-              <Checkbox>能看图</Checkbox>
+              <Checkbox>{t("model.canSeeImages")}</Checkbox>
             </Form.Item>
             <Form.Item name={["caps", "tools"]} valuePropName="checked" noStyle>
-              <Checkbox>工具调用</Checkbox>
+              <Checkbox>{t("model.toolCalling")}</Checkbox>
             </Form.Item>
-            <Form.Item name={["caps", "thinking"]} label="思考" style={{ marginBottom: 0 }}>
+            <Form.Item name={["caps", "thinking"]} label={t("model.thinking")} style={{ marginBottom: 0 }}>
               <Radio.Group size="small" optionType="button" options={THINKING_OPTIONS} />
             </Form.Item>
           </Space>
         )}
         <Space.Compact block style={{ gap: 12 }}>
-          <Form.Item name={["price", "input"]} label="输入（元 / 百万 token）" style={{ flex: 1 }}>
-            <InputNumber min={0} step={0.1} style={{ width: "100%" }} placeholder="不填 = 不计费" />
+          <Form.Item name={["price", "input"]} label={t("model.inputPrice")} style={{ flex: 1 }}>
+            <InputNumber min={0} step={0.1} style={{ width: "100%" }} placeholder={t("model.blankFree")} />
           </Form.Item>
-          <Form.Item name={["price", "cache_hit"]} label="缓存命中" style={{ flex: 1 }}>
-            <InputNumber min={0} step={0.1} style={{ width: "100%" }} placeholder="不填 = 0" />
+          <Form.Item name={["price", "cache_hit"]} label={t("model.cacheHit")} style={{ flex: 1 }}>
+            <InputNumber min={0} step={0.1} style={{ width: "100%" }} placeholder={t("model.blankZero")} />
           </Form.Item>
-          <Form.Item name={["price", "output"]} label="输出" style={{ flex: 1 }}>
+          <Form.Item name={["price", "output"]} label={t("model.output")} style={{ flex: 1 }}>
             <InputNumber min={0} step={0.1} style={{ width: "100%" }} />
           </Form.Item>
         </Space.Compact>
@@ -341,7 +342,7 @@ export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel;
 
       {isNew && visibility === "private" && (
         <>
-          <div className={styles.secTitle}>授权（添加后也可以改）</div>
+          <div className={styles.secTitle}>{t("model.accessSection")}</div>
           <div style={{ marginBottom: 8 }}>
             {grants.length ? (
               grants.map((g) => (
@@ -350,7 +351,7 @@ export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel;
                 </Tag>
               ))
             ) : (
-              <span className={styles.muted}>还没有授权：除管理员外没人能用这个模型</span>
+              <span className={styles.muted}>{t("model.noAccessNote")}</span>
             )}
           </div>
           <GrantPicker
@@ -370,21 +371,21 @@ export function GrantsModal({ model: m, onClose }: { model: MgModel; onClose: ()
   const grants = (m.grants ?? []).filter((g) => g.permission === "READ");
 
   return (
-    <Modal open width={640} title={`授权 · ${m.display_name}`} footer={null} onCancel={onClose}>
+    <Modal open width={640} title={t("model.accessTitle", { name: m.display_name })} footer={null} onCancel={onClose}>
       <Alert
         type="info"
         showIcon
         style={{ marginBottom: 12 }}
-        message="授权给人或部门后，他们才能在自己的 Key 里选这个模型；收回后随之失效。"
+        message={t("model.accessHint")}
       />
       <DataTable
         inset
         rowKey="id"
         dataSource={grants}
-        empty="还没有授权：除管理员外没人能用这个模型"
+        empty={t("model.noAccessNote")}
         columns={[
-          { title: "授权对象", render: (_, g) => grantLabel(g) },
-          { title: "类型", width: 80, render: (_, g) => (g.subject_type === "dept" ? "部门" : "用户") },
+          { title: t("model.accessSubject"), render: (_, g) => grantLabel(g) },
+          { title: t("common.type"), width: 80, render: (_, g) => (g.subject_type === "dept" ? t("common.department") : t("common.user")) },
           {
             title: "",
             width: 70,
@@ -396,12 +397,12 @@ export function GrantsModal({ model: m, onClose }: { model: MgModel; onClose: ()
                 loading={revoke.isPending && revoke.variables === g.id}
                 onClick={() =>
                   revoke.mutate(g.id, {
-                    onSuccess: () => message.success("已收回"),
+                    onSuccess: () => message.success(t("model.withdrawn")),
                     onError: (e) => message.error(errorText(e)),
                   })
                 }
               >
-                收回
+                {t("grant.revoke")}
               </Button>
             ),
           },
@@ -412,7 +413,7 @@ export function GrantsModal({ model: m, onClose }: { model: MgModel; onClose: ()
           loading={add.isPending}
           onAdd={({ label: _, ...g }) =>
             add.mutate([g], {
-              onSuccess: () => message.success("已授权"),
+              onSuccess: () => message.success(t("grant.authorized")),
               onError: (e) => message.error(errorText(e)),
             })
           }
@@ -455,7 +456,7 @@ function GrantPicker({ onAdd, loading }: { onAdd: (g: DraftGrant) => void; loadi
     if (!target) return;
     if (kind === "dept") {
       const name = depts.data?.find((d) => d.id === target)?.name ?? target;
-      onAdd({ subject_type: "dept", subject_id: target, include_sub: includeSub, label: `${name}${includeSub ? "（含下级）" : ""}` });
+      onAdd({ subject_type: "dept", subject_id: target, include_sub: includeSub, label: `${name}${includeSub ? t("model.includesSub") : ""}` });
     } else {
       const u = people.find((x) => x.id === target);
       onAdd({ subject_type: "user", subject_id: target, include_sub: false, label: u?.name ?? target });
@@ -473,8 +474,8 @@ function GrantPicker({ onAdd, loading }: { onAdd: (g: DraftGrant) => void; loadi
           setTarget(undefined);
         }}
       >
-        <Radio.Button value="dept">部门</Radio.Button>
-        <Radio.Button value="user">用户</Radio.Button>
+        <Radio.Button value="dept">{t("common.department")}</Radio.Button>
+        <Radio.Button value="user">{t("common.user")}</Radio.Button>
       </Radio.Group>
       {kind === "dept" ? (
         <>
@@ -483,13 +484,13 @@ function GrantPicker({ onAdd, loading }: { onAdd: (g: DraftGrant) => void; loadi
             treeData={tree}
             value={target}
             onChange={setTarget}
-            placeholder="选择部门"
+            placeholder={t("share.chooseDepartment")}
             treeDefaultExpandAll
             showSearch
             treeNodeFilterProp="title"
           />
           <Checkbox checked={includeSub} onChange={(e) => setIncludeSub(e.target.checked)}>
-            含下级部门
+            {t("model.includeSub")}
           </Checkbox>
         </>
       ) : (
@@ -500,12 +501,12 @@ function GrantPicker({ onAdd, loading }: { onAdd: (g: DraftGrant) => void; loadi
           onSearch={setQ}
           value={target}
           onChange={setTarget}
-          placeholder="输入名字或账号搜索"
-          options={people.map((u) => ({ value: u.id, label: `${u.name}（${u.account}）` }))}
+          placeholder={t("model.searchPerson")}
+          options={people.map((u) => ({ value: u.id, label: t("common.nameWithAccount", { name: u.name, account: u.account }) }))}
         />
       )}
       <Button size="small" type="primary" disabled={!target} loading={loading} onClick={add}>
-        添加
+        {t("common.add")}
       </Button>
     </Space>
   );

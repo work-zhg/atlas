@@ -5,6 +5,7 @@ import { ApiError } from "@atlas/web-core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Descriptions, Drawer, Skeleton, Tag } from "antd";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { useGates } from "@/lib/access";
 import type { RootStatus } from "@/lib/types";
@@ -12,9 +13,9 @@ import type { RootStatus } from "@/lib/types";
 type Row = RootStatus["roots"][number];
 
 function RootTag({ root: r }: { root: Row }) {
-  if (r.missing) return <Tag color="error">缺失</Tag>;
-  if (r.current) return <Tag color="success">当前使用</Tag>;
-  return r.materials ? <Tag color="warning">待更换</Tag> : <Tag>可移除</Tag>;
+  if (r.missing) return <Tag color="error">{t("root.missing")}</Tag>;
+  if (r.current) return <Tag color="success">{t("root.current")}</Tag>;
+  return r.materials ? <Tag color="warning">{t("root.toReplace")}</Tag> : <Tag>{t("root.removable")}</Tag>;
 }
 
 export function RootDrawer({ onClose }: { onClose: () => void }) {
@@ -28,8 +29,8 @@ export function RootDrawer({ onClose }: { onClose: () => void }) {
     retryDelay: 2000,
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: ["root"] });
-      if (r.remaining) message.warning(`已重新加密 ${r.rewrapped} 个密钥版本，剩余 ${r.remaining} 个，请再次执行`);
-      else message.success(`已重新加密 ${r.rewrapped} 个密钥版本`);
+      if (r.remaining) message.warning(t("root.rewrappedPartly", { rewrapped: r.rewrapped, remaining: r.remaining }));
+      else message.success(t("root.rewrapped", { count: r.rewrapped }));
     },
   });
   const s = q.data;
@@ -39,7 +40,7 @@ export function RootDrawer({ onClose }: { onClose: () => void }) {
     <Drawer
       open
       width={640}
-      title="根密钥"
+      title={t("root.title")}
       onClose={onClose}
       footer={
         <div className="ops-row" style={{ justifyContent: "flex-end" }}>
@@ -50,7 +51,7 @@ export function RootDrawer({ onClose }: { onClose: () => void }) {
             title={owner.title}
             onClick={() => rewrap.mutate()}
           >
-            使用当前根密钥重新加密
+            {t("root.rewrap")}
           </Button>
         </div>
       }
@@ -63,26 +64,26 @@ export function RootDrawer({ onClose }: { onClose: () => void }) {
           {s.roots
             .filter((r) => r.missing && r.materials > 0)
             .map((r) => (
-              <Alert key={r.id} type="error" showIcon style={{ marginBottom: 12 }} message={`根密钥 ${r.id} 缺失，${r.materials} 个密钥版本不能解密，请恢复根密钥文件后重启服务`} />
+              <Alert key={r.id} type="error" showIcon style={{ marginBottom: 12 }} message={t("root.lost", { id: r.id, materials: r.materials })} />
             ))}
-          {waiting > 0 && <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={`${waiting} 个密钥版本仍由旧根密钥加密`} />}
+          {waiting > 0 && <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={t("root.waiting", { count: waiting })} />}
           <DataTable<Row>
             inset
             rowKey="id"
             dataSource={s.roots}
-            empty="暂无根密钥"
+            empty={t("root.none")}
             columns={[
-              { title: "根密钥", minWidth: 120, render: (_, r) => <b className="ops-mono">{r.id}</b> },
-              { title: "状态", width: 120, render: (_, r) => <RootTag root={r} /> },
-              { title: "加密的密钥版本", width: 140, align: "right", render: (_, r) => r.materials },
+              { title: t("root.title"), minWidth: 120, render: (_, r) => <b className="ops-mono">{r.id}</b> },
+              { title: t("common.status"), width: 120, render: (_, r) => <RootTag root={r} /> },
+              { title: t("root.materials"), width: 140, align: "right", render: (_, r) => r.materials },
             ]}
           />
           <Descriptions
             column={1}
             style={{ marginTop: 20 }}
             items={[
-              { key: "source", label: "来源", children: <span className="ops-mono">{s.source}</span> },
-              { key: "path", label: "文件路径", children: <span className="ops-mono">{s.path}</span> },
+              { key: "source", label: t("common.source"), children: <span className="ops-mono">{s.source}</span> },
+              { key: "path", label: t("root.file"), children: <span className="ops-mono">{s.path}</span> },
             ]}
           />
         </>

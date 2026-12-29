@@ -6,6 +6,7 @@ import dayjs from "dayjs";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
 
+import { t } from "@/i18n";
 import styles from "@/components/logs.module.css";
 import { LogDrawer } from "@/components/LogDrawer";
 import { RecordsDrawer } from "@/components/RecordsDrawer";
@@ -14,11 +15,11 @@ import { DEFAULT_LAST, type Filter, isRequestId, LEVEL, type Level, levelOf, typ
 
 const CUSTOM = 0;
 const LAST = [
-  { value: 15, label: "最近 15 分钟" },
-  { value: 60, label: "最近 1 小时" },
-  { value: 360, label: "最近 6 小时" },
-  { value: 1440, label: "最近 24 小时" },
-  { value: 10080, label: "最近 7 天" },
+  { value: 15, label: t("range.minutes15") },
+  { value: 60, label: t("range.hour1") },
+  { value: 360, label: t("range.hours6") },
+  { value: 1440, label: t("range.hours24") },
+  { value: 10080, label: t("range.days7") },
 ];
 const LEVELS = (Object.keys(LEVEL) as Level[]).map((l) => ({ value: l, label: LEVEL[l].label }));
 
@@ -87,32 +88,32 @@ function Search({ applied, apply }: { applied: Filter; apply: (f: Filter) => voi
 
   return (
     <>
-      <PageHead title="日志查询" extra={<Button onClick={() => setRecords(true)}>查询记录</Button>} />
+      <PageHead title={t("log.title")} extra={<Button onClick={() => setRecords(true)}>{t("record.title")}</Button>} />
       <ListToolbar
         extra={
           <Button type="primary" loading={logs.isFetching} onClick={submit}>
-            查询
+            {t("log.search")}
           </Button>
         }
       >
-        <SearchInput value={form.q} onChange={typed} onPressEnter={submit} placeholder="请求 ID 或关键词" width={340} maxLength={200} autoFocus />
+        <SearchInput value={form.q} onChange={typed} onPressEnter={submit} placeholder={t("log.placeholder")} width={340} maxLength={200} autoFocus />
         <Select
           allowClear
           showSearch
-          aria-label="服务"
+          aria-label={t("log.service")}
           value={form.service || undefined}
           onChange={(v) => set({ service: v ?? "" })}
           options={services.data?.data.map((s) => ({ value: s, label: s }))}
-          placeholder="全部服务"
+          placeholder={t("log.allServices")}
           style={{ width: 160 }}
         />
-        <Select allowClear aria-label="级别" value={form.level || undefined} onChange={(v) => set({ level: v ?? "" })} options={LEVELS} placeholder="全部级别" style={{ width: 110 }} />
+        <Select allowClear aria-label={t("log.level")} value={form.level || undefined} onChange={(v) => set({ level: v ?? "" })} options={LEVELS} placeholder={t("log.allLevels")} style={{ width: 110 }} />
         <Select
           value={form.from ? CUSTOM : form.last}
           onChange={(v) => set(v === CUSTOM ? { from: dayjs().subtract(1, "hour").toISOString(), to: dayjs().toISOString() } : { last: v, from: "", to: "" })}
-          options={[...LAST, { value: CUSTOM, label: "自定义时间" }]}
+          options={[...LAST, { value: CUSTOM, label: t("range.custom") }]}
           style={{ width: 140 }}
-          aria-label="时间范围"
+          aria-label={t("range.title")}
         />
         {form.from && (
           <DatePicker.RangePicker
@@ -130,7 +131,7 @@ function Search({ applied, apply }: { applied: Filter; apply: (f: Filter) => voi
           type="info"
           showIcon
           style={{ marginBottom: 12 }}
-          message={`结果过多，仅显示${isRequestId(applied.q) ? "最早" : "最近"}的 ${logs.data.data.length} 条，请缩小查询范围`}
+          message={t("log.tooMany", { which: isRequestId(applied.q) ? t("log.earliest") : t("log.latest"), count: logs.data.data.length })}
         />
       )}
       <DataTable<LogLine>
@@ -141,12 +142,12 @@ function Search({ applied, apply }: { applied: Filter; apply: (f: Filter) => voi
         dataSource={logs.data?.data}
         pagination={LOCAL_PAGING}
         onOpen={setOpened}
-        empty="该时间范围内没有日志"
+        empty={t("log.none")}
         columns={[
-          { title: "时间", width: 180, render: (_, line) => <span className="ops-mono ops-nw">{dayjs(line.at).format("MM-DD HH:mm:ss.SSS")}</span> },
-          { title: "级别", width: 80, render: (_, line) => <Tag color={levelOf(line.level).tag}>{levelOf(line.level).label}</Tag> },
-          { title: "服务", width: 140, dataIndex: "service" },
-          { title: "内容", minWidth: 300, render: (_, line) => <div className={styles.message}>{line.message}</div> },
+          { title: t("common.time"), width: 180, render: (_, line) => <span className="ops-mono ops-nw">{dayjs(line.at).format("MM-DD HH:mm:ss.SSS")}</span> },
+          { title: t("log.level"), width: 80, render: (_, line) => <Tag color={levelOf(line.level).tag}>{levelOf(line.level).label}</Tag> },
+          { title: t("log.service"), width: 140, dataIndex: "service" },
+          { title: t("common.content"), minWidth: 300, render: (_, line) => <div className={styles.message}>{line.message}</div> },
         ]}
       />
       {opened && (

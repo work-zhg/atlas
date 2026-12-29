@@ -8,6 +8,7 @@ from sqlalchemy import ColumnElement, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access import Caller, Visibility
+from ..naming import PRESETS
 from .model import Dataset
 
 __all__ = ["DatasetFilter", "DatasetRepository", "DatasetUsage"]
@@ -32,6 +33,7 @@ class DatasetFilter:
                     Dataset.name.icontains(needle, autoescape=True),
                     Dataset.description.icontains(needle, autoescape=True),
                     Dataset.table_name.icontains(needle, autoescape=True),
+                    Dataset.preset.is_not(None) & Dataset.name.in_(PRESETS.like(needle)),
                 )
             )
         if self.readable_by is not None and not self.readable_by.snapshot.all_datasets:

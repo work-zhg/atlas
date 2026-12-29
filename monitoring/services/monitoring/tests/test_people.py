@@ -15,7 +15,7 @@ from atlas_monitoring.notify import (
     MessageStatus,
     NotifyJob,
 )
-from fakes import GONE, LI, WANG, World, route
+from fakes import GONE, LI, SMITH, WANG, World, route
 from test_api import Ops
 from test_api import ops as ops
 from test_notify import firing
@@ -53,6 +53,44 @@ async def test_alert_reaches_the_people_on_duty(world: World, sender: ChannelSen
     assert notice["title"] == "【严重】企业本月模型费用偏高"
     assert "企业甲" in notice["text"]
     assert notice["button"] is None
+
+
+async def test_everyone_reads_their_own_language(
+    ops: Ops, world: World, sender: ChannelSender
+) -> None:
+    channel = await _duty(world, LI, SMITH, WANG)
+    world.m.settings.page_url = "https://atlas.example.com/ops"
+    await firing(world, route(channel.channel_uuid))
+    world.message.outcomes = {SMITH: ("failed", "no phone")}
+    row = await _run(world)
+    chinese, english = world.message.notices.values()
+    assert (chinese["to"], chinese["title"]) == ([LI, WANG], "【严重】企业本月模型费用偏高")
+    assert (english["to"], english["title"]) == ([SMITH], "[Critical] 企业本月模型费用偏高")
+    assert "触发条件（费用偏高）：模型费用 > 8,000 元" in chinese["text"]
+    assert "Condition (费用偏高): 模型费用 > 8,000 元" in english["text"]
+    assert [n["button"]["text"] for n in (chinese, english)] == ["查看", "View"]
+    assert (row.status, row.error) == (MessageStatus.PARTIAL, "Smith：no phone")
+
+    ops.locale = "en-US"
+    (record,) = (await ops("GET", "/messages"))["data"]
+    assert record["title"] == "[Critical] 企业本月模型费用偏高"
+    assert record["error"] == "Smith: no phone"
+
+
+async def test_the_language_of_a_group_is_chosen(
+    ops: Ops, world: World, sender: ChannelSender
+) -> None:
+    ops.locale = "en-US"
+    body = {"name": "Finance", "kind": "bot", "bot_uuid": str(world.message.create("group"))}
+    channel = await ops("POST", "/channels", body)
+    assert channel["locale"] == "en-US", "没选就是设置人自己的语言"
+    path = f"/channels/{channel['channel_uuid']}"
+    await ops("POST", f"{path}/test")
+    assert (await ops("PUT", path, {**body, "locale": "zh-CN"}))["locale"] == "zh-CN"
+    await ops("POST", f"{path}/test")
+    titles = [n["title"] for n in world.message.notices.values()]
+    assert titles == ["[Test] Notification channel", "【测试】通知渠道"]
+    await ops("PUT", path, {**body, "locale": "ja-JP"}, status=422)
 
 
 async def test_who_was_not_reached_is_named(world: World, sender: ChannelSender) -> None:
@@ -185,5 +223,7 @@ async def test_not_connected_has_no_bots(ops: Ops, world: World) -> None:
 def test_the_link_becomes_a_button() -> None:
     body = "企业甲：费用 9\n查看：https://atlas.example.com/ops/alerts"
     assert split_link(body) == ("企业甲：费用 9", "https://atlas.example.com/ops/alerts")
+    english = "企业甲: cost 9\nView: https://atlas.example.com/ops/alerts"
+    assert split_link(english) == ("企业甲: cost 9", "https://atlas.example.com/ops/alerts")
     assert split_link("企业甲：费用 9") == ("企业甲：费用 9", "")
     assert split_link("查看：没有地址") == ("查看：没有地址", "")

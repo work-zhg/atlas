@@ -3,6 +3,7 @@ import * as ImagePicker from "expo-image-picker";
 import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
+import { t } from "@/i18n";
 import { Icon, Sheet, SheetRow, useToast } from "@/components/ui";
 import { C, F } from "@/theme";
 
@@ -59,7 +60,7 @@ export function Composer({
   const fromCamera = async () => {
     setPicking(false);
     const perm = await ImagePicker.requestCameraPermissionsAsync();
-    if (!perm.granted) return toast("没有相机权限：到系统设置里打开");
+    if (!perm.granted) return toast(t("composer.noCamera"));
     const r = await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.8 });
     if (r.canceled) return;
     setFiles((fs) => [...fs, ...r.assets.map((a) => ({ name: a.fileName || `photo-${Date.now()}.jpg`, body: new File(a.uri), isImage: true }))]);
@@ -88,7 +89,7 @@ export function Composer({
               <Text style={s.attName} numberOfLines={1}>
                 {f.name}
               </Text>
-              <Pressable hitSlop={8} onPress={() => setFiles((fs) => fs.filter((_, j) => j !== i))} accessibilityLabel="去掉这个文件">
+              <Pressable hitSlop={8} onPress={() => setFiles((fs) => fs.filter((_, j) => j !== i))} accessibilityLabel={t("composer.removeThisFile")}>
                 <Icon name="x" size={15} color={C.ink3} />
               </Pressable>
             </View>
@@ -107,27 +108,27 @@ export function Composer({
           maxLength={20000}
         />
         <View style={s.bar}>
-          <Pressable style={s.add} onPress={() => setPicking(true)} disabled={disabled} accessibilityLabel="添加文件">
+          <Pressable style={s.add} onPress={() => setPicking(true)} disabled={disabled} accessibilityLabel={t("composer.addFiles")}>
             <Icon name="plus" size={18} />
           </Pressable>
           <View style={s.tools}>{toolbar}</View>
           {running ? (
-            <Pressable style={[s.send, { backgroundColor: C.ink }]} onPress={onCancel} accessibilityLabel="停止">
+            <Pressable style={[s.send, { backgroundColor: C.ink }]} onPress={onCancel} accessibilityLabel={t("common.stop")}>
               <Icon name="stop" size={13} color="#fff" strokeWidth={3} />
             </Pressable>
           ) : (
-            <Pressable style={[s.send, !canSend && { backgroundColor: "#c7cbd6" }]} onPress={() => void send()} disabled={!canSend} accessibilityLabel="发送">
+            <Pressable style={[s.send, !canSend && { backgroundColor: "#c7cbd6" }]} onPress={() => void send()} disabled={!canSend} accessibilityLabel={t("common.send")}>
               <Icon name="up" size={18} color="#fff" strokeWidth={2.4} />
             </Pressable>
           )}
         </View>
       </View>
       {note ? <Text style={s.note}>{note}</Text> : null}
-      <Sheet open={picking} onClose={() => setPicking(false)} title="添加文件">
+      <Sheet open={picking} onClose={() => setPicking(false)} title={t("composer.addFiles")}>
         <View style={{ paddingHorizontal: 12, paddingBottom: 8 }}>
-          <SheetRow icon="camera" title="拍照" onPress={() => void fromCamera()} />
-          <SheetRow icon="images" title="照片" onPress={() => void fromLibrary()} />
-          <SheetRow icon="file" title="文件" sub="从手机里选" onPress={() => void fromFiles()} />
+          <SheetRow icon="camera" title={t("composer.takePhoto")} onPress={() => void fromCamera()} />
+          <SheetRow icon="images" title={t("composer.photos")} onPress={() => void fromLibrary()} />
+          <SheetRow icon="file" title={t("common.file")} sub={t("composer.fromPhone")} onPress={() => void fromFiles()} />
         </View>
       </Sheet>
     </View>
@@ -159,19 +160,19 @@ export function ContextChip({
   onPress?: () => void;
   onRemove?: () => void;
 }) {
-  const t = tone === "dir" ? { bg: "#fef3c7", fg: C.warningInk } : { bg: C.secondaryWeak, fg: C.secondaryInk };
+  const one = tone === "dir" ? { bg: "#fef3c7", fg: C.warningInk } : { bg: C.secondaryWeak, fg: C.secondaryInk };
   return (
-    <Pressable style={[s.chip, { backgroundColor: t.bg }]} onPress={onPress} disabled={!onPress}>
-      <Icon name={icon} size={15} color={t.fg} />
-      <Text style={[s.chipText, { color: t.fg }]} numberOfLines={1}>
+    <Pressable style={[s.chip, { backgroundColor: one.bg }]} onPress={onPress} disabled={!onPress}>
+      <Icon name={icon} size={15} color={one.fg} />
+      <Text style={[s.chipText, { color: one.fg }]} numberOfLines={1}>
         {label}
       </Text>
       {onRemove ? (
-        <Pressable hitSlop={10} onPress={onRemove} accessibilityLabel="去掉">
-          <Icon name="x" size={15} color={t.fg} />
+        <Pressable hitSlop={10} onPress={onRemove} accessibilityLabel={t("composer.remove")}>
+          <Icon name="x" size={15} color={one.fg} />
         </Pressable>
       ) : onPress ? (
-        <Icon name="down" size={14} color={t.fg} />
+        <Icon name="down" size={14} color={one.fg} />
       ) : null}
     </Pressable>
   );

@@ -12,6 +12,7 @@ from atlas_engine.runtime.assemble import GraphBuilder
 from atlas_engine.runtime.runner import TurnDriver
 
 from ..errors import CapabilityUnavailable
+from ..i18n import t
 from ..stream.relay import RedisCancelToken
 
 if TYPE_CHECKING:
@@ -117,7 +118,7 @@ def _classify_assembly_error(exc: Exception) -> tuple[str, str, dict[str, object
         logger.warning("run 装配失败：%s", exc)
         return CapabilityUnavailable.kind, exc.user_message, {}
     logger.exception("run 装配时发生未预期的异常")
-    return "internal_error", "执行器内部错误", {}
+    return "internal_error", t("run.internalError"), {}
 
 
 def select_runtime(
@@ -125,7 +126,7 @@ def select_runtime(
 ) -> AgentRuntime:
     if segment.spec.kind == "cli":
         if cli is None:
-            msg = "agent 的 kind='cli' 但未注入 CLI 运行时（需配置会话 Pod 执行环境）"
+            msg = t("cli.noRuntime")
             raise InvalidSpec(msg, agent=segment.spec.slug)
         return cli
     return native

@@ -5,10 +5,12 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
+from atlas_base import current_locale
 from atlas_gitdoc import CommitMessage, FileChange, FileEdit, RevertPlanner, touched_by
 
 from ..content import ContentService, Tree, kind_of
 from ..errors import Conflict, NotFound
+from ..i18n import t
 from ..repo import Change, ChangeKind, Commit, FileWrite, RepoHost, TreeEntry
 from .large import pointer_of
 from .model import HistoryEntry
@@ -37,13 +39,13 @@ class Undo:
         except NotFound:
             found = []
         if not found:
-            raise NotFound("COMMIT_NOT_FOUND", "没有找到这次修改")
+            raise NotFound("COMMIT_NOT_FOUND", t("history.missing"))
         return found[0]
 
     async def plan(self, project: UUID, commit_id: str, head: Tree) -> Undone:
         commit = await self.commit(project, commit_id)
         if not commit.parents:
-            raise Conflict("FIRST_COMMIT", "这是项目的第一次提交，不能撤销")
+            raise Conflict("FIRST_COMMIT", t("undo.firstCommit"))
         parent = commit.parents[0]
         changes = await self._host.changes(project, parent, commit.commit_id)
         since = await self._host.changes(project, commit.commit_id, head.commit_id)
@@ -59,7 +61,7 @@ class Undo:
             later = await self._later(project, commit, plan.blocked, files, head)
             raise Conflict(
                 "REVERT_BLOCKED",
-                "之后已有涉及相同内容的修改，请先撤销后续修改",
+                t("undo.laterChanges"),
                 paths=list(plan.blocked),
                 blocked_by=[
                     {"commit_id": e.commit_id, "title": e.title, "author": e.author}
@@ -67,10 +69,12 @@ class Undo:
                 ],
             )
         if not plan.edits:
-            raise Conflict("NOTHING_TO_REVERT", "这次修改的内容已经恢复，不用再撤销")
+            raise Conflict("NOTHING_TO_REVERT", t("undo.alreadyDone"))
         # 逐个：同上，只有恢复 Office、图片这些整份换的文件才要读
         writes = [await self._write(project, e, old, head) for e in plan.edits]
-        message = CommitMessage.parse(commit.message).undoing(commit.commit_id)
+        message = CommitMessage.parse(commit.message).undoing(
+            commit.commit_id, locale=current_locale()
+        )
         return Undone(message, writes)
 
     async def _change(self, project: UUID, c: Change, old: Tree, new: Tree) -> FileChange:

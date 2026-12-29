@@ -5,6 +5,7 @@ import { Button, Segmented, Tag } from "antd";
 import Link from "next/link";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { useRevert } from "@/lib/actions";
 import { useStanding } from "@/lib/hooks";
 import { fileHref } from "@/lib/paths";
@@ -40,7 +41,7 @@ export function ChangeBar({ project, diff, path, mode, onMode, editable }: Chang
   const hrefOf = (n: number) => files[n] && fileHref(project, files[n].path, entry.commit);
   const flip = async () => {
     setBusy(true);
-    await revert(restore ?? entry.commit, restore ? "已恢复" : "已撤销");
+    await revert(restore ?? entry.commit, restore ? t("history.restored") : t("common.undone"));
     setBusy(false);
   };
   return (
@@ -50,19 +51,19 @@ export function ChangeBar({ project, diff, path, mode, onMode, editable }: Chang
           <b className="wk-cut" title={entry.title}>
             {entry.title}
           </b>
-          {undoneBy && <Tag>{entry.reverts ? "已恢复" : "已撤销"}</Tag>}
+          {undoneBy && <Tag>{entry.reverts ? t("history.restored") : t("common.undone")}</Tag>}
         </div>
         <div className={styles.meta}>
           <Author entry={entry} />
           <span>{dateTime(entry.at)}</span>
-          {entry.source && <span>资料：{entry.source}</span>}
+          {entry.source && <span>{t("history.sources", { sources: entry.source })}</span>}
         </div>
       </div>
       {total > 1 && (
         <span className={styles.pager}>
-          <Step to={hrefOf(at - 1)} name="上一个文件" icon="left" />
-          {at + 1} / {total} 个文件
-          <Step to={hrefOf(at + 1)} name="下一个文件" icon="right" />
+          <Step to={hrefOf(at - 1)} name={t("diff.previousFile")} icon="left" />
+          {t("diff.fileAt", { number: at + 1, total })}
+          <Step to={hrefOf(at + 1)} name={t("diff.nextFile")} icon="right" />
         </span>
       )}
       {onMode && (
@@ -70,14 +71,14 @@ export function ChangeBar({ project, diff, path, mode, onMode, editable }: Chang
           value={mode}
           onChange={onMode}
           options={[
-            { value: "page", label: "内容" },
-            { value: "change", label: "改动" },
+            { value: "page", label: t("common.content") },
+            { value: "change", label: t("diff.changes") },
           ]}
         />
       )}
       {editable && parent && standing.data && !(undoneBy && entry.reverts) && (
         <Button size="small" type="text" loading={busy} onClick={() => void flip()}>
-          {restore ? "恢复" : "撤销"}
+          {restore ? t("history.restore") : t("common.undo")}
         </Button>
       )}
     </div>

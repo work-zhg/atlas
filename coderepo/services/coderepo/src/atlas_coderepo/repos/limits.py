@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
 from ..errors import Conflict, Invalid
+from ..i18n import t
 from ..instances import HostFactory, Instance
 
 __all__ = ["RepoLimits", "exactly"]
@@ -23,13 +24,13 @@ class RepoLimits:
         if size > self.max_commit_bytes:
             raise Invalid(
                 "COMMIT_TOO_LARGE",
-                f"这次提交的内容有 {size} 字节，最多 {self.max_commit_bytes} 字节",
+                t("repo.commitTooLarge", size=size, most=self.max_commit_bytes),
             )
 
     def large(self, size: int) -> None:
         if size > self.max_large_bytes:
             raise Invalid(
-                "FILE_TOO_LARGE", f"这个文件有 {size} 字节，最多 {self.max_large_bytes} 字节"
+                "FILE_TOO_LARGE", t("repo.fileTooLarge", size=size, most=self.max_large_bytes)
             )
 
     async def room(self, factory: HostFactory, instance: Instance, adding: int) -> None:
@@ -39,8 +40,11 @@ class RepoLimits:
         if used + adding > self.max_total_bytes:
             raise Conflict(
                 "NO_ROOM",
-                f"企业的代码仓库空间不够：最多 {self.max_total_bytes / GB:g} GB，"
-                f"已用 {used / GB:.1f} GB",
+                t(
+                    "repo.quotaExceeded",
+                    most=f"{self.max_total_bytes / GB:g}",
+                    used=f"{used / GB:.1f}",
+                ),
             )
 
 
@@ -56,6 +60,6 @@ async def exactly(sha256: str, size: int, chunks: AsyncIterator[bytes]) -> Async
             yield held
         held = chunk
     if seen != size or digest.hexdigest() != sha256:
-        raise Invalid("LARGE_FILE_BROKEN", "收到的内容和说好的大小、校验值对不上，请重新上传")
+        raise Invalid("LARGE_FILE_BROKEN", t("repo.uploadMismatch"))
     if held:
         yield held

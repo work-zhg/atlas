@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..common import require_text
 from ..db.models import App, User
 from ..errors import Forbidden, Invalid, NotFound
+from ..i18n import t
 from ..kernel.audit import Actor, record
 from ..states import Status, UserType
 from .ports import AppAccess
@@ -61,7 +62,7 @@ class DigitalEmployeeService:
             )
         ).scalar_one_or_none()
         if u is None:
-            raise NotFound("DIGITAL_EMPLOYEE_NOT_FOUND", "数字员工不存在")
+            raise NotFound("DIGITAL_EMPLOYEE_NOT_FOUND", t("digital.notFound"))
         return u
 
     async def find(self, app: App, external_ref: str) -> User | None:
@@ -84,7 +85,7 @@ class DigitalEmployeeService:
         owner_uuid: UUID,
         description: str | None = None,
     ) -> tuple[User, bool]:
-        ref = require_text(external_ref, "external_ref", "外部引用", 64)
+        ref = require_text(external_ref, "external_ref", t("digital.externalRef"), 64)
         existing = await self.find(app, ref)
         if existing is not None:
             return existing, False
@@ -169,7 +170,7 @@ class DigitalEmployeeService:
     async def _own(self, app: App, uuid: UUID) -> User:
         user = await self.get(uuid)
         if user.source_app_uuid != app.uuid:
-            raise Forbidden("NOT_SOURCE_APP", "只有创建它的应用可以修改这个数字员工")
+            raise Forbidden("NOT_SOURCE_APP", t("digital.notSourceApp"))
         return user
 
     async def _owner(self, app: App, owner_uuid: UUID) -> User:
@@ -177,13 +178,13 @@ class DigitalEmployeeService:
             await self.session.execute(select(User).where(User.uuid == owner_uuid))
         ).scalar_one_or_none()
         if owner is None:
-            raise Invalid("OWNER_NOT_FOUND", "负责人不存在", field="owner_id")
+            raise Invalid("OWNER_NOT_FOUND", t("digital.ownerNotFound"), field="owner_id")
         if owner.is_digital:
-            raise Invalid("OWNER_NOT_HUMAN", "负责人必须是人", field="owner_id")
+            raise Invalid("OWNER_NOT_HUMAN", t("digital.ownerNotHuman"), field="owner_id")
         if owner.status == Status.DISABLED:
-            raise Invalid("OWNER_DISABLED", "负责人已停用", field="owner_id")
+            raise Invalid("OWNER_DISABLED", t("digital.ownerDisabled"), field="owner_id")
         if not await self.access.can_use(owner, app):
-            raise Invalid("OWNER_OUT_OF_SCOPE", "负责人不在本应用的可访问范围内", field="owner_id")
+            raise Invalid("OWNER_OUT_OF_SCOPE", t("digital.ownerOutOfScope"), field="owner_id")
         return owner
 
     async def _new_account(self) -> str:
@@ -197,7 +198,7 @@ class DigitalEmployeeService:
 def _name(raw: str | None) -> str:
     v = (raw or "").strip()
     if not v:
-        raise Invalid("VALIDATION_FAILED", "请填写名称", field="name")
+        raise Invalid("VALIDATION_FAILED", t("form.enterName"), field="name")
     return v[:_NAME_MAX]
 
 

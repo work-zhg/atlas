@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import type { NodeSpec, ReviewSpec, Step, Structure } from "./types";
 
 export function nodeIds(s: Structure): string[] {
@@ -33,7 +34,7 @@ export function downstreams(s: Structure): Record<string, string[]> {
 }
 
 export const roleNames = (s: Structure, keys: string[] | undefined) =>
-  (keys ?? []).map((k) => s.roles[k] ?? k).join("、");
+  (keys ?? []).map((k) => s.roles[k] ?? k).join(t("common.listSeparator"));
 
 export function roleDuties(s: Structure, role: string) {
   const ids = nodeIds(s);
@@ -59,7 +60,7 @@ function newId(s: Structure): string {
 
 function freeName(s: Structure): string {
   const names = new Set(Object.values(s.nodes).map((n) => n.name));
-  for (let i = Object.keys(s.nodes).length + 1; ; i++) if (!names.has(`步骤 ${i}`)) return `步骤 ${i}`;
+  for (let i = Object.keys(s.nodes).length + 1; ; i++) if (!names.has(t("template.stepN", { number: i }))) return t("template.stepN", { number: i });
 }
 
 function blankNode(s: Structure): NodeSpec {

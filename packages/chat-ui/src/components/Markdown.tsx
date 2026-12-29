@@ -11,6 +11,7 @@ import remarkMath from "remark-math";
 
 import "katex/dist/katex.min.css";
 
+import { t } from "../i18n";
 import { usePageLink } from "../references/chat";
 import styles from "./markdown.module.css";
 
@@ -69,9 +70,9 @@ function CodeBlock({ children, node: _node, ...rest }: ComponentProps<"pre"> & {
     <div className={styles.codeBlock}>
       <div className={styles.codeHead}>
         <span>{lang}</span>
-        <button type="button" className={styles.codeCopy} onClick={() => void copy()} aria-label="复制代码">
+        <button type="button" className={styles.codeCopy} onClick={() => void copy()} aria-label={t("markdown.copyCode")}>
           <Icon name={copied ? "check" : "copy"} size={13} />
-          {copied ? "已复制" : "复制"}
+          {copied ? t("common.copied") : t("common.copy")}
         </button>
       </div>
       <pre ref={ref} {...rest}>

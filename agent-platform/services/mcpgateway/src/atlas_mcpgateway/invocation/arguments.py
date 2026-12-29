@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from ..i18n import t
+
 __all__ = ["ArgumentCheck"]
 
 _JSON_TYPES: dict[str, tuple[type, ...]] = {
@@ -22,7 +24,7 @@ class ArgumentCheck:
         props: Mapping[str, Any] = found if isinstance(found, dict) else {}
         for name in schema.get("required") or []:
             if name not in args or args[name] is None:
-                return f"缺少必填参数 {name}"
+                return t("argument.missing", name=name)
         for name, value in args.items():
             prop = props.get(name)
             expected = prop.get("type") if isinstance(prop, dict) else None
@@ -34,5 +36,5 @@ class ArgumentCheck:
             if expected == "integer" and isinstance(value, float) and value.is_integer():
                 ok = True
             if not ok:
-                return f"参数 {name} 应该是 {expected}"
+                return t("argument.wrongType", name=name, expected=expected)
         return None

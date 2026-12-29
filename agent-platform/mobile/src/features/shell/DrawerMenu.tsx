@@ -1,14 +1,18 @@
 import type { Drawer } from "expo-router/drawer";
 import { useRouter } from "expo-router";
 import * as Linking from "expo-linking";
+import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState, type ComponentProps } from "react";
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { Thread } from "@atlas/chat-ui/src/api/types";
+import { locale, makeHttp } from "@atlas/web-core";
+import { t } from "@/i18n";
 import { useMe, useThreads } from "@/api/queries";
-import { Avatar, Icon, Loading, Sheet, SheetRow, type IconName } from "@/components/ui";
-import { useSession } from "@/lib/session";
+import { Avatar, Icon, Loading, Sheet, SheetGroup, SheetRow, useToast, type IconName } from "@/components/ui";
+import { switchLanguage } from "@/lib/language";
+import { fetchLocales, useSession } from "@/lib/session";
 import { C, F, R } from "@/theme";
 
 type DrawerContentComponentProps = Parameters<NonNullable<ComponentProps<typeof Drawer>["drawerContent"]>>[0];
@@ -26,11 +30,11 @@ function groupOf(iso: string): string {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const day = 86_400_000;
-  if (d.getTime() >= today.getTime()) return "今天";
-  if (d.getTime() >= today.getTime() - day) return "昨天";
-  if (d.getTime() >= today.getTime() - 6 * day) return "7 天内";
-  if (d.getTime() >= today.getTime() - 29 * day) return "30 天内";
-  return "更早";
+  if (d.getTime() >= today.getTime()) return t("history.today");
+  if (d.getTime() >= today.getTime() - day) return t("common.yesterday");
+  if (d.getTime() >= today.getTime() - 6 * day) return t("history.last7Days");
+  if (d.getTime() >= today.getTime() - 29 * day) return t("history.last30Days");
+  return t("history.earlier");
 }
 
 type Row = { kind: "group"; key: string; label: string } | { kind: "thread"; key: string; thread: Thread };
@@ -38,9 +42,20 @@ type Row = { kind: "group"; key: string; label: string } | { kind: "thread"; key
 export function DrawerMenu({ state, navigation }: DrawerContentComponentProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { server, logout } = useSession();
+  const { server, logout, client } = useSession();
+  const toast = useToast();
   const meQ = useMe();
   const threadsQ = useThreads();
+  const locales = useQuery({ queryKey: ["locales", server], queryFn: () => fetchLocales(server), staleTime: Infinity }).data ?? [];
+  const chooseLanguage = async (code: string) => {
+    if (code === locale()) return;
+    try {
+      await makeHttp({ ...client, apiBase: `${server}/uc/api/v1` }).patch("/me", { locale: code });
+      await switchLanguage(code);
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  };
   const [q, setQ] = useState("");
   const [account, setAccount] = useState(false);
 
@@ -51,7 +66,7 @@ export function DrawerMenu({ state, navigation }: DrawerContentComponentProps) {
   const rows = useMemo<Row[]>(() => {
     const all = threadsQ.data?.pages.flatMap((p) => p.data) ?? [];
     const k = q.trim().toLowerCase();
-    const list = k ? all.filter((t) => (t.title || "新对话").toLowerCase().includes(k)) : all;
+    const list = k ? all.filter((one) => (one.title || t("common.newChat")).toLowerCase().includes(k)) : all;
     const out: Row[] = [];
     let last = "";
     for (const t of list) {
@@ -80,10 +95,10 @@ export function DrawerMenu({ state, navigation }: DrawerContentComponentProps) {
     <View style={{ flex: 1, paddingTop: insets.top + 8, backgroundColor: C.surface }}>
       <View style={s.search}>
         <Icon name="search" size={18} color={C.ink4} />
-        <TextInput style={s.searchInput} value={q} onChangeText={setQ} placeholder="搜索对话" placeholderTextColor={C.ink4} />
+        <TextInput style={s.searchInput} value={q} onChangeText={setQ} placeholder={t("history.search")} placeholderTextColor={C.ink4} />
       </View>
-      {nav("newChat", "新对话", current === "index", () => go(() => router.navigate("/")))}
-      {nav("folder", "工作空间", current === "workspace", () => go(() => router.navigate("/workspace")))}
+      {nav("newChat", t("common.newChat"), current === "index", () => go(() => router.navigate("/")))}
+      {nav("folder", t("workspace.title"), current === "workspace", () => go(() => router.navigate("/workspace")))}
       <View style={s.divider} />
       {threadsQ.isPending ? (
         <Loading />
@@ -95,49 +110,55 @@ export function DrawerMenu({ state, navigation }: DrawerContentComponentProps) {
           contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 12 }}
           onEndReached={() => threadsQ.hasNextPage && !threadsQ.isFetchingNextPage && void threadsQ.fetchNextPage()}
           onEndReachedThreshold={0.5}
-          ListEmptyComponent={<Text style={s.empty}>{q ? "没有找到" : "还没有对话"}</Text>}
+          ListEmptyComponent={<Text style={s.empty}>{q ? t("common.nothingFound") : t("history.empty")}</Text>}
           renderItem={({ item: r }) => {
             if (r.kind === "group") return <Text style={s.group}>{r.label}</Text>;
-            const t = r.thread;
-            const st = stateOf(t);
-            const on = current === "chat/[threadId]" && currentThread === t.id;
+            const one = r.thread;
+            const st = stateOf(one);
+            const on = current === "chat/[threadId]" && currentThread === one.id;
             return (
               <Pressable
                 style={({ pressed }) => [s.item, on && s.itemOn, pressed && { backgroundColor: C.hover }]}
-                onPress={() => go(() => router.navigate({ pathname: "/chat/[threadId]", params: { threadId: t.id } }))}
+                onPress={() => go(() => router.navigate({ pathname: "/chat/[threadId]", params: { threadId: one.id } }))}
               >
                 {st && <View style={[s.dot, st === "run" ? s.dotRun : s.dotWait]} />}
                 <Text style={[s.itemText, on && { color: C.ink, fontWeight: "700" }]} numberOfLines={1}>
-                  {t.title || "新对话"}
+                  {one.title || t("common.newChat")}
                 </Text>
-                {t.device ? <Icon name="laptop" size={15} color={C.ink4} /> : null}
+                {one.device ? <Icon name="laptop" size={15} color={C.ink4} /> : null}
               </Pressable>
             );
           }}
         />
       )}
       <Pressable style={[s.foot, { paddingBottom: insets.bottom + 10 }]} onPress={() => setAccount(true)}>
-        <Avatar name={meQ.data?.name ?? "我"} color={C.primary2} size={34} />
+        <Avatar name={meQ.data?.name ?? t("me.title")} color={C.primary2} size={34} />
         <View style={{ flex: 1 }}>
           <Text style={{ fontWeight: "700", color: C.ink, fontSize: F.body }}>{meQ.data?.name ?? ""}</Text>
           {meQ.data?.dept ? <Text style={{ fontSize: F.xs, color: C.ink3 }}>{meQ.data.dept}</Text> : null}
         </View>
         <Icon name="more" size={20} color={C.ink3} />
       </Pressable>
-      <Sheet open={account} onClose={() => setAccount(false)} title={meQ.data?.name ?? "账户"} subtitle={server.replace(/^https?:\/\//, "")}>
+      <Sheet open={account} onClose={() => setAccount(false)} title={meQ.data?.name ?? t("me.account")} subtitle={server.replace(/^https?:\/\//, "")}>
         <View style={{ paddingHorizontal: 12, paddingBottom: 8 }}>
           <SheetRow
             icon="monitor"
-            title="打开电脑版"
-            sub="智能体、知识库、个性化等在电脑版里"
+            title={t("me.openWeb")}
+            sub={t("me.openWebHint")}
             onPress={() => {
               setAccount(false);
               void Linking.openURL(`${server}/atlas`);
             }}
           />
+          {locales.length > 1 ? <SheetGroup>{t("me.language")}</SheetGroup> : null}
+          {locales.length > 1
+            ? locales.map(({ code, name }) => (
+                <SheetRow key={code} icon="globe" title={name} checked={code === locale()} onPress={() => void chooseLanguage(code)} />
+              ))
+            : null}
           <SheetRow
             icon="logout"
-            title="退出登录"
+            title={t("common.signOut")}
             danger
             onPress={() => {
               setAccount(false);

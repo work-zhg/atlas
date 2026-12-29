@@ -8,6 +8,8 @@ from uuid import UUID
 import httpx
 from atlas_servicekit import ErrorBody, internal_client
 
+from ..i18n import t
+
 __all__ = ["CodeRepoClient", "CodeRepoFailed", "GitSubject", "GitTenant", "PlatformGitOff"]
 
 _CALLER = "usercenter"
@@ -60,13 +62,22 @@ class CodeRepoClient:
                     f"{self._base_url}/internal/v1/git-accounts/sync", json=body, headers=headers
                 )
         except httpx.HTTPError as exc:
-            raise CodeRepoFailed(f"代码仓库连不上：{type(exc).__name__}") from exc
+            raise CodeRepoFailed(t("git.unreachable", name=type(exc).__name__)) from exc
         if r.status_code >= 400:
             said = ErrorBody.read(r)
             if said.code == "PLATFORM_GIT_OFF":
                 raise PlatformGitOff(said.message)
-            raise CodeRepoFailed(f"代码仓库返回 {r.status_code} {said.code}：{said.message}")
+            raise CodeRepoFailed(
+                t(
+                    "git.returned",
+                    status_code=r.status_code,
+                    said_code=said.code,
+                    message=said.message,
+                )
+            )
         return {
-            UUID(x["uid"]): (x.get("reason") or "没有说明原因") if x["outcome"] == "failed" else ""
+            UUID(x["uid"]): (x.get("reason") or t("git.noReason"))
+            if x["outcome"] == "failed"
+            else ""
             for x in r.json()
         }

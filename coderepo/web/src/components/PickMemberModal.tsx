@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Alert, Modal, Select } from "antd";
 import { useEffect, useState } from "react";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import type { Subject } from "@/lib/types";
 
@@ -39,14 +40,14 @@ export function SubjectSelect({
       filterOption={false}
       onSearch={setQ}
       loading={isFetching}
-      placeholder="搜索姓名、账号、邮箱"
-      notFoundContent={isFetching ? "加载中…" : "没有找到"}
+      placeholder={t("member.search")}
+      notFoundContent={isFetching ? t("common.loading") : t("common.nothingFound")}
       optionLabelProp="label"
       options={data.map((s) => ({
         value: s.uid,
         label: s.name,
         disabled: disabledUids?.has(s.uid),
-        title: disabledUids?.has(s.uid) ? "已经是成员" : undefined,
+        title: disabledUids?.has(s.uid) ? t("member.already") : undefined,
         children: undefined,
         render: s,
       }))}
@@ -57,7 +58,7 @@ export function SubjectSelect({
             <PersonAvatar name={s.name} digital={s.kind === "digital"} size={22} />
             <span>{s.name}</span>
             <span className="cr-xs cr-muted">
-              {s.kind === "digital" ? `数字员工 · 所有者 ${s.owner_name ?? "—"}` : (s.email ?? s.account)}
+              {s.kind === "digital" ? t("member.digitalOwner", { owner: s.owner_name ?? "—" }) : (s.email ?? s.account)}
             </span>
           </div>
         );
@@ -91,7 +92,7 @@ export function PickMemberModal({
     <Modal
       open={open}
       title={title}
-      okText="关联"
+      okText={t("account.link")}
       okButtonProps={{ disabled: !uid }}
       confirmLoading={loading}
       onCancel={onClose}

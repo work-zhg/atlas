@@ -24,6 +24,7 @@ import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import Animated, { FadeIn, FadeOut, SlideInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { t } from "@/i18n";
 import { C, F, R, avatarColor } from "@/theme";
 
 export const I = {
@@ -361,7 +362,7 @@ export function Sheet({
   return (
     <Modal visible={open} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
-        <Pressable style={s.mask} onPress={onClose} accessibilityLabel="关闭" />
+        <Pressable style={s.mask} onPress={onClose} accessibilityLabel={t("common.close")} />
         <Animated.View entering={SlideInDown.duration(220)} style={[s.sheet, tall && { height: "82%" }, { paddingBottom: insets.bottom + 4 }]}>
           <View style={s.grab} />
           {(title || right) && (
@@ -385,7 +386,7 @@ export function Sheet({
                 ) : null}
               </View>
               {right}
-              <IconButton name="x" label="关闭" onPress={onClose} />
+              <IconButton name="x" label={t("common.close")} onPress={onClose} />
             </View>
           )}
           <View style={tall ? { flex: 1 } : { flexShrink: 1 }}>{children}</View>

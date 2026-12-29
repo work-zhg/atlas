@@ -6,6 +6,7 @@ from typing import Any
 
 from ..db.models import MetadataType
 from ..errors import Invalid
+from ..i18n import t
 
 __all__ = ["BUILTIN_FIELDS", "FieldDef", "normalize_value"]
 
@@ -21,9 +22,9 @@ class FieldDef:
 
 
 BUILTIN_FIELDS: dict[str, FieldDef] = {
-    "doc_type": FieldDef("doc_type", "string", description="文档类型（扩展名，如 pdf、docx）"),
-    "author": FieldDef("author", "string", description="上传人"),
-    "uploaded_at": FieldDef("uploaded_at", "date", description="上传时间"),
+    "doc_type": FieldDef("doc_type", "string", description=t("field.docType")),
+    "author": FieldDef("author", "string", description=t("field.author")),
+    "uploaded_at": FieldDef("uploaded_at", "date", description=t("field.uploadedAt")),
 }
 
 
@@ -39,7 +40,7 @@ def _iso(v: Any) -> str:
         try:
             dt = datetime.fromisoformat(text)
         except ValueError as exc:
-            raise Invalid(f"日期格式不对：{v}") from exc
+            raise Invalid(t("field.badDate", value=str(v))) from exc
         dt = dt if dt.tzinfo else dt.replace(tzinfo=UTC)
     return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -51,10 +52,10 @@ def normalize_value(f: FieldDef, value: Any) -> Any:
         try:
             return float(value)
         except (TypeError, ValueError) as exc:
-            raise Invalid(f"字段 {f.name} 要求数字，收到 {value!r}") from exc
+            raise Invalid(t("field.notNumber", field=f.name, value=repr(value))) from exc
     if f.type == "date":
         return _iso(value)
     text = str(value).strip()
     if f.type == "enum" and f.options and text not in f.options:
-        raise Invalid(f"字段 {f.name} 的取值只能是 {'、'.join(f.options)}")
+        raise Invalid(t("field.badOption", field=f.name, options=list(f.options)))
     return text

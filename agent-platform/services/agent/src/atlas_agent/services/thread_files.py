@@ -7,11 +7,13 @@ import logging
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from atlas_base import said
 from atlas_engine.contracts import SandboxUnavailable
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Thread
 from ..errors import BadRequest, Conflict, DependencyUnavailable, Forbidden, NotFound
+from ..i18n import t
 from ..providers.filesystem import PathEscape, WorkspaceListing, WorkspaceRouting, make_workspace
 from ..redisx import shared_redis
 from ..repositories.thread import ThreadRepository
@@ -43,38 +45,43 @@ class ThreadFiles:
     async def open(self, thread_id: UUID, path: str) -> tuple[Any, int]:
         listing = await self._listing(thread_id)
         if listing is None:
-            raise NotFound("没有配置对象存储，这个部署没有文件能力")
+            raise NotFound(t("workspace.noStorage"))
         try:
             return await asyncio.to_thread(listing.open, path)
         except PathEscape as exc:
-            raise BadRequest(str(exc), path=path) from exc
+            raise BadRequest(said(exc), path=path) from exc
         except FileNotFoundError as exc:
-            raise NotFound(f"工作区里没有文件 {path}", path=path) from exc
+            raise NotFound(t("sandbox.noFile", path=path), path=path) from exc
 
     async def put(self, thread_id: UUID, path: str, data: bytes) -> int:
         redis = shared_redis() if self._settings.sandbox_enabled else None
         listing = await self._listing(thread_id, redis=redis)
         if listing is None:
-            raise NotFound("没有配置对象存储，这个部署没有文件能力")
+            raise NotFound(t("workspace.noStorage"))
         try:
             return await listing.put(path, data)
         except PathEscape as exc:
-            raise BadRequest(str(exc), path=path) from exc
+            raise BadRequest(said(exc), path=path) from exc
         except OSError as exc:
-            raise DependencyUnavailable(str(exc), thread_id=str(thread_id)) from exc
+            raise DependencyUnavailable(said(exc), thread_id=str(thread_id)) from exc
 
     async def exec(self, thread_id: UUID, payload: SandboxExecIn) -> SandboxExecOut:
         thread = await self._thread(thread_id)
         if not self._settings.sandbox_enabled:
-            raise SandboxNotRunningError("这个部署没有开启沙箱")
+            raise SandboxNotRunningError(t("sandbox.off"))
         files: list[tuple[str, bytes]] = []
         for f in payload.files:
             try:
                 files.append((f.path, base64.b64decode(f.content_b64, validate=True)))
             except binascii.Error as exc:
-                raise BadRequest("content_b64 不是合法的 base64", path=f.path) from exc
+                raise BadRequest(t("sandbox.badBase64"), path=f.path) from exc
         if sum(len(data) for _, data in files) > SANDBOX_EXEC_FILES_MAX:
-            raise BadRequest(f"文件合计超过 {SANDBOX_EXEC_FILES_MAX // 1024 // 1024} MB")
+            raise BadRequest(
+                t(
+                    "sandbox.filesTooLarge",
+                    sandbox_exec_files_max=SANDBOX_EXEC_FILES_MAX // 1024 // 1024,
+                )
+            )
         settings = self._settings
         try:
             logger.info("会话 %s 在评测档沙箱里直接执行命令", thread_id)
@@ -93,11 +100,11 @@ class ThreadFiles:
                 polling=PollingPolicy(settings.sandbox_poll_min_s, settings.sandbox_poll_max_s),
             )
         except SandboxNotRunning as exc:
-            raise SandboxNotRunningError(str(exc), thread_id=str(thread_id)) from exc
+            raise SandboxNotRunningError(said(exc), thread_id=str(thread_id)) from exc
         except SandboxProfileDenied as exc:
-            raise Forbidden(str(exc), thread_id=str(thread_id)) from exc
+            raise Forbidden(said(exc), thread_id=str(thread_id)) from exc
         except SandboxUnavailable as exc:
-            raise DependencyUnavailable(str(exc), thread_id=str(thread_id)) from exc
+            raise DependencyUnavailable(said(exc), thread_id=str(thread_id)) from exc
         return SandboxExecOut(
             exit_code=result.exit_code, output=result.output, truncated=result.truncated
         )
@@ -123,7 +130,7 @@ class ThreadFiles:
     async def _thread(self, thread_id: UUID) -> Thread:
         found = await self._threads.get(thread_id)
         if found is None:
-            raise NotFound(f"会话 {thread_id} 不存在", thread_id=str(thread_id))
+            raise NotFound(t("chat.missingId", thread_id=thread_id), thread_id=str(thread_id))
         return found[0]
 
     async def list(self, thread_id: UUID) -> WorkspaceFilesOut:

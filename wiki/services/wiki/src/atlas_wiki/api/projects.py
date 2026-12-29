@@ -124,7 +124,7 @@ def project_view(
         "description": p.description,
         "visibility": Visibility(p.visibility),
         "status": ProjectStatus(p.status),
-        "error": p.error,
+        "error": p.problem,
         "archived": p.archived_at is not None,
         "push_rule": PushRule(p.push_rule),
         "level": level.code,

@@ -4,6 +4,7 @@ import { ErrorBox, FileIcon } from "@atlas/ui";
 import { Alert, Spin } from "antd";
 import { type ReactNode, useEffect, useMemo, useRef } from "react";
 
+import { t } from "@/i18n";
 import { cellAt } from "@/lib/cells";
 import { usePreview } from "@/lib/hooks";
 import { wholeFile } from "@/lib/lines";
@@ -88,12 +89,12 @@ function Table({ diff, page, onQuote }: ChangeViewProps & { page: Preview }) {
       <SheetView sheets={sheets} changes={diff} onQuote={onQuote} />
       {beyond.length + below.length > 0 && (
         <div className={`${styles.file} ${styles.below}`}>
-          <div className={styles.place}>{beyond.length || below.some((r) => r.op === "+") ? "表格中未显示的改动" : "删除的行"}</div>
+          <div className={styles.place}>{beyond.length || below.some((r) => r.op === "+") ? t("diff.outsideTable") : t("diff.deletedRows")}</div>
           <Cells cells={beyond} />
           <Rows rows={below} />
         </div>
       )}
-      {diff.truncated && <div className={styles.place}>改动较多，只标出了一部分</div>}
+      {diff.truncated && <div className={styles.place}>{t("diff.partialMarks")}</div>}
     </>
   );
 }
@@ -137,7 +138,7 @@ export function ChangeView(props: ChangeViewProps) {
   if (!page.data) return <Spin style={{ display: "block", margin: "80px auto" }} />;
   return (
     <div ref={box}>
-      {deleted && <Alert type="info" showIcon style={{ marginBottom: 20 }} message="文件已删除，以下为删除前的内容" />}
+      {deleted && <Alert type="info" showIcon style={{ marginBottom: 20 }} message={t("diff.fileDeleted")} />}
       {deleted || diff.change === "added" ? <Whole {...props} commit={at ?? commit} page={page.data} /> : <Marked {...props} page={page.data} />}
     </div>
   );

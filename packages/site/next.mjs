@@ -1,6 +1,8 @@
 import path from "node:path";
 
-import { PHASE_DEVELOPMENT_SERVER } from "next/constants.js";
+import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD } from "next/constants.js";
+
+import { writeWords } from "./words.mjs";
 
 /**
  * @param {object} [options]
@@ -11,13 +13,15 @@ import { PHASE_DEVELOPMENT_SERVER } from "next/constants.js";
 export function siteConfig({ packages = [], proxy = {} } = {}) {
   return (phase) => {
     const developing = phase === PHASE_DEVELOPMENT_SERVER;
+    const shared = ["@atlas/site", "@atlas/ui", "@atlas/web-core", ...packages];
+    if (developing || phase === PHASE_PRODUCTION_BUILD) writeWords(process.cwd(), shared);
     return {
       reactStrictMode: true,
       typescript: { ignoreBuildErrors: true },
       basePath: process.env.NEXT_PUBLIC_BASE_PATH || undefined,
       outputFileTracingRoot: path.join(import.meta.dirname, "../.."),
       transpilePackages: [
-        "@atlas/site", "@atlas/ui", "@atlas/web-core", ...packages,
+        ...shared,
         "antd", "@ant-design/icons", "rc-util", "rc-picker", "rc-tree", "rc-table",
       ],
       ...(developing

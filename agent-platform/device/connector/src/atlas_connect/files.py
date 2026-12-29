@@ -15,6 +15,7 @@ from atlas_devicelink import Channel, ChannelClosed
 
 from .audit import AuditLog
 from .config import LocalPolicy
+from .i18n import t, told
 from .session import ProjectDir, Rejected
 
 __all__ = [
@@ -103,7 +104,7 @@ class PathGuard:
 
     def project(self, raw: str) -> Path:
         if not self._policy.remote_files:
-            raise Denied(403, "电脑主人关闭了远程查看文件")
+            raise Denied(403, t("file.viewOff"))
         try:
             return ProjectDir.resolve(raw, self._policy, create=False)
         except Rejected as exc:
@@ -113,17 +114,17 @@ class PathGuard:
         norm = os.path.normpath(rel.strip().lstrip("/")) if rel.strip() else "."
         parts = PurePosixPath(norm.replace(os.sep, "/")).parts
         if parts and parts[0] == "..":
-            raise Denied(403, f"路径不在项目目录里：{rel}")
+            raise Denied(403, t("file.outside", path=rel))
         for part in parts:
             if part != "." and _hidden(part):
-                raise Denied(403, f"以点开头的不给看：{rel}")
+                raise Denied(403, t("file.hidden", path=rel))
             if self._policy.denied(part):
-                raise Denied(403, f"这台电脑不允许远程查看：{rel}")
+                raise Denied(403, t("file.denied", path=rel))
         target = (project / norm).resolve()
         if target != project and not target.is_relative_to(project):
-            raise Denied(403, f"路径解析后不在项目目录里：{rel}")
+            raise Denied(403, t("file.resolvedOutside", path=rel))
         if not target.exists():
-            raise Denied(404, f"没有这个文件：{rel}")
+            raise Denied(404, t("file.notFound", path=rel))
         return target
 
 
@@ -308,26 +309,24 @@ class FileDesk:
             elif req.op == "list":
                 directory = self._guard.resolve(self._guard.project(req.project_dir), req.path)
                 if not directory.is_dir():
-                    raise Denied(404, f"不是目录：{req.path}")
+                    raise Denied(404, t("file.notDir", path=req.path))
                 entries, truncated = self._dirs.list(directory)
                 listed = [e.to_json() for e in entries]
                 await _answer(channel, 200, {"entries": listed, "truncated": truncated})
             elif req.op == "fetch":
                 await self._fetch(channel, req)
             else:
-                raise Denied(400, f"不认识的操作：{req.op}")
+                raise Denied(400, t("file.unknownOp", op=req.op))
         except Denied as exc:
             if exc.status == 403:
-                self._audit.record(
-                    "拒绝读文件",
-                    f"{req.project_dir}/{req.path}（{exc.message}）",
-                )
+                path = f"{req.project_dir}/{req.path}"
+                self._audit.record(t("log.readDenied"), t("log.why", what=path, reason=exc.message))
             await _send(
                 channel,
                 {
                     "status": exc.status,
                     "message": exc.message,
-                    "body": {"error": {"message": exc.message}},
+                    "body": {"error": told(exc.message)},
                 },
             )
         except ChannelClosed:
@@ -339,9 +338,9 @@ class FileDesk:
         project = self._guard.project(req.project_dir)
         target = self._guard.resolve(project, req.path)
         if not target.is_file():
-            raise Denied(404, f"不是文件：{req.path}")
+            raise Denied(404, t("file.notFile", path=req.path))
         if req.if_none_match != FileVersion.of(target.stat()):
-            self._audit.record("读文件", f"{project}/{req.path}（网页）")
+            self._audit.record(t("log.read"), t("log.fromWeb", path=f"{project}/{req.path}"))
         await ChunkSender.send(channel, target, req)
 
 

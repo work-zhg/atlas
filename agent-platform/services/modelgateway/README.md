@@ -45,29 +45,29 @@ make modelgw-gateway    # 另开一个终端：模型网关 http://localhost:809
 
 **应用**
 
-| 编码 | 名称 | 说明 |
-|---|---|---|
-| `model-gateway` | 模型管理 | 登记模型、私有模型授权、API Key |
+| 编码 | 名称 | 英文名称 | 说明 |
+|---|---|---|---|
+| `model-gateway` | 模型管理 | Model Platform | 登记模型、私有模型授权、API Key |
 
 应用编码由系统参数 `uc.app_code` 决定（默认 `model-gateway`，运营中心「系统参数」里改）。
 
 **操作码**
 
-| 模块 | 编码 | 名称 |
-|---|---|---|
-| 模型 | `model:manage` | 登记、修改、删除模型；私有模型授权；客户端 Key |
+| 模块 | 编码 | 名称 | 英文名称 |
+|---|---|---|---|
+| 模型 | `model:manage` | 登记、修改、删除模型；私有模型授权；客户端 Key | Models / Register, edit, and delete models; grant private models; manage client keys |
 
 **数据编码**
 
-| 编码 | 名称 | 说明 |
-|---|---|---|
-| `Model` | 模型 | 一个模型一条：只读 = 使用（私有模型能选进自己的用户 Key）；Owner = 所有者 |
+| 编码 | 名称 | 英文名称 | 说明 |
+|---|---|---|---|
+| `Model` | 模型 | Models | 一个模型一条：只读 = 使用（私有模型能选进自己的用户 Key）；Owner = 所有者 |
 
 **建议的内置角色**
 
-| 编码 | 名称 | 操作码 |
-|---|---|---|
-| `MODEL_ADMIN` | 模型管理员 | `model:manage` |
+| 编码 | 名称 | 英文名称 | 操作码 |
+|---|---|---|---|
+| `MODEL_ADMIN` | 模型管理员 | Model administrator | `model:manage` |
 
 模型管理员还要在租户的用户中心里拿到数据权限「全部模型 · 所有者」，才能使用、分配全部模型。
 

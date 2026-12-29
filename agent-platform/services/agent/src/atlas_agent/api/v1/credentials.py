@@ -26,6 +26,7 @@ from ...credentials.store.values import CredentialInput, CredentialOwner, OwnerK
 from ...db.models import Agent, Credential, KeyRegistration
 from ...db.session import SessionDep, fetch_one
 from ...errors import Conflict, InvalidReference, NotFound
+from ...i18n import t
 from ...schemas.credential import (
     AgentRepoAccountIn,
     AgentRepoAccountOut,
@@ -77,14 +78,14 @@ async def _owner(session: AsyncSession, principal: Principal, ref: str) -> Crede
         return CredentialOwner.tenant(TenantScope.require())
     agent = await _agent(session, UUID(ref.removeprefix("agent:")))
     if agent.digital_employee_uid is None:
-        raise Conflict("这个智能体还没有数字员工，配不了凭据：请联系管理员回填")
+        raise Conflict(t("credential.noDigitalEmployee"))
     return CredentialOwner.employee(agent)
 
 
 async def _agent(session: AsyncSession, agent_id: UUID) -> Agent:
     agent = await fetch_one(session, Agent, Agent.agent_uuid == agent_id)
     if agent is None:
-        raise NotFound(f"智能体 {agent_id} 不存在", agent_id=str(agent_id))
+        raise NotFound(t("agent.missing", agent_id=agent_id), agent_id=str(agent_id))
     return agent
 
 
@@ -104,7 +105,7 @@ def registration_out(r: KeyRegistration) -> CredentialRegistrationOut:
         username=r.username,
         version=r.version,
         state=r.state,
-        error=r.error,
+        error=r.problem,
     )
 
 
@@ -240,7 +241,9 @@ async def owners(w: WiringDep, principal: PrincipalDep) -> CredentialOwnersOut:
     counts = await CredentialRepository(w.session).count_of([me, shared, *emp_owners])
     use_shared = await w.store.use_shared_of(emp_owners)
     return CredentialOwnersOut(
-        me=CredentialOwnerOut(kind="me", ref="me", name=principal.name or "我", count=counts[me]),
+        me=CredentialOwnerOut(
+            kind="me", ref="me", name=principal.name or t("credential.me"), count=counts[me]
+        ),
         agents=[
             CredentialOwnerOut(
                 kind="agent",
@@ -256,7 +259,7 @@ async def owners(w: WiringDep, principal: PrincipalDep) -> CredentialOwnersOut:
         shared=CredentialOwnerOut(
             kind="shared",
             ref="shared",
-            name="共享凭据",
+            name=t("credential.shared"),
             count=counts[shared],
             can_manage=OwnerAccess.can_manage_shared(principal),
         ),
@@ -267,12 +270,12 @@ async def _owner_out(
     w: _Wiring, principal: Principal, owner: CredentialOwner
 ) -> CredentialOwnerOut:
     if owner.kind is OwnerKind.USER:
-        return CredentialOwnerOut(kind="me", ref="me", name=principal.name or "我")
+        return CredentialOwnerOut(kind="me", ref="me", name=principal.name or t("credential.me"))
     if owner.kind is OwnerKind.TENANT:
         return CredentialOwnerOut(
             kind="shared",
             ref="shared",
-            name="共享凭据",
+            name=t("credential.shared"),
             can_manage=OwnerAccess.can_manage_shared(principal),
         )
     agent = await _agent(w.session, owner.agent_uuid)  # type: ignore[arg-type]
@@ -394,7 +397,7 @@ async def create_agent_account(
     who = await _owner(w.session, principal, owner)
     agent = await _agent(w.session, who.agent_uuid) if who.agent_uuid else None
     if agent is None:
-        raise InvalidReference("只能为数字员工建账号：owner 写 agent:<智能体 id>")
+        raise InvalidReference(t("credential.accountOwner"))
     account, row, reg = await w.repo.create_agent_account(
         principal, who, agent.name, body.instance_id, body.username
     )
@@ -434,7 +437,7 @@ async def _require_user_of(w: _Wiring, principal: Principal, endpoint: SshEndpoi
         CredentialOwner.employee(a) for a in await _my_employees(w.session, w.agents, principal)
     ]
     if not await CredentialRepository(w.session).any_holds(owners, slot):
-        raise NotFound(f"你没有用于 {endpoint} 的 SSH 密钥")
+        raise NotFound(t("credential.noKeyFor", endpoint=endpoint))
 
 
 @router.get("/credentials/{credential_id}", response_model=CredentialOut)

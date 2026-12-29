@@ -11,6 +11,7 @@ from ..catalog.builtin import super_role_uuid
 from ..common import advisory_lock
 from ..db.models import User
 from ..errors import Conflict, Forbidden
+from ..i18n import t
 from ..kernel.audit import Actor
 from ..states import Status
 from .effective import EffectivePermissions
@@ -33,14 +34,14 @@ class SuperAdminGuard:
         if before is None or after is None:
             return
         if before != after and not self._is_one_of(before):
-            raise Forbidden("SUPER_ADMIN_ONLY", "只有超级管理员能增加、减少超级管理员")
+            raise Forbidden("SUPER_ADMIN_ONLY", t("superAdmin.onlyBySuper"))
         if not after:
-            raise Conflict("LAST_SUPER_ADMIN", "该操作会导致没有可用的超级管理员")
+            raise Conflict("LAST_SUPER_ADMIN", t("superAdmin.mustKeepOne"))
 
     async def check_account(self, user_uuid: UUID) -> None:
         admins = await self._active()
         if admins and user_uuid in admins and not self._is_one_of(admins):
-            raise Forbidden("SUPER_ADMIN_ONLY", "这个人是超级管理员，只有超级管理员能这样操作")
+            raise Forbidden("SUPER_ADMIN_ONLY", t("superAdmin.protected"))
 
     def _is_one_of(self, admins: set[UUID]) -> bool:
         by = self.actor.user_uuid

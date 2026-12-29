@@ -1,29 +1,30 @@
 import { ApiError } from "@atlas/web-core";
+import { t } from "@/i18n";
 import type { FieldType, FormDef, FormField, FormRule, FormStage, FormViolation, Structure } from "./types";
 
 export const FIELD_TYPES: Record<FieldType, { name: string; icon: string; fit: string }> = {
-  text: { name: "单行文本", icon: "pencil", fit: "编号、短标题" },
-  textarea: { name: "多行文本", icon: "list", fit: "说明、备注" },
-  number: { name: "数字", icon: "chart", fit: "工时、金额、数量" },
-  date: { name: "日期", icon: "clock", fit: "截止、上线日期" },
-  select: { name: "单选", icon: "check", fit: "优先级、来源" },
-  multiselect: { name: "多选", icon: "layers", fit: "影响范围、标签" },
-  boolean: { name: "是/否", icon: "sliders", fit: "是否涉及某事" },
-  member: { name: "成员", icon: "user", fit: "团队里的人" },
-  url: { name: "链接", icon: "globe", fit: "合并请求、工单" },
-  file: { name: "文件", icon: "file", fit: "流程文件里的文件" },
+  text: { name: t("fieldType.text"), icon: "pencil", fit: t("fieldType.textExample") },
+  textarea: { name: t("fieldType.textarea"), icon: "list", fit: t("fieldType.textareaExample") },
+  number: { name: t("fieldType.number"), icon: "chart", fit: t("fieldType.numberExample") },
+  date: { name: t("fieldType.date"), icon: "clock", fit: t("fieldType.dateExample") },
+  select: { name: t("fieldType.select"), icon: "check", fit: t("fieldType.selectExample") },
+  multiselect: { name: t("fieldType.multi"), icon: "layers", fit: t("fieldType.multiExample") },
+  boolean: { name: t("fieldType.boolean"), icon: "sliders", fit: t("fieldType.booleanExample") },
+  member: { name: t("common.members"), icon: "user", fit: t("fieldType.user") },
+  url: { name: t("fieldType.url"), icon: "globe", fit: t("fieldType.urlExample") },
+  file: { name: t("common.file"), icon: "file", fit: t("fieldType.file") },
 };
 
 export const RULE_TYPES: Record<string, { name: string; tone: "req" | "edit"; desc: (st: FormStage) => string }> = {
   required: {
-    name: "必填",
+    name: t("common.required"),
     tone: "req",
-    desc: (st) => (st.stage === "start" ? "发起时这些字段要有值；发起后不能清空" : "提交评审前这些字段要有值；提交过之后不能清空（被退回重做时解除）"),
+    desc: (st) => (st.stage === "start" ? t("rule.requiredAtStart") : t("rule.requiredAtSubmit")),
   },
   editable: {
-    name: "可改",
+    name: t("rule.editable"),
     tone: "edit",
-    desc: (st) => (st.stage === "start" ? "发起时只能填这些字段" : "这一步里只能改这些字段：数字员工在它的节点里、人在步骤页里改时生效"),
+    desc: (st) => (st.stage === "start" ? t("rule.editableAtStart") : t("rule.editableAtNode")),
   },
 };
 
@@ -31,8 +32,8 @@ const TYPE_PROPS: Partial<Record<FieldType, Partial<FormField>>> = {
   text: { max_length: 100 },
   textarea: { max_length: 2000 },
   number: { unit: "", min: null, max: null, precision: 0 },
-  select: { options: ["选项 1", "选项 2"] },
-  multiselect: { options: ["选项 1", "选项 2"] },
+  select: { options: [t("form.option1"), t("form.option2")] },
+  multiselect: { options: [t("form.option1"), t("form.option2")] },
   member: { multiple: false },
   file: { multiple: false },
 };
@@ -61,14 +62,14 @@ export const canEdit = (form: FormDef, key: string, st: FormStage) => {
 
 export function requiredSummary(form: FormDef, key: string, stageName: (st: FormStage) => string): string {
   const names = form.rules.filter((r) => r.type === "required" && r.fields.includes(key)).map(stageName);
-  if (!names.length) return "选填";
-  return names.length <= 2 ? `${names.join("、")}必填` : `${names[0]}等 ${names.length} 处必填`;
+  if (!names.length) return t("common.optional");
+  return names.length <= 2 ? t("rule.requiredFields", { names: names.join(t("common.listSeparator")) }) : t("rule.requiredMore", { names: names[0], count: names.length });
 }
 
 export function newField(form: FormDef, type: FieldType): FormField {
   let n = form.fields.length + 1;
   while (form.fields.some((f) => f.key === `field_${n}`)) n++;
-  return { key: `field_${n}`, label: `新${FIELD_TYPES[type].name}字段`, type, ...structuredClone(TYPE_PROPS[type] ?? {}) };
+  return { key: `field_${n}`, label: t("form.newField", { type: FIELD_TYPES[type].name }), type, ...structuredClone(TYPE_PROPS[type] ?? {}) };
 }
 
 export function withForm(s: Structure, form: FormDef): Structure {
@@ -131,13 +132,13 @@ export const sameValue = (a: unknown, b: unknown) => JSON.stringify(emptyValue(a
 
 export function defaultInput(f: FormField): unknown {
   if (emptyValue(f.default)) return undefined;
-  if (f.type === "boolean") return f.default ? "是" : "否";
+  if (f.type === "boolean") return f.default ? t("form.yes") : t("form.no");
   return f.default;
 }
 
 export function violationsOf(e: unknown): Record<string, string> | null {
   if (!(e instanceof ApiError) || e.code !== "FORM_INVALID") return null;
   const out: Record<string, string> = {};
-  for (const v of (e.details.violations as FormViolation[] | undefined) ?? []) out[v.field] = out[v.field] ? `${out[v.field]}；${v.message}` : v.message;
+  for (const v of (e.details.violations as FormViolation[] | undefined) ?? []) out[v.field] = out[v.field] ? t("form.fieldError", { field: out[v.field], message: v.message }) : v.message;
   return out;
 }

@@ -16,6 +16,7 @@ from ..access.permission import DatasetAccess, Visibility
 from ..access.perms import Grant
 from ..db.models import Dataset, MetadataField
 from ..errors import Conflict, Forbidden, Invalid, NotFound
+from ..i18n import t
 from ..models.embedding import DEFAULT_EMBEDDING_MODEL
 from ..runtime import Runtime
 from .enhancements import normalize_enhancements
@@ -64,16 +65,16 @@ class SharingPreset:
             if not pid:
                 continue
             if level not in ("read", "write"):
-                raise Invalid("成员权限只能是 read 或 write")
+                raise Invalid(t("grant.badLevel"))
             out.append((pid, level))
         return out
 
 
-def _uuid(raw: Any, label: str) -> UUID:
+def _set_uuid(raw: Any) -> UUID:
     try:
         return UUID(str(raw))
     except ValueError as exc:
-        raise Invalid(f"{label} id 格式错误") from exc
+        raise Invalid(t("collection.badId")) from exc
 
 
 class DatasetService:
@@ -117,7 +118,7 @@ class DatasetService:
 
     async def _own_acl(self, access: DatasetAccess, acl_id: str) -> None:
         if acl_id not in {a["id"] for a in await self.grants(access)}:
-            raise NotFound("授权不存在")
+            raise NotFound(t("grant.missing"))
 
     async def update_grant(
         self, access: DatasetAccess, acl_id: str, *, level: str | None, include_sub: bool | None
@@ -133,10 +134,10 @@ class DatasetService:
 
     async def create(self, p: Principal, body: dict[str, Any]) -> Dataset:
         if not p.has("kb:create"):
-            raise Forbidden("没有新建知识库的权限")
+            raise Forbidden(t("access.cannotCreate"))
         name = str(body.get("name") or "").strip()
         if not name:
-            raise Invalid("请填写知识库名称")
+            raise Invalid(t("base.nameRequired"))
         permission: SharingPresetName = body.get("permission") or "only_me"
         vis = body.get("visibility") or ("public" if permission == "all_team" else "private")
         doc_form = body.get("doc_form") or "text_model"
@@ -152,7 +153,7 @@ class DatasetService:
         dataset_uuid = uuid4()
         sets = KnowledgeSetService(self._s, self._rt)
         if body.get("set_id"):
-            set_uuid = (await sets.manageable(_uuid(body["set_id"], "知识集"), p)).uuid
+            set_uuid = (await sets.manageable(_set_uuid(body["set_id"]), p)).uuid
         else:
             set_uuid = (await sets.create(p, {"name": name}, set_uuid=dataset_uuid)).uuid
         ds = Dataset(
@@ -191,7 +192,7 @@ class DatasetService:
         if "name" in body:
             name = str(body["name"] or "").strip()
             if not name:
-                raise Invalid("知识库名称不能为空")
+                raise Invalid(t("base.nameEmpty"))
             if name[:255] != ds.name:
                 ds.name = name[:255]
                 await self._rt.perms.rename(str(ds.uuid), ds.name)
@@ -205,19 +206,19 @@ class DatasetService:
             ds.enhancements = {**normalize_enhancements(body["enhancements"])}
         if body.get("doc_form") not in (None, ds.doc_form):
             if await self._repo.stats([ds.uuid]):
-                raise Invalid("已有文档的知识库不能更改分段结构")
+                raise Invalid(t("base.formFixed"))
             ds.doc_form = body["doc_form"]
         if body.get("visibility") not in (None, ds.visibility):
             access.require_admin()
             ds.visibility = body["visibility"]
-        if "set_id" in body and _uuid(body["set_id"], "知识集") != ds.set_uuid:
+        if "set_id" in body and _set_uuid(body["set_id"]) != ds.set_uuid:
             access.require_admin()
             target = await KnowledgeSetService(self._s, self._rt).manageable(
-                _uuid(body["set_id"], "知识集"), access.p, doing="往里面移知识库"
+                _set_uuid(body["set_id"]), access.p
             )
             ds.set_uuid = target.uuid
         if "permission" in body or "members" in body:
-            raise Invalid("可见范围改在「共享」里设置（/v1/datasets/{id}/grants）")
+            raise Invalid(t("base.useSharing"))
         await self._s.flush()
         return ds
 
@@ -235,15 +236,15 @@ class DatasetService:
         access.require_admin()
         name = str(body.get("name") or "").strip()
         if not _FIELD_NAME.match(name):
-            raise Invalid("字段名只能用字母、数字、下划线，且不以数字开头")
+            raise Invalid(t("field.badName"))
         if name in BUILTIN_FIELDS:
-            raise Invalid(f"{name} 是内置字段")
+            raise Invalid(t("field.builtIn", name=name))
         ftype = body.get("type") or "string"
         options = [str(x).strip() for x in body.get("options") or [] if str(x).strip()]
         if ftype == "enum" and not options:
-            raise Invalid("枚举字段需要可选值")
+            raise Invalid(t("field.needOptions"))
         if name in {f.name for f in await self._repo.fields([access.ds.uuid])}:
-            raise Conflict(f"字段 {name} 已存在")
+            raise Conflict(t("field.taken", name=name))
         row = MetadataField(
             dataset_uuid=access.ds.uuid,
             name=name,
@@ -262,4 +263,4 @@ class DatasetService:
     async def delete_field(self, access: DatasetAccess, name: str) -> None:
         access.require_admin()
         if not await self._repo.drop_field(access.ds.uuid, name):
-            raise NotFound("字段不存在")
+            raise NotFound(t("field.missing"))

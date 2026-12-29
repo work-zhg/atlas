@@ -40,6 +40,7 @@ CHECKS = {
     "依赖方向": "make arch",
     "项目约定": "make conventions",
     "错误码": "make errors",
+    "界面文字": "make i18n",
     "集成测试用例": "make itest-check",
     "C4 图": "make c4",
     "配置文件": "make config-check",

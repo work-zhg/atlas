@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from atlas_base import utcnow
 
 from ..errors import Invalid
+from ..i18n import t
 from ..settings import LogQuerySettings
 from .logsql import Level, LogFilter, to_logsql
 from .store import LogStore
@@ -85,12 +86,12 @@ class LogSearch:
 
     def _checked(self, f: LogFilter) -> LogFilter:
         if f.start.tzinfo is None or f.end.tzinfo is None:
-            raise Invalid("TIME_RANGE", "时间必须包含时区")
+            raise Invalid("TIME_RANGE", t("time.noTimezone"))
         if f.start >= f.end:
-            raise Invalid("TIME_RANGE", "开始时间必须早于结束时间")
+            raise Invalid("TIME_RANGE", t("time.order"))
         hours = self._settings.query_max_hours
         if f.end - f.start > timedelta(hours=hours):
-            raise Invalid("TIME_RANGE", f"时间范围不能超过 {hours} 小时")
+            raise Invalid("TIME_RANGE", t("time.tooLong", count=hours))
         return f
 
 

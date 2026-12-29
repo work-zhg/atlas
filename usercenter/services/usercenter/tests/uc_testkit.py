@@ -87,18 +87,24 @@ class OpsClient:
         await self.http.aclose()
 
     async def request(
-        self, method: str, url: str, json: Any = None, params: dict[str, Any] | None = None
+        self,
+        method: str,
+        url: str,
+        json: Any = None,
+        params: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
     ) -> httpx.Response:
         body = b"" if json is None else _json.dumps(json, default=str).encode()
         target = httpx.URL(url, params=params)
-        headers = {
+        sent = {
+            **(headers or {}),
             **sign(self.key, method, target.raw_path.decode(), body, stamp=self.stamp),
             "Content-Type": "application/json",
         }
-        return await self.http.request(method, target, content=body, headers=headers)
+        return await self.http.request(method, target, content=body, headers=sent)
 
     async def get(self, url: str, **kw: Any) -> httpx.Response:
-        return await self.request("GET", url, params=kw.get("params"))
+        return await self.request("GET", url, params=kw.get("params"), headers=kw.get("headers"))
 
     async def post(self, url: str, json: Any = None, **kw: Any) -> httpx.Response:
         return await self.request("POST", url, json, kw.get("params"))

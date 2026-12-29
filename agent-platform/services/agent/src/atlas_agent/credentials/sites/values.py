@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from pydantic import SecretStr
 
 from ...errors import AppError, NotFound
+from ...i18n import t
 
 __all__ = [
     "CodeHost",
@@ -59,10 +60,10 @@ class SiteRef:
         try:
             kind = SiteSource(source)
         except ValueError as exc:
-            raise InvalidSite(f"不认识的网站来源：{source!r}") from exc
+            raise InvalidSite(t("site.unknownSource", source=repr(source))) from exc
         ref = ref.strip()
         if not ref:
-            raise InvalidSite("网站没有填")
+            raise InvalidSite(t("site.required"))
         return cls(kind, ref)
 
     @classmethod
@@ -85,7 +86,7 @@ _HOST = re.compile(rf"^(?=.{{1,253}}$){_LABEL}(?:\.{_LABEL})*$")
 def _host(raw: str) -> str:
     name = raw.strip().lower().rstrip(".")
     if not _HOST.match(name):
-        raise InvalidSite(f"主机名不合法：{raw!r}（只填主机名，如 gitlab.example.com）")
+        raise InvalidSite(t("site.badHost", raw=repr(raw)))
     return name
 
 
@@ -98,7 +99,7 @@ class SshEndpoint:
     def parse(cls, host: str, port: int = 22) -> SshEndpoint:
         name = _host(host)
         if not 1 <= int(port) <= 65535:
-            raise InvalidSite(f"端口不合法：{port}")
+            raise InvalidSite(t("site.badPort", port=port))
         return cls(name, int(port))
 
     @classmethod
@@ -109,7 +110,7 @@ class SshEndpoint:
         try:
             return cls.parse(host, int(port))
         except ValueError as exc:
-            raise InvalidSite(f"端口不合法：{port!r}") from exc
+            raise InvalidSite(t("site.badPort", port=repr(port))) from exc
 
     @property
     def known_hosts_name(self) -> str:
@@ -244,7 +245,7 @@ class Site:
 
     @classmethod
     def unknown(cls, ref: SiteRef) -> Site:
-        name = f"代码仓库实例 {ref.ref}" if ref.source is SiteSource.CODEREPO else ref.ref
+        name = t("site.repoInstance", ref=ref.ref) if ref.source is SiteSource.CODEREPO else ref.ref
         return cls(ref=ref, name=name, ssh=None, http_hosts=(), healthy=False)
 
     @classmethod

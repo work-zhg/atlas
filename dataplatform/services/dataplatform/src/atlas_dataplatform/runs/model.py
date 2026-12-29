@@ -3,10 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
+from typing import Any
 from uuid import UUID
 
 from atlas_base import uuid7
-from atlas_servicekit import UTCDateTime, UUIDType
+from atlas_servicekit import JSONTypeNullable, SpokenText, UTCDateTime, UUIDType
 from sqlalchemy import BigInteger, Date, Index, Integer, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -128,6 +129,8 @@ class TaskRun(Timestamps, Base):
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     failure_kind: Mapped[str | None] = mapped_column(Text, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable)
+    problem = SpokenText("error", "error_text", most=4000)
 
 
 class RunUpstream(Timestamps, Base):
@@ -155,4 +158,6 @@ class RunAttempt(Timestamps, Base):
     borrowed_from: Mapped[date | None] = mapped_column(Date, nullable=True)
     outcome: Mapped[str | None] = mapped_column(Text, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable)
+    problem = SpokenText("error", "error_text", most=4000)
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)

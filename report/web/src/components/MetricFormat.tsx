@@ -2,6 +2,7 @@
 
 import { Button, Collapse, Input, Select, Switch } from "antd";
 
+import { t } from "@/i18n";
 import { TYPE_TEXT, UNIT_TEXT, describeFormat, formatValue, typeFormat } from "@/lib/format";
 import type { DataType, MetricProps, NumberFormat } from "@/lib/types";
 
@@ -42,40 +43,40 @@ export function MetricFormats({
               <b>{p.label || m.name}</b>
               <span className="rp-xs rp-muted">{TYPE_TEXT[m.data_type]}</span>
               <span className="rp-xs rp-muted" style={{ marginLeft: "auto" }}>
-                {p.fmt || p.label ? "已改" : "默认"} · 例：{formatValue(SAMPLE[m.data_type], fmt)}
+                {t("format.example", { state: p.fmt || p.label ? t("format.changed") : t("text.default"), value: formatValue(SAMPLE[m.data_type], fmt) })}
               </span>
             </span>
           ),
           children: (
             <div className="rp-props">
-              <span className="k">显示名称</span>
+              <span className="k">{t("common.displayName")}</span>
               <Input size="small" placeholder={m.name} value={p.label ?? ""} onChange={(e) => set({ label: e.target.value })} />
-              <span className="k">类型</span>
+              <span className="k">{t("common.type")}</span>
               <Seg
                 value={fmt.type}
-                options={[["number", "数字"], ["percent", "百分比"], ["bytes", "容量"]]}
+                options={[["number", t("format.number")], ["percent", t("format.percent")], ["bytes", t("format.bytes")]]}
                 onChange={(v) => setFmt(v === "number" ? { type: v, unit: "auto", dec: 2, sep: true } : { type: v, dec: 1 })}
               />
               {fmt.type === "number" && (
                 <>
-                  <span className="k">单位</span>
+                  <span className="k">{t("format.unit")}</span>
                   <Select size="small" value={fmt.unit ?? "none"} onChange={(v) => setFmt({ unit: v })} options={UNIT_TEXT.map(([v, l]) => ({ value: v, label: l }))} />
-                  <span className="k">千分位</span>
+                  <span className="k">{t("format.thousands")}</span>
                   <Switch size="small" checked={fmt.sep !== false} onChange={(v) => setFmt({ sep: v })} />
                 </>
               )}
-              <span className="k">小数位</span>
+              <span className="k">{t("format.decimals")}</span>
               <Seg value={fmt.dec ?? 2} options={[[0, "0"], [1, "1"], [2, "2"], [3, "3"], [4, "4"]]} onChange={(v) => setFmt({ dec: v })} />
-              <span className="k">前后缀</span>
+              <span className="k">{t("format.affixes")}</span>
               <span className="rp-row">
-                <Input size="small" placeholder="如 ¥" value={fmt.prefix ?? ""} onChange={(e) => setFmt({ prefix: e.target.value || undefined })} />
-                <Input size="small" placeholder="如 件" value={fmt.suffix ?? ""} onChange={(e) => setFmt({ suffix: e.target.value || undefined })} />
+                <Input size="small" placeholder={t("format.prefixExample")} value={fmt.prefix ?? ""} onChange={(e) => setFmt({ prefix: e.target.value || undefined })} />
+                <Input size="small" placeholder={t("format.suffixExample")} value={fmt.suffix ?? ""} onChange={(e) => setFmt({ suffix: e.target.value || undefined })} />
               </span>
               <span />
               <span className="rp-xs rp-muted">
                 {describeFormat(fmt)}{" "}
                 <Button size="small" type="link" style={{ padding: 0 }} onClick={() => set({ fmt: undefined, label: undefined })}>
-                  恢复默认
+                  {t("format.restore")}
                 </Button>
               </span>
             </div>

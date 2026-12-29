@@ -23,6 +23,7 @@ import type {
 import { INTERFACE_LABEL } from "@atlas/model-params-ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { t } from "@/i18n";
 import { modelGatewayHttp as gw } from "@/lib/http";
 
 export type {
@@ -60,40 +61,40 @@ export type {
 } from "@atlas/api-types/modelgateway";
 
 export const MG_ADOPTION_SOURCE: Record<AdoptionSource, string> = {
-  OPEN_DEFAULT: "开通时自动添加",
-  TENANT: "本企业添加",
-  OPS_OFFER: "平台提供",
-  MIGRATED: "由自己登记的转来",
+  OPEN_DEFAULT: t("grant.auto"),
+  TENANT: t("grant.org"),
+  OPS_OFFER: t("grant.platform"),
+  MIGRATED: t("grant.converted"),
 };
 
 export const MG_HEALTH: Record<Health, { label: string; color: string }> = {
-  ok: { label: "正常", color: "success" },
-  cooling: { label: "冷却中", color: "warning" },
-  abnormal: { label: "异常", color: "error" },
-  disabled: { label: "已停用", color: "default" },
+  ok: { label: t("common.normal"), color: "success" },
+  cooling: { label: t("route.coolingDown"), color: "warning" },
+  abnormal: { label: t("common.abnormal"), color: "error" },
+  disabled: { label: t("common.disabled"), color: "default" },
 };
 
 export const MG_MODEL_STATUS: Record<ModelOut["status"], { label: string; color: string; hint: string }> = {
-  available: { label: "可用", color: "success", hint: "" },
-  degraded: { label: "走备用线路", color: "warning", hint: "首选线路暂时不可用，调用正常，走的是其他线路" },
-  unavailable: { label: "不可用", color: "error", hint: "所有线路都不可用，调用会报错" },
-  disabled: { label: "已停用", color: "default", hint: "调用会返回「模型已停用」" },
+  available: { label: t("route.ok"), color: "success", hint: "" },
+  degraded: { label: t("route.backup"), color: "warning", hint: t("route.backupHint") },
+  unavailable: { label: t("route.down"), color: "error", hint: t("route.downHint") },
+  disabled: { label: t("common.disabled"), color: "default", hint: t("route.disabledHint") },
 };
 
 export const MG_KEY_STATUS: Record<KeyStatus, { label: string; color: string }> = {
-  pending: { label: "待分配模型", color: "warning" },
-  active: { label: "正常", color: "success" },
-  blocked: { label: "已停用", color: "default" },
+  pending: { label: t("keyState.noModels"), color: "warning" },
+  active: { label: t("common.normal"), color: "success" },
+  blocked: { label: t("common.disabled"), color: "default" },
 };
 
 export const MG_KEY_MODEL_STATE: Record<KeyModelOut["state"], string> = {
   ok: "",
-  disabled: "模型已停用",
-  revoked: "授权已收回",
-  missing: "模型已删除",
+  disabled: t("keyState.modelDisabled"),
+  revoked: t("keyState.grantRevoked"),
+  missing: t("keyState.modelDeleted"),
 };
 
-export const MG_CLIENT_TYPE: Record<string, string> = { Agent: "智能体", Service: "平台服务" };
+export const MG_CLIENT_TYPE: Record<string, string> = { Agent: t("common.agent"), Service: t("key.platformService") };
 
 const k = {
   me: ["modelgw", "me"] as const,
@@ -174,8 +175,8 @@ export function useMgMarketActions() {
 }
 
 export function marketLimitText(l: LimitIO): string {
-  const parts = [l.rpm ? `每分钟 ${l.rpm} 次` : "", l.concurrency ? `同时 ${l.concurrency} 个` : ""].filter(Boolean);
-  return parts.length ? parts.join("、") : "不限";
+  const parts = [l.rpm ? t("limit.rpm", { rpm: l.rpm }) : "", l.concurrency ? t("limit.concurrency", { concurrency: l.concurrency }) : ""].filter(Boolean);
+  return parts.length ? parts.join(t("common.listSeparator")) : t("common.unlimited");
 }
 
 export function useMgMyKeys() {
@@ -273,7 +274,7 @@ export function useMgParamCatalog() {
 }
 
 export function interfacesText(caps: Pick<CapsIO, "interfaces">): string {
-  return caps.interfaces.map((i) => INTERFACE_LABEL[i]).join("、");
+  return caps.interfaces.map((i) => INTERFACE_LABEL[i]).join(t("common.listSeparator"));
 }
 
 export function useMgGrantActions(id: string) {

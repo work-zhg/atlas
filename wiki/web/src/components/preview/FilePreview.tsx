@@ -4,6 +4,7 @@ import { EmptyState, Icon } from "@atlas/ui";
 import { Alert, Button, Spin } from "antd";
 import { memo } from "react";
 
+import { t } from "@/i18n";
 import { rawUrl } from "@/lib/api";
 import { baseOf } from "@/lib/paths";
 import type { Preview, Tree } from "@/lib/types";
@@ -29,7 +30,7 @@ function Unseen({ project, preview, children }: { project: string; preview: Prev
     <EmptyState
       action={
         <Button icon={<Icon name="download" size={14} />} href={rawUrl(project, preview.path, preview.commit, true)}>
-          下载
+          {t("common.download")}
         </Button>
       }
     >
@@ -43,20 +44,20 @@ export const FilePreview = memo(function FilePreview({ project, tree, preview, b
     return (
       <div className={styles.waiting} role="status">
         <Spin />
-        正在生成预览
+        {t("preview.making")}
       </div>
     );
   if (preview.state === "failed")
     return (
       <Unseen project={project} preview={preview}>
-        {preview.reason ?? "无法预览"}
+        {preview.reason ?? t("preview.failed")}
       </Unseen>
     );
   switch (preview.view) {
     case "none":
       return (
         <Unseen project={project} preview={preview}>
-          该类型不支持预览
+          {t("preview.unsupported")}
         </Unseen>
       );
     case "image":
@@ -72,7 +73,7 @@ export const FilePreview = memo(function FilePreview({ project, tree, preview, b
     case "text":
       return (
         <>
-          {preview.truncated && <Alert type="warning" showIcon style={{ marginBottom: 14 }} message="文件较大，只显示了前面一部分，完整内容请下载后查看" />}
+          {preview.truncated && <Alert type="warning" showIcon style={{ marginBottom: 14 }} message={t("preview.partialFile")} />}
           {preview.kind === "markdown" ? (
             <div className={styles.article}>
               <MarkdownView project={project} path={preview.path} tree={tree} body={body} />

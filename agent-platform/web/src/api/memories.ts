@@ -5,6 +5,7 @@ import { PAGE_SIZE } from "@atlas/ui";
 import { ApiError } from "@atlas/web-core";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { t } from "@/i18n";
 import { http } from "@/lib/http";
 import { qk } from "./keys";
 
@@ -22,21 +23,21 @@ export const memoryKeys = {
 };
 
 export const SOURCE_LABEL: Record<MemorySource, string> = {
-  user: "用户亲自",
-  agent: "Agent 写入",
-  backfill: "会话后补记",
+  user: t("memorySource.user"),
+  agent: t("memorySource.agent"),
+  backfill: t("memorySource.backfill"),
 };
 
 export function sourceLabel(source: MemorySource | null): string {
-  return source ? SOURCE_LABEL[source] : "来源未知";
+  return source ? SOURCE_LABEL[source] : t("memorySource.unknown");
 }
 
 export const REVISION_KIND_LABEL: Record<RevisionOut["kind"], string> = {
-  write: "写入",
-  undo: "撤销",
-  restore: "恢复",
-  move: "移动",
-  split: "拆分",
+  write: t("memoryOp.write"),
+  undo: t("common.undo"),
+  restore: t("memoryOp.restore"),
+  move: t("memoryOp.move"),
+  split: t("memoryOp.split"),
 };
 
 function retry(n: number, err: Error): boolean {

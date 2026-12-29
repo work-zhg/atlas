@@ -6,7 +6,7 @@ from uuid import UUID
 import pytest
 from atlas_monitoring.configs import Message
 from atlas_monitoring.notify import ChannelIn, ChannelKind, MessageStatus, SystemAlerts
-from fakes import LI, WANG, World
+from fakes import LI, SMITH, WANG, World
 from test_api import Ops
 from test_api import ops as ops
 from test_people import sender as sender
@@ -155,3 +155,37 @@ async def test_reaches_people_and_shows_on_the_page(ops: Ops, world: World, send
         "PUT", f"/channels/{channel['channel_uuid']}", {**body, "system_alerts": "none"}
     )
     assert off["system_alerts"] == "none"
+
+
+async def test_rules_are_written_in_every_language(ops: Ops, world: World, sender: Any) -> None:
+    data = ChannelIn(
+        "值班",
+        ChannelKind.PERSON,
+        bot_uuid=world.message.create(),
+        people=[LI, SMITH],
+        system_alerts=SystemAlerts.CRITICAL,
+    )
+    await world.m.channels.create(data)
+    world.alertmanager.summaries = {"report": "report 一个可用的副本都没有"}
+    world.alertmanager.english = {
+        "title_en": "Service unavailable",
+        "summary_en": "report has no available replica",
+    }
+    await fire(world, DOWN)
+    await world.notify()
+    chinese, english = world.message.notices.values()
+    assert (chinese["title"], english["title"]) == (
+        "【严重】服务不可用",
+        "[Critical] Service unavailable",
+    )
+    assert english["text"].startswith("report has no available replica (since ")
+
+    ops.locale = "en-US"
+    (alert,) = (await ops("GET", "/alerts"))["data"]
+    assert (alert["name"], alert["summary"]) == (
+        "Service unavailable",
+        "report has no available replica",
+    )
+    found = (await ops("GET", "/messages?search=unavailable"))["data"]
+    assert [m["title"] for m in found] == ["[Critical] Service unavailable"]
+    assert (await ops("GET", "/messages?search=nothing"))["data"] == []

@@ -6,16 +6,18 @@ from dataclasses import dataclass, field, replace
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from atlas_base import joined
 from atlas_kmsclient import KmsClient, KmsError, KmsErrorKind
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..errors import Conflict, Invalid, NotFound, Unavailable
+from ..i18n import t
 from .adapters import github_org
 from .credential import HostCredential
 from .factory import HostFactory
 from .host import CodeHost, HostInfo
 from .kinds import HostKind, HumanUsernameRule
-from .model import Health, Instance
+from .model import HEALTH_TEXT, Health, Instance
 from .repository import InstanceRepository
 
 __all__ = [
@@ -63,11 +65,11 @@ def normalize_url(kind: HostKind, raw: str) -> str:
     url = (raw or "").strip().rstrip("/")
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise Invalid("BAD_URL", "实例地址要以 http:// 或 https:// 开头")
+        raise Invalid("BAD_URL", t("instance.badUrl"))
     if kind is HostKind.GITLAB and parts.hostname == "gitlab.com":
         raise Invalid(
             "GITLAB_COM_UNSUPPORTED",
-            "只接自建 GitLab：GitLab.com 不能用接口建用户，群组令牌也不能给用户加公钥",
+            t("instance.selfHostedOnly"),
         )
     if kind is HostKind.GITHUB:
         github_org(url)
@@ -97,15 +99,18 @@ class InstanceRegistry:
     async def get(self, instance_uuid: UUID) -> Instance:
         inst = await self.repo.get(instance_uuid)
         if inst is None:
-            raise NotFound("INSTANCE_NOT_FOUND", "没有这个实例")
+            raise NotFound("INSTANCE_NOT_FOUND", t("instance.missing"))
         return inst
 
     async def host(self, instance: Instance, *, write: bool = False) -> CodeHost:
         if write and not instance.writable():
             raise Conflict(
                 "INSTANCE_NOT_WRITABLE",
-                f"{instance.name} 连接失败（{instance.health_reason or instance.health}），"
-                "暂时不能操作",
+                t(
+                    "instance.notWritable",
+                    instance=instance.title,
+                    reason=instance.problem or HEALTH_TEXT[instance.health_state],
+                ),
                 health=instance.health,
             )
         return await self._factory.build(instance)
@@ -113,7 +118,7 @@ class InstanceRegistry:
     async def test_spec(self, spec: ConnectSpec) -> HostInfo:
         base_url = normalize_url(spec.kind, spec.base_url)
         if not spec.secret.strip():
-            raise Invalid("SECRET_REQUIRED", "要填管理员令牌（GitHub 是 App 私钥）")
+            raise Invalid("SECRET_REQUIRED", t("instance.secretRequired"))
         host = self._factory.build_raw(
             spec.kind,
             base_url,
@@ -131,11 +136,9 @@ class InstanceRegistry:
         base_url = normalize_url(spec.kind, spec.base_url)
         spec = replace(spec, base_url=base_url, secret=spec.secret.strip())
         if spec.kind is not HostKind.GITHUB and not spec.agent_mail_domain.strip():
-            raise Invalid(
-                "MAIL_DOMAIN_REQUIRED", "要填数字员工的邮箱域名（如 noreply.company.com）"
-            )
+            raise Invalid("MAIL_DOMAIN_REQUIRED", t("instance.mailDomainRequired"))
         if await self.repo.by_url(base_url) is not None:
-            raise Conflict("INSTANCE_EXISTS", f"{base_url} 已经接入过了")
+            raise Conflict("INSTANCE_EXISTS", t("instance.exists", base_url=base_url))
         info = await self.test_spec(spec)
         _require_usable(info)
         inst = Instance(
@@ -158,7 +161,7 @@ class InstanceRegistry:
     async def update(self, instance: Instance, patch: InstancePatch) -> Instance:
         if patch.name is not None:
             if not patch.name.strip():
-                raise Invalid("NAME_REQUIRED", "名称不能为空")
+                raise Invalid("NAME_REQUIRED", t("instance.nameRequired"))
             instance.name = patch.name.strip()
         if patch.human_username_rule is not None:
             instance.human_username_rule = patch.human_username_rule.value
@@ -188,7 +191,7 @@ class InstanceRegistry:
         instance.credential = await self._credential(spec, info)
         instance.ssh_endpoint = info.ssh_endpoint or instance.ssh_endpoint
         instance.health = Health.OK.value
-        instance.health_reason = None
+        instance.problem = None
         instance.health_since = None
         await self.repo.save()
         return info
@@ -216,15 +219,15 @@ class InstanceRegistry:
             return await self._kms.encrypt(self._kms_key, secret)
         except KmsError as exc:
             if exc.kind is KmsErrorKind.UNAVAILABLE:
-                raise Unavailable("KMS_UNAVAILABLE", "密钥管理服务暂时连不上，稍后再保存") from exc
-            raise Unavailable("KMS_REJECTED", f"密钥管理服务没能加密：{exc.message}") from exc
+                raise Unavailable("KMS_UNAVAILABLE", t("kms.saveLater")) from exc
+            raise Unavailable("KMS_REJECTED", t("kms.encryptFailed", message=exc.message)) from exc
 
 
 def _require_usable(info: HostInfo) -> None:
     if info.problems:
         raise Invalid(
             "INSTANCE_NOT_USABLE",
-            "这个令牌接不进来：" + "；".join(info.problems),
+            t("instance.tokenUnusable", problems=joined(info.problems)),
             problems=info.problems,
         )
 
@@ -232,7 +235,7 @@ def _require_usable(info: HostInfo) -> None:
 def _prefix(raw: str) -> str:
     prefix = (raw or "").strip()
     if not prefix:
-        raise Invalid("PREFIX_REQUIRED", "数字员工的用户名前缀不能为空（如 atlas-）")
+        raise Invalid("PREFIX_REQUIRED", t("instance.prefixRequired"))
     return prefix
 
 

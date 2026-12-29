@@ -10,6 +10,7 @@ from atlas_tenancy import SystemReason, TenantScope
 from ..catalog import CatalogService
 from ..db.session import Sessions
 from ..errors import Conflict
+from ..i18n import t
 from ..warehouse import ReaderLimits, Warehouse
 from .credential import OutletCredential
 from .model import OutletStatus, account_name, database_name
@@ -21,7 +22,7 @@ __all__ = ["OutletService", "ReaderAddress"]
 
 logger = logging.getLogger(__name__)
 
-CONNECTION_NAME = "平台数据"
+CONNECTION_NAME = t("outlet.connection")
 
 
 @dataclass(frozen=True)
@@ -54,7 +55,7 @@ class OutletService:
 
     async def open(self, tenant_uuid: UUID, *, wait: bool = True) -> bool:
         if await self.closed.get(tenant_uuid) is not None:
-            raise Conflict("TENANT_CLOSED", "企业已关闭，无法开通")
+            raise Conflict("TENANT_CLOSED", t("tenant.closed"))
         with TenantScope.enter(tenant_uuid):
             async with self._sessions() as lock, lock.begin():
                 if not await OutletRepository(lock).lock(tenant_uuid, wait=wait):
@@ -143,7 +144,7 @@ class OutletService:
     async def purge(self, tenant_uuid: UUID, *, tables: int) -> tuple[list[str], bool]:
         record = await self.closed.get(tenant_uuid)
         if record is None:
-            raise Conflict("TENANT_NOT_CLOSED", "请先关闭企业再清除数据")
+            raise Conflict("TENANT_NOT_CLOSED", t("tenant.notClosed"))
         if record.purged_at is not None:
             return [], False
         return await self._purge_from(tenant_uuid, record.purge_cursor, tables)

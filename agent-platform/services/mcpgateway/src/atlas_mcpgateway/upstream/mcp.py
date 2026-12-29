@@ -9,6 +9,7 @@ from atlas_netguard import AddressError, AddressGuard, pin
 from mcp.shared._httpx_utils import MCP_DEFAULT_SSE_READ_TIMEOUT, MCP_DEFAULT_TIMEOUT
 from mcp.shared.exceptions import MCPError
 
+from ..i18n import t
 from . import (
     DiscoveryFailed,
     UpstreamError,
@@ -144,7 +145,7 @@ class McpProxy:
         try:
             raw = await self._upstream(spec, auth).list_tools(timeout_s=timeout_s)
         except UpstreamUnavailable as exc:
-            raise DiscoveryFailed(f"连不上 MCP Server：{exc}") from exc
+            raise DiscoveryFailed(t("upstream.mcpUnreachable", exc=exc)) from exc
         return Discovered("mcp", tools=raw)
 
     async def call(

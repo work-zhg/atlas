@@ -2,6 +2,7 @@
 
 import { Form, Input } from "antd";
 
+import { t } from "@/i18n";
 import type { Visibility } from "@/lib/types";
 
 import { Choice } from "./bits";
@@ -13,21 +14,21 @@ export interface ProjectFields {
 }
 
 const VISIBILITY: { value: Visibility; title: string; note: string }[] = [
-  { value: "public", title: "公开", note: "企业全部成员可查看" },
-  { value: "private", title: "私有", note: "仅项目成员可查看" },
+  { value: "public", title: t("project.public"), note: t("project.publicNote") },
+  { value: "private", title: t("project.private"), note: t("project.privateNote") },
 ];
 
 export function ProjectFieldItems() {
   return (
     <>
-      <Form.Item name="name" label="名称" rules={[{ required: true, whitespace: true, message: "请填写名称" }]}>
-        <Input maxLength={60} placeholder="例如：采购制度" />
+      <Form.Item name="name" label={t("common.name")} rules={[{ required: true, whitespace: true, message: t("project.enterName") }]}>
+        <Input maxLength={60} placeholder={t("project.nameExample")} />
       </Form.Item>
-      <Form.Item name="description" label="描述">
-        <Input.TextArea rows={2} maxLength={500} placeholder="AI 根据描述判断内容所属的项目" />
+      <Form.Item name="description" label={t("common.description")}>
+        <Input.TextArea rows={2} maxLength={500} placeholder={t("project.descriptionNote")} />
       </Form.Item>
-      <Form.Item name="visibility" label="可见范围">
-        <Choice label="可见范围" options={VISIBILITY} />
+      <Form.Item name="visibility" label={t("common.visibility")}>
+        <Choice label={t("common.visibility")} options={VISIBILITY} />
       </Form.Item>
     </>
   );

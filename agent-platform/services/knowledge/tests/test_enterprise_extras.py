@@ -68,6 +68,10 @@ async def test_parse_problems_are_warned_not_held(client: Any, rt: Any) -> None:
     assert info["indexing_status"] == "completed"
     assert info["available"] is True
     assert any("OCR" in w for w in info["parse_report"]["warnings"])
+    english = {**ALICE, "Accept-Language": "en-US"}
+    url = f"/v1/datasets/{ds['id']}/documents/{doc['id']}"
+    (warned,) = (await client.get(url, headers=english)).json()["parse_report"]["warnings"]
+    assert warned.startswith("This looks like a scanned document: ")
     assert "needs_review" not in info["parse_report"]
     r = await client.post(
         f"/v1/datasets/{ds['id']}/hit-testing", json={"query": "报销发票"}, headers=ALICE

@@ -6,7 +6,7 @@ from typing import Annotated
 from uuid import UUID
 
 from atlas_jobs import JobScheduler
-from atlas_opsapi import OperatorStamp, OpsGuard, OpsRoutes
+from atlas_opsapi import OperatorName, OperatorStamp, OpsGuard, OpsRoutes
 from atlas_tenancy import SystemReason, TenantScope
 from fastapi import APIRouter, Depends, FastAPI, Query, Request
 from pydantic import BaseModel, Field
@@ -54,7 +54,7 @@ class UsageOut(BaseModel):
 class TenantQuotaOut(QuotaOut):
     tenant_uuid: UUID
     usage: UsageOut
-    updated_by: str
+    updated_by: OperatorName
     updated_at: datetime
 
 

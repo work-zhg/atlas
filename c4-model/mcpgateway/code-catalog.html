@@ -676,6 +676,12 @@
           "description": "拉取失败的原因；失败时保留旧定义"
         },
         {
+          "name": "fetch_error_text",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "fetch_error 的词条和变量，按看的人的语言重新拼出来。空就显示 fetch_error 的原文"
+        },
+        {
           "name": "content_hash",
           "type": "varchar(64)",
           "nullable": true,
@@ -949,6 +955,12 @@
           "type": "text",
           "nullable": true,
           "description": "拉取失败的原因；失败时保留旧定义"
+        },
+        {
+          "name": "fetch_error_text",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "fetch_error 的词条和变量，按看的人的语言重新拼出来。空就显示 fetch_error 的原文"
         },
         {
           "name": "content_hash",

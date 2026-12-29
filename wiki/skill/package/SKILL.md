@@ -1,6 +1,6 @@
 ---
 name: wiki
-description: 查找、阅读和修改企业 Wiki 里的文件（Markdown、CSV、Word、Excel、PPT 等）。用户引用了 Wiki 的文件或项目，或者说到「Wiki」「文档库」「制度」「规范」「把……改成……」「新建一篇……」「撤销刚才的修改」时使用。
+description: 查找、阅读和修改企业 Wiki 里的文件（Markdown、CSV、Word、Excel、PPT 等）。用户引用了 Wiki 的文件或项目，或者说到「Wiki」「文档库」「制度」「规范」「把……改成……」「新建一篇……」「撤销刚才的修改」时使用。Use when the user mentions the Wiki, company documents, policies or guidelines, or asks in English to find, read, edit, create or undo changes to a file there.
 ---
 
 # Wiki

@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import type { Thread } from "@/api/types";
 
 export interface ThreadBadge {
@@ -12,15 +13,15 @@ export function threadBadge(thread: Pick<Thread, "last_run">): ThreadBadge | nul
   const run = thread.last_run;
   if (!run) return null;
   if (run.needs_approval) {
-    return { label: "待审批", color: "warning", needsMe: true, active: true, live: false };
+    return { label: t("threadState.waitingApproval"), color: "warning", needsMe: true, active: true, live: false };
   }
   switch (run.status) {
     case "queued":
     case "running":
-      return { label: "运行中", color: "success", needsMe: false, active: true, live: true };
+      return { label: t("common.running"), color: "success", needsMe: false, active: true, live: true };
     case "suspended":
       return {
-        label: run.waiting.includes("subagent") ? "等待子智能体" : "已挂起",
+        label: run.waiting.includes("subagent") ? t("threadState.waitingSubAgents") : t("threadState.suspended"),
         color: "processing",
         needsMe: false,
         active: true,
@@ -28,12 +29,12 @@ export function threadBadge(thread: Pick<Thread, "last_run">): ThreadBadge | nul
       };
     case "failed":
     case "interrupted":
-      return { label: "失败", color: "error", needsMe: false, active: false, live: false };
+      return { label: t("common.failed"), color: "error", needsMe: false, active: false, live: false };
     default:
       return null;
   }
 }
 
 export function appName(code: string): string {
-  return ({ teamflow: "TeamFlow", bench: "评测" } as Record<string, string>)[code] ?? code;
+  return ({ teamflow: "TeamFlow", bench: t("threadState.eval") } as Record<string, string>)[code] ?? code;
 }

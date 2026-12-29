@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from atlas_base import utcnow
-from atlas_servicekit import UTCDateTime, UUIDType
+from atlas_servicekit import JSONTypeNullable, SpokenText, UTCDateTime, UUIDType
 from atlas_tenancy import TenantOwned
 from atlas_ucclient import GrantLevel, GrantSubject
 from sqlalchemy import Index, String, Text
@@ -56,6 +57,8 @@ class SyncedMember(TenantOwned, _Updated, Base):
     visitor: Mapped[bool] = mapped_column(default=False, nullable=False)
     waiting: Mapped[bool] = mapped_column(default=False, nullable=False)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable)
+    problem = SpokenText("error", "error_text")
     retry_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
     __table_args__ = (

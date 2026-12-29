@@ -32,7 +32,7 @@ python -m atlas_skill market install --tenant <企业> wiki  # 给已有的企�
 
 - Python 3.11 以上、Git、[Git LFS](https://git-lfs.com)、LibreOffice、python-docx、openpyxl、python-pptx、poppler-utils。
   默认沙箱和命令行智能体的镜像用 `docker/sandbox/office.sh` 装好了。没有 Git LFS 时不能读写大文件，没有 LibreOffice 时不重算公式。
-- 环境变量 `ATLAS_THREAD_ID`（每段对话一个目录）、`ATLAS_AGENT_NAME`（提交记录里的「由谁修改」）：Agent 服务给每条命令带上。
+- 环境变量 `ATLAS_THREAD_ID`（每段对话一个目录）、`ATLAS_AGENT_NAME`（提交记录里的「由谁修改」）、`ATLAS_LOCALE`（提交标题用什么语言写，没有就用中文）：Agent 服务给每条命令带上。
 - 访问令牌不在沙箱里，由沙箱的出口加上。
 
 项目拉到 `/repos/wiki/<对话>/<项目>`。沙箱收回以后就没了，下次重新拉取。

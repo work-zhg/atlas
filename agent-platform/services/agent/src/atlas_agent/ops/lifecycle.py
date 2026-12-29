@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from atlas_appconfig import explain
-from atlas_opsapi import Rejected, SetupItem, TenantLifecycle
+from atlas_opsapi import OPENED_BY_CENTER, Rejected, SetupItem, TenantLifecycle
 from atlas_tenancy import PurgeReport
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -18,6 +18,7 @@ from ..capacity import Quota
 from ..db import models as m
 from ..db.session import get_sessionmaker
 from ..domain.workspace_layout import WorkspaceLayout
+from ..i18n import t
 from ..providers.filesystem import make_s3_client
 from ..redisx import shared_redis
 from ..sandbox.component import SandboxComponent
@@ -161,12 +162,12 @@ class AtlasTenantLifecycle(TenantLifecycle):
         try:
             q = QuotaIn.model_validate({k: params.get(k) for k in _QUOTA_FIELDS})
         except ValidationError as exc:
-            raise Rejected(f"配额参数错误：{explain(exc)}") from exc
+            raise Rejected(t("ops.badQuota", exc=explain(exc))) from exc
         async with self._sessions() as session:
             await self._capacity.set_quota(
                 session,
                 Quota(q.running_runs, q.sandboxes, q.storage_bytes),
-                by="运营中心（开通租户）",
+                by=OPENED_BY_CENTER,
             )
             await session.commit()
 

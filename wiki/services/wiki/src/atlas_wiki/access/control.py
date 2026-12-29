@@ -7,6 +7,7 @@ from atlas_tenancy import parse_tenant
 from atlas_ucclient import BatchCache, Level, Snapshots
 
 from ..errors import Conflict, Forbidden, NotFound, Unauthorized
+from ..i18n import t
 from .caller import Caller
 from .rules import EditDecision, ProjectFacts, VisibleProjects, decide
 from .usercenter import UserCenterGateway
@@ -32,17 +33,17 @@ class AccessControl:
         auth_uid = (headers.get("x-auth-uid") or "").strip() or uid
         tenant = parse_tenant(headers.get("x-tenant-id"))
         if not uid or tenant is None:
-            raise Unauthorized("NOT_LOGGED_IN", "请先登录")
+            raise Unauthorized("NOT_LOGGED_IN", t("common.signInFirst"))
         try:
             snapshot = await self._authz.of(self.uc.acting(auth_uid, tenant), auth_uid, tenant)
         except NotFound as exc:
-            raise Unauthorized("NOT_LOGGED_IN", "请先登录") from exc
+            raise Unauthorized("NOT_LOGGED_IN", t("common.signInFirst")) from exc
         if snapshot.disabled:
-            raise Unauthorized("ACCOUNT_DISABLED", "账号已停用")
+            raise Unauthorized("ACCOUNT_DISABLED", t("common.accountDisabled"))
         if snapshot.tenant != tenant:
-            raise Unauthorized("TENANT_MISMATCH", "请求中的企业与用户所属企业不一致")
+            raise Unauthorized("TENANT_MISMATCH", t("access.tenantMismatch"))
         if not snapshot.can_access:
-            raise Forbidden("APP_FORBIDDEN", "没有使用 Wiki 的权限，请联系管理员")
+            raise Forbidden("APP_FORBIDDEN", t("access.noPermission"))
         return Caller(tenant, uid, auth_uid, snapshot)
 
     async def visible(self, caller: Caller, *, agent_uid: str | None = None) -> VisibleProjects:
@@ -60,7 +61,7 @@ class AccessControl:
             self.forget(caller)
             seen = await self.visible(caller)
             if not seen.sees(project):
-                raise NotFound("PROJECT_NOT_FOUND", "没有这个项目，或者没有权限查看")
+                raise NotFound("PROJECT_NOT_FOUND", t("project.missing"))
         return seen.level(project.project_uuid)
 
     async def edit(self, caller: Caller, project: ProjectFacts) -> EditDecision:
@@ -75,14 +76,14 @@ class AccessControl:
 
     async def require_owner(self, caller: Caller, project: ProjectFacts) -> None:
         if await self.uc.level(project.project_uuid, caller.auth_uid) < Level.OWNER:
-            raise Forbidden("OWNER_ONLY", "只有项目的 Owner 能做这个操作")
+            raise Forbidden("OWNER_ONLY", t("access.ownerOnly"))
 
     def can_create(self, caller: Caller) -> bool:
         return self._create in caller.snapshot.operations
 
     def require_create(self, caller: Caller) -> None:
         if not self.can_create(caller):
-            raise Forbidden("CREATE_FORBIDDEN", "没有新建 Wiki 项目的权限，请联系管理员")
+            raise Forbidden("CREATE_FORBIDDEN", t("access.cannotCreate"))
 
     def forget(self, caller: Caller) -> None:
         self._visible.forget((caller.auth_uid, caller.tenant_uuid))

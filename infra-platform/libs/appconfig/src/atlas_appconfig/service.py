@@ -6,8 +6,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from atlas_base import localize
+
+from .i18n import t
 from .key import ConfigKey, ConfigScope
-from .model import ConfigItem, ConfigRevision
+from .model import DEPLOY, ConfigItem, ConfigRevision
 from .repository import ConfigRepository
 
 if TYPE_CHECKING:
@@ -158,7 +161,7 @@ class AppConfig:
             system = await self._repo.get(session, name)
             own = await self._repo.get(session, name, tenant_uuid) if tenant_uuid else None
         if system is None:
-            raise UnknownKey(f"配置 {name} 还没登记")
+            raise UnknownKey(t("config.notRegistered", name=name))
         if tenant_uuid is None:
             return ConfigEntry(key, system)
         return ConfigEntry(key, own or system.for_tenant(tenant_uuid), system)
@@ -178,7 +181,7 @@ class AppConfig:
         async with self._sessions() as session:
             system = await self._repo.get(session, name)
             if system is None:
-                raise UnknownKey(f"配置 {name} 还没登记")
+                raise UnknownKey(t("config.notRegistered", name=name))
             item = system
             if tenant_uuid is not None:
                 item = await self._repo.get(session, name, tenant_uuid) or system.for_tenant(
@@ -191,7 +194,7 @@ class AppConfig:
             await session.commit()
         return ConfigEntry(key, item, system if tenant_uuid is not None else None)
 
-    async def seed(self, values: Mapping[str, Any], *, by: str = "部署") -> builtins.list[str]:
+    async def seed(self, values: Mapping[str, Any], *, by: str = DEPLOY) -> builtins.list[str]:
         keys = {name: self._key(name) for name in values}
         checked = {n: keys[n].check_value(v) for n, v in values.items() if v is not None}
         async with self._sessions() as session:
@@ -238,23 +241,23 @@ class AppConfig:
         async with self._sessions() as session:
             target = await self._repo.revision(session, name, to_version, tenant_uuid)
         if target is None:
-            raise UnknownKey(f"配置 {name} 没有第 {to_version} 版")
+            raise UnknownKey(t("config.noVersion", name=name, version=to_version))
         return await self.set(
             name,
             target.value,
             tenant_uuid=tenant_uuid,
             expected_version=expected_version,
             by=by,
-            note=f"回滚到第 {to_version} 版",
+            note=localize(t("revision.rolledBack", version=to_version)),
         )
 
     @staticmethod
     def _check_tenant(key: ConfigKey[Any], tenant_uuid: UUID | None) -> None:
         if tenant_uuid is not None and key.scope is not ConfigScope.TENANT:
-            raise ScopeMismatch(f"配置 {key.name} 是系统参数，没有租户的值")
+            raise ScopeMismatch(t("config.systemOnly", name=key.name))
 
     def _key(self, name: str) -> ConfigKey[Any]:
         try:
             return self._keys[name]
         except KeyError as exc:
-            raise UnknownKey(f"这个版本的代码没有声明配置 {name}") from exc
+            raise UnknownKey(t("config.notDeclared", name=name)) from exc

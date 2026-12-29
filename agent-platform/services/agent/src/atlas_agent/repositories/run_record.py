@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID
 
+from atlas_base import dump_text
 from atlas_engine.contracts.messages import KIND_CHAT
 from atlas_servicekit import affected
 from sqlalchemy import func, select, update
@@ -33,6 +34,9 @@ class RunRecordRepository:
         )
         row = (await self._session.execute(stmt)).one_or_none()
         return (row[0], row[1], row[2]) if row else None
+
+    async def locale(self, run_id: UUID) -> str | None:
+        return await self._session.scalar(select(Run.locale).where(Run.run_uuid == run_id))
 
     async def mark_running(self, run_id: UUID) -> None:
         await self._session.execute(
@@ -69,6 +73,7 @@ class RunRecordRepository:
                 last_seq=last_seq,
                 error_kind=error_kind,
                 error_message=error_message,
+                error_message_text=dump_text(error_message),
                 **_usage_increments(usage),
                 finished_at=datetime.now(UTC),
                 lease_until=None,

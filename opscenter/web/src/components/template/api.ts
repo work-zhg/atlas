@@ -4,6 +4,8 @@ import type { paths as Skill } from "@atlas/api-types/skill";
 import { opsOf, useAccess } from "@atlas/ops-ui";
 import { useQuery } from "@tanstack/react-query";
 
+import { t } from "@/i18n";
+
 export type {
   GeneralAgentTemplate,
   McpServiceSpec as McpServiceDraft,
@@ -15,7 +17,7 @@ export const agent = opsOf<Agent>("atlas");
 export const market = opsOf<ModelGateway>("modelgateway");
 export const skill = opsOf<Skill>("skill");
 
-export const SAVED = "已保存，对新开通的企业生效";
+export const SAVED = t("template.saved");
 
 export const KEY = {
   skills: ["template", "skills"],

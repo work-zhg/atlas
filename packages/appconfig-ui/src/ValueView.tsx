@@ -3,6 +3,7 @@
 import { Tag, Typography, theme } from "antd";
 import type { CSSProperties, ReactNode } from "react";
 
+import { t } from "./i18n";
 import { type ConfigValue, type Scalar, type ScalarKind, type ValueType, diffList, diffMap, sameValue, scalarLabel } from "./value";
 
 const SHORT_ITEMS = 3;
@@ -13,11 +14,11 @@ export function useMono(): CSSProperties {
 }
 
 export function StateTag({ overridden }: { overridden: boolean }) {
-  return overridden ? <Tag color="blue">已修改</Tag> : <Tag>默认</Tag>;
+  return overridden ? <Tag color="blue">{t("value.changed")}</Tag> : <Tag>{t("history.default")}</Tag>;
 }
 
 export function SecretTag({ overridden }: { overridden: boolean }) {
-  return <Tag>{overridden ? "已设置" : "未设置"}</Tag>;
+  return <Tag>{overridden ? t("value.set") : t("value.notSet")}</Tag>;
 }
 
 function Muted({ children }: { children: ReactNode }) {
@@ -25,16 +26,16 @@ function Muted({ children }: { children: ReactNode }) {
 }
 
 function More({ total }: { total: number }) {
-  return total > SHORT_ITEMS ? <Muted>等 {total} 项</Muted> : null;
+  return total > SHORT_ITEMS ? <Muted>{t("value.moreItems", { count: total })}</Muted> : null;
 }
 
 function ScalarView({ kind, value }: { kind: ScalarKind; value: Scalar }) {
   const mono = useMono();
   switch (kind) {
     case "bool":
-      return value ? <Tag color="success">开</Tag> : <Tag>关</Tag>;
+      return value ? <Tag color="success">{t("value.on")}</Tag> : <Tag>{t("value.off")}</Tag>;
     case "string":
-      return value === "" ? <Muted>（空）</Muted> : <span style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{value}</span>;
+      return value === "" ? <Muted>{t("value.empty")}</Muted> : <span style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{value}</span>;
     default:
       return <span style={mono}>{String(value)}</span>;
   }
@@ -47,7 +48,7 @@ export function ValueView({ type, value, short = false }: { type: ValueType | nu
   switch (type.kind) {
     case "list": {
       const items = value as Scalar[];
-      if (items.length === 0) return <Muted>（空列表）</Muted>;
+      if (items.length === 0) return <Muted>{t("value.emptyList")}</Muted>;
       const shown = short ? items.slice(0, SHORT_ITEMS) : items;
       return (
         <span>
@@ -62,7 +63,7 @@ export function ValueView({ type, value, short = false }: { type: ValueType | nu
     }
     case "map": {
       const entries = Object.entries(value as Record<string, Scalar>);
-      if (entries.length === 0) return <Muted>（空）</Muted>;
+      if (entries.length === 0) return <Muted>{t("value.empty")}</Muted>;
       const shown = short ? entries.slice(0, SHORT_ITEMS) : entries;
       return (
         <div>
@@ -90,7 +91,7 @@ export function ValueView({ type, value, short = false }: { type: ValueType | nu
 export function ChangePreview({ type, before, after }: { type: ValueType; before: ConfigValue; after: ConfigValue }) {
   const { token } = theme.useToken();
   const mono = useMono();
-  if (sameValue(before, after)) return <Muted>无变化</Muted>;
+  if (sameValue(before, after)) return <Muted>{t("value.noChange")}</Muted>;
 
   const line = (sign: string, color: string | undefined, text: ReactNode, key: string | number) => (
     <div key={key} style={{ ...mono, fontSize: 12, color, whiteSpace: "pre-wrap", wordBreak: "break-all" }}>

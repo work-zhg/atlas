@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Descriptions, Drawer, type Modal, Tag, Typography, theme } from "antd";
 import type { ReactNode } from "react";
 
+import { t } from "./i18n";
 import { type AppConfigApi, type ConfigOut, type RevisionOut, isConflict, qk, useRevisions } from "./api";
 import { ChangePreview, SecretTag, ValueView, useMono } from "./ValueView";
 import { type ValueType, formatTime } from "./value";
@@ -31,7 +32,7 @@ function RollbackPreview({ entry, type, current, target }: { entry: ConfigOut; t
   const after = target.value ?? entry.default;
   const show = (rev: RevisionOut, value: typeof before) => (
     <span>
-      <ValueView type={type} value={value} /> {rev.value === null && <Tag>默认</Tag>}
+      <ValueView type={type} value={value} /> {rev.value === null && <Tag>{t("history.default")}</Tag>}
     </span>
   );
   return (
@@ -40,9 +41,9 @@ function RollbackPreview({ entry, type, current, target }: { entry: ConfigOut; t
         column={1}
         size="small"
         items={[
-          { key: "key", label: "参数", children: <span style={mono}>{entry.key}</span> },
-          { key: "current", label: `当前（版本 ${current.version}）`, children: show(current, before) },
-          { key: "target", label: "回滚后", children: show(target, after) },
+          { key: "key", label: t("common.parameters"), children: <span style={mono}>{entry.key}</span> },
+          { key: "current", label: t("history.currentVersion", { version: current.version }), children: show(current, before) },
+          { key: "target", label: t("history.afterRollback"), children: show(target, after) },
         ]}
       />
       {type && (
@@ -70,9 +71,9 @@ export function HistoryDrawer({ api, entry, type, open, readOnly, renderUser, mo
   const rollback = useMutation({
     mutationFn: ({ to, expected }: { to: number; expected: number }) =>
       api.rollback(entry.key, { to_version: to, expected_version: expected }),
-    onSuccess: (_, { to }) => notify(`已回滚到版本 ${to}`),
+    onSuccess: (_, { to }) => notify(t("history.rolledBack", { version: to })),
     onError: (e) =>
-      notifyError(isConflict(e) ? "该参数已被他人修改，请重新确认" : errorText(e)),
+      notifyError(isConflict(e) ? t("history.conflict") : errorText(e)),
     onSettled: () => qc.invalidateQueries({ queryKey: qk.all(api.endpoint) }),
   });
 
@@ -80,12 +81,12 @@ export function HistoryDrawer({ api, entry, type, open, readOnly, renderUser, mo
     const current = revisions[0];
     if (!current) return;
     modal.confirm({
-      title: `回滚到版本 ${target.version}`,
+      title: t("history.rollbackTitle", { version: target.version }),
       icon: null,
       width: 520,
       content: <RollbackPreview entry={entry} type={type} current={current} target={target} />,
-      okText: "回滚",
-      cancelText: "取消",
+      okText: t("history.rollback"),
+      cancelText: t("common.cancel"),
       onOk: () => rollback.mutateAsync({ to: target.version, expected: current.version }).catch(() => undefined),
     });
   }
@@ -97,14 +98,14 @@ export function HistoryDrawer({ api, entry, type, open, readOnly, renderUser, mo
       onClose={onClose}
       title={
         <div>
-          <div>修改记录</div>
+          <div>{t("param.history")}</div>
           <div style={{ ...mono, marginTop: 4, fontWeight: "normal", fontSize: 12 }}>{entry.key}</div>
         </div>
       }
-      footer={<Button onClick={onClose}>关闭</Button>}
+      footer={<Button onClick={onClose}>{t("common.close")}</Button>}
     >
       {q.error ? (
-        <Alert type="error" showIcon message={errorText(q.error, "加载失败：")} />
+        <Alert type="error" showIcon message={errorText(q.error, t("history.loadFailed"))} />
       ) : (
         <DataTable<RevisionOut>
           rowKey="version"
@@ -113,36 +114,36 @@ export function HistoryDrawer({ api, entry, type, open, readOnly, renderUser, mo
           dataSource={revisions}
           columns={[
             {
-              title: "版本",
+              title: t("common.version"),
               width: 80,
               render: (_, r, i) => (
                 <div>
                   {r.version}
                   {i === 0 && (
                     <div>
-                      <Tag color="success">当前</Tag>
+                      <Tag color="success">{t("history.current")}</Tag>
                     </div>
                   )}
                 </div>
               ),
             },
             {
-              title: "值",
+              title: t("value.value"),
               render: (_, r) =>
                 entry.secret ? (
                   <SecretTag overridden={r.overridden} />
                 ) : r.value === null ? (
-                  <Tag>默认</Tag>
+                  <Tag>{t("history.default")}</Tag>
                 ) : (
                   <ValueView type={type} value={r.value} short />
                 ),
             },
             {
-              title: "修改说明",
+              title: t("edit.note"),
               render: (_, r) => (r.note ? r.note : <Typography.Text type="secondary">—</Typography.Text>),
             },
             {
-              title: "修改人",
+              title: t("history.changedBy"),
               width: 150,
               render: (_, r) => (
                 <div>
@@ -158,11 +159,11 @@ export function HistoryDrawer({ api, entry, type, open, readOnly, renderUser, mo
               ),
             },
             {
-              title: "操作",
+              title: t("common.actions"),
               width: 80,
               render: (_, r, i) => (
                 <RowActions
-                  items={[i > 0 && !readOnly && !entry.secret && { key: "rollback", label: "回滚", primary: true, onClick: () => confirmRollback(r) }]}
+                  items={[i > 0 && !readOnly && !entry.secret && { key: "rollback", label: t("history.rollback"), primary: true, onClick: () => confirmRollback(r) }]}
                 />
               ),
             },

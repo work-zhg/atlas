@@ -6,6 +6,7 @@ from uuid import UUID
 
 from ..db.models import MemoryInstance, Scope
 from ..errors import Forbidden, Unauthorized
+from ..i18n import t
 from ..instance.key import ScopeKey
 from ..instance.registry import InstanceRegistry
 from .identity import Caller
@@ -42,16 +43,18 @@ class PermissionPolicy:
             return
         user = self.require_caller(caller)
         if inst is None or not inst.uc_registered:
-            raise Forbidden("实例还没有登记归属，不能访问", code="NOT_REGISTERED")
+            raise Forbidden(t("access.noOwner"), code="NOT_REGISTERED")
         assert scope.data_code
         raw = await self._perms.level(user.auth_uid, scope.data_code, str(inst.uuid))
         if Level.of(raw) < need:
-            raise Forbidden("没有访问该实例的权限", code="NO_PERMISSION", need=need.name, level=raw)
+            raise Forbidden(
+                t("access.instanceDenied"), code="NO_PERMISSION", need=need.name, level=raw
+            )
 
     @staticmethod
     def require_caller(caller: Caller | None) -> Caller:
         if caller is None:
-            raise Unauthorized("该作用域校验数据权限，请求要带调用用户（X-Uid）")
+            raise Unauthorized(t("access.noUser"))
         return caller
 
 

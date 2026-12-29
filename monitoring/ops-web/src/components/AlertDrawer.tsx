@@ -5,6 +5,7 @@ import { DataTable, RowActions } from "@atlas/ui";
 import { Button, Descriptions, Drawer } from "antd";
 import { useRouter } from "next/navigation";
 
+import { t } from "@/i18n";
 import { monitoring, useCan } from "@/lib/api";
 import { type Alert, useAct } from "@/lib/monitoring";
 
@@ -26,11 +27,11 @@ export function AlertDrawer({ alert: a, onSilence, onClose }: { alert: Alert; on
       onClose={onClose}
       footer={
         <div className="ops-row" style={{ justifyContent: "flex-end" }}>
-          {a.config_uuid && <Button onClick={() => router.push(`/configs/edit?id=${a.config_uuid}`)}>查看规则</Button>}
-          {logs && <Button href={logs}>查看日志</Button>}
+          {a.config_uuid && <Button onClick={() => router.push(`/configs/edit?id=${a.config_uuid}`)}>{t("alert.viewRule")}</Button>}
+          {logs && <Button href={logs}>{t("alert.viewLogs")}</Button>}
           {!a.ended_at && !a.silence && (
             <Button type="primary" disabled={!can.write} title={can.hint} onClick={onSilence}>
-              静默
+              {t("alert.silence")}
             </Button>
           )}
         </div>
@@ -39,45 +40,45 @@ export function AlertDrawer({ alert: a, onSilence, onClose }: { alert: Alert; on
       <Descriptions
         column={1}
         items={[
-          { key: "object", label: "对象", children: a.object },
-          { key: "kind", label: "类型", children: KIND[a.kind] },
-          { key: "status", label: "状态", children: <AlertTag alert={a} /> },
-          ...(a.silence ? [{ key: "silence", label: "静默", children: `至 ${dateTime(a.silence.until)}，${a.silence.by}：${a.silence.reason}` }] : []),
-          ...(a.values.length ? [{ key: "values", label: a.ended_at ? "恢复前的值" : "当前值", children: a.values.join("，") }] : []),
-          { key: "condition", label: "触发条件", children: a.condition || a.summary || "—" },
-          { key: "started", label: "触发时间", children: dateTime(a.started_at) },
-          ...(a.ended_at ? [{ key: "ended", label: "恢复时间", children: dateTime(a.ended_at) }] : []),
-          { key: "lasted", label: "持续时间", children: lasted(a) },
+          { key: "object", label: t("alert.target"), children: a.object },
+          { key: "kind", label: t("common.type"), children: KIND[a.kind] },
+          { key: "status", label: t("common.status"), children: <AlertTag alert={a} /> },
+          ...(a.silence ? [{ key: "silence", label: t("alert.silence"), children: t("alert.silencedUntil", { until: dateTime(a.silence.until), by: a.silence.by, reason: a.silence.reason }) }] : []),
+          ...(a.values.length ? [{ key: "values", label: a.ended_at ? t("alert.valueBefore") : t("alert.value"), children: a.values.join(t("text.join")) }] : []),
+          { key: "condition", label: t("rule.conditions"), children: a.condition || a.summary || "—" },
+          { key: "started", label: t("alert.firedAt"), children: dateTime(a.started_at) },
+          ...(a.ended_at ? [{ key: "ended", label: t("alert.resolvedAt"), children: dateTime(a.ended_at) }] : []),
+          { key: "lasted", label: t("alert.lasted"), children: lasted(a) },
         ]}
       />
       {(a.kind === "business" || a.told.length > 0) && (
         <>
-          <div className="ops-subhead">通知记录</div>
+          <div className="ops-subhead">{t("alert.notifications")}</div>
           <DataTable<Told>
             inset
             rowKey={(t) => `${t.channel}:${t.level}`}
             dataSource={a.told}
-            empty="暂无通知记录"
+            empty={t("alert.noNotifications")}
             columns={[
-              { title: "接收对象", dataIndex: "channel" },
-              { title: "级别", width: 80, render: (_, t) => <LevelTag level={t.level} /> },
-              { title: "结果", minWidth: 160, render: (_, t) => <MessageState status={t.status} error={t.error} /> },
-              { title: "时间", width: 180, render: (_, t) => dateTime(t.at) },
+              { title: t("channel.recipients"), dataIndex: "channel" },
+              { title: t("rule.severity"), width: 80, render: (_, t) => <LevelTag level={t.level} /> },
+              { title: t("common.result"), minWidth: 160, render: (_, t) => <MessageState status={t.status} error={t.error} /> },
+              { title: t("common.time"), width: 180, render: (_, t) => dateTime(t.at) },
               {
-                title: "操作",
+                title: t("common.actions"),
                 width: 90,
-                render: (_, t) =>
-                  t.status === "failed" &&
-                  t.message_uuid && (
+                render: (_, one) =>
+                  one.status === "failed" &&
+                  one.message_uuid && (
                     <RowActions
                       items={[
                         {
                           key: "retry",
-                          label: "重新发送",
+                          label: t("alert.resend"),
                           primary: true,
                           disabled: !can.write,
                           hint: can.hint,
-                          onClick: () => void act(() => monitoring.post(`/monitoring/messages/${t.message_uuid!}/retry`), "已提交发送"),
+                          onClick: () => void act(() => monitoring.post(`/monitoring/messages/${one.message_uuid!}/retry`), t("alert.resent")),
                         },
                       ]}
                     />

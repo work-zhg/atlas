@@ -9,6 +9,7 @@ import WebView from "react-native-webview";
 import { useThread } from "@atlas/chat-ui/src/api/threads";
 import { relativeTime } from "@atlas/chat-ui/src/lib/format";
 import { extOf, IMAGE_MAX_BYTES, previewKind, TEXT_MAX_BYTES } from "@atlas/chat-ui/src/lib/previewKind";
+import { t } from "@/i18n";
 import { previewFileUrl, useDeviceDir, usePreviewSession, useThreadFiles, useWorkspaceDir } from "@/api/queries";
 import { Markdown } from "@/components/Markdown";
 import { Banner, Button, Empty, Header, IconButton, Loading, Sheet, SheetRow, useToast } from "@/components/ui";
@@ -48,7 +49,7 @@ interface PreviewText {
 
 async function fetchPreviewText(url: string, maxBytes: number): Promise<PreviewText> {
   const res = await fetch(url, { headers: { Range: `bytes=0-${maxBytes - 1}` } });
-  if (!res.ok) throw new Error(res.status === 410 ? "预览已过期，返回再打开一次" : res.status === 404 ? "文件已不存在" : `读取失败（${res.status}）`);
+  if (!res.ok) throw new Error(res.status === 410 ? t("files.previewExpired") : res.status === 404 ? t("files.gone") : t("files.readFailed", { status: res.status }));
   const bytes = new Uint8Array(await res.arrayBuffer());
   const range = res.headers.get("Content-Range");
   const total = range ? Number(range.split("/")[1]) : bytes.length;
@@ -96,7 +97,7 @@ export function Preview({ src, path }: { src: string; path: string }) {
     setBusy(true);
     try {
       const r = await fn();
-      if (ok) toast(typeof r === "string" ? `${ok}：${r}` : ok);
+      if (ok) toast(typeof r === "string" ? t("preview.savedTo", { done: ok, path: r }) : ok);
     } catch (e) {
       const msg = (e as Error).message;
       if (!/cancel/i.test(msg)) toast(msg);
@@ -106,24 +107,24 @@ export function Preview({ src, path }: { src: string; path: string }) {
   };
 
   const metaText = isDevice
-    ? `${device!.name} · 只读${meta?.size !== undefined ? ` · ${fmtSize(meta.size)}` : ""}`
+    ? t("preview.readOnly", { name: device!.name, size: meta?.size !== undefined ? ` · ${fmtSize(meta.size)}` : "" })
     : [fmtSize(meta?.size), meta?.time ? relativeTime(meta.time) : ""].filter(Boolean).join(" · ");
   const offline = isDevice && device!.status !== "online" && device!.status !== "unknown";
   const [look0, look1, look2] = lookOf(path);
 
   let body: React.ReactNode;
   if (offline) {
-    body = <Empty icon="offline" title={`${device!.name} 不在线`}>文件在你的电脑上，平台不保存副本。电脑连上后再打开</Empty>;
+    body = <Empty icon="offline" title={t("preview.deviceOffline", { name: device!.name })}>{t("files.deviceOfflineHint")}</Empty>;
   } else if (sessionQ.isError) {
-    body = <Empty icon="alert" title="打不开">{(sessionQ.error as Error).message}</Empty>;
+    body = <Empty icon="alert" title={t("preview.cantOpen")}>{(sessionQ.error as Error).message}</Empty>;
   } else if (!url) {
     body = <Loading />;
   } else if (kind === "empty") {
-    body = <Empty icon="file" title="空文件">这个文件没有内容</Empty>;
+    body = <Empty icon="file" title={t("preview.emptyFile")}>{t("preview.noContent")}</Empty>;
   } else if (kind === "image") {
     body =
       meta?.size !== undefined && meta.size > IMAGE_MAX_BYTES ? (
-        <Empty icon="image" title="图片太大，不在这里显示">{`有 ${fmtSize(meta.size)}，可以分享或用其他应用打开`}</Empty>
+        <Empty icon="image" title={t("preview.imageTooLarge")}>{t("preview.imageSize", { size: fmtSize(meta.size) })}</Empty>
       ) : (
         <WebView
           key={reloadKey}
@@ -141,16 +142,16 @@ export function Preview({ src, path }: { src: string; path: string }) {
   } else if (textQ.isPending) {
     body = <Loading />;
   } else if (textQ.isError) {
-    body = <Empty icon="alert" title="读不出来">{(textQ.error as Error).message}</Empty>;
+    body = <Empty icon="alert" title={t("preview.unreadable")}>{(textQ.error as Error).message}</Empty>;
   } else if (textQ.data && (kind === "unknown" && textQ.data.binary)) {
     body = (
-      <Empty icon={look0} iconBg={look1} iconColor={look2} title="这种文件不能在线预览" footer={
+      <Empty icon={look0} iconBg={look1} iconColor={look2} title={t("preview.unsupported")} footer={
         <View style={{ flexDirection: "row", gap: 8, marginTop: 18 }}>
-          <Button icon="share" onPress={() => void act(() => shareFile(url, path))}>分享</Button>
-          <Button kind="primary" icon="external" onPress={() => void act(() => openWithOtherApp(url, path))}>用其他应用打开</Button>
+          <Button icon="share" onPress={() => void act(() => shareFile(url, path))}>{t("preview.share")}</Button>
+          <Button kind="primary" icon="external" onPress={() => void act(() => openWithOtherApp(url, path))}>{t("preview.openWith")}</Button>
         </View>
       }>
-        {`${extOf(path).toUpperCase()} 文件可以用手机上的其他应用打开`}
+        {t("preview.otherAppsHint", { path: extOf(path).toUpperCase() })}
       </Empty>
     );
   } else if (textQ.data) {
@@ -158,8 +159,8 @@ export function Preview({ src, path }: { src: string; path: string }) {
     body = (
       <View style={{ flex: 1 }}>
         {d.truncated && (
-          <Banner tone="warn" icon="alert" action={{ label: "分享", onPress: () => void act(() => shareFile(url, path)) }}>
-            {`文件有 ${fmtSize(d.total)}，只显示前 1 MB`}
+          <Banner tone="warn" icon="alert" action={{ label: t("preview.share"), onPress: () => void act(() => shareFile(url, path)) }}>
+            {t("preview.partial", { total: fmtSize(d.total) })}
           </Banner>
         )}
         {kind === "markdown" && mode === "view" ? (
@@ -179,8 +180,8 @@ export function Preview({ src, path }: { src: string; path: string }) {
         <View style={s.segm}>
           {(
             [
-              ["view", kind === "html" ? "运行" : "预览"],
-              ["source", "源码"],
+              ["view", kind === "html" ? t("preview.run") : t("common.preview")],
+              ["source", t("preview.source")],
             ] as const
           ).map(([v, label]) => (
             <Pressable key={v} style={[s.segmItem, mode === v && s.segmOn]} onPress={() => setMode(v)}>
@@ -188,13 +189,13 @@ export function Preview({ src, path }: { src: string; path: string }) {
             </Pressable>
           ))}
         </View>
-        {kind === "html" && <Text style={s.barHint}>沙箱运行</Text>}
+        {kind === "html" && <Text style={s.barHint}>{t("preview.sandboxRun")}</Text>}
       </View>
     ) : kind === "text" ? (
       <View style={s.pvbar}>
         <Text style={s.barHint}>{extOf(path).toUpperCase()}</Text>
         <View style={{ flex: 1 }} />
-        <Text style={s.barLabel}>自动换行</Text>
+        <Text style={s.barLabel}>{t("preview.wrap")}</Text>
         <Switch value={wrap} onValueChange={setWrap} trackColor={{ true: C.primary, false: "#cbd0da" }} thumbColor="#fff" />
       </View>
     ) : null;
@@ -203,10 +204,10 @@ export function Preview({ src, path }: { src: string; path: string }) {
     <View style={{ flex: 1, backgroundColor: C.surface, paddingTop: insets.top }}>
       <Header
         line
-        left={<IconButton name="back" label="返回" onPress={() => router.back()} />}
+        left={<IconButton name="back" label={t("common.back")} onPress={() => router.back()} />}
         title={baseName(path)}
         subtitle={metaText || undefined}
-        right={<IconButton name="more" label="更多" onPress={() => setMore(true)} disabled={!url || busy} />}
+        right={<IconButton name="more" label={t("common.more")} onPress={() => setMore(true)} disabled={!url || busy} />}
       />
       {bar}
       {updated && (
@@ -214,14 +215,14 @@ export function Preview({ src, path }: { src: string; path: string }) {
           tone="info"
           icon="refresh"
           action={{
-            label: "刷新",
+            label: t("common.refresh"),
             onPress: () => {
               setSeen(meta?.version);
               setReloadKey((k) => k + 1);
             },
           }}
         >
-          文件已更新
+          {t("preview.updated")}
         </Banner>
       )}
       <View style={{ flex: 1 }}>{body}</View>
@@ -232,13 +233,13 @@ export function Preview({ src, path }: { src: string; path: string }) {
       )}
       <Sheet open={more} onClose={() => setMore(false)} title={baseName(path)}>
         <View style={{ paddingHorizontal: 12, paddingBottom: 8 }}>
-          <SheetRow icon="share" title="分享" sub="把文件发给微信、邮件等" onPress={() => void act(() => shareFile(url!, path))} />
-          <SheetRow icon="external" title="用其他应用打开" onPress={() => void act(() => openWithOtherApp(url!, path))} />
-          <SheetRow icon="download" title="保存到手机" sub="选一个文件夹存进去" onPress={() => void act(() => saveToDevice(url!, path), "已保存到")} />
+          <SheetRow icon="share" title={t("preview.share")} sub={t("preview.shareHint")} onPress={() => void act(() => shareFile(url!, path))} />
+          <SheetRow icon="external" title={t("preview.openWith")} onPress={() => void act(() => openWithOtherApp(url!, path))} />
+          <SheetRow icon="download" title={t("preview.save")} sub={t("preview.saveHint")} onPress={() => void act(() => saveToDevice(url!, path), t("preview.saved"))} />
           {isWs && (
             <SheetRow
               icon="chat"
-              title="在所在目录新建对话"
+              title={t("preview.newChatInDir")}
               onPress={() => {
                 setMore(false);
                 router.navigate({ pathname: "/", params: { dir: dirName(path) } });
@@ -248,7 +249,7 @@ export function Preview({ src, path }: { src: string; path: string }) {
           {!isWs && !isDevice && threadQ.data && (
             <SheetRow
               icon="folder"
-              title="在工作空间中查看"
+              title={t("preview.showInWorkspace")}
               onPress={() => {
                 setMore(false);
                 const full = `${threadQ.data!.workspace_dir}/${path}`;
@@ -272,7 +273,7 @@ function imageHtml(url: string): string {
 function PdfView({ url }: { url: string }) {
   const [page, setPage] = useState<{ cur: number; total: number } | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  if (err) return <Empty icon="alert" title="PDF 打不开">{err}</Empty>;
+  if (err) return <Empty icon="alert" title={t("preview.pdfFailed")}>{err}</Empty>;
   return (
     <View style={{ flex: 1, backgroundColor: "#e9ebf0" }}>
       <Pdf

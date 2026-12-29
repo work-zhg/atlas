@@ -8,11 +8,13 @@ from typing import Any, Protocol
 from uuid import UUID
 
 import httpx
+from atlas_base import joined
 from atlas_kmsclient import KmsClient, KmsError
 from atlas_servicekit import observed_transport
 
 from ..configs import Message
 from ..errors import MonitoringError, Unavailable
+from ..i18n import t
 from ..settings import MonitoringSettings
 from .messenger import MessengerService, NoticeResult
 from .model import BotFormat, Channel, ChannelKind
@@ -74,25 +76,35 @@ class ChannelSender:
 
     async def send(self, channel: Channel, message: Message, key: str) -> None:
         if channel.kind == ChannelKind.MAIL.value:
-            await asyncio.to_thread(self._mail, channel.addresses, message)
+            await asyncio.to_thread(
+                self._mail, channel.addresses, message.to(self._locale(channel))
+            )
         elif channel.bot_uuid is not None:
             await self._message(channel.bot_uuid, channel, message, key)
         elif channel.kind == ChannelKind.PERSON.value:
-            raise SendFailed("未选择机器人，请编辑渠道后重试", final=True)
+            raise SendFailed(t("delivery.noBot"), final=True)
         else:
-            await self._webhook(channel, message)
+            await self._webhook(channel, message.to(self._locale(channel)))
+
+    def _locale(self, channel: Channel) -> str:
+        return self._settings.ops_locale if channel.fixed else channel.locale
 
     async def _message(self, bot: UUID, channel: Channel, message: Message, key: str) -> None:
         names = {p["uid"]: p["name"] for p in channel.people}
         try:
-            await self._messengers.notify(bot, key, [*names], message)
-            result = await self._messengers.result(key)
+            groups = await self._messengers.by_language([*names], channel.locale)
+            notices = {
+                f"{key}:{locale}": (uids, message.to(locale), locale)
+                for locale, uids in groups.items()
+            }
+            await self._messengers.notify(bot, notices)
+            result = await self._messengers.result([*notices])
             # 逐个：隔一会儿问一次同一条通知发完没有，最多问几次
             for _ in range(ASK_TIMES):
                 if result is None or not _unfinished(result):
                     break
                 await asyncio.sleep(self._ask_every_s)
-                result = await self._messengers.result(key)
+                result = await self._messengers.result([*notices])
         except Unavailable as exc:
             raise SendFailed(exc.message) from exc
         except MonitoringError as exc:
@@ -103,12 +115,12 @@ class ChannelSender:
         if channel.fixed:
             url = self._settings.ops_bot_url
             if url is None:
-                raise SendFailed("未配置运维群机器人地址（ops_bot_url）")
+                raise SendFailed(t("delivery.noOpsBot"))
             return url.get_secret_value()
         try:
             return (await self._kms.decrypt(channel.url_kms or "")).get_secret_value()
         except KmsError as exc:
-            raise SendFailed(f"获取机器人地址失败：{exc.message}") from exc
+            raise SendFailed(t("delivery.noBotUrl", message=exc.message)) from exc
 
     async def _webhook(self, channel: Channel, message: Message) -> None:
         url = await self._url(channel)
@@ -118,22 +130,22 @@ class ChannelSender:
             response = await self._http.post(url, json=_payload(BotFormat(kind or ""), text))
         except httpx.HTTPError as exc:
             logger.warning("群机器人连接失败：%s", type(exc).__name__)
-            raise SendFailed("群机器人连接失败") from None
+            raise SendFailed(t("delivery.botUnreachable")) from None
         if response.is_error:
-            raise SendFailed(f"对方返回 HTTP {response.status_code}")
+            raise SendFailed(t("delivery.httpStatus", status=response.status_code))
         try:
             reply = response.json()
         except ValueError:
-            raise SendFailed("对方返回的内容不是 JSON，请检查地址") from None
+            raise SendFailed(t("delivery.notJson")) from None
         code = reply.get("code", reply.get("errcode", 0)) if isinstance(reply, dict) else 1
         if code:
             said = reply.get("msg") or reply.get("errmsg") or "" if isinstance(reply, dict) else ""
-            raise SendFailed(f"对方拒绝：{said}（{code}）")
+            raise SendFailed(t("delivery.refused", said=said, code=code))
 
     def _mail(self, addresses: list[str], message: Message) -> None:
         s = self._settings
         if not s.smtp_host or not s.smtp_sender:
-            raise SendFailed("未配置邮件服务器（系统参数 smtp.host、smtp.sender）")
+            raise SendFailed(t("delivery.noMailServer"))
         mail = EmailMessage()
         mail["Subject"], mail["From"] = message.title, s.smtp_sender
         mail["To"] = ", ".join(addresses)
@@ -144,14 +156,18 @@ class ChannelSender:
                     smtp.login(s.smtp_user, s.smtp_password.get_secret_value())
                 refused = smtp.send_message(mail)
         except smtplib.SMTPRecipientsRefused as exc:
-            raise SendFailed(f"{len(exc.recipients)} 个地址全部被退回，请检查") from exc
+            raise SendFailed(t("delivery.allReturned", count=len(exc.recipients))) from exc
         except (smtplib.SMTPException, OSError) as exc:
             logger.warning("邮件服务器连接失败或拒绝：%s", type(exc).__name__)
-            raise SendFailed("邮件服务器连接失败或拒绝发送，请检查邮件配置") from exc
+            raise SendFailed(t("delivery.mailFailed")) from exc
         if refused:
             raise SendFailed(
-                f"{len(addresses)} 个地址里有 {len(refused)} 个被退回："
-                f"{'、'.join(sorted(refused))}",
+                t(
+                    "delivery.someReturned",
+                    total=len(addresses),
+                    failed=len(refused),
+                    refused=sorted(refused),
+                ),
                 partial=True,
             )
 
@@ -173,7 +189,7 @@ def _unfinished(result: NoticeResult) -> bool:
 
 def _conclude(result: NoticeResult | None, names: dict[str, str]) -> None:
     if result is None:
-        raise SendFailed("发送中，暂无结果", pending=True)
+        raise SendFailed(t("delivery.waiting"), pending=True)
     if not names:
         _conclude_group(result)
         return
@@ -181,24 +197,30 @@ def _conclude(result: NoticeResult | None, names: dict[str, str]) -> None:
     waiting = [r for r in results if r.status in _UNFINISHED]
     if waiting or not results:
         why = next((r.reason for r in waiting if r.reason), None)
-        tail = f"：{why}" if why else ""
-        raise SendFailed(f"发送中，{len(waiting)} 人暂无结果{tail}", pending=True)
+        still = t("delivery.waitingPeople", count=len(waiting))
+        raise SendFailed(_because(still, why), pending=True)
     missed = [r for r in results if r.status != "sent"]
     if not missed:
         return
-    said = "；".join(f"{names.get(r.uid, r.uid)}：{r.reason or '发送失败'}" for r in missed[:5])
-    more = f"等 {len(missed)} 人" if len(missed) > 5 else ""
-    raise SendFailed(f"{said}{more}", partial=len(missed) < len(results), final=True)
+    said = joined(
+        _because(names.get(r.uid, r.uid), r.reason or t("delivery.failed")) for r in missed[:5]
+    )
+    if len(missed) > 5:
+        said = t("delivery.andMore", first=said, count=len(missed))
+    raise SendFailed(said, partial=len(missed) < len(results), final=True)
+
+
+def _because(what: str, why: str | None) -> str:
+    return t("delivery.because", what=what, why=why) if why else what
 
 
 def _conclude_group(result: NoticeResult) -> None:
     if result.status in _UNFINISHED:
-        tail = f"：{result.reason}" if result.reason else ""
-        raise SendFailed(f"发送中，暂无结果{tail}", pending=True)
+        raise SendFailed(_because(t("delivery.waiting"), result.reason), pending=True)
     if result.status == "failed":
-        raise SendFailed(result.reason or "发送失败", refused=True)
+        raise SendFailed(result.reason or t("delivery.failed"), refused=True)
     if result.status != "sent":
-        raise SendFailed(result.reason or "发送失败", final=True)
+        raise SendFailed(result.reason or t("delivery.failed"), final=True)
 
 
 def _payload(kind: BotFormat, text: str) -> dict[str, Any]:

@@ -10,10 +10,12 @@ from typing import TYPE_CHECKING, Any, Protocol
 from urllib.parse import urlparse
 from uuid import UUID
 
+from atlas_base import heard, said
 from atlas_engine.contracts.events import EventType
 from atlas_host import CloseCode, HostErrorCode, methods
 from atlas_jsonrpc import ChannelClosed, RpcFault
 
+from ..i18n import t
 from ..repositories.cli_session import CliSessionRepository
 from .client import HostClient, HostUnreachable
 from .outcome import TurnAbort, failed, fault_intent
@@ -129,11 +131,11 @@ class ReconnectPolicy:
     @staticmethod
     def refuse(close_code: int | None) -> str | None:
         if close_code == CloseCode.SUPERSEDED:
-            return "被另一条连接取代"
+            return t("cli.superseded")
         if close_code == CloseCode.SESSION_GONE:
-            return "会话已被 bridge 结束"
+            return t("cli.sessionGone")
         if close_code == CloseCode.DEVICE_REJECTED:
-            return "电脑按本机策略拒绝了"
+            return t("cli.rejected")
         return None
 
     @classmethod
@@ -184,7 +186,7 @@ class SessionLink:
         try:
             await self._connect()
         except HostUnreachable as exc:
-            raise TurnAbort(failed("runtime_unreachable", str(exc))) from exc
+            raise TurnAbort(failed("runtime_unreachable", said(exc))) from exc
         session = self._session
         if session.knows():
             assert session.bridge_instance is not None
@@ -194,12 +196,10 @@ class SessionLink:
                 return []
             except HostUnreachable as exc:
                 self._raise_if_rejected()
-                raise TurnAbort(failed("runtime_unreachable", str(exc))) from exc
+                raise TurnAbort(failed("runtime_unreachable", said(exc))) from exc
             except RpcFault as fault:
                 if takeover:
-                    raise TurnAbort(
-                        failed("bridge_lost", "会话 Pod 里的 bridge 重启了，这一轮的进度丢失")
-                    ) from fault
+                    raise TurnAbort(failed("bridge_lost", t("cli.bridgeRestarted"))) from fault
                 if fault.code != HostErrorCode.SESSION_NOT_OPEN:
                     raise TurnAbort(fault_intent(fault)) from fault
                 logger.info("bridge 不认识这个会话了（%s），改为 session.open", fault.data)
@@ -232,14 +232,18 @@ class SessionLink:
                     await self._attach(instance, 0)
                 except (RpcFault, HostUnreachable) as exc:
                     self._raise_if_rejected()
-                    raise TurnAbort(failed("runtime_unreachable", f"接不上会话：{exc}")) from exc
+                    raise TurnAbort(
+                        failed("runtime_unreachable", t("cli.cantResume", exc=exc))
+                    ) from exc
                 self._session.rebind(instance)
                 self.inbox = TurnInbox()
                 return []
             raise TurnAbort(fault_intent(fault)) from fault
         except (ChannelClosed, TimeoutError) as exc:
             self._raise_if_rejected()
-            raise TurnAbort(failed("runtime_unreachable", f"session.open 失败：{exc!r}")) from exc
+            raise TurnAbort(
+                failed("runtime_unreachable", t("cli.openFailed", exc=repr(exc)))
+            ) from exc
 
         self._session.rebind(str(opened["bridge"]["instance"]))
         self.inbox = TurnInbox()
@@ -250,7 +254,7 @@ class SessionLink:
             return [
                 (
                     EventType.SESSION_LOST,
-                    {"reason": "CLI 会话未能恢复，已新建 —— 上次的上下文不在了"},
+                    {"reason": t("cli.newSession")},
                 )
             ]
         return []
@@ -263,7 +267,7 @@ class SessionLink:
                 timeout=_REQUEST_TIMEOUT_S,
             )
         except (ChannelClosed, TimeoutError) as exc:
-            raise HostUnreachable(f"session.attach 失败：{exc!r}") from exc
+            raise HostUnreachable(t("cli.attachFailed", exc=repr(exc))) from exc
         if result.get("gaps"):
             logger.warning("bridge 的补发缓冲溢出过，缺失区间 %s", result["gaps"])
         return result
@@ -299,7 +303,9 @@ class SessionLink:
                 await asyncio.sleep(1.0)
             except (ChannelClosed, TimeoutError) as exc:
                 self._raise_if_rejected()
-                raise TurnAbort(failed("runtime_unreachable", f"turn.start 失败：{exc!r}")) from exc
+                raise TurnAbort(
+                    failed("runtime_unreachable", t("cli.turnFailed", exc=repr(exc)))
+                ) from exc
 
     async def cancel_turn(self, turn_id: str) -> None:
         with contextlib.suppress(RpcFault, ChannelClosed, TimeoutError):
@@ -332,7 +338,7 @@ class SessionLink:
         code = self._client.close_code if self._client is not None else None
         self._raise_if_rejected()
         if (why := ReconnectPolicy.refuse(code)) is not None:
-            raise TurnAbort(failed("runtime_unreachable", f"与 bridge 的连接关闭：{why}"))
+            raise TurnAbort(failed("runtime_unreachable", t("cli.bridgeClosed", why=why)))
         instance = self._session.bridge_instance
         assert instance is not None
         delay = 0.5
@@ -356,9 +362,7 @@ class SessionLink:
             except RpcFault as fault:
                 data = fault.data if isinstance(fault.data, dict) else {}
                 if data.get("cause") == "bridge_restarted":
-                    raise TurnAbort(
-                        failed("bridge_lost", "会话 Pod 里的 bridge 重启了，这一轮的进度丢失")
-                    ) from fault
+                    raise TurnAbort(failed("bridge_lost", t("cli.bridgeRestarted"))) from fault
                 raise TurnAbort(fault_intent(fault)) from fault
             except Exception as exc:
                 logger.warning("重连 bridge 失败，%.1fs 后重试：%s", delay, exc)
@@ -370,8 +374,8 @@ class SessionLink:
 
         async def on_notification(method: str, params: Any) -> None:
             if method == methods.DEVICE_REJECTED:
-                message = params.get("message") if isinstance(params, dict) else None
-                self._rejection = str(message or "电脑按本机策略拒绝了这个会话")
+                message = heard(params, "message") if isinstance(params, dict) else ""
+                self._rejection = message or t("cli.chatRejected")
                 return
             self._on_note(method, params)
 
@@ -397,9 +401,7 @@ class SessionLink:
             client is None or client.close_code != CloseCode.DEVICE_REJECTED
         ):
             return
-        raise TurnAbort(
-            failed("device_rejected", self._rejection or "电脑按本机策略拒绝了这个会话")
-        )
+        raise TurnAbort(failed("device_rejected", self._rejection or t("cli.chatRejected")))
 
 
 def _host_url(url: str) -> str:

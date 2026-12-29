@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator
 from typing import Annotated, Any, TypedDict
 from uuid import UUID
 
-from atlas_base import iso
+from atlas_base import iso, localize
 from atlas_lifecycle import Drain
 from atlas_notices import Notices
 from atlas_tenancy import TenantScope
@@ -18,6 +18,7 @@ from ..access import AccessControl, Action, ActionPolicy, MarketLevel, NameOut, 
 from ..agentplatform import UploadedOut
 from ..db.session import get_sessionmaker
 from ..errors import Conflict, Forbidden, Invalid
+from ..i18n import t
 from ..notices import PROCESS_CHANGED
 from ..params import MB, UPLOAD_MAX_MB, teamflow_config
 from ..process.form_values import FormOut
@@ -174,8 +175,8 @@ async def list_processes(
     pr = await svc.projects.get(project_id)
     await access.require(p, Action.PROCESS_VIEW, pr.team_uuid)
     todos: dict[UUID, list[WaitingStep]] = {}
-    for t in await svc.inbox.todos(p.uid, project_uuid=pr.uuid):
-        todos.setdefault(t.process_uuid, []).append({"node_id": t.node_id, "kind": t.kind})
+    for todo in await svc.inbox.todos(p.uid, project_uuid=pr.uuid):
+        todos.setdefault(todo.process_uuid, []).append({"node_id": todo.node_id, "kind": todo.kind})
     procs, total = await svc.process.page(
         pr.uuid,
         uid=p.uid,
@@ -256,6 +257,7 @@ class ProcessDetailOut(ProcessOut):
     roles: dict[str, list[str]]
     can_run: bool
     can_terminate: bool
+    materials_dir: str
 
 
 @router.get("/processes/{process_id}")
@@ -303,6 +305,7 @@ async def get_process(
         "structure": structure_out(s),
         "nodes": nodes,
         "roles": {k: [str(u) for u in v] for k, v in table.members.items()},
+        "materials_dir": localize(t("space.materials"), proc.locale),
         "can_run": can_run,
         "can_terminate": can_run
         and proc.status == ProcessStatus.RUNNING
@@ -365,9 +368,9 @@ async def _reviews_out(svc: Services, n: ProcessNode) -> list[ReviewWithFilesOut
 async def _agent_node(svc: Services, request: Request, process_id: UUID) -> str:
     ns = await svc.collab.node_of_thread((request.headers.get("x-thread-id") or "").strip())
     if ns is None or ns.process_uuid != process_id:
-        raise Forbidden("NOT_NODE_SESSION", "只能在这条流程的节点会话里读、改它的表单")
+        raise Forbidden("NOT_NODE_SESSION", t("form.onlyOwnFlow"))
     if ns.state != "active":
-        raise Conflict("NODE_SESSION_PAUSED", "这个节点现在不能改表单：在评审中、被接管或已停下")
+        raise Conflict("NODE_SESSION_PAUSED", t("form.lockedStep"))
     _, n = await svc.process.node_by_uuid(ns.node_uuid)
     return n.node_id
 
@@ -606,7 +609,7 @@ async def space_upload(
     data = await request.body()
     limit_mb = await teamflow_config().get(UPLOAD_MAX_MB)
     if len(data) > limit_mb * MB:
-        raise Invalid("FILE_TOO_LARGE", f"单个文件不能超过 {limit_mb} MB")
+        raise Invalid("FILE_TOO_LARGE", t("space.fileTooLarge", limit=limit_mb))
     got = await svc.spaces.upload(proc.space_uuid, path, data)
     await svc.process.record(
         proc.uuid, "space.uploaded", actor=p.uid, path=got["path"], size=len(data)

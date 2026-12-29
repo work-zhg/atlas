@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Container
 from dataclasses import dataclass
 from typing import Any, Literal
 from uuid import UUID
 
+from atlas_base import joined, localize
 from atlas_engine.runtime.tool_registry import BASH_TOOL, BUILTIN_TOOLS, MEMORY_TOOL
 from atlas_redis import RedisClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from atlas_agent.i18n import t
 from atlas_agent.providers.llm.model_platform import ModelPlatformUnavailable, PlatformModel
 
 from ..errors import CapabilityUnavailable
@@ -47,19 +50,20 @@ class McpAgent:
     owner: UUID
 
 
-_BUILTIN_TOOLS: tuple[ToolInfo, ...] = tuple(
-    ToolInfo(
-        name=t.name,
-        kind="builtin",
-        display_name=t.display_name,
-        description=t.description,
-        icon=t.icon,
-        available=t.implemented,
-        note=t.note,
-        model_tool_names=list(t.model_names()),
-    )
-    for t in BUILTIN_TOOLS
-)
+def _builtin_tools(off: Container[str]) -> list[ToolInfo]:
+    return [
+        ToolInfo(
+            name=tool.name,
+            kind="builtin",
+            display_name=tool.display_name,
+            description=tool.description,
+            icon=tool.icon,
+            available=tool.implemented and tool.name not in off,
+            note=tool.note,
+            model_tool_names=list(tool.model_names()),
+        )
+        for tool in BUILTIN_TOOLS
+    ]
 
 
 class EditorOptions:
@@ -81,15 +85,15 @@ class EditorOptions:
             choices = await ModelManagement(self._settings).options(agent_id, agent_name)
         except ModelPlatformUnavailable as exc:
             logger.warning("模型管理平台不可用，模型列表为空：%s", exc)
-            out.notes.append(f"模型管理平台暂时不可用：{exc}")
+            out.notes.append(localize(t("model.platformDown", reason=exc)))
             return ModelListResponse(data=[], gateway_reachable=False, key=out)
         key = choices.key
         if key is not None:
             out.status = key.status  # type: ignore[assignment]
         if key is None:
-            out.notes.append("保存后由模型管理员给这个智能体分配模型，分配之前它不能运行")
+            out.notes.append(localize(t("model.assignAfterSave")))
         elif not choices.assigned and (problem := key.problem()) is not None:
-            out.notes.append(f"{problem}（这里先列出平台上登记的全部模型）")
+            out.notes.append(localize(t("model.showingAll", problem=problem)))
         rows = {r.model: r for r in await self._repo.list_all()}
         return ModelListResponse(
             data=[_platform_info(m, rows.get(m.name)) for m in choices.models if m.chat],
@@ -99,22 +103,23 @@ class EditorOptions:
 
     async def list_knowledge(self, subject: McpSubject) -> KnowledgeListResponse:
         out = KnowledgeSubjectOut(kind=subject.kind, uid=subject.uid)
-        who = "这个 Agent 的数字员工" if subject.kind == "agent" else "你"
         if subject.uid is None:
-            out.notes.append(
-                "保存后请库的所有者把知识库共享给这个 Agent 的数字员工，再回来选知识集"
-            )
+            out.notes.append(localize(t("knowledge.shareAfterSave")))
             return KnowledgeListResponse(data=[], subject=out)
         try:
             rows = await KnowledgeService(self._settings).readable(subject.uid)
         except KnowledgeUnavailable as exc:
-            out.notes.append(f"知识库服务暂时不可用：{exc}")
+            out.notes.append(localize(t("knowledge.down", exc=exc)))
             return KnowledgeListResponse(data=[], subject=out)
         if rows is None:
-            out.notes.append("服务端未接入知识库服务，不能选知识集")
+            out.notes.append(localize(t("knowledge.notConnected")))
             return KnowledgeListResponse(data=[], subject=out)
         if not rows:
-            out.notes.append(f"{who}还没有能用的知识集：请库的所有者共享给{who}")
+            out.notes.append(
+                localize(
+                    t("knowledge.noneAgent") if subject.kind == "agent" else t("knowledge.noneYou")
+                )
+            )
         return KnowledgeListResponse(
             data=[
                 KnowledgeSetInfo(
@@ -143,10 +148,7 @@ class EditorOptions:
             off.add(BASH_TOOL)
         if not self._settings.memory_base_url:
             off.add(MEMORY_TOOL)
-        tools = [
-            t.model_copy(update={"available": False}) if t.name in off else t
-            for t in _BUILTIN_TOOLS
-        ]
+        tools = _builtin_tools(off)
         if mcp_agent is None or not self._settings.mcp_gateway_url:
             return ToolListResponse(data=tools)
         mcp, subject_out = await self._mcp_tools_for(mcp_agent)
@@ -160,27 +162,24 @@ class EditorOptions:
             reviews = catalog.reviews()
         except CapabilityUnavailable as exc:
             logger.warning("MCP 网关不可用，工具目录里暂缺 MCP 工具：%s", exc)
-            out.notes.append(f"MCP 网关暂时不可用：{exc}")
+            out.notes.append(localize(t("mcp.gatewayDown", reason=exc)))
             return [], out
         enabled = [c.name for c in catalog.servers()]
         if agent.id is None:
             allowed: dict[str, frozenset[str]] = catalog.public_access()
-            out.notes.append(
-                "新建的智能体只能选公开的 MCP 服务：保存后请服务所有者或 MCP 管理员"
-                "在 MCP 网关给这个智能体的 Key 分配私有服务"
-            )
+            out.notes.append(localize(t("mcp.publicOnlyNew")))
         else:
             try:
                 access = await mcp_agent_access(
                     self._settings, agent.id, name=agent.name, owner=agent.owner
                 )
             except CapabilityUnavailable as exc:
-                out.notes.append(f"MCP 网关暂时不可用：{exc}")
+                out.notes.append(localize(t("mcp.gatewayDown", reason=exc)))
                 return [], out
             out.uid, out.key_status = UUID(access.subject), access.key_status
             allowed = dict(access.servers)
             if access.key is None:
-                out.notes.append("这个智能体的 MCP Key 已停用：可以先选，运行时会跳过并提示")
+                out.notes.append(localize(t("mcp.keyBlockedEditor")))
         out.hidden_servers = sum(1 for name in enabled if name not in allowed)
         tools: list[ToolInfo] = []
         for name in enabled:
@@ -201,9 +200,9 @@ class EditorOptions:
             if d.name not in allowed:
                 continue
             status = review_status(config, d, reviews)
-            notes = [f"来自 MCP 服务 {name}", *d.issues]
+            notes = [t("mcp.from", name=name), *d.issues]
             if snap.error:
-                notes.append(f"最近一次刷新失败：{snap.error}")
+                notes.append(t("mcp.refreshFailed", error=snap.error))
             out.append(
                 ToolInfo(
                     name=tool_id(name, d.name),
@@ -211,7 +210,7 @@ class EditorOptions:
                     display_name=d.name,
                     description=d.description[:500],
                     available=status == "ok",
-                    note="；".join(notes),
+                    note=joined(notes),
                     model_tool_names=[d.model_name] if d.model_name else [],
                     server=name,
                     digest=d.digest,

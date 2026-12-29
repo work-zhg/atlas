@@ -65,6 +65,7 @@ class Capabilities:
     prompt_cache_ttl: Literal["5m", "1h"] | None = None
     workdir: str = DEFAULT_WORKDIR
     today: date | None = None
+    language: str | None = None
     prior_tokens: int = 0
     redact: Callable[[str], str] | None = None
 
@@ -95,6 +96,7 @@ class GraphBuilder:
             instructions=caps.instructions,
             memory_block=caps.memory,
             today=caps.today,
+            language=caps.language,
         )
         return GraphBuilder.compile(
             caps.model,

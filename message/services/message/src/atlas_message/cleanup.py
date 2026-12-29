@@ -4,13 +4,14 @@ import logging
 from datetime import timedelta
 from typing import Any
 
-from atlas_base import utcnow
+from atlas_base import dump_text, utcnow
 from atlas_jobs import Job, JobContext, NoParams
 from atlas_servicekit import Sessions
 from atlas_tenancy import SystemReason, TenantScope
 from sqlalchemy import delete, select, update
 
 from .delivery import Delivery
+from .i18n import t
 from .inbound import Inbound, InboundStatus
 from .outbound import Live, Match, Outbound, Recipient, Send, SendStatus
 from .settings import MessageSettings
@@ -20,11 +21,12 @@ __all__ = ["CleanupJob"]
 logger = logging.getLogger(__name__)
 
 BATCH = 2000
+INTERRUPTED = t("send.interrupted")
 
 
 class CleanupJob(Job):
     type = "message.cleanup"
-    description = "收发记录清理"
+    description = t("job.cleanup")
 
     def __init__(self, sessions: Sessions, settings: MessageSettings) -> None:
         self._sessions = sessions
@@ -51,7 +53,11 @@ class CleanupJob(Job):
                     "不知道到没到",
                     update(Send)
                     .where(Send.status == SendStatus.SENDING.value, Send.next_try_at < now)
-                    .values(status=SendStatus.UNKNOWN.value, error="发送过程中服务中断"),
+                    .values(
+                        status=SendStatus.UNKNOWN.value,
+                        error=INTERRUPTED,
+                        error_text=dump_text(INTERRUPTED),
+                    ),
                 )
                 await run(
                     "没验证过期",

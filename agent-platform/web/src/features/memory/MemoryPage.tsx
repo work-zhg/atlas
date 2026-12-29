@@ -3,6 +3,7 @@
 import {
   CountFilter,
   DataTable,
+  date,
   errorText,
   Icon,
   ListToolbar,
@@ -16,6 +17,7 @@ import { Alert, App as AntdApp, Button, Select, Skeleton, Space, Switch, Tabs, T
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
+import { t } from "@/i18n";
 import {
   type EntryQuery,
   SOURCE_LABEL,
@@ -34,7 +36,6 @@ import { BackfillNotice } from "./BackfillNotice";
 import { AddEntryModal, CorrectEntryModal, MoveEntriesModal, TopicEditModal } from "./dialogs";
 import { EntryHistoryDrawer } from "./EntryHistoryDrawer";
 import { RevisionsTab } from "./RevisionsTab";
-import { localDate } from "./time";
 
 type EntryStatus = NonNullable<EntryQuery["status"]>;
 const SOURCE_COLOR: Record<string, string> = { user: "blue", agent: "purple", backfill: "gold" };
@@ -65,24 +66,24 @@ export function MemoryPage() {
 
   const confirmPurge = () =>
     modal.confirm({
-      title: "清除全部记忆？",
-      content: "彻底删除，连同修订历史，不可恢复。",
-      okText: "全部清除",
+      title: t("memory.confirmClearAll"),
+      content: t("memory.clearAllWarning"),
+      okText: t("memory.clearAllOk"),
       okButtonProps: { danger: true },
       onOk: () =>
         purgeAll.mutateAsync(undefined).then(
-          () => message.success("已清除全部记忆"),
+          () => message.success(t("memory.clearedAll")),
           (e: Error) => message.error(errorText(e)),
         ),
     });
-  const confirmDeleteTopic = (t: MemoryTopic) =>
+  const confirmDeleteTopic = (memoryTopic: MemoryTopic) =>
     modal.confirm({
-      title: `删除主题「${t.code}」？`,
-      okText: "删除",
+      title: t("memory.confirmDeleteTopic", { code: memoryTopic.code }),
+      okText: t("common.delete"),
       okButtonProps: { danger: true },
       onOk: () =>
-        deleteTopic.mutateAsync(t.code).then(
-          () => message.success("已删除主题"),
+        deleteTopic.mutateAsync(memoryTopic.code).then(
+          () => message.success(t("memory.topicDeleted")),
           (e: Error) => message.error(errorText(e)),
         ),
     });
@@ -91,9 +92,9 @@ export function MemoryPage() {
     <>
       {!disabled && (
         <Space size={12} style={{ display: "flex", justifyContent: "flex-end", marginBottom: 12 }}>
-          <Tooltip title="关掉后智能体不会再记住新内容；已有的记忆照常使用">
+          <Tooltip title={t("memory.allowHint")}>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
-              允许记住新内容
+              {t("memory.allow")}
               <Switch
                 size="small"
                 checked={!paused}
@@ -102,14 +103,14 @@ export function MemoryPage() {
                 onChange={(on) =>
                   setPaused
                     .mutateAsync(!on)
-                    .then(() => message.success(on ? "已恢复记住新内容" : "已暂停：不会再记住新内容"))
+                    .then(() => message.success(on ? t("memory.resumed") : t("memory.paused")))
                     .catch((e: Error) => message.error(errorText(e)))
                 }
               />
             </span>
           </Tooltip>
           <Button icon={<Icon name="plus" size={14} />} onClick={() => setAdding(true)} disabled={!topicsQ.data}>
-            添加
+            {t("common.add")}
           </Button>
         </Space>
       )}
@@ -117,12 +118,12 @@ export function MemoryPage() {
         <Alert
           type="info"
           showIcon
-          message="记忆功能没有接入"
-          description="服务端没有配置记忆服务（MEMORY_BASE_URL）：不会记住任何东西，也没有可看的记忆。"
+          message={t("memory.notConnected")}
+          description={t("memory.notConnectedHint")}
         />
       )}
       {topicsQ.error && !disabled && (
-        <Alert type="error" showIcon message="加载失败" description={errorText(topicsQ.error)} />
+        <Alert type="error" showIcon message={t("common.loadFailed")} description={errorText(topicsQ.error)} />
       )}
       {topicsQ.isPending && <Skeleton active paragraph={{ rows: 6 }} />}
       {paused && (
@@ -130,7 +131,7 @@ export function MemoryPage() {
           type="warning"
           showIcon
           style={{ marginBottom: 16 }}
-          message="记忆写入已暂停：智能体和会话后补记都不会写入新的记忆，已有的记忆照常使用。"
+          message={t("memory.pausedNote")}
         />
       )}
       {topicsQ.data && <BackfillNotice />}
@@ -152,12 +153,12 @@ export function MemoryPage() {
               items={[
                 {
                   key: "entries",
-                  label: "条目",
+                  label: t("memory.entries"),
                   children: <EntriesPanel topics={topics} topic={topic} onOpenEntry={setHistory} />,
                 },
                 {
                   key: "revisions",
-                  label: "修订历史",
+                  label: t("memory.revisions"),
                   children: tab === "revisions" ? <RevisionsTab onOpenEntry={setHistory} /> : null,
                 },
               ]}
@@ -168,7 +169,7 @@ export function MemoryPage() {
       {!disabled && topics.length > 0 && (
         <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 24 }}>
           <Button danger type="text" onClick={confirmPurge}>
-            清除全部记忆
+            {t("memory.clearAll")}
           </Button>
         </div>
       )}
@@ -218,28 +219,28 @@ function TopicList({
     );
   };
   return (
-    <nav aria-label="记忆主题" style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-      {item(null, "全部主题", `${topics.length} 个主题 · ${total} 条`)}
-      {topics.map((t) =>
+    <nav aria-label={t("memory.topics")} style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+      {item(null, t("memory.allTopics"), t("memory.topicSummary", { count: topics.length, total }))}
+      {topics.map((topic) =>
         item(
-          t.code,
+          topic.code,
           <>
-            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.code}</span>
-            {t.resident && (
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{topic.code}</span>
+            {topic.resident && (
               <Tag color="cyan" style={{ margin: 0 }}>
-                常驻
+                {t("memory.resident")}
               </Tag>
             )}
           </>,
           <>
-            {t.entry_count} 条 · {t.char_count} 字
-            {t.over_limit && limit > 0 && <span style={{ color: "var(--warning)" }}> · 超出上限</span>}
+            {t("memory.topicSize", { entries: topic.entry_count, chars: topic.char_count })}
+            {topic.over_limit && limit > 0 && <span style={{ color: "var(--warning)" }}> {t("memory.overLimitMark")}</span>}
           </>,
         ),
       )}
       {!topics.length && (
         <Typography.Text type="secondary" style={{ fontSize: 12, padding: "8px 10px" }}>
-          还没有主题：智能体保存第一条记忆时会建好，也可以手动添加。
+          {t("memory.noTopics")}
         </Typography.Text>
       )}
     </nav>
@@ -264,26 +265,26 @@ function TopicHeader({
           <Typography.Title level={5} style={{ margin: 0 }}>
             {topic.code}
           </Typography.Title>
-          <Tag color={topic.resident ? "cyan" : "default"}>{topic.resident ? "常驻" : "按需加载"}</Tag>
+          <Tag color={topic.resident ? "cyan" : "default"}>{topic.resident ? t("memory.resident") : t("memory.onDemand")}</Tag>
           {topic.over_limit && (
-            <Tooltip title={`超过了每个主题约 ${limit} 字的上限：下次会话后补记时会拆成更细的主题`}>
-              <Tag color="warning">超出上限</Tag>
+            <Tooltip title={t("memory.overLimitHint", { limit })}>
+              <Tag color="warning">{t("memory.overLimit")}</Tag>
             </Tooltip>
           )}
         </div>
         <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-          {topic.description || "（没有说明）"}
+          {topic.description || t("memory.noNotes")}
         </Typography.Text>
       </div>
       <RowActions
         items={[
-          { key: "edit", label: "修改主题", primary: true, onClick: onEdit },
+          { key: "edit", label: t("memory.editTopic"), primary: true, onClick: onEdit },
           {
             key: "delete",
-            label: "删除主题",
+            label: t("memory.deleteTopic"),
             danger: true,
             disabled: topic.entry_count > 0,
-            hint: topic.entry_count > 0 ? "主题里还有条目：先移走或删除" : undefined,
+            hint: topic.entry_count > 0 ? t("memory.topicNotEmpty") : undefined,
             onClick: onDelete,
           },
         ]}
@@ -339,11 +340,11 @@ function EntriesPanel({
   }
   const confirmPurge = (e: MemoryEntry) =>
     modal.confirm({
-      title: `彻底删除 #${e.number}？`,
-      content: "连同它的取代链和修订历史，不可恢复。只想让智能体不再用它，选「更正」或在修订历史里撤销。",
-      okText: "彻底删除",
+      title: t("memory.confirmPurge", { number: e.number }),
+      content: t("memory.purgeWarning"),
+      okText: t("memory.purge"),
       okButtonProps: { danger: true },
-      onOk: () => act(purge.mutateAsync(e.number), "已彻底删除"),
+      onOk: () => act(purge.mutateAsync(e.number), t("memory.purged")),
     });
 
   return (
@@ -353,23 +354,23 @@ function EntriesPanel({
           extra={
             selected.length > 0 &&
             status === "active" && (
-              <Button onClick={() => setMoving(selected)}>移动选中的 {selected.length} 条</Button>
+              <Button onClick={() => setMoving(selected)}>{t("memory.moveSelected", { count: selected.length })}</Button>
             )
           }
         >
-          <SearchInput placeholder="搜索内容" value={keyword} onChange={setKeyword} />
+          <SearchInput placeholder={t("memory.search")} value={keyword} onChange={setKeyword} />
           <CountFilter
             value={status}
             onChange={setStatus}
             options={[
-              { value: "active", label: "有效" },
-              { value: "deleted", label: "已删除" },
-              { value: "all", label: "全部" },
+              { value: "active", label: t("memory.active") },
+              { value: "deleted", label: t("common.deleted") },
+              { value: "all", label: t("common.all") },
             ]}
           />
           <Select
             allowClear
-            placeholder="全部来源"
+            placeholder={t("memory.allSources")}
             style={{ width: 140 }}
             value={source}
             onChange={setSource}
@@ -385,10 +386,10 @@ function EntriesPanel({
         dataSource={rows}
         empty={
           query.q || source
-            ? "没有符合条件的记忆"
+            ? t("memory.noMatch")
             : status === "deleted"
-              ? "没有已删除的记忆"
-              : "这里还没有记忆：对话中智能体会自己记，也可以点「添加」"
+              ? t("memory.noDeleted")
+              : t("memory.empty")
         }
         rowSelection={
           status === "active"
@@ -398,7 +399,7 @@ function EntriesPanel({
         pagination={pagination(entriesQ.data?.total)}
         columns={[
           {
-            title: "内容",
+            title: t("common.content"),
             render: (_, e) => (
               <span style={{ lineHeight: 1.6, opacity: e.status === "active" ? 1 : 0.65 }}>
                 {e.content}
@@ -406,30 +407,30 @@ function EntriesPanel({
                   #{e.number}
                 </span>
                 {e.status !== "active" && (
-                  <Tag style={{ marginLeft: 6 }}>{e.superseded_by ? `被 #${e.superseded_by} 取代` : "已遗忘"}</Tag>
+                  <Tag style={{ marginLeft: 6 }}>{e.superseded_by ? t("memory.replacedBy", { number: e.superseded_by }) : t("memory.forgotten")}</Tag>
                 )}
               </span>
             ),
           },
           ...(topic
             ? []
-            : [{ title: "主题", width: 130, render: (_: unknown, e: MemoryEntry) => e.topic ?? "—" }]),
+            : [{ title: t("memory.topic"), width: 130, render: (_: unknown, e: MemoryEntry) => e.topic ?? "—" }]),
           {
-            title: "来源",
+            title: t("common.source"),
             width: 190,
             render: (_, e) => {
               const id = originThread(e);
-              const t = id ? threadsQ.data?.get(id) : undefined;
-              const gone = !t && threadsQ.isSuccess && !threadsQ.isPlaceholderData;
+              const one = id ? threadsQ.data?.get(id) : undefined;
+              const gone = !one && threadsQ.isSuccess && !threadsQ.isPlaceholderData;
               return (
                 <div style={{ display: "flex", flexDirection: "column", gap: 2, alignItems: "flex-start" }}>
                   <Tag color={e.source ? SOURCE_COLOR[e.source] : undefined}>{sourceLabel(e.source)}</Tag>
                   {id &&
                     (gone ? (
-                      <span style={{ color: "var(--fg-3)", fontSize: 12 }}>会话已删除</span>
+                      <span style={{ color: "var(--fg-3)", fontSize: 12 }}>{t("memory.chatDeleted")}</span>
                     ) : (
-                      <Link href={`/chat/${t?.parent_thread_id ?? id}`} style={{ fontSize: 12 }}>
-                        {t?.title || "（未命名会话）"}
+                      <Link href={`/chat/${one?.parent_thread_id ?? id}`} style={{ fontSize: 12 }}>
+                        {one?.title || t("memory.unnamedChat")}
                       </Link>
                     ))}
                 </div>
@@ -437,28 +438,28 @@ function EntriesPanel({
             },
           },
           {
-            title: "记录时间",
+            title: t("memory.recordedAt"),
             width: 100,
-            render: (_, e) => <span style={{ color: "var(--fg-2)", fontSize: 12 }}>{localDate(e.occurred_at)}</span>,
+            render: (_, e) => <span style={{ color: "var(--fg-2)", fontSize: 12 }}>{date(e.occurred_at)}</span>,
           },
           {
-            title: "操作",
+            title: t("common.actions"),
             width: 110,
             render: (_, e) => (
               <RowActions
                 items={[
                   e.status === "active"
-                    ? { key: "correct", label: "更正", primary: true, onClick: () => setCorrecting(e) }
+                    ? { key: "correct", label: t("memory.correct"), primary: true, onClick: () => setCorrecting(e) }
                     : {
                         key: "restore",
-                        label: "恢复",
+                        label: t("memoryOp.restore"),
                         primary: true,
                         loading: restore.isPending && restore.variables === e.number,
-                        onClick: () => void act(restore.mutateAsync(e.number), `已恢复 #${e.number}`),
+                        onClick: () => void act(restore.mutateAsync(e.number), t("memory.restored", { number: e.number })),
                       },
-                  { key: "history", label: "演变过程", onClick: () => onOpenEntry(e.number) },
-                  e.status === "active" && { key: "move", label: "移到别的主题", onClick: () => setMoving([e.number]) },
-                  { key: "purge", label: "彻底删除", danger: true, onClick: () => confirmPurge(e) },
+                  { key: "history", label: t("memory.history"), onClick: () => onOpenEntry(e.number) },
+                  e.status === "active" && { key: "move", label: t("memory.moveTo"), onClick: () => setMoving([e.number]) },
+                  { key: "purge", label: t("memory.purge"), danger: true, onClick: () => confirmPurge(e) },
                 ]}
               />
             ),

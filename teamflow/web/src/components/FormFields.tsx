@@ -3,6 +3,7 @@
 import { Button, Checkbox, Input, InputNumber, Radio, Select } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { emptyValue, FIELD_TYPES } from "@/lib/form";
 import type { FieldType, FormField, FormFieldView } from "@/lib/types";
 
@@ -57,7 +58,7 @@ export function FieldInput({
           disabled={disabled}
           status={status}
           maxLength={f.type === "text" ? f.max_length : undefined}
-          placeholder={f.type === "url" ? "https://" : "请填写"}
+          placeholder={f.type === "url" ? "https://" : t("form.pleaseFill")}
           onChange={(e) => typed(e.target.value || null)}
           onBlur={blur}
         />
@@ -70,7 +71,7 @@ export function FieldInput({
           status={status}
           maxLength={f.max_length}
           autoSize={{ minRows: 2, maxRows: 8 }}
-          placeholder="请填写"
+          placeholder={t("form.pleaseFill")}
           onChange={(e) => typed(e.target.value || null)}
           onBlur={blur}
         />
@@ -101,7 +102,7 @@ export function FieldInput({
           disabled={disabled}
           status={status}
           allowClear
-          placeholder="请选择"
+          placeholder={t("form.pleaseChoose")}
           style={{ width: "100%", maxWidth: 360 }}
           options={(f.options ?? []).map((o) => ({ value: o, label: o }))}
           onChange={(v) => pick(v ?? null)}
@@ -119,8 +120,8 @@ export function FieldInput({
     case "boolean":
       return (
         <Radio.Group value={emptyValue(value) ? undefined : value} disabled={disabled} onChange={(e) => pick(e.target.value)}>
-          <Radio.Button value="是">是</Radio.Button>
-          <Radio.Button value="否">否</Radio.Button>
+          <Radio.Button value={t("form.yes")}>{t("form.yes")}</Radio.Button>
+          <Radio.Button value={t("form.no")}>{t("form.no")}</Radio.Button>
         </Radio.Group>
       );
     case "member":
@@ -132,23 +133,23 @@ export function FieldInput({
           status={status}
           allowClear
           showSearch
-          placeholder="选团队里的人"
+          placeholder={t("form.choosePeople")}
           style={{ width: "100%", maxWidth: 360 }}
           optionFilterProp="label"
-          options={members.map((m) => ({ value: m.account, label: `${m.name}（${m.account}）` }))}
+          options={members.map((m) => ({ value: m.account, label: t("common.nameWithAccount", { name: m.name, account: m.account }) }))}
           onChange={(v) => pick(v === undefined || (Array.isArray(v) && !v.length) ? null : v)}
         />
       );
     case "file": {
       const paths = Array.isArray(value) ? (value as string[]) : emptyValue(value) ? [] : [str(value)];
-      if (!processId) return <div className="sm faint">{disabled ? "从流程文件里选" : "发起后才能选：那时流程里还没有文件"}</div>;
+      if (!processId) return <div className="sm faint">{disabled ? t("form.chooseFromFlow") : t("form.filesAfterStart")}</div>;
       return (
         <div className="row" style={{ flexWrap: "wrap", gap: 4 }}>
           {paths.map((p) => (
             <span key={p} className="row" style={{ gap: 0 }}>
               <FileChip processId={processId} path={p} />
               {!disabled && (
-                <a className="xs faint" title="去掉" onClick={() => pick(f.multiple ? paths.filter((x) => x !== p) : null)}>
+                <a className="xs faint" title={t("form.removeItem")} onClick={() => pick(f.multiple ? paths.filter((x) => x !== p) : null)}>
                   <Icon name="x" size={12} />
                 </a>
               )}
@@ -156,7 +157,7 @@ export function FieldInput({
           ))}
           {!disabled && (
             <Button size="small" icon={<Icon name="folder" size={13} />} onClick={() => setPicking(true)}>
-              {paths.length ? "换文件" : "从流程文件里选"}
+              {paths.length ? t("form.changeFile") : t("form.chooseFromFlow")}
             </Button>
           )}
           {picking && (
@@ -179,7 +180,7 @@ export function FieldInput({
 }
 
 export function FieldText({ field: f, processId }: { field: FormFieldView; processId: string }) {
-  if (emptyValue(f.value)) return <span className="faint">未填</span>;
+  if (emptyValue(f.value)) return <span className="faint">{t("form.empty")}</span>;
   if (f.type === "file") {
     const paths = Array.isArray(f.value) ? (f.value as string[]) : [String(f.value)];
     return (

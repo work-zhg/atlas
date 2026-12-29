@@ -2,6 +2,7 @@ import type { BatchKind, Layer, RunStatus } from "@atlas/api-types/dataplatform"
 import { PAGE_SIZE } from "@atlas/ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
+import { t } from "@/i18n";
 import { pipeline } from "./api";
 
 export type {
@@ -18,7 +19,7 @@ export type {
   TableRow,
 } from "@atlas/api-types/dataplatform";
 
-export const LAYER: Record<Layer, string> = { ods: "原始", dim: "维度", dwd: "明细", dws: "汇总" };
+export const LAYER: Record<Layer, string> = { ods: t("layer.raw"), dim: t("layer.dimension"), dwd: t("layer.detail"), dws: t("layer.summary") };
 
 const LIVE_MS = 5_000;
 const at = (page: number) => ({ limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE });

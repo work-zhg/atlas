@@ -12,6 +12,7 @@ from atlas_tenancy import SystemReason, TenantScope
 from sqlalchemy import and_, delete, or_, select
 
 from ..db.models import BotConversation, BotInbox
+from ..i18n import t
 from ..stream.relay import EventRelay
 from .conversation import Again, BotConversations
 from .news import RunNews
@@ -27,7 +28,7 @@ _KEEP = timedelta(days=3)
 
 class BotConversationsJob(Job):
     type = "agent.bot_conversations"
-    description = "机器人会话"
+    description = t("job.botChats")
 
     def __init__(
         self, sessions: Sessions, conversations: BotConversations, relay: EventRelay
@@ -115,7 +116,7 @@ class BotConversationsJob(Job):
 
 class BotInboxCleanupJob(Job):
     type = "agent.bot_inbox_cleanup"
-    description = "清理机器人收到的旧消息"
+    description = t("job.botCleanup")
 
     def __init__(self, sessions: Sessions) -> None:
         self._sessions = sessions

@@ -1,22 +1,24 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlencode
 from uuid import UUID
 
 import httpx
+from atlas_base import localize
 from atlas_servicekit import ErrorBody, internal_client
 from atlas_ucclient import UserCenterClient, UserCenterFault, identity_headers
 
 from ..configs import Message, split_link
 from ..errors import Conflict, MonitoringError, Unavailable
+from ..i18n import t
 from ..settings import MonitoringSettings
 from .model import ChannelKind
 
-__all__ = ["BotView", "MessengerService", "NoticeResult", "Person", "PersonResult"]
+__all__ = ["BotView", "MessengerService", "Notice", "NoticeResult", "Person", "PersonResult"]
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +56,8 @@ class BotView:
     channel_name: str | None = None
     reason: str | None = None
 
+
+type Notice = tuple[Sequence[str], Message, str]
 
 _KINDS = {ChannelKind.BOT: "group", ChannelKind.PERSON: "app"}
 
@@ -93,7 +97,7 @@ class MessengerService:
 
     def _require(self) -> None:
         if not self.open:
-            raise Conflict("MESSAGE_CLOSED", "未接入消息服务（系统参数 message.base_url）")
+            raise Conflict("MESSAGE_CLOSED", t("messaging.notConnected"))
 
     async def selectable(self, kind: ChannelKind, q: str) -> tuple[list[BotView], int]:
         query = urlencode({"kind": _KINDS[kind], "q": q, "size": FOUND_MAX})
@@ -113,31 +117,37 @@ class MessengerService:
         self._require()
         found = await self._call("POST", "/bots/batch", {"ids": [str(bot)]})
         if not found or found[0]["kind"] != _KINDS[kind] or found[0]["status"] != "ready":
-            raise Conflict("BOT_UNAVAILABLE", "机器人不可用，请重新选择")
+            raise Conflict("BOT_UNAVAILABLE", t("messaging.botUnavailable"))
 
     async def _bots(self, bots: Collection[UUID]) -> dict[UUID, BotView]:
         rows = await self._call("POST", "/bots/batch", {"ids": [str(b) for b in bots]})
         return {v.uuid: v for v in map(_view, rows)}
 
-    async def notify(self, bot: UUID, key: str, uids: Sequence[str], message: Message) -> None:
-        body, link = split_link(message.body)
-        notice = {
-            "id": key,
-            "bot_id": str(bot),
-            "to": list(uids),
-            "title": message.title[:100],
-            "text": body.replace("\n", "  \n")[:TEXT_MAX],
-            "button": {"text": "查看", "url": link} if link else None,
-        }
-        await self._call("POST", "/notices", {"notices": [notice]})
+    async def by_language(self, uids: Sequence[str], otherwise: str) -> dict[str, list[str]]:
+        if not uids:
+            return {otherwise: []}
+        try:
+            found = await (await self._directory()).users(uids)
+        except Unavailable:
+            return {otherwise: [*uids]}
+        groups: dict[str, list[str]] = {}
+        for uid in uids:
+            locale = found[uid]["locale"] if uid in found else otherwise
+            groups.setdefault(locale, []).append(uid)
+        return groups
 
-    async def result(self, key: str) -> NoticeResult | None:
-        found = await self._call("POST", "/notices/batch", {"ids": [key]})
-        if not found:
+    async def notify(self, bot: UUID, notices: Mapping[str, Notice]) -> None:
+        rows = [_notice(bot, key, *notice) for key, notice in notices.items()]
+        await self._call("POST", "/notices", {"notices": rows})
+
+    async def result(self, keys: Sequence[str]) -> NoticeResult | None:
+        found = await self._call("POST", "/notices/batch", {"ids": [*keys]})
+        if len(found) < len(keys):
             return None
-        [n] = found
-        people = [PersonResult(p["uid"], p["status"], p["reason"]) for p in n["people"]]
-        return NoticeResult(n["status"], n["reason"], people)
+        people = [
+            PersonResult(p["uid"], p["status"], p["reason"]) for n in found for p in n["people"]
+        ]
+        return NoticeResult(found[0]["status"], found[0]["reason"], people)
 
     async def search(self, q: str) -> list[Person]:
         uc = await self._directory()
@@ -162,7 +172,7 @@ class MessengerService:
             if own is None:
                 raise Conflict(
                     "COMPANY_MISSING",
-                    "用户中心里没有给平台自己的企业开通「监控告警」，见监控告警的 README",
+                    t("messaging.noOrganization"),
                 )
             self._tenant = UUID(own["id"])
         return self._tenant
@@ -175,13 +185,27 @@ class MessengerService:
             r = await self._http.request(method, url, json=body, headers=headers)
         except httpx.HTTPError as exc:
             logger.warning("消息服务不可达：%s %s：%s", method, path, type(exc).__name__)
-            raise Unavailable("MESSAGE_UNAVAILABLE", "消息服务连接失败") from exc
+            raise Unavailable("MESSAGE_UNAVAILABLE", t("messaging.unreachable")) from exc
         if r.status_code >= 400:
             said = ErrorBody.read(r).message
             if r.status_code >= 500:
-                raise Unavailable("MESSAGE_UNAVAILABLE", said or "消息服务暂时不可用")
-            raise _Rejected(r.status_code, said or "消息服务拒绝了请求")
+                raise Unavailable("MESSAGE_UNAVAILABLE", said or t("messaging.unavailable"))
+            raise _Rejected(r.status_code, said or t("messaging.refused"))
         return r.json() if r.content else None
+
+
+def _notice(
+    bot: UUID, key: str, uids: Sequence[str], message: Message, locale: str
+) -> dict[str, Any]:
+    body, link = split_link(message.body)
+    return {
+        "id": key,
+        "bot_id": str(bot),
+        "to": list(uids),
+        "title": message.title[:100],
+        "text": body.replace("\n", "  \n")[:TEXT_MAX],
+        "button": {"text": localize(t("message.view"), locale), "url": link} if link else None,
+    }
 
 
 def _uc_error(fault: UserCenterFault) -> MonitoringError:

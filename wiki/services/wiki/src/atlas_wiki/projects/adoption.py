@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access import AccessControl, Caller, Level, Visibility
 from ..errors import Conflict, Invalid
+from ..i18n import t
 from ..repo import RepoChoice, RepoHost, RepoMember, RepoPlan, RepoRef
 from .model import Adopting
 from .repository import ProjectRepository
@@ -89,9 +90,9 @@ class Adoption:
     async def prepare(self, caller: Caller, ref: RepoRef, visibility: Visibility) -> Adopting:
         found = await self.preview(caller, ref)
         if found.plan.used:
-            raise Conflict("REPO_USED", "这个仓库已经被使用")
+            raise Conflict("REPO_USED", t("adopt.taken"))
         if found.plan.too_many_files:
-            raise Invalid("PROJECT_TOO_LARGE", "仓库里的文件太多，不能接入")
+            raise Invalid("PROJECT_TOO_LARGE", t("adopt.tooManyFiles"))
         if visibility is Visibility.PRIVATE:
             private_only(found.plan.open_to_all)
         levels = {m.uid: m.level.code for m in found.members if m.uid != caller.auth_uid}
@@ -106,5 +107,5 @@ def private_only(open_to_all: bool) -> None:
     if open_to_all:
         raise Conflict(
             "REPO_VISIBLE_TO_ALL",
-            "该仓库对全部登录用户可见，不能作为私有项目。请先在代码仓库中改为私有",
+            t("adopt.visibleToAll"),
         )

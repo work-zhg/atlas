@@ -11,6 +11,7 @@ from typing import Any, Literal
 import httpx
 
 from ..errors import Invalid
+from ..i18n import t
 
 __all__ = ["BY_KIND", "CredentialType", "TokenCache", "UpstreamCredential", "hint"]
 
@@ -46,7 +47,9 @@ def _validate(
     kind_types = BY_KIND[kind]
     ctype = str(raw.get("type") or "none")
     if ctype not in kind_types:
-        raise Invalid(f"{kind} 服务不支持凭据类型 {ctype}（可选：{'、'.join(kind_types)}）")
+        raise Invalid(
+            t("credential.unsupported", kind=kind, ctype=ctype, kind_types=list(kind_types))
+        )
     out: dict[str, Any] = {"type": ctype}
     for f in _FIELDS:
         value = raw.get(f)
@@ -54,12 +57,12 @@ def _validate(
             out[f] = value.strip()
     missing = [f for f in _REQUIRED[ctype] if f not in out]
     if missing:
-        raise Invalid(f"凭据缺少：{'、'.join(missing)}")
+        raise Invalid(t("credential.fieldsMissing", missing=list(missing)))
     if ctype == "apikey" and out["where"] not in ("header", "query"):
-        raise Invalid("API Key 的位置只能是 header 或 query")
+        raise Invalid(t("credential.badPlace"))
     keeps = previous is not None and previous.get("type") == ctype
     if ctype != "none" and not secret and not keeps:
-        raise Invalid("请填写凭据的值")
+        raise Invalid(t("credential.valueRequired"))
     return out
 
 
@@ -135,7 +138,7 @@ class TokenCache:
             r = await self._http.post(url, data=form, timeout=15.0)
             if r.status_code >= 400:
                 raise httpx.HTTPStatusError(
-                    f"换取 OAuth2 Token 失败：HTTP {r.status_code}", request=r.request, response=r
+                    t("credential.oauthFailed", status=r.status_code), request=r.request, response=r
                 )
             body = r.json()
             token = str(body["access_token"])

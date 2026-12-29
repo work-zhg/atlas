@@ -5,10 +5,13 @@ from collections.abc import Iterator
 from typing import Any
 from uuid import UUID
 
+from atlas_base import Text, said
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..capacity import CapacityService
+from ..db.models import Thread
 from ..errors import AppError, Conflict, DependencyUnavailable, NotFound
+from ..i18n import t
 from ..params import WorkspaceLimits
 from ..providers.filesystem import PathEscape, UserFiles, WorkspaceRouting, make_user_files
 from ..redisx import shared_redis
@@ -92,12 +95,14 @@ class WorkspaceService:
         files = self._files(owner)
         rel = await _call(files.rel, path)
         if not await asyncio.to_thread(files.is_dir, rel):
-            raise NotFound(f"工作空间里没有文件夹 {path}", path=path)
+            raise NotFound(t("workspace.noFolder", path=path), path=path)
         return files.zip(rel)
 
     async def check_upload(self, owner: UUID, size: int, limits: WorkspaceLimits) -> None:
         if limits.upload_max and size > limits.upload_max:
-            raise UploadTooLarge(f"文件超过单个 {_mb(limits.upload_max)} 的上限", size=size)
+            raise UploadTooLarge(
+                t("workspace.fileTooLarge", upload_max=_mb(limits.upload_max)), size=size
+            )
         files = make_user_files(self._settings, owner)
         if files is None:
             return
@@ -112,7 +117,11 @@ class WorkspaceService:
             used = await measure()
             if used + size > limits.quota:
                 raise UploadTooLarge(
-                    f"工作空间存储配额 {_mb(limits.quota)} 已用 {_mb(used)}，放不下这个文件",
+                    t(
+                        "workspace.quotaFull",
+                        quota=_mb(limits.quota),
+                        used=_mb(used),
+                    ),
                     used=used,
                     quota=limits.quota,
                 )
@@ -123,8 +132,11 @@ class WorkspaceService:
             )
             if not admission.allowed:
                 raise UploadTooLarge(
-                    f"本企业的工作空间存储配额 {_mb(admission.limit or 0)} 已用 "
-                    f"{_mb(admission.used)}，放不下这个文件",
+                    t(
+                        "workspace.organizationFull",
+                        mb=_mb(admission.limit or 0),
+                        used=_mb(admission.used),
+                    ),
                     used=admission.used,
                     quota=admission.limit,
                 )
@@ -142,15 +154,23 @@ class WorkspaceService:
         files = self._files(owner)
         rel = await _call(files.rel, src)
         if not rel:
-            raise AppError("不能移动工作空间的根目录")
+            raise AppError(t("workspace.cantMoveRoot"))
         users = await self._threads.using_workspace(owner, [rel])
         is_folder = bool(users) and await asyncio.to_thread(files.is_dir, rel)
         if is_folder:
-            names = "、".join(f"「{t.title or '未命名对话'}」" for t, _ in users[:3])
-            more = f" 等 {len(users)} 个" if len(users) > 3 else ""
+            names = [_quoted(thread) for thread, _ in users[:3]]
             raise WorkspaceInUse(
-                f"{names}{more}对话以这里为工作目录，工作目录定了不能换，所以不能改名或移动",
-                threads=[str(t.thread_uuid) for t, _ in users],
+                t(
+                    "workspace.usedBy",
+                    names=names,
+                )
+                if len(users) <= 3
+                else t(
+                    "workspace.usedByMany",
+                    names=names,
+                    count=len(users),
+                ),
+                threads=[str(thread.thread_uuid) for thread, _ in users],
             )
         return await _call(files.move, src, dst)
 
@@ -158,14 +178,18 @@ class WorkspaceService:
         files = self._files(owner)
         rels = _rels(files, paths)
         if "" in rels:
-            raise AppError("不能删除工作空间的根目录")
+            raise AppError(t("workspace.cantDeleteRoot"))
         _, dirs = await _call(files.kinds, rels)
-        busy = [t for t, running in await self._threads.using_workspace(owner, dirs) if running]
+        busy = [
+            thread
+            for thread, running in await self._threads.using_workspace(owner, dirs)
+            if running
+        ]
         if busy:
-            names = "、".join(f"「{t.title or '未命名对话'}」" for t in busy[:3])
+            names = [_quoted(thread) for thread in busy[:3]]
             raise WorkspaceInUse(
-                f"{names}正在运行，它的工作目录在要删除的范围里，等它结束再删",
-                threads=[str(t.thread_uuid) for t in busy],
+                t("workspace.inUse", names=names),
+                threads=[str(thread.thread_uuid) for thread in busy],
             )
         async with self._routed(owner) as routed:
             await _acall(routed.delete, paths)
@@ -173,7 +197,7 @@ class WorkspaceService:
     def _files(self, owner: UUID) -> UserFiles:
         files = make_user_files(self._settings, owner)
         if files is None:
-            raise NotFound("没有配置对象存储，这个部署没有文件能力")
+            raise NotFound(t("workspace.noStorage"))
         return files
 
     def _routed(self, owner: UUID) -> _Routed:
@@ -195,11 +219,15 @@ class _Routed:
             )
         files = make_user_files(self._settings, self._owner, routing=routing)
         if files is None:
-            raise NotFound("没有配置对象存储，这个部署没有文件能力")
+            raise NotFound(t("workspace.noStorage"))
         return files
 
     async def __aexit__(self, *exc: object) -> None:
         return None
+
+
+def _quoted(thread: Thread) -> Text:
+    return t("workspace.quoted", title=thread.title or t("workspace.untitledChat"))
 
 
 def _rels(files: UserFiles, paths: list[str]) -> list[str]:
@@ -225,17 +253,17 @@ async def _acall(fn: Any, *args: Any) -> Any:
 
 def _translate(exc: Exception, args: tuple[Any, ...]) -> Exception:
     first = args[0] if args else ""
-    path = "、".join(first[:3]) if isinstance(first, list) else str(first)
+    path = ", ".join(first[:3]) if isinstance(first, list) else str(first)
     if isinstance(exc, AppError):
         return exc
     if isinstance(exc, PathEscape):
-        return AppError(str(exc), path=path)
+        return AppError(said(exc), path=path)
     if isinstance(exc, FileExistsError):
-        return Conflict(str(exc), path=path)
+        return Conflict(said(exc), path=path)
     if isinstance(exc, FileNotFoundError):
-        return NotFound(f"工作空间里没有 {path}", path=path)
+        return NotFound(t("workspace.noPath", path=path), path=path)
     if isinstance(exc, OSError):
-        return DependencyUnavailable(str(exc), path=path)
+        return DependencyUnavailable(said(exc), path=path)
     return exc
 
 

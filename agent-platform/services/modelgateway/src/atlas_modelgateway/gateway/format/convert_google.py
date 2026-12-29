@@ -5,6 +5,7 @@ import uuid
 from collections.abc import Mapping
 from typing import Any
 
+from ...i18n import t
 from ...provider import ProviderDialect
 from ...shared.kernel import ErrorCategory, Format, GatewayError, ParamPlan, Usage
 from .convert import StreamTranscoder, anthropic_usage
@@ -59,7 +60,7 @@ def _doc_part(source: Mapping[str, Any]) -> dict[str, Any]:
         return {"text": str(source.get("data", ""))}
     raise GatewayError(
         ErrorCategory.BEYOND_CAPABILITY,
-        "当前模型的 Google 格式线路只支持 base64 或纯文本的文档块",
+        t("route.googleDocuments"),
         no_retry=True,
     )
 

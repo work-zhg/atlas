@@ -4,6 +4,8 @@ import { errorText } from "@atlas/ui";
 import { ApiError } from "@atlas/web-core";
 import { Button, Result } from "antd";
 
+import { t } from "@/i18n";
+
 
 export function isAuthRedirect(e: unknown): boolean {
   return e instanceof ApiError && (e.status === 401 || e.code === "PASSWORD_CHANGE_REQUIRED");
@@ -16,13 +18,13 @@ export function BackendDown({ error, onRetry, retrying }: { error: unknown; onRe
     <Result
       status="warning"
       style={{ marginTop: 80 }}
-      title={gateway || !status ? "服务暂时不可用" : "加载失败"}
+      title={gateway || !status ? t("backend.down") : t("common.loadFailed")}
       subTitle={
-        status ? errorText(error) : "后端服务没有响应（可能未启动或正在重启），请稍后重试；持续出现请联系管理员。"
+        status ? errorText(error) : t("backend.downHint")
       }
       extra={
         <Button type="primary" loading={retrying} onClick={onRetry}>
-          重试
+          {t("common.retry")}
         </Button>
       }
     />

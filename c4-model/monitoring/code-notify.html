@@ -578,9 +578,21 @@
           "description": "标题"
         },
         {
+          "name": "title_text",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "title 的词条和变量，按看的人的语言重新拼出来。空就显示 title 的原文"
+        },
+        {
           "name": "body",
           "type": "text",
           "description": "正文"
+        },
+        {
+          "name": "body_text",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "body 的词条和变量，按看的人的语言重新拼出来。空就显示 body 的原文"
         },
         {
           "name": "objects",
@@ -618,6 +630,12 @@
           "type": "text",
           "nullable": true,
           "description": "最近一次没成的原因"
+        },
+        {
+          "name": "error_text",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "error 的词条和变量，按看的人的语言重新拼出来。空就显示 error 的原文"
         },
         {
           "name": "created_at",
@@ -675,6 +693,12 @@
           "type": "text",
           "key": "UK",
           "description": "名字，不能重"
+        },
+        {
+          "name": "locale",
+          "type": "text",
+          "default": "zh-CN",
+          "description": "这个渠道的告警用什么语言写"
         },
         {
           "name": "kind",
@@ -746,6 +770,12 @@
           "type": "text",
           "nullable": true,
           "description": "最近一次没成的原因"
+        },
+        {
+          "name": "last_error_text",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "last_error 的词条和变量，按看的人的语言重新拼出来。空就显示 last_error 的原文"
         },
         {
           "name": "created_at",

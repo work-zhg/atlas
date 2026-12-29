@@ -7,6 +7,7 @@ from uuid import UUID
 from atlas_ucclient import Grant, GrantLevel, SubjectType
 
 from ..errors import Invalid, NotFound
+from ..i18n import t
 from ..usercenter import TEAM_CODE, UserCenter
 
 __all__ = ["LEVELS", "DeptOut", "GrantOut", "PersonOut", "TeamMember", "TeamMembers"]
@@ -51,10 +52,10 @@ class DeptOut(TypedDict):
 
 def _grant(level: str, subject: dict[str, Any]) -> Grant:
     if level not in LEVELS:
-        raise Invalid("VALIDATION_FAILED", "级别只能是 OWNER、WRITE、READ")
+        raise Invalid("VALIDATION_FAILED", t("member.badLevel"))
     stype = str(subject.get("type", "USER")).upper()
     if stype not in ("USER", "DEPT"):
-        raise Invalid("VALIDATION_FAILED", "成员类型只能是 USER 或 DEPT")
+        raise Invalid("VALIDATION_FAILED", t("member.badKind"))
     include_sub = stype == "DEPT" and bool(subject.get("include_sub"))
     return Grant(level, stype, str(subject["id"]), include_sub)
 
@@ -125,7 +126,7 @@ class TeamMembers:
         for g in await self.grants(team_uuid):
             if g["id"] == acl_id:
                 return g
-        raise NotFound("GRANT_NOT_FOUND", "成员授权不存在")
+        raise NotFound("GRANT_NOT_FOUND", t("member.missing"))
 
     async def people(self, q: str | None) -> list[PersonOut]:
         return [

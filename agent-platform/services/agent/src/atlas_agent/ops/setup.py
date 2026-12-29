@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 from uuid import UUID
 
+from atlas_base import joined, said
 from atlas_engine.contracts import ApprovalMode, InvalidSpec
 from atlas_engine.contracts.mcp_naming import SERVER_NAME_PATTERN, parse_tool_id, tool_id
 from atlas_engine.runtime.tool_registry import BUILTIN_TOOLS
@@ -23,6 +24,7 @@ from ..auth.uc import UCError
 from ..browser.plan import check_browser
 from ..db.models import Agent, ServiceModel
 from ..db.session import get_sessionmaker
+from ..i18n import t
 from ..outbound import CallIdentity, current_identity, use_identity
 from ..providers.llm.model_platform import ModelPlatformClient, ModelPlatformRejected
 from ..providers.mcp import GatewayRejected, make_mcp_catalog, provision_service
@@ -146,21 +148,21 @@ class GeneralAgentTemplate(BaseModel):
         known = {t.name for t in BUILTIN_TOOLS if t.implemented}
         unknown = [t for t in self.tool_names if t not in known]
         if unknown:
-            raise ValueError(f"不认识的工具：{', '.join(unknown)}")
+            raise ValueError(t("setup.unknownTools", unknown=list(unknown)))
         bad = [t for t in self.mcp_tools if parse_tool_id(t) is None]
         if bad:
-            raise ValueError(f"MCP 工具要写成 mcp:服务名:工具名：{', '.join(bad)}")
+            raise ValueError(t("setup.badMcpTool", bad=list(bad)))
         try:
             [SkillRefIn(slug=s) for s in self.skills]
         except ValidationError as exc:
-            raise ValueError(f"技能标识不对（小写字母开头，字母、数字、连字符）：{exc}") from exc
+            raise ValueError(t("setup.badSkillId", exc=exc)) from exc
         spec = self.model_copy(update={"skills": []}).to_create("model").spec
         try:
             engine = spec.to_engine(slug=GENERAL_SLUG, name=self.name)
             engine.validate()
             check_browser(engine, settings)
         except InvalidSpec as exc:
-            raise ValueError(str(exc)) from exc
+            raise ValueError(said(exc)) from exc
 
 
 class TemplateStore:
@@ -269,9 +271,9 @@ class SetupSkills(BaseModel):
     def check(self) -> None:
         bad = [s for s in self.skills if not _SKILL_REF.match(s)]
         if bad:
-            raise ValueError(f"技能要写成 slug 或 slug@版本：{', '.join(bad)}")
+            raise ValueError(t("setup.badSkill", bad=list(bad)))
         if len(set(self.skills)) != len(self.skills):
-            raise ValueError("技能写重复了")
+            raise ValueError(t("setup.duplicateSkill"))
 
 
 _SKILL_REF = re.compile(r"^[a-z][a-z0-9-]{0,62}(@[1-9][0-9]*)?$")
@@ -307,7 +309,7 @@ class SetupStore:
     async def put_mcp_services(self, services: list[McpServiceSpec], *, by: str) -> None:
         names = [s.name for s in services]
         if len(set(names)) != len(names):
-            raise ValueError("服务名写重复了")
+            raise ValueError(t("setup.duplicateService"))
         before = {s.name: s.credential for s in await self.mcp_services()}
         creds = []
         for svc in services:
@@ -490,7 +492,7 @@ class GeneralAgentSeeder:
         if skills:
             latest = await skill_directory(self._settings).latest_many(skills)
             have = [s for s in skills if s in latest and latest[s].status == "published"]
-            dropped += [f"技能 {s}（企业里没有）" for s in skills if s not in have]
+            dropped += [t("setup.noSkill", skill=s) for s in skills if s not in have]
             skills = have
         tools = template.mcp_tools
         if tools:
@@ -502,14 +504,14 @@ class GeneralAgentSeeder:
                 )
             except GatewayRejected as exc:
                 public = {}
-                dropped += [f"MCP 工具 {t}（{exc}）" for t in tools]
+                dropped += [t("setup.mcpToolFailed", tool=tool, exc=exc) for tool in tools]
                 tools = []
             usable = []
-            for t in tools:
-                found = parse_tool_id(t)
+            for tool in tools:
+                found = parse_tool_id(tool)
                 if found is not None and found[1] in public.get(found[0], ()):
-                    usable.append(t)
-            dropped += [f"MCP 工具 {t}（企业里没有这个公开工具）" for t in tools if t not in usable]
+                    usable.append(tool)
+            dropped += [t("setup.noMcpTool", tool=tool) for tool in tools if tool not in usable]
             tools = usable
         browser = template.browser
         if browser:
@@ -517,7 +519,7 @@ class GeneralAgentSeeder:
             try:
                 check_browser(spec.to_engine(slug=GENERAL_SLUG, name=template.name), self._settings)
             except InvalidSpec as exc:
-                dropped.append(f"浏览器（{exc}）")
+                dropped.append(t("setup.browserFailed", exc=exc))
                 browser = False
         fitted = template.model_copy(
             update={"skills": skills, "mcp_tools": tools, "browser": browser}
@@ -569,8 +571,8 @@ def acting_as(tenant: UUID, uid: UUID) -> Iterator[None]:
 
 class GeneralAgentItem(SetupItem):
     code = "general_agent"
-    name = "通用助手"
-    description = "按运营维护的配置建一个普通智能体，归首个管理员；启用、共享给全公司、设为首页默认"
+    name = t("setup.generalAgent")
+    description = t("setup.generalAgentAbout")
 
     def __init__(self, seeder: GeneralAgentSeeder, chooser: ModelChooser) -> None:
         self._seeder = seeder
@@ -578,10 +580,10 @@ class GeneralAgentItem(SetupItem):
 
     async def run(self, ctx: SetupContext) -> SetupOutcome:
         if ctx.admin_uuid is None:
-            return SetupOutcome.skipped(self.code, "不知道企业的首个管理员")
+            return SetupOutcome.skipped(self.code, t("setup.noAdmin"))
         current = await self._seeder.current_default()
         if current is not None and current.slug != GENERAL_SLUG:
-            return SetupOutcome.skipped(self.code, "已有首页默认智能体")
+            return SetupOutcome.skipped(self.code, t("setup.hasDefault"))
         template = await self._seeder.store.get()
         with acting_as(ctx.tenant_uuid, ctx.admin_uuid):
             try:
@@ -591,24 +593,24 @@ class GeneralAgentItem(SetupItem):
                     raise
                 return SetupOutcome.skipped(self.code, exc.message)
             if not usable:
-                return SetupOutcome.skipped(
-                    self.code, "首个管理员还不能使用 Atlas（企业还没配应用的使用范围）"
-                )
+                return SetupOutcome.skipped(self.code, t("setup.adminNoAccess"))
             try:
                 model = await self._chooser.pick(template.model_preference)
             except ModelPlatformRejected as exc:
-                return SetupOutcome.skipped(self.code, str(exc))
+                return SetupOutcome.skipped(self.code, said(exc))
             if model is None:
-                return SetupOutcome.skipped(self.code, "没有可用的公有对话模型")
+                return SetupOutcome.skipped(self.code, t("setup.noModel"))
             result = await self._seeder.seed(ctx.admin_uuid, model, template=template)
-        note = model + (f"；没带上：{'、'.join(result.dropped)}" if result.dropped else "")
+        note = model
+        if result.dropped:
+            note = t("setup.leftOut", model=model, dropped=list(result.dropped))
         return SetupOutcome.done(self.code, note, ref=str(result.agent_id))
 
 
 class ServiceModelItem(SetupItem):
     code = "service_models"
-    name = "系统功能模型"
-    description = "会话标题、记忆补记、自动模式判断器里还没配的，都配成默认对话模型"
+    name = t("setup.serviceModels")
+    description = t("setup.serviceModelsAbout")
 
     def __init__(self, settings: Settings, chooser: ModelChooser, store: TemplateStore) -> None:
         self._settings = settings
@@ -617,28 +619,26 @@ class ServiceModelItem(SetupItem):
 
     async def run(self, ctx: SetupContext) -> SetupOutcome:
         if ctx.admin_uuid is None:
-            return SetupOutcome.skipped(self.code, "不知道企业的首个管理员")
+            return SetupOutcome.skipped(self.code, t("setup.noAdmin"))
         async with get_sessionmaker()() as session:
             configured = set(await session.scalars(select(ServiceModel.purpose)))
         missing = [p for p in PURPOSES if p not in configured]
         if not missing:
-            return SetupOutcome.skipped(self.code, "三种用途都已配好")
+            return SetupOutcome.skipped(self.code, t("setup.allSet"))
         with acting_as(ctx.tenant_uuid, ctx.admin_uuid):
             try:
                 model = await self._chooser.pick((await self._store.get()).model_preference)
             except ModelPlatformRejected as exc:
-                return SetupOutcome.skipped(self.code, str(exc))
+                return SetupOutcome.skipped(self.code, said(exc))
             if model is None:
-                return SetupOutcome.skipped(self.code, "没有可用的公有对话模型")
+                return SetupOutcome.skipped(self.code, t("setup.noModel"))
             key = await ModelPlatformClient(self._settings).current_key(
                 SERVICE_CLIENT_TYPE,
                 SERVICE_CLIENT_CODE,
                 ensure_name=SERVICE_CLIENT_NAME,
             )
             if key is None or not key.allows(model):
-                return SetupOutcome.skipped(
-                    self.code, f"系统功能的模型 Key 里没有 {model}，要模型管理员分配"
-                )
+                return SetupOutcome.skipped(self.code, t("setup.modelNotInKey", model=model))
             async with get_sessionmaker()() as session:
                 service = ServiceModelService(session, self._settings, shared_notices())
                 await service.set_many(
@@ -661,8 +661,8 @@ async def install_skills(settings: Settings, refs: list[str]) -> dict[str, Any]:
 
 class SkillsItem(SetupItem):
     code = "skills"
-    name = "技能"
-    description = "按配置（系统参数 setup.skills）从技能市场装技能"
+    name = t("setup.skills")
+    description = t("setup.skillsAbout")
 
     def __init__(self, settings: Settings, store: SetupStore) -> None:
         self._settings = settings
@@ -671,23 +671,26 @@ class SkillsItem(SetupItem):
     async def run(self, ctx: SetupContext) -> SetupOutcome:
         refs = await self._store.skills()
         if not refs:
-            return SetupOutcome.skipped(self.code, "没有配置要装的技能")
+            return SetupOutcome.skipped(self.code, t("setup.noSkills"))
         if not self._settings.skill_base_url:
-            return SetupOutcome.skipped(self.code, "这个部署没接技能应用")
+            return SetupOutcome.skipped(self.code, t("setup.noSkillApp"))
         report = await install_skills(self._settings, refs)
         skill_directory(self._settings).forget()
         done = [f"{i['slug']} v{i['version']}" for i in report.get("installed") or ()]
-        missed = [f"{i['ref']}（{i['reason']}）" for i in report.get("skipped") or ()]
+        missed = [
+            t("setup.why", name=i["ref"], exc=i["reason"]) for i in report.get("skipped") or ()
+        ]
         if not done:
-            return SetupOutcome.skipped(self.code, "都没装上：" + "、".join(missed))
-        note = "、".join(done) + (f"；没装上：{'、'.join(missed)}" if missed else "")
-        return SetupOutcome.done(self.code, note)
+            return SetupOutcome.skipped(self.code, t("setup.noneInstalled", missed=missed))
+        if missed:
+            return SetupOutcome.done(self.code, t("setup.someInstalled", done=done, missed=missed))
+        return SetupOutcome.done(self.code, ", ".join(done))
 
 
 class McpServicesItem(SetupItem):
     code = "mcp_services"
-    name = "MCP 服务"
-    description = "按配置（系统参数 setup.mcp_services）在 MCP 网关替企业登记服务，归首个管理员"
+    name = t("setup.mcpServices")
+    description = t("setup.mcpServicesAbout")
 
     def __init__(self, settings: Settings, store: SetupStore) -> None:
         self._settings = settings
@@ -696,11 +699,11 @@ class McpServicesItem(SetupItem):
     async def run(self, ctx: SetupContext) -> SetupOutcome:
         services = await self._store.mcp_services()
         if not services:
-            return SetupOutcome.skipped(self.code, "没有配置要登记的 MCP 服务")
+            return SetupOutcome.skipped(self.code, t("setup.noServices"))
         if not self._settings.mcp_gateway_url:
-            return SetupOutcome.skipped(self.code, "这个部署没接 MCP 网关")
+            return SetupOutcome.skipped(self.code, t("setup.noGateway"))
         if ctx.admin_uuid is None:
-            return SetupOutcome.skipped(self.code, "不知道企业的首个管理员（服务要有所有者）")
+            return SetupOutcome.skipped(self.code, t("setup.noServiceOwner"))
         created: list[str] = []
         existed: list[str] = []
         rejected: list[str] = []
@@ -711,17 +714,17 @@ class McpServicesItem(SetupItem):
                 try:
                     new = await provision_service(self._settings, spec, ctx.admin_uuid)
                 except GatewayRejected as exc:
-                    rejected.append(f"{svc.name}（{exc}）")
+                    rejected.append(t("setup.why", name=svc.name, exc=exc))
                     continue
                 (created if new else existed).append(svc.name)
         if not created and not existed:
-            return SetupOutcome.skipped(self.code, "都没登记上：" + "、".join(rejected))
+            return SetupOutcome.skipped(self.code, t("setup.noneRegistered", rejected=rejected))
         parts = [
-            f"登记了 {'、'.join(created)}" if created else "",
-            f"已有 {'、'.join(existed)}" if existed else "",
-            f"没登记上：{'、'.join(rejected)}" if rejected else "",
+            t("setup.registered", created=created) if created else "",
+            t("setup.existed", existed=existed) if existed else "",
+            t("setup.notRegistered", rejected=rejected) if rejected else "",
         ]
-        return SetupOutcome.done(self.code, "；".join(p for p in parts if p))
+        return SetupOutcome.done(self.code, joined(p for p in parts if p))
 
 
 SetupContentOps = APIRouter(tags=["ops"])
@@ -760,7 +763,7 @@ async def put_skills(body: SetupSkills, stamp: Operator, store: Store) -> SetupS
     try:
         body.check()
     except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
+        raise HTTPException(422, said(exc)) from exc
     await store.put_skills(body.skills, by=stamp.who)
     return await get_skills(stamp, store)
 
@@ -784,7 +787,7 @@ async def put_mcp_services(body: McpServicesIn, stamp: Operator, store: Store) -
     try:
         await store.put_mcp_services(body.services, by=stamp.who)
     except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
+        raise HTTPException(422, said(exc)) from exc
     return await get_mcp_services(stamp, store)
 
 
@@ -828,6 +831,6 @@ async def put_template(
         try:
             body.template.check(seeder.settings)
         except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
+            raise HTTPException(422, said(exc)) from exc
     await seeder.store.put(body.template, by=stamp.who)
     return await get_template(stamp, seeder)

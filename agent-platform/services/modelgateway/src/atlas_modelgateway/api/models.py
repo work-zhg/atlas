@@ -9,6 +9,7 @@ from fastapi import APIRouter
 from ..auth import CallerApp, ManagerDep, Operator, OperatorDep, PrincipalDep
 from ..db.models import GwModel
 from ..errors import Invalid
+from ..i18n import t
 from ..keys import KeyService
 from ..market import MarketService
 from ..perms import Grant, Permissions
@@ -327,7 +328,7 @@ async def add_grants(
 ) -> list[GrantOut]:
     row = await _grantable(model_id, registry)
     if row.visibility != "private":
-        raise Invalid("公有模型不需要授权")
+        raise Invalid(t("model.publicNeedsNoGrant"))
     if body:
         await perms.grant(row.name, operator.uid, _grants(body))
         keys.subjects.forget()

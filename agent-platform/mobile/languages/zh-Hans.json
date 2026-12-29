@@ -1,0 +1,6 @@
+{
+  "ios": {
+    "NSPhotoLibraryUsageDescription": "选择照片发给智能体",
+    "NSCameraUsageDescription": "拍照发给智能体"
+  }
+}

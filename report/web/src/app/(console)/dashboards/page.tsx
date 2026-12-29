@@ -6,6 +6,7 @@ import { App, Button, Segmented, Select, Tag } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { NewDashboardModal } from "@/components/DashboardSidebar";
 import { api } from "@/lib/api";
 import { relTime } from "@/lib/format";
@@ -13,10 +14,10 @@ import { useDashboards, useDashboardSummary } from "@/lib/hooks";
 import type { DashboardBrief, DashboardView } from "@/lib/types";
 
 const VIEWS: [DashboardView, string][] = [
-  ["all", "全部"],
-  ["starred", "收藏"],
-  ["mine", "我创建的"],
-  ["draft", "草稿"],
+  ["all", t("common.all")],
+  ["starred", t("dashboard.favorites")],
+  ["mine", t("dashboard.mine")],
+  ["draft", t("common.draft")],
 ];
 
 export default function DashboardsList() {
@@ -43,25 +44,25 @@ export default function DashboardsList() {
   return (
     <div className="rp-page">
       <PageHead
-        title="看板"
+        title={t("dashboard.title")}
         extra={
           <Button type="primary" icon={<Icon name="plus" />} onClick={() => setCreating(true)}>
-            新建看板
+            {t("dashboard.new")}
           </Button>
         }
       />
       <ListToolbar>
-        <SearchInput value={typed} onChange={setTyped} placeholder="搜索名称、描述" />
+        <SearchInput value={typed} onChange={setTyped} placeholder={t("dashboard.search")} />
         <Segmented<DashboardView> value={view} onChange={setView} options={VIEWS.map(([value, label]) => ({ value, label }))} />
         {!!summary.data?.groups.length && (
           <Select
             allowClear
             showSearch
-            placeholder="全部分组"
+            placeholder={t("dashboard.allGroups")}
             style={{ width: 160 }}
             value={group}
             onChange={setGroup}
-            options={summary.data.groups.map((g) => ({ value: g.name, label: g.name }))}
+            options={summary.data.groups.map((g) => ({ value: g.name, label: g.title }))}
           />
         )}
       </ListToolbar>
@@ -72,11 +73,11 @@ export default function DashboardsList() {
         onRetry={() => void list.refetch()}
         dataSource={list.data?.items}
         pagination={paging.pagination(list.data?.total)}
-        empty={summary.data?.counts.all ? "没有符合条件的看板" : "暂无看板"}
+        empty={summary.data?.counts.all ? t("dashboard.noMatch") : t("dashboard.none")}
         onOpen={(d) => router.push(`/dashboards/${d.dashboard_uuid}`)}
         columns={[
           {
-            title: "看板",
+            title: t("dashboard.one"),
             minWidth: 280,
             render: (_, d) => (
               <NameCell
@@ -84,25 +85,25 @@ export default function DashboardsList() {
                 sub={d.description || undefined}
                 tags={
                   <>
-                    {d.status === "draft" && <Tag color="warning">草稿</Tag>}
-                    {d.preset && <Tag>系统预置</Tag>}
+                    {d.status === "draft" && <Tag color="warning">{t("common.draft")}</Tag>}
+                    {d.preset && <Tag>{t("dataset.preset")}</Tag>}
                   </>
                 }
               />
             ),
           },
-          { title: "分组", dataIndex: "group", width: 140, render: (g: string | null) => g ?? "—" },
-          { title: "负责人", width: 140, render: (_, d) => (d.preset ? "—" : d.owner_name) },
-          { title: "更新时间", dataIndex: "updated_at", width: 130, render: (t: string) => <span title={t}>{relTime(t)}</span> },
+          { title: t("dashboard.group"), dataIndex: "group_title", width: 140, render: (g: string | null) => g ?? "—" },
+          { title: t("dashboard.owner"), width: 140, render: (_, d) => (d.preset ? "—" : d.owner_name) },
+          { title: t("common.updatedAt"), dataIndex: "updated_at", width: 130, render: (t: string) => <span title={t}>{relTime(t)}</span> },
           {
-            title: "操作",
+            title: t("common.actions"),
             width: 80,
             render: (_, d) => (
               <Button
                 type="text"
                 size="small"
-                title={d.starred ? "取消收藏" : "收藏"}
-                aria-label={d.starred ? "取消收藏" : "收藏"}
+                title={d.starred ? t("dashboard.unfavorite") : t("dashboard.favorite")}
+                aria-label={d.starred ? t("dashboard.unfavorite") : t("dashboard.favorite")}
                 style={{ color: d.starred ? "#f59e0b" : "var(--fg-4)" }}
                 icon={<Icon name="star" size={16} fill={d.starred ? "#f59e0b" : undefined} />}
                 onClick={(e) => {

@@ -164,7 +164,7 @@ async def _connect(env: Env, gh: FakeGitHub) -> str:
     assert r.status_code == 201, r.text
     inst = r.json()
     assert inst["name"] == f"GitHub · {ORG}"
-    assert inst["credential_hint"] == "App atlas-coderepo · 安装 77"
+    assert inst["credential_hint"] == "App atlas-coderepo · #77"
     caps = {c["key"]: c for c in inst["capabilities"]}
     assert caps["create_user"]["supported"] is False
     assert "邀请" in caps["create_user"]["reason"]

@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { App } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { type SetupSelection, SetupSwitches, useSetupItems } from "@/components/setup";
 
 export function SetupDrawer({ tenant, onStarted, onClose }: { tenant: Tenant; onStarted: () => void; onClose: () => void }) {
@@ -25,7 +26,7 @@ export function SetupDrawer({ tenant, onStarted, onClose }: { tenant: Tenant; on
     try {
       await api.post(`/tenants/${tenant.id}/setup`, { setup: picked });
       await qc.invalidateQueries({ queryKey: ["tenant", tenant.id] });
-      message.success("已开始初始化");
+      message.success(t("setup.started"));
       onStarted();
     } catch (e) {
       message.error(errorText(e));
@@ -36,9 +37,9 @@ export function SetupDrawer({ tenant, onStarted, onClose }: { tenant: Tenant; on
 
   return (
     <FormDrawer
-      title="补充初始化内容"
+      title={t("tenant.addSetup")}
       width={440}
-      okText="开始"
+      okText={t("setup.start")}
       busy={busy}
       disabled={!Object.keys(picked).length}
       onClose={onClose}
@@ -53,7 +54,7 @@ export function SetupDrawer({ tenant, onStarted, onClose }: { tenant: Tenant; on
           onChange={setChosen}
         />
       )}
-      <p className="ops-sub">已存在的内容不会重复创建或覆盖。</p>
+      <p className="ops-sub">{t("setup.note")}</p>
     </FormDrawer>
   );
 }

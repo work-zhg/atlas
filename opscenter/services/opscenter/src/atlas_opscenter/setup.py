@@ -6,9 +6,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, ClassVar, TypedDict
 
+from atlas_base import current_locale
+
 from .errors import Invalid
 from .gateway import CallFailed, Capability, OpsClient, stamp_of
 from .gateway_api import OpsGateway
+from .i18n import t
 
 __all__ = ["SetupCatalog", "SetupItemView", "parse_selection"]
 
@@ -57,19 +60,17 @@ def parse_selection(raw: Any, *, field: str = "setup") -> Selection:
     if raw is None:
         return {}
     if not isinstance(raw, Mapping):
-        raise Invalid("VALIDATION_FAILED", "初始化开关要按系统给", field=field)
+        raise Invalid("VALIDATION_FAILED", t("setup.bySystem"), field=field)
     out: Selection = {}
     for system, items in raw.items():
         if not isinstance(items, Mapping) or not all(isinstance(v, bool) for v in items.values()):
-            raise Invalid(
-                "VALIDATION_FAILED", f"系统 {system} 的初始化开关要是「项 → 开 / 关」", field=field
-            )
+            raise Invalid("VALIDATION_FAILED", t("setup.switchShape", system=system), field=field)
         out[str(system)] = {str(k): bool(v) for k, v in items.items()}
     return out
 
 
 class SetupCatalog:
-    _cache: ClassVar[dict[str, tuple[float, list[SetupItemView]]]] = {}
+    _cache: ClassVar[dict[tuple[str, str], tuple[float, list[SetupItemView]]]] = {}
 
     def __init__(self, client: OpsClient) -> None:
         self.client = client
@@ -90,7 +91,8 @@ class SetupCatalog:
         return out, unavailable
 
     async def _of(self, code: str) -> list[SetupItemView] | None:
-        hit = self._cache.get(code)
+        asked = (code, current_locale())
+        hit = self._cache.get(asked)
         now = time.monotonic()
         if hit is not None and now - hit[0] < _TTL_S:
             return hit[1]
@@ -116,7 +118,7 @@ class SetupCatalog:
             for i in raw
             if isinstance(i, Mapping) and i.get("code")
         ]
-        self._cache[code] = (now, items)
+        self._cache[asked] = (now, items)
         return items
 
     @classmethod
@@ -134,11 +136,13 @@ class SetupCatalog:
                 out[system] = dict(switches)
                 continue
             if system not in known:
-                raise Invalid("VALIDATION_FAILED", f"系统 {system} 没有初始化项", field="setup")
+                raise Invalid("VALIDATION_FAILED", t("setup.noItems", system=system), field="setup")
             bad = sorted(set(switches) - set(known[system]))
             if bad:
                 raise Invalid(
-                    "VALIDATION_FAILED", f"{system} 没有初始化项：{', '.join(bad)}", field="setup"
+                    "VALIDATION_FAILED",
+                    t("setup.unknownItems", system=system, bad=list(bad)),
+                    field="setup",
                 )
             out[system] = dict(switches)
         if complete:

@@ -4,14 +4,15 @@ import { api } from "@atlas/ops-ui";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Checkbox, Tag } from "antd";
 
+import { t } from "@/i18n";
 import type { SetupItem, SetupOutcome } from "@/lib/types";
 
 export type SetupSelection = Record<string, Record<string, boolean>>;
 
 const OUTCOME: Record<SetupOutcome["status"], { label: string; color: string }> = {
-  DONE: { label: "已完成", color: "success" },
-  SKIPPED: { label: "已跳过", color: "warning" },
-  ALREADY: { label: "已存在", color: "default" },
+  DONE: { label: t("common.completed"), color: "success" },
+  SKIPPED: { label: t("setup.skipped"), color: "warning" },
+  ALREADY: { label: t("setup.exists"), color: "default" },
 };
 
 export function useSetupItems() {
@@ -43,8 +44,8 @@ export function SetupSwitches({
           {i.name}
         </Checkbox>
       ))}
-      {!items.length && <span className="ops-muted">暂无初始化内容</span>}
-      {!!unavailable?.length && <Alert type="warning" showIcon message={`${unavailable.join("、")} 暂时无法访问，将使用默认的初始化内容`} />}
+      {!items.length && <span className="ops-muted">{t("setup.none")}</span>}
+      {!!unavailable?.length && <Alert type="warning" showIcon message={t("setup.unavailable", { names: unavailable.join(t("common.listSeparator")) })} />}
     </div>
   );
 }

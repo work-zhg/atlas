@@ -8,6 +8,7 @@ import httpx
 from atlas_servicekit import internal_client
 
 from ..errors import Invalid, Unavailable
+from ..i18n import t
 
 __all__ = ["LogStore"]
 
@@ -50,13 +51,13 @@ class LogStore:
             response = await self._http.post(f"/select/logsql/{path}", data=form)
         except httpx.HTTPError as exc:
             logger.warning("日志库连接失败：%r", exc)
-            raise Unavailable("LOGS_UNREACHABLE", "日志库暂时不可用，请稍后重试") from exc
+            raise Unavailable("LOGS_UNREACHABLE", t("logs.unreachable")) from exc
         if response.status_code in _BUSY:
             logger.warning("日志库排队超时：%s", response.text[:200])
-            raise Unavailable("LOGS_BUSY", "同时查询的人较多，请稍后重试")
+            raise Unavailable("LOGS_BUSY", t("logs.busy"))
         if response.is_server_error:
             logger.warning("日志库异常：HTTP %d %s", response.status_code, response.text[:200])
-            raise Unavailable("LOGS_UNREACHABLE", "日志库暂时不可用，请稍后重试")
+            raise Unavailable("LOGS_UNREACHABLE", t("logs.unreachable"))
         if response.is_error:
-            raise Invalid("LOGS_REFUSED", f"查询执行失败：{response.text[:200]}")
+            raise Invalid("LOGS_REFUSED", t("logs.refused", response=response.text[:200]))
         return response

@@ -6,6 +6,8 @@ from dataclasses import asdict, dataclass
 from enum import StrEnum
 from typing import Any
 
+from atlas_base import dump_all, load_all
+
 __all__ = ["Preview", "PreviewState", "Sheet", "View"]
 
 
@@ -48,11 +50,11 @@ class Preview:
         return cls(PreviewState.RUNNING, view)
 
     def dump(self) -> bytes:
-        return json.dumps(asdict(self), ensure_ascii=False).encode()
+        return json.dumps(dump_all(asdict(self)), ensure_ascii=False).encode()
 
     @classmethod
     def load(cls, raw: bytes) -> Preview:
-        body: dict[str, Any] = json.loads(raw)
+        body: dict[str, Any] = load_all(json.loads(raw))
         sheets = body.pop("sheets")
         return cls(
             state=PreviewState(body.pop("state")),

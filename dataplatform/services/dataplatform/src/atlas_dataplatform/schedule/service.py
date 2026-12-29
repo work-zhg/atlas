@@ -5,14 +5,16 @@ from collections.abc import Awaitable, Callable, Iterable, Sequence
 from datetime import date, datetime
 from uuid import UUID
 
-from atlas_base import uuid7
+from atlas_base import joined, uuid7
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..alerts import AlertKind, Alerts
 from ..calendar import BizCalendar
 from ..catalog import CatalogService, ReadMode, SourceError, TableInfo, TaskDef, TaskGraph
+from ..catalog.names import title_of
 from ..db.session import Sessions
 from ..errors import Conflict, Invalid, NotFound
+from ..i18n import t
 from ..release import ReleaseService
 from ..runs import NewRun, RunQueue
 from .model import (
@@ -85,10 +87,10 @@ class ScheduleService:
         notes = await self._catalog.refresh_sources()
         # 逐个：清单里真有变化才有，平时是空的
         for n in notes:
-            where = f"{n.source} 的 {n.view}" if n.view else n.source
+            where = t("note.view", source=n.source, view=n.view) if n.view else n.source
             await self._alerts.add(
                 AlertKind.SOURCE,
-                f"{where}：{n.message}",
+                t("note.at", where=where, message=n.message),
                 dedupe_key=f"{biz_date}:{n.source}:{n.view}:{n.message}",
                 biz_date=biz_date,
             )
@@ -115,12 +117,12 @@ class ScheduleService:
             priority=kind.priority,
             runs=[
                 NewRun(
-                    task_uuid=t.task_uuid,
-                    source_uuid=t.source_uuid,
-                    waits_for=graph.upstreams(t.task_uuid) & picked.keys(),
-                    broken=f"依赖的数据表无任务产出：{', '.join(t.absent)}" if t.absent else None,
+                    task_uuid=task.task_uuid,
+                    source_uuid=task.source_uuid,
+                    waits_for=graph.upstreams(task.task_uuid) & picked.keys(),
+                    broken=t("run.noProducer", absent=list(task.absent)) if task.absent else None,
                 )
-                for t in picked.values()
+                for task in picked.values()
             ],
         )
 
@@ -154,11 +156,18 @@ class ScheduleService:
     async def _alert_stuck(self, session: AsyncSession, batch: Batch) -> None:
         failed = await self._queue.failed(session, batch.batch_uuid)
         codes = {t.task_uuid: t.code for t in (await self._catalog.graph()).tasks.values()}
-        why = "；".join(f"{codes.get(r.task_uuid, '已下线的任务')}：{r.error}" for r in failed)
+        why = joined(
+            t(
+                "note.at",
+                where=codes.get(r.task_uuid) or t("task.offline"),
+                message=r.problem or "",
+            )
+            for r in failed
+        )
         await self._alerts.add_in(
             session,
             AlertKind.STUCK,
-            f"{batch.biz_date} 的批次失败，{len(failed)} 个任务失败。{why}",
+            t("alert.stuck", biz_date=batch.biz_date, count=len(failed), why=why),
             dedupe_key=f"{batch.batch_uuid}:{sum(r.attempt_no for r in failed)}",
             biz_date=batch.biz_date,
             batch_uuid=batch.batch_uuid,
@@ -233,22 +242,24 @@ class ScheduleService:
         start, end = self._calendar.range(batch.biz_date)
         out: dict[UUID, str] = {}
         # 逐个：按天追加的同步任务，现在只有一个；一个业务库同时只读一路
-        for t in graph.tasks.values():
-            if t.read_mode is not ReadMode.APPEND or t.source_uuid is None:
+        for task in graph.tasks.values():
+            if task.read_mode is not ReadMode.APPEND or task.source_uuid is None:
                 continue
-            assert t.export_view is not None
-            source = await self._catalog.source_spec(t.source_uuid)
+            assert task.export_view is not None
+            source = await self._catalog.source_spec(task.source_uuid)
             want = await self._catalog.reader.count(
                 source,
-                t.export_view,
-                time_column=t.time_column,
+                task.export_view,
+                time_column=task.time_column,
                 start=start,
                 end=end,
                 closed=closed,
             )
-            got = await self._releases.rows_of(t.table, batch.biz_date)
+            got = await self._releases.rows_of(task.table, batch.biz_date)
             if want > got:
-                out[t.task_uuid] = f"{t.table.title}由 {got} 行变为 {want} 行"
+                out[task.task_uuid] = t(
+                    "recount.changed", title=title_of(task.table), got=got, want=want
+                )
         return out
 
     async def _rerun_changed(self, batch: Batch, changed: dict[UUID, str]) -> bool:
@@ -264,7 +275,11 @@ class ScheduleService:
             await self._alerts.add_in(
                 s,
                 AlertKind.RECOUNT,
-                f"{batch.biz_date} 发布后有新数据写入，已自动重跑：" + "；".join(changed.values()),
+                t(
+                    "alert.recount",
+                    biz_date=batch.biz_date,
+                    changes=joined(changed.values()),
+                ),
                 dedupe_key=str(batch.batch_uuid),
                 biz_date=batch.biz_date,
                 batch_uuid=batch.batch_uuid,
@@ -284,17 +299,20 @@ class ScheduleService:
         self, plan: BackfillPlan, *, now: datetime, operator: str
     ) -> tuple[Backfill, set[UUID]]:
         if plan.date_from > plan.date_to:
-            raise Invalid("DATE_RANGE", "开始日期不能晚于结束日期")
+            raise Invalid("DATE_RANGE", t("backfill.dateOrder"))
         if plan.date_to > self._calendar.due(now):
-            raise Invalid("DATE_RANGE", f"结束日期不能晚于 {self._calendar.due(now)}")
+            raise Invalid("DATE_RANGE", t("backfill.tooRecent", due=self._calendar.due(now)))
         if (plan.date_to - plan.date_from).days >= MAX_BACKFILL_DAYS:
-            raise Invalid("DATE_RANGE", f"单次最多补数 {MAX_BACKFILL_DAYS} 天")
+            raise Invalid("DATE_RANGE", t("backfill.tooLong", count=MAX_BACKFILL_DAYS))
         graph = await self._catalog.graph()
         by_code = {t.code: t for t in graph.tasks.values()}
         unknown = [c for c in plan.tasks if c not in by_code]
         if unknown or not plan.tasks:
             raise Invalid(
-                "TASK_UNKNOWN", f"任务不存在：{', '.join(unknown)}" if unknown else "请选择任务"
+                "TASK_UNKNOWN",
+                t("backfill.unknownTasks", unknown=list(unknown))
+                if unknown
+                else t("backfill.selectTasks"),
             )
         picked = {by_code[c].task_uuid for c in plan.tasks}
         if plan.with_downstream:
@@ -326,18 +344,23 @@ class ScheduleService:
             names: dict[str, str] = {}
             for table, day in missing:
                 days.setdefault(table.code, []).append(day)
-                names[table.code] = table.title
-            detail = "；".join(f"{names[c]}（{min(d)} 起 {len(d)} 天）" for c, d in days.items())
-            raise Invalid("UPSTREAM_MISSING", f"上游数据缺失，请一并选择：{detail}", tables=[*days])
+                names[table.code] = title_of(table)
+            detail = joined(
+                t("backfill.missingDays", table=names[c], first=min(d), count=len(d))
+                for c, d in days.items()
+            )
+            raise Invalid(
+                "UPSTREAM_MISSING", t("backfill.upstreamMissing", detail=detail), tables=[*days]
+            )
 
     async def cancel(self, backfill_uuid: UUID) -> None:
         async with self._sessions() as s, s.begin():
             repo = BatchRepository(s)
             backfill = await repo.backfill(backfill_uuid, lock=True)
             if backfill is None:
-                raise NotFound("BACKFILL_NOT_FOUND", "补数记录不存在")
+                raise NotFound("BACKFILL_NOT_FOUND", t("backfill.missing"))
             if backfill.status != BackfillStatus.RUNNING.value:
-                raise Conflict("BACKFILL_OVER", "补数已结束")
+                raise Conflict("BACKFILL_OVER", t("backfill.over"))
             backfill.status = BackfillStatus.CANCELLED.value
             batches = [
                 b.batch_uuid
@@ -364,7 +387,7 @@ class ScheduleService:
         async with self._sessions() as s:
             batch = await BatchRepository(s).get(batch_uuid)
         if batch is None:
-            raise NotFound("BATCH_NOT_FOUND", "批次不存在")
+            raise NotFound("BATCH_NOT_FOUND", t("batch.missing"))
         return batch
 
     async def backfills(

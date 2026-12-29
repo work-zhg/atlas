@@ -87,7 +87,7 @@ def test_expr_count_distinct_and_star() -> None:
     ("src", "message"),
     [
         ("", "请输入表达式"),
-        ("SUM([大区])", "[大区] 不是数值，不能求和；去重计数请使用 COUNT(DISTINCT [大区])"),
+        ("SUM([大区])", "[大区] 不是数值，不能用于 SUM；去重计数请使用 COUNT(DISTINCT [大区])"),
         ("[销售额]", "[销售额] 需要使用聚合函数，例如 SUM([销售额])"),
         ("SUM(AVG([毛利]))", "函数不能嵌套"),
         ("MEDIAN([毛利])", "不支持函数「MEDIAN」"),

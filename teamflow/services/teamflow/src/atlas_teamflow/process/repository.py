@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..errors import Conflict, NotFound
+from ..i18n import t
 from ..projects.models import ProjectRole, TemplateBinding
 from .models import Process, ProcessEvent, ProcessNode, ReviewRound, Submission, Vote
 from .status import NodeStatus, ProcessStatus, ReviewStatus
@@ -45,7 +46,7 @@ class ProcessRepository:
             stmt = stmt.with_for_update().execution_options(populate_existing=True)
         proc = await self._session.scalar(stmt)
         if proc is None:
-            raise NotFound("PROCESS_NOT_FOUND", "流程不存在")
+            raise NotFound("PROCESS_NOT_FOUND", t("flow.missing"))
         return proc
 
     async def insert_numbered(self, proc: Process) -> None:
@@ -58,7 +59,7 @@ class ProcessRepository:
                 return
             except IntegrityError:
                 continue
-        raise Conflict("PROCESS_NO_BUSY", "同时发起的流程太多，请重试")
+        raise Conflict("PROCESS_NO_BUSY", t("flow.tooManyStarting"))
 
     async def next_no(self) -> int:
         top = await self._session.scalar(select(func.max(Process.no)))
@@ -85,13 +86,13 @@ class ProcessRepository:
             )
         )
         if n is None:
-            raise NotFound("NODE_NOT_FOUND", "节点不存在")
+            raise NotFound("NODE_NOT_FOUND", t("step.missing"))
         return n
 
     async def node_by_uuid(self, node_uuid: UUID) -> tuple[Process, ProcessNode]:
         n = await self._session.scalar(select(ProcessNode).where(ProcessNode.uuid == node_uuid))
         if n is None:
-            raise NotFound("NODE_NOT_FOUND", "节点不存在")
+            raise NotFound("NODE_NOT_FOUND", t("step.missing"))
         return await self.get(n.process_uuid), n
 
     async def page(

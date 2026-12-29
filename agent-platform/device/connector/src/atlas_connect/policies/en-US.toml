@@ -1,0 +1,36 @@
+# Local policy of the Atlas connector. The platform can't change it.
+# Restart the connector (atlas-connect run) for your changes to take effect.
+
+[policy]
+# Project folders must be inside these folders (~ is your home folder).
+# Include the agents' default project folder too, usually ~/atlas-projects.
+allowed_roots = ["~/atlas-projects"]
+# Highest permission mode: auto > acceptEdits (accept edits) > default (manual) > plan (plan only).
+# Sessions that ask for a more permissive mode are refused.
+max_mode = "auto"
+# How many sessions can run at the same time
+max_sessions = 3
+# Set to false to hide this computer's files from the web pages
+remote_files = true
+# More files to hide from the web pages (names starting with a dot are always hidden)
+deny = ["*.pem", "*.key", "id_rsa*"]
+# Stop a session's bridge after this many seconds without use
+idle_stop_s = 1800
+# Environment variables passed to the CLI in addition to the basics (PATH, HOME, and so on)
+env_allow = []
+
+[browser]
+# Local browser (available after atlas-connect browser install).
+# Set to false to hide its screen from the web pages. You then can't take over sign-ins there.
+remote_view = true
+# Close the browser after this many seconds without use to free memory.
+# Sign-ins stay in its profile and are still there next time.
+idle_stop_s = 900
+
+[cli.claude-code]
+command = ["claude-agent-acp"]
+install = "npm i -g @agentclientprotocol/claude-agent-acp"
+
+[cli.codex]
+command = ["codex-acp"]
+install = "npm i -g @zed-industries/codex-acp"

@@ -4,7 +4,7 @@ import logging
 from datetime import date
 from uuid import UUID
 
-from atlas_base import utcnow, uuid7
+from atlas_base import dump_text, utcnow, uuid7
 from atlas_servicekit import affected
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
@@ -58,6 +58,7 @@ class Alerts:
                 alert_uuid=uuid7(),
                 kind=kind.value,
                 message=message,
+                message_text=dump_text(message),
                 biz_date=biz_date,
                 batch_uuid=batch_uuid,
                 dedupe_key=f"{kind.value}:{dedupe_key}",

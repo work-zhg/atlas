@@ -3,6 +3,8 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Any
 
+from atlas_base import localize
+
 __all__ = ["Reason", "Rejection"]
 
 
@@ -53,7 +55,7 @@ class Rejection(Exception):
     def error(self, service: str) -> dict[str, Any]:
         return {
             "code": self.code,
-            "message": self.message,
+            "message": localize(self.message),
             "data": {
                 "reason": self.reason.value,
                 "forwarded": self.forwarded,

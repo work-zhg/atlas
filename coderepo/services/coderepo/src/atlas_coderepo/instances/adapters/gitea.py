@@ -9,6 +9,7 @@ from urllib.parse import quote, urlsplit
 import httpx
 
 from ...errors import Conflict, Invalid, NotFound
+from ...i18n import t
 from ..host import (
     PROJECTS_PAGE,
     HostGroup,
@@ -82,12 +83,12 @@ class GiteaHost(HttpHost):
     async def _login(self, user_id: str) -> str:
         u = await self.user(user_id)
         if u is None:
-            raise NotFound("REMOTE_USER_NOT_FOUND", "Gitea 上没有这个用户")
+            raise NotFound("REMOTE_USER_NOT_FOUND", t("gitea.userMissing"))
         return u.username
 
     async def _repo(self, ref: ProjectRef) -> dict[str, Any]:
         if ref.kind is not ProjectKind.PROJECT:
-            raise NotFound("NOT_FOUND_ON_INSTANCE", "Gitea 这一期只管仓库，不管组织")
+            raise NotFound("NOT_FOUND_ON_INSTANCE", t("gitea.repoOnly"))
         return dict(await self.get_json(f"/repositories/{quote(ref.id, safe='')}"))
 
     async def info(self) -> HostInfo:
@@ -112,7 +113,7 @@ class GiteaHost(HttpHost):
             holder=str(me.get("login") or ""),
             is_admin=is_admin,
             ssh_endpoint=endpoint,
-            problems=[] if is_admin else ["令牌持有人不是管理员：建不了用户、加不了别人的公钥"],
+            problems=[] if is_admin else [t("host.holderNotAdmin")],
         )
 
     async def users(self, page: int = 1, q: str | None = None) -> HostUserPage:
@@ -153,16 +154,16 @@ class GiteaHost(HttpHost):
             if "user already exists" in lowered or "name is reserved" in lowered:
                 raise Conflict(
                     "USERNAME_TAKEN",
-                    f"Gitea 上已经有用户名 {spec.username}",
+                    t("gitea.usernameTaken", username=spec.username),
                     username=spec.username,
                 )
             if "e-mail" in lowered or "email" in lowered:
                 raise Conflict(
                     "EMAIL_TAKEN",
-                    f"Gitea 上已经有用 {spec.email} 的账号：请关联那个已有账号",
+                    t("gitea.emailTaken", email=spec.email),
                     email=spec.email,
                 )
-            raise Invalid("INSTANCE_REJECTED", f"Gitea 拒绝建这个用户：{text}")
+            raise Invalid("INSTANCE_REJECTED", t("gitea.userRejected", text=text))
         if r.status_code >= 400:
             raise self.rejected(r)
         return _user(r.json())
@@ -200,8 +201,8 @@ class GiteaHost(HttpHost):
         if r.status_code == 422:
             text = error_text(r)
             if "has been used" in text.lower() or "already" in text.lower():
-                raise Conflict("KEY_TAKEN", "Gitea 上这把公钥已经挂在别的账号上")
-            raise Invalid("INVALID_PUBLIC_KEY", f"Gitea 不接受这把公钥：{text}")
+                raise Conflict("KEY_TAKEN", t("gitea.keyTaken"))
+            raise Invalid("INVALID_PUBLIC_KEY", t("gitea.keyRejected", text=text))
         if r.status_code >= 400:
             raise self.rejected(r)
         k = r.json()
@@ -360,7 +361,7 @@ class GiteaHost(HttpHost):
         self, ref: ProjectRef, user_id: str, role: str, expires_on: date | None
     ) -> None:
         if role not in ("read", "write", "admin"):
-            raise Invalid("UNKNOWN_ROLE", f"Gitea 不能授这个角色：{role}")
+            raise Invalid("UNKNOWN_ROLE", t("gitea.roleNotAllowed", role=role))
         repo = await self._repo(ref)
         login = await self._login(user_id)
         r = await self.request(
@@ -378,9 +379,7 @@ class GiteaHost(HttpHost):
             "DELETE", f"/repos/{repo['full_name']}/collaborators/{quote(login, safe='')}"
         )
         if r.status_code == 404:
-            raise Conflict(
-                "NOT_DIRECT_MEMBER", "他不是这个仓库的协作者：团队来的权限要到组织的团队上改"
-            )
+            raise Conflict("NOT_DIRECT_MEMBER", t("gitea.notCollaborator"))
         if r.status_code >= 400:
             raise self.rejected(r)
 

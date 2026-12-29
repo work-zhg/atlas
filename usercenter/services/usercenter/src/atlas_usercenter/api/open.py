@@ -27,10 +27,13 @@ from ..dataperm.subjects import Subject
 from ..dataperm.views import AclOut, AclSubjectType
 from ..db.models import App, User
 from ..directory.digital import DigitalEmployeeOut, digital_view
+from ..directory.languages import Languages
 from ..directory.lookup import get_person
 from ..directory.people import People
 from ..errors import Forbidden, Invalid, NotFound
+from ..i18n import t
 from ..kernel.audit import Actor
+from ..settings import UCSettings
 from ..states import ManagerSource, Status, TenantStatus, UserType
 from .deps import CallerDep, CallingAppDep, ReadCallerDep, SessionDep, SettingsDep
 
@@ -145,9 +148,11 @@ class OpenUserOut(TypedDict):
     status: Status
     dept_id: str | None
     owner_id: str | None
+    locale: str
+    timezone: str
 
 
-def _user_brief(u: User) -> OpenUserOut:
+def _user_brief(u: User, settings: UCSettings) -> OpenUserOut:
     return {
         "id": str(u.uuid),
         "user_type": UserType(u.user_type),
@@ -157,6 +162,8 @@ def _user_brief(u: User) -> OpenUserOut:
         "status": Status(u.status),
         "dept_id": str(u.dept_uuid) if u.dept_uuid else None,
         "owner_id": str(u.owner_uuid) if u.owner_uuid else None,
+        "locale": Languages(settings).of(u),
+        "timezone": Languages.timezone_of(u),
     }
 
 
@@ -193,9 +200,11 @@ class OpenUserInfoOut(TypedDict):
     source_app: str | None
     external_ref: str | None
     manager: OpenUserManager | None
+    locale: str
+    timezone: str
 
 
-async def _user_info(session: SessionDep, u: User) -> OpenUserInfoOut:
+async def _user_info(session: SessionDep, u: User, settings: UCSettings) -> OpenUserInfoOut:
     org = assembly.org(session, Actor.system())
     dept = await org.get(u.dept_uuid) if u.dept_uuid else None
     manager, source = await org.manager_of(u)
@@ -225,6 +234,8 @@ async def _user_info(session: SessionDep, u: User) -> OpenUserInfoOut:
         }
         if manager
         else None,
+        "locale": Languages(settings).of(u),
+        "timezone": Languages.timezone_of(u),
     }
 
 
@@ -259,19 +270,21 @@ async def tenants(app: CallingAppDep, session: SessionDep) -> list[OpenTenantOut
 
 
 @router.get("/users/by-account/{account}")
-async def user_by_account(account: str, caller: CallerDep, session: SessionDep) -> OpenUserInfoOut:
-    return await _user_info(session, await People(session).by_account(account))
+async def user_by_account(
+    account: str, caller: CallerDep, session: SessionDep, settings: SettingsDep
+) -> OpenUserInfoOut:
+    return await _user_info(session, await People(session).by_account(account), settings)
 
 
 @router.post("/users/batch")
 async def users_batch(
-    body: UsersBatch, caller: CallerDep, session: SessionDep
+    body: UsersBatch, caller: CallerDep, session: SessionDep, settings: SettingsDep
 ) -> list[OpenUserOut]:
-    """按 id 取一批人（含已停用的、数字员工）：显示名字用。查不到的不在结果里。
+    """按 id 取一批人（含已停用的、数字员工）：显示名字、按对方的语言发消息用。查不到的不在结果里。
 
     只有基本资料；要部门路径、直属上级的用 GET /users/{id}。
     """
-    return [_user_brief(u) for u in await People(session).by_ids(body.ids)]
+    return [_user_brief(u, settings) for u in await People(session).by_ids(body.ids)]
 
 
 class OpenPhoneOut(TypedDict):
@@ -288,7 +301,7 @@ async def users_phones(
     只返回在用的员工，没填手机号的是 null；停用的、数字员工、查不到的不在结果里。
     """
     if caller.app.code not in settings.phone_apps:
-        raise Forbidden("PHONE_NOT_ALLOWED", f"应用 {caller.app.code} 不能取员工的手机号")
+        raise Forbidden("PHONE_NOT_ALLOWED", t("user.phoneNotAllowed", app_code=caller.app.code))
     return [
         {"id": str(u.uuid), "phone": u.phone or None}
         for u in await People(session).by_ids(body.ids)
@@ -297,8 +310,10 @@ async def users_phones(
 
 
 @router.get("/users/{user_id}")
-async def user_by_id(user_id: UUID, caller: CallerDep, session: SessionDep) -> OpenUserInfoOut:
-    return await _user_info(session, await get_person(session, user_id))
+async def user_by_id(
+    user_id: UUID, caller: CallerDep, session: SessionDep, settings: SettingsDep
+) -> OpenUserInfoOut:
+    return await _user_info(session, await get_person(session, user_id), settings)
 
 
 class OpenUserPageOut(TypedDict):
@@ -310,6 +325,7 @@ class OpenUserPageOut(TypedDict):
 async def list_users(
     caller: CallerDep,
     session: SessionDep,
+    settings: SettingsDep,
     q: str | None = None,
     dept_id: UUID | None = None,
     include_sub: bool = True,
@@ -325,14 +341,14 @@ async def list_users(
     """
     wanted = {t.strip() for t in types.split(",") if t.strip()}
     if not wanted <= {"human", "digital"}:
-        raise Invalid("VALIDATION_FAILED", "types 只能是 human、digital")
+        raise Invalid("VALIDATION_FAILED", t("user.typesInvalid"))
     dept = await assembly.org(session, Actor.system()).get(dept_id) if dept_id else None
     users, total = await People(session).search(
         q, types=wanted, dept=dept, include_sub=include_sub, page=Page(page, size)
     )
     return {
         "total": total,
-        "items": [_user_brief(u) for u in users],
+        "items": [_user_brief(u, settings) for u in users],
     }
 
 
@@ -379,7 +395,7 @@ async def digital_find(
     """按外部引用查本应用建的数字员工（不确定是否已建成时先查，用于补偿）。"""
     user = await assembly.digital_employees(session, caller.actor()).find(caller.app, external_ref)
     if user is None:
-        raise NotFound("DIGITAL_EMPLOYEE_NOT_FOUND", "数字员工不存在")
+        raise NotFound("DIGITAL_EMPLOYEE_NOT_FOUND", t("digital.notFound"))
     return await _digital_out(session, user)
 
 
@@ -497,15 +513,15 @@ async def _grants(
         subject_id = g.subject_id
         if g.subject_type == "DEPT":
             if subject_id is None:
-                raise Invalid("VALIDATION_FAILED", "DEPT 授权须给 subject_id")
+                raise Invalid("VALIDATION_FAILED", t("grant.deptNeedsId"))
             out.append((g.permission, ("dept", subject_id), g.include_sub))
             continue
         if subject_id is None:
             if not g.subject_account:
-                raise Invalid("VALIDATION_FAILED", "USER 授权须给 subject_id 或 subject_account")
+                raise Invalid("VALIDATION_FAILED", t("grant.userNeedsId"))
             subject_id = ids.get(g.subject_account.lower())
             if subject_id is None:
-                raise Invalid("SUBJECT_NOT_FOUND", "用户不存在")
+                raise Invalid("SUBJECT_NOT_FOUND", t("user.notFound"))
         out.append((g.permission, ("user", subject_id), g.include_sub))
     return out
 

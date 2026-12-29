@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 from uuid import UUID
 
+from atlas_base import said
 from atlas_redis import SharedSlots
 
 from ...repositories.sandbox_account import AccountConflict, SandboxAccountRepository
@@ -190,7 +191,7 @@ class SandboxProvisioning:
             logger.warning("沙箱 %s 没能就绪：%s", sandbox.sandbox_uuid, exc)
             await self.retire(ref, reason="broken")
             if isinstance(exc, LifecycleError | SandboxUnavailableError):
-                raise SandboxUnavailableError(str(exc)) from exc
+                raise SandboxUnavailableError(said(exc)) from exc
             raise
         await self._mutate(sandbox.user_uuid, lambda acc: _mark_ready(acc, sandbox.sandbox_uuid))
         return ref

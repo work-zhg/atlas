@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import App, Tenant, TenantApp, User
 from ..errors import Conflict, Forbidden, Invalid, NotFound
+from ..i18n import t
 from ..kernel.audit import Actor, record
 from ..kernel.tenancy import platform_scope, tenant_scope
 from ..states import Status, TenantStatus
@@ -83,7 +84,7 @@ class AppEnablement:
 
     async def require(self, app: App, tenant: Tenant) -> None:
         if app.uuid not in await self.usable(tenant, [app]):
-            raise Forbidden("APP_NOT_ENABLED", "该租户未开通此应用")
+            raise Forbidden("APP_NOT_ENABLED", t("app.notEnabled"))
 
     async def accessible(self, user: User, apps: Sequence[App]) -> set[UUID]:
         if user.status == Status.DISABLED or not apps:
@@ -115,7 +116,7 @@ class AppEnablement:
     async def find(self, app_uuid: UUID) -> App:
         app = await self.session.scalar(select(App).where(App.uuid == app_uuid))
         if app is None or app.is_builtin:
-            raise NotFound("APP_NOT_FOUND", "应用不存在")
+            raise NotFound("APP_NOT_FOUND", t("app.notFound"))
         return app
 
     async def find_by_codes(self, codes: Sequence[str]) -> list[App]:
@@ -130,23 +131,25 @@ class AppEnablement:
         }
         if missing := [c for c in wanted if c not in found]:
             raise Invalid(
-                "APP_NOT_FOUND", f"应用 {'、'.join(missing)} 不存在", field="blocked_apps"
+                "APP_NOT_FOUND",
+                t("app.missing", missing=list(missing)),
+                field="blocked_apps",
             )
         return [found[c] for c in wanted]
 
-    async def enable(self, t: Tenant, apps: Sequence[App]) -> None:
-        if not t.is_system and (only := [a.name for a in apps if a.system_only]):
-            raise Conflict("SYSTEM_ONLY_APP", f"{'、'.join(only)} 只能开给系统租户")
-        await self._switch(t, apps, True)
+    async def enable(self, tenant: Tenant, apps: Sequence[App]) -> None:
+        if not tenant.is_system and (only := [a.name for a in apps if a.system_only]):
+            raise Conflict("SYSTEM_ONLY_APP", t("app.systemOnly", only=list(only)))
+        await self._switch(tenant, apps, True)
 
-    async def disable(self, t: Tenant, apps: Sequence[App]) -> None:
-        await self._switch(t, apps, False)
+    async def disable(self, tenant: Tenant, apps: Sequence[App]) -> None:
+        await self._switch(tenant, apps, False)
 
-    async def _switch(self, t: Tenant, apps: Sequence[App], enabled: bool) -> None:
+    async def _switch(self, tenant: Tenant, apps: Sequence[App], enabled: bool) -> None:
         if not apps:
             return
         ids = [a.uuid for a in apps]
-        with tenant_scope(self.session, t.uuid):
+        with tenant_scope(self.session, tenant.uuid):
             rows = {
                 r.app_uuid: r
                 for r in await self.session.scalars(
@@ -166,7 +169,7 @@ class AppEnablement:
                 self.actor,
                 "tenant.app_enable" if enabled else "tenant.app_disable",
                 "tenant",
-                t.uuid,
-                f"{t.name} · {app.name}",
+                tenant.uuid,
+                f"{tenant.name} · {app.name}",
             )
         await self.session.flush()

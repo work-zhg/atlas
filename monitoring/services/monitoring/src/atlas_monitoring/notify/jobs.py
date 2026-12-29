@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from atlas_jobs import Job, JobContext, NoParams
 
+from ..i18n import t
 from .service import NotifyService
 
 __all__ = ["NotifyJob"]
@@ -9,7 +10,7 @@ __all__ = ["NotifyJob"]
 
 class NotifyJob(Job):
     type = "monitoring.notify"
-    description = "按路由存下该发的通知，再发出去；没成的过一会儿再试"
+    description = t("job.notify")
 
     def __init__(self, notify: NotifyService) -> None:
         self._notify = notify

@@ -4,6 +4,7 @@ import asyncio
 import secrets
 from collections.abc import Mapping, Sequence
 
+from ..i18n import t
 from .accounts import FixedAccounts, WarehouseAccount
 from .client import WarehouseClient, literal
 from .model import WarehouseError, WarehouseErrorKind, WarehouseRole, Zone
@@ -110,7 +111,7 @@ async def _wait_ready(client: WarehouseClient, *, timeout_s: float) -> None:
             if exc.kind is WarehouseErrorKind.AUTH:
                 raise
         if loop.time() > until:
-            raise WarehouseError(WarehouseErrorKind.UNREACHABLE, "分析库的计算节点启动失败")
+            raise WarehouseError(WarehouseErrorKind.UNREACHABLE, t("warehouse.computeFailed"))
         await asyncio.sleep(2)
 
 

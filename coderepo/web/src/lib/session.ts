@@ -2,6 +2,7 @@ import { usePathParams } from "@atlas/site";
 import { atLeast, type Level } from "@atlas/web-core";
 import { useQuery } from "@tanstack/react-query";
 
+import { t } from "@/i18n";
 import { api } from "./api";
 import type { CapabilityKey, Instance } from "./types";
 
@@ -20,13 +21,13 @@ export function useCurrentInstance() {
   return { id, instance, loading: isLoading, error: isLoadingError ? error : null, retry: () => void refetch() };
 }
 
-export const LEVEL_TEXT: Record<Level, string> = { NONE: "无", READ: "只读", WRITE: "读写", OWNER: "Owner" };
+export const LEVEL_TEXT: Record<Level, string> = { NONE: t("common.none"), READ: t("common.readOnly"), WRITE: t("common.readWrite"), OWNER: "Owner" };
 
 export function guard(level: Level | undefined, need: Level) {
   if (atLeast(level, need)) return { disabled: false, title: undefined };
   return {
     disabled: true,
-    title: `要这个实例的「${LEVEL_TEXT[need]}」权限：你现在是${LEVEL_TEXT[level ?? "NONE"]}`,
+    title: t("access.needLevel", { need: LEVEL_TEXT[need], level: LEVEL_TEXT[level ?? "NONE"] }),
   };
 }
 

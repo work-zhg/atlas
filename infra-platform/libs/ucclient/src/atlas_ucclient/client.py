@@ -10,6 +10,7 @@ import httpx
 from atlas_servicekit import internal_client
 
 from .faults import Fault, UserCenterFault, classify
+from .i18n import t
 from .models import (
     Accessible,
     AuthzSnapshot,
@@ -85,7 +86,7 @@ class UserCenterClient:
             r = await self._http.request(method, url, headers=headers, **kw)
         except httpx.HTTPError as exc:
             logger.warning("用户中心不可达：%s %s：%s", method, path, exc)
-            fault = UserCenterFault(Fault.UNAVAILABLE, "用户中心暂不可用，请稍后重试")
+            fault = UserCenterFault(Fault.UNAVAILABLE, t("fault.unavailable"))
             raise self._to_error(fault) from exc
         if r.status_code < 400:
             return r.json() if r.content else None
@@ -109,10 +110,14 @@ class UserCenterClient:
         kind = classify(r.status_code, code)
         if r.status_code in not_found and kind in (Fault.UNAVAILABLE, Fault.INVALID):
             kind = Fault.NOT_FOUND
-        message = {
-            Fault.UNAVAILABLE: "用户中心暂不可用，请稍后重试",
-            Fault.APP_NOT_ENABLED: f"这个企业没有开通「{self._app_name}」",
-        }.get(kind) or str(body.get("message") or "用户中心拒绝了请求")
+        message = (
+            {
+                Fault.UNAVAILABLE: t("fault.unavailable"),
+                Fault.APP_NOT_ENABLED: t("fault.appNotEnabled", app=self._app_name),
+            }.get(kind)
+            or body.get("message")
+            or t("fault.refused")
+        )
         details = body.get("details")
         return UserCenterFault(
             kind,

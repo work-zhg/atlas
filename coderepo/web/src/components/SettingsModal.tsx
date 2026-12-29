@@ -1,13 +1,13 @@
 "use client";
 
-import { errorText } from "@atlas/ui";
+import { date, dateTime, errorText, Rich } from "@atlas/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Divider, Form, Input, InputNumber, Modal, Select, Space, Tag } from "antd";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
-import { fmtDate, fmtTime } from "@/lib/format";
 import { guard } from "@/lib/session";
 import type { HostInfo, Instance } from "@/lib/types";
 
@@ -55,7 +55,7 @@ export function SettingsModal({ open, instance, onClose }: { open: boolean; inst
     mutationFn: async () => api.patch(base, await form.validateFields()),
     onSuccess: async () => {
       await refresh();
-      message.success("已保存");
+      message.success(t("common.saved"));
     },
   });
   const test = useMutation({ mutationFn: () => api.post(`${base}/test`), onSuccess: setInfo });
@@ -69,51 +69,51 @@ export function SettingsModal({ open, instance, onClose }: { open: boolean; inst
       setInfo(i);
       setSecret("");
       await refresh();
-      message.success("已换上新令牌，连接恢复正常");
+      message.success(t("settings.tokenReplaced"));
     },
   });
   const disconnect = useMutation({
     mutationFn: () => api.del(base),
     onSuccess: async () => {
       await Promise.all([refresh(), qc.invalidateQueries({ queryKey: ["me"] })]);
-      message.success(`已断开 ${instance.name}`);
+      message.success(t("settings.disconnected", { name: instance.name }));
       onClose();
       router.push("/");
     },
   });
 
   return (
-    <Modal open={open} title="实例设置" width={640} onCancel={onClose} footer={null} destroyOnHidden>
+    <Modal open={open} title={t("settings.title")} width={640} onCancel={onClose} footer={null} destroyOnHidden>
       <dl className="cr-kv">
-        <dt>类型</dt>
+        <dt>{t("common.type")}</dt>
         <dd>
           <KindLogo kind={instance.kind} size={18} />
           {instance.kind_title}
         </dd>
-        <dt>地址</dt>
+        <dt>{t("common.address")}</dt>
         <dd>
           <a href={instance.base_url} target="_blank" rel="noopener noreferrer">
             {instance.base_url}
           </a>
         </dd>
-        <dt>SSH 地址</dt>
+        <dt>{t("connect.sshUrl")}</dt>
         <dd className="cr-mono">{instance.ssh_endpoint ?? "—"}</dd>
-        <dt>连接凭据</dt>
+        <dt>{t("settings.credential")}</dt>
         <dd>
           <span className="cr-mono">{instance.credential_hint ?? "—"}</span>
-          {instance.credential_expires_at && <Tag>{fmtDate(instance.credential_expires_at)} 到期</Tag>}
+          {instance.credential_expires_at && <Tag>{t("settings.expires", { time: date(instance.credential_expires_at) })}</Tag>}
         </dd>
-        <dt>连接状态</dt>
+        <dt>{t("settings.connection")}</dt>
         <dd>
           <Tag color={instance.health === "ok" ? "success" : "error"}>{instance.health_text}</Tag>
           {instance.health_reason && <span className="cr-xs cr-muted">{instance.health_reason}</span>}
         </dd>
-        <dt>接入时间</dt>
-        <dd>{fmtTime(instance.created_at)}</dd>
+        <dt>{t("settings.connectedAt")}</dt>
+        <dd>{dateTime(instance.created_at)}</dd>
       </dl>
       <div style={{ marginTop: 12 }}>
         <Button size="small" loading={test.isPending} onClick={() => test.mutate()}>
-          测试连接
+          {t("common.testConnection")}
         </Button>
       </div>
       {test.error && <Alert type="error" showIcon message={errorText(test.error)} style={{ marginTop: 8 }} />}
@@ -121,23 +121,23 @@ export function SettingsModal({ open, instance, onClose }: { open: boolean; inst
 
       <Divider />
       <Form form={form} layout="vertical" requiredMark={false} disabled={owner.disabled}>
-        <Form.Item name="name" label="显示名" rules={[{ required: true }]}>
+        <Form.Item name="name" label={t("connect.displayName")} rules={[{ required: true }]}>
           <Input />
         </Form.Item>
         {!isGithub && (
           <Space.Compact block>
-            <Form.Item name="human_username_rule" label="人的用户名" style={{ flex: 1 }}>
+            <Form.Item name="human_username_rule" label={t("connect.usernameRule")} style={{ flex: 1 }}>
               <Select
                 options={[
-                  { value: "same_as_account", label: "和平台账号相同" },
-                  { value: "email_prefix", label: "邮箱前缀" },
+                  { value: "same_as_account", label: t("connect.sameAsPlatform") },
+                  { value: "email_prefix", label: t("connect.emailPrefix") },
                 ]}
               />
             </Form.Item>
-            <Form.Item name="agent_prefix" label="数字员工前缀" style={{ flex: 1, marginLeft: 12 }} rules={[{ required: true }]}>
+            <Form.Item name="agent_prefix" label={t("settings.agentPrefix")} style={{ flex: 1, marginLeft: 12 }} rules={[{ required: true }]}>
               <Input />
             </Form.Item>
-            <Form.Item name="agent_mail_domain" label="数字员工邮箱域名" style={{ flex: 1.4, marginLeft: 12 }}>
+            <Form.Item name="agent_mail_domain" label={t("connect.agentDomain")} style={{ flex: 1.4, marginLeft: 12 }}>
               <Input />
             </Form.Item>
           </Space.Compact>
@@ -145,17 +145,17 @@ export function SettingsModal({ open, instance, onClose }: { open: boolean; inst
       </Form>
       <Tip title={owner.disabled ? owner.title : undefined}>
         <Button type="primary" disabled={owner.disabled} loading={save.isPending} onClick={() => save.mutate()}>
-          保存
+          {t("common.save")}
         </Button>
       </Tip>
       {save.error && <Alert type="error" showIcon message={errorText(save.error)} style={{ marginTop: 8 }} />}
 
       <Divider />
-      <div className="cr-label">{isGithub ? "换 App 私钥" : "换令牌"}</div>
+      <div className="cr-label">{isGithub ? t("settings.replaceKey") : t("settings.replaceToken")}</div>
       <Space.Compact block>
         {isGithub && (
           <InputNumber
-            placeholder="安装号"
+            placeholder={t("connect.installationId")}
             value={installation}
             onChange={(v) => setInstallation(v)}
             disabled={owner.disabled}
@@ -175,7 +175,7 @@ export function SettingsModal({ open, instance, onClose }: { open: boolean; inst
         ) : (
           <Input.Password
             autoComplete="off"
-            placeholder="新的管理员令牌（先测试再保存）"
+            placeholder={t("settings.newToken")}
             value={secret}
             disabled={owner.disabled}
             onChange={(e) => setSecret(e.target.value)}
@@ -183,7 +183,7 @@ export function SettingsModal({ open, instance, onClose }: { open: boolean; inst
         )}
         <Tip title={owner.disabled ? owner.title : undefined}>
           <Button disabled={owner.disabled || !secret.trim()} loading={replace.isPending} onClick={() => replace.mutate()}>
-            换上
+            {t("settings.replaceOk")}
           </Button>
         </Tip>
       </Space.Compact>
@@ -191,11 +191,10 @@ export function SettingsModal({ open, instance, onClose }: { open: boolean; inst
 
       <Divider />
       <div className="cr-label" style={{ color: "var(--danger)" }}>
-        断开
+        {t("settings.disconnect")}
       </div>
       <div className="cr-sm cr-muted" style={{ marginBottom: 8 }}>
-        只删本系统里关于这个实例的数据（账号对应），实例上的账号、项目、成员一样不动；重新接入后要重新确认对应关系。
-        输入实例名 <b>{instance.name}</b> 确认。
+        <Rich>{t.rich("settings.disconnectEffect", { name: <b>{instance.name}</b> })}</Rich>
       </div>
       <Space.Compact block>
         <Input value={confirmName} onChange={(e) => setConfirmName(e.target.value)} placeholder={instance.name} disabled={owner.disabled} />
@@ -206,7 +205,7 @@ export function SettingsModal({ open, instance, onClose }: { open: boolean; inst
             loading={disconnect.isPending}
             onClick={() => disconnect.mutate()}
           >
-            断开
+            {t("settings.disconnect")}
           </Button>
         </Tip>
       </Space.Compact>

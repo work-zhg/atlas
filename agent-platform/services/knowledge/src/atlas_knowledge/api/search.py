@@ -13,6 +13,7 @@ from ..dataset.datasets import DatasetService
 from ..dataset.repository import DatasetRepository
 from ..dataset.sets import KnowledgeSetService, ReadableSet
 from ..errors import Invalid
+from ..i18n import t
 from ..index.index_versions import IndexVersions
 from ..retrieval.service import FunnelOut, KnowledgeRetrieval, RetrieveOptions, RetrieveResultOut
 from .deps import PrincipalDep, RuntimeDep, SessionDep
@@ -70,27 +71,24 @@ async def _by_name(
 ) -> tuple[list[UUID], dict[str, Any]]:
     sets = await svc.readable(p, None)
     if not sets:
-        raise Invalid("没有能检索的知识集")
+        raise Invalid(t("search.noCollection"))
     names = "、".join(s["name"] for s in sets)
     wanted = (body.knowledge_set or "").strip()
     if not wanted:
         if len(sets) != 1:
-            raise Invalid(f"请指定知识集（knowledge_set），可选：{names}")
+            raise Invalid(t("search.chooseCollection", names=names))
         picked = sets[0]
     else:
         found = next((s for s in sets if s["name"] == wanted), None)
         if found is None:
-            raise Invalid(f"没有知识集「{wanted}」，可选：{names}")
+            raise Invalid(t("search.unknownCollection", name=wanted, names=names))
         picked = found
     named = base_labels(picked["datasets"])
     ids = list(named.values())
     if body.knowledge_bases:
         unknown = [b for b in body.knowledge_bases if b not in named]
         if unknown:
-            raise Invalid(
-                f"知识集「{picked['name']}」里没有这些知识库：{'、'.join(unknown)}。"
-                "名称要和列库结果里的一致"
-            )
+            raise Invalid(t("search.notInCollection", name=picked["name"], missing=list(unknown)))
         ids = [named[b] for b in dict.fromkeys(body.knowledge_bases)]
     cfg = {"top_k": picked["top_k"], **(body.retrieval_config or {})}
     return [UUID(i) for i in ids], cfg
@@ -102,7 +100,7 @@ async def retrieve(
 ) -> RetrieveResultOut:
     if body.dataset_ids is not None:
         if body.knowledge_set is not None or body.knowledge_bases:
-            raise Invalid("按库（dataset_ids）和按名称（knowledge_set）只能二选一")
+            raise Invalid(t("search.eitherWay"))
         ids, cfg = list(body.dataset_ids), body.retrieval_config
     else:
         ids, cfg = await _by_name(KnowledgeSetService(session, rt), p, body)

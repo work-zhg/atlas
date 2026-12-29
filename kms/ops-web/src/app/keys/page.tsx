@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { Callers, Tags } from "@/components/common";
 import { KeyForm } from "@/components/KeyForm";
 import { RootDrawer } from "@/components/RootDrawer";
@@ -37,13 +38,13 @@ export default function KeysPage() {
   return (
     <>
       <PageHead
-        title="密钥管理"
+        title={t("key.title")}
         extra={
           <>
             <Button type="primary" icon={<Icon name="plus" />} disabled={write.disabled} title={write.title} onClick={() => setPanel("new")}>
-              新建密钥
+              {t("key.new")}
             </Button>
-            <RowActions items={[{ key: "root", label: "根密钥", onClick: () => setPanel("root") }]} />
+            <RowActions items={[{ key: "root", label: t("root.title"), onClick: () => setPanel("root") }]} />
           </>
         }
       />
@@ -52,22 +53,22 @@ export default function KeysPage() {
           type="warning"
           showIcon
           style={{ marginBottom: 12 }}
-          message={`「${next.k.code}」的版本 v${next.version} 将于 ${date(next.destroy_after)} 销毁${pending.length > 1 ? `，共 ${pending.length} 个版本待销毁` : ""}`}
-          action={<Link href={`/keys/${next.k.id}`}>查看</Link>}
+          message={t("key.destroySoon", { code: next.k.code, version: next.version, date: date(next.destroy_after), more: pending.length > 1 ? t("key.pendingMore", { count: pending.length }) : "" })}
+          action={<Link href={`/keys/${next.k.id}`}>{t("common.view")}</Link>}
         />
       )}
       <ListToolbar>
-        <SearchInput placeholder="搜索密钥编码、用途、应用" value={search} onChange={setSearch} />
+        <SearchInput placeholder={t("key.search")} value={search} onChange={setSearch} />
         <Select
           allowClear
-          aria-label="状态"
-          placeholder="全部状态"
+          aria-label={t("common.status")}
+          placeholder={t("common.allStatuses")}
           style={{ width: 130 }}
           value={status}
           onChange={setStatus}
           options={[
-            { value: "enabled", label: "启用" },
-            { value: "disabled", label: "停用" },
+            { value: "enabled", label: t("key.on") },
+            { value: "disabled", label: t("key.off") },
           ]}
         />
       </ListToolbar>
@@ -79,24 +80,24 @@ export default function KeysPage() {
         dataSource={shown}
         pagination={LOCAL_PAGING}
         onOpen={(k) => router.push(`/keys/${k.id}`)}
-        empty={kw || status ? "没有符合条件的密钥" : "暂无密钥"}
+        empty={kw || status ? t("key.noMatch") : t("key.none")}
         columns={[
-          { title: "密钥", minWidth: 220, render: (_, k) => <NameCell name={k.code} sub={k.purpose} /> },
-          { title: "授权应用", minWidth: 220, render: (_, k) => <Callers codes={Object.keys(k.callers)} /> },
-          { title: "主版本", width: 90, render: (_, k) => `v${k.primary_version}` },
+          { title: t("common.key"), minWidth: 220, render: (_, k) => <NameCell name={k.code} sub={k.purpose} /> },
+          { title: t("key.callers"), minWidth: 220, render: (_, k) => <Callers codes={Object.keys(k.callers)} /> },
+          { title: t("key.primary"), width: 90, render: (_, k) => `v${k.primary_version}` },
           {
-            title: "状态",
+            title: t("common.status"),
             width: 170,
             render: (_, k) => (
               <Tags>
-                {k.status === "enabled" ? <Tag color="success">启用</Tag> : <Tag>停用</Tag>}
-                {k.pending_destroy.length > 0 && <Tag color="error">有版本待销毁</Tag>}
+                {k.status === "enabled" ? <Tag color="success">{t("key.on")}</Tag> : <Tag>{t("key.off")}</Tag>}
+                {k.pending_destroy.length > 0 && <Tag color="error">{t("key.hasPending")}</Tag>}
               </Tags>
             ),
           },
-          { title: "下次轮换", width: 130, render: (_, k) => date(k.next_rotation) },
+          { title: t("key.nextRotation"), width: 130, render: (_, k) => date(k.next_rotation) },
           {
-            title: "操作",
+            title: t("common.actions"),
             width: 110,
             render: (_, k) => {
               const enabled = k.status === "enabled";
@@ -104,10 +105,10 @@ export default function KeysPage() {
                 <RowActions
                   items={[
                     enabled
-                      ? { key: "rotate", label: "轮换", primary: true, disabled: write.disabled, hint: write.title, onClick: () => actions.rotate(k) }
-                      : { key: "enable", label: "启用", primary: true, disabled: owner.disabled, hint: owner.title, onClick: () => void actions.enable(k) },
-                    { key: "edit", label: "编辑", disabled: write.disabled, hint: write.title, onClick: () => setPanel(k) },
-                    enabled && { key: "disable", label: "停用", danger: true, disabled: owner.disabled, hint: owner.title, onClick: () => actions.disable(k) },
+                      ? { key: "rotate", label: t("key.rotate"), primary: true, disabled: write.disabled, hint: write.title, onClick: () => actions.rotate(k) }
+                      : { key: "enable", label: t("common.enable"), primary: true, disabled: owner.disabled, hint: owner.title, onClick: () => void actions.enable(k) },
+                    { key: "edit", label: t("common.edit"), disabled: write.disabled, hint: write.title, onClick: () => setPanel(k) },
+                    enabled && { key: "disable", label: t("common.disable"), danger: true, disabled: owner.disabled, hint: owner.title, onClick: () => actions.disable(k) },
                   ]}
                 />
               );

@@ -76,6 +76,8 @@ uv run python -m atlas_bench agent cleanup                                 # 删
 - 需求澄清：`clarify` 套件是 3 对「一句话的模糊题 / 写清楚的清晰题」（tag `ambiguous` / `clear`），
   `experiments/clarify.yaml` 比较「能提问 / 能提问 + 澄清清单 / 不能提问」；报告的「需求澄清」一节给出
   模糊题的提问率与成功率、清晰题的误问率与成功率。
+- 回答的语言：任务写 `locale: en-US`，运行就带英文界面的请求头。`language` 套件 5 题（英文问中文资料、中文界面用英文问、
+  英文界面用中文问等），`experiments/language.yaml` 看事情做对没有，也看最后的回答用对语言没有（指标 `reply_chinese_pct`）。
 - 结果：`var/bench/runs/<时间>-<实验名>/` 下 `trials/<配置>.jsonl`（逐次结果）、`raw/`（原始轨迹）、`summary.json`、`report.md` / `report.html`。
 - 自带的 `demo` 是走通流程用的 7 题（代码修复、重构、数据处理、多步小工具）。
 

@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..errors import Invalid
+from ..i18n import t
 from .models import Grant
 from .repository import AccessRepository
 
@@ -34,9 +35,9 @@ class CallerCode(str):
     def parse(cls, text: str) -> CallerCode:
         code = (text or "").strip()
         if code == GATEWAY:
-            raise Invalid("RESERVED_CALLER", "gateway 是保留编码")
+            raise Invalid("RESERVED_CALLER", t("access.reservedCaller"))
         if not cls.well_formed(code):
-            raise Invalid("INVALID_CALLER", f"应用编码只支持小写字母、数字和连字符：{code!r}")
+            raise Invalid("INVALID_CALLER", t("access.callerFormat", code=repr(code)))
         return cls(code)
 
 
@@ -48,10 +49,10 @@ class Operation(StrEnum):
 
 
 OP_TEXT = {
-    Operation.ENCRYPT: "加密",
-    Operation.DECRYPT: "解密",
-    Operation.REWRAP: "重新加密",
-    Operation.DATA_KEY: "数据密钥",
+    Operation.ENCRYPT: t("operation.encrypt"),
+    Operation.DECRYPT: t("operation.decrypt"),
+    Operation.REWRAP: t("operation.rewrap"),
+    Operation.DATA_KEY: t("operation.dataKey"),
 }
 _ORDER = list(Operation)
 

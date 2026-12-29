@@ -158,7 +158,7 @@ def document_out(doc: Document, *, segments: tuple[int, int] | None = None) -> D
         ),
         "doc_form": doc.doc_form,
         "indexing_status": doc.indexing_status,
-        "error": doc.error,
+        "error": doc.problem,
         "enabled": doc.enabled,
         "archived": doc.archived,
         "available": doc.available,
@@ -333,7 +333,7 @@ def index_version_out(v: IndexVersion) -> IndexVersionOut:
         )
         if v.progress
         else None,
-        "error": v.error,
+        "error": v.problem,
         "created_by": v.created_by,
         "created_at": iso(v.created_at),
         "activated_at": iso(v.activated_at),

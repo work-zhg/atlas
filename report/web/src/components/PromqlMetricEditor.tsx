@@ -1,10 +1,11 @@
 "use client";
 
-import { errorText, Icon, useDebounced } from "@atlas/ui";
+import { errorText, Icon, Rich, useDebounced } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { App, Input, Modal, Select } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { formatValue, typeFormat } from "@/lib/format";
 import type { Dataset, DatasetMetric } from "@/lib/types";
@@ -48,7 +49,7 @@ export function PromqlMetricEditor({
       const out = metric
         ? await api.put(`/datasets/${ds.dataset_uuid}/metrics/${metric.metric_uuid}`, body)
         : await api.post(`/datasets/${ds.dataset_uuid}/metrics`, body);
-      message.success("已保存");
+      message.success(t("common.saved"));
       onSaved(out);
       onClose();
     } catch (e) {
@@ -60,23 +61,23 @@ export function PromqlMetricEditor({
 
   return (
     <Modal
-      title={metric ? "编辑指标" : "新建指标"}
+      title={metric ? t("metric.edit") : t("metric.new")}
       open
       onCancel={onClose}
       width={760}
       keyboard={false}
       maskClosable={false}
-      okText="保存"
+      okText={t("common.save")}
       onOk={save}
       okButtonProps={{ loading: saving, disabled: !v.name.trim() || !v.expr.trim() }}
     >
       <PromqlFields value={v} onChange={setV} />
       <div style={{ display: "grid", gridTemplateColumns: "80px 1fr", gap: 12, alignItems: "start", marginTop: 12 }}>
-        <span className="rp-sm" style={{ paddingTop: 5 }}>描述</span>
-        <Input value={desc} maxLength={500} onChange={(e) => setDesc(e.target.value)} placeholder="可选" />
+        <span className="rp-sm" style={{ paddingTop: 5 }}>{t("common.description")}</span>
+        <Input value={desc} maxLength={500} onChange={(e) => setDesc(e.target.value)} placeholder={t("text.optional")} />
         {ds.readable && !!settled && (
           <>
-            <span className="rp-sm" style={{ paddingTop: 5 }}>试算</span>
+            <span className="rp-sm" style={{ paddingTop: 5 }}>{t("promql.try")}</span>
             <div>
               {trial && !trial.ok ? (
                 <div className="rp-sm rp-warn-text" style={{ paddingTop: 5 }}>
@@ -85,7 +86,7 @@ export function PromqlMetricEditor({
               ) : (
                 <>
                   <div className="rp-row rp-sm" style={{ marginBottom: 6 }}>
-                    整体 <b>{trial ? formatValue(trial.value, fmt) : "…"}</b>
+                    <Rich>{t.rich("promql.overall", { value: <b>{trial ? formatValue(trial.value, fmt) : "…"}</b> })}</Rich>
                     <span className="rp-grow" />
                     {isFetching && <span className="rp-spin" />}
                     {groupable.length > 0 && (
@@ -94,7 +95,7 @@ export function PromqlMetricEditor({
                         style={{ width: 160 }}
                         value={by}
                         onChange={setBy}
-                        options={[{ value: "", label: "不分组" }, ...groupable.map((f) => ({ value: f.code, label: `按 ${f.label}` }))]}
+                        options={[{ value: "", label: t("promql.noGroup") }, ...groupable.map((f) => ({ value: f.code, label: t("promql.by", { label: f.label }) }))]}
                       />
                     )}
                   </div>

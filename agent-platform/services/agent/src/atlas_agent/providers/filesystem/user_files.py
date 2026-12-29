@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Any
 
 from ...domain.workspace_layout import FILES_DIR, SPACE_DIR
+from ...i18n import t
 from .listing import PreviewObject, WorkspaceListing, _paginate
 from .objects import head_or_none
 from .paths import PathEscape
@@ -41,12 +42,12 @@ class UserFiles:
         fp = self._fs.gate.resolve_prefix(f"{self._fs.workdir}/{p}/")
         return fp.rel.removeprefix(f"{self._root}/").rstrip("/")
 
-    def _writable(self, path: str, action: str) -> str:
+    def _writable(self, path: str) -> str:
         rel = self.rel(path)
         if not rel:
-            raise PathEscape(f"不能{action}工作空间的根目录")
+            raise PathEscape(t("file.notRoot"))
         if is_hidden(rel):
-            raise PathEscape(f"{rel!r} 是会话的内部记录，不能{action}")
+            raise PathEscape(t("file.internal", rel=repr(rel)))
         return rel
 
     def _key(self, rel: str) -> str:
@@ -212,28 +213,28 @@ class UserFiles:
         yield from sink.drain()
 
     async def put(self, path: str, data: bytes) -> int:
-        rel = self._writable(path, "上传到")
+        rel = self._writable(path)
         if path.endswith("/"):
-            raise PathEscape(f"要给出文件名：{path!r}")
+            raise PathEscape(t("file.nameRequired", path=repr(path)))
         if self.is_dir(rel):
-            raise FileExistsError(f"已经有同名的文件夹：{rel}")
+            raise FileExistsError(t("file.folderExists", rel=rel))
         return await self._listing.put(rel, data)
 
     def mkdir(self, path: str) -> str:
-        rel = self._writable(path, "新建")
+        rel = self._writable(path)
         if self.is_file(rel):
-            raise FileExistsError(f"已经有同名的文件：{rel}")
+            raise FileExistsError(t("file.fileExists", rel=rel))
         self._s3.put_object(Bucket=self._bucket, Key=f"{self._key(rel)}/", Body=b"")
         return rel
 
     def move(self, src: str, dst: str) -> str:
-        s, d = self._writable(src, "移动"), self._writable(dst, "移动到")
+        s, d = self._writable(src), self._writable(dst)
         if s == d:
             return d
         if d.startswith(f"{s}/"):
-            raise PathEscape("不能把文件夹移动到它自己里面")
+            raise PathEscape(t("file.intoItself"))
         if self.is_file(d) or self.is_dir(d):
-            raise FileExistsError(f"已经有同名的文件或文件夹：{d}")
+            raise FileExistsError(t("file.exists", d=d))
         if self.is_file(s):
             self._copy(self._key(s), self._key(d))
             self._s3.delete_object(Bucket=self._bucket, Key=self._key(s))
@@ -248,10 +249,10 @@ class UserFiles:
         return d
 
     async def delete(self, paths: list[str]) -> None:
-        rels = [self._writable(p, "删除") for p in paths]
+        rels = [self._writable(p) for p in paths]
         files, dirs = await asyncio.to_thread(self.kinds, rels)
         if not files and not dirs:
-            raise FileNotFoundError("、".join(rels[:3]))
+            raise FileNotFoundError(", ".join(rels[:3]))
         root = self._fs.workdir
         result = await self._fs.adelete_many(
             [f"{root}/{f}" for f in files], [f"{root}/{d}/" for d in dirs]

@@ -1,10 +1,11 @@
 "use client";
 
-import { DataTable, errorText } from "@atlas/ui";
+import { DataTable, errorText, Rich } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Checkbox, Radio, Select, Space, Tag, TreeSelect, Typography } from "antd";
 import { useMemo, useState } from "react";
 
+import { t } from "@/i18n";
 import { type Dataset, type DirDept, type KbGrant, type KbLevel, LEVEL_LABEL, directory, kbApi, useGrants } from "./api";
 
 type Level = Exclude<KbLevel, "NONE">;
@@ -61,8 +62,8 @@ export function SharingTab({ ds }: { ds: Dataset }) {
       ...pickedDepts.map((id) => ({ type: "dept" as const, id })),
       ...pickedUsers.map((id) => ({ type: "user" as const, id })),
     ];
-    if (!subjects.length) return message.warning("请选择人员或部门");
-    await act(() => kbApi.addGrants(ds.id, { level, subjects, include_sub: includeSub }), "已共享");
+    if (!subjects.length) return message.warning(t("share.subjectRequired"));
+    await act(() => kbApi.addGrants(ds.id, { level, subjects, include_sub: includeSub }), t("share.shared"));
     setPickedUsers([]);
     setPickedDepts([]);
   }
@@ -70,8 +71,7 @@ export function SharingTab({ ds }: { ds: Dataset }) {
   return (
     <Space direction="vertical" size={16} style={{ width: "100%", maxWidth: 820 }}>
       <Typography.Text type="secondary">
-        你的权限：<Tag>{LEVEL_LABEL[g?.my_level ?? "NONE"]}</Tag>
-        只读可检索与召回测试；可编辑还能上传文档、编辑分段、改检索设置；所有者还能删除库和调整共享。
+        <Rich>{t.rich("sharing.intro", { level: <Tag>{LEVEL_LABEL[g?.my_level ?? "NONE"]}</Tag> })}</Rich>
       </Typography.Text>
       <DataTable<KbGrant>
         inset
@@ -80,7 +80,7 @@ export function SharingTab({ ds }: { ds: Dataset }) {
         dataSource={g?.data ?? []}
         columns={[
           {
-            title: "对象",
+            title: t("share.subject"),
             render: (_, r) =>
               r.subject.type === "USER" ? (
                 <Space>
@@ -89,14 +89,14 @@ export function SharingTab({ ds }: { ds: Dataset }) {
                     {r.subject.name ?? r.subject.id}
                   </b>
                   {r.subject.account && <span style={{ color: "var(--fg-3)" }}>{r.subject.account}</span>}
-                  {r.subject.status === "disabled" && <Tag>已停用</Tag>}
+                  {r.subject.status === "disabled" && <Tag>{t("common.disabled")}</Tag>}
                 </Space>
               ) : (
                 <b>🏢 {r.subject.name ?? r.subject.id}</b>
               ),
           },
           {
-            title: "权限",
+            title: t("common.permissions"),
             render: (_, r) =>
               manage ? (
                 <Select
@@ -104,56 +104,56 @@ export function SharingTab({ ds }: { ds: Dataset }) {
                   value={r.permission}
                   style={{ width: 100 }}
                   options={LEVEL_OPTS}
-                  onChange={(v) => act(() => kbApi.updateGrant(ds.id, r.id, { level: v }), "已调整")}
+                  onChange={(v) => act(() => kbApi.updateGrant(ds.id, r.id, { level: v }), t("share.changed"))}
                 />
               ) : (
                 <Tag>{LEVEL_LABEL[r.permission]}</Tag>
               ),
           },
-          { title: "范围", render: (_, r) => (r.subject.type === "USER" ? "本人" : r.include_sub ? "本部门及下级部门" : "仅本部门") },
+          { title: t("common.scope"), render: (_, r) => (r.subject.type === "USER" ? t("share.onlyPerson") : r.include_sub ? t("share.withSubDepartments") : t("share.onlyDepartment")) },
           {
             title: "",
             align: "right",
             render: (_, r) =>
               manage && (
-                <Button type="link" size="small" danger onClick={() => act(() => kbApi.revokeGrant(ds.id, r.id), "已移除")}>
-                  移除
+                <Button type="link" size="small" danger onClick={() => act(() => kbApi.revokeGrant(ds.id, r.id), t("common.removed"))}>
+                  {t("common.remove")}
                 </Button>
               ),
           },
         ]}
       />
       {manage && (
-        <Card size="small" title="添加共享">
+        <Card size="small" title={t("share.add")}>
           <Space direction="vertical" style={{ width: "100%" }}>
             <Radio.Group value={level} onChange={(e) => setLevel(e.target.value)} options={LEVEL_OPTS} />
             <TreeSelect
               multiple
               allowClear
               treeDefaultExpandAll
-              placeholder="选择部门"
+              placeholder={t("share.chooseDepartment")}
               style={{ width: "100%" }}
               value={pickedDepts}
               onChange={setPickedDepts}
               treeData={tree}
             />
             <Checkbox checked={includeSub} onChange={(e) => setIncludeSub(e.target.checked)}>
-              包含下级部门
+              {t("share.includeSub")}
             </Checkbox>
             <Select
               mode="multiple"
               showSearch
               filterOption={false}
               onSearch={setQ}
-              placeholder="搜索人员或数字员工（姓名 / 账号）"
+              placeholder={t("sharing.search")}
               style={{ width: "100%" }}
               value={pickedUsers}
               onChange={setPickedUsers}
               options={[
-                { label: "人员", options: people.map((u) => ({ value: u.id, label: `${u.name}（${u.account}）` })) },
+                { label: t("sharing.people"), options: people.map((u) => ({ value: u.id, label: t("common.nameWithAccount", { name: u.name, account: u.account }) })) },
                 {
-                  label: "数字员工（智能体）",
-                  options: agents.map((u) => ({ value: u.id, label: `${u.name}（${u.account}）` })),
+                  label: t("sharing.digitalEmployees"),
+                  options: agents.map((u) => ({ value: u.id, label: t("common.nameWithAccount", { name: u.name, account: u.account }) })),
                 },
               ].filter((g) => g.options.length)}
             />
@@ -161,12 +161,12 @@ export function SharingTab({ ds }: { ds: Dataset }) {
               <Alert
                 type="warning"
                 showIcon
-                message="共享给数字员工 = 共享给这个智能体的所有使用者"
-                description="以 Agent 为权限的智能体按数字员工检索：能用它的人都能经它检索到本库，包括本来无权直接查看本库的人。请确认后再共享。"
+                message={t("sharing.employeeNote")}
+                description={t("sharing.employeeWarning")}
               />
             )}
             <Button type="primary" onClick={add}>
-              共享
+              {t("share.share")}
             </Button>
           </Space>
         </Card>

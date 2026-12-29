@@ -5,15 +5,17 @@ from dataclasses import replace
 from datetime import timedelta
 from uuid import UUID
 
-from atlas_base import utcnow
+from atlas_base import DEFAULT_TIMEZONE, SOURCE_LOCALE, utcnow
 from atlas_tenancy import TenantScope, parse_tenant
 from atlas_ucclient import AuthzSnapshot, BatchCache, UserDetail
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import AppUser
 from ..db.session import fetch_one, get_sessionmaker
 from ..errors import AccountDisabled, Forbidden, Unauthorized
+from ..i18n import t
 from ..outbound import current_identity
 from ..settings import Settings
 from .principal import Principal
@@ -22,6 +24,7 @@ from .uc import UCClient, UCError
 __all__ = [
     "AuthService",
     "data_level_cache",
+    "language_of",
     "snapshot_cache",
 ]
 
@@ -42,6 +45,10 @@ def _key(user_id: UUID) -> _Key:
     return user_id, ident.tenant_id if ident else None
 
 
+async def language_of(session: AsyncSession, uid: UUID) -> str | None:
+    return await session.scalar(select(AppUser.locale).where(AppUser.user_uuid == uid))
+
+
 class AuthService:
     def __init__(self, session: AsyncSession, settings: Settings, uc: UCClient | None) -> None:
         self.session = session
@@ -50,7 +57,7 @@ class AuthService:
 
     def _uc(self) -> UCClient:
         if self.uc is None:
-            raise UCError("UC_NOT_CONFIGURED", "未接入用户中心", 503)
+            raise UCError("UC_NOT_CONFIGURED", t("auth.noUserCenter"), 503)
         return self.uc
 
     async def upsert_user(self, info: UserDetail) -> AppUser:
@@ -63,6 +70,8 @@ class AuthService:
             "email": info["email"],
             "dept_id": dept["id"] if dept is not None else None,
             "dept_name": dept["path"] if dept is not None else None,
+            "locale": info["locale"],
+            "timezone": info["timezone"],
             "status": "active" if info["status"] == "active" else "disabled",
             "updated_at": utcnow(),
             "last_seen_at": utcnow(),
@@ -89,15 +98,15 @@ class AuthService:
         snap = await self._snapshot(auth_uid)
         tenant = snap.tenant
         if tenant is None:
-            raise Unauthorized("用户中心没有给出用户所属的租户")
+            raise Unauthorized(t("auth.noTenant"))
         claimed = parse_tenant(tenant_id)
         if tenant_id and claimed != tenant:
-            raise Unauthorized("请求上的租户和用户所属的租户不一致")
+            raise Unauthorized(t("auth.tenantMismatch"))
         TenantScope.bind(tenant)
         if snap.disabled:
             raise AccountDisabled()
         if not snap.can_access:
-            raise Forbidden("没有使用 Atlas 的权限，请联系管理员在用户中心授权")
+            raise Forbidden(t("auth.noAccess"))
         user = await fetch_one(self.session, AppUser, AppUser.user_uuid == uid)
         if user is not None and (
             user.last_seen_at is None or utcnow() - user.last_seen_at > _TOUCH_EVERY
@@ -111,6 +120,8 @@ class AuthService:
             name=user.name if user is not None else "",
             operations=snap.operations,
             data_levels=await self._data_levels(auth_uid),
+            locale=user.locale if user is not None else SOURCE_LOCALE,
+            timezone=user.timezone if user is not None else DEFAULT_TIMEZONE,
         )
 
     async def require_active(self, uid: UUID, *, age_s: float = 0) -> None:
@@ -134,10 +145,10 @@ class AuthService:
             snap = await uc.authz(user_id)
         except UCError as exc:
             if exc.status_code == 404:
-                raise Unauthorized("用户不存在，或不在这个租户里") from exc
+                raise Unauthorized(t("auth.noUser")) from exc
             raise
         if snap.tenant is None:
-            raise Unauthorized("用户中心没有给出用户所属的租户")
+            raise Unauthorized(t("auth.noTenant"))
         TenantScope.bind(snap.tenant)
         info = await uc.user(user_id)
         if info is None:

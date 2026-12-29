@@ -1,10 +1,12 @@
 "use client";
 
 import { CardGrid, CountFilter, EmptyState, ErrorBox, errorText, Icon, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
+import { byName } from "@atlas/web-core";
 import { Alert, App as AntdApp, Button, Input, Modal, Select, Skeleton } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
 
+import { t } from "@/i18n";
 import { useAgents, useAgentTemplates, useCreateAgent, useDefaultAgent } from "@/api/agents";
 import { useModels } from "@/api/meta";
 import type { Agent } from "@/api/types";
@@ -37,9 +39,9 @@ function CreateModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal
       open
-      title="创建智能体"
-      okText="创建"
-      cancelText="取消"
+      title={t("agent.create")}
+      okText={t("common.create")}
+      cancelText={t("common.cancel")}
       width={620}
       confirmLoading={createAgent.isPending}
       okButtonProps={{ disabled: !picked || !model }}
@@ -58,13 +60,13 @@ function CreateModal({ onClose }: { onClose: () => void }) {
           type="warning"
           showIcon
           style={{ marginBottom: 14 }}
-          message="这个企业还没有能用的模型"
-          description="请联系模型管理员在模型平台登记或开通模型，之后再来创建。"
+          message={t("agent.noModels")}
+          description={t("agent.noModelsHint")}
         />
       )}
-      <div style={{ fontWeight: 600, marginBottom: 6 }}>名称</div>
-      <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="例如：合同审阅助手" maxLength={64} autoFocus />
-      <div style={{ fontWeight: 600, margin: "16px 0 6px" }}>从哪里开始</div>
+      <div style={{ fontWeight: 600, marginBottom: 6 }}>{t("common.name")}</div>
+      <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("agent.nameExample")} maxLength={64} autoFocus />
+      <div style={{ fontWeight: 600, margin: "16px 0 6px" }}>{t("agent.startFrom")}</div>
       {templatesQ.isPending && <Skeleton active paragraph={{ rows: 3 }} />}
       <ErrorBox error={templatesQ.error} onRetry={() => void templatesQ.refetch()} />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
@@ -93,15 +95,15 @@ function CreateModal({ onClose }: { onClose: () => void }) {
       </div>
       {picked && isCliTemplate(picked) && (
         <>
-          <div style={{ fontWeight: 600, margin: "16px 0 6px" }}>在哪里运行</div>
+          <div style={{ fontWeight: 600, margin: "16px 0 6px" }}>{t("agent.runsOn")}</div>
           <div style={{ display: "grid", gap: 8 }}>
             {(
               [
-                ["pod", "平台的隔离环境", "每个对话一个独立的环境，文件在平台上；谁用都一样"],
+                ["pod", t("agent.sandbox"), t("agent.sandboxHint")],
                 [
                   "device",
-                  "使用者自己的电脑",
-                  "用每个人电脑上的 Claude Code，直接改他电脑上的项目；需要先在「我的设备」里配对电脑",
+                  t("agent.ownComputer"),
+                  t("agent.ownComputerHint"),
                 ],
               ] as const
             ).map(([v, title, desc]) => (
@@ -123,7 +125,7 @@ function CreateModal({ onClose }: { onClose: () => void }) {
             ))}
           </div>
           <div style={{ fontSize: 12, color: "var(--fg-3)", marginTop: 6 }}>
-            建好后不能改：换运行位置等于换掉整套运行环境，要换就新建一个
+            {t("agent.runsOnFixed")}
           </div>
         </>
       )}
@@ -143,15 +145,15 @@ function ProfileModal({ agent, onClose }: { agent: Agent; onClose: () => void })
           {avatarLetter(agent.name)}
         </span>
         <h2 style={{ margin: "12px 0 2px", fontSize: 18 }}>{agent.name}</h2>
-        <div style={{ fontSize: 13, color: "var(--fg-3)" }}>{agent.owner_name ? `${agent.owner_name} 创建` : "共享给我的"}</div>
-        <p style={{ margin: "14px 0 18px", color: "var(--fg-2)" }}>{agent.description || "（没有描述）"}</p>
+        <div style={{ fontSize: 13, color: "var(--fg-3)" }}>{agent.owner_name ? t("agent.createdBy", { name: agent.owner_name }) : t("agent.sharedWithMe")}</div>
+        <p style={{ margin: "14px 0 18px", color: "var(--fg-2)" }}>{agent.description || t("common.noDescription")}</p>
         <Button
           type="primary"
           icon={<Icon name="chat" size={14} />}
           disabled={agent.status !== "enabled"}
           onClick={() => router.push(`/?agent=${agent.id}`)}
         >
-          开始对话
+          {t("agent.startChat")}
         </Button>
       </div>
     </Modal>
@@ -186,7 +188,7 @@ function AgentsPage() {
     const by: Record<Sort, (a: Agent, b: Agent) => number> = {
       recent: (a, b) => time(b.last_used_at) - time(a.last_used_at) || time(b.updated_at) - time(a.updated_at),
       updated: (a, b) => time(b.updated_at) - time(a.updated_at),
-      name: (a, b) => a.name.localeCompare(b.name, "zh"),
+      name: (a, b) => byName(a.name, b.name),
     };
     const sorted = [...found].sort(by[sort]);
     return [...sorted.filter((a) => a.id === defaultId), ...sorted.filter((a) => a.id !== defaultId)];
@@ -199,15 +201,15 @@ function AgentsPage() {
     <PageFrame
       head={
         archivedView ? (
-          <PageHead back="/agents" title="已归档的智能体" />
+          <PageHead back="/agents" title={t("agent.archivedAgents")} />
         ) : (
           <>
             <PageHead
-              title="智能体"
+              title={t("common.agents")}
               extra={
                 can(me, "agent:create") && (
                   <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>
-                    创建智能体
+                    {t("agent.create")}
                   </Button>
                 )
               }
@@ -217,31 +219,31 @@ function AgentsPage() {
                 <>
                   {archivedCount > 0 && (
                     <Button type="text" icon={<Icon name="archive" size={14} />} onClick={() => router.push("/agents?view=archived")}>
-                      已归档 {archivedCount}
+                      {t("agent.archivedCount", { count: archivedCount })}
                     </Button>
                   )}
                   <Select
-                    style={{ width: 120 }}
+                    style={{ width: 150 }}
                     value={sort}
                     onChange={setSort}
                     options={[
-                      { value: "recent", label: "最近使用" },
-                      { value: "updated", label: "最近更新" },
-                      { value: "name", label: "名称" },
+                      { value: "recent", label: t("agent.sortRecentlyUsed") },
+                      { value: "updated", label: t("agent.sortRecentlyUpdated") },
+                      { value: "name", label: t("common.name") },
                     ]}
                   />
                 </>
               }
             >
-              <SearchInput value={keyword} onChange={setKeyword} placeholder="搜索智能体" />
+              <SearchInput value={keyword} onChange={setKeyword} placeholder={t("agent.search")} />
               <CountFilter<Scope>
                 value={scope}
                 onChange={setScope}
                 options={[
-                  { value: "all", label: "全部" },
-                  { value: "mine", label: "我创建的" },
-                  { value: "shared", label: "共享给我的" },
-                  { value: "digital", label: "数字员工" },
+                  { value: "all", label: t("common.all") },
+                  { value: "mine", label: t("agent.createdByMe") },
+                  { value: "shared", label: t("agent.sharedWithMe") },
+                  { value: "digital", label: t("common.digitalEmployees") },
                 ]}
               />
             </ListToolbar>
@@ -260,12 +262,12 @@ function AgentsPage() {
             !archivedView &&
             can(me, "agent:create") && (
               <Button type="primary" onClick={() => setCreating(true)}>
-                创建智能体
+                {t("agent.create")}
               </Button>
             )
           }
         >
-          {keyword ? "没有找到，换个关键词试试" : archivedView ? "没有已归档的智能体" : "还没有智能体"}
+          {keyword ? t("agent.noMatch") : archivedView ? t("agent.noArchived") : t("agent.empty")}
         </EmptyState>
       ) : (
         <CardGrid>

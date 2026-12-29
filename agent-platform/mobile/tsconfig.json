@@ -8,5 +8,5 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "expo-env.d.ts"]
+  "include": ["index.ts", "src/**/*.ts", "src/**/*.tsx", "expo-env.d.ts"]
 }

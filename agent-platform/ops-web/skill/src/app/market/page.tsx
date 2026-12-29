@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Drawer, Form, Input, Modal, Select, Tag, Upload } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { skill, SYSTEM } from "@/lib/api";
 import type { MarketSkill, MarketVersion } from "@/lib/types";
 
@@ -13,7 +14,7 @@ const KEY = ["market"];
 
 const latestOf = (s: MarketSkill) => s.versions.find((v) => v.version === (s.latest ?? s.versions[0]?.version));
 
-const Status = ({ on }: { on: boolean }) => (on ? <Tag color="success">已上架</Tag> : <Tag>已下架</Tag>);
+const Status = ({ on }: { on: boolean }) => (on ? <Tag color="success">{t("skill.published")}</Tag> : <Tag>{t("skill.unpublished")}</Tag>);
 
 export default function SkillsPage() {
   const acc = useAccess();
@@ -35,25 +36,25 @@ export default function SkillsPage() {
   return (
     <>
       <PageHead
-        title="技能市场"
+        title={t("skill.market")}
         extra={
           <Button type="primary" icon={<Icon name="plus" />} disabled={!admin} title={hint} onClick={() => setPublishing({})}>
-            发布技能
+            {t("skill.publish")}
           </Button>
         }
       />
       <ListToolbar>
-        <SearchInput placeholder="搜索技能" value={keyword} onChange={setKeyword} />
+        <SearchInput placeholder={t("skill.search")} value={keyword} onChange={setKeyword} />
         <Select
           allowClear
-          aria-label="状态"
-          placeholder="全部状态"
+          aria-label={t("common.status")}
+          placeholder={t("common.allStatuses")}
           style={{ width: 130 }}
           value={status}
           onChange={setStatus}
           options={[
-            { value: "on", label: "已上架" },
-            { value: "off", label: "已下架" },
+            { value: "on", label: t("skill.published") },
+            { value: "off", label: t("skill.unpublished") },
           ]}
         />
       </ListToolbar>
@@ -64,36 +65,36 @@ export default function SkillsPage() {
         loading={q.isLoading}
         dataSource={rows}
         pagination={LOCAL_PAGING}
-        empty={kw || status ? "没有符合条件的技能" : "暂无技能"}
+        empty={kw || status ? t("skill.noMatch") : t("skill.none")}
         onOpen={(s) => setOpen(s.slug)}
         columns={[
-          { title: "技能", minWidth: 280, render: (_, s) => <NameCell name={s.slug} sub={s.description} /> },
+          { title: t("common.skill"), minWidth: 280, render: (_, s) => <NameCell name={s.slug} sub={s.description} /> },
           {
-            title: "最新版本",
+            title: t("skill.latest"),
             width: 150,
             render: (_, s) => {
               const v = latestOf(s);
               return v ? (
                 <span className="ops-tags">
                   v{v.version}
-                  {v.has_scripts && <Tag color="warning">含脚本</Tag>}
+                  {v.has_scripts && <Tag color="warning">{t("skill.hasScripts")}</Tag>}
                 </span>
               ) : (
                 "—"
               );
             },
           },
-          { title: "发布人", width: 140, render: (_, s) => latestOf(s)?.published_by ?? "—" },
-          { title: "发布时间", width: 180, render: (_, s) => dateTime(latestOf(s)?.published_at) },
-          { title: "状态", width: 100, render: (_, s) => <Status on={s.latest !== null} /> },
+          { title: t("skill.publishedBy"), width: 140, render: (_, s) => latestOf(s)?.published_by ?? "—" },
+          { title: t("skill.publishedAt"), width: 180, render: (_, s) => dateTime(latestOf(s)?.published_at) },
+          { title: t("common.status"), width: 100, render: (_, s) => <Status on={s.latest !== null} /> },
           {
-            title: "操作",
+            title: t("common.actions"),
             width: 140,
             render: (_, s) => (
               <RowActions
                 items={[
-                  { key: "publish", label: "发布新版本", primary: true, disabled: !admin, hint, onClick: () => setPublishing({ slug: s.slug }) },
-                  { key: "versions", label: "版本记录", onClick: () => setOpen(s.slug) },
+                  { key: "publish", label: t("skill.publishNew"), primary: true, disabled: !admin, hint, onClick: () => setPublishing({ slug: s.slug }) },
+                  { key: "versions", label: t("skill.versions"), onClick: () => setOpen(s.slug) },
                 ]}
               />
             ),
@@ -108,9 +109,9 @@ export default function SkillsPage() {
             dataSource={shown.versions}
             pagination={LOCAL_PAGING}
             columns={[
-              { title: "版本", width: 80, render: (_, v) => `v${v.version}` },
+              { title: t("common.version"), width: 80, render: (_, v) => `v${v.version}` },
               {
-                title: "状态",
+                title: t("common.status"),
                 minWidth: 140,
                 render: (_, v) => (
                   <>
@@ -119,15 +120,15 @@ export default function SkillsPage() {
                   </>
                 ),
               },
-              { title: "大小", width: 100, render: (_, v) => bytes(v.size_bytes) },
-              { title: "发布人", width: 120, dataIndex: "published_by" },
-              { title: "发布时间", width: 180, render: (_, v) => dateTime(v.published_at) },
+              { title: t("common.size"), width: 100, render: (_, v) => bytes(v.size_bytes) },
+              { title: t("skill.publishedBy"), width: 120, dataIndex: "published_by" },
+              { title: t("skill.publishedAt"), width: 180, render: (_, v) => dateTime(v.published_at) },
               {
-                title: "操作",
+                title: t("common.actions"),
                 width: 80,
                 render: (_, v) =>
                   v.status === "published" && (
-                    <RowActions items={[{ key: "revoke", label: "下架", danger: true, disabled: !admin, hint, onClick: () => setRevoking(v) }]} />
+                    <RowActions items={[{ key: "revoke", label: t("skill.unpublish"), danger: true, disabled: !admin, hint, onClick: () => setRevoking(v) }]} />
                   ),
               },
             ]}
@@ -148,14 +149,14 @@ function RevokeModal({ version: v, onClose }: { version: MarketVersion; onClose:
   return (
     <Modal
       open
-      title={`下架「${v.slug}」v${v.version}？`}
-      okText="下架"
+      title={t("skill.confirmUnpublish", { slug: v.slug, version: v.version })}
+      okText={t("skill.unpublish")}
       okButtonProps={{ danger: true }}
       confirmLoading={busy}
       onCancel={onClose}
       onOk={() => form.submit()}
     >
-      <p>下架后，企业无法再安装该版本，已安装的不受影响。</p>
+      <p>{t("skill.unpublishEffect")}</p>
       <Form
         form={form}
         layout="vertical"
@@ -164,7 +165,7 @@ function RevokeModal({ version: v, onClose }: { version: MarketVersion; onClose:
           try {
             await skill.post(`/market/skills/${v.slug}/versions/${v.version}/revoke`, { reason: reason.trim() });
             await qc.invalidateQueries({ queryKey: KEY });
-            message.success("已下架");
+            message.success(t("skill.unpublished"));
             onClose();
           } catch (e) {
             message.error(errorText(e));
@@ -173,7 +174,7 @@ function RevokeModal({ version: v, onClose }: { version: MarketVersion; onClose:
           }
         }}
       >
-        <Form.Item name="reason" label="下架原因" tooltip="企业管理员可见" rules={[{ required: true, whitespace: true, message: "请输入下架原因" }]}>
+        <Form.Item name="reason" label={t("skill.unpublishReason")} tooltip={t("skill.reasonVisible")} rules={[{ required: true, whitespace: true, message: t("skill.enterReason") }]}>
           <Input.TextArea rows={3} />
         </Form.Item>
       </Form>
@@ -197,7 +198,7 @@ function PublishModal({ slug, onClose }: { slug?: string; onClose: () => void })
       form.append("file", file);
       const done = await skill.post("/market/skills", form);
       await qc.invalidateQueries({ queryKey: KEY });
-      message.success(`已发布「${done.slug}」v${done.version}`);
+      message.success(t("skill.publishDone", { slug: done.slug, version: done.version }));
       onClose();
     } catch (e) {
       setError(e);
@@ -209,8 +210,8 @@ function PublishModal({ slug, onClose }: { slug?: string; onClose: () => void })
   return (
     <Modal
       open
-      title={slug ? `发布「${slug}」新版本` : "发布技能"}
-      okText="发布"
+      title={slug ? t("skill.publishNewOf", { slug }) : t("skill.publish")}
+      okText={t("common.publish")}
       onCancel={onClose}
       onOk={() => void submit()}
       okButtonProps={{ disabled: !file }}
@@ -226,8 +227,8 @@ function PublishModal({ slug, onClose }: { slug?: string; onClose: () => void })
         }}
         onRemove={() => setFile(null)}
       >
-        <p>点击或拖拽上传技能包</p>
-        <p className="ops-sub">.zip 格式，需包含 SKILL.md</p>
+        <p>{t("skill.upload")}</p>
+        <p className="ops-sub">{t("skill.uploadRule")}</p>
       </Upload.Dragger>
     </Modal>
   );

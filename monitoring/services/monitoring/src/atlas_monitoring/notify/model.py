@@ -2,16 +2,19 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 from uuid import UUID
 
-from atlas_base import uuid7
-from atlas_servicekit import JSONType, UTCDateTime, UUIDType
+from atlas_base import SOURCE_LOCALE, uuid7
+from atlas_servicekit import JSONType, JSONTypeNullable, SpokenText, UTCDateTime, UUIDType
 from sqlalchemy import Boolean, Index, Integer, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Timestamps, pk
+from ..i18n import t
 
 __all__ = [
+    "OPS_CHANNEL",
     "BotFormat",
     "Channel",
     "ChannelKind",
@@ -20,6 +23,7 @@ __all__ = [
     "Messenger",
     "Outgoing",
     "SystemAlerts",
+    "channel_title",
 ]
 
 
@@ -50,6 +54,13 @@ class MessageStatus(StrEnum):
     FAILED = "failed"
 
 
+OPS_CHANNEL = "运维群"
+
+
+def channel_title(name: str) -> str:
+    return t("channel.ops") if name == OPS_CHANNEL else name
+
+
 class Channel(Timestamps, Base):
     __tablename__ = "mon_channel"
 
@@ -60,6 +71,9 @@ class Channel(Timestamps, Base):
     bot_format: Mapped[str | None] = mapped_column(Text, nullable=True)
     url_kms: Mapped[str | None] = mapped_column(Text, nullable=True)
     url_hint: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    locale: Mapped[str] = mapped_column(
+        Text, default=SOURCE_LOCALE, server_default=SOURCE_LOCALE, nullable=False
+    )
     addresses: Mapped[list[str]] = mapped_column(JSONType, default=list, nullable=False)
     bot_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
     platform: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -71,6 +85,8 @@ class Channel(Timestamps, Base):
     last_sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     failures: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_error_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable)
+    problem = SpokenText("last_error", "last_error_text")
 
 
 class Outgoing(Timestamps, Base):
@@ -86,6 +102,10 @@ class Outgoing(Timestamps, Base):
     recovery: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     title: Mapped[str] = mapped_column(Text, nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
+    title_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable)
+    body_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable)
+    heading = SpokenText("title", "title_text")
+    words = SpokenText("body", "body_text", most=100_000)
     objects: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(Text, default=MessageStatus.WAITING.value, nullable=False)
     attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -93,6 +113,8 @@ class Outgoing(Timestamps, Base):
     next_try_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
     sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable)
+    problem = SpokenText("error", "error_text")
 
 
 class Messenger(Timestamps, Base):

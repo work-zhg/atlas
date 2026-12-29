@@ -21,6 +21,7 @@ from atlas_engine.contracts import (
 )
 
 from ...domain.workspace_layout import WorkspaceLayout
+from ...i18n import t
 from .objects import STORAGE_ERRORS
 from .paths import FilePath, PathEscape, PathGate
 from .router import StoreRouter, WorkspaceRouting
@@ -36,7 +37,7 @@ READ_MAX_BYTES = 8 * 1024 * 1024
 
 class FileTooLarge(ValueError):
     def __init__(self, path: str, size: int, limit: int) -> None:
-        super().__init__(f"文件 {path} 有 {size} 字节，超过上限 {limit} 字节")
+        super().__init__(t("file.tooManyBytes", path=path, size=size, limit=limit))
         self.size = size
         self.limit = limit
 

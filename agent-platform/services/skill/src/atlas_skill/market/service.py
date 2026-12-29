@@ -12,6 +12,7 @@ from ..check.package import RawPackage
 from ..check.service import PackageCheck
 from ..db.models import MarketSkill, MarketSkillVersion
 from ..errors import Conflict, Invalid, NotFound
+from ..i18n import t
 from ..schemas import (
     MarketInstalled,
     MarketInstallReport,
@@ -34,13 +35,13 @@ __all__ = ["MarketService", "parse_ref"]
 def parse_ref(ref: str) -> tuple[str, int | None]:
     slug, _, version = ref.strip().partition("@")
     if not slug:
-        raise Invalid(f"技能写法不对：{ref!r}（slug 或 slug@版本）")
+        raise Invalid(t("reference.format", ref=repr(ref)))
     if not version:
         return slug, None
     try:
         return slug, int(version.removeprefix("v"))
     except ValueError as exc:
-        raise Invalid(f"技能写法不对：{ref!r}（版本要是数字）") from exc
+        raise Invalid(t("reference.version", ref=repr(ref))) from exc
 
 
 @dataclass
@@ -68,7 +69,7 @@ class MarketService:
             )
         )
         if same is not None:
-            raise Conflict(f"内容与市场里的 {parsed.slug} v{same} 完全相同，不需要发新版本")
+            raise Conflict(t("market.sameContent", slug=parsed.slug, same=same))
         current = await self.session.scalar(
             select(func.max(MarketSkillVersion.version)).where(
                 MarketSkillVersion.market_skill_uuid == skill.uuid
@@ -102,7 +103,7 @@ class MarketService:
 
     async def revoke(self, slug: str, version: int, *, reason: str) -> MarketSkillVersion:
         if not reason:
-            raise Invalid("下架必须写明原因")
+            raise Invalid(t("market.takedownNeedsReason"))
         row = await self._version(slug, version)
         row.status, row.status_reason = VersionStatus.REVOKED, reason
         await self.session.flush()
@@ -150,10 +151,12 @@ class MarketService:
     ) -> MarketInstalled:
         if market is None:
             raise NotFound(
-                f"技能市场里没有 {slug} v{version}" if version else f"技能市场里没有已发布的 {slug}"
+                t("market.versionNotFound", slug=slug, version=version)
+                if version
+                else t("market.notPublished", slug=slug)
             )
         if market.status != VersionStatus.PUBLISHED:
-            raise Conflict(f"技能市场里的 {slug} v{market.version} 已下架，不能安装")
+            raise Conflict(t("market.takenDown", slug=slug, version=market.version))
         copied = await self._tenant_skills().install_from_market(
             MarketPackage(
                 slug=slug,
@@ -211,7 +214,7 @@ class MarketService:
             .where(MarketSkill.slug == slug, MarketSkillVersion.version == version)
         )
         if row is None:
-            raise NotFound(f"技能市场里没有 {slug} v{version}")
+            raise NotFound(t("market.versionNotFound", slug=slug, version=version))
         return row
 
     async def _find(

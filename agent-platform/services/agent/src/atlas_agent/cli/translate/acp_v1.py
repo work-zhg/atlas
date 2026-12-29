@@ -10,6 +10,7 @@ from atlas_base import utcnow
 from atlas_engine.contracts.events import Answer, EventType, Thinking, TraceEvent
 from atlas_engine.runtime.translator import preview_args
 
+from ...i18n import t
 from .platform_results import PlatformToolResults
 from .repeats import RepeatFilter
 
@@ -175,7 +176,7 @@ class StopMapping:
                     EventType.RUN_FAILED,
                     {
                         "error_kind": "model_refused",
-                        "message": "模型拒绝作答",
+                        "message": t("cli.refused"),
                         "retryable": False,
                         "stop_reason": stop_reason,
                     },
@@ -203,7 +204,7 @@ class StopMapping:
                 EventType.RUN_FAILED,
                 {
                     "error_kind": "runtime_crashed",
-                    "message": detail or "CLI 进程异常退出",
+                    "message": detail or t("cli.crashed"),
                     "retryable": True,
                 },
             )
@@ -259,8 +260,9 @@ class AnswerBuffer(Answer):
 
     def silent_message(self) -> str:
         named = list(dict.fromkeys(name for name in self.failed_tools.values() if name))
-        detail = "：" + "、".join(named) if named else "。"
-        return f"子智能体的工具调用被挡下且没有给出任何结论{detail}"
+        if not named:
+            return t("cli.subagentSilent")
+        return t("cli.subagentSilentTools", tools=named)
 
 
 class CliUpdateTranslator:

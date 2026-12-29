@@ -5,6 +5,7 @@ import mimetypes
 import posixpath
 import re
 
+from atlas_base import localize
 from fastapi import APIRouter, Request
 from fastapi.responses import Response, StreamingResponse
 from starlette.concurrency import iterate_in_threadpool
@@ -12,6 +13,7 @@ from starlette.concurrency import iterate_in_threadpool
 from ...deps import RedisDep, SettingsDep
 from ...device.files import DeviceFileError, DeviceFiles, DeviceTarget
 from ...device.gateway import DeviceGateway, GatewayUnavailable
+from ...i18n import t
 from ...providers.filesystem import PathEscape
 from ...services.preview import PreviewTokens
 from ...settings import Settings
@@ -68,7 +70,7 @@ def _security_headers(settings: Settings, *, path: str = "") -> dict[str, str]:
 
 def _message(status: int, text: str, settings: Settings) -> Response:
     return Response(
-        content=text,
+        content=localize(text),
         status_code=status,
         media_type="text/plain; charset=utf-8",
         headers=_security_headers(settings),
@@ -85,12 +87,12 @@ async def serve_preview(
 ) -> Response:
     listing = await PreviewTokens(redis, settings).resolve(token)
     if listing is None:
-        return _message(410, "预览已过期，请回到平台重新打开。", settings)
+        return _message(410, t("preview.expired"), settings)
 
     if path == "" or path.endswith("/"):
         path = f"{path}index.html"
     if any(seg.startswith(".") for seg in path.split("/") if seg):
-        return _message(404, f"没有这个文件：{path}", settings)
+        return _message(404, t("preview.noFile", path=path), settings)
 
     byte_range = request.headers.get("range")
     if byte_range and not _SINGLE_RANGE.match(byte_range.strip()):
@@ -105,9 +107,9 @@ async def serve_preview(
             if_none_match=request.headers.get("if-none-match"),
         )
     except PathEscape:
-        return _message(400, f"路径不在工作区内：{path}", settings)
+        return _message(400, t("preview.outside", path=path), settings)
     except FileNotFoundError:
-        return _message(404, f"没有这个文件：{path}", settings)
+        return _message(404, t("preview.noFile", path=path), settings)
 
     headers = _security_headers(settings, path=path)
     if obj.etag:
@@ -147,7 +149,7 @@ async def _serve_device(
     except DeviceFileError as exc:
         return _message(exc.status_code, exc.message, settings)
     except GatewayUnavailable:
-        return _message(503, "设备网关暂时不可用，稍后刷新。", settings)
+        return _message(503, t("preview.gatewayDown"), settings)
     headers = _security_headers(settings, path=path)
     for name in ("ETag", "Last-Modified"):
         if value := fetched.headers.get(name.lower()):

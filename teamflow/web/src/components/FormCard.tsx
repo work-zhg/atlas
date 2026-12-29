@@ -1,10 +1,12 @@
 "use client";
 
 import { errorText } from "@atlas/ui";
+import { clauses } from "@atlas/web-core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button } from "antd";
 import { useState, type MouseEvent, type ReactNode } from "react";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { emptyValue, sameValue, violationsOf } from "@/lib/form";
 import { useTeamMembers } from "@/lib/queries";
@@ -61,11 +63,11 @@ export function FormCard({ process: p }: { process: ProcessDetail }) {
     try {
       await api.patch(`/processes/${p.id}/form`, { changes: { [f.label]: emptyValue(draft) ? null : draft } });
       await qc.invalidateQueries({ queryKey: ["process", p.id, "form"] });
-      message.success(`已保存：${f.label}`);
+      message.success(t("form.savedField", { label: f.label }));
       setEditing(null);
     } catch (e) {
       const bad = violationsOf(e);
-      setErr(bad ? (bad[f.label] ?? Object.values(bad).join("；")) : errorText(e));
+      setErr(bad ? (bad[f.label] ?? clauses(Object.values(bad))) : errorText(e));
     } finally {
       setBusy(false);
     }
@@ -76,7 +78,7 @@ export function FormCard({ process: p }: { process: ProcessDetail }) {
       <div className="row" style={{ marginBottom: 4 }}>
         <h2 className="row" style={{ gap: 6 }}>
           <Icon name="list" size={16} />
-          详情
+          {t("form.details")}
         </h2>
       </div>
       <div className="fform">
@@ -91,10 +93,10 @@ export function FormCard({ process: p }: { process: ProcessDetail }) {
                   {err ? <div className="ferr">{err}</div> : f.help && <div className="fhelp">{f.help}</div>}
                   <div className="row" style={{ marginTop: 8 }}>
                     <Button size="small" onClick={() => setEditing(null)}>
-                      取消
+                      {t("common.cancel")}
                     </Button>
                     <Button size="small" type="primary" loading={busy} onClick={() => void save(f)}>
-                      保存
+                      {t("common.save")}
                     </Button>
                   </div>
                 </div>
@@ -106,10 +108,10 @@ export function FormCard({ process: p }: { process: ProcessDetail }) {
               <div className="fk">{f.label}</div>
               <div
                 className={`fvv ${canEdit ? "can" : ""}`}
-                title={at ? `「${p.structure.nodes[at]?.name ?? at}」提交评审前要填` : canEdit ? "点击修改" : undefined}
+                title={at ? t("form.beforeSubmit", { name: p.structure.nodes[at]?.name ?? at }) : canEdit ? t("form.clickToEdit") : undefined}
                 onClick={(e) => open(f, e)}
               >
-                {emptyValue(f.value) ? at ? <span className="warn-text">待填</span> : <span className="faint">—</span> : <FieldText field={f} processId={p.id} />}
+                {emptyValue(f.value) ? at ? <span className="warn-text">{t("form.toFill")}</span> : <span className="faint">—</span> : <FieldText field={f} processId={p.id} />}
                 {canEdit && (
                   <span className="pen">
                     <Icon name="pencil" size={12} />
@@ -173,7 +175,7 @@ export function StepForm({ process: p, node }: { process: ProcessDetail; node: s
   return (
     <div className="dsec">
       <h4>
-        信息
+        {t("form.info")}
         <span className="sp" />
         {!!required.length && <span className={`xs ${filled === required.length ? "ok-text" : "faint"}`}>{filled}/{required.length}</span>}
       </h4>

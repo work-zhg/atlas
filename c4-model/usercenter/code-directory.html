@@ -679,6 +679,18 @@
           "type": "varchar(32)"
         },
         {
+          "name": "locale",
+          "type": "varchar(16)",
+          "nullable": true,
+          "description": "界面语言，个人设置；登录和换语言时写进 Cookie uc_locale"
+        },
+        {
+          "name": "timezone",
+          "type": "varchar(64)",
+          "nullable": true,
+          "description": "时区，个人设置：智能体按它算「今天」"
+        },
+        {
           "name": "email",
           "type": "varchar(128)",
           "nullable": true,

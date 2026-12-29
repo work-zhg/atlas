@@ -9,6 +9,7 @@ from atlas_engine.runtime.tool_registry import (
 )
 from pydantic import BaseModel
 
+from ..i18n import t
 from ..ops.setup import GeneralAgentTemplate
 from ..schemas.agent import AgentSpecIn, CliSpecIn, KnowledgeSpecIn, ModelSpecIn
 
@@ -23,20 +24,9 @@ class AgentTemplateOut(BaseModel):
     spec: AgentSpecIn
 
 
-_KBQA_PROMPT = """你根据知识库里的资料回答问题。
+_KBQA_PROMPT = t("template.kbqaPrompt")
 
-要求：
-- 每个问题都先用 knowledge_search 查知识库，再依据查到的资料回答，注明出处
-- 资料里没有的，直接说明没有找到，不要编造
-- 回答简洁，先给结论"""
-
-_DATA_PROMPT = """你是数据分析师。用户给你表格文件或数据，你负责清洗、统计、作图并给出结论。
-
-要求：
-- 先说明你看到的数据情况（行数、字段、缺失）
-- 分析过程写成脚本并实际运行，结果保存成文件
-- 要给人看的趋势、对比、占比，用 render_chart 在对话里画图（数据多就先汇总成 CSV 再给路径）
-- 结论放在最前面，附上依据"""
+_DATA_PROMPT = t("template.dataPrompt")
 
 
 def _spec(**fields: object) -> AgentSpecIn:
@@ -51,7 +41,11 @@ def agent_templates(general: GeneralAgentTemplate) -> list[AgentTemplateOut]:
     general_spec = general.model_copy(update={"skills": [], "mcp_tools": []}).to_create("").spec
     return [
         AgentTemplateOut(
-            id="blank", name="空白", description="从零开始配置", avatar_key="general", spec=_spec()
+            id="blank",
+            name=t("template.blank"),
+            description=t("template.blankAbout"),
+            avatar_key="general",
+            spec=_spec(),
         ),
         AgentTemplateOut(
             id="general",
@@ -62,22 +56,22 @@ def agent_templates(general: GeneralAgentTemplate) -> list[AgentTemplateOut]:
         ),
         AgentTemplateOut(
             id="coder",
-            name="编程助手",
-            description="用 Claude Code 在独立环境里写代码、改文件、跑测试",
+            name=t("template.coding"),
+            description=t("template.codingAbout"),
             avatar_key="coder",
             spec=_spec(kind="cli", cli=CliSpecIn(cli_type="claude-code"), tool_names=[]),
         ),
         AgentTemplateOut(
             id="kbqa",
-            name="知识问答",
-            description="只根据指定知识库回答，附出处",
+            name=t("template.kbqa"),
+            description=t("template.kbqaAbout"),
             avatar_key="support",
             spec=_spec(system_prompt=_KBQA_PROMPT, knowledge=KnowledgeSpecIn(scope="selected")),
         ),
         AgentTemplateOut(
             id="data",
-            name="数据分析",
-            description="处理表格数据，出图表和结论",
+            name=t("template.data"),
+            description=t("template.dataAbout"),
             avatar_key="analyst",
             spec=_spec(
                 system_prompt=_DATA_PROMPT,

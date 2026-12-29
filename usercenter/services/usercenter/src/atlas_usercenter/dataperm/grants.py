@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..common import GrantedOut
 from ..db.models import App, DataAcl, DataObject, DataType, User
 from ..errors import Forbidden, Invalid, NotFound
+from ..i18n import t
 from ..kernel.audit import Actor, record
 from ..states import AclSource, SubjectType
 from .authority import GrantAuthority
@@ -58,13 +59,13 @@ class DataGrants:
     @staticmethod
     def _person(by: GrantAuthority) -> User:
         if by.person is None:
-            raise Forbidden("OWNER_REQUIRED", "数据已有授权，修改须带 operator 且其为 Owner")
+            raise Forbidden("OWNER_REQUIRED", t("dataGrant.needsOperator"))
         return by.person
 
     @staticmethod
     def _app(by: GrantAuthority) -> App:
         if by.app is None:
-            raise ValueError("登记数据只有应用能做")
+            raise ValueError(t("data.onlyApps"))
         return by.app
 
     async def add(
@@ -122,15 +123,15 @@ class DataGrants:
     ) -> GrantsWrittenOut:
         app, operator = self._app(by), by.person
         if not objects or any(not o.grants for o in objects):
-            raise Invalid("VALIDATION_FAILED", "至少给出一条授权")
+            raise Invalid("VALIDATION_FAILED", t("dataGrant.empty"))
         dt = await self.objects.type_of(app, data_code)
         want: dict[str, ObjectGrants] = {}
         for o in objects:
             data_id = (o.data_id or "").strip()
             if not data_id or len(data_id) > 64:
-                raise Invalid("VALIDATION_FAILED", "data_id 必填，最长 64 字符")
+                raise Invalid("VALIDATION_FAILED", t("data.idInvalid"))
             if data_id in want:
-                raise Invalid("VALIDATION_FAILED", f"data_id 重复：{data_id}")
+                raise Invalid("VALIDATION_FAILED", t("data.idRepeated", data_id=data_id))
             want[data_id] = o
         parsed = {
             i: [(Level.parse(p), subj, sub) for p, subj, sub in o.grants] for i, o in want.items()
@@ -161,14 +162,14 @@ class DataGrants:
         )
         if granted:
             if operator is None:
-                raise Forbidden("OWNER_REQUIRED", "数据已有授权，修改须带 operator 且其为 Owner")
+                raise Forbidden("OWNER_REQUIRED", t("dataGrant.needsOperator"))
             await self.owners.check(
                 operator, *(o for o in found.values() if o.uuid in granted), code="OWNER_REQUIRED"
             )
         for i, rows in parsed.items():
             obj = found[i]
             if obj.uuid not in granted and not any(lv == Level.OWNER for lv, _, _ in rows):
-                raise Invalid("OWNER_REQUIRED", "数据的第一次授权中必须至少有一条 OWNER")
+                raise Invalid("OWNER_REQUIRED", t("dataGrant.firstNeedsOwner"))
             name = (want[i].data_name or "").strip()[:100]
             if name and not obj.data_name:
                 obj.data_name = name
@@ -258,14 +259,14 @@ class DataGrants:
         out = []
         for acl, app_uuid in rows:
             if app_uuid != by.app.uuid:
-                raise Forbidden("DATA_TYPE_NOT_OWNED", "数据编码不属于调用方应用")
+                raise Forbidden("DATA_TYPE_NOT_OWNED", t("dataType.notOwned"))
             out.append(acl)
         return out
 
     async def _acl(self, by: GrantAuthority, acl_uuid: UUID) -> DataAcl:
         rows = await self._acls(by, [acl_uuid])
         if not rows:
-            raise NotFound("DATA_ACL_NOT_FOUND", "数据授权不存在")
+            raise NotFound("DATA_ACL_NOT_FOUND", t("dataGrant.notFound"))
         return rows[0]
 
     async def change(
@@ -337,7 +338,7 @@ class DataGrants:
         obj = await self.objects.require(app, data_code, data_id)
         name = (data_name or "").strip()[:100]
         if not name:
-            raise Invalid("VALIDATION_FAILED", "data_name 不能为空")
+            raise Invalid("VALIDATION_FAILED", t("data.nameEmpty"))
         if name != obj.data_name:
             old, obj.data_name = obj.data_name, name
             record(

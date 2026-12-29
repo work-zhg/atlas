@@ -1,4 +1,5 @@
 import { type IconName } from "@atlas/ui";
+import { t } from "@/i18n";
 import type { GwMe } from "@/api/mcp-gateway";
 import type { MgMe } from "@/api/model-gateway";
 import type { SkMe } from "@/api/skill-types";
@@ -35,39 +36,39 @@ const under = (prefix: string) => (p: string) => p === prefix || p.startsWith(`$
 export const PLATFORMS: Platform[] = [
   {
     id: "ai",
-    label: "智能平台",
+    label: t("nav.agentPlatform"),
     icon: "zap",
     visible: (a) => can(a.me, "chat:use"),
     items: [
-      { href: "/agents", icon: "bot", label: "智能体", match: under("/agents") },
-      { href: "/workspace", icon: "folder", label: "工作空间", match: under("/workspace") },
-      { href: "/devices", icon: "laptop", label: "我的设备", match: under("/devices") },
-      { href: "/me", icon: "user", label: "个性化", match: under("/me") },
+      { href: "/agents", icon: "bot", label: t("common.agents"), match: under("/agents") },
+      { href: "/workspace", icon: "folder", label: t("workspace.title"), match: under("/workspace") },
+      { href: "/devices", icon: "laptop", label: t("nav.myDevices"), match: under("/devices") },
+      { href: "/me", icon: "user", label: t("me.personalization"), match: under("/me") },
     ],
   },
   {
     id: "kb",
-    label: "知识库",
+    label: t("common.knowledgeBases"),
     icon: "book",
     visible: () => true,
     items: [
-      { href: "/knowledge", icon: "book", label: "知识集", match: under("/knowledge") },
+      { href: "/knowledge", icon: "book", label: t("nav.knowledge"), match: under("/knowledge") },
     ],
   },
   {
     id: "skills",
-    label: "技能",
+    label: t("common.skills"),
     icon: "spark",
     visible: (a) => !!a.sk,
     primary: (a) => !!a.sk?.can_review || can(a.me, "settings:manage"),
     items: [
-      { href: "/skills", icon: "grid", label: "技能广场", match: (p) => p === "/skills" },
-      { href: "/skills/market", icon: "store", label: "技能市场", match: under("/skills/market") },
-      { href: "/skills/mine", icon: "upload", label: "我上传的", match: under("/skills/mine") },
+      { href: "/skills", icon: "grid", label: t("nav.skillPlaza"), match: (p) => p === "/skills" },
+      { href: "/skills/market", icon: "store", label: t("nav.skillMarket"), match: under("/skills/market") },
+      { href: "/skills/mine", icon: "upload", label: t("nav.myUploads"), match: under("/skills/mine") },
       {
         href: "/skills/review",
         icon: "shield",
-        label: "待审查",
+        label: t("nav.toReview"),
         match: under("/skills/review"),
         visible: (a) => !!a.sk?.can_review,
       },
@@ -83,14 +84,14 @@ export const PLATFORMS: Platform[] = [
       {
         href: "/mcp",
         icon: "plug",
-        label: "服务",
+        label: t("nav.services"),
         match: (p) => p === "/mcp" || under("/mcp/services")(p),
       },
-      { href: "/mcp/keys", icon: "key", label: "我的 Key", match: under("/mcp/keys") },
+      { href: "/mcp/keys", icon: "key", label: t("nav.myKeys"), match: under("/mcp/keys") },
       {
         href: "/mcp/agent-keys",
         icon: "bot",
-        label: "智能体 Key",
+        label: t("nav.agentKeys"),
         match: under("/mcp/agent-keys"),
         visible: (a) => !!a.gw?.can_manage,
       },
@@ -98,25 +99,25 @@ export const PLATFORMS: Platform[] = [
   },
   {
     id: "models",
-    label: "模型",
+    label: t("common.models"),
     icon: "layers",
     visible: (a) => !!a.mg,
     primary: (a) => !!a.mg?.can_manage,
     items: [
-      { href: "/models", icon: "layers", label: "模型", match: (p) => p === "/models" },
-      { href: "/models/market", icon: "grid", label: "模型市场", match: under("/models/market") },
-      { href: "/models/keys", icon: "key", label: "我的 Key", match: under("/models/keys") },
+      { href: "/models", icon: "layers", label: t("common.models"), match: (p) => p === "/models" },
+      { href: "/models/market", icon: "grid", label: t("nav.modelMarket"), match: under("/models/market") },
+      { href: "/models/keys", icon: "key", label: t("nav.myKeys"), match: under("/models/keys") },
       {
         href: "/models/accounts",
         icon: "plug",
-        label: "账号",
+        label: t("common.accounts"),
         match: under("/models/accounts"),
         visible: (a) => !!a.mg?.can_manage,
       },
       {
         href: "/models/client-keys",
         icon: "shield",
-        label: "Key 管理",
+        label: t("nav.keyManagement"),
         match: under("/models/client-keys"),
         visible: (a) => !!a.mg?.can_manage,
       },
@@ -124,20 +125,20 @@ export const PLATFORMS: Platform[] = [
   },
   {
     id: "cred",
-    label: "凭据管理",
+    label: t("nav.credentialManagement"),
     icon: "key",
     visible: (a) => can(a.me, "chat:use"),
     primary: (a) => can(a.me, "settings:manage"),
-    items: [{ href: "/credentials", icon: "user", label: "我的凭据", match: (p) => p === "/credentials" }],
+    items: [{ href: "/credentials", icon: "user", label: t("nav.myCredentials"), match: (p) => p === "/credentials" }],
   },
   {
     id: "sys",
-    label: "设置",
+    label: t("common.settings"),
     icon: "sliders",
     visible: (a) => can(a.me, "settings:manage"),
     items: [
-      { href: "/settings", icon: "star", label: "企业设置", match: (p) => p === "/settings" },
-      { href: "/settings/configs", icon: "sliders", label: "配置项", match: under("/settings/configs") },
+      { href: "/settings", icon: "star", label: t("settings.title"), match: (p) => p === "/settings" },
+      { href: "/settings/configs", icon: "sliders", label: t("settings.configs"), match: under("/settings/configs") },
     ],
   },
 ];

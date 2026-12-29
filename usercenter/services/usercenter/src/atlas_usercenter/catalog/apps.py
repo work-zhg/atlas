@@ -21,6 +21,7 @@ from ..db.models import (
     RoleOperation,
 )
 from ..errors import Conflict, Invalid, NotFound
+from ..i18n import t
 from ..kernel.audit import Actor, record
 from ..security import hash_token, new_app_key, new_secret
 from ..states import MenuType, Status
@@ -60,7 +61,7 @@ class AppCatalog:
     async def get(self, uuid: UUID) -> App:
         app = (await self.session.execute(select(App).where(App.uuid == uuid))).scalar_one_or_none()
         if app is None:
-            raise NotFound("APP_NOT_FOUND", "应用不存在")
+            raise NotFound("APP_NOT_FOUND", t("app.notFound"))
         return app
 
     async def list(self) -> list[App]:
@@ -108,14 +109,18 @@ class AppCatalog:
     @staticmethod
     def mutable(app: App) -> None:
         if app.is_builtin:
-            raise Conflict("BUILTIN_READONLY", "内置应用的配置、操作与菜单不能修改")
+            raise Conflict("BUILTIN_READONLY", t("app.builtinReadonly"))
 
     @staticmethod
     def keep(app: App, what: str) -> None:
         if app.code in PLATFORM_APPS:
             raise Conflict(
                 "PLATFORM_APP_READONLY",
-                f"「{app.name}」是平台自带的应用，不能{what}：全部企业都在用它",
+                t(
+                    "app.platformCannot",
+                    app_name=app.name,
+                    what=what,
+                ),
             )
 
     async def _check_code(self, code: str | None, app_uuid: UUID | None = None) -> str | None:
@@ -126,7 +131,7 @@ class AppCatalog:
         if app_uuid is not None:
             stmt = stmt.where(App.uuid != app_uuid)
         if await self.session.scalar(stmt):
-            raise Conflict("APP_CODE_EXISTS", "应用编码已存在")
+            raise Conflict("APP_CODE_EXISTS", t("app.codeExists"))
         return code
 
     async def create(
@@ -137,10 +142,11 @@ class AppCatalog:
         code: str | None = None,
         home_url: str | None = None,
         system_only: bool = False,
+        translations: codes.Names | None = None,
     ) -> tuple[App, str]:
-        name = require_text(name, "name", "应用名称", 50)
+        name = require_text(name, "name", t("app.name"), 50)
         if await self.session.scalar(select(App.uuid).where(App.name == name)):
-            raise Conflict("APP_NAME_EXISTS", "应用名称已存在")
+            raise Conflict("APP_NAME_EXISTS", t("app.nameExists"))
         code = await self._check_code(code)
         home_url = codes.home_url(home_url)
         secret = new_secret()
@@ -151,6 +157,7 @@ class AppCatalog:
             system_only=system_only,
             description=describe(description),
             icon=(icon or "").strip()[:16] or "🧱",
+            translations=codes.translations(translations, "name", "description"),
             app_key=new_app_key(),
             secret_hash=hash_token(secret),
             secret_tail=secret[-4:],
@@ -167,21 +174,21 @@ class AppCatalog:
         app = await self.get(uuid)
         self.mutable(app)
         if version is not None and version != app.version:
-            raise Conflict("VERSION_CONFLICT", "该应用已被他人修改，请刷新后重试")
+            raise Conflict("VERSION_CONFLICT", t("app.changed"))
         changes: dict[str, Any] = {}
         if "name" in data:
-            name = require_text(data["name"], "name", "应用名称", 50)
+            name = require_text(data["name"], "name", t("app.name"), 50)
             if name != app.name:
                 if await self.session.scalar(
                     select(App.uuid).where(App.name == name, App.uuid != app.uuid)
                 ):
-                    raise Conflict("APP_NAME_EXISTS", "应用名称已存在")
+                    raise Conflict("APP_NAME_EXISTS", t("app.nameExists"))
                 changes["name"] = [app.name, name]
                 app.name = name
         if "code" in data:
             code = await self._check_code(data["code"], app.uuid)
             if code != app.code:
-                self.keep(app, "改编码")
+                self.keep(app, t("app.actionChangeCode"))
                 changes["code"] = [app.code, code]
                 app.code = code
         if "home_url" in data:
@@ -195,6 +202,11 @@ class AppCatalog:
                 if val != getattr(app, key):
                     changes[key] = [getattr(app, key), val]
                     setattr(app, key, val)
+        if "translations" in data:
+            said = codes.translations(data["translations"], "name", "description")
+            if said != app.translations:
+                changes["translations"] = [app.translations, said]
+                app.translations = said
         if data.get("system_only") is not None and bool(data["system_only"]) != app.system_only:
             changes["system_only"] = [app.system_only, bool(data["system_only"])]
             app.system_only = bool(data["system_only"])
@@ -226,7 +238,7 @@ class AppCatalog:
         if ok is None:
             raise Invalid(
                 "ROLE_NOT_FOUND",
-                "租户管理员角色要是这个应用的内置角色",
+                t("app.adminRoleInvalid"),
                 field="tenant_admin_role_id",
             )
         return role_uuid
@@ -234,9 +246,9 @@ class AppCatalog:
     async def set_status(self, uuid: UUID, active: bool) -> App:
         app = await self.get(uuid)
         if app.is_builtin:
-            raise Conflict("BUILTIN_READONLY", "内置应用不能停用")
+            raise Conflict("BUILTIN_READONLY", t("app.builtinCannotDisable"))
         if not active:
-            self.keep(app, "停用")
+            self.keep(app, t("app.actionDisable"))
         status = Status.ACTIVE if active else Status.DISABLED
         if app.status != status:
             app.status = status
@@ -255,7 +267,7 @@ class AppCatalog:
     async def rotate_secret(self, uuid: UUID) -> tuple[App, str]:
         app = await self.get(uuid)
         self.mutable(app)
-        self.keep(app, "重置密钥")
+        self.keep(app, t("app.actionResetSecret"))
         secret = new_secret()
         app.secret_hash = hash_token(secret)
         app.secret_tail = secret[-4:]
@@ -284,13 +296,13 @@ class AppCatalog:
 
     async def op_roles(self, op_uuids: Iterable[UUID]) -> dict[UUID, builtins.list[str]]:
         out: dict[UUID, list[str]] = defaultdict(list)
-        for op_uuid, name in await self.session.execute(
-            select(RoleOperation.operation_uuid, Role.name)
+        for op_uuid, role in await self.session.execute(
+            select(RoleOperation.operation_uuid, Role)
             .join(Role, Role.uuid == RoleOperation.role_uuid)
             .where(RoleOperation.operation_uuid.in_(list(op_uuids)))
             .order_by(RoleOperation.id)
         ):
-            out[op_uuid].append(name)
+            out[op_uuid].append(role.said("name"))
         return out
 
     async def _op(self, uuid: UUID) -> Operation:
@@ -298,11 +310,16 @@ class AppCatalog:
             await self.session.execute(select(Operation).where(Operation.uuid == uuid))
         ).scalar_one_or_none()
         if op is None:
-            raise NotFound("OPERATION_NOT_FOUND", "操作不存在")
+            raise NotFound("OPERATION_NOT_FOUND", t("operation.notFound"))
         return op
 
     async def create_operation(
-        self, app_uuid: UUID, module: str, code: str, name: str
+        self,
+        app_uuid: UUID,
+        module: str,
+        code: str,
+        name: str,
+        translations: codes.Names | None = None,
     ) -> Operation:
         app = await self.get(app_uuid)
         self.mutable(app)
@@ -311,13 +328,20 @@ class AppCatalog:
         if await self.session.scalar(
             select(Operation.uuid).where(Operation.app_uuid == app.uuid, Operation.code == code)
         ):
-            raise Conflict("OP_CODE_EXISTS", "该应用已有相同操作码")
+            raise Conflict("OP_CODE_EXISTS", t("operation.codeExists"))
         sort = await self.session.scalar(
             select(func.coalesce(func.max(Operation.sort), 0) + 1).where(
                 Operation.app_uuid == app.uuid
             )
         )
-        op = Operation(app_uuid=app.uuid, module=module, code=code, name=name, sort=sort)
+        op = Operation(
+            app_uuid=app.uuid,
+            module=module,
+            code=code,
+            name=name,
+            sort=sort,
+            translations=codes.translations(translations, "module", "name"),
+        )
         self.session.add(op)
         await self.session.flush()
         record(
@@ -334,9 +358,11 @@ class AppCatalog:
         op = await self._op(uuid)
         self.mutable(await self.get(op.app_uuid))
         if "module" in data:
-            op.module = require_text(data["module"], "module", "模块", 32)
+            op.module = require_text(data["module"], "module", t("operation.module"), 32)
         if "name" in data:
-            op.name = require_text(data["name"], "name", "操作名称", 64)
+            op.name = require_text(data["name"], "name", t("operation.name"), 64)
+        if "translations" in data:
+            op.translations = codes.translations(data["translations"], "module", "name")
         record(self.session, self.actor, "operation.update", "operation", op.uuid, op.code)
         await self.session.flush()
         return op
@@ -345,7 +371,7 @@ class AppCatalog:
         op = await self._op(uuid)
         app = await self.get(op.app_uuid)
         self.mutable(app)
-        self.keep(app, "删操作码")
+        self.keep(app, t("app.actionDeleteOperation"))
         roles = (await self.op_roles([op.uuid])).get(op.uuid, [])
         if not dry_run:
             await self.session.delete(op)
@@ -380,7 +406,7 @@ class AppCatalog:
     async def _menu(self, uuid: UUID) -> Menu:
         m = (await self.session.execute(select(Menu).where(Menu.uuid == uuid))).scalar_one_or_none()
         if m is None:
-            raise NotFound("MENU_NOT_FOUND", "菜单不存在")
+            raise NotFound("MENU_NOT_FOUND", t("menu.notFound"))
         return m
 
     async def _check_menu_parent(
@@ -390,7 +416,7 @@ class AppCatalog:
             return
         parent = await self._menu(parent_uuid)
         if parent.app_uuid != app_uuid or parent.type != MenuType.DIR:
-            raise Invalid("MENU_PARENT_INVALID", "上级只能是本应用的目录")
+            raise Invalid("MENU_PARENT_INVALID", t("menu.parentInvalid"))
         rows = await self.session.execute(
             select(Menu.uuid, Menu.parent_uuid).where(Menu.app_uuid == app_uuid)
         )
@@ -399,23 +425,28 @@ class AppCatalog:
         cur: UUID | None = parent_uuid
         while cur is not None:
             if cur == self_uuid:
-                raise Invalid("MENU_PARENT_INVALID", "上级不能是自己或自己的下级")
+                raise Invalid("MENU_PARENT_INVALID", t("menu.parentIsSelf"))
             depth += 1
             cur = parents.get(cur)
         if depth + 1 > MENU_MAX_DEPTH:
-            raise Invalid("MENU_DEPTH_EXCEEDED", f"菜单最多 {MENU_MAX_DEPTH} 级")
+            raise Invalid(
+                "MENU_DEPTH_EXCEEDED",
+                t("menu.tooDeep", menu_max_depth=MENU_MAX_DEPTH),
+            )
 
     def _check_menu_fields(self, type_: str, data: dict[str, Any]) -> dict[str, Any]:
         out: dict[str, Any] = {}
         if "name" in data:
-            out["name"] = require_text(data["name"], "name", "名称", 32)
+            out["name"] = require_text(data["name"], "name", t("catalog.name"), 32)
         if "icon" in data:
             out["icon"] = (data["icon"] or "").strip()[:16] or None
+        if "translations" in data:
+            out["translations"] = codes.translations(data["translations"], "name")
         if type_ == "menu":
             if "path" in data:
                 path = (data["path"] or "").strip()
                 if not MENU_PATH_RE.match(path) or len(path) > 200:
-                    raise Invalid("VALIDATION_FAILED", "路由需以 / 开头", field="path")
+                    raise Invalid("VALIDATION_FAILED", t("menu.pathFormat"), field="path")
                 out["path"] = path
             if "is_public" in data:
                 out["is_public"] = bool(data["is_public"])
@@ -430,23 +461,25 @@ class AppCatalog:
         if exclude:
             stmt = stmt.where(Menu.uuid != exclude)
         if await self.session.scalar(stmt):
-            raise Conflict("MENU_PATH_EXISTS", "路由已被其他菜单使用")
+            raise Conflict("MENU_PATH_EXISTS", t("menu.pathExists"))
 
     async def create_menu(self, app_uuid: UUID, data: dict[str, Any]) -> Menu:
         app = await self.get(app_uuid)
         self.mutable(app)
         type_ = data.get("type")
         if type_ not in ("dir", "menu"):
-            raise Invalid("VALIDATION_FAILED", "类型只能是目录或菜单", field="type")
+            raise Invalid("VALIDATION_FAILED", t("menu.typeInvalid"), field="type")
         code = (data.get("code") or "").strip()
         if not MENU_CODE_RE.match(code):
             raise Invalid(
-                "VALIDATION_FAILED", "编码格式：小写字母开头，小写字母、数字、下划线", field="code"
+                "VALIDATION_FAILED",
+                t("menu.codeFormat"),
+                field="code",
             )
         if await self.session.scalar(
             select(Menu.uuid).where(Menu.app_uuid == app.uuid, Menu.code == code)
         ):
-            raise Conflict("MENU_CODE_EXISTS", "菜单编码已存在")
+            raise Conflict("MENU_CODE_EXISTS", t("menu.codeExists"))
         fields = self._check_menu_fields(
             type_,
             {
@@ -454,9 +487,10 @@ class AppCatalog:
                 "icon": data.get("icon"),
                 "path": data.get("path"),
                 "is_public": data.get("is_public"),
+                "translations": data.get("translations"),
             }
             if type_ == "menu"
-            else {"name": data.get("name"), "icon": data.get("icon")},
+            else {k: data.get(k) for k in ("name", "icon", "translations")},
         )
         parent_uuid = data.get("parent_uuid")
         await self._check_menu_parent(app.uuid, parent_uuid)
@@ -522,10 +556,10 @@ class AppCatalog:
         if await self.session.scalar(
             select(Menu.uuid).where(Menu.parent_uuid == menu.uuid).limit(1)
         ):
-            raise Conflict("MENU_HAS_CHILDREN", "目录下还有菜单，请先删除或移走")
+            raise Conflict("MENU_HAS_CHILDREN", t("menu.hasChildren"))
         roles = list(
             await self.session.scalars(
-                select(Role.name)
+                select(Role)
                 .join(RoleMenu, RoleMenu.role_uuid == Role.uuid)
                 .where(RoleMenu.menu_uuid == menu.uuid)
             )
@@ -540,9 +574,9 @@ class AppCatalog:
                 "menu",
                 menu.uuid,
                 f"{app.name} · {menu.name}",
-                roles=roles,
+                roles=[r.name for r in roles],
             )
-        return {"roles": roles}
+        return {"roles": [r.said("name") for r in roles]}
 
     async def data_types(self, app_uuid: UUID | None = None) -> builtins.list[DataType]:
         stmt = select(DataType).order_by(DataType.id)
@@ -552,12 +586,12 @@ class AppCatalog:
 
     async def data_types_of(self, app_uuids: Iterable[UUID]) -> builtins.list[tuple[DataType, str]]:
         rows = await self.session.execute(
-            select(DataType, App.name)
+            select(DataType, App)
             .join(App, App.uuid == DataType.app_uuid)
             .where(DataType.app_uuid.in_(list(app_uuids)))
             .order_by(DataType.id)
         )
-        return [(d, name) for d, name in rows.tuples()]
+        return [(d, app.said("name")) for d, app in rows.tuples()]
 
     async def create_data_type(
         self,
@@ -565,17 +599,19 @@ class AppCatalog:
         code: str,
         name: str,
         description: str | None,
+        translations: codes.Names | None = None,
     ) -> DataType:
         app = await self.get(app_uuid)
         self.mutable(app)
         code = data_code(code)
         if await self.session.scalar(select(DataType.uuid).where(DataType.code == code)):
-            raise Conflict("DATA_TYPE_EXISTS", "数据编码已存在")
+            raise Conflict("DATA_TYPE_EXISTS", t("dataType.exists"))
         dt = DataType(
             app_uuid=app.uuid,
             code=code,
-            name=require_text(name, "name", "名称", 32),
+            name=require_text(name, "name", t("catalog.name"), 32),
             description=describe(description),
+            translations=codes.translations(translations, "name", "description"),
         )
         self.session.add(dt)
         await self.session.flush()
@@ -594,25 +630,30 @@ class AppCatalog:
             await self.session.execute(select(DataType).where(DataType.uuid == uuid))
         ).scalar_one_or_none()
         if dt is None:
-            raise NotFound("DATA_TYPE_NOT_FOUND", "数据编码不存在")
+            raise NotFound("DATA_TYPE_NOT_FOUND", t("dataType.notFound"))
         return dt
 
     async def update_data_type(self, uuid: UUID, data: dict[str, Any]) -> DataType:
         dt = await self._data_type(uuid)
         if "name" in data:
-            dt.name = require_text(data["name"], "name", "名称", 32)
+            dt.name = require_text(data["name"], "name", t("catalog.name"), 32)
         if "description" in data:
             dt.description = describe(data["description"])
+        if "translations" in data:
+            dt.translations = codes.translations(data["translations"], "name", "description")
         await self.session.flush()
         return dt
 
     async def delete_data_type(self, uuid: UUID, in_use: int) -> None:
         dt = await self._data_type(uuid)
-        self.keep(await self.get(dt.app_uuid), "删数据编码")
+        self.keep(await self.get(dt.app_uuid), t("app.actionDeleteDataType"))
         if in_use:
             raise Conflict(
                 "DATA_TYPE_IN_USE",
-                f"还有 {in_use} 条数据使用该编码，应用删除数据并调用清理接口后才能删除",
+                t(
+                    "dataType.inUse",
+                    in_use=in_use,
+                ),
                 count=in_use,
             )
         await self.session.delete(dt)

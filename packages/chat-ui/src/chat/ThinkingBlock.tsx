@@ -3,6 +3,7 @@
 import { Icon } from "@atlas/ui";
 import { useEffect, useRef, useState } from "react";
 
+import { t } from "../i18n";
 import { useElapsed } from "../lib/elapsed";
 import { thinkingDuration } from "../lib/format";
 import type { ThinkingBlock as Block } from "../lib/run-reducer";
@@ -25,12 +26,12 @@ export function ThinkingBlock({ block, live }: { block: Block; live: boolean }) 
     if (el && active) el.scrollTop = el.scrollHeight;
   }, [block.text, active, open]);
 
-  const title = active ? `正在思考… ${seconds(elapsed)} 秒` : `已思考 ${thinkingDuration(block.durationMs)}`;
+  const title = active ? t("thinking.activeFor", { elapsed: seconds(elapsed) }) : t("thinking.done", { duration: thinkingDuration(block.durationMs) });
   const icon = active ? <span className={styles.spin} /> : <Icon name="spark" size={14} />;
   if (!hasText) {
     return (
       <div className={styles.thinking}>
-        <div className={styles.thinkingHead} title={block.redacted ? "这个模型没有返回思考内容" : undefined}>
+        <div className={styles.thinkingHead} title={block.redacted ? t("thinking.redacted") : undefined}>
           {icon}
           <span>{title}</span>
         </div>
@@ -67,8 +68,8 @@ export function ThinkingWait({ sinceMs, thinkingOff }: { sinceMs: number; thinki
     <div className={styles.thinkingWait} role="status">
       <span className={styles.spin} />
       <span>
-        {thinkingOff ? "正在生成…" : "正在思考…"}
-        {secs >= 1 ? ` ${secs} 秒` : ""}
+        {thinkingOff ? t("thinking.generating") : t("thinking.active")}
+        {secs >= 1 ? t("thinking.seconds", { secs }) : ""}
       </span>
     </div>
   );

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Dataset
 from ..errors import Forbidden, NotFound
+from ..i18n import t
 from .auth import Principal
 from .perms import DataPermissions
 
@@ -57,11 +58,11 @@ class DatasetAccess:
 
     def require_write(self) -> None:
         if not self.can_write:
-            raise Forbidden("没有修改该知识库的权限")
+            raise Forbidden(t("access.cannotEdit"))
 
     def require_admin(self) -> None:
         if not self.is_admin:
-            raise Forbidden("只有知识库所有者可以执行该操作")
+            raise Forbidden(t("access.ownerOnly"))
 
 
 class AccessControl:
@@ -88,7 +89,7 @@ class AccessControl:
         found = await self.accesses(session, dataset_uuids, p)
         out = [a for u in dict.fromkeys(dataset_uuids) if (a := found.get(u)) and a.can_read]
         if len(out) != len(set(dataset_uuids)):
-            raise NotFound("知识库不存在")
+            raise NotFound(t("base.missing"))
         return out
 
     async def dataset(

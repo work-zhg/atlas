@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access import Level, UserCenterGateway
 from ..errors import NotFound
+from ..i18n import t
 from ..repo import RepoHost
 from .model import GitMembers, InheritedRole, MemberRow, RoleSync, SyncIssue
 from .repository import SyncRepository
@@ -43,7 +44,7 @@ class MemberService:
                 m.subject_uid,
                 people[uid]["name"] if (uid := str(m.subject_uid)) in people else uid,
                 m.wanted is None,
-                m.error,
+                m.problem,
             )
             for m in rows
         ]
@@ -82,7 +83,7 @@ class MemberService:
 
     async def _known(self, project: UUID, grant_id: str) -> None:
         if all(m.grant_id != grant_id for m in await self.members(project)):
-            raise NotFound("MEMBER_NOT_FOUND", "没有这条成员授权，可能已经移除了")
+            raise NotFound("MEMBER_NOT_FOUND", t("member.grantMissing"))
 
     async def change(self, project: UUID, grant_id: str, level: Level, *, operator: str) -> None:
         await self._known(project, grant_id)

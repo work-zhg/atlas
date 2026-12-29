@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from atlas_base import utcnow
+from atlas_base import dump_text, utcnow
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
@@ -16,6 +16,7 @@ from ..configs import ConfigService, Definition
 from ..configs.compile import alert_labels, tree
 from ..db.session import Sessions
 from ..errors import Conflict, MonitoringError, NotFound
+from ..i18n import t
 from ..metrics import (
     MetricStore,
     PrometheusClient,
@@ -95,7 +96,9 @@ class AlertService:
                         index_elements=[Alert.open_key],
                         set_={
                             "resolved_at": None,
+                            "name_text": stmt.excluded.name_text,
                             "summary": stmt.excluded.summary,
+                            "summary_text": stmt.excluded.summary_text,
                             "suppressed": stmt.excluded.suppressed,
                         },
                     )
@@ -251,9 +254,9 @@ class AlertService:
         async with self._sessions() as s:
             rows = [*await s.scalars(select(Alert).where(Alert.alert_uuid.in_(alert_uuids)))]
         if len(rows) != len(set(alert_uuids)):
-            raise NotFound("ALERT_NOT_FOUND", "告警不存在")
+            raise NotFound("ALERT_NOT_FOUND", t("alert.missing"))
         if any(r.ended_at for r in rows):
-            raise Conflict("ALERT_ENDED", "告警已恢复，无需静默")
+            raise Conflict("ALERT_ENDED", t("alert.alreadyResolved"))
         return rows
 
     async def current(self) -> list[Alert]:
@@ -268,7 +271,11 @@ class AlertService:
     ) -> tuple[list[Alert], int]:
         stmt = select(Alert).where(Alert.ended_at.is_not(None), Alert.started_at >= since)
         if search:
-            stmt = stmt.where(Alert.name.icontains(search, autoescape=True))
+            others = Alert.name_text["others"].as_string()
+            stmt = stmt.where(
+                Alert.name.icontains(search, autoescape=True)
+                | others.icontains(search, autoescape=True)
+            )
         async with self._sessions() as s:
             total = await s.scalar(select(func.count()).select_from(stmt.subquery()))
             rows = await s.scalars(
@@ -285,6 +292,7 @@ def _recognize(one: Incoming, live: dict[UUID, Definition]) -> _Seen | None:
     common = {
         "started_at": one.started_at,
         "summary": one.summary,
+        "summary_text": dump_text(one.summary),
         "values": {},
         "suppressed": one.suppressed,
         "recovery_told": False,
@@ -294,7 +302,15 @@ def _recognize(one: Incoming, live: dict[UUID, Definition]) -> _Seen | None:
         kind = AlertKind.BASE.value
         blank = {"config_uuid": None, "rule_id": None}
         return _Seen(
-            f"{kind}:{key}", {**common, **blank, "kind": kind, "name": name, "labels": one.labels}
+            f"{kind}:{key}",
+            {
+                **common,
+                **blank,
+                "kind": kind,
+                "name": name,
+                "name_text": dump_text(one.title),
+                "labels": one.labels,
+            },
         )
     try:
         config_uuid = UUID(one.labels.get("config", ""))
@@ -313,6 +329,7 @@ def _recognize(one: Incoming, live: dict[UUID, Definition]) -> _Seen | None:
             **common,
             "kind": AlertKind.BUSINESS.value,
             "name": definition.name,
+            "name_text": None,
             "config_uuid": config_uuid,
             "rule_id": rule_id,
             "labels": labels,

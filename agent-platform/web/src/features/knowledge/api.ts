@@ -21,6 +21,7 @@ import type {
 import { PAGE_SIZE } from "@atlas/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { t } from "@/i18n";
 import { http, knowledgeHttp } from "@/lib/http";
 import { saveFile } from "@atlas/web-core";
 
@@ -259,36 +260,36 @@ export const kbApi = {
 };
 
 export const STATUS_LABEL: Record<DocumentOut["indexing_status"], { label: string; color: string }> = {
-  waiting: { label: "排队中", color: "default" },
-  parsing: { label: "解析中", color: "processing" },
-  splitting: { label: "分段中", color: "processing" },
-  indexing: { label: "建索引", color: "processing" },
-  completed: { label: "可用", color: "success" },
-  error: { label: "失败", color: "error" },
-  paused: { label: "已暂停", color: "warning" },
+  waiting: { label: t("common.queued"), color: "default" },
+  parsing: { label: t("indexing.parsing"), color: "processing" },
+  splitting: { label: t("indexing.segmenting"), color: "processing" },
+  indexing: { label: t("indexing.indexing"), color: "processing" },
+  completed: { label: t("route.ok"), color: "success" },
+  error: { label: t("common.failed"), color: "error" },
+  paused: { label: t("indexing.paused"), color: "warning" },
 };
 
 export const VISIBILITY_LABEL: Record<Visibility, string> = {
-  public: "公有",
-  private: "私有",
+  public: t("key.public"),
+  private: t("key.private"),
 };
 
 export const DOC_FORM_LABEL: Record<DocForm, string> = {
-  hierarchical_model: "按章节",
-  text_model: "按段落",
+  hierarchical_model: t("docForm.section"),
+  text_model: t("dataset.byParagraph"),
 };
 
 export const LEVEL_LABEL: Record<LevelName, string> = {
-  NONE: "无权限",
-  READ: "只读",
-  WRITE: "可编辑",
-  OWNER: "所有者",
+  NONE: t("common.noPermission"),
+  READ: t("common.readOnly"),
+  WRITE: t("level.write"),
+  OWNER: t("access.owner"),
 };
 
 export const METHOD_LABEL: Record<SearchMethod, string> = {
-  semantic_search: "语义检索",
-  full_text_search: "全文检索",
-  hybrid_search: "混合检索",
+  semantic_search: t("searchMethod.semantic"),
+  full_text_search: t("searchMethod.fullText"),
+  hybrid_search: t("searchMethod.hybrid"),
 };
 
 export function pathLabel(path: string[] | null | undefined): string {

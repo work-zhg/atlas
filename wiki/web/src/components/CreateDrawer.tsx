@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { App, Form } from "antd";
 import { useRouter } from "next/navigation";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { type RepoRef, useRepoPreview } from "@/lib/hooks";
 import { fileHref } from "@/lib/paths";
@@ -22,8 +23,8 @@ interface Fields extends ProjectFields {
 
 const EMPTY: Fields = { name: "", description: "", visibility: "public", source: "new" };
 const SOURCES: { value: Source; title: string; note: string }[] = [
-  { value: "new", title: "新建仓库", note: "在平台 Git 服务中创建" },
-  { value: "existing", title: "已有仓库", note: "使用已接入的代码仓库" },
+  { value: "new", title: t("repo.new"), note: t("repo.newNote") },
+  { value: "existing", title: t("repo.existing"), note: t("repo.existingNote") },
 ];
 
 export function CreateDrawer({ onClose }: { onClose: () => void }) {
@@ -45,14 +46,14 @@ export function CreateDrawer({ onClose }: { onClose: () => void }) {
     onError: (e) => message.error(errorText(e)),
   });
   return (
-    <FormDrawer title="新建项目" okText="创建" busy={create.isPending} disabled={unusable} onClose={onClose} onSubmit={form.submit}>
+    <FormDrawer title={t("project.new")} okText={t("common.create")} busy={create.isPending} disabled={unusable} onClose={onClose} onSubmit={form.submit}>
       <Form form={form} layout="vertical" initialValues={EMPTY} onFinish={(fields) => create.mutate(fields)}>
         <ProjectFieldItems />
-        <Form.Item name="source" label="仓库">
-          <Choice label="仓库" options={SOURCES} />
+        <Form.Item name="source" label={t("repo.repo")}>
+          <Choice label={t("repo.repo")} options={SOURCES} />
         </Form.Item>
         {existing && (
-          <Form.Item name="repo" label="选择仓库" rules={[{ required: true, message: "请选择仓库" }]}>
+          <Form.Item name="repo" label={t("repo.choose")} rules={[{ required: true, message: t("repo.enter") }]}>
             <RepoPicker visibility={visibility} />
           </Form.Item>
         )}

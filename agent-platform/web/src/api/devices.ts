@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { ProjectList } from "@atlas/api-types/agent";
+import { t } from "@/i18n";
 import { http } from "@/lib/http";
 
 export type {
@@ -89,12 +90,12 @@ export function useDeviceDir(threadId: string, path: string, enabled: boolean) {
 export function deviceStatusText(status: string | undefined): string {
   switch (status) {
     case "online":
-      return "在线";
+      return t("device.online");
     case "offline":
-      return "不在线";
+      return t("device.offline");
     case "revoked":
-      return "已吊销";
+      return t("device.revoked");
     default:
-      return "状态未知";
+      return t("device.unknown");
   }
 }

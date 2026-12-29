@@ -1,20 +1,21 @@
+import { t } from "./i18n";
 import type { InstanceJobOut } from "./api";
 
 export function seconds(s: number): string {
-  if (s >= 3600 && s % 3600 === 0) return `${s / 3600} 小时`;
-  if (s >= 60 && s % 60 === 0) return `${s / 60} 分钟`;
-  return `${Number(s.toFixed(2))} 秒`;
+  if (s >= 3600 && s % 3600 === 0) return t("time.hours", { value: s / 3600 });
+  if (s >= 60 && s % 60 === 0) return t("time.minutes", { value: s / 60 });
+  return t("time.seconds", { value: Number(s.toFixed(2)) });
 }
 
 export function schedule(job: Pick<InstanceJobOut, "every" | "jitter">): string {
-  return job.jitter > 0 ? `每 ${seconds(job.every)} ± ${seconds(job.jitter)}` : `每 ${seconds(job.every)}`;
+  return job.jitter > 0 ? t("job.everyWithJitter", { every: seconds(job.every), jitter: seconds(job.jitter) }) : t("job.every", { every: seconds(job.every) });
 }
 
 export function duration(s: number): string {
-  if (s < 1) return `${Math.round(s * 1000)} 毫秒`;
-  if (s < 60) return `${s.toFixed(1)} 秒`;
+  if (s < 1) return t("time.milliseconds", { value: Math.round(s * 1000) });
+  if (s < 60) return t("time.seconds", { value: s.toFixed(1) });
   const m = Math.floor(s / 60);
-  return `${m} 分 ${Math.round(s - m * 60)} 秒`;
+  return t("time.minutesSeconds", { minutes: m, seconds: Math.round(s - m * 60) });
 }
 
 export function clock(iso: string): string {

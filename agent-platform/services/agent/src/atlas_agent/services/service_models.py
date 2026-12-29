@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import ServiceModel
 from ..errors import InvalidReference
+from ..i18n import t
 from ..notices import SERVICE_MODEL_CHANGED
 from ..providers.llm.model_platform import ClientKey, ModelPlatformClient, ModelPlatformUnavailable
 from ..repositories.service_model import (
@@ -44,23 +45,24 @@ class Purpose:
 
 
 PURPOSES: dict[str, Purpose] = {
-    "title": Purpose("会话标题", "session-title", "标题用第一句话截断"),
-    "memory_backfill": Purpose("记忆补记", "memory-backfill", "对话里没记下的偏好不会补记"),
-    "approval_judge": Purpose(
-        "自动模式判断器", "approval-judge", "自动模式下要判断的操作一律转人工确认"
-    ),
+    "title": Purpose(t("purpose.title"), "session-title", t("purpose.titleWithout")),
+    "memory_backfill": Purpose(t("purpose.memory"), "memory-backfill", t("purpose.memoryWithout")),
+    "approval_judge": Purpose(t("purpose.judge"), "approval-judge", t("purpose.judgeWithout")),
 }
 SERVICE_CLIENT_TYPE = "Service"
 
 
 def binding_problem(key: ClientKey | None, binding: ServiceModel) -> str | None:
     if key is None:
-        return f"模型管理平台上没有客户端 Key {binding.client_type}:{binding.client_code}"
+        return t("purpose.noKey", client_type=binding.client_type, client_code=binding.client_code)
     if (why := key.problem()) is not None:
         return why
     if not key.allows(binding.model):
-        return (
-            f"客户端 Key {binding.client_type}:{binding.client_code} 没有分配模型 {binding.model}"
+        return t(
+            "purpose.modelNotInKey",
+            client_type=binding.client_type,
+            client_code=binding.client_code,
+            model=binding.model,
         )
     return None
 
@@ -87,10 +89,10 @@ def _view(
     p = PURPOSES[purpose]
     fixed = (purpose, p.name, p.without, SERVICE_CLIENT_TYPE, p.client_code)
     if row is None:
-        return ServiceModelView(*fixed, None, None, None, False, "还没有配置")
+        return ServiceModelView(*fixed, None, None, None, False, t("purpose.notSet"))
     key = keys[row.client_type, row.client_code]
     problem = (
-        f"模型管理平台暂时不可用：{key}"
+        t("model.platformDown", reason=key)
         if isinstance(key, ModelPlatformUnavailable)
         else binding_problem(key, row)
     )
@@ -142,7 +144,7 @@ class ServiceModelService:
     ) -> builtins.list[ServiceModelView]:
         for purpose in purposes:
             if purpose not in PURPOSES:
-                raise InvalidReference(f"不认识的用途：{purpose}", purpose=purpose)
+                raise InvalidReference(t("purpose.unknown", purpose=purpose), purpose=purpose)
         key = await ModelPlatformClient(self._settings).current_key(client_type, client_code)
         rows = {
             purpose: ServiceModel(
@@ -155,7 +157,7 @@ class ServiceModelService:
             for purpose in purposes
         }
         if rows and (problem := binding_problem(key, next(iter(rows.values())))) is not None:
-            raise InvalidReference(f"现在还用不了：{problem}。请先在模型管理平台上配好")
+            raise InvalidReference(t("purpose.notReady", problem=problem))
         await self._repo.save(rows.values())
         for purpose in rows:
             self._notices.after_commit(self._s, SERVICE_MODEL_CHANGED, purpose)

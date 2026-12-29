@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from atlas_engine.contracts import APPROVAL_MODES, ApprovalMode, InvalidSpec
 from atlas_engine.contracts.tool_names import ASK_USER_QUESTION, CLI_BUILTIN_TOOLS, SUBAGENT_TOOL
+from atlas_engine.i18n import t
 
 Provider = Literal["anthropic", "openai"]
 
@@ -21,7 +22,7 @@ class ModelSpec:
 
     def validate(self) -> None:
         if self.max_output_tokens <= 0:
-            raise InvalidSpec("max_output_tokens 必须为正数")
+            raise InvalidSpec(t("spec.maxOutput"))
 
 
 def resolve_summarizer_model(configured: str | None, agent_model: str) -> str:
@@ -43,17 +44,15 @@ class CompactionSpec:
 
     def validate(self) -> None:
         if not 0 < self.target_ratio < self.trigger_ratio < 1:
-            raise InvalidSpec(
-                "必须满足 0 < target_ratio < trigger_ratio < 1（一次压够，避免抖动击穿缓存）"
-            )
+            raise InvalidSpec(t("spec.compactionRatios"))
         if not 0 < self.clear_ratio <= self.trigger_ratio <= self.warn_ratio < 1:
-            raise InvalidSpec("必须满足 0 < clear_ratio ≤ trigger_ratio ≤ warn_ratio < 1")
+            raise InvalidSpec(t("spec.clearRatios"))
         if self.keep_recent_turns < 1:
-            raise InvalidSpec("keep_recent_turns 至少为 1")
+            raise InvalidSpec(t("spec.keepTurns"))
         if self.keep_recent_tool_results < 0 or self.restore_files < 0:
-            raise InvalidSpec("keep_recent_tool_results / restore_files 不能为负")
+            raise InvalidSpec(t("spec.keepResults"))
         if not 0 < self.attachment_budget_ratio <= 0.5:
-            raise InvalidSpec("attachment_budget_ratio 须在 (0, 0.5] 之间")
+            raise InvalidSpec(t("spec.attachmentRatio"))
 
 
 @dataclass(frozen=True)
@@ -72,17 +71,15 @@ class ApprovalSpec:
     def validate(self) -> None:
         unknown = [m for m in self.allowed_modes if m not in APPROVAL_MODES]
         if unknown or not self.allowed_modes:
-            raise InvalidSpec(
-                "allowed_modes 至少要有一个，且只能取 plan / manual / auto", modes=unknown
-            )
+            raise InvalidSpec(t("spec.modes"), modes=unknown)
         if self.default_mode not in self.allowed_modes:
             raise InvalidSpec(
-                "默认审批模式必须在允许的模式里",
+                t("spec.defaultMode"),
                 default_mode=self.default_mode,
                 allowed_modes=list(self.allowed_modes),
             )
         if not self.execution_modes():
-            raise InvalidSpec("只允许规划模式时计划无法执行，至少再允许手动或自动")
+            raise InvalidSpec(t("spec.planOnly"))
 
     def resolve(self, requested: str | None) -> ApprovalMode:
         for mode in self.allowed_modes:
@@ -149,16 +146,16 @@ class CliSpec:
     def validate(self) -> None:
         if not self.on_device:
             if self.model_source != "platform":
-                raise InvalidSpec("会话 Pod 里的 CLI 没有本机登录：模型来源只能是平台模型")
+                raise InvalidSpec(t("spec.podNoLogin"))
             return
         if self.image:
-            raise InvalidSpec("本机 CLI 不用镜像：用的是电脑上装好的 CLI", image=self.image)
+            raise InvalidSpec(t("spec.deviceNoImage"), image=self.image)
         project = PurePosixPath(self.default_project_dir.strip() or ".")
         if project == PurePosixPath("."):
-            raise InvalidSpec("本机 CLI 要配默认项目地址（如 ~/atlas-projects）")
+            raise InvalidSpec(t("spec.deviceProjectRequired"))
         if not (project.is_absolute() or project.parts[0] == "~") or ".." in project.parts:
             raise InvalidSpec(
-                "默认项目地址要写成绝对路径或 ~/ 下的路径，不能含 ..",
+                t("spec.deviceProjectPath"),
                 default_project_dir=self.default_project_dir,
             )
 
@@ -210,7 +207,7 @@ class KnowledgeSpec:
 
     def validate(self) -> None:
         if self.scope == "selected" and len(self.set_ids) > MAX_KNOWLEDGE_SETS:
-            raise InvalidSpec(f"一个智能体最多选 {MAX_KNOWLEDGE_SETS} 个知识集")
+            raise InvalidSpec(t("spec.tooManyCollections", max_knowledge_sets=MAX_KNOWLEDGE_SETS))
 
 
 @dataclass(frozen=True)
@@ -246,34 +243,33 @@ class AgentSpec:
         self.knowledge.validate()
         self.approval.validate()
         if self.kind == "cli" and self.cli is None:
-            raise InvalidSpec("kind='cli' 必须提供 cli（cli_type / adapter / image）")
+            raise InvalidSpec(t("spec.cliRequired"))
         if self.cli is not None:
             self.cli.validate()
         if self.kind == "cli" and self.sandbox != SandboxSpec():
-            raise InvalidSpec("acp agent 不用 sandbox 配置：Pod 镜像在 cli.image 里配")
+            raise InvalidSpec(t("spec.cliNoSandbox"))
         if self.kind == "cli" and any(
             not name.startswith("mcp:") and name not in CLI_BUILTIN_TOOLS
             for name in self.tool_names
         ):
             raise InvalidSpec(
-                "acp agent 只能配 mcp:* 工具和图表；文件与命令工具由 CLI 自带",
+                t("spec.cliTools"),
                 tool_names=sorted(self.tool_names),
             )
         for sub in self.subagents:
             sub.model.validate()
         names = [s.name for s in self.subagents]
         if len(names) != len(set(names)):
-            raise InvalidSpec("子智能体名称必须唯一", names=names)
+            raise InvalidSpec(t("spec.subagentNames"), names=names)
         if self.kind == "cli" and self.subagents:
             raise InvalidSpec(
-                "acp agent 不能配置子智能体：task 工具装在图上，而 acp 不建图。"
-                "要让 CLI 调别的东西，用 mcp:* ",
+                t("spec.cliNoSubagents"),
                 subagents=[s.name for s in self.subagents],
             )
         for sub in self.subagents:
             if sub.kind == "cli" and sub.cli is None:
                 raise InvalidSpec(
-                    f"子智能体 {sub.name!r} 的 kind='cli' 但缺少 cli 配置",
+                    t("spec.subagentCli", sub_name=repr(sub.name)),
                     subagent=sub.name,
                 )
             if sub.cli is not None:
@@ -284,7 +280,7 @@ def spec_for_subagent(parent: AgentSpec, name: str) -> AgentSpec:
     sub = parent.subagent(name)
     if sub is None:
         raise InvalidSpec(
-            f"智能体 {parent.slug!r} 没有名为 {name!r} 的子智能体",
+            t("spec.subagentMissing", slug=repr(parent.slug), name=repr(name)),
             agent=parent.slug,
             subagent=name,
         )

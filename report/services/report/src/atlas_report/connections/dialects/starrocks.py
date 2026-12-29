@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any, ClassVar
 
+from ...i18n import t
 from ..model import ConnectionSpec, DbKind
 from .base import DbError, DbErrorKind, SqlWriter
 from .mysql import BUCKETS, MySqlProtocolDialect, MySqlWriter
@@ -64,7 +65,7 @@ class StarRocksDialect(MySqlProtocolDialect):
         m = _LOST_COLUMN.search(msg)
         if m:
             column = m[1].split(".")[-1].strip("`")
-            return DbError(DbErrorKind.MISSING_COLUMN, f"字段不存在：{msg}", column=column)
+            return DbError(DbErrorKind.MISSING_COLUMN, t("db.noColumn", msg=msg), column=column)
         if _LOST_DATABASE.search(msg):
-            return DbError(DbErrorKind.NO_DATABASE, f"数据库不存在：{msg}")
+            return DbError(DbErrorKind.NO_DATABASE, t("db.noDatabase", msg=msg))
         return super().translate(exc)

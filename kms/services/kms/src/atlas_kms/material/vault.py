@@ -5,10 +5,11 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
-from atlas_base import utcnow
+from atlas_base import said, utcnow
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..errors import Unavailable
+from ..i18n import t
 from .models import KeyMaterial, WrappedMaterial
 from .repository import MaterialRepository
 from .rootkeys import RootKey, RootKeyring, RootKeyringError
@@ -80,18 +81,18 @@ class MaterialVault:
             return hit
         row = await self.repo.get(key_uuid, version)
         if row is None:
-            raise Unavailable("MATERIAL_MISSING", "这个版本的材料不见了")
+            raise Unavailable("MATERIAL_MISSING", t("material.missing"))
         root = self.keyring.get(row.root_id)
         if root is None:
             raise Unavailable(
                 "ROOT_KEY_MISSING",
-                f"包这份材料的根密钥 {row.root_id} 不在根密钥文件里",
+                t("material.rootMissing", root_id=row.root_id),
                 root_id=row.root_id,
             )
         try:
             material = self._open(root, row)
         except RootKeyringError as exc:
-            raise Unavailable("MATERIAL_UNWRAP_FAILED", str(exc)) from exc
+            raise Unavailable("MATERIAL_UNWRAP_FAILED", said(exc)) from exc
         self.cache.put(key_uuid, version, material)
         return material
 
@@ -111,7 +112,7 @@ class MaterialVault:
             if old is None:
                 raise Unavailable(
                     "ROOT_KEY_MISSING",
-                    f"根密钥 {row.root_id} 不在文件里，它包的材料没法重新包",
+                    t("material.cannotRewrap", root_id=row.root_id),
                     root_id=row.root_id,
                 )
             aad = WrappedMaterial.aad(row.key_uuid, row.version)

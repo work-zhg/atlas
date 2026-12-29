@@ -21,6 +21,10 @@ def chromium_binary() -> str:
     raise FileNotFoundError(f"找不到浏览器（ATLAS_BROWSER_CHROMIUM、{'、'.join(BROWSERS)}）")
 
 
+def _locale() -> str:
+    return os.environ.get("ATLAS_LOCALE") or "zh-CN"
+
+
 def _flag(name: str, default: bool) -> bool:
     raw = os.environ.get(name)
     return default if raw is None else raw.strip() not in ("", "0", "false", "no")
@@ -35,6 +39,7 @@ class ProcessSpec:
     cdp_port: int = CDP_PORT
     ws_port: int = VIEW_PORT
     chromium: str = field(default_factory=chromium_binary)
+    locale: str = field(default_factory=_locale)
     no_sandbox: bool = field(default_factory=lambda: _flag("ATLAS_BROWSER_NO_SANDBOX", True))
     vnc_unix: bool = field(default_factory=lambda: _flag("ATLAS_BROWSER_VNC_UNIX", False))
 
@@ -59,7 +64,7 @@ class ProcessSpec:
             "--no-default-browser-check",
             "--disable-features=Translate,MediaRouter",
             "--password-store=basic",
-            "--lang=zh-CN",
+            f"--lang={self.locale}",
             f"--window-size={w},{h}",
             "--window-position=0,0",
             "about:blank",
@@ -110,4 +115,5 @@ class ProcessSpec:
     def env(self) -> dict[str, str]:
         env = {k: v for k, v in os.environ.items() if k != "ATLAS_BROWSER_VIEW_KEY"}
         env["DISPLAY"] = self.display
+        env["LANGUAGE"] = self.locale.replace("-", "_")
         return env

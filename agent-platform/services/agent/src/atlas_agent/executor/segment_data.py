@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from atlas_base import SOURCE_LOCALE
 from atlas_engine.contracts.messages import StoredMessage
 from atlas_engine.contracts.spec import AgentSpec
 
@@ -45,6 +46,8 @@ class Segment:
     compaction_failures: int = 0
     models: RunModels | None = None
     knowledge: TurnKnowledge | None = None
+    locale: str = SOURCE_LOCALE
+    timezone: str | None = None
 
     @property
     def thread_id(self) -> UUID:

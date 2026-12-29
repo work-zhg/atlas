@@ -7,6 +7,7 @@ from uuid import UUID
 
 from atlas_base import utcnow, uuid7
 
+from ...i18n import t
 from ..base.lifecycle.spec import CreateSpec
 
 __all__ = [
@@ -154,9 +155,18 @@ class QuotaPolicy:
             return
         count = sum(1 for s in account.sandboxes if s.status.counted())
         if count >= limit:
-            who = "这个数字员工" if subject is Subject.AGENT else ""
             raise QuotaExceeded(
-                f"{who}已有 {count} 个沙箱 / 会话 Pod（上限 {limit}），先关掉一些旧会话再试"
+                t(
+                    "sandbox.quotaAgent",
+                    count=count,
+                    limit=limit,
+                )
+                if subject is Subject.AGENT
+                else t(
+                    "sandbox.quotaYou",
+                    count=count,
+                    limit=limit,
+                )
             )
 
 

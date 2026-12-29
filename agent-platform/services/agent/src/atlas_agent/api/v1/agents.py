@@ -10,6 +10,7 @@ from ...auth.agent_access import edit_level
 from ...auth.authz import PrincipalDep, require
 from ...deps import AgentServiceDep, CurrentUserDep, ThreadServiceDep
 from ...errors import NotFound
+from ...i18n import t
 from ...schemas.agent import (
     AgentArchivedOut,
     AgentBatchIn,
@@ -96,10 +97,10 @@ async def get_default_agent(
     """
     agent_id = await request.app.state.tenant_settings.default_agent()
     if agent_id is None:
-        raise NotFound("没有设置默认智能体")
+        raise NotFound(t("agent.noDefault"))
     agent = await service.get(agent_id, principal=principal)
     if agent.status != "enabled":
-        raise NotFound("默认智能体还没有启用")
+        raise NotFound(t("agent.defaultDisabled"))
     return agent
 
 

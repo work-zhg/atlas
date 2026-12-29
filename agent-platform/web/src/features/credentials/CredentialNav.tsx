@@ -4,6 +4,7 @@ import { Icon } from "@atlas/ui";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { t } from "@/i18n";
 import { ownerHref, useCredentialOwners } from "@/api/credentials";
 import styles from "@/components/shell/shell.module.css";
 
@@ -13,10 +14,10 @@ export function CredentialNav() {
   if (!data) return null;
   return (
     <div className={styles.siderTop} style={{ paddingTop: 0 }}>
-      <div className={`${styles.histGroup} ${styles.label}`}>数字员工 · 我是所有者的</div>
+      <div className={`${styles.histGroup} ${styles.label}`}>{t("credential.ownedEmployees")}</div>
       {data.agents.length === 0 && (
         <div className={`${styles.histGroup} ${styles.label}`} style={{ paddingTop: 0 }}>
-          你还不是任何数字员工的所有者
+          {t("credential.noOwnedEmployees")}
         </div>
       )}
       {data.agents.map((a) => {
@@ -38,15 +39,15 @@ export function CredentialNav() {
       })}
       {data.shared.can_manage && (
         <>
-          <div className={`${styles.histGroup} ${styles.label}`}>共享</div>
+          <div className={`${styles.histGroup} ${styles.label}`}>{t("credential.sharedMark")}</div>
           <Link
             href="/credentials/shared"
             className={styles.item}
             aria-current={pathname === "/credentials/shared" ? "page" : undefined}
-            title="共享凭据"
+            title={t("credential.shared")}
           >
             <Icon name="users" size={16} />
-            <span className={styles.label}>共享凭据</span>
+            <span className={styles.label}>{t("credential.shared")}</span>
           </Link>
         </>
       )}

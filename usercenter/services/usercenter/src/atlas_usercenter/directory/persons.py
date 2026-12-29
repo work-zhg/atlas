@@ -22,6 +22,7 @@ from ..common import (
 )
 from ..db.models import Credential, Dept, User
 from ..errors import Conflict, Invalid, NotFound
+from ..i18n import t
 from ..kernel.audit import Actor, mask_email, mask_phone, record
 from ..kernel.tenancy import current_tenant
 from ..states import PersonStatus, Status, UserType
@@ -99,7 +100,7 @@ class PersonService:
         if dept_uuid is not None:
             path = await self.session.scalar(select(Dept.path).where(Dept.uuid == dept_uuid))
             if path is None:
-                raise NotFound("DEPT_NOT_FOUND", "部门不存在")
+                raise NotFound("DEPT_NOT_FOUND", t("dept.notFound"))
             base = base.join(Dept, Dept.uuid == User.dept_uuid).where(Dept.path.like(path + "%"))
         if q:
             like = f"%{q.strip().lower()}%"
@@ -140,13 +141,13 @@ class PersonService:
     ) -> dict[str, Any]:
         out: dict[str, Any] = {}
         if creating or "name" in data:
-            out["name"] = require_text(data.get("name"), "name", "姓名", 32)
+            out["name"] = require_text(data.get("name"), "name", t("user.name"), 32)
         if creating:
             account = (data.get("account") or "").strip()
             if not ACCOUNT_RE.match(account):
                 raise Invalid(
                     "VALIDATION_FAILED",
-                    "账号格式不正确：小写字母、数字、点、下划线，3–32 位",
+                    t("account.format"),
                     field="account",
                 )
             out["account"] = account
@@ -155,16 +156,16 @@ class PersonService:
         elif creating or "email" in data:
             email = (data.get("email") or "").strip().lower()
             if not EMAIL_RE.match(email) or len(email) > 128:
-                raise Invalid("VALIDATION_FAILED", "邮箱格式不正确", field="email")
+                raise Invalid("VALIDATION_FAILED", t("user.emailFormat"), field="email")
             out["email"] = email
         if "phone" in data:
             phone = (data.get("phone") or "").strip() or None
             if phone and not PHONE_RE.match(phone):
-                raise Invalid("VALIDATION_FAILED", "手机格式不正确（11 位手机号）", field="phone")
+                raise Invalid("VALIDATION_FAILED", t("user.phoneFormat"), field="phone")
             out["phone"] = phone
         if creating or "dept_uuid" in data:
             if not data.get("dept_uuid"):
-                raise Invalid("VALIDATION_FAILED", "请选择部门", field="dept_id")
+                raise Invalid("VALIDATION_FAILED", t("user.chooseDept"), field="dept_id")
             out["dept_uuid"] = data["dept_uuid"]
         return out
 
@@ -195,7 +196,7 @@ class PersonService:
             await self.session.execute(select(Dept).where(Dept.uuid == dept_uuid))
         ).scalar_one_or_none()
         if dept is None:
-            raise Invalid("DEPT_NOT_FOUND", "部门不存在", field="dept_id")
+            raise Invalid("DEPT_NOT_FOUND", t("dept.notFound"), field="dept_id")
         return dept
 
     async def _check_quota(self) -> None:
@@ -212,7 +213,7 @@ class PersonService:
             .where(User.status == Status.ACTIVE, User.user_type == UserType.HUMAN)
         )
         if int(active or 0) >= quota:
-            raise Conflict("TENANT_QUOTA_EXCEEDED", f"已达到租户人员上限（{quota} 人）")
+            raise Conflict("TENANT_QUOTA_EXCEEDED", t("tenant.userLimit", quota=quota))
 
     async def create(self, data: dict[str, Any]) -> tuple[User, str]:
         user = await self._add(data)
@@ -252,9 +253,9 @@ class PersonService:
     async def update(
         self, uuid: UUID, data: dict[str, Any], *, version: int | None = None
     ) -> tuple[User, builtins.list[str]]:
-        user = human(await self.get(uuid), "数字员工的资料由来源应用维护")
+        user = human(await self.get(uuid), t("digital.readonly"))
         if version is not None and version != user.version:
-            raise Conflict("VERSION_CONFLICT", "该用户已被他人修改，请刷新后重试")
+            raise Conflict("VERSION_CONFLICT", t("user.changed"))
         clean = self._check_profile(data, creating=False)
         if "email" in clean:
             await self._check_unique(email=clean["email"], exclude=user.uuid)
@@ -297,7 +298,7 @@ class PersonService:
 
     async def disable(self, uuid: UUID, reason: str | None) -> User:
         if self.actor.user_uuid == uuid:
-            raise Conflict("CANNOT_DISABLE_SELF", "不能停用自己")
+            raise Conflict("CANNOT_DISABLE_SELF", t("user.cannotDisableSelf"))
         user = await self.get(uuid)
         if user.status == Status.DISABLED:
             return user
@@ -348,12 +349,13 @@ class PersonService:
         clean = self._check_profile(
             {k: v for k, v in data.items() if k in ("email", "phone")}, creating=False
         )
+        clean |= {k: v for k, v in data.items() if k in ("locale", "timezone")}
         if "email" in clean:
             await self._check_unique(email=clean["email"], exclude=user.uuid)
         changes = {}
         for key, val in clean.items():
             if val != getattr(user, key):
-                mask = mask_email if key == "email" else mask_phone
+                mask = {"email": mask_email, "phone": mask_phone}.get(key, _as_is)
                 changes[key] = [mask(getattr(user, key)), mask(val)]
                 setattr(user, key, val)
         await self._save()
@@ -372,9 +374,13 @@ class PersonService:
         return user
 
 
+def _as_is(value: str | None) -> str | None:
+    return value
+
+
 def _account_taken() -> Conflict:
-    return Conflict("ACCOUNT_EXISTS", "账号已存在")
+    return Conflict("ACCOUNT_EXISTS", t("account.exists"))
 
 
 def _email_taken() -> Conflict:
-    return Conflict("EMAIL_EXISTS", "邮箱已被其他用户使用")
+    return Conflict("EMAIL_EXISTS", t("user.emailExists"))

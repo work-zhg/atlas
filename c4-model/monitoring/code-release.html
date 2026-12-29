@@ -439,6 +439,12 @@
           "description": "为什么放回去了"
         },
         {
+          "name": "reason_text",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "reason 的词条和变量，按看的人的语言重新拼出来。空就显示 reason 的原文"
+        },
+        {
           "name": "finished_at",
           "type": "timestamptz",
           "nullable": true,

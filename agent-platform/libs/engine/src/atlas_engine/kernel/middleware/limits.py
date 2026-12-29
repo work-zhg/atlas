@@ -11,6 +11,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.types import Command
 
 from atlas_engine.contracts import LimitExceeded
+from atlas_engine.i18n import t
 from atlas_engine.kernel.context._text import emit
 from atlas_engine.kernel.context.reminders import Reminders
 
@@ -64,13 +65,13 @@ class RunBudgetMiddleware(AgentMiddleware):
         self._used += 1
         if self._used > self._max_steps:
             raise LimitExceeded(
-                f"已达步数上限 {self._max_steps}（每次模型调用算一步），已中断",
+                t("limit.steps", max_steps=self._max_steps),
                 max_steps=self._max_steps,
                 steps_used=self._used,
             )
         if self._max_tokens is not None and self._tokens > self._max_tokens:
             raise LimitExceeded(
-                f"已用 {self._tokens} tokens（不含缓存命中），超过上限 {self._max_tokens}，已中断",
+                t("limit.tokens", tokens=self._tokens, max_tokens=self._max_tokens),
                 total_tokens=self._tokens,
                 max_total_tokens=self._max_tokens,
             )

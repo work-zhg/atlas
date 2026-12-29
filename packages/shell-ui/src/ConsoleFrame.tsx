@@ -8,8 +8,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
+import { t } from "./i18n";
 import { AppSwitcher, type ExtraApp } from "./AppSwitcher";
 import styles from "./frame.module.css";
+import { useLanguageMenu } from "./language";
 import { ucProfileUrl } from "./uc";
 import { UserAvatar } from "./UserAvatar";
 
@@ -61,6 +63,7 @@ export function ConsoleFrame({ app, title, icon, home, menus, user, extraApps, b
   const qc = useQueryClient();
   const sider = useSider(MIN_KEY);
   const { min } = sider;
+  const language = useLanguageMenu();
 
   const isCurrent = (p: ConsolePage) => p.current ?? (!p.outside && (path === p.href || path.startsWith(`${p.href}/`)));
   const active = menus.find((m) => m.pages.some(isCurrent));
@@ -81,7 +84,7 @@ export function ConsoleFrame({ app, title, icon, home, menus, user, extraApps, b
           </span>
           <span className={styles.brandName}>{title}</span>
         </Go>
-        <nav className={styles.menus} aria-label="一级菜单">
+        <nav className={styles.menus} aria-label={t("menu.top")}>
           {menus.map((m) => (
             <Go key={m.label} to={m.pages[0]!} className={styles.menu} aria-current={m === active ? "page" : undefined}>
               <Icon name={m.icon} />
@@ -107,8 +110,9 @@ export function ConsoleFrame({ app, title, icon, home, menus, user, extraApps, b
                   ),
                 },
                 { type: "divider" },
-                { key: "profile", icon: <Icon name="user" size={14} />, label: "个人中心" },
-                { key: "logout", icon: <Icon name="logout" size={14} />, label: "退出登录" },
+                { key: "profile", icon: <Icon name="user" size={14} />, label: t("common.profile") },
+                ...language,
+                { key: "logout", icon: <Icon name="logout" size={14} />, label: t("common.signOut") },
               ],
               onClick: ({ key }) => {
                 if (key === "profile") window.location.assign(ucProfileUrl());
@@ -116,7 +120,7 @@ export function ConsoleFrame({ app, title, icon, home, menus, user, extraApps, b
               },
             }}
           >
-            <button type="button" className={styles.me} title={user.name} aria-label="我的账号">
+            <button type="button" className={styles.me} title={user.name} aria-label={t("common.myAccount")}>
               <UserAvatar name={user.name} />
             </button>
           </Dropdown>
@@ -125,7 +129,7 @@ export function ConsoleFrame({ app, title, icon, home, menus, user, extraApps, b
       <div className={styles.body}>
         <SiderMask sider={sider} />
         {hasSider && (
-          <aside className={`${styles.sider} ${min ? styles.siderMin : ""}`} aria-label={`${active.label}菜单`}>
+          <aside className={`${styles.sider} ${min ? styles.siderMin : ""}`} aria-label={t("menu.side", { label: active.label })}>
             <div className={styles.siderTop}>
               {active.pages.map((p) => (
                 <Go key={p.href} to={p} className={styles.item} title={p.label} aria-current={isCurrent(p) ? "page" : undefined}>
@@ -135,9 +139,9 @@ export function ConsoleFrame({ app, title, icon, home, menus, user, extraApps, b
               ))}
             </div>
             <div className={styles.siderFoot}>
-              <button type="button" className={styles.item} onClick={sider.toggle} title={min ? "展开菜单" : "收起菜单"}>
+              <button type="button" className={styles.item} onClick={sider.toggle} title={min ? t("common.expandMenu") : t("common.collapseMenu")}>
                 <Icon name={min ? "right" : "left"} />
-                <span className={styles.label}>收起</span>
+                <span className={styles.label}>{t("common.collapse")}</span>
               </button>
             </div>
           </aside>

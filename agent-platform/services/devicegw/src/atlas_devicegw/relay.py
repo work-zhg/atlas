@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from atlas_base import heard, localize
 from atlas_devicelink import (
     BROWSER,
     FILE,
@@ -27,6 +28,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from .binding import SessionBinding
 from .capability import SessionRegistry
+from .i18n import t
 from .link import LinkServer, fit_reason
 
 __all__ = [
@@ -60,7 +62,7 @@ class ClosePolicy:
         if code in cls.PASS_THROUGH:
             assert code is not None
             return code, reason
-        return GOING_AWAY, reason or "和设备的连接断了"
+        return GOING_AWAY, reason or localize(t("device.lost"))
 
 
 class LaunchResolver:
@@ -103,16 +105,16 @@ class HostRelay:
         await ws.accept(subprotocol=SUBPROTOCOL if SUBPROTOCOL in offered else None)
         binding = await self._registry.get(thread)
         if binding is None:
-            await ws.close(INTERNAL_ERROR, "会话没有登记")
+            await ws.close(INTERNAL_ERROR, localize(t("session.notRegistered")))
             return
         link = self._links.local(binding.device)
         if link is None:
-            await ws.close(GOING_AWAY, "设备不在本实例")
+            await ws.close(GOING_AWAY, localize(t("device.elsewhere")))
             return
         try:
             channel = await link.open_channel(SESSION, self._resolver.resolve(binding))
         except ConnectionError:
-            await ws.close(GOING_AWAY, "和设备的连接断了")
+            await ws.close(GOING_AWAY, localize(t("device.lost")))
             return
         await Pipe().run(ws, channel)
 
@@ -244,7 +246,7 @@ class BrowserRelay:
         try:
             first = await asyncio.wait_for(channel.receive(), BROWSER_TIMEOUT_S)
         except TimeoutError:
-            message = f"电脑上的浏览器 {int(BROWSER_TIMEOUT_S)} 秒内没有回答"
+            message = t("browser.timeout", count=int(BROWSER_TIMEOUT_S))
             return ErrorBody.new("DEVICE_TIMEOUT", message).response(504)
         finally:
             await channel.close()
@@ -269,12 +271,12 @@ class ViewRelay:
         await ws.accept()
         link = self._links.local(device)
         if link is None:
-            await ws.close(GOING_AWAY, "电脑不在线")
+            await ws.close(GOING_AWAY, localize(t("computer.offline")))
             return
         try:
             channel = await link.open_channel(VIEW, {"thread": thread, "screen": screen})
         except ConnectionError:
-            await ws.close(GOING_AWAY, "和电脑的连接断了")
+            await ws.close(GOING_AWAY, localize(t("computer.lost")))
             return
         await Pipe(_view_close).run(ws, channel)
 
@@ -284,21 +286,21 @@ def _view_close(code: int | None, reason: str) -> tuple[int, str]:
         return code, reason
     if code == NORMAL:
         return NORMAL, reason
-    return GOING_AWAY, reason or "画面断了"
+    return GOING_AWAY, reason or localize(t("view.lost"))
 
 
 def _offline() -> Response:
-    return ErrorBody.new("DEVICE_OFFLINE", "电脑不在线").response(503)
+    return ErrorBody.new("DEVICE_OFFLINE", t("computer.offline")).response(503)
 
 
 def _silent(channel: Channel) -> Response:
-    return ErrorBody.new("DEVICE_ERROR", channel.close_reason or "电脑没有回答").response(502)
+    return ErrorBody.new("DEVICE_ERROR", channel.close_reason or t("computer.silent")).response(502)
 
 
 def _refused(status: int, answer: Any) -> Response:
     error = answer.get("error") if isinstance(answer, dict) else None
     said = error if isinstance(error, dict) else {}
-    message = str(said.get("message") or "电脑没有说明原因")
+    message = heard(said, "message") or t("computer.noReason")
     details = {"kind": str(said["kind"])} if said.get("kind") else {}
     return ErrorBody.new("DEVICE_REFUSED", message, details).response(status)
 

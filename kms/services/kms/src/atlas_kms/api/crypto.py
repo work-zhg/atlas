@@ -12,6 +12,7 @@ from ..access import Operation
 from ..audit import AuditAction
 from ..crypto import Ciphertext, CryptoService, MalformedCiphertext
 from ..errors import KmsError
+from ..i18n import t
 from ..keys import Key
 from .desk import CryptoDesk, Done, Item
 
@@ -24,7 +25,7 @@ def _require_b64(v: str) -> str:
     try:
         base64.b64decode(v, validate=True)
     except (binascii.Error, ValueError) as exc:
-        raise ValueError("plaintext 必须是 base64") from exc
+        raise ValueError(t("crypto.notBase64")) from exc
     return v
 
 

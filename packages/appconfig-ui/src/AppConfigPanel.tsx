@@ -4,6 +4,7 @@ import { DataTable, ListToolbar, LOCAL_PAGING, NameCell, RowActions, SearchInput
 import { Checkbox, Modal, Tag, message } from "antd";
 import { type ReactNode, useMemo, useState } from "react";
 
+import { t } from "./i18n";
 import { type ConfigOut, type PlainConfig, SYSTEM, appConfigApi, useConfigs } from "./api";
 import { EditDrawer } from "./EditDrawer";
 import { HistoryDrawer } from "./HistoryDrawer";
@@ -17,7 +18,7 @@ export interface AppConfigPanelProps {
   lead?: ReactNode;
 }
 
-const defaultUser = (by: string): ReactNode => (by === SYSTEM ? "系统" : by);
+const defaultUser = (by: string): ReactNode => (by === SYSTEM ? t("param.system") : by);
 
 export function AppConfigPanel({ endpoint, readOnly = false, renderUser = defaultUser, lead }: AppConfigPanelProps) {
   const api = useMemo(() => appConfigApi(endpoint), [endpoint]);
@@ -57,9 +58,9 @@ export function AppConfigPanel({ endpoint, readOnly = false, renderUser = defaul
       {modalHolder}
       <ListToolbar>
         {lead}
-        <SearchInput placeholder="搜索参数说明、参数键" value={keyword} onChange={setKeyword} />
+        <SearchInput placeholder={t("param.search")} value={keyword} onChange={setKeyword} />
         <Checkbox checked={changedOnly} onChange={(e) => setChangedOnly(e.target.checked)}>
-          仅显示已修改
+          {t("param.changedOnly")}
         </Checkbox>
       </ListToolbar>
       <DataTable<ConfigOut>
@@ -69,16 +70,16 @@ export function AppConfigPanel({ endpoint, readOnly = false, renderUser = defaul
         onRetry={() => void q.refetch()}
         dataSource={rows}
         pagination={LOCAL_PAGING}
-        empty={list.length === 0 ? "暂无参数" : "没有符合条件的参数"}
+        empty={list.length === 0 ? t("param.none") : t("param.noMatch")}
         onOpen={openEdit}
         columns={[
           {
-            title: "参数",
+            title: t("common.parameter"),
             minWidth: 280,
-            render: (_, r) => <NameCell name={r.description} sub={r.key} mono tags={r.restart && <Tag color="orange">重启后生效</Tag>} />,
+            render: (_, r) => <NameCell name={r.description} sub={r.key} mono tags={r.restart && <Tag color="orange">{t("param.needsRestart")}</Tag>} />,
           },
           {
-            title: "当前值",
+            title: t("param.current"),
             width: 260,
             render: (_, r) =>
               r.secret ? (
@@ -89,23 +90,23 @@ export function AppConfigPanel({ endpoint, readOnly = false, renderUser = defaul
                 </>
               ),
           },
-          { title: "默认值", width: 180, render: (_, r) => <span style={{ wordBreak: "break-all" }}>{compactText(parseType(r.type), r.default)}</span> },
-          { title: "最近修改", width: 170, render: (_, r) => (r.updated_by !== SYSTEM ? <NameCell name={renderUser(r.updated_by)} sub={formatTime(r.updated_at)} /> : "—") },
+          { title: t("common.defaultValue"), width: 180, render: (_, r) => <span style={{ wordBreak: "break-all" }}>{compactText(parseType(r.type), r.default)}</span> },
+          { title: t("param.lastChanged"), width: 170, render: (_, r) => (r.updated_by !== SYSTEM ? <NameCell name={renderUser(r.updated_by)} sub={formatTime(r.updated_at)} /> : "—") },
           {
-            title: "操作",
+            title: t("common.actions"),
             width: 120,
             render: (_, r) => (
               <RowActions
                 items={[
                   parseType(r.type) !== null && !r.secret && {
                     key: "edit",
-                    label: "编辑",
+                    label: t("common.edit"),
                     primary: true,
                     disabled: readOnly,
-                    hint: readOnly ? "无编辑权限" : undefined,
+                    hint: readOnly ? t("common.noEditAccess") : undefined,
                     onClick: () => openEdit(r),
                   },
-                  { key: "history", label: "修改记录", onClick: () => openHistory(r.key) },
+                  { key: "history", label: t("param.history"), onClick: () => openHistory(r.key) },
                 ]}
               />
             ),

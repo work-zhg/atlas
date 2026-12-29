@@ -1,4 +1,4 @@
-from .alertmanager import AlertmanagerClient, Incoming
+from .alertmanager import AlertmanagerClient, Incoming, about, annotated
 from .jobs import AlertSync
 from .model import Alert, AlertKind
 from .service import AlertService
@@ -10,4 +10,6 @@ __all__ = [
     "AlertSync",
     "AlertmanagerClient",
     "Incoming",
+    "about",
+    "annotated",
 ]

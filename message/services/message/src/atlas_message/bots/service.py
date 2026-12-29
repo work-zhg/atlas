@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping
 from uuid import UUID
 
-from atlas_base import uuid7
+from atlas_base import said, uuid7
 from atlas_notices import Notices
 from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.exc import IntegrityError
@@ -18,6 +18,7 @@ from ..channels import (
     CredentialRejected,
 )
 from ..errors import Conflict, Invalid, NotFound, Unavailable
+from ..i18n import t
 from ..notices import BOTS_CHANGED
 from .model import Bot, BotStatus
 from .ports import StateSink
@@ -45,7 +46,7 @@ class BotService:
         stmt = select(Bot).where(Bot.bot_uuid == bot_uuid)
         bot = await self._session.scalar(stmt.with_for_update() if lock else stmt)
         if bot is None:
-            raise NotFound("BOT_NOT_FOUND", "机器人不存在")
+            raise NotFound("BOT_NOT_FOUND", t("bot.missing"))
         return bot
 
     async def many(self, system: str, bot_uuids: Collection[UUID]) -> list[Bot]:
@@ -136,9 +137,7 @@ class BotService:
         credential = await self._verified(adapter, fields)
         external = adapter.external_id(credential)
         if external != bot.external_id and adapter.spec.kind == "app":
-            raise Invalid(
-                "CREDENTIAL_OTHER_BOT", "凭据属于另一个机器人，如需更换机器人，请删除后重新创建"
-            )
+            raise Invalid("CREDENTIAL_OTHER_BOT", t("bot.otherCredential"))
         try:
             async with self._session.begin_nested():
                 bot.external_id = external
@@ -165,7 +164,7 @@ class BotService:
             return
         credential = await self._vault.open(bot)
         if credential is None:
-            raise Unavailable("KMS_UNAVAILABLE", "密钥管理服务暂时无法访问，请稍后重试")
+            raise Unavailable("KMS_UNAVAILABLE", t("bot.kmsUnavailable"))
         await self._verified(self._channels.get(bot.channel), credential)
         await self._move(bot, BotStatus.READY, None)
 
@@ -187,7 +186,7 @@ class BotService:
         self._notices.after_commit(self._session, BOTS_CHANGED)
 
     async def _move(self, bot: Bot, status: BotStatus, reason: str | None) -> None:
-        bot.status, bot.reason = status, reason
+        bot.status, bot.problem = status, reason
         await self._session.flush()
         await self._sink.changed(bot)
         self._notices.after_commit(self._session, BOTS_CHANGED)
@@ -199,29 +198,31 @@ class BotService:
             if not value and not f.required:
                 continue
             if not value:
-                raise Invalid("CREDENTIAL_FIELD_REQUIRED", f"请填写 {f.label}", field=f.code)
+                raise Invalid(
+                    "CREDENTIAL_FIELD_REQUIRED", t("bot.enterField", label=f.label), field=f.code
+                )
             credential[f.code] = value
         try:
             await adapter.verify(credential)
         except CredentialRejected as exc:
-            raise Invalid("CREDENTIAL_REJECTED", str(exc)) from exc
+            raise Invalid("CREDENTIAL_REJECTED", said(exc)) from exc
         except ChannelUnavailable as exc:
             raise Unavailable(
                 "CHANNEL_UNAVAILABLE",
-                f"{adapter.spec.name}暂时无法访问，请稍后重试",
+                t("bot.channelUnavailable", channel=adapter.spec.name),
                 public=True,
             ) from exc
         return credential
 
 
 def _exists() -> Conflict:
-    return Conflict("BOT_EXISTS", "该机器人已存在，一个机器人只能创建一次")
+    return Conflict("BOT_EXISTS", t("bot.exists"))
 
 
 def _named(name: str) -> str:
     found = name.strip()
     if not found:
-        raise Invalid("BOT_NAME_REQUIRED", "请输入机器人名称")
+        raise Invalid("BOT_NAME_REQUIRED", t("bot.enterName"))
     return found
 
 

@@ -12,7 +12,8 @@ from ..alerts import Alert, AlertKind
 from ..configs import Definition, Level
 from ..configs.message import object_name
 from ..errors import NotFound
-from ..notify import MessageStatus, Outgoing, Told
+from ..i18n import t
+from ..notify import MessageStatus, Outgoing, Told, channel_title
 from ..rules.text import amount
 from ..wiring import Monitoring
 from .configs import condition_of
@@ -143,7 +144,7 @@ class AlertRoutes:
 
     async def retry(self, message_uuid: UUID) -> None:
         if not await self._m.notify.retry(message_uuid):
-            raise NotFound("NOT_FOUND", "通知不存在，或不是发送失败状态")
+            raise NotFound("NOT_FOUND", t("message.notRetryable"))
 
     async def _shown(self, alerts: list[Alert]) -> list[AlertOut]:
         m = self._m
@@ -192,12 +193,12 @@ def _alert(
     return {
         "alert_uuid": alert.alert_uuid,
         "kind": AlertKind(alert.kind),
-        "name": alert.name,
+        "name": alert.title,
         "object": name,
         "config_uuid": alert.config_uuid,
         "rule": rule,
         "condition": condition,
-        "summary": alert.summary,
+        "summary": alert.said,
         "service": alert.labels.get("service", ""),
         "values": values,
         "started_at": iso(alert.started_at),
@@ -211,7 +212,7 @@ def _told(told: Told, channels: dict[UUID, str]) -> ToldOut:
     row = told.delivery
     return {
         "message_uuid": row.message_uuid,
-        "channel": channels.get(row.channel_uuid, "渠道已删除"),
+        "channel": channels.get(row.channel_uuid, t("channel.gone")),
         "level": Level(row.level),
         "at": iso(row.last_at),
         "status": told.status,
@@ -222,15 +223,15 @@ def _told(told: Told, channels: dict[UUID, str]) -> ToldOut:
 def _message(row: Outgoing) -> MessageOut:
     return {
         "message_uuid": row.message_uuid,
-        "title": row.title,
-        "body": row.body,
-        "channel": row.channel_name,
+        "title": row.heading,
+        "body": row.words,
+        "channel": channel_title(row.channel_name),
         "level": Level(row.level),
         "recovery": row.recovery,
         "objects": row.objects,
         "status": MessageStatus(row.status),
         "attempts": row.attempts,
-        "error": row.error,
+        "error": row.problem,
         "created_at": iso(row.created_at),
         "sent_at": iso(row.sent_at) if row.sent_at else None,
     }

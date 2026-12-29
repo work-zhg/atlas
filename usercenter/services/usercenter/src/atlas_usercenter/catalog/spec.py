@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .codes import Names
+
 __all__ = ["CatalogSpec", "DataTypeSpec", "MenuSpec", "OperationSpec", "RoleSpec"]
 
 
@@ -10,6 +12,7 @@ class OperationSpec:
     module: str
     code: str
     name: str
+    translations: Names | None = None
 
 
 @dataclass(frozen=True)
@@ -26,6 +29,7 @@ class DataTypeSpec:
     code: str
     name: str
     description: str | None = None
+    translations: Names | None = None
 
 
 @dataclass(frozen=True)
@@ -35,6 +39,7 @@ class RoleSpec:
     description: str | None = None
     operations: tuple[str, ...] = ()
     menus: tuple[str, ...] = ()
+    translations: Names | None = None
 
 
 @dataclass(frozen=True)
@@ -49,4 +54,5 @@ class CatalogSpec:
     menus: tuple[MenuSpec, ...] = ()
     data_types: tuple[DataTypeSpec, ...] = ()
     roles: tuple[RoleSpec, ...] = ()
+    translations: Names | None = None
     builtin: bool = False

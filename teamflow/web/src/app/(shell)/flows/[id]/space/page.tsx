@@ -6,11 +6,11 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { FileViewer } from "@/components/FilePreview";
 import { FlowHeader } from "@/components/FlowHeader";
 import { deliveryOf, SpaceTree } from "@/components/NodePanel";
 import { AgentChip, Empty, Icon, LoadError, Loading, Page, viewHref, Who } from "@/components/ui";
-import { MATERIALS_DIR } from "@/lib/format";
 import { useFlow, useUpload } from "@/lib/flow";
 import type { SpaceEntry } from "@/lib/types";
 
@@ -44,7 +44,8 @@ export default function FilesPage() {
     const agent = n ? agentOf(n) : null;
     return agent ? <AgentChip name={agent} size={16} /> : null;
   };
-  const put = (file: File) => upload(file, MATERIALS_DIR).then(() => setOpen((s) => new Set([...s, MATERIALS_DIR])));
+  const materials = p.materials_dir;
+  const put = (file: File) => upload(file, materials).then(() => setOpen((s) => new Set([...s, materials])));
 
   return (
     <Page>
@@ -52,7 +53,7 @@ export default function FilesPage() {
       {p.status !== "running" && (
         <div className="banner info" style={{ marginBottom: 12 }}>
           <Icon name="lock" size={15} />
-          <div>流程{p.status === "completed" ? "已完成" : "已终止"}：文件只能看、不能改</div>
+          <div>{t("space.closed", { state: p.status === "completed" ? t("common.completed") : t("flow.isTerminated") })}</div>
         </div>
       )}
       <div className="tf-files">
@@ -71,8 +72,8 @@ export default function FilesPage() {
           />
           {canWrite && (
             <Upload multiple showUploadList={false} customRequest={({ file, onSuccess }) => void put(file as File).then(() => onSuccess?.({}))}>
-              <Button block icon={<Icon name="upload" size={14} />} style={{ marginTop: 6 }} title={`上传到「${MATERIALS_DIR}」`}>
-                上传资料
+              <Button block icon={<Icon name="upload" size={14} />} style={{ marginTop: 6 }} title={t("space.uploadTo", { dir: materials })}>
+                {t("space.uploadMaterials")}
               </Button>
             </Upload>
           )}
@@ -85,13 +86,13 @@ export default function FilesPage() {
                 <span className="sp" />
                 <Link className="sm row" style={{ gap: 4 }} href={viewHref(p.id, picked)} target="_blank" rel="noopener">
                   <Icon name="expand" size={14} />
-                  新标签打开
+                  {t("space.newTab")}
                 </Link>
               </div>
               <FileViewer key={picked} processId={p.id} path={picked} />
             </>
           ) : (
-            <Empty icon="file" title="点左边的文件在这里看" />
+            <Empty icon="file" title={t("space.pickFile")} />
           )}
         </div>
       </div>

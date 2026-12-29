@@ -4,6 +4,7 @@ import { Alert, Button } from "antd";
 import type { MouseEvent, ReactNode } from "react";
 import { useState } from "react";
 
+import { t } from "./i18n";
 import { copyText } from "./clipboard";
 import { CopyGlyph } from "./glyphs";
 import styles from "./ui.module.css";
@@ -45,7 +46,7 @@ export function ErrorBox({ error, onRetry }: { error: unknown; onRetry?: () => v
       action={
         onRetry && (
           <Button size="small" onClick={onRetry}>
-            重试
+            {t("common.retry")}
           </Button>
         )
       }
@@ -62,9 +63,9 @@ function RequestId({ id }: { id: string }) {
     setState((await copyText(id)) ? "copied" : "failed");
   };
   return (
-    <button type="button" className={styles.requestId} title={`复制编号 ${id}`} onClick={copy}>
-      编号 {state === "failed" ? id : id.slice(0, SHOWN)}
-      {state === "copied" ? " 已复制" : <CopyGlyph />}
+    <button type="button" className={styles.requestId} title={t("error.copyReference", { id })} onClick={copy}>
+      {t("error.reference", { id: state === "failed" ? id : id.slice(0, SHOWN) })}
+      {state === "copied" ? t("error.referenceCopied") : <CopyGlyph />}
     </button>
   );
 }

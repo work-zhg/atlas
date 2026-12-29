@@ -1,0 +1,9 @@
+{
+  "address.blocked": "{host} 指向内部网络，不能连接",
+  "address.blockedAt": "{host} 指向内部网络（{ips}），不能连接",
+  "address.internal": "地址指向内部网络（{host}）",
+  "address.malformed": "地址写得不对",
+  "address.noHost": "地址里没有主机名",
+  "address.unresolvable": "解析不了 {host}",
+  "address.unresolvableBecause": "解析不了 {host}：{reason}"
+}

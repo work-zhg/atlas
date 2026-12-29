@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..access import Caller
 from ..content import Tree
 from ..errors import Conflict
+from ..i18n import t
 from ..locks import Locks
 from ..projects import Project, ProjectService
 from ..repo import CommitRequest, FileWrite, RepoFault, RepoHost, repo_error
@@ -72,7 +73,7 @@ class Saver:
                     done = await self._commit(caller, project, request_id, draft)
                     if done is not None:
                         return done
-        raise Conflict("PROJECT_BUSY", "项目正在保存其他修改，请稍后重试")
+        raise Conflict("PROJECT_BUSY", t("file.busySaving"))
 
     async def _commit(
         self, caller: Caller, project: Project, request_id: UUID, draft: Draft

@@ -12,6 +12,7 @@ from atlas_base import uuid7
 from ..access import Caller
 from ..content import ContentKeys, ContentService, StoredFile, Tree
 from ..errors import NotFound
+from ..i18n import t
 from ..params import Limiter
 from ..repo import FileWrite, RepoHost
 from .large import ATTRIBUTES, LARGE_BYTES, LargeRules, pointer
@@ -124,4 +125,4 @@ class Uploads:
 
 
 def _gone() -> NotFound:
-    return NotFound("UPLOAD_NOT_FOUND", "上传的文件已经过期，请重新上传")
+    return NotFound("UPLOAD_NOT_FOUND", t("file.uploadExpired"))

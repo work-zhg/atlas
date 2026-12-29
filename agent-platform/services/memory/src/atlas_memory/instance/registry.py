@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import MemoryInstance, Scope
 from ..errors import Conflict, Invalid, NotFound
+from ..i18n import t
 from .key import ScopeKey, validate_fields
 from .repository import InstanceRepository, ScopeRepository
 
@@ -58,7 +59,7 @@ class InstanceRegistry:
     async def scope(self, code: str) -> Scope:
         row = await self._scopes.by_code(code)
         if row is None:
-            raise NotFound(f"作用域 {code} 不存在", code="SCOPE_NOT_FOUND")
+            raise NotFound(t("scope.notFound", code=code), code="SCOPE_NOT_FOUND")
         return row
 
     async def define_scope(
@@ -72,9 +73,9 @@ class InstanceRegistry:
         actor: str,
     ) -> Scope:
         if not _CODE_RE.match(code):
-            raise Invalid("作用域编码：小写字母开头，只含小写字母、数字、下划线，最长 32")
+            raise Invalid(t("scope.codeFormat"))
         if await self._scopes.by_code(code) is not None:
-            raise Conflict(f"作用域 {code} 已存在", code="SCOPE_EXISTS")
+            raise Conflict(t("scope.exists", code=code), code="SCOPE_EXISTS")
         row = Scope(
             code=code,
             description=description.strip(),
@@ -129,5 +130,5 @@ def _data_code(code: str, given: str | None, check: bool) -> str | None:
     if not value:
         return None
     if not _DATA_CODE_RE.match(value):
-        raise Invalid("数据编码：字母开头，只含字母、数字、下划线，最长 64")
+        raise Invalid(t("scope.dataCodeFormat"))
     return value

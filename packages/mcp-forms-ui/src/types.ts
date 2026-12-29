@@ -1,19 +1,21 @@
 import type { CredentialIn, CredentialOut, CredentialType, Effect, GrpcStream, ServiceKind, Visibility } from "@atlas/api-types/mcpgateway";
 
+import { t } from "./i18n";
+
 export type GwKind = ServiceKind;
 export type GwVisibility = Visibility;
 export type GwEffect = Effect;
 
 export const GW_KIND: Record<GwKind, { label: string; desc: string }> = {
-  mcp: { label: "MCP 服务", desc: "填写服务地址，自动读取工具列表" },
-  rest: { label: "接口文档导入", desc: "导入 OpenAPI 文档或手工填写，每个接口变成一个工具" },
-  grpc: { label: "gRPC 导入", desc: "自动发现服务里的方法，每个方法变成一个工具" },
+  mcp: { label: t("kind.mcp"), desc: t("kind.mcpHint") },
+  rest: { label: t("kind.api"), desc: t("kind.apiHint") },
+  grpc: { label: t("kind.grpc"), desc: t("kind.grpcHint") },
 };
 
 export const GW_EFFECT: Record<GwEffect, { label: string; color: string }> = {
-  read: { label: "只读", color: "success" },
-  write: { label: "有副作用", color: "warning" },
-  destructive: { label: "破坏性", color: "error" },
+  read: { label: t("common.readOnly"), color: "success" },
+  write: { label: t("effect.write"), color: "warning" },
+  destructive: { label: t("effect.destructive"), color: "error" },
 };
 
 export const GW_CREDENTIAL_TYPES: Record<GwKind, CredentialType[]> = {
@@ -23,14 +25,14 @@ export const GW_CREDENTIAL_TYPES: Record<GwKind, CredentialType[]> = {
 };
 
 export const GW_CREDENTIAL_LABEL: Record<CredentialType, string> = {
-  none: "不需要",
+  none: t("auth.none"),
   apikey: "API Key",
   bearer: "Bearer Token",
-  header: "自定义请求头",
-  basic: "Basic（用户名 + 密码）",
+  header: t("auth.custom"),
+  basic: t("auth.basic"),
   oauth2: "OAuth2 client_credentials",
-  metadata: "metadata 键值",
-  mtls: "mTLS 客户端证书",
+  metadata: t("auth.metadata"),
+  mtls: t("auth.mtls"),
 };
 
 export type GwCredential = CredentialOut;
@@ -63,10 +65,10 @@ export type GwRestMapping = {
 };
 
 export const STREAM_LABEL: Record<GrpcStream, string> = {
-  unary: "一元",
-  server: "服务端流",
-  client: "客户端流",
-  bidi: "双向流",
+  unary: t("stream.unary"),
+  server: t("stream.server"),
+  client: t("stream.client"),
+  bidi: t("stream.both"),
 };
 
-export const TLS_LABEL: Record<string, string> = { plaintext: "明文（集群内）", tls: "TLS", mtls: "mTLS" };
+export const TLS_LABEL: Record<string, string> = { plaintext: t("grpc.plaintext"), tls: "TLS", mtls: "mTLS" };

@@ -15,6 +15,7 @@ from sqlalchemy import delete, update
 
 from ...db.models import SandboxExecution
 from ...db.session import fetch_one
+from ...i18n import t
 from ...telemetry import tracer
 from ..base.execution.ports import SandboxExec
 from ..base.execution.values import (
@@ -536,16 +537,14 @@ async def exec_in_running(
     ref = await native.current(ws)
     actual = await native.profile_of(ref) if ref is not None else None
     if ref is None or actual is None:
-        raise SandboxNotRunning(
-            "会话的工作区没有正在运行的沙箱（Agent 没有执行过命令，或已闲置回收）"
-        )
+        raise SandboxNotRunning(t("sandbox.notRunning"))
     if actual != profile:
-        raise SandboxProfileDenied(f"这个沙箱是 {actual} 档，不能直接执行命令")
+        raise SandboxProfileDenied(t("sandbox.wrongProfile", actual=actual))
     if files:
         try:
             session = await exec.open_files(ref.sandbox_uuid)
         except SandboxGone as exc:
-            raise SandboxNotRunning("沙箱已经不在了") from exc
+            raise SandboxNotRunning(t("sandbox.gone")) from exc
         try:
             for path, data in files:
                 await asyncio.to_thread(session.upload, path, data)

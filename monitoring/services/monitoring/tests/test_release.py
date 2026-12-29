@@ -174,7 +174,7 @@ async def test_promtool(tmp_path: object) -> None:
     await Promtool(str(tool)).check(yaml.safe_dump({"groups": []}))
     with pytest.raises(Invalid) as caught:
         await Promtool(str(tool)).check("bad")
-    assert caught.value.message == "规则检查未通过：规则文件: bad rule"
+    assert caught.value.message == "规则检查未通过：rules.yaml: bad rule"
     with pytest.raises(Unavailable):
         await Promtool(str(folder / "missing")).check("")
 

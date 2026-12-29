@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Tag } from "antd";
 import { useState } from "react";
 
+import { t } from "../i18n";
 import { usePageLink } from "./chat";
 import { Marks } from "./Marks";
 import styles from "./references.module.css";
@@ -21,7 +22,7 @@ function Sample({ file }: { file: ChangedFile }) {
   return (
     <span className={styles.sample}>
       {label && <b>{label}</b>}
-      {sample.length === 0 && old_path && `原名称：${baseOf(old_path)}`}
+      {sample.length === 0 && old_path && t("change.oldName", { name: baseOf(old_path) })}
       {sample.map(({ op, text }, i) => (op === "-" ? <del key={i}>{text}</del> : op === "+" ? <ins key={i}>{text}</ins> : <span key={i}>{text}</span>))}
     </span>
   );
@@ -50,9 +51,7 @@ function useUndo(source: ReferenceSource, project: string) {
           content: (
             <ul className={styles.later}>
               {later.map((x, i) => (
-                <li key={i}>
-                  {x.title}（{x.author}）
-                </li>
+                <li key={i}>{t("change.by", { title: x.title, author: x.author })}</li>
               ))}
             </ul>
           ),
@@ -78,19 +77,19 @@ export function ChangeCard({ source, project, change }: Props) {
   const restore = undoneBy ?? (reverts ? commit : null);
   const shown = all || files.length <= SHOWN + 1 ? files : files.slice(0, SHOWN);
   return (
-    <section className={styles.card} aria-label={`「${project.name}」的改动`}>
+    <section className={styles.card} aria-label={t("change.cardLabel", { name: project.name })}>
       <div className={styles.cardHead}>
         <Icon name={source.icon} size={14} />
         <b>{project.name}</b>
-        <Tag color={undoneBy ? undefined : "success"}>{undoneBy ? (reverts ? "已恢复" : "已撤销") : "已保存"}</Tag>
+        <Tag color={undoneBy ? undefined : "success"}>{undoneBy ? (reverts ? t("change.restored") : t("common.undone")) : t("common.saved")}</Tag>
         {project.editable && !(undoneBy && reverts) && (
-          <Button size="small" type="text" loading={busy} onClick={() => void (restore ? undo(restore, "已恢复") : undo(commit, "已撤销"))}>
-            {restore ? "恢复" : "撤销"}
+          <Button size="small" type="text" loading={busy} onClick={() => void (restore ? undo(restore, t("change.restored")) : undo(commit, t("common.undone")))}>
+            {restore ? t("change.restore") : t("common.undo")}
           </Button>
         )}
       </div>
       {shown.map((file) => (
-        <a key={file.path} className={styles.changed} data-undone={undoneBy !== null || undefined} {...pageLink(source.link(project.id, file.path, commit))} title={`在 ${source.name} 中查看 ${file.path}`}>
+        <a key={file.path} className={styles.changed} data-undone={undoneBy !== null || undefined} {...pageLink(source.link(project.id, file.path, commit))} title={t("reference.viewIn", { source: source.name, path: file.path })}>
           <span className={styles.changedFile}>
             <FileIcon kind={file.kind} path={file.path} size={16} />
             <span className={styles.cut}>{baseOf(file.path)}</span>
@@ -102,12 +101,12 @@ export function ChangeCard({ source, project, change }: Props) {
       ))}
       {shown.length < files.length ? (
         <button type="button" className={styles.cardMore} onClick={() => setAll(true)}>
-          显示全部 {total} 个文件
+          {t("change.showAll", { count: total })}
         </button>
       ) : (
         total > files.length && (
           <a className={styles.cardMore} {...pageLink(source.link(project.id, files[0]?.path, commit))}>
-            共 {total} 个文件，在 {source.name} 中查看其他文件
+            {t("change.moreIn", { count: total, source: source.name })}
           </a>
         )
       )}
@@ -120,7 +119,7 @@ export function HiddenCard() {
     <section className={styles.card}>
       <div className={styles.cardHead}>
         <Icon name="lock" size={14} />
-        <span className={styles.faint}>没有权限查看该项目的改动</span>
+        <span className={styles.faint}>{t("change.hidden")}</span>
       </div>
     </section>
   );

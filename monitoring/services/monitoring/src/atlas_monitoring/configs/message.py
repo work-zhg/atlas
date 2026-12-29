@@ -4,6 +4,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, tzinfo
 
+from atlas_base import LOCALES, lined, listed, localize
+
+from ..i18n import t
 from ..rules import ExpressionError
 from ..rules.text import amount
 from .compile import condition_text
@@ -20,9 +23,8 @@ __all__ = [
 ]
 
 MAX_OBJECTS = 15
-_LINK = "查看："
 
-_LEVEL = {Level.CRITICAL: "严重", Level.WARNING: "警告"}
+_LEVEL = {Level.CRITICAL: t("level.critical"), Level.WARNING: t("level.warning")}
 
 
 @dataclass(frozen=True)
@@ -43,9 +45,14 @@ class Message:
     title: str
     body: str
 
+    def to(self, locale: str) -> Message:
+        return Message(localize(self.title, locale), localize(self.body, locale))
+
 
 def object_name(definition: Definition, labels: Mapping[str, str]) -> str:
-    return " / ".join(labels.get(d.column) or "—" for d in definition.dimensions) or "全平台"
+    return " / ".join(labels.get(d.column) or "—" for d in definition.dimensions) or t(
+        "object.whole"
+    )
 
 
 def compose(
@@ -59,14 +66,14 @@ def compose(
     lines: list[str] = []
     for firing in firings[:MAX_OBJECTS]:
         name = object_name(definition, firing.labels)
-        numbers = "，".join(
+        numbers = listed(
             f"{v.title} {amount(number, v.unit)}"
             for v in definition.values
             if (number := firing.values.get(v.column)) is not None
         )
-        lines.append(f"{name}：{numbers}" if numbers else name)
+        lines.append(t("message.object", name=name, numbers=numbers) if numbers else name)
     if len(firings) > MAX_OBJECTS:
-        lines.append(f"……共 {len(firings)} 个对象")
+        lines.append(t("message.moreObjects", count=len(firings)))
     triggered = {f.rule_id for f in firings}
     for rule in definition.rules:
         if rule.id not in triggered:
@@ -75,7 +82,7 @@ def compose(
             text = condition_text(definition, rule)
         except ExpressionError:
             text = rule.expression
-        lines.append(f"触发条件（{rule.name}）：{text}")
+        lines.append(t("message.condition", rule=rule.name, condition=text))
     return _finish(definition.name, lines, level, link=link, recovered=recovered)
 
 
@@ -88,24 +95,34 @@ def compose_system(
     link: str = "",
     recovered: bool = False,
 ) -> Message:
-    lines = [
-        f"{f.summary or name}（从 {f.started_at.astimezone(timezone):%m-%d %H:%M} 起）"
+    lines: list[str] = [
+        t(
+            "message.since",
+            summary=f.summary or name,
+            since=f"{f.started_at.astimezone(timezone):%m-%d %H:%M}",
+        )
         for f in firings[:MAX_OBJECTS]
     ]
     if len(firings) > MAX_OBJECTS:
-        lines.append(f"……共 {len(firings)} 条")
+        lines.append(t("message.moreAlerts", count=len(firings)))
     return _finish(name, lines, level, link=link, recovered=recovered)
 
 
 def _finish(name: str, lines: list[str], level: Level, *, link: str, recovered: bool) -> Message:
     if link:
-        lines.append(f"{_LINK}{link}")
-    tag = "已恢复" if recovered else _LEVEL[level]
-    return Message(f"【{tag}】{name}", "\n".join(lines))
+        lines.append(_link(link))
+    tag = t("message.resolved") if recovered else _LEVEL[level]
+    return Message(t("message.title", tag=tag, name=name), lined(lines))
+
+
+def _link(url: str) -> str:
+    return t("message.link", url=url)
 
 
 def split_link(body: str) -> tuple[str, str]:
     rest, _, last = body.rpartition("\n")
-    if rest and last.startswith((f"{_LINK}http://", f"{_LINK}https://")):
-        return rest, last.removeprefix(_LINK)
+    for locale in LOCALES:
+        before = localize(_link(""), locale)
+        if rest and last.startswith((f"{before}http://", f"{before}https://")):
+            return rest, last.removeprefix(before)
     return body, ""

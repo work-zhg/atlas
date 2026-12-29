@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..capacity import CapacityService, TenantUsage, Used
 from ..errors import InvalidReference
+from ..i18n import t
 from ..params import RuntimeConfig
 from .agent import AgentService
 
@@ -41,5 +42,5 @@ class TenantSettings:
         if agent_id is not None:
             agent = await agents.agent(agent_id)
             if agent.status != "enabled":
-                raise InvalidReference("只有已启用的智能体能设为默认", agent_id=str(agent_id))
+                raise InvalidReference(t("agent.defaultMustBeEnabled"), agent_id=str(agent_id))
         await self._config.set_default_agent(str(agent_id or ""), by=by)

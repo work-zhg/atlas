@@ -1,0 +1,8 @@
+{
+  "fault.appNotEnabled": "这个企业没有开通「{app}」",
+  "fault.refused": "用户中心拒绝了请求",
+  "fault.unavailable": "用户中心暂不可用，请稍后重试",
+  "level.none": "无",
+  "level.read": "只读",
+  "level.write": "读写"
+}

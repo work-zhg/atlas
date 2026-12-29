@@ -6,6 +6,7 @@ import { Alert, App, Button, Descriptions, Drawer, Segmented, Tag } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { LevelTag, StateTags } from "@/components/tags";
 import { VersionsDrawer } from "@/components/VersionsDrawer";
 import { monitoring, useCan } from "@/lib/api";
@@ -19,10 +20,10 @@ export default function RulesPage() {
   return (
     <>
       <PageHead
-        title="告警规则"
+        title={t("rule.title")}
         extra={
           <Button type="primary" icon={<Icon name="plus" />} disabled={!can.own} title={can.ownHint} onClick={() => router.push("/configs/edit")}>
-            新建规则
+            {t("rule.new")}
           </Button>
         }
       />
@@ -31,11 +32,11 @@ export default function RulesPage() {
           value={system}
           onChange={setSystem}
           options={[
-            { value: false, label: "业务告警" },
-            { value: true, label: "系统告警" },
+            { value: false, label: t("rule.business") },
+            { value: true, label: t("channel.systemAlerts") },
           ]}
         />
-        <SearchInput value={search} onChange={setSearch} placeholder="搜索规则名称" />
+        <SearchInput value={search} onChange={setSearch} placeholder={t("rule.search")} />
       </ListToolbar>
       {system ? <SystemRules search={search.trim().toLowerCase()} /> : <BusinessRules search={search} />}
     </>
@@ -57,25 +58,25 @@ function BusinessRules({ search }: { search: string }) {
 
   const disable = (c: ConfigRow) =>
     modal.confirm({
-      title: `停用「${c.name}」？`,
-      content: "停用后不再执行查询和发送通知，触发中的告警同时结束。",
-      okText: "停用",
+      title: t("common.confirmDisable", { name: c.name }),
+      content: t("rule.disableEffect"),
+      okText: t("common.disable"),
       okButtonProps: { danger: true },
-      onOk: () => act(() => monitoring.post(`/monitoring/configs/${c.config_uuid}/disable`), "已停用"),
+      onOk: () => act(() => monitoring.post(`/monitoring/configs/${c.config_uuid}/disable`), t("common.disabled")),
     });
   const remove = (c: ConfigRow) =>
     modal.confirm({
-      title: `删除「${c.name}」？`,
-      content: "规则和全部版本将被删除，不可恢复。已产生的告警记录保留。",
-      okText: "删除",
+      title: t("common.confirmDelete", { name: c.name }),
+      content: t("rule.deleteEffect"),
+      okText: t("common.delete"),
       okButtonProps: { danger: true },
-      onOk: () => act(() => monitoring.del(`/monitoring/configs/${c.config_uuid}`), "已删除"),
+      onOk: () => act(() => monitoring.del(`/monitoring/configs/${c.config_uuid}`), t("common.deleted")),
     });
 
   return (
     <>
       {q.data && q.data.series > q.data.max_series * NEAR_LIMIT && (
-        <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={`时间序列已使用 ${q.data.series} / ${q.data.max_series}，接近上限`} />
+        <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={t("rule.seriesNearLimit", { used: q.data.series, max: q.data.max_series })} />
       )}
       <DataTable<ConfigRow>
         rowKey="config_uuid"
@@ -85,40 +86,40 @@ function BusinessRules({ search }: { search: string }) {
         dataSource={q.data?.data}
         pagination={paging.pagination(q.data?.total)}
         onOpen={open}
-        empty={text ? "没有符合条件的规则" : "暂无规则"}
+        empty={text ? t("rule.noMatch") : t("rule.none")}
         columns={[
-          { title: "规则", minWidth: 200, render: (_, c) => <NameCell name={c.name} sub={c.dimensions.join(" / ")} /> },
-          { title: "触发条件", minWidth: 220, render: (_, c) => c.rules.map((r, i) => <div key={i}>{r}</div>) },
-          { title: "通知渠道", width: 150, render: (_, c) => c.channels.join("、") || "默认渠道" },
+          { title: t("rule.rule"), minWidth: 200, render: (_, c) => <NameCell name={c.name} sub={c.dimensions.join(" / ")} /> },
+          { title: t("rule.conditions"), minWidth: 220, render: (_, c) => c.rules.map((r, i) => <div key={i}>{r}</div>) },
+          { title: t("channel.title"), width: 150, render: (_, c) => c.channels.join(t("common.listSeparator")) || t("rule.defaultChannel") },
           {
-            title: "状态",
+            title: t("common.status"),
             minWidth: 170,
             render: (_, c) => (
               <>
-                <StateTags row={c}>{c.firing > 0 && <Tag color="error">触发中 {c.firing}</Tag>}</StateTags>
-                {c.state === "on" && !!c.collect?.failures && <div className="ops-sub ops-bad">执行异常：{c.collect.error}</div>}
+                <StateTags row={c}>{c.firing > 0 && <Tag color="error">{t("rule.firingCount", { count: c.firing })}</Tag>}</StateTags>
+                {c.state === "on" && !!c.collect?.failures && <div className="ops-sub ops-bad">{t("rule.runError", { error: c.collect.error })}</div>}
               </>
             ),
           },
-          { title: "更新时间", width: 180, render: (_, c) => dateTime(c.updated_at) },
+          { title: t("common.updatedAt"), width: 180, render: (_, c) => dateTime(c.updated_at) },
           {
-            title: "操作",
+            title: t("common.actions"),
             width: 110,
             render: (_, c) => (
               <RowActions
                 items={[
-                  { key: "open", label: can.own ? "编辑" : "查看", primary: true, onClick: () => open(c) },
-                  c.state !== "draft" && { key: "versions", label: "版本记录", onClick: () => setVersionsOf(c) },
+                  { key: "open", label: can.own ? t("common.edit") : t("common.view"), primary: true, onClick: () => open(c) },
+                  c.state !== "draft" && { key: "versions", label: t("rule.versions"), onClick: () => setVersionsOf(c) },
                   c.state === "off" && {
                     key: "enable",
-                    label: "启用",
+                    label: t("common.enable"),
                     disabled: !can.own,
                     hint: can.ownHint,
-                    onClick: () => void act(() => monitoring.post(`/monitoring/configs/${c.config_uuid}/enable`), "已提交，预计 1～2 分钟生效"),
+                    onClick: () => void act(() => monitoring.post(`/monitoring/configs/${c.config_uuid}/enable`), t("rule.submitted")),
                   },
                   c.state === "on"
-                    ? { key: "disable", label: "停用", danger: true, disabled: !can.own, hint: can.ownHint, onClick: () => disable(c) }
-                    : { key: "delete", label: "删除", danger: true, disabled: !can.own, hint: can.ownHint, onClick: () => remove(c) },
+                    ? { key: "disable", label: t("common.disable"), danger: true, disabled: !can.own, hint: can.ownHint, onClick: () => disable(c) }
+                    : { key: "delete", label: t("common.delete"), danger: true, disabled: !can.own, hint: can.ownHint, onClick: () => remove(c) },
                 ]}
               />
             ),
@@ -130,9 +131,9 @@ function BusinessRules({ search }: { search: string }) {
   );
 }
 
-const hold = (seconds: number) => (seconds ? `${Math.round(seconds / 6) / 10} 分钟` : "—");
-const FIRING = <Tag color="error">触发中</Tag>;
-const NORMAL = <Tag color="success">正常</Tag>;
+const hold = (seconds: number) => (seconds ? t("time.minutes", { count: Math.round(seconds / 6) / 10 }) : "—");
+const FIRING = <Tag color="error">{t("rule.firing")}</Tag>;
+const NORMAL = <Tag color="success">{t("common.normal")}</Tag>;
 
 function SystemRules({ search }: { search: string }) {
   const q = useBaseRules(true);
@@ -147,13 +148,13 @@ function SystemRules({ search }: { search: string }) {
         dataSource={q.data?.data.filter((r) => `${r.name} ${r.summary}`.toLowerCase().includes(search))}
         pagination={LOCAL_PAGING}
         onOpen={setOpened}
-        empty={search ? "没有符合条件的规则" : "暂无规则"}
+        empty={search ? t("rule.noMatch") : t("rule.none")}
         columns={[
-          { title: "规则", minWidth: 260, render: (_, r) => <NameCell name={r.name} sub={r.summary} /> },
-          { title: "级别", width: 90, render: (_, r) => <LevelTag level={r.level} /> },
-          { title: "持续时间", width: 120, render: (_, r) => hold(r.hold_seconds) },
-          { title: "状态", width: 100, render: (_, r) => (r.firing ? FIRING : NORMAL) },
-          { title: "操作", width: 80, render: (_, r) => <RowActions items={[{ key: "view", label: "查看", primary: true, onClick: () => setOpened(r) }]} /> },
+          { title: t("rule.rule"), minWidth: 260, render: (_, r) => <NameCell name={r.name} sub={r.summary} /> },
+          { title: t("rule.severity"), width: 90, render: (_, r) => <LevelTag level={r.level} /> },
+          { title: t("alert.lasted"), width: 120, render: (_, r) => hold(r.hold_seconds) },
+          { title: t("common.status"), width: 100, render: (_, r) => (r.firing ? FIRING : NORMAL) },
+          { title: t("common.actions"), width: 80, render: (_, r) => <RowActions items={[{ key: "view", label: t("common.view"), primary: true, onClick: () => setOpened(r) }]} /> },
         ]}
       />
       {opened && (
@@ -161,10 +162,10 @@ function SystemRules({ search }: { search: string }) {
           <Descriptions
             column={1}
             items={[
-              { key: "summary", label: "说明", children: opened.summary || "—" },
-              { key: "level", label: "级别", children: <LevelTag level={opened.level} /> },
-              { key: "hold", label: "持续时间", children: hold(opened.hold_seconds) },
-              { key: "status", label: "状态", children: opened.firing ? FIRING : NORMAL },
+              { key: "summary", label: t("common.notes"), children: opened.summary || "—" },
+              { key: "level", label: t("rule.severity"), children: <LevelTag level={opened.level} /> },
+              { key: "hold", label: t("alert.lasted"), children: hold(opened.hold_seconds) },
+              { key: "status", label: t("common.status"), children: opened.firing ? FIRING : NORMAL },
             ]}
           />
           <div className="ops-subhead">PromQL</div>

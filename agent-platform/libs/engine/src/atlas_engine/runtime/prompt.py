@@ -11,7 +11,7 @@ from atlas_engine.runtime.tool_registry import FILESYSTEM_TOOL
 if TYPE_CHECKING:
     from atlas_engine.contracts.spec import AgentSpec
 
-__all__ = ["PromptLayers"]
+__all__ = ["PromptLayers", "language_hint"]
 
 _FILESYSTEM_HINT = (
     "文件工具作用于会话工作区 {workdir}，内容跨轮保留；相对路径都相对它。"
@@ -44,7 +44,15 @@ _MCP_HINT = (
 )
 
 _DATE_HINT = "今天是 {date}（{weekday}）。"
+_LANGUAGE_HINT = (
+    "用户的语言是 {language}。用户用别的语言提问，就用那种语言回答；"
+    "上面对语言另有要求的，按要求来。"
+)
 _WEEKDAYS = ("星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日")
+
+
+def language_hint(language: str) -> str:
+    return _LANGUAGE_HINT.format(language=language)
 
 
 @dataclass(frozen=True)
@@ -54,6 +62,7 @@ class PromptLayers:
     instructions: str | None = None
     memory_block: str | None = None
     today: date | None = None
+    language: str | None = None
 
     @staticmethod
     def hints_for(
@@ -83,6 +92,8 @@ class PromptLayers:
         if self.today is not None:
             weekday = _WEEKDAYS[self.today.weekday()]
             layers.append(_DATE_HINT.format(date=self.today.isoformat(), weekday=weekday))
+        if self.language:
+            layers.append(language_hint(self.language))
         text = self.authored
         for layer in layers:
             if layer:

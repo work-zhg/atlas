@@ -7,6 +7,8 @@ from atlas_servicekit import ServiceSettings
 from pydantic import SecretStr
 from pydantic_settings import SettingsConfigDict
 
+from .i18n import t
+
 __all__ = ["MemorySettings", "get_settings"]
 
 
@@ -25,40 +27,36 @@ class MemorySettings(ServiceSettings):
         "http://127.0.0.1:8030",
         name="uc.base_url",
         restart=True,
-        description="用户中心的地址（数据权限、授权快照）",
+        description=t("param.usercenterUrl"),
     )
     uc_app_code: str = param(
         "memory",
         name="uc.app_code",
         restart=True,
-        description=(
-            "本服务在用户中心的应用编码：调开放接口时写进 X-Caller-App，数据编码挂在它名下"
-        ),
+        description=(t("param.appCode")),
     )
     perm_cache_ttl_s: float = param(
         30.0,
         name="uc.perm_cache_ttl_s",
         restart=True,
         ge=0,
-        description="数据权限校验结果缓存多久（秒；只缓存有权限的）：授权收回最多滞后这么久",
+        description=t("param.permissionTtl"),
     )
     authz_ttl_s: float = param(
         30.0,
         name="uc.authz_ttl_s",
         ge=0,
-        description="「这个人在这个租户里」的核对结果缓存多久（秒）",
+        description=t("param.membershipTtl"),
     )
 
     entry_max_chars: int = param(
         4_000,
         name="entry.max_chars",
         ge=1,
-        description=(
-            "单条条目最多多少字。不是主题大小上限（那个归调用方）：只防一次写进一整篇文档"
-        ),
+        description=(t("param.entryMaxChars")),
     )
     write_max_removes: int = param(
-        50, name="write.max_removes", ge=1, description="一次写入最多删除几条"
+        50, name="write.max_removes", ge=1, description=t("param.maxRemoves")
     )
 
 

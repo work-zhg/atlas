@@ -8,6 +8,7 @@ from typing import Any
 from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.mcp_naming import tool_id
 
+from ...i18n import t
 from .catalog import McpCatalog, ServerSnapshot
 from .gateway import AgentAccess
 from .review import ReviewIndex, review_status
@@ -24,7 +25,6 @@ class McpAdmission:
     digests: Mapping[str, str]
     drift_policy: str
     reviews: ReviewIndex | None = None
-    who: str = "这个智能体"
     notices: list[tuple[EventType, dict[str, Any]]] = field(default_factory=list)
 
     def tools(self, snap: ServerSnapshot, names: set[str]) -> set[str]:
@@ -74,11 +74,10 @@ class McpAdmission:
     ) -> bool:
         if self.access.allows(server) and self.access.key is not None:
             return True
-        who = self.who
         if self.access.key is None:
-            reason, message = "no_key", f"{who}的 MCP Key 已停用"
+            reason, message = "no_key", t("mcp.keyBlocked")
         else:
-            reason, message = "forbidden", f"{who}的 MCP Key 没有被授权使用 MCP 服务 {server}"
+            reason, message = "forbidden", t("mcp.serviceDenied", server=server)
         logger.warning("跳过 MCP 服务 %s：%s（主体 %s）", server, reason, self.access.subject)
         self.notices.append(
             (
@@ -88,7 +87,7 @@ class McpAdmission:
                     "tools": [tool_id(server, n) for n in sorted(names)],
                     "reason": reason,
                     "subject": self.access.subject,
-                    "message": f"{message}，本轮跳过；请联系服务所有者或 MCP 管理员",
+                    "message": t("mcp.skippedTurn", message=message),
                 },
             )
         )
@@ -114,8 +113,8 @@ class McpAdmission:
             else:
                 keep.add(name)
         for reason, skipped, message in (
-            ("forbidden", denied, "这个智能体的 MCP Key 没有被授权使用这些工具"),
-            ("unavailable", disabled, "这些工具不可用（管理员停用了，或定义不合规）"),
+            ("forbidden", denied, t("mcp.toolsDenied")),
+            ("unavailable", disabled, t("mcp.toolsOff")),
         ):
             if not skipped:
                 continue
@@ -128,7 +127,7 @@ class McpAdmission:
                         "tools": [tool_id(snap.server, n) for n in skipped],
                         "reason": reason,
                         "subject": self.access.subject,
-                        "message": f"{message}，本轮跳过；请联系服务所有者或 MCP 管理员",
+                        "message": t("mcp.skippedTurn", message=message),
                     },
                 )
             )
@@ -181,14 +180,12 @@ class McpAdmission:
             return None
         reason = "no_key" if self.access.key is None else "forbidden"
         message = (
-            "这个智能体的 MCP Key 已停用"
-            if reason == "no_key"
-            else f"这个智能体的 MCP Key 没有被授权使用 MCP 服务 {server}"
+            t("mcp.keyBlocked") if reason == "no_key" else t("mcp.serviceDenied", server=server)
         )
         return {
             "server": server,
             "tools": [f"mcp:{server}:*"],
             "reason": reason,
             "subject": self.access.subject,
-            "message": f"{message}，本会话不下发；请联系服务所有者或 MCP 管理员",
+            "message": t("mcp.notForChat", message=message),
         }

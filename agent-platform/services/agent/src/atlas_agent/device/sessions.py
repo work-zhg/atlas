@@ -7,12 +7,14 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from atlas_base import said
 from sqlalchemy import update
 
 from ..browser.host import screen_of
 from ..cli.host import HostAccess, HostUnavailable
 from ..db.models import Device, Thread
 from ..errors import AppError, NotFound
+from ..i18n import t
 from ..repositories.device import DeviceRepository
 from .files import DeviceFileError, ProjectList
 from .gateway import (
@@ -50,7 +52,7 @@ MODEL_UPSTREAM = "model"
 class DeviceOffline(HostUnavailable):
     def __init__(self, name: str) -> None:
         super().__init__(
-            f"你的电脑「{name}」不在线：在电脑上启动连接器（atlas-connect run）后再试",
+            t("device.offline", name=name),
             kind="device_offline",
         )
 
@@ -73,11 +75,9 @@ class DevicePlacement:
     def check_dir(raw: str) -> str:
         path = PurePosixPath(raw.strip() or ".")
         if path == PurePosixPath("."):
-            raise InvalidPlacement("没有给项目目录")
+            raise InvalidPlacement(t("device.folderRequired"))
         if not (path.is_absolute() or path.parts[0] == "~") or ".." in path.parts:
-            raise InvalidPlacement(
-                "项目目录要写成绝对路径或 ~/ 下的路径，不能含 ..", project_dir=raw
-            )
+            raise InvalidPlacement(t("device.badFolder"), project_dir=raw)
         return str(path)
 
 
@@ -97,13 +97,11 @@ class PlacementPolicy:
         if device is not None:
             found = await self._devices.get(device)
             if found is None or found.owner_uuid != owner or found.status != "active":
-                raise InvalidPlacement("只能选你自己配对过的电脑", device_id=str(device))
+                raise InvalidPlacement(t("device.ownOnly"), device_id=str(device))
         else:
             found = await self._devices.default_of(owner)
             if found is None:
-                raise InvalidPlacement(
-                    "你还没有配对电脑：先在「我的设备」里添加一台，并在电脑上启动连接器"
-                )
+                raise InvalidPlacement(t("device.nonePaired"))
         directory = (
             DevicePlacement.check_dir(project_dir)
             if project_dir is not None and project_dir.strip()
@@ -178,7 +176,10 @@ class CapabilityHandover:
             return upstreams, None
         if caps.model is None:
             raise HostUnavailable(
-                f"平台的模型给不了本机 {cli.cli_type}：请智能体的维护人把模型来源改成「本机登录」",
+                t(
+                    "device.platformModel",
+                    cli_type=cli.cli_type,
+                ),
                 kind="model_unavailable",
             )
         m = caps.model
@@ -254,14 +255,19 @@ class DeviceSessions:
             raise DeviceOffline(device.name)
         if cli.cli_type not in status.clis:
             raise HostUnavailable(
-                f"电脑「{device.name}」上没有装 {cli.cli_type}："
-                "在电脑上运行 atlas-connect doctor 查看怎么装，装好后重启连接器",
+                t(
+                    "device.noCli",
+                    device_name=device.name,
+                    cli_type=cli.cli_type,
+                ),
                 kind="cli_not_installed",
             )
         if caps.browser is not None and not status.browser.get("installed"):
             raise HostUnavailable(
-                f"这个智能体开了浏览器，电脑「{device.name}」还没装浏览器组件："
-                "在电脑上运行 atlas-connect browser install，装好后重启连接器",
+                t(
+                    "device.agentNeedsBrowser",
+                    device_name=device.name,
+                ),
                 kind="browser_not_installed",
             )
         return await self._handover.hand_over(thread, placement, cli, caps, status)
@@ -292,11 +298,13 @@ class DeviceSessions:
                 thread.place_on(placement.device_uuid, placement.project_dir)
             device = await devices.get(placement.device_uuid)
         if device is None or device.owner_uuid != thread.created_by_uuid:
-            raise HostUnavailable("这个会话绑定的电脑不是你的", kind="device_forbidden")
+            raise HostUnavailable(t("device.chatNotYours"), kind="device_forbidden")
         if device.status != "active":
             raise HostUnavailable(
-                f"这个会话绑定的电脑「{device.name}」已被吊销，文件和 CLI 的上下文都在那台电脑上，"
-                "接不上了：请新建一个会话",
+                t(
+                    "device.chatRevoked",
+                    device_name=device.name,
+                ),
                 kind="device_revoked",
             )
         return placement, device
@@ -327,10 +335,10 @@ class DeviceSessions:
         async with self.sessionmaker() as session:
             device = await DeviceRepository(session).get(device_uuid)
         if device is None or device.owner_uuid != owner or device.status != "active":
-            raise NotFound(f"设备 {device_uuid} 不存在", device_id=str(device_uuid))
+            raise NotFound(t("device.missing", device_uuid=device_uuid), device_id=str(device_uuid))
         status = await self.gateway.presence(str(device_uuid))
         if status is None:
-            raise DeviceFileError(str(DeviceOffline(device.name)), code="DEVICE_OFFLINE")
+            raise DeviceFileError(said(DeviceOffline(device.name)), code="DEVICE_OFFLINE")
         resp = await self.gateway.files(status, "roots")
         if resp.status != 200 or not isinstance(resp.body, dict):
             raise DeviceFileError(message_of(resp.body), status=502)
@@ -348,7 +356,7 @@ class DeviceSessions:
         if not self.gateway.configured:
             return
         try:
-            await self.gateway.disconnect(str(event.device_uuid), "设备已在网页上吊销")
+            await self.gateway.disconnect(str(event.device_uuid))
         except GatewayUnavailable as exc:
             logger.warning("吊销设备 %s 时设备网关不可用：%s", event.device_uuid, exc)
 

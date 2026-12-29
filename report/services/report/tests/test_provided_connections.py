@@ -101,6 +101,21 @@ async def test_register_use_and_revoke(inside: Env) -> None:
     assert r.json()["result"]["rows"][0][0] > 0, r.text
 
 
+async def test_the_provider_names_it_in_each_language(env: Env) -> None:
+    words = {"translations": {"en-US": {"name": "Platform data"}}}
+    assert (await call(env, "PUT", {**BODY, **words})).status_code == 200
+    names = []
+    for locale in ("zh-CN", "en-US"):
+        headers = {**env.as_(env.lina), "Accept-Language": locale}
+        names += [
+            c["name"] for c in (await env.http.get("/v1/connections", headers=headers)).json()
+        ]
+    assert names == ["平台数据", "Platform data"]
+    assert (await call(env, "DELETE")).status_code == 204
+    (conn,) = (await env.http.get("/v1/connections", headers=headers)).json()
+    assert conn["status_reason"] == "The data source has been disabled by the platform"
+
+
 async def test_register_again_overwrites(env: Env) -> None:
     first = (await call(env, "PUT", BODY)).json()["uuid"]
     r = await call(env, "PUT", {**BODY, "name": "平台数据（新）"})

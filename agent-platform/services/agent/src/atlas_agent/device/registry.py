@@ -8,12 +8,14 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
+from atlas_base import localize
 from atlas_redis import RedisClient
 from atlas_tenancy import SystemReason, TenantScope
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Device
 from ..errors import NotFound
+from ..i18n import t
 from ..repositories.device import DeviceRepository
 
 __all__ = [
@@ -200,7 +202,7 @@ class DeviceService:
     async def get(self, owner: UUID, device_uuid: UUID) -> Device:
         device = await self._repo.get(device_uuid)
         if device is None or device.owner_uuid != owner or device.status != "active":
-            raise NotFound(f"设备 {device_uuid} 不存在", device_id=str(device_uuid))
+            raise NotFound(t("device.missing", device_uuid=device_uuid), device_id=str(device_uuid))
         return device
 
     async def default_of(self, owner: UUID) -> Device | None:
@@ -229,4 +231,4 @@ class DeviceService:
 
 def _name_of(report: dict[str, Any]) -> str:
     name = str(report.get("hostname") or "").strip()
-    return name[:_NAME_MAX] or "我的电脑"
+    return name[:_NAME_MAX] or localize(t("device.defaultName"))

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..db.base import Base, pk
 from ..errors import Conflict, Invalid
+from ..i18n import t
 
 __all__ = [
     "Key",
@@ -32,9 +33,7 @@ class KeyCode(str):
     def parse(cls, text: str) -> KeyCode:
         code = (text or "").strip()
         if not cls._FORMAT.fullmatch(code) or len(code) > 64:
-            raise Invalid(
-                "INVALID_KEY_CODE", "密钥编码只支持小写字母、数字、点和连字符，最多 64 个字符"
-            )
+            raise Invalid("INVALID_KEY_CODE", t("key.codeFormat"))
         return cls(code)
 
 
@@ -52,11 +51,11 @@ class VersionState(StrEnum):
 
 
 _STATE_TEXT = {
-    VersionState.PRIMARY: "主版本",
-    VersionState.ENABLED: "可解密",
-    VersionState.DISABLED: "已停用",
-    VersionState.PENDING_DESTROY: "待销毁",
-    VersionState.DESTROYED: "已销毁",
+    VersionState.PRIMARY: t("version.primary"),
+    VersionState.ENABLED: t("version.decryptOnly"),
+    VersionState.DISABLED: t("version.disabled"),
+    VersionState.PENDING_DESTROY: t("version.pendingDestroy"),
+    VersionState.DESTROYED: t("version.destroyed"),
 }
 
 
@@ -89,7 +88,7 @@ class KeyVersion(Base):
         if self.vstate is not frm:
             raise Conflict(
                 "VERSION_STATE",
-                f"v{self.version} 当前状态为「{_STATE_TEXT[self.vstate]}」，不支持该操作",
+                t("version.wrongState", version=self.version, state_text=_STATE_TEXT[self.vstate]),
                 state=self.state,
             )
         self.state = to.value
@@ -98,7 +97,7 @@ class KeyVersion(Base):
 
     def disable(self, actor: UUID | None, now: datetime) -> None:
         if self.vstate is VersionState.PRIMARY:
-            raise Conflict("PRIMARY_VERSION", "主版本不能停用，请先轮换")
+            raise Conflict("PRIMARY_VERSION", t("version.primaryCannotDisable"))
         self._move(VersionState.ENABLED, VersionState.DISABLED, actor, now)
 
     def enable(self, actor: UUID | None, now: datetime) -> None:
@@ -106,7 +105,7 @@ class KeyVersion(Base):
 
     def schedule_destroy(self, at: datetime, actor: UUID | None, now: datetime) -> None:
         if self.vstate is VersionState.PRIMARY:
-            raise Conflict("PRIMARY_VERSION", "主版本不能销毁，请先轮换")
+            raise Conflict("PRIMARY_VERSION", t("version.primaryCannotDestroy"))
         self._move(VersionState.DISABLED, VersionState.PENDING_DESTROY, actor, now)
         self.destroy_after = at
 

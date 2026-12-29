@@ -7,8 +7,10 @@ from enum import StrEnum
 from typing import Annotated, Literal
 from uuid import UUID
 
+from atlas_base import joined
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from ..i18n import t
 from ..metrics import Source
 from ..rules import ExpressionError, parse
 
@@ -139,45 +141,47 @@ def problems(definition: Definition, channels: Collection[UUID]) -> list[Problem
 
 def _basics(d: Definition) -> Iterator[Problem]:
     if not d.name:
-        yield Problem("name", "请输入规则名称")
+        yield Problem("name", t("rule.enterName"))
     if not d.query:
-        yield Problem("query", "请输入 SQL" if d.source is Source.SQL else "请输入 PromQL")
+        yield Problem(
+            "query", t("rule.enterSql") if d.source is Source.SQL else t("rule.enterPromql")
+        )
 
 
 def _columns(d: Definition) -> Iterator[Problem]:
     if not d.values:
-        yield Problem("values", "请添加数值字段")
+        yield Problem("values", t("rule.addValue"))
     if d.source is Source.PROMQL and len(d.values) > 1:
-        yield Problem("values", "PromQL 只支持一个数值字段")
+        yield Problem("values", t("rule.promqlOneValue"))
     kinds = {"dimensions": [x.column for x in d.dimensions], "values": [v.column for v in d.values]}
     seen = Counter(name for columns in kinds.values() for name in columns)
     for kind, columns in kinds.items():
         for i, name in enumerate(columns):
             field = f"{kind}.{i}"
             if not name.isascii() or not name.isidentifier():
-                yield Problem(field, "字段名只支持英文字母、数字和下划线，不能以数字开头")
+                yield Problem(field, t("rule.badColumn"))
             elif seen[name] > 1:
-                yield Problem(field, f"「{name}」重复")
+                yield Problem(field, t("rule.duplicate", name=name))
             elif d.source is Source.PROMQL and kind == "dimensions" and name in RESERVED:
-                yield Problem(field, f"「{name}」是系统保留标签，请更换")
+                yield Problem(field, t("rule.reservedLabel", name=name))
             elif name.lower() in ("and", "or"):
-                yield Problem(field, f"「{name}」是保留字，请设置别名")
+                yield Problem(field, t("rule.reservedWord", name=name))
 
 
 def _rules(d: Definition) -> Iterator[Problem]:
     if not d.rules:
-        yield Problem("rules", "请添加触发条件")
+        yield Problem("rules", t("rule.addCondition"))
     ids = Counter(r.id for r in d.rules)
     names = Counter(r.name for r in d.rules)
     columns = [v.column for v in d.values]
     for i, rule in enumerate(d.rules):
         field = f"rules.{i}"
         if ids[rule.id] > 1:
-            yield Problem(field, "条件编号重复")
+            yield Problem(field, t("condition.duplicateId"))
         if not rule.name:
-            yield Problem(field, "请输入条件名称")
+            yield Problem(field, t("condition.enterName"))
         elif names[rule.name] > 1:
-            yield Problem(field, f"条件名称「{rule.name}」重复")
+            yield Problem(field, t("condition.duplicateName", rule=rule.name))
         try:
             parse(rule.expression, columns)
         except ExpressionError as exc:
@@ -189,35 +193,41 @@ def _routes(d: Definition, channels: Collection[UUID]) -> Iterator[Problem]:
     for i, route in enumerate(d.routes):
         field = f"routes.{i}"
         if route.channel_uuid is None:
-            yield Problem(field, "请选择通知渠道")
+            yield Problem(field, t("rule.chooseChannel"))
         elif route.channel_uuid not in channels:
-            yield Problem(field, "通知渠道已删除，请重新选择")
+            yield Problem(field, t("rule.channelGone"))
         if set(route.rules) - rules:
-            yield Problem(field, "触发条件已删除，请重新选择")
+            yield Problem(field, t("rule.conditionGone"))
         if route.dimension and route.dimension not in dimensions:
-            yield Problem(field, f"分组字段「{route.dimension}」不存在")
+            yield Problem(field, t("rule.noDimension", dimension=route.dimension))
         if route.dimension and not route.equals:
-            yield Problem(field, "请输入匹配值")
+            yield Problem(field, t("rule.enterMatch"))
 
 
 def changes(old: Definition | None, new: Definition) -> str:
     if old is None:
-        return "新建"
+        return t("change.created")
     found: list[str] = []
     if old.name != new.name:
-        found.append(f"名称：{old.name} → {new.name}")
+        found.append(t("change.renamed", before=old.name, after=new.name))
     if (old.source, old.query) != (new.source, new.query):
-        found.append("修改查询语句")
+        found.append(t("change.query"))
     if old.every_minutes != new.every_minutes:
-        found.append(f"执行周期：{old.every_minutes} 分钟 → {new.every_minutes} 分钟")
+        found.append(
+            t(
+                "change.interval",
+                before=old.every_minutes,
+                after=new.every_minutes,
+            )
+        )
     if old.dimensions != new.dimensions:
-        found.append("修改分组字段")
+        found.append(t("change.dimensions"))
     if old.values != new.values:
-        found.append("修改数值字段")
+        found.append(t("change.values"))
     found += _rule_changes(old, new)
     if old.routes != new.routes:
-        found.append("修改通知策略")
-    return "；".join(found) or "无变更"
+        found.append(t("change.routes"))
+    return joined(found) or t("change.none")
 
 
 def _rule_changes(old: Definition, new: Definition) -> Iterator[str]:
@@ -226,14 +236,24 @@ def _rule_changes(old: Definition, new: Definition) -> Iterator[str]:
     for rule in new.rules:
         was = before.get(rule.id)
         if was is None:
-            yield f"新增条件「{rule.name}」：{rule.expression}"
+            yield t("change.conditionAdded", rule=rule.name, expression=rule.expression)
             continue
         if was.expression != rule.expression:
-            yield f"条件「{rule.name}」：{was.expression} → {rule.expression}"
+            yield t(
+                "change.conditionEdited",
+                rule=rule.name,
+                before=was.expression,
+                after=rule.expression,
+            )
         if was.hold_minutes != rule.hold_minutes:
-            yield f"条件「{rule.name}」：持续 {was.hold_minutes} 分钟 → {rule.hold_minutes} 分钟"
+            yield t(
+                "change.conditionHold",
+                rule=rule.name,
+                before=was.hold_minutes,
+                after=rule.hold_minutes,
+            )
         if was.name != rule.name:
-            yield f"条件「{was.name}」改名为「{rule.name}」"
+            yield t("change.conditionRenamed", before=was.name, rule=rule.name)
     for rule in old.rules:
         if rule.id not in after:
-            yield f"删除条件「{rule.name}」"
+            yield t("change.conditionRemoved", rule=rule.name)

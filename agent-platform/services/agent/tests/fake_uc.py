@@ -34,6 +34,8 @@ def _person(
         "source_app": None,
         "external_ref": None,
         "manager": None,
+        "locale": "zh-CN",
+        "timezone": "Asia/Shanghai",
     }
 
 
@@ -63,6 +65,9 @@ class FakeUC:
             "menus": [{"name": "对话", "path": "/chat"}],
         }
         return uid
+
+    def speak(self, uid: str, locale: str) -> None:
+        self.users[uid] = {**_person(uid, "tester", "测试"), "locale": locale}
 
     def type_level(self, uid: str, code: str) -> str:
         if uid not in self.snapshots:

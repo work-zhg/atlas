@@ -1,0 +1,15 @@
+{
+  "login.accountBlocked": "这个账号登录失败的次数太多，暂时不能登录，约 {minutes} 分钟后再试",
+  "login.changePasswordFirst": "请先修改密码",
+  "login.expired": "登录已过期",
+  "login.invalid": "登录凭据无效，请重新登录",
+  "login.malformed": "登录凭据格式不对",
+  "login.networkBlocked": "这个网络登录失败的次数太多，暂时不能登录，约 {minutes} 分钟后再试",
+  "login.required": "请先登录",
+  "login.unavailable": "登录服务暂时不可用，请稍后再试",
+  "request.csrfFailed": "请求校验失败，请刷新页面后重试",
+  "request.invalidPath": "请求路径不合法",
+  "request.notFound": "没有这个地址",
+  "request.systemBusy": "系统忙不过来了，请稍后再试",
+  "request.tooLarge": "上传的内容太大"
+}

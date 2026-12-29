@@ -10,6 +10,7 @@ from atlas_opsapi import OperatorStamp
 from sqlalchemy import delete, func, select, update
 
 from ..db.session import Sessions
+from ..i18n import t
 from ..search import LogFilter
 from .model import QueryRecord
 
@@ -56,7 +57,7 @@ class QueryRecords:
 
 class RecordCleanup(Job):
     type = "logquery.cleanup"
-    description = "清理过期的查询记录"
+    description = t("job.purge")
 
     def __init__(
         self,

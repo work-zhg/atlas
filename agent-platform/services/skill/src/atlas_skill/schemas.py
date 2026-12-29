@@ -4,6 +4,8 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
+from atlas_opsapi import OperatorName
+from atlas_servicekit import SaidJSON
 from pydantic import AliasChoices, BaseModel, Field
 
 __all__ = [
@@ -72,10 +74,10 @@ class SkillVersionOut(BaseModel):
     has_scripts: bool
     files: list[SkillFile] = Field(default_factory=list)
     source: SkillSource = "builtin"
-    scan_result: dict[str, Any] = Field(default_factory=dict)
-    reviewed_by: str | None = None
+    scan_result: SaidJSON = Field(default_factory=dict)
+    reviewed_by: OperatorName | None = None
     reviewed_at: datetime | None = None
-    published_by: str | None = None
+    published_by: OperatorName | None = None
     published_at: datetime | None = None
     status_reason: str | None = None
     storage_key: str | None = None
@@ -118,13 +120,13 @@ class SkillVersionAdminOut(BaseModel):
     file_count: int
     has_scripts: bool
     files: list[SkillFile] = Field(default_factory=list)
-    scan_result: dict[str, Any] = Field(default_factory=dict)
-    uploaded_by: str
-    reviewed_by: str | None = None
+    scan_result: SaidJSON = Field(default_factory=dict)
+    uploaded_by: OperatorName
+    reviewed_by: OperatorName | None = None
     reviewed_at: datetime | None = None
     review_note: str | None = None
     status_reason: str | None = None
-    published_by: str | None = None
+    published_by: OperatorName | None = None
     published_at: datetime | None = None
     created_at: datetime
 
@@ -163,7 +165,7 @@ class SkillDetailOut(BaseModel):
     slug: str
     source: SkillSource
     origin_url: str | None = None
-    created_by: str
+    created_by: OperatorName
     created_at: datetime
     latest: int | None = None
     versions: list[SkillVersionAdminOut] = Field(default_factory=list)
@@ -208,9 +210,9 @@ class MarketVersionOut(BaseModel):
     file_count: int
     has_scripts: bool
     files: list[SkillFile] = Field(default_factory=list)
-    scan_result: dict[str, Any] = Field(default_factory=dict)
+    scan_result: SaidJSON = Field(default_factory=dict)
     status_reason: str | None = None
-    published_by: str
+    published_by: OperatorName
     published_at: datetime
 
 

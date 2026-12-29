@@ -4,9 +4,11 @@ import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from atlas_base import LOCALES, SOURCE_LOCALE, said
 from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.tool_names import CHART_TOOL, REQUEST_TAKEOVER
 from atlas_engine.runtime import TAKEOVER_DESCRIPTION, TakeoverAsk
+from atlas_engine.runtime.prompt import language_hint
 
 from ..browser.plan import BrowserPlan, browser_hint
 from ..charts import ChartTool
@@ -43,6 +45,7 @@ class CliCapabilities:
     browser: BrowserPlan | None = None
     platform_tools: list[dict[str, Any]] = field(default_factory=list)
     agent_name: str = ""
+    locale: str = SOURCE_LOCALE
 
 
 class CliCapabilityAssembly:
@@ -59,7 +62,7 @@ class CliCapabilityAssembly:
     async def resolve(self, segment: Segment, redis: RedisClient) -> CliCapabilities:
         servers, notices, catalog = await self._handoff.mcp_servers(segment, redis)
         browser = await self._browser(segment)
-        sections = [catalog]
+        sections = [language_hint(LOCALES[segment.locale]), catalog]
         tools: list[dict[str, Any]] = []
         if browser is not None:
             vision = await ModelResolver(self._settings).sees_images(segment.spec.model.model)
@@ -84,6 +87,7 @@ class CliCapabilityAssembly:
             },
             browser=browser,
             agent_name=segment.spec.name,
+            locale=segment.locale,
         )
 
     async def _browser(self, segment: Segment) -> BrowserPlan | None:
@@ -120,7 +124,7 @@ class CliCapabilityAssembly:
         try:
             cli_adapter(spec.cli.cli_type)
         except UnknownCli as exc:
-            raise CapabilityUnavailable(str(exc)) from exc
+            raise CapabilityUnavailable(said(exc)) from exc
         _, endpoint = await ModelResolver(self._settings).resolve(
             segment.thread.agent_uuid, spec.name, [spec.model.model]
         )

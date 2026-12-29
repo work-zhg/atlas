@@ -3,6 +3,7 @@
 import { InputNumber, Modal, Segmented, Space } from "antd";
 import { useState } from "react";
 
+import { t } from "./i18n";
 import { NO_WRITE, QUOTA_LABEL, quotaFields, quotaText } from "./common";
 import { GB } from "./format";
 import type { Quota, SystemInfo } from "./types";
@@ -46,7 +47,7 @@ export function QuotaModal({
     <Modal
       open
       title={title}
-      okText="保存"
+      okText={t("common.save")}
       okButtonProps={{ disabled: readOnly, title: readOnly ? NO_WRITE : undefined }}
       confirmLoading={busy}
       onCancel={onClose}
@@ -58,7 +59,7 @@ export function QuotaModal({
             <span style={{ width: 130 }}>{QUOTA_LABEL[k]}</span>
             <InputNumber
               min={0}
-              placeholder="留空为不限"
+              placeholder={t("quota.emptyIsUnlimited")}
               disabled={readOnly}
               value={value[k]}
               addonAfter={k === "storage_bytes" ? "GB" : undefined}
@@ -92,8 +93,8 @@ export function QuotaEditor({
         value={value ? "own" : "default"}
         onChange={(v) => onChange(v === "default" ? undefined : Object.fromEntries(fields.map((f) => [f, null])))}
         options={[
-          { value: "default", label: "默认" },
-          { value: "own", label: "自定义" },
+          { value: "default", label: t("quota.default") },
+          { value: "own", label: t("common.custom") },
         ]}
       />
       {value ? (
@@ -102,7 +103,7 @@ export function QuotaEditor({
             key={f}
             size="small"
             min={0}
-            placeholder="不限"
+            placeholder={t("common.unlimited")}
             value={value[f] ?? null}
             addonBefore={QUOTA_LABEL[f]}
             addonAfter={f === "storage_bytes" ? "GB" : undefined}

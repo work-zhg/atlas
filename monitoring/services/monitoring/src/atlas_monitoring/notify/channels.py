@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass, field
 from uuid import UUID
 
-from atlas_base import uuid7
+from atlas_base import LOCALES, SOURCE_LOCALE, uuid7
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
@@ -12,13 +12,13 @@ from sqlalchemy.exc import IntegrityError
 from ..configs import ConfigService, Message
 from ..db.session import Sessions
 from ..errors import Conflict, Invalid, NotFound
+from ..i18n import t
 from .messenger import MessengerService
-from .model import Channel, ChannelKind, SystemAlerts
+from .model import OPS_CHANNEL, Channel, ChannelKind, SystemAlerts
 from .senders import Sender, SendFailed
 
-__all__ = ["OPS_CHANNEL", "ChannelIn", "ChannelService"]
+__all__ = ["ChannelIn", "ChannelService"]
 
-OPS_CHANNEL = "运维群"
 MAX_ADDRESSES = 20
 MAX_PEOPLE = 100
 _ADDRESS = re.compile(r"[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+\Z")
@@ -32,6 +32,7 @@ class ChannelIn:
     bot_uuid: UUID | None = None
     people: list[str] = field(default_factory=list)
     system_alerts: SystemAlerts = SystemAlerts.NONE
+    locale: str = SOURCE_LOCALE
 
 
 class ChannelService:
@@ -70,23 +71,22 @@ class ChannelService:
     async def update(self, channel_uuid: UUID, data: ChannelIn) -> Channel:
         row = await self._changeable(channel_uuid)
         if row.kind != data.kind.value:
-            raise Invalid("CHANNEL_INVALID", "渠道类型不支持修改，请新建渠道")
+            raise Invalid("CHANNEL_INVALID", t("channel.kindFixed"))
         await self._fill(row, data)
         return await self._store(row)
 
     async def delete(self, channel_uuid: UUID) -> None:
         row = await self._changeable(channel_uuid)
         if used := await self._configs.using_channel(channel_uuid):
-            names = "、".join(used[:5])
-            raise Conflict("CHANNEL_IN_USE", f"正在被告警规则使用：{names}", configs=used)
+            raise Conflict("CHANNEL_IN_USE", t("channel.inUse", names=used[:5]), configs=used)
         async with self._sessions() as s, s.begin():
             await s.delete(row)
 
     async def test(self, channel_uuid: UUID, who: str) -> str | None:
         row = await self._get(channel_uuid)
         try:
-            text = f"{who} 在监控告警平台上点了「发送测试」，收到就说明配好了。"
-            await self._sender.send(row, Message("【测试】通知渠道", text), f"test:{uuid7()}")
+            text = t("test.body", who=who)
+            await self._sender.send(row, Message(t("test.title"), text), f"test:{uuid7()}")
         except SendFailed as exc:
             return exc.reason
         return None
@@ -95,20 +95,22 @@ class ChannelService:
         async with self._sessions() as s:
             row = await s.scalar(select(Channel).where(Channel.channel_uuid == channel_uuid))
         if row is None:
-            raise NotFound("CHANNEL_NOT_FOUND", "通知渠道不存在")
+            raise NotFound("CHANNEL_NOT_FOUND", t("channel.missing"))
         return row
 
     async def _changeable(self, channel_uuid: UUID) -> Channel:
         row = await self._get(channel_uuid)
         if row.fixed:
-            raise Conflict("CHANNEL_FIXED", f"「{row.name}」由部署配置，不支持修改")
+            raise Conflict("CHANNEL_FIXED", t("channel.fixed", channel=row.name))
         return row
 
     async def _fill(self, row: Channel, data: ChannelIn) -> None:
         name = data.name.strip()
         if not name:
-            raise Invalid("CHANNEL_INVALID", "请输入名称")
-        row.name, row.system_alerts = name, data.system_alerts.value
+            raise Invalid("CHANNEL_INVALID", t("channel.enterName"))
+        if data.locale not in LOCALES:
+            raise Invalid("CHANNEL_INVALID", t("channel.badLocale", value=data.locale))
+        row.name, row.system_alerts, row.locale = name, data.system_alerts.value, data.locale
         if data.kind is ChannelKind.MAIL:
             row.addresses = _addresses(data.addresses)
         elif data.kind is ChannelKind.PERSON:
@@ -119,7 +121,7 @@ class ChannelService:
 
     async def _pick(self, row: Channel, data: ChannelIn) -> None:
         if data.bot_uuid is None:
-            raise Invalid("CHANNEL_INVALID", "请选择机器人")
+            raise Invalid("CHANNEL_INVALID", t("channel.chooseBot"))
         if data.bot_uuid != row.bot_uuid:
             await self._messengers.ready(data.bot_uuid, data.kind)
         row.bot_uuid = data.bot_uuid
@@ -128,13 +130,13 @@ class ChannelService:
         await self._pick(row, data)
         uids = list(dict.fromkeys(data.people))
         if not uids:
-            raise Invalid("CHANNEL_INVALID", "请选择接收人")
+            raise Invalid("CHANNEL_INVALID", t("channel.choosePeople"))
         if len(uids) > MAX_PEOPLE:
-            raise Invalid("CHANNEL_INVALID", f"最多 {MAX_PEOPLE} 人，超出请使用群机器人")
+            raise Invalid("CHANNEL_INVALID", t("channel.tooManyPeople", count=MAX_PEOPLE))
         found = await self._messengers.people(uids)
         held = {p["uid"]: p["name"] for p in row.people or ()}
         if gone := [held.get(u, u) for u in uids if u not in found]:
-            raise Invalid("CHANNEL_INVALID", f"用户不存在或已停用：{'、'.join(gone[:3])}")
+            raise Invalid("CHANNEL_INVALID", t("channel.peopleGone", gone=list(gone[:3])))
         row.people = [{"uid": u, "name": found[u].name} for u in uids]
 
     async def _store(self, row: Channel) -> Channel:
@@ -142,15 +144,15 @@ class ChannelService:
             async with self._sessions() as s, s.begin():
                 return await s.merge(row)
         except IntegrityError as exc:
-            raise Conflict("NAME_TAKEN", f"通知渠道「{row.name}」已存在") from exc
+            raise Conflict("NAME_TAKEN", t("channel.nameTaken", channel=row.name)) from exc
 
 
 def _addresses(given: list[str]) -> list[str]:
     found = list(dict.fromkeys(a.strip() for a in given if a.strip()))
     if not found:
-        raise Invalid("CHANNEL_INVALID", "请输入收件地址")
+        raise Invalid("CHANNEL_INVALID", t("channel.enterAddresses"))
     if len(found) > MAX_ADDRESSES:
-        raise Invalid("CHANNEL_INVALID", f"最多 {MAX_ADDRESSES} 个地址，超出请使用邮件组")
+        raise Invalid("CHANNEL_INVALID", t("channel.tooManyAddresses", count=MAX_ADDRESSES))
     if wrong := [a for a in found if not _ADDRESS.match(a)]:
-        raise Invalid("CHANNEL_INVALID", f"邮箱地址格式错误：{'、'.join(wrong[:3])}")
+        raise Invalid("CHANNEL_INVALID", t("channel.badAddress", wrong=list(wrong[:3])))
     return found

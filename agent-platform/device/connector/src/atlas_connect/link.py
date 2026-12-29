@@ -15,6 +15,9 @@ import urllib.request
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
+from atlas_base.context import current_locale
+from atlas_base.languages import LOCALE_HEADER
+from atlas_base.texts import localize
 from atlas_devicelink import BROWSER, FILE, SESSION, VIEW, Channel, Mux
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed
@@ -22,6 +25,7 @@ from websockets.exceptions import ConnectionClosed
 from . import __version__
 from .config import LocalPolicy
 from .credentials import DeviceCredential
+from .i18n import t
 
 __all__ = [
     "Backoff",
@@ -37,9 +41,9 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 FATAL = {
-    4401: "设备令牌无效或设备已吊销：请在网页上重新获取配对码，运行 atlas-connect pair",
-    4426: "连接器版本太旧：请升级（atlas-connect upgrade）",
-    4409: "这台设备在别处连上了：另一个连接器在用同一份凭据",
+    4401: t("link.badToken"),
+    4426: t("link.tooOld"),
+    4409: t("link.elsewhere"),
 }
 
 
@@ -74,7 +78,7 @@ class ReportBuilder:
             exe = shutil.which(cli.command[0]) if cli.command else None
             if exe is None:
                 continue
-            clis[name] = _version_of(cli.command) or "已安装"
+            clis[name] = _version_of(cli.command) or ""
         return {
             "os": f"{platform.system()} {platform.release()}",
             "hostname": socket.gethostname(),
@@ -97,9 +101,8 @@ def _version_of(command: tuple[str, ...]) -> str | None:
 def pair(gateway: str, code: str, report: dict[str, Any]) -> DeviceCredential:
     gw = gateway.rstrip("/")
     body = json.dumps({"code": code.strip().upper(), "report": report}).encode()
-    req = urllib.request.Request(
-        gw + "/pair", data=body, headers={"Content-Type": "application/json"}, method="POST"
-    )
+    headers = {"Content-Type": "application/json", LOCALE_HEADER: current_locale()}
+    req = urllib.request.Request(gw + "/pair", data=body, headers=headers, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
             issued = json.loads(resp.read())
@@ -107,9 +110,9 @@ def pair(gateway: str, code: str, report: dict[str, Any]) -> DeviceCredential:
         detail = ""
         with contextlib.suppress(Exception):
             detail = json.loads(exc.read())["message"]
-        raise Fatal(detail or f"配对失败（{exc.code}）") from exc
+        raise Fatal(detail or t("pair.failed", code=exc.code)) from exc
     except OSError as exc:
-        raise ConnectionError(f"连不上 {gw}：{exc}") from exc
+        raise ConnectionError(t("pair.unreachable", address=gw, reason=exc)) from exc
     return DeviceCredential(
         gw, str(issued["device_uuid"]), str(issued.get("name") or ""), issued["token"]
     )
@@ -164,7 +167,7 @@ class ChannelRouter:
     async def route(self, channel: Channel) -> None:
         handler = self._handlers.get(channel.kind)
         if handler is None:
-            await channel.close(4400, f"不认识的通道类型：{channel.kind}")
+            await channel.close(4400, localize(t("link.unknownChannel", kind=channel.kind)))
             return
         await handler(channel)
 
@@ -201,7 +204,8 @@ class ControlLink:
                     exc.rcvd.code if exc.rcvd else None, exc.rcvd.reason if exc.rcvd else ""
                 )
                 raise
-            logger.info("已连上设备网关：%s（%s）", welcome.get("name"), welcome.get("device"))
+            name, device = welcome.get("name"), welcome.get("device")
+            logger.info(localize(t("link.connected", name=name, device=device)))
             on_online()
             await Mux(_Transport(ws), opener=False, on_open=self._router.route).run()
             self._raise_if_fatal(ws.close_code, ws.close_reason or "")
@@ -214,12 +218,12 @@ class ControlLink:
     async def close(self) -> None:
         if self._ws is not None:
             with contextlib.suppress(Exception):
-                await self._ws.close(1001, "连接器退出")
+                await self._ws.close(1001, localize(t("log.exiting")))
 
     @staticmethod
     def _raise_if_fatal(code: int | None, reason: str) -> None:
         if code in FATAL:
-            raise Fatal(f"{FATAL[code]}（{reason}）" if reason else FATAL[code])
+            raise Fatal(t("log.why", what=FATAL[code], reason=reason) if reason else FATAL[code])
 
 
 class Connector:
@@ -252,7 +256,7 @@ class Connector:
                 self.state = "stopped"
                 raise
             except Exception as exc:
-                logger.warning("和设备网关的连接断了：%s", exc)
+                logger.warning(localize(t("link.dropped", reason=exc)))
             if self._stopping:
                 break
             self.state = "backoff"

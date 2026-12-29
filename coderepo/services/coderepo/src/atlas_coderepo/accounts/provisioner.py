@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from ..access import Member
 from ..errors import CodeRepoError, Conflict, NotSupported
+from ..i18n import t
 from ..instances import Capability, CodeHost, HostUser, Instance
 from .policies import AccountNaming
 
@@ -31,7 +32,7 @@ class AccountProvisioner:
             raise last
         raise Conflict(
             "USERNAME_TAKEN",
-            f"{spec.username} 和加了数字后缀的用户名都被占用了：请手动填一个",
+            t("account.usernameTaken", username=spec.username),
             username=spec.username,
         )
 

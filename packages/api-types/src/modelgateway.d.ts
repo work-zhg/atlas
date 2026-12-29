@@ -3034,9 +3034,7 @@ export interface components {
             label: string;
             description: string;
             choices: string[] | null;
-            choice_labels: {
-                [key: string]: string;
-            } | null;
+            choice_labels: components["schemas"]["Labels"] | null;
             minimum: number | null;
             maximum: number | null;
             placeholder_only: boolean;
@@ -3225,6 +3223,9 @@ export interface components {
             data: components["schemas"]["KeyOut"][];
             total: number;
         };
+        Labels: {
+            [key: string]: string;
+        };
         LimitIO: {
             rpm: number | null;
             concurrency: number | null;
@@ -3393,9 +3394,7 @@ export interface components {
             label: string;
             description: string;
             choices: components["schemas"]["ParamValue"][] | null;
-            choice_labels: {
-                [key: string]: string;
-            } | null;
+            choice_labels: components["schemas"]["Labels"] | null;
             minimum: number | null;
             maximum: number | null;
             default: components["schemas"]["ParamValue"] | null;
@@ -3640,6 +3639,7 @@ export type KeyStatus = components['schemas']['KeyStatus'];
 export type KeyType = components['schemas']['KeyType'];
 export type KeyUpdate = components['schemas']['KeyUpdate'];
 export type KeysPage = components['schemas']['KeysPage'];
+export type Labels = components['schemas']['Labels'];
 export type LimitIO = components['schemas']['LimitIO'];
 export type LimitIOInput = components['schemas']['LimitIOInput'];
 export type MarketAdoptionInfo = components['schemas']['MarketAdoptionInfo'];

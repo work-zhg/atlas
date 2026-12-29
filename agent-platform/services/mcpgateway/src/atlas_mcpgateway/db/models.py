@@ -6,7 +6,14 @@ from typing import Any, ClassVar, Literal
 from uuid import UUID
 
 from atlas_base import utcnow, uuid7
-from atlas_servicekit import JSONType, UTCDateTime, UUIDType
+from atlas_servicekit import (
+    JSONType,
+    JSONTypeNullable,
+    SpokenJSON,
+    SpokenText,
+    UTCDateTime,
+    UUIDType,
+)
 from atlas_tenancy import TenantOwned
 from sqlalchemy import (
     BigInteger,
@@ -85,6 +92,8 @@ class _ServiceColumns:
 
     fetched_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     fetch_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    fetch_error_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable)
+    fetch_problem = SpokenText("fetch_error", "fetch_error_text")
     content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     changed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     refresh_claimed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
@@ -133,7 +142,7 @@ class _ToolColumns:
     mapping: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
     status: Mapped[ToolStatus] = mapped_column(String(16), default="active", nullable=False)
     digest: Mapped[str] = mapped_column(String(64), nullable=False)
-    issues: Mapped[list[str]] = mapped_column(JSONType, default=list, nullable=False)
+    issues: Mapped[list[str]] = mapped_column(SpokenJSON, default=list, nullable=False)
     previous: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
     changed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     removed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)

@@ -3,16 +3,18 @@
 import { type AppInfo, dateTime } from "@atlas/ops-ui";
 import { Card, Descriptions, Tag, Typography } from "antd";
 
+import { t } from "@/i18n";
+
 export function Info({ app }: { app: AppInfo }) {
   return (
     <Card>
       <Descriptions
         column={2}
         items={[
-          { key: "code", label: "应用编码", children: <span className="ops-mono">{app.code ?? "—"}</span> },
-          { key: "status", label: "状态", children: app.status === "active" ? <Tag color="success">正常</Tag> : <Tag color="error">已停用</Tag> },
-          { key: "url", label: "入口地址", children: <span className="ops-mono">{app.home_url ?? "—"}</span> },
-          { key: "at", label: "接入时间", children: dateTime(app.created_at) },
+          { key: "code", label: t("app.code"), children: <span className="ops-mono">{app.code ?? "—"}</span> },
+          { key: "status", label: t("common.status"), children: app.status === "active" ? <Tag color="success">{t("common.normal")}</Tag> : <Tag color="error">{t("common.disabled")}</Tag> },
+          { key: "url", label: t("app.homeUrl"), children: <span className="ops-mono">{app.home_url ?? "—"}</span> },
+          { key: "at", label: t("app.connectedAt"), children: dateTime(app.created_at) },
           {
             key: "key",
             label: "App Key",
@@ -25,7 +27,7 @@ export function Info({ app }: { app: AppInfo }) {
             ),
           },
           { key: "secret", label: "App Secret", children: <span className="ops-mono">{app.secret_tail ? `••••••••${app.secret_tail}` : "—"}</span> },
-          { key: "desc", label: "描述", span: 2, children: app.description || "—" },
+          { key: "desc", label: t("common.description"), span: 2, children: app.description || "—" },
         ]}
       />
     </Card>

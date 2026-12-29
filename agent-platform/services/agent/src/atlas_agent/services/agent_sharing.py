@@ -11,6 +11,7 @@ from ..auth.agent_access import AgentAccess, can_see
 from ..auth.catalog import AGENT_DATA
 from ..auth.principal import LEVEL_RANK, Principal
 from ..errors import Conflict, Forbidden, NotFound
+from ..i18n import t
 from ..repositories.agent import AgentRepository
 from ..schemas.agent import AgentGrantCreate, AgentGrantPatch
 
@@ -29,13 +30,13 @@ class AgentSharing:
 
     def _connected(self) -> UCClient:
         if self._uc is None:
-            raise Conflict("未接入用户中心，不能共享")
+            raise Conflict(t("agent.cantShare"))
         return self._uc
 
     async def _agent(self, agent_id: UUID) -> Agent:
         found = await self._repo.get(agent_id)
         if found is None:
-            raise NotFound(f"智能体 {agent_id} 不存在", agent_id=str(agent_id))
+            raise NotFound(t("agent.missing", agent_id=agent_id), agent_id=str(agent_id))
         return found[0]
 
     async def grants(self, agent_id: UUID) -> list[GrantInfo]:
@@ -60,7 +61,7 @@ class AgentSharing:
 
     async def _own_acl(self, agent_id: UUID, acl_id: str) -> None:
         if acl_id not in {str(a["id"]) for a in await self.grants(agent_id)}:
-            raise NotFound("授权不存在")
+            raise NotFound(t("agent.noGrant"))
 
     async def update(
         self, agent_id: UUID, acl_id: str, body: AgentGrantPatch, *, operator: UUID
@@ -88,7 +89,7 @@ class AgentSharing:
         for agent_id in wanted:
             row = found.get(agent_id)
             if row is None or not can_see(row[0], levels[agent_id]):
-                raise NotFound(f"智能体 {agent_id} 不存在", agent_id=str(agent_id))
+                raise NotFound(t("agent.missing", agent_id=agent_id), agent_id=str(agent_id))
         acls = await uc.data_acls(AGENT_DATA, [str(i) for i in wanted])
         grants: dict[str, list[Grant]] = {}
         for agent_id in wanted:
@@ -99,7 +100,7 @@ class AgentSharing:
                 continue
             if LEVEL_RANK[levels[agent_id]] < LEVEL_RANK["OWNER"]:
                 name = found[agent_id][0].name
-                raise Forbidden(f"只有「{name}」的所有者可以把它共享给别人")
+                raise Forbidden(t("agent.ownerShares", name=name))
             grants[str(agent_id)] = [Grant.user("READ", u) for u in todo]
         await uc.data_grant_many(
             AGENT_DATA,

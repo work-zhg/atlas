@@ -5,6 +5,7 @@ import { DataTable, ListToolbar, NameCell, RowActions, SearchInput, useDebounced
 import { Drawer, Select } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { monitoring, useCan } from "@/lib/api";
 import { type Message, type MessageStatus, useAct, useMessages } from "@/lib/monitoring";
 
@@ -19,10 +20,10 @@ export function MessagesDrawer({ onClose }: { onClose: () => void }) {
   const paging = usePaging(`${text}|${status ?? ""}`);
   const q = useMessages(text, status ? [status] : [], paging.page);
   return (
-    <Drawer open width={860} title="发送记录" onClose={onClose}>
+    <Drawer open width={860} title={t("channel.records")} onClose={onClose}>
       <ListToolbar>
-        <SearchInput value={search} onChange={setSearch} placeholder="搜索标题" />
-        <Select allowClear value={status} onChange={setStatus} options={MESSAGE_STATUS} placeholder="全部状态" style={{ width: 130 }} aria-label="状态" />
+        <SearchInput value={search} onChange={setSearch} placeholder={t("message.search")} />
+        <Select allowClear value={status} onChange={setStatus} options={MESSAGE_STATUS} placeholder={t("common.allStatuses")} style={{ width: 130 }} aria-label={t("common.status")} />
       </ListToolbar>
       <DataTable<Message>
         inset
@@ -32,14 +33,14 @@ export function MessagesDrawer({ onClose }: { onClose: () => void }) {
         onRetry={() => void q.refetch()}
         dataSource={q.data?.data}
         pagination={paging.pagination(q.data?.total)}
-        empty={text || status ? "没有符合条件的记录" : "暂无发送记录"}
+        empty={text || status ? t("message.noMatch") : t("message.none")}
         expandable={{ expandedRowRender: (m) => <div style={{ whiteSpace: "pre-wrap" }}>{m.body}</div> }}
         columns={[
-          { title: "标题", minWidth: 240, render: (_, m) => <NameCell name={m.title} sub={m.channel} /> },
-          { title: "状态", minWidth: 170, render: (_, m) => <MessageState status={m.status} error={m.error} attempts={m.attempts} /> },
-          { title: "时间", width: 180, render: (_, m) => dateTime(m.sent_at ?? m.created_at) },
+          { title: t("common.title"), minWidth: 240, render: (_, m) => <NameCell name={m.title} sub={m.channel} /> },
+          { title: t("common.status"), minWidth: 170, render: (_, m) => <MessageState status={m.status} error={m.error} attempts={m.attempts} /> },
+          { title: t("common.time"), width: 180, render: (_, m) => dateTime(m.sent_at ?? m.created_at) },
           {
-            title: "操作",
+            title: t("common.actions"),
             width: 100,
             render: (_, m) =>
               m.status === "failed" && (
@@ -47,11 +48,11 @@ export function MessagesDrawer({ onClose }: { onClose: () => void }) {
                   items={[
                     {
                       key: "retry",
-                      label: "重新发送",
+                      label: t("alert.resend"),
                       primary: true,
                       disabled: !can.write,
                       hint: can.hint,
-                      onClick: () => void act(() => monitoring.post(`/monitoring/messages/${m.message_uuid}/retry`), "已提交发送"),
+                      onClick: () => void act(() => monitoring.post(`/monitoring/messages/${m.message_uuid}/retry`), t("alert.resent")),
                     },
                   ]}
                 />

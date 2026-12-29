@@ -38,6 +38,7 @@ from ..document.documents import (
 )
 from ..document.limits import UploadLimits
 from ..errors import Invalid, NotFound
+from ..i18n import t
 from ..index.index_versions import IndexVersions
 from ..models.model_platform import ServiceKeys, parse_client
 from ..parse import SUPPORTED_EXTENSIONS
@@ -454,9 +455,9 @@ def _json_form(raw: str | None, label: str) -> dict[str, Any] | None:
     try:
         value = json.loads(raw)
     except json.JSONDecodeError as exc:
-        raise Invalid(f"{label} 不是合法的 JSON") from exc
+        raise Invalid(t("input.badJson", field=label)) from exc
     if not isinstance(value, dict):
-        raise Invalid(f"{label} 必须是对象")
+        raise Invalid(t("input.mustBeObject", field=label))
     return value
 
 
@@ -647,11 +648,11 @@ async def download_document_file(
     doc = await DocumentService(session, rt).get(access, document_id)
     key = (doc.data_source_info or {}).get("object_key")
     if doc.data_source_type != "upload_file" or not key:
-        raise NotFound("这份文档没有原文件")
+        raise NotFound(t("document.noFile"))
     try:
         data = await asyncio.to_thread(rt.storage.get, key)
     except Exception as exc:
-        raise NotFound("原文件不在了") from exc
+        raise NotFound(t("document.fileGone")) from exc
     filename = str(doc.data_source_info.get("filename") or doc.name)
     return Response(
         content=data,
@@ -677,7 +678,7 @@ async def get_document_docir(
     access = await DatasetService(session, rt).access(dataset_id, p)
     doc = await DocumentService(session, rt).get(access, document_id)
     if not doc.docir_key:
-        raise NotFound("这份文档还没有解析结果（早于 DocIR 入库，或尚未解析完成）")
+        raise NotFound(t("document.notParsed"))
     raw = await asyncio.to_thread(rt.storage.get, doc.docir_key)
     return {"report": cast(ParseReport, doc.parse_report or {}), "docir": json.loads(raw)}
 
@@ -696,12 +697,12 @@ async def get_document_asset(
     doc = await DocumentService(session, rt).get(access, document_id)
     m = _ASSET_NAME.match(name)
     if m is None:
-        raise NotFound("图片不存在")
+        raise NotFound(t("document.noImage"))
     key = f"{access.ds.storage_prefix}/{doc.uuid}/assets/{name}"
     try:
         data = await asyncio.to_thread(rt.storage.get, key)
     except Exception as exc:
-        raise NotFound("图片不存在") from exc
+        raise NotFound(t("document.noImage")) from exc
     return Response(
         content=data,
         media_type=_ASSET_MIME[m.group(1)],
@@ -804,7 +805,7 @@ async def supersede_documents(
     access = await DatasetService(session, rt).access(dataset_id, p)
     pairs = {i.document_id: i.older for i in body.items}
     if len(pairs) != len(body.items):
-        raise Invalid("同一份新文档只写一次，它取代的旧版本放在一起")
+        raise Invalid(t("version.newOnce"))
     retired = await DocumentService(session, rt).supersede(access, pairs)
     return {
         "items": [

@@ -637,3 +637,23 @@ async def test_old_inbox_is_removed(make: Callable[..., World]) -> None:
         await session.commit()
     await BotInboxCleanupJob(get_sessionmaker()).execute(None, NoParams())  # type: ignore[arg-type]
     assert _count(BotInbox) == 0
+
+
+async def test_speaks_the_language_of_the_person(
+    make: Callable[..., World], fake_user_center: FakeUC
+) -> None:
+    fake_user_center.speak(TEST_USER, "en-US")
+    w = await make(*_asks()).setup(tool_names=[ASK_USER_QUESTION])
+    await w.hear("build a workflow")
+    await w.told("(1/2) 做哪类？")
+    assert any("Reply with a number." in text for text in w.message.texts)
+    await w.hear("Stop")
+    await w.told("Stopped.")
+    assert mock_pg.rows(Run)[0]["status"] == "cancelled"
+    assert mock_pg.rows(Run)[0]["locale"] == "en-US"
+    await w.hear("New Chat")
+    await w.told("OK, starting a new chat.")
+    await w.hear("", skipped=["picture"])
+    await w.told("I skipped the pictures.")
+    await w.hear("新对话")
+    await w.until(lambda: sum("OK, starting a new chat." in x for x in w.message.texts) == 2)

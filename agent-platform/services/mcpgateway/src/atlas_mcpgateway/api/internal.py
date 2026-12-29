@@ -10,6 +10,7 @@ from ..catalog.provision import add_service
 from ..catalog.service import ServiceCatalog
 from ..db.models import ApiKey, KeyStatus
 from ..errors import Forbidden, Invalid, NotFound
+from ..i18n import t
 from ..keys.service import ApiKeys
 from ..settings import get_settings
 from .deps import AuthzDep, CatalogDep, KeysDep, PolicyDep, SessionDep, verified_tenant
@@ -77,7 +78,8 @@ async def _find(keys: ApiKeys, client_type: str, client_code: str) -> ApiKey:
     key = await keys.client_key(client_type, client_code)
     if key is None:
         raise NotFound(
-            f"客户端 {client_type}:{client_code} 还没有 Key", code="CLIENT_KEY_NOT_FOUND"
+            t("key.clientNoKey", client_type=client_type, client_code=client_code),
+            code="CLIENT_KEY_NOT_FOUND",
         )
     return key
 
@@ -95,7 +97,7 @@ async def create_client_key(
     policy.require(body.client_type, caller)
     found = await keys.client_key(body.client_type, body.client_code)
     if found is None and body.owner_uid is None:
-        raise Invalid("创建时要给 owner_uid（用户中心主体的负责人）")
+        raise Invalid(t("key.ownerRequired"))
     key, _ = await keys.ensure_client(
         client_type=body.client_type,
         client_code=body.client_code,
@@ -167,9 +169,9 @@ async def provision_service(
     """开通新租户时替租户登记一个服务（登记文件的格式），owner 成为所有者。已有同名的（租户自己的
     或平台服务）就跳过，不改它：开通可以重做。"""
     if caller not in get_settings().provision_apps:
-        raise Forbidden(f"应用 {caller or '（未知）'} 不能替租户登记 MCP 服务")
+        raise Forbidden(t("service.appCannotRegister", caller=caller or t("app.unknown")))
     if body.service.name != name:
-        raise Invalid("路径里的服务名和登记内容里的不一致")
+        raise Invalid(t("service.pathMismatch"))
     spec = body.service.model_dump()
     spec["credential"] = body.service.credential.model_dump(exclude_none=True)
     row = await add_service(catalog, spec, owner=str(body.owner_uid))

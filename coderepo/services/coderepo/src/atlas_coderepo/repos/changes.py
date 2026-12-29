@@ -7,6 +7,7 @@ from enum import StrEnum
 from pathlib import PurePosixPath
 
 from ..errors import Conflict, Invalid
+from ..i18n import t
 from ..instances import HostFile, HostWrite, WriteKind
 
 __all__ = ["Change", "ChangeKind", "Write", "diff", "plan"]
@@ -70,7 +71,7 @@ def _checked(path: str) -> str:
     parts = PurePosixPath(path).parts
     clean = "/".join(parts)
     if not parts or clean != path or ".." in parts or ".git" in {p.lower() for p in parts}:
-        raise Invalid("INVALID_PATH", f"文件路径不合法：{path!r}", path=path)
+        raise Invalid("INVALID_PATH", t("repo.badPath", path=repr(path)), path=path)
     return path
 
 
@@ -101,4 +102,4 @@ def _planned(files: Mapping[str, HostFile], w: Write) -> HostWrite:
 
 
 def _stale(path: str) -> Conflict:
-    return Conflict("FILE_STALE", f"{path} 已经被别人改过，请按最新的内容重做", path=path)
+    return Conflict("FILE_STALE", t("repo.fileStale", path=path), path=path)

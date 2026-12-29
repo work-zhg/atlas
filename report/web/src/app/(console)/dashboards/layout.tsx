@@ -6,6 +6,7 @@ import { Tooltip } from "antd";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { t } from "@/i18n";
 import { DashboardSidebar } from "@/components/DashboardSidebar";
 
 const KEY = "rp-sider-collapsed";
@@ -25,8 +26,8 @@ export default function DashboardsLayout({ children }: { children: ReactNode }) 
       {withSidebar && !collapsed && <DashboardSidebar onCollapse={() => toggle(true)} />}
       {withSidebar && collapsed && (
         <aside className="rp-side-rail">
-          <Tooltip title="展开看板列表" placement="right">
-            <button type="button" className="rp-icon-btn" onClick={() => toggle(false)} aria-label="展开侧栏">
+          <Tooltip title={t("sidebar.expandList")} placement="right">
+            <button type="button" className="rp-icon-btn" onClick={() => toggle(false)} aria-label={t("sidebar.expand")}>
               <Icon name="panelLeft" size={16} />
             </button>
           </Tooltip>

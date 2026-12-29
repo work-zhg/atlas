@@ -12,6 +12,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .db.models import AuditEntry
+from .i18n import t
 
 __all__ = [
     "ACTIONS",
@@ -40,10 +41,10 @@ class Category(StrEnum):
 
 
 _CATEGORY_LABELS = {
-    Category.TENANT: "企业",
-    Category.SIGNUP: "自助注册",
-    Category.SYSTEM: "系统与应用目录",
-    Category.ACCOUNT: "运营账号（以前的）",
+    Category.TENANT: t("category.tenant"),
+    Category.SIGNUP: t("category.signup"),
+    Category.SYSTEM: t("category.system"),
+    Category.ACCOUNT: t("category.account"),
 }
 
 
@@ -61,29 +62,29 @@ class Action:
 
 
 ACTIONS: Mapping[str, Action] = {
-    "tenant.open": Action("开通企业", Category.TENANT, Outcome.RUNNING),
-    "tenant.suspend": Action("停用企业", Category.TENANT, Outcome.RUNNING),
-    "tenant.resume": Action("恢复企业", Category.TENANT, Outcome.RUNNING),
-    "tenant.close": Action("关闭企业", Category.TENANT, Outcome.RUNNING),
-    "tenant.setup": Action("初始化企业", Category.TENANT, Outcome.RUNNING),
-    "tenant.backfill": Action("补建系统数据", Category.TENANT, Outcome.RUNNING),
-    "tenant.update": Action("编辑企业", Category.TENANT),
-    "tenant.retry": Action("重试失败的步骤", Category.TENANT),
-    "tenant.reissue_admin_password": Action("重置管理员密码", Category.TENANT),
-    "signup.settings": Action("修改自助注册设置", Category.SIGNUP),
-    "system.post": Action("提交", Category.SYSTEM),
-    "system.put": Action("修改", Category.SYSTEM),
-    "system.patch": Action("修改", Category.SYSTEM),
-    "system.delete": Action("删除", Category.SYSTEM),
-    "login.ok": Action("登录", Category.ACCOUNT),
-    "login.failed": Action("登录失败", Category.ACCOUNT, Outcome.FAILED),
-    "login.locked": Action("登录失败，账号已锁定", Category.ACCOUNT, Outcome.FAILED),
-    "operator.create": Action("创建运营账号", Category.ACCOUNT),
-    "operator.update": Action("修改运营账号", Category.ACCOUNT),
-    "operator.enable": Action("启用运营账号", Category.ACCOUNT),
-    "operator.disable": Action("停用运营账号", Category.ACCOUNT),
-    "operator.reset_password": Action("重置运营账号的密码", Category.ACCOUNT),
-    "operator.change_password": Action("修改自己的密码", Category.ACCOUNT),
+    "tenant.open": Action(t("action.open"), Category.TENANT, Outcome.RUNNING),
+    "tenant.suspend": Action(t("action.suspend"), Category.TENANT, Outcome.RUNNING),
+    "tenant.resume": Action(t("action.resume"), Category.TENANT, Outcome.RUNNING),
+    "tenant.close": Action(t("action.close"), Category.TENANT, Outcome.RUNNING),
+    "tenant.setup": Action(t("action.setup"), Category.TENANT, Outcome.RUNNING),
+    "tenant.backfill": Action(t("action.backfill"), Category.TENANT, Outcome.RUNNING),
+    "tenant.update": Action(t("action.update"), Category.TENANT),
+    "tenant.retry": Action(t("action.retry"), Category.TENANT),
+    "tenant.reissue_admin_password": Action(t("action.reissuePassword"), Category.TENANT),
+    "signup.settings": Action(t("action.signupSettings"), Category.SIGNUP),
+    "system.post": Action(t("action.post"), Category.SYSTEM),
+    "system.put": Action(t("action.change"), Category.SYSTEM),
+    "system.patch": Action(t("action.change"), Category.SYSTEM),
+    "system.delete": Action(t("action.delete"), Category.SYSTEM),
+    "login.ok": Action(t("action.login"), Category.ACCOUNT),
+    "login.failed": Action(t("action.loginFailed"), Category.ACCOUNT, Outcome.FAILED),
+    "login.locked": Action(t("action.loginLocked"), Category.ACCOUNT, Outcome.FAILED),
+    "operator.create": Action(t("action.operatorCreate"), Category.ACCOUNT),
+    "operator.update": Action(t("action.operatorUpdate"), Category.ACCOUNT),
+    "operator.enable": Action(t("action.operatorEnable"), Category.ACCOUNT),
+    "operator.disable": Action(t("action.operatorDisable"), Category.ACCOUNT),
+    "operator.reset_password": Action(t("action.operatorResetPassword"), Category.ACCOUNT),
+    "operator.change_password": Action(t("action.changeOwnPassword"), Category.ACCOUNT),
 }
 
 
@@ -104,7 +105,16 @@ class Who:
 
     @classmethod
     def system(cls) -> Who:
-        return cls(None, "运营中心")
+        return cls(None, SYSTEM_NAME)
+
+
+SYSTEM_NAME = "运营中心"
+SIGNUP_NAME = "自助注册"
+_NOT_PEOPLE = {SYSTEM_NAME: t("app.name"), SIGNUP_NAME: t("category.signup")}
+
+
+def who_shown(name: str | None, operator_uuid: UUID | None = None) -> str | None:
+    return _NOT_PEOPLE.get(name or "", name) if operator_uuid is None else name
 
 
 def _clean(value: Any) -> Any:

@@ -18,10 +18,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from atlas_base.context import current_locale
+from atlas_base.texts import localize
 from atlas_devicelink import Channel, ChannelClosed
 
 from .audit import AuditLog
 from .config import LocalPolicy, Paths, Rejection
+from .i18n import t, told
 from .launch import SessionOpen
 
 __all__ = [
@@ -51,11 +54,13 @@ BROWSER_ENV_NAMES = (
     "ATLAS_BROWSER_VNC_UNIX",
     "ATLAS_BROWSER_NO_SANDBOX",
     "ATLAS_BROWSER_CHROMIUM",
+    "ATLAS_LOCALE",
     "ATLAS_CONNECT_SOCKET",
 )
 
 VIEW_REFUSED = 4403
 VIEW_NO_SCREEN = 4404
+VIEW_NO_BROWSER = 4405
 VIEW_LOST = 4502
 
 
@@ -89,6 +94,7 @@ class BrowserEnv:
             "ATLAS_BROWSER_SLOTS": str(b.slots),
             "ATLAS_BROWSER_VNC_UNIX": "1",
             "ATLAS_BROWSER_NO_SANDBOX": "1" if _is_root() else "0",
+            "ATLAS_LOCALE": current_locale(),
         }
         if b.chromium:
             env["ATLAS_BROWSER_CHROMIUM"] = b.chromium
@@ -117,7 +123,7 @@ class ComponentProbe:
 
     def missing(self) -> list[str]:
         if platform.system() != "Linux":
-            return ["Linux（首版只支持 Linux，包括 Windows 的 WSL）"]
+            return ["Linux / WSL"]
         out = []
         if importlib.util.find_spec("atlas_browserd") is None:
             out.append("atlas-browserd")
@@ -156,14 +162,12 @@ class BrowserPolicy:
         if missing := self._probe.missing():
             return Rejection(
                 "browser_not_installed",
-                f"这台电脑没装浏览器组件（缺 {'、'.join(missing)}）："
-                "在电脑上运行 atlas-connect browser install，装好后重启连接器",
+                t("browser.needInstall", missing=missing),
             )
         if op in ("takeover", "view", "clipboard") and not self._policy.browser.remote_view:
             return Rejection(
                 "remote_view_off",
-                "这台电脑不允许远程查看浏览器画面：电脑主人在本机策略里关掉了它"
-                "（~/.atlas/connect.toml 的 [browser] remote_view）",
+                t("browser.viewRefused"),
             )
         return None
 
@@ -211,8 +215,11 @@ class DaemonLauncher:
                     raise BrowserFailed(
                         500,
                         "browser_failed",
-                        f"浏览器 {int(READY_TIMEOUT_S)} 秒内没有起来"
-                        f"（日志在 {root / 'daemon.log'}）",
+                        t(
+                            "browser.slow",
+                            seconds=int(READY_TIMEOUT_S),
+                            path=root / "daemon.log",
+                        ),
                     )
                 await asyncio.sleep(0.5)
             return True
@@ -266,7 +273,9 @@ class DaemonCommand:
         except TimeoutError:
             with contextlib.suppress(ProcessLookupError):
                 proc.kill()
-            raise BrowserFailed(500, "browser_failed", f"浏览器命令 {args[0]} 超时") from None
+            raise BrowserFailed(
+                500, "browser_failed", t("browser.commandSlow", command=args[0])
+            ) from None
         lines = [line for line in out.decode(errors="replace").splitlines() if line.strip()]
         try:
             result = json.loads(lines[-1]) if lines else {}
@@ -274,7 +283,8 @@ class DaemonCommand:
             result = {}
         if proc.returncode != 0 or "error" in result:
             detail = result.get("error") or err.decode(errors="replace").strip()[-300:]
-            raise BrowserFailed(500, "browser_failed", f"浏览器命令 {args[0]} 失败：{detail}")
+            message = t("browser.commandFailed", command=args[0], reason=detail)
+            raise BrowserFailed(500, "browser_failed", message)
         return result
 
     async def slot_of(self, screen: str) -> int | None:
@@ -333,17 +343,17 @@ class ViewSplicer:
         except BrowserFailed:
             slot = None
         if slot is None:
-            await channel.close(VIEW_NO_SCREEN, "这个对话还没用过浏览器")
+            await channel.close(VIEW_NO_SCREEN, localize(t("view.neverUsed")))
             return
         try:
             reader, writer = await asyncio.open_unix_connection(
                 str(self._root / f"vnc-{slot}.sock")
             )
         except OSError:
-            await channel.close(VIEW_LOST, "画面服务连不上")
+            await channel.close(VIEW_LOST, localize(t("view.unreachable")))
             return
         self._reaper.views += 1
-        self._audit.record("看画面", f"{request.thread}（第 {slot} 块）")
+        self._audit.record(t("log.viewed"), t("log.screen", thread=request.thread, slot=slot))
 
         async def up() -> None:
             async for message in channel:
@@ -365,7 +375,7 @@ class ViewSplicer:
             self._reaper.views -= 1
             self._reaper.touch()
         if tasks[1] in done and not channel.closed:
-            await channel.close(VIEW_LOST, "画面服务断了")
+            await channel.close(VIEW_LOST, localize(t("view.lost")))
 
 
 class BrowserDesk:
@@ -392,7 +402,7 @@ class BrowserDesk:
         try:
             await self._ensure("ensure")
         except BrowserFailed as exc:
-            return {"error": exc.message}
+            return {"error": localize(exc.message)}
         self.reaper.touch()
         return {"ready": True}
 
@@ -400,7 +410,7 @@ class BrowserDesk:
         if (rejection := self._policy.check(op)) is not None:
             raise BrowserFailed.of(rejection)
         if await self.launcher.ensure():
-            self._audit.record("拉起浏览器", str(self.env.root))
+            self._audit.record(t("log.browserStarted"), str(self.env.root))
 
     async def on_browser(self, channel: Channel) -> None:
         head = channel.head
@@ -410,14 +420,15 @@ class BrowserDesk:
             await _send(channel, {"status": 200, "body": body})
         except BrowserFailed as exc:
             if exc.status == 403:
-                self._audit.record("拒绝浏览器请求", f"{op}（{exc.message}）")
-            error = {"kind": exc.kind, "message": exc.message}
+                why = t("log.why", what=op, reason=exc.message)
+                self._audit.record(t("log.browserDenied"), why)
+            error = {"kind": exc.kind, **told(exc.message)}
             await _send(channel, {"status": exc.status, "body": {"error": error}})
         except ChannelClosed:
             return
         except Exception as exc:
-            logger.warning("浏览器请求 %s 失败", op, exc_info=True)
-            error = {"kind": "browser_failed", "message": f"电脑上的浏览器出错了：{exc}"}
+            logger.warning(localize(t("browser.requestFailed", op=op)), exc_info=True)
+            error = {"kind": "browser_failed", **told(t("browser.broken", reason=exc))}
             with contextlib.suppress(ChannelClosed):
                 await _send(channel, {"status": 500, "body": {"error": error}})
         finally:
@@ -433,13 +444,13 @@ class BrowserDesk:
             takeover = _takeover_id(head)
             url = str(head.get("url") or "")
             if not url.startswith(("http://", "https://")):
-                raise BrowserFailed(400, "invalid_url", "接管窗口只能打开 http(s) 地址")
+                raise BrowserFailed(400, "invalid_url", t("browser.badUrl"))
             await self._ensure("takeover")
             args = ["takeover", "open", takeover, url, *(["--screen", screen] if screen else [])]
             opened = await self._daemon.run(*args)
             self.reaper.takeovers.add(takeover)
             self.reaper.touch()
-            self._audit.record("开接管窗口", f"{head.get('thread')}  {url}")
+            self._audit.record(t("log.takeoverOpened"), f"{head.get('thread')}  {url}")
             return opened
         if op == "takeover.close":
             takeover = _takeover_id(head)
@@ -448,17 +459,17 @@ class BrowserDesk:
             if not self.launcher.running:
                 return {"closed": False}
             closed = await self._daemon.run("takeover", "close", takeover)
-            self._audit.record("关接管窗口", str(head.get("thread") or ""))
+            self._audit.record(t("log.takeoverClosed"), str(head.get("thread") or ""))
             return closed
         if op in ("clipboard.set", "clipboard.get"):
             return await self._clipboard(op, head)
-        raise BrowserFailed(400, "unknown_op", f"不认识的浏览器请求：{op}")
+        raise BrowserFailed(400, "unknown_op", t("browser.unknownOp", op=op))
 
     async def _clipboard(self, op: str, head: dict[str, Any]) -> dict[str, Any]:
         if (rejection := self._policy.check("clipboard")) is not None:
             raise BrowserFailed.of(rejection)
         if not self.launcher.running:
-            raise BrowserFailed(409, "browser_not_running", "浏览器没在运行")
+            raise BrowserFailed(409, "browser_not_running", t("browser.notRunning"))
         self.reaper.touch()
         self.env.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         path = self.env.root / f"clip-{uuid.uuid4().hex}.txt"
@@ -478,11 +489,12 @@ class BrowserDesk:
         request = ViewRequest.of(channel.head)
         try:
             if (rejection := self._policy.check("view")) is not None:
-                await channel.close(VIEW_REFUSED, rejection.message[:100])
-                self._audit.record("拒绝看画面", rejection.message.splitlines()[0])
+                why = localize(rejection.message)
+                await channel.close(VIEW_REFUSED, why[:100])
+                self._audit.record(t("log.viewDenied"), why)
                 return
             if not self.launcher.running:
-                await channel.close(VIEW_NO_SCREEN, "浏览器没在运行")
+                await channel.close(VIEW_NO_BROWSER, localize(t("browser.notRunning")))
                 return
             splicer = ViewSplicer(self._daemon, self.env.root, self.reaper, self._audit)
             await splicer.splice(channel, request)
@@ -491,17 +503,18 @@ class BrowserDesk:
 
     async def tick(self) -> None:
         if await self.reaper.tick():
-            self._audit.record("闲置关浏览器", f"{int(self.reaper.idle_s)} 秒没人用")
+            unused = t("log.unused", seconds=int(self.reaper.idle_s))
+            self._audit.record(t("log.browserIdle"), unused)
 
     async def shutdown(self) -> None:
         if await self.launcher.stop():
-            self._audit.record("关浏览器", "连接器退出")
+            self._audit.record(t("log.browserClosed"), t("log.exiting"))
 
 
 def _takeover_id(head: dict[str, Any]) -> str:
     raw = str(head.get("takeover") or "")
     if not raw or not all(ch.isalnum() or ch == "-" for ch in raw):
-        raise BrowserFailed(400, "invalid_takeover", "接管号不合法")
+        raise BrowserFailed(400, "invalid_takeover", t("browser.badTakeover"))
     return raw
 
 

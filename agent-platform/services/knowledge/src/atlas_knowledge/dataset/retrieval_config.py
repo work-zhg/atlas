@@ -8,6 +8,7 @@ from atlas_appconfig import AppConfig, ConfigKey
 from pydantic import SkipValidation
 
 from ..errors import Invalid
+from ..i18n import t
 
 __all__ = [
     "DEFAULT_RETRIEVAL_CONFIG",
@@ -100,13 +101,13 @@ SEMANTIC_THRESHOLDS = ConfigKey(
     "retrieval.threshold.semantic_search",
     dict[str, float],
     default={"BAAI/bge-small-zh-v1.5": 0.55, "qwen3-embedding-4b": 0.50},
-    description="新建知识库按向量模型默认开的语义检索门槛（模型名 → 门槛，只填校准过的）",
+    description=t("param.semanticThreshold"),
 )
 HYBRID_THRESHOLDS = ConfigKey(
     "retrieval.threshold.hybrid_search",
     dict[str, float],
     default={"BAAI/bge-small-zh-v1.5": 0.42},
-    description="新建知识库按向量模型默认开的混合检索门槛（模型名 → 门槛，只填校准过的）",
+    description=t("param.hybridThreshold"),
 )
 _THRESHOLD_KEYS = {"semantic_search": SEMANTIC_THRESHOLDS, "hybrid_search": HYBRID_THRESHOLDS}
 
@@ -137,16 +138,16 @@ class RetrievalConfig(dict[str, Any]):
             if key in cfg and value is not None:
                 cfg[key] = value
         if cfg["search_method"] not in SEARCH_METHODS:
-            raise Invalid(f"不支持的检索方式：{cfg['search_method']}")
+            raise Invalid(t("retrieval.badMethod", method=cfg["search_method"]))
         try:
             cfg["top_k"] = int(cfg["top_k"])
             cfg["score_threshold"] = float(cfg["score_threshold"])
         except (TypeError, ValueError) as exc:
-            raise Invalid("top_k / score_threshold 格式错误") from exc
+            raise Invalid(t("retrieval.badTopK")) from exc
         if not 1 <= cfg["top_k"] <= 20:
-            raise Invalid("top_k 须在 1 ~ 20 之间")
+            raise Invalid(t("retrieval.topKRange"))
         if not 0 <= cfg["score_threshold"] <= 1:
-            raise Invalid("score_threshold 须在 0 ~ 1 之间")
+            raise Invalid(t("retrieval.scoreRange"))
         for key in _BOOLS:
             cfg[key] = bool(cfg[key])
         try:
@@ -155,13 +156,13 @@ class RetrievalConfig(dict[str, Any]):
             cfg["routing_threshold"] = int(cfg["routing_threshold"])
             cfg["adaptive_multi_query_threshold"] = float(cfg["adaptive_multi_query_threshold"])
         except (TypeError, ValueError) as exc:
-            raise Invalid("max_per_document / mmr_lambda / routing_threshold 格式错误") from exc
+            raise Invalid(t("retrieval.badDiversity")) from exc
         if not 0 <= cfg["adaptive_multi_query_threshold"] <= 1:
-            raise Invalid("adaptive_multi_query_threshold 须在 0 ~ 1 之间")
+            raise Invalid(t("retrieval.adaptiveRange"))
         if cfg["max_per_document"] < 0 or not 0 <= cfg["mmr_lambda"] <= 1:
-            raise Invalid("max_per_document 须 ≥ 0，mmr_lambda 须在 0 ~ 1 之间")
+            raise Invalid(t("retrieval.diversityRange"))
         if cfg["reranking_mode"] not in ("reranking_model", "weighted_score"):
-            raise Invalid("reranking_mode 只能是 reranking_model 或 weighted_score")
+            raise Invalid(t("retrieval.badRerankMode"))
         if cfg["search_method"] == "hybrid_search":
             cfg["reranking_enable"] = True
         if cfg["reranking_enable"] and cfg["reranking_mode"] == "weighted_score":
@@ -169,7 +170,7 @@ class RetrievalConfig(dict[str, Any]):
                 vw = float(cfg["weights"]["vector_setting"]["vector_weight"])
                 kw = float(cfg["weights"]["keyword_setting"]["keyword_weight"])
             except (KeyError, TypeError, ValueError) as exc:
-                raise Invalid("加权重排需要 weights.vector_setting / keyword_setting") from exc
+                raise Invalid(t("retrieval.needWeights")) from exc
             if vw < 0 or kw < 0 or abs(vw + kw - 1.0) > 1e-6:
-                raise Invalid("向量权重与关键词权重之和须为 1")
+                raise Invalid(t("retrieval.weightSum"))
         return cfg

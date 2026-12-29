@@ -6,6 +6,7 @@ import { Select, Tag } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { SourceFilters } from "@/components/bots";
 import { Manager } from "@/components/Manager";
 import { RecordDrawer } from "@/components/RecordDrawer";
@@ -35,9 +36,9 @@ function Records() {
 
   return (
     <>
-      <PageHead title="消息记录" />
+      <PageHead title={t("bot.records")} />
       <ListToolbar>
-        <SearchInput value={text} onChange={setText} placeholder="搜索用户、标题、机器人" width={220} />
+        <SearchInput value={text} onChange={setText} placeholder={t("record.search")} width={220} />
         <CountFilter<Direction>
           value={direction}
           onChange={(v) => {
@@ -45,16 +46,16 @@ function Records() {
             setStatus(undefined);
           }}
           options={[
-            { value: "all", label: "全部" },
-            { value: "in", label: "接收" },
-            { value: "out", label: "发送" },
+            { value: "all", label: t("common.all") },
+            { value: "in", label: t("record.received") },
+            { value: "out", label: t("common.send") },
           ]}
         />
         <SourceFilters {...from} onChange={setFrom} />
         <Select
           allowClear
-          aria-label="状态"
-          placeholder="全部状态"
+          aria-label={t("common.status")}
+          placeholder={t("common.allStatuses")}
           style={{ width: 140 }}
           value={status}
           options={statuses.data
@@ -64,7 +65,7 @@ function Records() {
         />
         {bot && (
           <Tag closable onClose={() => router.replace("/records")}>
-            机器人：{botName ?? "…"}
+            {t("record.bot", { name: botName ?? "…" })}
           </Tag>
         )}
       </ListToolbar>
@@ -75,15 +76,15 @@ function Records() {
         error={records.error}
         onRetry={() => void records.refetch()}
         onOpen={(r) => setShown({ direction: r.direction, id: r.id })}
-        empty={filtered ? "没有符合条件的消息" : "暂无消息记录"}
+        empty={filtered ? t("record.noMatch") : t("record.none")}
         columns={[
-          { title: "消息", minWidth: 220, dataIndex: "title" },
-          { title: "方向", width: 80, render: (_, r) => (r.direction === "in" ? "接收" : "发送") },
-          { title: "用户 / 群", width: 150, render: (_, r) => (r.people > 1 ? `${r.who} 等 ${r.people} 人` : r.who) },
-          { title: "机器人", width: 170, render: (_, r) => <NameCell name={r.bot_name ?? "已删除"} sub={r.channel_name} /> },
-          { title: "所属应用", width: 130, render: (_, r) => r.system_name ?? "—" },
-          { title: "状态", width: 120, render: (_, r) => <RecordStatus record={r} /> },
-          { title: "时间", width: 180, dataIndex: "at", render: when },
+          { title: t("record.message"), minWidth: 220, dataIndex: "title" },
+          { title: t("record.direction"), width: 80, render: (_, r) => (r.direction === "in" ? t("record.received") : t("common.send")) },
+          { title: t("record.userOrGroup"), width: 150, render: (_, r) => (r.people > 1 ? t("record.andOthers", { who: r.who, people: r.people }) : r.who) },
+          { title: t("common.bot"), width: 170, render: (_, r) => <NameCell name={r.bot_name ?? t("common.deleted")} sub={r.channel_name} /> },
+          { title: t("bot.system"), width: 130, render: (_, r) => r.system_name ?? "—" },
+          { title: t("common.status"), width: 120, render: (_, r) => <RecordStatus record={r} /> },
+          { title: t("common.time"), width: 180, dataIndex: "at", render: when },
         ]}
       />
       <LoadMore query={records} />

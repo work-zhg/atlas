@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 
 from ..errors import ModelUnavailable
+from ..i18n import t
 from .llm import Breaker
 
 __all__ = ["RemoteEmbedding", "RemoteReranker", "RetryPolicy"]
@@ -24,7 +25,7 @@ class RetryPolicy:
 
     def post(self, client: httpx.Client, path: str, body: dict[str, Any]) -> Any:
         if self.breaker.is_open:
-            raise ModelUnavailable(f"{self.label}暂时不可用（连续调用失败，稍后自动恢复）")
+            raise ModelUnavailable(t("model.tripped", model=self.label))
         reason, delay = "", self.delay
         for attempt in range(self.retries + 1):
             try:
@@ -42,7 +43,7 @@ class RetryPolicy:
                 time.sleep(delay)
                 delay *= 2
         self.breaker.failed()
-        raise ModelUnavailable(f"{self.label}暂时不可用（{reason}）")
+        raise ModelUnavailable(t("model.unavailable", model=self.label, reason=reason))
 
 
 def _client(
@@ -98,12 +99,12 @@ class RemoteEmbedding:
             retries=self._query_retries if query else self._retries,
             delay=0.5 if query else 1.0,
             breaker=self._breaker,
-            label=f"向量模型 {self.model} ",
+            label=t("model.embedder", model=self.model),
         )
         data = policy.post(self._c, "/embeddings", {"model": self.model, "input": texts})
         rows = sorted(data["data"], key=lambda d: d.get("index", 0))
         if len(rows) != len(texts):
-            raise RuntimeError(f"向量接口返回 {len(rows)} 条，请求 {len(texts)} 条")
+            raise RuntimeError(t("model.wrongCount", got=len(rows), asked=len(texts)))
         used = int((data.get("usage") or {}).get("total_tokens") or 0)
         with self._lock:
             self.tokens += used
@@ -132,10 +133,12 @@ class RemoteReranker:
         breaker: Breaker | None = None,
     ) -> None:
         if provider not in ("cohere_compatible", "tei"):
-            raise ValueError(f"不支持的重排提供方：{provider}")
+            raise ValueError(t("model.badReranker", provider=provider))
         self.model = model
         self.provider = provider
-        self._policy = RetryPolicy(max_retries, 0.5, breaker or Breaker(), f"重排模型 {model} ")
+        self._policy = RetryPolicy(
+            max_retries, 0.5, breaker or Breaker(), t("model.reranker", model=model)
+        )
         self._c = _client(base_url, api_key, timeout_s, transport, headers, auth)
 
     def rerank(self, query: str, texts: list[str]) -> list[float]:

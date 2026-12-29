@@ -8,6 +8,7 @@ from ...auth.principal import Principal
 from ...db.models import Agent
 from ...db.session import fetch_one
 from ...errors import Forbidden
+from ...i18n import t
 from .values import CredentialNotFound, CredentialOwner, OwnerKind
 
 __all__ = ["SHARED_MANAGE", "OwnerAccess"]
@@ -25,13 +26,13 @@ class OwnerAccess:
     ) -> None:
         if owner.kind is OwnerKind.USER:
             if owner.uuid != principal.uid:
-                raise CredentialNotFound("凭据不存在")
+                raise CredentialNotFound(t("credential.missing"))
             return
         if owner.kind is OwnerKind.TENANT:
             if owner.uuid != TenantScope.require():
-                raise CredentialNotFound("凭据不存在")
+                raise CredentialNotFound(t("credential.missing"))
             if manage and not principal.has(SHARED_MANAGE):
-                raise Forbidden("只有管理员能改共享凭据")
+                raise Forbidden(t("credential.sharedAdminOnly"))
             return
         agent = await fetch_one(self._session, Agent, Agent.agent_uuid == owner.agent_uuid)
         if (
@@ -40,7 +41,7 @@ class OwnerAccess:
             or not agent.acts_as_itself
             or agent.status == "archived"
         ):
-            raise CredentialNotFound("凭据不存在")
+            raise CredentialNotFound(t("credential.missing"))
         await self._agents.require(principal, agent, "OWNER")
 
     @staticmethod

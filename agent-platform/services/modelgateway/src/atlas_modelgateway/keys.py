@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from atlas_base import uuid7
+from atlas_base import Text, localize, uuid7
 from sqlalchemy import ColumnElement, func, or_, select, true, type_coerce
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
@@ -19,6 +19,7 @@ from .audit import AuditLog
 from .crypto import CipherError
 from .db.models import GwApiKey, KeyType
 from .errors import Forbidden, Invalid, NotFound, Unavailable
+from .i18n import t
 from .kms import ModelSecrets
 from .notify import ConfigNotifier
 from .perms import SubjectModels, SubjectsCache
@@ -61,10 +62,26 @@ class KeyLimits:
 
     def within(self, cap: KeyLimits) -> KeyLimits:
         return KeyLimits(
-            _within(self.monthly_budget, cap.monthly_budget, lambda v: f"月预算最多 {v:f} 元"),
-            _within(self.rpm, cap.rpm, lambda v: f"每分钟最多 {v} 次"),
             _within(
-                self.expires_at, cap.expires_at, lambda v: f"有效期最晚到 {v:%Y-%m-%d %H:%M}（UTC）"
+                self.monthly_budget,
+                cap.monthly_budget,
+                lambda v: t(
+                    "key.overBudgetCap",
+                    amount=f"{v:f}",
+                ),
+            ),
+            _within(
+                self.rpm,
+                cap.rpm,
+                lambda v: t("key.overRpmCap", count=v),
+            ),
+            _within(
+                self.expires_at,
+                cap.expires_at,
+                lambda v: t(
+                    "key.overExpiryCap",
+                    time=f"{v:%Y-%m-%d %H:%M}",
+                ),
             ),
         )
 
@@ -84,7 +101,7 @@ def _within[T: (Decimal, int, datetime)](
     if value is None:
         return cap
     if value > cap:
-        raise Invalid(f"{says(cap)}：这是管理员定的上限，要调高请联系模型管理员")
+        raise Invalid(says(cap))
     return value
 
 
@@ -110,7 +127,7 @@ class KeyService:
     async def get(self, uuid: UUID) -> GwApiKey:
         key = await self.session.scalar(select(GwApiKey).where(GwApiKey.uuid == uuid))
         if key is None:
-            raise NotFound("Key 不存在")
+            raise NotFound(t("key.notFound"))
         return key
 
     async def user_keys(self, uid: UUID) -> list[GwApiKey]:
@@ -125,7 +142,7 @@ class KeyService:
     async def user_key(self, uid: UUID, key_uuid: UUID) -> GwApiKey:
         key = await self.get(key_uuid)
         if key.key_type != "user" or key.user_uuid != uid:
-            raise NotFound("Key 不存在")
+            raise NotFound(t("key.notFound"))
         return key
 
     async def client_key(self, client_type: str, client_code: str) -> GwApiKey | None:
@@ -255,7 +272,7 @@ class KeyService:
         allowed = await self.allowed(key.key_type, key.user_uuid, fresh=True)
         bad = [m for m in models if m not in allowed]
         if bad:
-            raise Invalid(f"不能选这些模型：{', '.join(bad)}", models=bad)
+            raise Invalid(t("key.modelsNotAllowed", models=list(bad)), models=bad)
         return models
 
     async def create_user_key(
@@ -263,13 +280,13 @@ class KeyService:
     ) -> tuple[GwApiKey, str]:
         info = await self.subjects.info(str(uid), fresh=True)
         if info is None or not info.active:
-            raise Invalid("用户中心里找不到你，或账号已停用")
+            raise Invalid(t("key.userMissing"))
         key = GwApiKey(
             uuid=uuid7(),
             key_type="user",
             user_uuid=uid,
             name=info.name,
-            label=(label or "我的 Key").strip()[:100],
+            label=(label or localize(t("key.mine"))).strip()[:100],
             models=[],
             status="active",
             created_by=str(uid),
@@ -307,7 +324,7 @@ class KeyService:
     ) -> tuple[GwApiKey, bool]:
         client_code = client_code.strip()
         if not client_code or len(client_code) > _CODE_MAX:
-            raise Invalid(f"客户端编码不能为空，且不超过 {_CODE_MAX} 个字符")
+            raise Invalid(t("key.badClientCode", count=_CODE_MAX))
         found = await self.client_key(client_type, client_code)
         if found is not None:
             if name and name != found.name:
@@ -411,7 +428,7 @@ class KeyService:
 
     async def cap(self, key: GwApiKey, cap: KeyLimits, *, actor: str) -> None:
         if key.key_type != "user":
-            raise Invalid("客户端 Key 直接改限额，没有上限")
+            raise Invalid(t("key.clientHasNoCap"))
         _check_limits(cap)
         limits = KeyLimits.of(key).moved(KeyLimits.cap_of(key), cap)
         key.cap_monthly_budget = cap.monthly_budget
@@ -437,7 +454,7 @@ class KeyService:
 
     async def reset(self, key: GwApiKey, *, actor: str) -> str:
         if key.status == "pending":
-            raise Invalid("这把 Key 还没有分配模型，没有可重置的 Key")
+            raise Invalid(t("key.nothingToReset"))
         evict = _digests_of(key)
         if key.key_type == "client" and key.secret_digest:
             key.prev_digest, key.prev_until = key.secret_digest, datetime.now(UTC) + RESET_GRACE
@@ -455,10 +472,10 @@ class KeyService:
 
     async def block(self, key: GwApiKey, *, reason: str = "", actor: str) -> None:
         if key.status == "pending":
-            raise Invalid("这把 Key 还没有分配模型，不需要停用")
+            raise Invalid(t("key.nothingToBlock"))
         evict = _digests_of(key)
         key.status = "blocked"
-        key.block_reason = reason.strip()[:200]
+        key.blocked_for = reason if isinstance(reason, Text) else reason.strip()
         key.prev_digest = key.prev_until = None
         AuditLog.record(
             self.session,
@@ -479,7 +496,7 @@ class KeyService:
         if key.status != "blocked":
             return
         key.status = "active"
-        key.block_reason = ""
+        key.blocked_for = ""
         AuditLog.record(self.session, actor=actor, action="key.unblock", target=_target(key))
         ConfigNotifier.mark(
             self.session,
@@ -505,7 +522,7 @@ class KeyService:
 
     def ensure_owner(self, key: GwApiKey, uid: UUID) -> None:
         if key.key_type != "user" or key.user_uuid != uid:
-            raise Forbidden("只能操作自己的 Key")
+            raise Forbidden(t("key.notYours"))
 
     async def _issue(self, key: GwApiKey, *, keep_original: bool) -> str:
         secret = _new_secret()
@@ -526,9 +543,9 @@ class KeyService:
 
 def _check_limits(limits: KeyLimits) -> None:
     if limits.monthly_budget is not None and limits.monthly_budget < 0:
-        raise Invalid("月预算不能是负数")
+        raise Invalid(t("key.budgetNegative"))
     if limits.rpm is not None and limits.rpm < 1:
-        raise Invalid("每分钟请求数至少是 1")
+        raise Invalid(t("key.rpmTooSmall"))
 
 
 def _allows(model: Any, usable: SubjectModels | None, key_type: KeyType) -> bool:

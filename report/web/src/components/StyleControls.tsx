@@ -2,6 +2,8 @@
 
 import { Segmented } from "antd";
 
+import { t } from "@/i18n";
+
 export const BG_SWATCHES = ["#ffffff", "#f6f7f9", "#f8fafc", "#f5f3ff", "#f0f9ff", "#f0fdf4", "#fffbeb", "#fff1f2"];
 export const CANVAS_SWATCHES = ["#f6f7f9", "#ffffff", "#eef2f7", "#f5f3ff", "#ecfeff", "#f0fdf4", "#fefce8", "#fdf2f8"];
 export const TEXT_SWATCHES = ["#0f172a", "#334155", "#64748b", "#4f46e5", "#0369a1", "#15803d", "#b45309", "#b91c1c"];
@@ -24,7 +26,7 @@ export function Swatches({
           type="button"
           className="rp-swatch"
           aria-pressed={value === undefined}
-          title="跟随看板"
+          title={t("style.inherit")}
           onClick={() => onChange(undefined)}
           style={{
             background: "repeating-linear-gradient(45deg,#fff,#fff 3px,#e2e8f0 3px,#e2e8f0 5px)",

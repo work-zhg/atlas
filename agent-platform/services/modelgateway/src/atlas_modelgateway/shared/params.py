@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from ..i18n import t
+
 __all__ = [
     "DEFAULT_THINKING_BUDGET",
     "EFFORT_LEVELS",
@@ -66,16 +68,20 @@ GENERIC_KEYS: dict[str, GenericKey] = {
         GenericKey(
             "thinking",
             ValueType.ENUM,
-            "思考",
-            "adaptive 由模型自己决定想多少；budget 按思考额度想；off 不思考",
+            t("param.thinking"),
+            t("param.thinkingAbout"),
             choices=THINKING_MODES,
-            choice_labels={"adaptive": "按需思考", "budget": "按额度思考", "off": "不思考"},
+            choice_labels={
+                "adaptive": t("param.adaptive"),
+                "budget": t("param.byBudget"),
+                "off": t("param.off"),
+            },
         ),
         GenericKey(
             "thinking_budget",
             ValueType.INT,
-            "思考额度",
-            "thinking=budget 时最多用多少 token 思考（要小于最大输出）",
+            t("param.budget"),
+            t("param.budgetAbout"),
             minimum=MIN_THINKING_BUDGET,
             maximum=1_000_000,
             placeholder_only=True,
@@ -83,36 +89,34 @@ GENERIC_KEYS: dict[str, GenericKey] = {
         GenericKey(
             "effort",
             ValueType.ENUM,
-            "思考力度",
-            "越高想得越多、越慢",
+            t("param.effort"),
+            t("param.effortAbout"),
             choices=EFFORT_LEVELS,
             choice_labels={
-                "low": "低",
-                "medium": "中",
-                "high": "高",
-                "xhigh": "很高",
-                "max": "最高",
+                "low": t("param.low"),
+                "medium": t("param.medium"),
+                "high": t("param.high"),
+                "xhigh": t("param.xhigh"),
+                "max": t("param.max"),
             },
         ),
         GenericKey(
             "temperature",
             ValueType.FLOAT,
-            "温度",
-            "越高回答越发散",
+            t("param.temperature"),
+            t("param.temperatureAbout"),
             minimum=0,
             maximum=2,
         ),
-        GenericKey("top_p", ValueType.FLOAT, "top_p", "核采样的累计概率", minimum=0, maximum=1),
-        GenericKey(
-            "top_k", ValueType.INT, "top_k", "只从概率最高的 k 个词里选", minimum=1, maximum=1000
-        ),
+        GenericKey("top_p", ValueType.FLOAT, "top_p", t("param.topPAbout"), minimum=0, maximum=1),
+        GenericKey("top_k", ValueType.INT, "top_k", t("param.topKAbout"), minimum=1, maximum=1000),
         GenericKey(
             "thinking_display",
             ValueType.ENUM,
-            "思考正文",
-            "summarized 给思考的摘要；omitted 只给签名（思考开着时才有意义）",
+            t("param.display"),
+            t("param.displayAbout"),
             choices=("summarized", "omitted"),
-            choice_labels={"summarized": "给摘要", "omitted": "不给正文"},
+            choice_labels={"summarized": t("param.summarized"), "omitted": t("param.omitted")},
         ),
     )
 }
@@ -250,33 +254,44 @@ def spec_problems(specs: Sequence[ParamSpec]) -> list[str]:
     problems: list[str] = []
     seen: set[str] = set()
     for s in specs:
-        name = s.key or "（没填 key）"
+        name = s.key or t("param.noKey")
         if s.key in seen:
-            problems.append(f"参数 {name} 登记了两次")
+            problems.append(t("param.twice", name=name))
             continue
         seen.add(s.key)
         if s.custom:
             if not _CUSTOM_KEY.match(s.key):
-                problems.append(f"自定义参数 {name}：key 只能用小写字母、数字、下划线，以字母开头")
+                problems.append(t("param.badKey", name=name))
             elif s.key in GENERIC_KEYS:
-                problems.append(f"自定义参数 {name} 和通用参数重名，直接登记通用参数")
+                problems.append(t("param.sameAsCommon", name=name))
             if not _FIELD_PATH.match(s.field):
-                problems.append(f"自定义参数 {name}：要写到上游请求的哪个字段（如 enable_search）")
+                problems.append(
+                    t(
+                        "param.fieldRequired",
+                        name=name,
+                    )
+                )
             if s.type is ValueType.ENUM and not s.choices:
-                problems.append(f"自定义参数 {name}：枚举要填可选值")
+                problems.append(t("param.choicesRequired", name=name))
             if s.type is ValueType.ENUM and not all(isinstance(c, str) for c in s.choices):
-                problems.append(f"自定义参数 {name}：可选值只能是文字")
+                problems.append(t("param.choicesText", name=name))
         else:
             g = GENERIC_KEYS.get(s.key)
             if g is None:
-                problems.append(f"没有叫 {name} 的通用参数；厂商私有的能力请登记成自定义参数")
+                problems.append(t("param.unknownCommon", name=name))
                 continue
             if g.type is ValueType.ENUM:
                 extra = [c for c in s.choices if c not in g.choices]
                 if extra:
-                    problems.append(f"{g.label}的可选值只能从 {'、'.join(g.choices)} 里选")
+                    problems.append(
+                        t(
+                            "param.badOptions",
+                            param=g.label,
+                            options=list(g.choices),
+                        )
+                    )
             elif s.choices:
-                problems.append(f"{g.label}是数值，不填可选值")
+                problems.append(t("param.numberNoOptions", param=g.label))
         low, high = s.bounds
         if s.value_type in (ValueType.INT, ValueType.FLOAT):
             g = s.generic
@@ -284,11 +299,18 @@ def spec_problems(specs: Sequence[ParamSpec]) -> list[str]:
                 (s.minimum is not None and g.minimum is not None and s.minimum < g.minimum)
                 or (s.maximum is not None and g.maximum is not None and s.maximum > g.maximum)
             ):
-                problems.append(f"{g.label}的范围只能在 {g.minimum}–{g.maximum} 之间")
+                problems.append(
+                    t(
+                        "param.outOfBounds",
+                        param=g.label,
+                        least=g.minimum,
+                        most=g.maximum,
+                    )
+                )
             if low is not None and high is not None and low > high:
-                problems.append(f"参数 {name}：最小值大于最大值")
+                problems.append(t("param.minOverMax", name=name))
         if s.default is not None and not s.accepts(s.default):
-            problems.append(f"参数 {name}：默认值 {s.default!r} 不在登记的范围里")
+            problems.append(t("param.badDefault", name=name, value=repr(s.default)))
     return problems
 
 
@@ -315,10 +337,10 @@ def normalize(
             continue
         spec = by_key.get(key)
         if spec is None:
-            notes.append(f"{key}：模型没登记，不传")
+            notes.append(t("param.notRegistered", param=key))
             continue
         if spec.custom and not spec.applies_to(account):
-            notes.append(f"{key}：这条线路不用，不传")
+            notes.append(t("param.notOnRoute", param=key))
             continue
         if not spec.accepts(value):
             rejected[key] = value
@@ -330,11 +352,22 @@ def normalize(
         if spec.key in rejected:
             if spec.default is not None:
                 notes.append(
-                    f"{spec.key}={rejected[spec.key]!r} 不在登记的范围里，用默认值 {spec.default!r}"
+                    t(
+                        "param.useDefault",
+                        param=spec.key,
+                        value=repr(rejected[spec.key]),
+                        default=repr(spec.default),
+                    )
                 )
                 values[spec.key] = spec.coerce(spec.default)
             else:
-                notes.append(f"{spec.key}={rejected[spec.key]!r} 不在登记的范围里，不传")
+                notes.append(
+                    t(
+                        "param.dropped",
+                        param=spec.key,
+                        value=repr(rejected[spec.key]),
+                    )
+                )
             continue
         if spec.default is not None:
             values[spec.key] = spec.coerce(spec.default)
@@ -347,7 +380,7 @@ def normalize(
         if budget >= MIN_THINKING_BUDGET:
             values["thinking_budget"] = budget
         else:
-            notes.append("最大输出太小，放不下思考额度，思考不传")
+            notes.append(t("param.budgetNoRoom"))
             values.pop("thinking", None)
             values.pop("thinking_budget", None)
             thinking = None
@@ -363,7 +396,7 @@ def normalize(
         and effort in EFFORT_LEVELS
         and EFFORT_LEVELS.index(effort) > EFFORT_LEVELS.index(off_max_effort)
     ):
-        notes.append(f"关闭思考时力度最高 {off_max_effort}，从 {effort} 降下来")
+        notes.append(t("param.effortLowered", most=off_max_effort, effort=effort))
         values["effort"] = off_max_effort
     return Resolved(values, tuple(notes))
 
@@ -401,40 +434,63 @@ def resolve_style(code: str, styles: Mapping[str, ParamStyle]) -> ParamStyle | N
 def style_problems(style: ParamStyle, known: Iterable[str]) -> list[str]:
     problems: list[str] = []
     if style.base and style.base not in set(known):
-        problems.append(f"继承的映射 {style.base} 不存在")
+        problems.append(t("style.baseMissing", style=style.base))
     if style.base == style.code:
-        problems.append("不能继承自身")
+        problems.append(t("style.baseSelf"))
     for fmt, keys in style.templates.items():
         if fmt not in _FORMATS:
-            problems.append(f"没有 {fmt} 格式（只有 {'、'.join(_FORMATS)}）")
+            problems.append(t("style.unknownFormat", format=fmt, formats=list(_FORMATS)))
             continue
         if not isinstance(keys, Mapping):
-            problems.append(f"{fmt}：应该是「通用参数 → 取值 → 片段」")
+            problems.append(t("style.badShape", where=fmt))
             continue
         for key, table in keys.items():
             g = GENERIC_KEYS.get(key)
             if g is None:
                 problems.append(
-                    f"{fmt}：通用参数 {key} 不存在（自定义参数不需要映射，登记时直接填写字段）"
+                    t(
+                        "style.unknownParam",
+                        where=fmt,
+                        param=key,
+                    )
                 )
                 continue
             if g.placeholder_only:
                 problems.append(
-                    f"{fmt}：{g.label}不能单独映射，请在思考的 budget 片段中使用 {{{key}}}"
+                    t(
+                        "style.notAlone",
+                        where=fmt,
+                        param=g.label,
+                        placeholder=f"{{{key}}}",
+                    )
                 )
                 continue
+            where = t("style.where", format=fmt, param=g.label)
             if not isinstance(table, Mapping) or not table:
-                problems.append(f"{fmt} · {g.label}：至少填写一个取值的片段")
+                problems.append(t("style.fragmentRequired", where=where))
                 continue
             for value, fragment in table.items():
                 if value != ANY_VALUE and (g.type is not ValueType.ENUM or value not in g.choices):
-                    problems.append(f"{fmt} · {g.label}：取值 {value} 不认识（只能写可选值或 *）")
+                    problems.append(
+                        t(
+                            "style.unknownValue",
+                            where=where,
+                            value=value,
+                        )
+                    )
                 if not isinstance(fragment, Mapping):
-                    problems.append(f"{fmt} · {g.label} · {value}：片段要是 JSON 对象")
+                    problems.append(t("style.fragmentNotObject", where=where, value=value))
                     continue
                 for name in _placeholders(fragment):
                     if name != "value" and name not in GENERIC_KEYS:
-                        problems.append(f"{fmt} · {g.label} · {value}：占位符 {{{name}}} 不认识")
+                        problems.append(
+                            t(
+                                "style.unknownPlaceholder",
+                                where=where,
+                                value=value,
+                                placeholder=f"{{{name}}}",
+                            )
+                        )
     return problems
 
 
@@ -506,7 +562,7 @@ def render(
 ) -> Rendered:
     out: dict[str, Any] = {}
     notes: list[str] = []
-    label = style.name or style.code if style is not None else "（无映射）"
+    label = style.name or style.code if style is not None else t("style.missing")
     for key, value in values.items():
         if key in custom_fields:
             deep_merge(out, _at_path(custom_fields[key], value))
@@ -516,16 +572,38 @@ def render(
             continue
         table = style.table(fmt, key) if style is not None else None
         if not table:
-            notes.append(f"映射「{label}」未定义 {fmt} 格式的{g.label}，{key} 不传")
+            notes.append(
+                t(
+                    "style.paramUndefined",
+                    style=label,
+                    format=fmt,
+                    label=g.label,
+                    param=key,
+                )
+            )
             continue
         fragment = table.get(str(value)) if isinstance(value, str) else None
         if fragment is None:
             fragment = table.get(ANY_VALUE)
         if fragment is None:
-            notes.append(f"映射「{label}」未定义 {fmt} 格式的 {key}={value}，不传")
+            notes.append(
+                t(
+                    "style.valueUndefined",
+                    style=label,
+                    format=fmt,
+                    param=f"{key}={value}",
+                )
+            )
             continue
         try:
             deep_merge(out, _fill(fragment, value, values))
         except _Missing as missing:
-            notes.append(f"映射「{label}」的 {key}={value} 需要 {missing.name}，本次请求没有，不传")
+            notes.append(
+                t(
+                    "style.valueMissing",
+                    style=label,
+                    param=f"{key}={value}",
+                    needed=missing.name,
+                )
+            )
     return Rendered(out, tuple(notes))

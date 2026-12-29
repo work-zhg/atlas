@@ -1,0 +1,14 @@
+{
+  "job.purge": "清理过期的查询记录",
+  "logs.busy": "同时查询的人较多，请稍后重试",
+  "logs.refused": "查询执行失败：{response}",
+  "logs.unreachable": "日志库暂时不可用，请稍后重试",
+  "param.maxHours": "单次查询的最大时间范围（小时）",
+  "param.maxRows": "单次查询返回的最大行数",
+  "param.queryTimeout": "单次查询的超时时间（秒）",
+  "param.recordDays": "查询记录的保留天数",
+  "param.storeUrl": "日志库 VictoriaLogs 的地址（只在集群内；它没有登录，只让本服务连）",
+  "time.noTimezone": "时间必须包含时区",
+  "time.order": "开始时间必须早于结束时间",
+  "time.tooLong": "时间范围不能超过 {count} 小时"
+}

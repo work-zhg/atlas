@@ -11,6 +11,7 @@ from atlas_ucclient import AuthzSnapshot, Snapshots, UserCenterClient
 from fastapi import Depends, Request
 
 from .errors import Forbidden, NotFound, Unauthorized
+from .i18n import t
 from .settings import GatewaySettings, get_settings
 
 __all__ = [
@@ -91,9 +92,9 @@ class Authz:
         try:
             snap = await self._snapshots.of(self._client, auth_uid, tenant)
         except NotFound as exc:
-            raise Unauthorized("请先登录") from exc
+            raise Unauthorized(t("common.signInFirst")) from exc
         if snap.disabled:
-            raise Unauthorized("账号已停用")
+            raise Unauthorized(t("common.accountDisabled"))
         return snap
 
 
@@ -105,14 +106,14 @@ def _authz(request: Request) -> Authz:
 async def verified_tenant(request: Request) -> UUID:
     tenant = parse_tenant(request.headers.get("x-tenant-id"))
     if tenant is None:
-        raise Unauthorized("缺少租户（X-Tenant-Id）")
+        raise Unauthorized(t("common.tenantHeaderMissing"))
     h = request.headers
     uid = (h.get("x-uid") or "").strip()
     if uid:
         auth_uid = (h.get("x-auth-uid") or "").strip() or uid
         snap = await _authz(request).of(auth_uid, tenant)
         if snap.tenant is not None and snap.tenant != tenant:
-            raise Unauthorized("请求头里的租户和用户所属的不一致")
+            raise Unauthorized(t("common.tenantMismatch"))
     TenantScope.bind(tenant)
     return tenant
 
@@ -125,7 +126,7 @@ class PrincipalGuard:
         h = request.headers
         uid = (h.get("x-uid") or "").strip()
         if not uid:
-            raise Unauthorized("请先登录")
+            raise Unauthorized(t("common.signInFirst"))
         auth_uid = (h.get("x-auth-uid") or "").strip() or uid
         snap = await _authz(request).of(auth_uid, tenant)
         return Operator(uid=uid, auth_uid=auth_uid, tenant=tenant, operations=snap.operations)
@@ -135,7 +136,7 @@ class PrincipalGuard:
         operator: Annotated[Operator, Depends(PrincipalGuard.require_user)],
     ) -> Operator:
         if not operator.can_manage:
-            raise Forbidden("没有模型管理权限（model:manage）")
+            raise Forbidden(t("model.needManager"))
         return operator
 
     @staticmethod
@@ -146,10 +147,10 @@ class PrincipalGuard:
     def require_caller_app(settings: GatewaySettings, client_type: str, caller: str) -> CallerApp:
         apps = settings.client_type_apps().get(client_type)
         if apps is None:
-            raise NotFound(f"没有登记的客户端类型：{client_type}", code="CLIENT_TYPE_UNKNOWN")
+            raise NotFound(t("key.unknownClientType", type=client_type), code="CLIENT_TYPE_UNKNOWN")
         if caller not in apps:
             raise Forbidden(
-                f"应用 {caller or '（未知）'} 不能操作客户端类型 {client_type}",
+                t("key.appNotAllowed", app=caller or t("app.unknown"), type=client_type),
                 code="CLIENT_TYPE_FORBIDDEN",
             )
         return CallerApp(caller)

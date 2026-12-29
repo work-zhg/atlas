@@ -21,6 +21,7 @@ from ..dataset.retrieval_config import RetrievalConfig, RetrievalSettings, Retri
 from ..db.models import Dataset, IndexVersion, QueryLog, Retrieval, RetrievalSource
 from ..db.models import Document as DocRow
 from ..errors import Invalid, NotFound
+from ..i18n import t
 from ..index.index_versions import IndexVersions
 from ..runtime import Runtime
 from ..segment.repository import SegmentRepository
@@ -44,9 +45,9 @@ _MAX_QUERY = 2000
 def _query(text: str) -> str:
     text = (text or "").strip()
     if not text:
-        raise Invalid("请输入查询内容")
+        raise Invalid(t("search.empty"))
     if len(text) > _MAX_QUERY:
-        raise Invalid(f"查询内容不能超过 {_MAX_QUERY} 字")
+        raise Invalid(t("search.tooLong", count=_MAX_QUERY))
     return text
 
 
@@ -389,7 +390,7 @@ class KnowledgeRetrieval:
         query = _query(query)
         if version is not None and version.status != "active":
             if version.status not in ("ready", "retired", "building"):
-                raise Invalid(f"版本状态为 {version.status}，不能用于检索")
+                raise Invalid(t("search.versionNotReady", status=version.status))
         else:
             version = await IndexVersions.active(self._s, access.ds.uuid)
         res = await self._traced(
@@ -419,7 +420,7 @@ class KnowledgeRetrieval:
     ) -> RetrieveResult:
         query = _query(query)
         if not dataset_uuids:
-            raise Invalid("请选择知识库")
+            raise Invalid(t("search.chooseBase"))
         datasets: list[Dataset] = []
         skipped: list[str] = []
         if p is not None:
@@ -464,12 +465,12 @@ class KnowledgeRetrieval:
     async def get(self, p: Principal, retrieval_id: UUID) -> Retrieval:
         row = await self._log.get(retrieval_id)
         if row is None:
-            raise NotFound("检索记录不存在")
+            raise NotFound(t("search.recordMissing"))
         left = await self._rt.access.accesses(self._s, [UUID(u) for u in row.dataset_uuids], p)
         if not all(a.can_read for a in left.values()):
-            raise NotFound("知识库不存在")
+            raise NotFound(t("base.missing"))
         if not left and row.created_by != p.uid:
-            raise NotFound("检索记录不存在")
+            raise NotFound(t("search.recordMissing"))
         return row
 
     async def funnel(self, row: Retrieval) -> FunnelOut:

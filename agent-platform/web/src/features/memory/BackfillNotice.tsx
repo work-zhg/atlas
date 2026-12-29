@@ -3,6 +3,7 @@
 import { Alert, Button, Space } from "antd";
 import Link from "next/link";
 
+import { t } from "@/i18n";
 import { memoryApi, useMemoryBackfills, useMemoryMutation } from "@/api/memories";
 
 export function BackfillNotice({ linkToPage = false }: { linkToPage?: boolean }) {
@@ -15,8 +16,8 @@ export function BackfillNotice({ linkToPage = false }: { linkToPage?: boolean })
   const splits = items.flatMap((b) => b.split);
   const ids = items.map((b) => b.id);
   const parts = [
-    written.length ? `补记了 ${written.length} 条记忆` : "",
-    splits.length ? `把 ${splits.length} 个超出上限的主题拆小了` : "",
+    written.length ? t("memory.backfilled", { count: written.length }) : "",
+    splits.length ? t("memory.splitTopics", { count: splits.length }) : "",
   ].filter(Boolean);
 
   return (
@@ -24,7 +25,7 @@ export function BackfillNotice({ linkToPage = false }: { linkToPage?: boolean })
       type="info"
       showIcon
       style={{ marginBottom: 16 }}
-      message={`会话结束后，系统${parts.join("，")}`}
+      message={t("memory.afterChat", { actions: parts.join(t("memory.actionSeparator")) })}
       description={
         linkToPage ? undefined : (
           <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
@@ -38,7 +39,7 @@ export function BackfillNotice({ linkToPage = false }: { linkToPage?: boolean })
             ))}
             {splits.map((s) => (
               <li key={`split-${String(s.topic)}`}>
-                主题「{String(s.topic)}」拆成了 {(s.into as string[]).join("、")}
+                {t("memory.topicSplit", { topic: String(s.topic), parts: (s.into as string[]).join(t("common.listSeparator")) })}
               </li>
             ))}
           </ul>
@@ -48,11 +49,11 @@ export function BackfillNotice({ linkToPage = false }: { linkToPage?: boolean })
         <Space direction={linkToPage ? "horizontal" : "vertical"}>
           {linkToPage && (
             <Link href="/memories">
-              <Button size="small">查看</Button>
+              <Button size="small">{t("common.view")}</Button>
             </Link>
           )}
           <Button size="small" type="text" loading={seen.isPending} onClick={() => seen.mutate(ids)}>
-            知道了
+            {t("memory.gotIt")}
           </Button>
         </Space>
       }

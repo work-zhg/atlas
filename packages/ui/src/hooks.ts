@@ -2,6 +2,8 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 
+import { t } from "./i18n";
+
 const PHONE = "(max-width: 760px)";
 
 function watchPhone(changed: () => void): () => void {
@@ -40,7 +42,7 @@ export function usePaging(filter = "") {
       total,
       onChange: (p: number) => setAt({ filter, page: p }),
       showSizeChanger: false,
-      showTotal: (n: number) => `共 ${n} 条`,
+      showTotal: (n: number) => t("list.total", { count: n }),
       hideOnSinglePage: true,
     }),
     openEnded: (hasMore: boolean | undefined, pageSize = PAGE_SIZE) => ({
@@ -57,6 +59,6 @@ export function usePaging(filter = "") {
 export const LOCAL_PAGING = {
   pageSize: PAGE_SIZE,
   showSizeChanger: false,
-  showTotal: (n: number) => `共 ${n} 条`,
+  showTotal: (n: number) => t("list.total", { count: n }),
   hideOnSinglePage: true,
 };

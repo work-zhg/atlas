@@ -7,6 +7,8 @@ from collections.abc import Awaitable, Callable, Sequence
 from atlas_netguard import AddressBlocked, AddressPolicy, AddressUnresolvable
 from atlas_netguard import AddressGuard as _NetGuard
 
+from ..i18n import t
+
 __all__ = ["AddressGuard", "UnresolvableAddress", "UnsafeAddress"]
 
 Resolver = Callable[[str], Awaitable[list[str]]]
@@ -14,14 +16,14 @@ Resolver = Callable[[str], Awaitable[list[str]]]
 
 class UnsafeAddress(Exception):
     def __init__(self, host: str, ip: str) -> None:
-        super().__init__(f"{host} 解析到 {ip}，属于平台内部网络，不能作为数据源")
+        super().__init__(t("source.internalAddress", host=host, ip=ip))
         self.host = host
         self.ip = ip
 
 
 class UnresolvableAddress(Exception):
     def __init__(self, host: str) -> None:
-        super().__init__(f"地址 {host} 解析失败")
+        super().__init__(t("source.unresolved", host=host))
         self.host = host
 
 

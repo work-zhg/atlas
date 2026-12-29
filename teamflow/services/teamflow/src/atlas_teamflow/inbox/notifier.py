@@ -7,6 +7,7 @@ from uuid import UUID
 from atlas_tenancy import SystemReason, TenantScope
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from ..i18n import t
 from ..process.models import Process, ProcessEvent
 from .channels import NotifyChannel
 from .models import ChannelBinding
@@ -19,16 +20,23 @@ CURSOR = "notifier"
 
 
 def describe(ev: ProcessEvent, proc: Process, node: str) -> tuple[str, str] | None:
-    head = f"F-{proc.no} {proc.title}"
+    said = _said(ev, node)
+    if said is None:
+        return None
     link = f"/flows/{proc.uuid}" + (f"/n/{ev.node_id}" if ev.node_id else "")
+    return t("notice.about", no=proc.no, title=proc.title, said=said), link
+
+
+def _said(ev: ProcessEvent, node: str) -> str | None:
     if ev.type == "review.opened":
-        stage = "准入" if ev.data.get("stage") == "admit" else "准出"
-        return f"{head} · 「{node}」等你{stage}评审", link
+        if ev.data.get("stage") == "admit":
+            return t("notice.entryReview", node=node)
+        return t("notice.exitReview", node=node)
     if ev.type == "node.returned":
         comment = str(ev.data.get("comment") or "")[:80]
-        return f"{head} · 「{node}」被退回，请按意见修改：{comment}", link
+        return t("notice.returned", node=node, comment=comment)
     if ev.type == "node.started" and (rnd := ev.data.get("round") or 1) > 1:
-        return f"{head} · 「{node}」评审没通过，开始第 {rnd} 轮", link
+        return t("notice.nextRound", node=node, nth=rnd)
     return None
 
 
@@ -87,7 +95,7 @@ class Notifier:
             text, link = got
             for uid in to:
                 out[(uid, proc.uuid)] = Notice(
-                    ev.tenant_uuid, uid, proc.uuid, proc.team_uuid, ev.id, text[:300], link[:300]
+                    ev.tenant_uuid, uid, proc.uuid, proc.team_uuid, ev.id, text, link[:300]
                 )
         return list(out.values())
 

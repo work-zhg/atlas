@@ -6,6 +6,7 @@ import {
   Icon,
   ListToolbar,
   PageHead,
+  Rich,
   RowActions,
   SearchInput,
   useDebounced,
@@ -37,6 +38,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { t } from "@/i18n";
 import { PageFrame } from "@/components/PageFrame";
 import { relativeTime } from "@/lib/format";
 import { useMe } from "@/lib/session";
@@ -86,7 +88,7 @@ export function DatasetPage({ datasetId }: { datasetId: string }) {
 
   if (error) return <Alert type="error" showIcon message={errorText(error)} style={{ margin: 24 }} />;
   if (!ds) return null;
-  const setName = set.data?.name ?? "知识集";
+  const setName = set.data?.name ?? t("nav.knowledge");
   return (
     <PageFrame
       head={
@@ -97,22 +99,20 @@ export function DatasetPage({ datasetId }: { datasetId: string }) {
           tags={<VisibilityTag v={ds.visibility} />}
           sub={
             <>
-              <div>{ds.description || "（没有描述）"}</div>
+              <div>{ds.description || t("common.noDescription")}</div>
               <div>
-                属于知识集「<Link href={`/knowledge/sets/${ds.set_id}`}>{setName}</Link>」 · 引用方式：{DOC_FORM_LABEL[ds.doc_form]} ·{" "}
-                {ds.document_count} 份文档 · {ds.word_count.toLocaleString()} 字
-                {ds.owner_id === me?.id ? " · 我创建的" : ds.my_level ? ` · 我${LEVEL_LABEL[ds.my_level]}` : ""}
+                <Rich>{t.rich("dataset.header", { collection: <Link href={`/knowledge/sets/${ds.set_id}`}>{setName}</Link>, form: DOC_FORM_LABEL[ds.doc_form], docs: ds.document_count, words: ds.word_count.toLocaleString(), level: ds.owner_id === me?.id ? t("dataset.createdByMe") : ds.my_level ? t("dataset.myAccess", { level: LEVEL_LABEL[ds.my_level] }) : "" })}</Rich>
               </div>
             </>
           }
           extra={
             <>
               <Button icon={<Icon name="share" size={14} />} onClick={() => setSharing(true)}>
-                共享
+                {t("share.share")}
               </Button>
               {ds.can_write && (
                 <Button type="primary" icon={<Icon name="upload" size={14} />} onClick={() => setUploading(true)}>
-                  上传文档
+                  {t("dataset.uploadDocs")}
                 </Button>
               )}
             </>
@@ -124,12 +124,12 @@ export function DatasetPage({ datasetId }: { datasetId: string }) {
         activeKey={tab}
         onChange={setTab}
         items={[
-          { key: "documents", label: "文档", children: <DocumentsTab ds={ds} /> },
-          { key: "hit", label: "检索测试", children: <HitTestingTab ds={ds} /> },
-          ...(ds.can_write ? [{ key: "settings", label: "设置", children: <SettingsTab ds={ds} /> }] : []),
+          { key: "documents", label: t("dataset.documents"), children: <DocumentsTab ds={ds} /> },
+          { key: "hit", label: t("dataset.searchTest"), children: <HitTestingTab ds={ds} /> },
+          ...(ds.can_write ? [{ key: "settings", label: t("common.settings"), children: <SettingsTab ds={ds} /> }] : []),
         ]}
       />
-      <Modal open={sharing} title="共享" footer={null} width={680} onCancel={() => setSharing(false)} destroyOnHidden>
+      <Modal open={sharing} title={t("share.share")} footer={null} width={680} onCancel={() => setSharing(false)} destroyOnHidden>
         <SharingTab ds={ds} />
       </Modal>
       <UploadDrawer ds={ds} open={uploading} onClose={() => setUploading(false)} />
@@ -163,8 +163,8 @@ function DocumentsTab({ ds }: { ds: Dataset }) {
   const confirmDelete = (title: string, remove: () => Promise<void>) =>
     modal.confirm({
       title,
-      content: "分段一起删除，智能体不再能查到；不可恢复。",
-      okText: "删除",
+      content: t("dataset.deleteDocNote"),
+      okText: t("common.delete"),
       okButtonProps: { danger: true },
       onOk: remove,
     });
@@ -177,21 +177,21 @@ function DocumentsTab({ ds }: { ds: Dataset }) {
       onClick: () => void run(() => kbApi.docAction(ds.id, d.id, action)),
     });
     return [
-      d.indexing_status === "error" && step("retry", "重试"),
-      ["waiting", "parsing", "splitting", "indexing"].includes(d.indexing_status) && step("pause", "暂停"),
-      d.indexing_status === "paused" && step("resume", "继续"),
+      d.indexing_status === "error" && step("retry", t("common.retry")),
+      ["waiting", "parsing", "splitting", "indexing"].includes(d.indexing_status) && step("pause", t("dataset.pause")),
+      d.indexing_status === "paused" && step("resume", t("dataset.resume")),
       d.is_current &&
         ["completed", "error"].includes(d.indexing_status) && {
           key: "resegment",
-          label: "重新分段",
+          label: t("dataset.resegment"),
           primary: true,
           onClick: () => setRedo(d),
         },
       {
         key: "delete",
-        label: "删除",
+        label: t("common.delete"),
         danger: true,
-        onClick: () => confirmDelete(`删除「${d.name}」？`, () => run(() => kbApi.deleteDoc(ds.id, d.id), "已删除")),
+        onClick: () => confirmDelete(t("common.confirmDelete", { name: d.name }), () => run(() => kbApi.deleteDoc(ds.id, d.id), t("common.deleted"))),
       },
     ];
   };
@@ -204,31 +204,31 @@ function DocumentsTab({ ds }: { ds: Dataset }) {
             selected.length > 0 &&
             ds.can_write && (
               <>
-                <span style={{ color: "var(--fg-3)", fontSize: 13 }}>选中 {selected.length} 份</span>
-                <Button onClick={() => void batch("enable", "已启用")}>启用</Button>
-                <Button onClick={() => void batch("disable", "已停用")}>停用</Button>
+                <span style={{ color: "var(--fg-3)", fontSize: 13 }}>{t("dataset.selected", { count: selected.length })}</span>
+                <Button onClick={() => void batch("enable", t("common.enabled"))}>{t("common.enable")}</Button>
+                <Button onClick={() => void batch("disable", t("common.disabled"))}>{t("common.disable")}</Button>
                 <Button
                   danger
-                  onClick={() => confirmDelete(`删除选中的 ${selected.length} 份文档？`, () => batch("delete", "已删除"))}
+                  onClick={() => confirmDelete(t("dataset.confirmDeleteDocs", { count: selected.length }), () => batch("delete", t("common.deleted")))}
                 >
-                  删除
+                  {t("common.delete")}
                 </Button>
               </>
             )
           }
         >
-          <SearchInput placeholder="搜索文档" value={typed} onChange={setTyped} />
+          <SearchInput placeholder={t("dataset.searchDocs")} value={typed} onChange={setTyped} />
           <Select
             allowClear
-            placeholder="全部状态"
+            placeholder={t("common.allStatuses")}
             style={{ width: 140 }}
             value={status}
             onChange={setStatus}
             options={[
-              { value: "available", label: "启用中" },
-              { value: "disabled", label: "已停用" },
-              { value: "archived", label: "已归档" },
-              { value: "error", label: "失败" },
+              { value: "available", label: t("dataset.active") },
+              { value: "disabled", label: t("common.disabled") },
+              { value: "archived", label: t("agent.archived") },
+              { value: "error", label: t("common.failed") },
             ]}
           />
         </ListToolbar>
@@ -239,21 +239,21 @@ function DocumentsTab({ ds }: { ds: Dataset }) {
         error={docs.error}
         onRetry={() => void docs.refetch()}
         dataSource={docs.data?.data}
-        empty={keyword || status ? "没有符合条件的文档" : "还没有文档：上传后智能体才查得到内容"}
+        empty={keyword || status ? t("dataset.noDocMatch") : t("dataset.noDocs")}
         rowSelection={ds.can_write ? { selectedRowKeys: selected, onChange: (k) => setSelected(k as string[]) } : undefined}
         pagination={pagination(docs.data?.total)}
         columns={[
           {
-            title: "名称",
+            title: t("common.name"),
             render: (_, d) => (
               <Link href={`/knowledge/${ds.id}/documents/${d.id}`}>
                 <Icon name="file" size={14} /> {d.name}
               </Link>
             ),
           },
-          { title: "字数", width: 90, render: (_, d) => d.word_count.toLocaleString() },
+          { title: t("dataset.wordCount"), width: 90, render: (_, d) => d.word_count.toLocaleString() },
           {
-            title: "分段",
+            title: t("dataset.segments"),
             width: 110,
             render: (_, d) =>
               d.indexing_status === "completed" || !d.segment_count
@@ -261,26 +261,26 @@ function DocumentsTab({ ds }: { ds: Dataset }) {
                 : `${d.completed_segments}/${d.segment_count}`,
           },
           {
-            title: "状态",
+            title: t("common.status"),
             width: 200,
             render: (_, d) => (
               <Space size={4} wrap>
                 <Tag color={STATUS_LABEL[d.indexing_status].color} title={d.error ?? undefined}>
                   {STATUS_LABEL[d.indexing_status].label}
                 </Tag>
-                {d.archived && <Tag>已归档</Tag>}
-                {!d.is_current && <Tag>已被新版本取代</Tag>}
+                {d.archived && <Tag>{t("agent.archived")}</Tag>}
+                {!d.is_current && <Tag>{t("dataset.superseded")}</Tag>}
                 {parseWarnings(d).length > 0 && (
                   <Tag color="warning" title={parseWarnings(d).join("\n")}>
-                    解析警告
+                    {t("dataset.parseWarning")}
                   </Tag>
                 )}
               </Space>
             ),
           },
           {
-            title: "启用",
-            width: 70,
+            title: t("dataset.enabledColumn"),
+            width: 80,
             render: (_, d) => (
               <Switch
                 size="small"
@@ -290,9 +290,9 @@ function DocumentsTab({ ds }: { ds: Dataset }) {
               />
             ),
           },
-          { title: "上传时间", width: 110, render: (_, d) => relativeTime(d.created_at) },
+          { title: t("dataset.uploadedAt"), width: 110, render: (_, d) => relativeTime(d.created_at) },
           ...(ds.can_write
-            ? [{ title: "操作", width: 150, render: (_: unknown, d: KbDocument) => <RowActions items={actions(d)} /> }]
+            ? [{ title: t("common.actions"), width: 150, render: (_: unknown, d: KbDocument) => <RowActions items={actions(d)} /> }]
             : []),
         ]}
       />
@@ -340,7 +340,7 @@ function UploadDrawer({
   }
 
   async function doPreview() {
-    if (!files[0]) return message.warning("先选择文件");
+    if (!files[0]) return message.warning(t("dataset.pickFilesFirst"));
     const form = new FormData();
     form.append("file", files[0]);
     form.append("doc_form", ds.doc_form);
@@ -357,17 +357,17 @@ function UploadDrawer({
 
   function warnDuplicates(hints: DuplicateHint[]) {
     modal.warning({
-      title: "这些文档和库里已有的内容完全相同",
+      title: t("dataset.duplicates"),
       width: 520,
       content: (
         <div>
           {hints.map((h) => (
             <p key={h.document_id} style={{ margin: "6px 0" }}>
-              「{h.document_name}」和 {h.same_as.map((o) => `「${o.name}」`).join("、")}
+              {t("dataset.sameAs", { name: h.document_name, others: h.same_as.map((o) => t("workspace.quotedName", { name: o.name })).join(t("common.listSeparator")) })}
             </p>
           ))}
           <p style={{ color: "var(--text-3)", marginBottom: 0 }}>
-            两份都留着时，检索结果里会出现两段一样的内容。不需要的话在文档列表里删掉一份。
+            {t("dataset.duplicatesNote")}
           </p>
         </div>
       ),
@@ -376,26 +376,26 @@ function UploadDrawer({
 
   function askSupersede(hints: VersionHint[]) {
     modal.confirm({
-      title: "这些文档像是已有文档的新版本",
+      title: t("dataset.newVersions"),
       width: 520,
       content: (
         <div>
           {hints.map((h) => (
             <p key={h.document_id} style={{ margin: "6px 0" }}>
-              「{h.document_name}」取代 {h.older.map((o) => `「${o.name}」`).join("、")}
+              {t("dataset.replaces", { name: h.document_name, older: h.older.map((o) => t("workspace.quotedName", { name: o.name })).join(t("common.listSeparator")) })}
             </p>
           ))}
           <p style={{ color: "var(--text-3)", marginBottom: 0 }}>
-            设为新版本后，旧版本不再参与检索（按时间点检索时还能查到）。
+            {t("dataset.newVersionsNote")}
           </p>
         </div>
       ),
-      okText: "设为新版本",
-      cancelText: "不是",
+      okText: t("dataset.markNewVersion"),
+      cancelText: t("dataset.notNewVersion"),
       onOk: async () => {
         try {
           await supersede.mutateAsync(hints);
-          message.success("已设为新版本");
+          message.success(t("dataset.markedNewVersion"));
         } catch (e) {
           message.error(errorText(e));
         }
@@ -407,15 +407,15 @@ function UploadDrawer({
     try {
       if (redo) {
         await resegment.mutateAsync(processRule());
-        message.success("已开始重新分段，处理完之前旧的分段照常能查");
+        message.success(t("dataset.resegmentStarted"));
       } else {
-        if (!files.length) return message.warning("先选择文件");
+        if (!files.length) return message.warning(t("dataset.pickFilesFirst"));
         const form = new FormData();
         files.forEach((f) => form.append("files", f, pathOf(f)));
         form.append("doc_form", ds.doc_form);
         form.append("process_rule", JSON.stringify(processRule()));
         const out = await upload.mutateAsync({ form });
-        message.success(`已提交 ${files.length} 份文档，处理完就能被查到`);
+        message.success(t("dataset.docsSubmitted", { count: files.length }));
         if (out.duplicate_hints?.length) warnDuplicates(out.duplicate_hints);
         if (out.version_hints?.length) askSupersede(out.version_hints);
       }
@@ -433,10 +433,10 @@ function UploadDrawer({
     const set = (patch: Partial<typeof s>) => setRules({ ...effective!, [key]: { ...s, ...patch } });
     return (
       <div style={{ display: "flex", gap: 12, marginBottom: 8 }}>
-        <Form.Item label={`${label}分隔符`} style={{ flex: 1, marginBottom: 0 }} extra="\n 表示换行">
+        <Form.Item label={t("dataset.separatorOf", { label })} style={{ flex: 1, marginBottom: 0 }} extra={t("dataset.newlineHint")}>
           <Input value={s.separator.replace(/\n/g, "\\n")} onChange={(e) => set({ separator: e.target.value.replace(/\\n/g, "\n") })} />
         </Form.Item>
-        <Form.Item label={`${label}最长（字）`} style={{ marginBottom: 0 }}>
+        <Form.Item label={t("dataset.maxLengthOf", { label })} style={{ marginBottom: 0 }}>
           <InputNumber
             min={50}
             max={meta.data?.max_segmentation_length ?? 4000}
@@ -444,7 +444,7 @@ function UploadDrawer({
             onChange={(v) => set({ max_tokens: v ?? 500 })}
           />
         </Form.Item>
-        <Form.Item label="相邻段重叠（字）" style={{ marginBottom: 0 }}>
+        <Form.Item label={t("dataset.overlap")} style={{ marginBottom: 0 }}>
           <InputNumber min={0} max={s.max_tokens - 1} value={s.chunk_overlap} onChange={(v) => set({ chunk_overlap: v ?? 0 })} />
         </Form.Item>
       </div>
@@ -459,7 +459,7 @@ function UploadDrawer({
     return (
       <>
         <div style={{ display: "flex", gap: 12, marginBottom: 8, flexWrap: "wrap" }}>
-          <Form.Item label="节怎么切" style={{ marginBottom: 0 }}>
+          <Form.Item label={t("dataset.howToSplit")} style={{ marginBottom: 0 }}>
             <Select
               style={{ width: 200 }}
               value={effective.parent_mode}
@@ -472,18 +472,18 @@ function UploadDrawer({
                 })
               }
               options={[
-                { value: "structure", label: "按标题和条款（推荐）" },
-                { value: "paragraph", label: "按段落" },
-                { value: "full_doc", label: "整篇文档作为一节" },
+                { value: "structure", label: t("dataset.byHeadings") },
+                { value: "paragraph", label: t("dataset.byParagraph") },
+                { value: "full_doc", label: t("dataset.wholeDoc") },
               ]}
             />
           </Form.Item>
           {effective.parent_mode === "structure" && st && (
             <>
-              <Form.Item label="按几级标题切" style={{ marginBottom: 0 }} extra="更深的标题算作正文">
+              <Form.Item label={t("dataset.headingLevels")} style={{ marginBottom: 0 }} extra={t("dataset.headingLevelsHint")}>
                 <InputNumber min={1} max={6} value={st.max_heading_level} onChange={(v) => setSt({ max_heading_level: v ?? 3 })} />
               </Form.Item>
-              <Form.Item label="一节最长（字）" style={{ marginBottom: 0 }} extra="超长的节在内部按段落拆开，每块都带标题路径">
+              <Form.Item label={t("dataset.sectionMax")} style={{ marginBottom: 0 }} extra={t("dataset.sectionMaxHint")}>
                 <InputNumber
                   min={100}
                   max={meta.data?.max_segmentation_length ?? 4000}
@@ -494,9 +494,9 @@ function UploadDrawer({
             </>
           )}
         </div>
-        {effective.parent_mode === "paragraph" && seg("segmentation", "一节")}
+        {effective.parent_mode === "paragraph" && seg("segmentation", t("dataset.section"))}
         {child && (
-          <Form.Item label="用来匹配的小段最长（字）" extra="小段 = 节里的款、项、段落、表格行；太短的并入下一条">
+          <Form.Item label={t("dataset.childMax")} extra={t("dataset.childMaxHint")}>
             <InputNumber
               min={50}
               max={meta.data?.max_segmentation_length ?? 4000}
@@ -535,27 +535,27 @@ function UploadDrawer({
       open={open}
       onClose={onClose}
       width={760}
-      title={redo ? `重新分段 · ${redo.name}` : `上传文档 · ${ds.name}`}
+      title={redo ? t("dataset.resegmentTitle", { name: redo.name }) : t("dataset.uploadTitle", { name: ds.name })}
       extra={
         <Space>
           {!redo && (
             <Button onClick={doPreview} loading={busy}>
-              预览分段
+              {t("dataset.previewSegments")}
             </Button>
           )}
           <Button type="primary" onClick={submit} loading={upload.isPending || resegment.isPending}>
-            开始处理
+            {t("dataset.start")}
           </Button>
         </Space>
       }
     >
       <Typography.Title level={5} style={{ marginTop: 0 }}>
-        ① 文件
+        {t("dataset.stepFiles")}
       </Typography.Title>
       {redo ? (
         <Typography.Text>
           <Icon name="file" size={14} /> {redo.name}
-          <Typography.Text type="secondary"> · 用新的分段规则重新处理，处理完之前旧的分段照常能查</Typography.Text>
+          <Typography.Text type="secondary"> {t("dataset.resegmentNote")}</Typography.Text>
         </Typography.Text>
       ) : (
         <>
@@ -570,10 +570,9 @@ function UploadDrawer({
           fileList={files.map((f) => ({ uid: pathOf(f), name: pathOf(f), status: "done" as const }))}
           accept={meta.data?.supported_extensions.map((e) => `.${e}`).join(",")}
         >
-          <p style={{ margin: 0 }}>点击或拖拽文件到这里</p>
+          <p style={{ margin: 0 }}>{t("dataset.dropFiles")}</p>
           <p style={{ margin: 0, fontSize: 12, color: "var(--fg-3)" }}>
-            支持 {meta.data?.supported_extensions.join("、")}；单个文件不超过{" "}
-            {Math.round((meta.data?.upload_max_bytes ?? 0) / 1024 / 1024)}MB
+            {t("dataset.fileRules", { types: meta.data?.supported_extensions.join(t("common.listSeparator")), size: Math.round((meta.data?.upload_max_bytes ?? 0) / 1024 / 1024) })}
           </p>
         </Upload.Dragger>
         <Upload
@@ -587,43 +586,41 @@ function UploadDrawer({
           }}
         >
           <Button size="small" type="link" icon={<Icon name="folder" size={14} />} style={{ paddingLeft: 0, marginTop: 6 }}>
-            选择整个文件夹
+            {t("dataset.pickFolder")}
           </Button>
         </Upload>
         </>
       )}
 
       <Typography.Title level={5} style={{ marginTop: 20 }}>
-        ② 分段规则
+        {t("dataset.stepRules")}
       </Typography.Title>
       <Typography.Paragraph type="secondary" style={{ fontSize: 12.5 }}>
-        这个知识库的引用方式是「{DOC_FORM_LABEL[ds.doc_form]}」：
-        {hierarchical ? "按标题和条款切成节，节里的款、项是用来匹配的小段" : "切成独立的段落"}
+        {t("dataset.formNote", { form: DOC_FORM_LABEL[ds.doc_form], effect: hierarchical ? t("dataset.sectionEffect") : t("dataset.paragraphEffect") })}
       </Typography.Paragraph>
       <Form layout="vertical">
         <Form.Item>
           <Radio.Group value={mode} onChange={(e) => (setMode(e.target.value), setRules(undefined), setPreview(undefined))}>
             <Space direction="vertical">
               <Radio value="automatic">
-                <b>自动（推荐）</b>
+                <b>{t("dataset.auto")}</b>
                 <div style={{ fontSize: 12.5, color: "var(--fg-3)" }}>
-                  按文档结构切：有标题（Markdown、Word 的标题，或「第 X 章 / 第 X 节 / 第 X 条」）就按标题和条款切；
-                  没有标题就按段落切，太短的合并、太长的再切。大多数文档不用改
+                  {t("dataset.autoHint")}
                 </div>
               </Radio>
               <Radio value="custom">
-                <b>自定义</b>
-                <div style={{ fontSize: 12.5, color: "var(--fg-3)" }}>自己指定怎么切和长度，适合格式特殊的文档</div>
+                <b>{t("common.custom")}</b>
+                <div style={{ fontSize: 12.5, color: "var(--fg-3)" }}>{t("dataset.customHint")}</div>
               </Radio>
             </Space>
           </Radio.Group>
         </Form.Item>
         {mode === "custom" && effective && (
           <>
-            {hierarchical ? sectionForm() : seg("segmentation", "每段")}
+            {hierarchical ? sectionForm() : seg("segmentation", t("dataset.eachSegment"))}
             <Space style={{ marginTop: 8 }}>
-              {preRule("remove_extra_spaces", "去除多余空白")}
-              {preRule("remove_urls_emails", "去除链接与邮箱")}
+              {preRule("remove_extra_spaces", t("dataset.trimSpaces"))}
+              {preRule("remove_urls_emails", t("dataset.removeLinks"))}
             </Space>
           </>
         )}
@@ -631,24 +628,23 @@ function UploadDrawer({
 
       {!redo && (
         <Typography.Title level={5} style={{ marginTop: 20 }}>
-          ③ 预览
+          {t("dataset.stepPreview")}
           {preview && (
             <Typography.Text type="secondary" style={{ fontWeight: 400, fontSize: 13 }}>
-              {" "}
-              预计切成 {preview.total_segments} {hierarchical ? "节" : "段"}，展示前 {preview.preview.length} 个
+              {t("dataset.previewCount", { total: preview.total_segments, unit: hierarchical ? t("dataset.unitSection") : t("dataset.unitSegment"), count: preview.preview.length })}
             </Typography.Text>
           )}
         </Typography.Title>
       )}
       {!redo && !preview && (
         <Typography.Text type="secondary" style={{ fontSize: 12.5 }}>
-          先点右上角「预览分段」看看会切成什么样，再开始处理
+          {t("dataset.previewHint")}
         </Typography.Text>
       )}
       {preview?.preview.map((p, i) => (
         <div key={i} style={{ border: "1px solid var(--line)", borderRadius: 6, padding: 10, marginBottom: 8, fontSize: 13 }}>
           <div style={{ color: "var(--fg-3)", fontSize: 12, marginBottom: 4 }}>
-            #{i + 1} · {p.word_count} 字{p.child_count != null && ` · 含 ${p.child_count} 个用来匹配的小段`}
+            {t("dataset.segmentInfo", { i: i + 1, words: p.word_count, children: p.child_count != null ? t("dataset.childrenNote", { count: p.child_count }) : "" })}
           </div>
           {p.title_path?.length > 0 && <Tag color="blue" style={{ marginBottom: 4 }}>{pathLabel(p.title_path)}</Tag>}
           <div style={{ whiteSpace: "pre-wrap", maxHeight: 160, overflow: "auto" }}>{p.content}</div>
@@ -692,7 +688,7 @@ function HitTestingTab({ ds }: { ds: Dataset }) {
       <div style={{ width: 380, flex: "none" }}>
         <Input.TextArea
           rows={4}
-          placeholder="输入一个用户可能问的问题"
+          placeholder={t("dataset.testPlaceholder")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           maxLength={2000}
@@ -701,10 +697,10 @@ function HitTestingTab({ ds }: { ds: Dataset }) {
           <RetrievalForm value={cfg} onChange={setCfg} compact />
         </div>
         <Button type="primary" block onClick={run} loading={hit.isPending}>
-          测试
+          {t("dataset.test")}
         </Button>
         <Typography.Title level={5} style={{ marginTop: 20 }}>
-          最近检索
+          {t("dataset.recentSearches")}
         </Typography.Title>
         {(history.data?.data ?? []).map((q) => (
           <div
@@ -714,7 +710,7 @@ function HitTestingTab({ ds }: { ds: Dataset }) {
           >
             <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{q.query}</div>
             <div style={{ fontSize: 12, color: "var(--fg-3)" }}>
-              {q.source} · 命中 {q.hits} · {relativeTime(q.created_at)}
+              {t("dataset.searchRecord", { source: q.source, hits: q.hits, time: relativeTime(q.created_at) })}
               {q.retrieval_id && (
                 <a
                   style={{ marginLeft: 8 }}
@@ -723,13 +719,13 @@ function HitTestingTab({ ds }: { ds: Dataset }) {
                     setOpened(q.retrieval_id ?? undefined);
                   }}
                 >
-                  检索过程
+                  {t("dataset.searchProcess")}
                 </a>
               )}
             </div>
           </div>
         ))}
-        <Drawer title="检索过程" width="min(1100px, 90vw)" open={!!opened} onClose={() => setOpened(undefined)} destroyOnHidden>
+        <Drawer title={t("dataset.searchProcess")} width="min(1100px, 90vw)" open={!!opened} onClose={() => setOpened(undefined)} destroyOnHidden>
           {opened && <RetrievalFunnel id={opened} />}
         </Drawer>
       </div>
@@ -741,27 +737,27 @@ function HitTestingTab({ ds }: { ds: Dataset }) {
             value={view}
             onChange={(v) => setView(v as "records" | "funnel")}
             options={[
-              { label: "检索结果", value: "records" },
-              { label: "检索过程", value: "funnel" },
+              { label: t("dataset.searchResults"), value: "records" },
+              { label: t("dataset.searchProcess"), value: "funnel" },
             ]}
           />
         )}
         {!result ? (
-          <Empty description="命中的分段会显示在这里" style={{ marginTop: 60 }} />
+          <Empty description={t("dataset.resultsHere")} style={{ marginTop: 60 }} />
         ) : view === "funnel" ? (
           <RetrievalFunnel id={result.retrieval_id} />
         ) : !result.records.length ? (
-          <Empty description="没有命中任何分段（可以看看「检索过程」，或调低阈值、换个问法）" style={{ marginTop: 60 }} />
+          <Empty description={t("dataset.noHits")} style={{ marginTop: 60 }} />
         ) : (
           <>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {result.records.length} 个分段 · {result.elapsed_ms}ms
+              {t("dataset.hitCount", { count: result.records.length, ms: result.elapsed_ms })}
             </Typography.Text>
             {result.records.map((r) => (
               <div key={r.segment_uuid} style={{ border: "1px solid var(--line)", borderRadius: 6, padding: 12, margin: "8px 0" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "var(--fg-3)" }}>
                   <span>
-                    {r.document_name} · 第 {r.position} 段
+                    {t("dataset.segmentOf", { document: r.document_name, position: r.position })}
                     {r.title_path?.length > 0 && <Tag color="blue" style={{ marginLeft: 8 }}>{pathLabel(r.title_path)}</Tag>}
                   </span>
                   <Tag color="blue">{r.score.toFixed(3)}</Tag>
@@ -769,7 +765,7 @@ function HitTestingTab({ ds }: { ds: Dataset }) {
                 <div style={{ whiteSpace: "pre-wrap", fontSize: 13, marginTop: 6 }}>{r.content}</div>
                 {r.child_chunks.length > 0 && (
                   <div style={{ marginTop: 8, fontSize: 12 }}>
-                    命中子块：
+                    {t("dataset.matchedChunks")}
                     {r.child_chunks.map((c, i) => (
                       <Tag key={i} color="geekblue" style={{ whiteSpace: "normal", marginTop: 4 }}>
                         {c.score.toFixed(3)} · {c.content}
@@ -804,7 +800,7 @@ function RetrievalForm({
   const vw = value.weights.vector_setting.vector_weight;
   return (
     <Form layout="vertical" size={compact ? "small" : "middle"}>
-      <Form.Item label="检索方式" style={{ marginBottom: 8 }}>
+      <Form.Item label={t("dataset.searchMethod")} style={{ marginBottom: 8 }}>
         <Radio.Group
           value={value.search_method}
           onChange={(e) => set({ search_method: e.target.value })}
@@ -817,7 +813,7 @@ function RetrievalForm({
             <InputNumber min={1} max={20} value={value.top_k} onChange={(v) => set({ top_k: v ?? 4 })} />
           </Form.Item>
         )}
-        <Form.Item label="分数阈值" style={{ marginBottom: 8 }}>
+        <Form.Item label={t("dataset.scoreThreshold")} style={{ marginBottom: 8 }}>
           <Space>
             <Switch
               size="small"
@@ -835,7 +831,7 @@ function RetrievalForm({
           </Space>
         </Form.Item>
       </Space>
-      <Form.Item label={hybrid ? "重排（混合检索必须重排）" : "重排"} style={{ marginBottom: 8 }}>
+      <Form.Item label={hybrid ? t("dataset.rerankRequired") : t("dataset.rerank")} style={{ marginBottom: 8 }}>
         <Space direction="vertical" style={{ width: "100%" }}>
           {!hybrid && (
             <Switch size="small" checked={value.reranking_enable} onChange={(v) => set({ reranking_enable: v })} />
@@ -853,14 +849,14 @@ function RetrievalForm({
                 })
               }
             >
-              <Radio value="weighted_score">加权（向量 + 关键词）</Radio>
-              <Radio value="reranking_model">重排模型</Radio>
+              <Radio value="weighted_score">{t("dataset.weighted")}</Radio>
+              <Radio value="reranking_model">{t("dataset.rerankModel")}</Radio>
             </Radio.Group>
           )}
           {rerank && value.reranking_mode === "weighted_score" && (
             <div>
               <div style={{ fontSize: 12, color: "var(--fg-3)" }}>
-                语义 {vw.toFixed(1)} · 关键词 {(1 - vw).toFixed(1)}
+                {t("dataset.weights", { semantic: vw.toFixed(1), keyword: (1 - vw).toFixed(1) })}
               </div>
               <Slider
                 min={0}
@@ -880,7 +876,7 @@ function RetrievalForm({
           )}
           {rerank && value.reranking_mode === "reranking_model" && (
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {value.reranking_model.model || meta.data?.rerank_models[0]?.model}（首次使用需下载模型，约 1GB）
+              {t("dataset.modelDownload", { model: value.reranking_model.model || meta.data?.rerank_models[0]?.model })}
             </Typography.Text>
           )}
         </Space>
@@ -910,7 +906,7 @@ function SettingsTab({ ds }: { ds: Dataset }) {
     try {
       await save.mutateAsync(body);
       setDirty(false);
-      message.success("已保存");
+      message.success(t("common.saved"));
     } catch (e) {
       message.error(errorText(e));
     }
@@ -918,9 +914,9 @@ function SettingsTab({ ds }: { ds: Dataset }) {
 
   const confirmDelete = () =>
     modal.confirm({
-      title: `删除知识库「${ds.name}」？`,
-      content: "文档和分段会一起删除，智能体将不再能查到这些内容；不可恢复。",
-      okText: "删除",
+      title: t("dataset.confirmDelete", { name: ds.name }),
+      content: t("dataset.deleteWarning"),
+      okText: t("common.delete"),
       okButtonProps: { danger: true },
       onOk: () =>
         del.mutateAsync(undefined).then(
@@ -945,42 +941,42 @@ function SettingsTab({ ds }: { ds: Dataset }) {
         }}
       >
         <div style={{ display: "flex", gap: 12 }}>
-          <Form.Item name="icon" label="图标" style={{ width: 80 }}>
+          <Form.Item name="icon" label={t("dataset.icon")} style={{ width: 80 }}>
             <Input maxLength={4} />
           </Form.Item>
-          <Form.Item name="name" label="名称" rules={[{ required: true }]} style={{ flex: 1 }}>
+          <Form.Item name="name" label={t("common.name")} rules={[{ required: true }]} style={{ flex: 1 }}>
             <Input maxLength={255} />
           </Form.Item>
         </div>
         <Form.Item
           name="description"
-          label="介绍"
-          extra="智能体用 knowledge_list 看知识集里有哪些库时会看到，帮它在库多时挑出相关的几个"
+          label={t("dataset.intro")}
+          extra={t("dataset.introHint")}
         >
           <Input.TextArea rows={2} maxLength={2000} />
         </Form.Item>
         <Form.Item
           name="visibility"
-          label="可见性"
-          extra={ds.can_admin ? undefined : "只有知识库的所有者能改"}
+          label={t("service.visibility")}
+          extra={ds.can_admin ? undefined : t("dataset.ownerOnly")}
         >
           <Radio.Group disabled={!ds.can_admin}>
             <Space direction="vertical">
-              <Radio value={"public" satisfies Visibility}>公有：大家都能用，所有人都能在智能体里查到</Radio>
+              <Radio value={"public" satisfies Visibility}>{t("dataset.publicOption")}</Radio>
               <Radio value={"private" satisfies Visibility}>
-                私有：有数据权限的人才能用（在右上角「共享」里授权）；智能体按使用者的权限判断
+                {t("dataset.privateOption")}
               </Radio>
             </Space>
           </Radio.Group>
         </Form.Item>
-        <Form.Item label="引用方式" extra="新建时选定，上传文档后不能改">
+        <Form.Item label={t("dataset.citation")} extra={t("dataset.citationFixed")}>
           <b>{DOC_FORM_LABEL[ds.doc_form]}</b>
-          {ds.doc_form === "hierarchical_model" && <span style={{ color: "var(--fg-3)" }}>（父子分段）</span>}
+          {ds.doc_form === "hierarchical_model" && <span style={{ color: "var(--fg-3)" }}>{t("dataset.parentChild")}</span>}
         </Form.Item>
         <Form.Item
           name="set_id"
-          label="所属知识集"
-          extra="只能移到你维护的知识集。移走后，只选了原知识集的智能体就查不到这个库了"
+          label={t("dataset.collection")}
+          extra={t("dataset.collectionHint")}
         >
           <Select
             style={{ width: 320 }}
@@ -989,13 +985,13 @@ function SettingsTab({ ds }: { ds: Dataset }) {
             options={movable.map((x) => ({ value: x.id, label: `${x.icon} ${x.name}` }))}
           />
         </Form.Item>
-        <Form.Item label="向量模型" extra="更换向量模型需要重建索引，当前版本不支持修改。">
+        <Form.Item label={t("dataset.vectorModel")} extra={t("dataset.vectorModelHint")}>
           <Input value={ds.embedding_model ?? ""} disabled />
         </Form.Item>
       </Form>
-      <Typography.Title level={5}>检索设置</Typography.Title>
+      <Typography.Title level={5}>{t("dataset.searchSettings")}</Typography.Title>
       <Typography.Paragraph type="secondary" style={{ fontSize: 12.5 }}>
-        智能体查这个库时用的检索方式和相关度门槛；门槛按这个库的向量模型打的分判断。每次带回几段由所属知识集定。
+        {t("dataset.searchSettingsHint")}
       </Typography.Paragraph>
       <RetrievalForm
         value={cfg}
@@ -1007,11 +1003,11 @@ function SettingsTab({ ds }: { ds: Dataset }) {
       />
       <Space style={{ marginTop: 12 }}>
         <Button type="primary" onClick={submit} loading={save.isPending} disabled={readOnly}>
-          保存
+          {t("common.save")}
         </Button>
         {ds.can_admin && (
           <Button danger onClick={confirmDelete}>
-            删除知识库
+            {t("dataset.delete")}
           </Button>
         )}
       </Space>

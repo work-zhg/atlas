@@ -9,6 +9,7 @@ from typing import Any, Literal, NotRequired, TypedDict
 
 from ..db.models import Entry, Topic
 from ..errors import Conflict, Invalid, VersionMismatch
+from ..i18n import t
 
 __all__ = [
     "EntryConflict",
@@ -33,7 +34,7 @@ _CONTROL = re.compile(r"[\x00-\x1f]")
 
 def check_topic_code(code: str) -> str:
     if not code or len(code) > 64 or code != code.strip() or "/" in code or _CONTROL.search(code):
-        raise Invalid("主题编码不合法：1–64 个字符，首尾不能是空白，不能含 / 和控制字符")
+        raise Invalid(t("topic.codeFormat"))
     return code
 
 
@@ -41,21 +42,21 @@ def _check_json(value: Mapping[str, Any] | None, what: str, limit: int) -> dict[
     if value is None:
         return None
     if len(json.dumps(dict(value), ensure_ascii=False).encode()) > limit:
-        raise Invalid(f"{what}过大（上限 {limit} 字节）")
+        raise Invalid(t("value.tooLarge", what=what, limit=limit))
     return dict(value)
 
 
 def check_attrs(value: Mapping[str, Any] | None) -> dict[str, Any]:
-    return _check_json(value, "扩展属性", _ATTRS_MAX_BYTES) or {}
+    return _check_json(value, t("field.attributes"), _ATTRS_MAX_BYTES) or {}
 
 
 def check_origin(value: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    return _check_json(value, "出处", _ORIGIN_MAX_BYTES)
+    return _check_json(value, t("field.origin"), _ORIGIN_MAX_BYTES)
 
 
 def require_aware(ts: datetime, what: str) -> datetime:
     if ts.tzinfo is None:
-        raise Invalid(f"{what}必须带时区")
+        raise Invalid(t("value.noTimezone", what=what))
     return ts
 
 
@@ -70,20 +71,20 @@ class WriteRequest:
     idempotency_key: str | None = None
 
     def checked_content(self, *, entry_max_chars: int, max_removes: int) -> str | None:
-        require_aware(self.occurred_at, "写入时间")
+        require_aware(self.occurred_at, t("field.writtenAt"))
         if self.content is None and not self.remove:
-            raise Invalid("一次写入至少要删除一条或新增一条")
+            raise Invalid(t("write.nothing"))
         if len(self.remove) > max_removes:
-            raise Invalid(f"一次写入最多删除 {max_removes} 条")
+            raise Invalid(t("write.tooManyRemoved", count=max_removes))
         if self.content is None:
             return None
         content = self.content.strip()
         if not content:
-            raise Invalid("新增的内容不能为空")
+            raise Invalid(t("write.emptyContent"))
         if len(content) > entry_max_chars:
-            raise Invalid(f"单条内容最多 {entry_max_chars} 个字符")
+            raise Invalid(t("write.tooLong", count=entry_max_chars))
         if not self.topic:
-            raise Invalid("新增条目要给出目标主题")
+            raise Invalid(t("write.noTopic"))
         return content
 
 
@@ -107,25 +108,29 @@ class SplitPlan:
     def check(self, topic: Topic, active_numbers: Collection[int], taken: Collection[str]) -> None:
         if topic.version != self.expected_version:
             raise VersionMismatch(
-                f"主题 {topic.code} 在分组期间有变化"
-                f"（版本 {self.expected_version} → {topic.version}）",
+                t(
+                    "topic.changedMeanwhile",
+                    code=topic.code,
+                    expected=self.expected_version,
+                    current=topic.version,
+                ),
                 topic=topic.code,
                 version=topic.version,
             )
         if len(self.groups) < 2:
-            raise Invalid("拆分至少要分成两组")
+            raise Invalid(t("split.tooFew"))
         codes = [check_topic_code(code) for code in self.codes]
         if len(codes) != len(set(codes)):
-            raise Invalid("分组的主题编码不能重复")
+            raise Invalid(t("split.duplicateCodes"))
         if clash := next((code for code in codes if code in taken), None):
-            raise Conflict(f"主题 {clash} 已存在", code="TOPIC_EXISTS")
+            raise Conflict(t("topic.exists", code=clash), code="TOPIC_EXISTS")
         if any(not g.entries for g in self.groups):
-            raise Invalid("每一组至少要有一条条目")
+            raise Invalid(t("split.emptyGroup"))
         listed = [n for g in self.groups for n in g.entries]
         active = set(active_numbers)
         if len(listed) != len(set(listed)) or set(listed) != active:
             raise Invalid(
-                "分组没有正好覆盖原主题的全部有效条目",
+                t("split.coverage"),
                 code="SPLIT_COVERAGE",
                 missing=sorted(active - set(listed)),
                 unknown=sorted(set(listed) - active),

@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
+from atlas_servicekit import Said
 from atlas_ucclient import Level, LevelName
 from fastapi import APIRouter, Path, Query, Request, Response
 from fastapi.responses import StreamingResponse
@@ -89,7 +90,7 @@ class ChoiceOut(BaseModel):
     def of(cls, c: RepoChoice, app: str) -> ChoiceOut:
         return cls(
             instance_id=c.instance.instance_uuid,
-            instance_name=c.instance.name,
+            instance_name=c.instance.title,
             remote_id=c.project.ref.id,
             path=c.project.path,
             name=c.project.name,
@@ -102,7 +103,7 @@ class ChoiceOut(BaseModel):
 class ChoicesOut(BaseModel):
     items: list[ChoiceOut]
     has_more: bool
-    notices: list[str]
+    notices: list[Said]
 
 
 class RepoMemberOut(BaseModel):
@@ -155,7 +156,7 @@ class HeadsIn(BaseModel):
 class HeadOut(BaseModel):
     key: str
     commit: str | None
-    error: str | None
+    error: Said | None
 
 
 class FileOut(BaseModel):
@@ -244,7 +245,7 @@ class SetMembersIn(BaseModel):
 class SetMemberOut(BaseModel):
     uid: str
     outcome: MemberOutcome
-    reason: str | None
+    reason: Said | None
 
 
 class PushRuleOut(BaseModel):

@@ -5,6 +5,7 @@ import logging
 from atlas_jobs import Job, JobContext, NoParams
 
 from ..errors import Unavailable
+from ..i18n import t
 from .service import AlertService
 
 __all__ = ["AlertSync"]
@@ -14,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 class AlertSync(Job):
     type = "monitoring.alerts"
-    description = "和 Alertmanager 对一遍正在触发的；说恢复了的，看到数回到上限以下才算完"
+    description = t("job.syncAlerts")
 
     def __init__(self, alerts: AlertService) -> None:
         self._alerts = alerts

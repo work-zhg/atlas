@@ -1,6 +1,7 @@
 import type { Capability } from "@atlas/api-types/opscenter";
 import type { IconName } from "@atlas/ui";
 
+import { t } from "./i18n";
 import { OPSCENTER } from "./links";
 import { type Access, TENANT_MODULE, withCapability } from "./session";
 import type { SystemInfo } from "./types";
@@ -42,64 +43,64 @@ const template: Allowed = (acc, systems) =>
 export const CONSOLES: OpsConsole[] = [
   {
     id: OPSCENTER,
-    title: "运营中心",
+    title: t("common.opsCenter"),
     icon: "building",
     menus: [
       {
-        label: "企业",
+        label: t("common.organizations"),
         icon: "building",
         pages: [
-          { system: "opscenter", href: "/tenants", label: "企业列表", icon: "building", allowed: tenants },
-          { system: "opscenter", href: "/signup", label: "自助注册", icon: "userPlus", allowed: tenants },
-          { system: "opscenter", href: "/template", label: "开通模板", icon: "file", allowed: template },
+          { system: "opscenter", href: "/tenants", label: t("nav.organizations"), icon: "building", allowed: tenants },
+          { system: "opscenter", href: "/signup", label: t("nav.signup"), icon: "userPlus", allowed: tenants },
+          { system: "opscenter", href: "/template", label: t("nav.template"), icon: "file", allowed: template },
         ],
       },
       {
-        label: "智能平台",
+        label: t("nav.agentPlatform"),
         icon: "zap",
         pages: [
-          { system: "modelgateway", href: "/market", label: "模型市场", icon: "layers" },
-          { system: "skill", href: "/market", label: "技能市场", icon: "spark" },
-          { system: "atlas", href: "/templates", label: "沙箱模板", icon: "box" },
-          { system: "memory", href: "/scopes", label: "记忆作用域", icon: "brain" },
+          { system: "modelgateway", href: "/market", label: t("nav.modelMarket"), icon: "layers" },
+          { system: "skill", href: "/market", label: t("nav.skillMarket"), icon: "spark" },
+          { system: "atlas", href: "/templates", label: t("nav.sandboxTemplates"), icon: "box" },
+          { system: "memory", href: "/scopes", label: t("nav.memoryScopes"), icon: "brain" },
         ],
       },
       {
-        label: "数据平台",
+        label: t("common.dataPlatform"),
         icon: "database",
-        pages: [{ system: "dataplatform", href: "/runs", label: "数据任务", icon: "database" }],
+        pages: [{ system: "dataplatform", href: "/runs", label: t("nav.dataRuns"), icon: "database" }],
       },
       {
-        label: "系统",
+        label: t("nav.system"),
         icon: "sliders",
         pages: [
-          { system: "usercenter", href: "/apps", label: "应用管理", icon: "grid" },
-          { system: "kms", href: "/keys", label: "密钥管理", icon: "key" },
-          { system: "opscenter", href: "/params", label: "系统参数", icon: "sliders", allowed: anySystem("settings") },
-          { system: "opscenter", href: "/jobs", label: "系统任务", icon: "timer", allowed: anySystem("jobs") },
-          { system: "opscenter", href: "/audit", label: "操作审计", icon: "scroll", allowed: audit },
+          { system: "usercenter", href: "/apps", label: t("nav.apps"), icon: "grid" },
+          { system: "kms", href: "/keys", label: t("nav.keys"), icon: "key" },
+          { system: "opscenter", href: "/params", label: t("nav.params"), icon: "sliders", allowed: anySystem("settings") },
+          { system: "opscenter", href: "/jobs", label: t("nav.jobs"), icon: "timer", allowed: anySystem("jobs") },
+          { system: "opscenter", href: "/audit", label: t("nav.audit"), icon: "scroll", allowed: audit },
         ],
       },
     ],
   },
   {
     id: "monitoring",
-    title: "监控告警",
+    title: t("common.monitoring"),
     icon: "alert",
     menus: [
       {
-        label: "告警",
+        label: t("nav.alerting"),
         icon: "alert",
         pages: [
-          { system: "monitoring", href: "/alerts", label: "告警列表", icon: "alert" },
-          { system: "monitoring", href: "/configs", label: "告警规则", icon: "gauge" },
-          { system: "monitoring", href: "/channels", label: "通知渠道", icon: "send" },
+          { system: "monitoring", href: "/alerts", label: t("nav.alerts"), icon: "alert" },
+          { system: "monitoring", href: "/configs", label: t("nav.alertRules"), icon: "gauge" },
+          { system: "monitoring", href: "/channels", label: t("nav.channels"), icon: "send" },
         ],
       },
       {
-        label: "日志",
+        label: t("nav.logs"),
         icon: "scroll",
-        pages: [{ system: "logquery", href: "/search", label: "日志查询", icon: "scroll" }],
+        pages: [{ system: "logquery", href: "/search", label: t("nav.logSearch"), icon: "scroll" }],
       },
     ],
   },

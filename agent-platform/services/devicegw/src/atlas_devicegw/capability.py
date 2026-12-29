@@ -10,6 +10,7 @@ from fastapi.responses import Response, StreamingResponse
 from starlette.background import BackgroundTask
 
 from .binding import SessionBinding, SessionGrant, SessionToken, Upstream
+from .i18n import t
 from .settings import GatewaySettings
 from .store import BindingStore
 
@@ -131,15 +132,15 @@ class CapabilityProxy:
     async def handle(self, request: Request, upstream_id: str, path: str) -> Response:
         token = _bearer(request)
         if token is None:
-            return _error(401, "UNAUTHORIZED", "缺少会话令牌")
+            return _error(401, "UNAUTHORIZED", t("session.noToken"))
         binding = await self._store.by_token(SessionToken(token).hash)
         if binding is None:
-            return _error(401, "UNAUTHORIZED", "会话令牌无效或已作废")
+            return _error(401, "UNAUTHORIZED", t("session.badToken"))
         upstream = binding.upstream(upstream_id)
         if upstream is None:
-            return _error(404, "NOT_FOUND", f"这个会话没有上游 {upstream_id}")
+            return _error(404, "NOT_FOUND", t("session.noUpstream", upstream_id=upstream_id))
         if path and not _sent_as_is(path):
-            return _error(400, "BAD_PATH", "路径里不能有点段、? 或 #")
+            return _error(400, "BAD_PATH", t("session.badPath"))
         await self._store.touch(binding)
         target = upstream.url if not path else upstream.url.rstrip("/") + "/" + path
         if request.url.query:
@@ -149,7 +150,7 @@ class CapabilityProxy:
             return await self._forwarder.forward(request, target, headers)
         except httpx.HTTPError as exc:
             logger.warning("能力代理连不上上游 %s：%s", upstream_id, exc)
-            return _error(502, "UPSTREAM_UNREACHABLE", "上游服务暂时不可用")
+            return _error(502, "UPSTREAM_UNREACHABLE", t("session.upstreamDown"))
 
 
 def _sent_as_is(path: str) -> bool:

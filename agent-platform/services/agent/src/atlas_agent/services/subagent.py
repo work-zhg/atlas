@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from uuid import UUID, uuid4
 
+from atlas_base import localize
 from atlas_engine.contracts.spec import AgentSpec, SubAgentSpec
 from atlas_redislock import LockError
 from atlas_tenancy import TenantScope
@@ -15,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from ..db.models import Run, Thread
 from ..domain.run_executor import DispatchRun
 from ..errors import ThreadLocked
+from ..i18n import t
 from ..repositories.run import RunRepository
 from ..repositories.thread import ThreadRepository
 from ..settings import Settings
@@ -130,7 +132,7 @@ class SubAgentThreads:
 
             thread = await threads.create(
                 agent_id=self._agent_id,
-                title=f"子智能体 · {sub.name}",
+                title=localize(t("agent.subagentChat", sub_name=sub.name)),
                 created_by=self._created_by,
                 parent_thread_id=self._parent_thread_id,
                 subagent_name=sub.name,
@@ -151,6 +153,8 @@ class ChildRun:
     auth_uid: UUID | None
     auth_subject: str | None
     approval_mode: str | None
+    locale: str | None
+    timezone: str | None
 
     @classmethod
     async def of(
@@ -169,6 +173,8 @@ class ChildRun:
                     Run.auth_subject,
                     Run.root_run_uuid,
                     Run.depth,
+                    Run.locale,
+                    Run.timezone,
                 ).where(Run.run_uuid == parent_run_id)
             )
         ).one_or_none()
@@ -181,6 +187,8 @@ class ChildRun:
             auth_uid=parent.auth_uid if parent else None,
             auth_subject=parent.auth_subject if parent else None,
             approval_mode=approval_mode,
+            locale=parent.locale if parent else None,
+            timezone=parent.timezone if parent else None,
         )
 
 
@@ -287,6 +295,8 @@ class SubAgentService:
                     auth_uid=child.auth_uid,
                     auth_subject=child.auth_subject,
                     approval_mode=child.approval_mode,
+                    locale=child.locale,
+                    timezone=child.timezone,
                 )
                 await ThreadRepository(session).add_message(
                     thread_id=thread_id,

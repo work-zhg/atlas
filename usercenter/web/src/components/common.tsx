@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Alert, Button, Checkbox, Modal, Select, type SelectProps, Space, Tag, TreeSelect, Typography } from "antd";
 import { useState, type ReactNode } from "react";
 
+import { t } from "@/i18n";
 import { api, BASE_PATH } from "@/lib/api";
 import { LEVEL, STATUS } from "@/lib/format";
 import { useMe } from "@/lib/session";
@@ -59,13 +60,13 @@ export function PersonCell({ name, account, digital, extra }: { name: string; ac
 }
 
 export function showOnce(modal: ReturnType<typeof Modal.useModal>[0], title: string, rows: [string, string][], warn: string) {
-  const all = rows.map(([k, v]) => `${k}：${v}`).join("\n");
+  const all = rows.map(([k, v]) => t("once.line", { name: k, value: v })).join("\n");
   modal.info({
     title,
     width: 540,
     icon: null,
     maskClosable: false,
-    okText: "我已保存",
+    okText: t("once.saved"),
     content: (
       <div style={{ marginTop: 8 }}>
         <div className="uc-once">
@@ -75,7 +76,7 @@ export function showOnce(modal: ReturnType<typeof Modal.useModal>[0], title: str
               <Typography.Text className="uc-mono" style={{ wordBreak: "break-all" }}>
                 {v}
               </Typography.Text>
-              <Typography.Text copyable={{ text: v, tooltips: [`复制${k}`, "已复制"] }} />
+              <Typography.Text copyable={{ text: v, tooltips: [t("once.copyOne", { name: k }), t("common.copied")] }} />
             </div>
           ))}
         </div>
@@ -94,7 +95,7 @@ function CopyAll({ text }: { text: string }) {
       icon={<Icon name={done ? "check" : "copy"} size={14} />}
       onClick={() => void navigator.clipboard.writeText(text).then(() => setDone(true))}
     >
-      {done ? "已复制，可以直接发给对方" : "复制全部"}
+      {done ? t("once.copied") : t("once.copyAll")}
     </Button>
   );
 }
@@ -107,10 +108,10 @@ export function useLoginInfo(): (account: string, temp: string) => [string, stri
     staleTime: 300_000,
   });
   return (account, temp) => [
-    ["登录地址", typeof window === "undefined" ? `${BASE_PATH}/login` : `${window.location.origin}${BASE_PATH}/login`],
-    ...(tenantRequired.data?.required && me ? ([["企业代码", me.tenant.code]] as [string, string][]) : []),
-    ["账号", account],
-    ["临时密码", temp],
+    [t("once.loginUrl"), typeof window === "undefined" ? `${BASE_PATH}/login` : `${window.location.origin}${BASE_PATH}/login`],
+    ...(tenantRequired.data?.required && me ? ([[t("common.organizationCode"), me.tenant.code]] as [string, string][]) : []),
+    [t("common.account"), account],
+    [t("once.tempPassword"), temp],
   ];
 }
 
@@ -167,7 +168,7 @@ export function DeptSelect({
       allowClear
       showSearch
       treeNodeFilterProp="title"
-      placeholder={placeholder ?? "选择部门"}
+      placeholder={placeholder ?? t("org.choose")}
       style={{ width: "100%" }}
     />
   );
@@ -194,10 +195,10 @@ export function UserSelect({
   const agents = data.filter((u) => u.user_type === "digital");
   const options: SelectProps["options"] = digital
     ? [
-        { label: "人员", options: people.map((u) => ({ value: u.id, label: `${u.name}（${u.account}）· ${u.dept}` })) },
-        { label: "数字员工", options: agents.map((u) => ({ value: u.id, label: `🤖 ${u.name}（${u.account}）` })) },
+        { label: t("grant.people"), options: people.map((u) => ({ value: u.id, label: t("user.optionWithDept", { name: u.name, account: u.account, dept: u.dept }) })) },
+        { label: t("common.digitalEmployee"), options: agents.map((u) => ({ value: u.id, label: t("user.digitalOption", { name: u.name, account: u.account }) })) },
       ].filter((g) => g.options.length)
-    : people.map((u) => ({ value: u.id, label: `${u.name}（${u.account}）· ${u.dept}` }));
+    : people.map((u) => ({ value: u.id, label: t("user.optionWithDept", { name: u.name, account: u.account, dept: u.dept }) }));
   return (
     <Select
       value={value}
@@ -208,7 +209,7 @@ export function UserSelect({
       onSearch={setTyped}
       loading={isFetching}
       allowClear
-      placeholder={digital ? "搜索姓名或账号（含数字员工）" : "搜索姓名或账号"}
+      placeholder={digital ? t("user.searchWithDigital") : t("user.searchShort")}
       style={{ width: "100%" }}
       options={options}
     />
@@ -234,7 +235,7 @@ export function SubjectPicker({
     <Space direction="vertical" style={{ width: "100%" }}>
       <div>
         <div className="uc-muted" style={{ marginBottom: 4 }}>
-          组织
+          {t("grant.org")}
         </div>
         <DeptSelect multiple value={value.depts} onChange={(v) => onChange({ ...value, depts: v as string[] })} />
         <Checkbox
@@ -242,12 +243,12 @@ export function SubjectPicker({
           checked={value.includeSub}
           onChange={(e) => onChange({ ...value, includeSub: e.target.checked })}
         >
-          包含下级部门（下级部门的成员也获得）
+          {t("grant.includeChildrenLong")}
         </Checkbox>
       </div>
       <div>
         <div className="uc-muted" style={{ marginBottom: 4 }}>
-          用户
+          {t("common.user")}
         </div>
         <UserSelect multiple digital={digital} value={value.users} onChange={(v) => onChange({ ...value, users: v as string[] })} />
       </div>

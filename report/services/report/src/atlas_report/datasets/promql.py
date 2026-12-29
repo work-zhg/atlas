@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from ..connections import Series
+from ..i18n import t
 from .expr import ExprError
 
 __all__ = ["TIME_FIELD", "PromExpr", "Rollup", "labels_of"]
@@ -37,7 +38,7 @@ class PromExpr:
     @classmethod
     def parse(cls, text: str | None, rollup: Rollup) -> PromExpr:
         if not text or not text.strip():
-            raise ExprError("请输入 PromQL", 0)
+            raise ExprError(t("promql.empty"), 0)
         return cls(text.strip(), rollup)
 
     def text(self) -> str:

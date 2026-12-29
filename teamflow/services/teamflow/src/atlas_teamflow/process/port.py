@@ -4,6 +4,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from atlas_base import SOURCE_LOCALE
+
 from .models import ProcessNode
 
 __all__ = ["NodeWork", "WorkOrder"]
@@ -14,6 +16,7 @@ class WorkOrder:
     node_name: str
     instructions: str
     round: int
+    locale: str = SOURCE_LOCALE
     title: str = ""
     upstream: list[tuple[str, list[str]]] = field(default_factory=list)
     feedback: str | None = None

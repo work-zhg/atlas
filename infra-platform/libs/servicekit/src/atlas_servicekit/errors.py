@@ -8,13 +8,16 @@ from types import MappingProxyType
 from typing import Any, ClassVar
 
 import httpx
-from atlas_base import SYSTEM_BUSY, AppError, current_context
+from atlas_base import SYSTEM_BUSY, AppError, current_context, localize, localize_all
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import exc as sa_exc
 from starlette.exceptions import HTTPException
+
+from .i18n import t
+from .validation import said_fields
 
 __all__ = ["ErrorBody", "ErrorCatalog", "ErrorTranslator", "Failure", "KnownError"]
 
@@ -33,7 +36,8 @@ class ErrorBody:
     @classmethod
     def new(cls, code: str, message: str, details: Mapping[str, Any] | None = None) -> ErrorBody:
         here = current_context()
-        return cls(code, message, details or {}, here.request_id if here else "")
+        request_id = here.request_id if here else ""
+        return cls(code, localize(message), localize_all(details or {}), request_id)
 
     @classmethod
     def read(cls, response: httpx.Response) -> ErrorBody:
@@ -156,13 +160,13 @@ class Failure:
 
 
 _HTTP = {
-    400: ("BAD_REQUEST", "请求读不出来"),
-    401: ("UNAUTHORIZED", "请先登录"),
-    403: ("FORBIDDEN", "没有权限"),
-    404: ("NOT_FOUND", "没有这个地址"),
-    405: ("METHOD_NOT_ALLOWED", "这个地址不支持这种请求方法"),
-    409: ("CONFLICT", "和现在的状态冲突"),
-    422: ("VALIDATION_FAILED", "请求参数不正确"),
+    400: ("BAD_REQUEST", t("request.unreadable")),
+    401: ("UNAUTHORIZED", t("common.signInFirst")),
+    403: ("FORBIDDEN", t("common.noPermission")),
+    404: ("NOT_FOUND", t("request.noSuchAddress")),
+    405: ("METHOD_NOT_ALLOWED", t("request.methodNotAllowed")),
+    409: ("CONFLICT", t("request.conflict")),
+    422: ("VALIDATION_FAILED", t("request.invalid")),
     500: ("INTERNAL", SYSTEM_BUSY),
     502: ("DEPENDENCY_UNAVAILABLE", SYSTEM_BUSY),
     503: ("DEPENDENCY_UNAVAILABLE", SYSTEM_BUSY),
@@ -220,11 +224,8 @@ class ErrorTranslator:
         if isinstance(exc, AppError):
             return self._app_error(exc, where)
         if isinstance(exc, RequestValidationError):
-            errors = [
-                {"loc": e.get("loc"), "msg": e.get("msg"), "type": e.get("type")}
-                for e in exc.errors()
-            ]
-            return Failure(422, "VALIDATION_FAILED", "请求参数不正确", {"errors": errors})
+            errors = said_fields(exc.errors())
+            return Failure(422, "VALIDATION_FAILED", t("request.invalid"), {"errors": errors})
         if isinstance(exc, HTTPException):
             return self._http(exc, where)
         if isinstance(exc, sa_exc.TimeoutError):

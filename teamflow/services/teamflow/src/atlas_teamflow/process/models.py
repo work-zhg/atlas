@@ -4,8 +4,8 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from atlas_base import utcnow
-from atlas_servicekit import JSONType, UTCDateTime, UUIDType
+from atlas_base import SOURCE_LOCALE, utcnow
+from atlas_servicekit import JSONType, SpokenJSON, UTCDateTime, UUIDType
 from atlas_tenancy import TenantOwned
 from sqlalchemy import (
     CheckConstraint,
@@ -51,6 +51,9 @@ class Process(TenantOwned, Keys, Stamped, Base):
     space_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
     status: Mapped[str] = mapped_column(String(16), default=ProcessStatus.RUNNING, nullable=False)
     started_by: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    locale: Mapped[str] = mapped_column(
+        String(16), default=SOURCE_LOCALE, server_default=SOURCE_LOCALE, nullable=False
+    )
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     event_seq: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     form_values: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
@@ -148,6 +151,6 @@ class ProcessEvent(TenantOwned, Keys, Stamped, Base):
     type: Mapped[str] = mapped_column(String(32), nullable=False)
     node_id: Mapped[str | None] = mapped_column(String(32))
     actor: Mapped[UUID | None] = mapped_column(UUIDType)
-    data: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
+    data: Mapped[dict[str, Any]] = mapped_column(SpokenJSON, nullable=False)
 
     __table_args__ = (UniqueConstraint("process_uuid", "seq", name="uq_tf_process_event"),)

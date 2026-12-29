@@ -7,7 +7,9 @@ import { useQuery } from "@tanstack/react-query";
 import { App, Button, Tag } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { useAct } from "@/lib/act";
+import { english } from "@/lib/names";
 import type { RoleInfo } from "@/lib/types";
 
 import { FieldsDrawer } from "./FieldsDrawer";
@@ -27,11 +29,11 @@ export function Roles({ app, admin }: { app: AppInfo; admin: boolean }) {
     try {
       const impact = await uc.del(`/roles/${r.id}`, { dry_run: true });
       modal.confirm({
-        title: `删除内置角色「${r.name}」？`,
-        content: `将同时删除各企业的 ${impact.grants} 条授权和 ${impact.positions} 个岗位的默认角色，且不可恢复。`,
-        okText: "删除",
+        title: t("role.confirmDelete", { name: r.name }),
+        content: t("role.deleteEffect", { grants: impact.grants, positions: impact.positions }),
+        okText: t("common.delete"),
         okButtonProps: { danger: true },
-        onOk: () => act(() => uc.del(`/roles/${r.id}`), "已删除", [key]),
+        onOk: () => act(() => uc.del(`/roles/${r.id}`), t("common.deleted"), [key]),
       });
     } catch (e) {
       message.error(errorText(e));
@@ -40,10 +42,10 @@ export function Roles({ app, admin }: { app: AppInfo; admin: boolean }) {
 
   const mark = (r: RoleInfo, on: boolean) =>
     modal.confirm({
-      title: on ? `将「${r.name}」设为企业管理员角色？` : `取消「${r.name}」的企业管理员角色？`,
-      content: on ? "可使用该应用的企业，首个管理员将自动获得此角色。" : "新开通的企业不再自动授予此角色，已授予的不受影响。",
-      okText: "确定",
-      onOk: () => act(() => uc.patch(`/apps/${app.id}`, { tenant_admin_role_id: on ? r.id : null }), "已保存", [["app", app.id], ["apps"]]),
+      title: on ? t("role.confirmAdmin", { name: r.name }) : t("role.confirmNotAdmin", { name: r.name }),
+      content: on ? t("role.adminEffect") : t("role.notAdminEffect"),
+      okText: t("common.ok"),
+      onOk: () => act(() => uc.patch(`/apps/${app.id}`, { tenant_admin_role_id: on ? r.id : null }), t("common.saved"), [["app", app.id], ["apps"]]),
     });
 
   return (
@@ -52,7 +54,7 @@ export function Roles({ app, admin }: { app: AppInfo; admin: boolean }) {
         <ListToolbar
           extra={
             <Button icon={<Icon name="plus" />} onClick={() => setCreating(true)}>
-              新建角色
+              {t("role.new")}
             </Button>
           }
         />
@@ -64,19 +66,19 @@ export function Roles({ app, admin }: { app: AppInfo; admin: boolean }) {
         loading={q.isLoading}
         dataSource={q.data}
         pagination={LOCAL_PAGING}
-        empty="暂无内置角色"
+        empty={t("role.none")}
         onOpen={(r) => setOpen(r.id)}
         columns={[
-          { title: "角色", minWidth: 200, render: (_, r) => <NameCell name={r.name} sub={r.code} mono /> },
-          { title: "描述", minWidth: 220, render: (_, r) => r.description || "—" },
+          { title: t("common.role"), minWidth: 200, render: (_, r) => <NameCell name={r.name} sub={r.code} mono /> },
+          { title: t("common.description"), minWidth: 220, render: (_, r) => r.description || "—" },
           {
-            title: "自动授予",
+            title: t("role.autoGrant"),
             width: 150,
             render: (_, r) =>
-              r.id === app.tenant_admin_role_id ? <Tag color="gold">企业管理员</Tag> : r.shared ? <Tag color="processing">全部用户</Tag> : "—",
+              r.id === app.tenant_admin_role_id ? <Tag color="gold">{t("role.orgAdmin")}</Tag> : r.shared ? <Tag color="processing">{t("menu.everyone")}</Tag> : "—",
           },
           {
-            title: "操作",
+            title: t("common.actions"),
             width: 110,
             render: (_, r) => {
               const editable = admin && !r.is_builtin;
@@ -84,13 +86,13 @@ export function Roles({ app, admin }: { app: AppInfo; admin: boolean }) {
               return (
                 <RowActions
                   items={[
-                    { key: "edit", label: editable ? "编辑" : "查看", primary: true, onClick: () => setOpen(r.id) },
+                    { key: "edit", label: editable ? t("common.edit") : t("common.view"), primary: true, onClick: () => setOpen(r.id) },
                     canMark && {
                       key: "mark",
-                      label: marked ? "取消企业管理员角色" : "设为企业管理员角色",
+                      label: marked ? t("role.unsetAdmin") : t("role.setAdmin"),
                       onClick: () => mark(r, !marked),
                     },
-                    editable && { key: "remove", label: "删除", danger: true, onClick: () => void remove(r) },
+                    editable && { key: "remove", label: t("common.delete"), danger: true, onClick: () => void remove(r) },
                   ]}
                 />
               );
@@ -103,20 +105,22 @@ export function Roles({ app, admin }: { app: AppInfo; admin: boolean }) {
           appId={app.id}
           role={role}
           editable={admin && !role.is_builtin}
-          hint={role.is_builtin ? "系统内置角色不可修改" : NO_WRITE}
+          hint={role.is_builtin ? t("role.systemFixed") : NO_WRITE}
           onClose={() => setOpen(null)}
         />
       )}
       {creating && (
         <FieldsDrawer<RoleCreate>
-          title="新建角色"
+          title={t("role.new")}
           fields={[
-            { name: "name", label: "名称", required: true },
-            { name: "code", label: "编码", required: true, placeholder: "例如：CONTRACT_ADMIN", tooltip: "创建后不可修改" },
-            { name: "description", label: "描述", textarea: true },
+            { name: "name", label: t("field.name"), required: true },
+            { name: english("name"), label: t("field.nameEnglish"), placeholder: t("field.englishHint") },
+            { name: "code", label: t("field.code"), required: true, placeholder: t("role.codeExample"), tooltip: t("common.cantChangeLater") },
+            { name: "description", label: t("field.description"), textarea: true },
+            { name: english("description"), label: t("field.descriptionEnglish"), textarea: true },
           ]}
           onClose={() => setCreating(false)}
-          onSubmit={(v) => act(async () => setOpen((await uc.post(`/apps/${app.id}/roles`, v)).id), "已新建", [key])}
+          onSubmit={(v) => act(async () => setOpen((await uc.post(`/apps/${app.id}/roles`, v)).id), t("field.created"), [key])}
         />
       )}
     </>

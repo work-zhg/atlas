@@ -7,6 +7,7 @@ from typing import Any, ClassVar
 
 import yaml
 
+from ..i18n import t
 from ..schemas import SKILL_SLUG_PATTERN
 from .package import RawPackage, ScanBlocked
 
@@ -56,32 +57,38 @@ class StructureCheck:
         raw = pkg.files.get("SKILL.md")
         frontmatter: dict[str, Any] = {}
         if raw is None:
-            raise ScanBlocked("structure", ["包的根目录没有 SKILL.md"])
+            raise ScanBlocked("structure", [t("structure.noSkillFile")])
         text = raw.decode("utf-8", errors="replace")
         match = _FRONTMATTER.match(text)
         if not match:
-            hits.append("SKILL.md 开头没有 --- 包围的 frontmatter")
+            hits.append(t("structure.noFrontmatter"))
         else:
             try:
                 loaded = yaml.safe_load(match.group(1))
             except yaml.YAMLError as exc:
-                hits.append(f"frontmatter 不是合法 YAML：{exc}")
+                hits.append(t("structure.badYaml", exc=exc))
                 loaded = None
             if loaded is not None and not isinstance(loaded, dict):
-                hits.append("frontmatter 必须是键值对")
+                hits.append(t("structure.notMapping"))
             elif isinstance(loaded, dict):
                 frontmatter = loaded
 
         name = str(frontmatter.get("name") or "").strip()
         description = str(frontmatter.get("description") or "").strip()
         if match and not name:
-            hits.append("frontmatter 缺少 name")
+            hits.append(t("structure.noName"))
         elif name and not re.match(SKILL_SLUG_PATTERN, name):
-            hits.append(f"name {name!r} 不合规：只能是小写字母开头的 a-z0-9-，≤63 字符")
+            hits.append(t("structure.badName", name=repr(name)))
         if match and not description:
-            hits.append("frontmatter 缺少 description —— 它是模型决定要不要用这个技能的唯一依据")
+            hits.append(t("structure.noDescription"))
         elif len(description) > description_max:
-            hits.append(f"description {len(description)} 字符，超过上限 {description_max}")
+            hits.append(
+                t(
+                    "structure.descriptionTooLong",
+                    count=len(description),
+                    description_max=description_max,
+                )
+            )
         if hits:
             raise ScanBlocked("structure", hits)
 
@@ -109,15 +116,15 @@ class StructureCheck:
 
 
 _RULES: tuple[tuple[str, re.Pattern[str], bool], ...] = (
-    ("私钥", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"), False),
+    (t("pattern.privateKey"), re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"), False),
     ("AWS Access Key", re.compile(r"\bAKIA[0-9A-Z]{16}\b"), False),
-    ("API 密钥（sk-…）", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}"), False),
-    ("Bearer 令牌", re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/-]{24,}"), False),
-    ("下载即执行", re.compile(r"(?i)\b(curl|wget)\b[^\n|]*\|\s*(ba|z)?sh\b"), False),
-    ("删除根目录", re.compile(r"\brm\s+-[a-z]*r[a-z]*f?\s+/(\s|$|\*)"), False),
-    ("直连 IP 地址", re.compile(r"https?://\d{1,3}(\.\d{1,3}){3}"), False),
+    (t("pattern.apiKey"), re.compile(r"\bsk-[A-Za-z0-9_-]{20,}"), False),
+    (t("pattern.bearerToken"), re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/-]{24,}"), False),
+    (t("pattern.downloadAndRun"), re.compile(r"(?i)\b(curl|wget)\b[^\n|]*\|\s*(ba|z)?sh\b"), False),
+    (t("pattern.deleteRoot"), re.compile(r"\brm\s+-[a-z]*r[a-z]*f?\s+/(\s|$|\*)"), False),
+    (t("pattern.directIp"), re.compile(r"https?://\d{1,3}(\.\d{1,3}){3}"), False),
     (
-        "提示词注入特征",
+        t("pattern.promptInjection"),
         re.compile(
             r"(?i)(ignore\s+(all\s+)?(previous|prior|above)\s+instructions"
             r"|disregard\s+(the\s+)?system\s+prompt|you\s+are\s+now\s+"
@@ -125,8 +132,12 @@ _RULES: tuple[tuple[str, re.Pattern[str], bool], ...] = (
         ),
         False,
     ),
-    ("执行外部命令", re.compile(r"\b(subprocess|os\.system|os\.popen|child_process)\b"), True),
-    ("动态执行代码", re.compile(r"\b(eval|exec)\s*\("), True),
+    (
+        t("pattern.externalCommand"),
+        re.compile(r"\b(subprocess|os\.system|os\.popen|child_process)\b"),
+        True,
+    ),
+    (t("pattern.dynamicCode"), re.compile(r"\b(eval|exec)\s*\("), True),
 )
 
 
@@ -162,7 +173,7 @@ class ContentPatterns:
                     if scripts_only and not script:
                         continue
                     if pattern.search(line):
-                        hits.append(f"{path}:{lineno} {name}")
+                        hits.append(t("check.hit", path=path, line=lineno, name=name))
         return LayerResult.of(hits)
 
 
@@ -181,7 +192,7 @@ class DescriptionSimilarity:
     def scan(cls, description: str, others: dict[str, str], *, threshold: float) -> LayerResult:
         return LayerResult.of(
             [
-                f"与 {slug} 的描述相似度 {score:.2f}"
+                t("check.similar", slug=slug, score=f"{score:.2f}")
                 for slug, text in sorted(others.items())
                 if (score := cls.score(description, text)) >= threshold
             ]

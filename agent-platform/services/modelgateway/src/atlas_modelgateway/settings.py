@@ -7,6 +7,8 @@ from atlas_servicekit import ServiceSettings
 from pydantic import Field, SecretStr
 from pydantic_settings import SettingsConfigDict
 
+from .i18n import t
+
 __all__ = ["GatewaySettings", "get_settings"]
 
 
@@ -36,164 +38,142 @@ class GatewaySettings(ServiceSettings):
     gateway_public_url: str = param(
         "",
         name="gateway.public_url",
-        description=(
-            "模型网关对外的地址（页面上的调用示例），一般是 Atlas 同一个域名的 /llm。"
-            "空 = 还没对外开放"
-        ),
+        description=(t("config.publicUrl")),
     )
 
     uc_base_url: str = param(
         "http://127.0.0.1:8030",
         name="uc.base_url",
         restart=True,
-        description="用户中心的地址（授权快照、私有模型的数据权限）",
+        description=t("config.ucUrl"),
     )
     uc_app_code: str = param(
         "model-gateway",
         name="uc.app_code",
         restart=True,
-        description=(
-            "本服务在用户中心的应用编码：内网调开放接口时写进 X-Caller-App，数据编码 Model"
-            " 挂在它名下；也是管理平台调 KMS 的调用方"
-        ),
+        description=(t("config.ucApp")),
     )
     perm_cache_ttl_s: float = param(
         30.0,
         name="uc.perm_cache_ttl_s",
         restart=True,
         ge=0,
-        description="「用户能用哪些私有模型」缓存多久（秒）：收回授权最多滞后这么久",
+        description=t("config.grantCache"),
     )
     perm_stale_max_s: float = param(
         3600.0,
         name="uc.perm_stale_max_s",
         restart=True,
         ge=0,
-        description="用户中心不可用时，最多沿用多久以前的结果（秒）。超过就按暂时不可用处理",
+        description=t("config.grantStale"),
     )
     authz_ttl_s: float = param(
         30.0,
         name="uc.authz_ttl_s",
         ge=0,
-        description="管理接口的授权快照（操作码）缓存多久（秒）",
+        description=t("config.authzCache"),
     )
 
     kms_url: str = param(
         "http://127.0.0.1:8110",
         name="kms.url",
         restart=True,
-        description="KMS 的地址（只在集群内）",
+        description=t("config.kmsUrl"),
     )
     kms_gateway_caller: str = param(
         "llm",
         name="kms.gateway_caller",
         restart=True,
-        description=(
-            "模型网关进程调 KMS 时写的 X-Caller-App：KMS 上它只有 model.account 的解密"
-            "（管理平台和命令行用 uc.app_code：加密、解密、换新）"
-        ),
+        description=(t("config.kmsCaller")),
     )
     kms_rewrap_interval_s: float = param(
         86_400.0,
         name="kms.rewrap_interval_s",
         restart=True,
         ge=0,
-        description="多久把旧版本加密的 KMS 密文换新一次（秒，KMS 每年轮换）。0 = 不跑",
+        description=t("config.rewrapEvery"),
     )
 
     client_types: dict[str, str] = param(
         {"Agent": "atlas", "Service": "atlas"},
         name="client_key.types",
-        description=(
-            "客户端类型 → 能创建、获取、删除这一类型 Key 的应用（用户中心应用编码，即"
-            " X-Caller-App，几个用逗号隔开）。管理员在页面上可以给任何已登记的类型建 Key"
-        ),
+        description=(t("config.clientTypes")),
     )
     client_key_default_public: list[str] = param(
         ["Agent", "Service"],
         name="client_key.default_public",
-        description=(
-            "新建客户端 Key 时默认分配全部公有对话模型（那一刻的快照）的客户端类型；"
-            "不在里面的等管理员分配"
-        ),
+        description=(t("config.publicByDefault")),
     )
 
     first_content_timeout_s: float = param(
         600.0,
         name="call.first_content_timeout_s",
         gt=0,
-        description="等第一段内容的默认超时（秒，账号上可以单独设）。实测见过近 3 分钟才出第一个字",
+        description=t("config.firstContent"),
     )
     total_first_content_timeout_s: float = param(
         0.0,
         name="call.total_first_content_timeout_s",
         ge=0,
-        description=(
-            "跨多次换线路等第一段内容的总上限（秒），防多条慢线路叠加挂死。0 = 单次超时的 1.5 倍"
-        ),
+        description=(t("config.totalFirstContent")),
     )
     idle_timeout_s: float = param(
         300.0,
         name="call.idle_timeout_s",
         gt=0,
-        description="已经开始输出后，两段之间多久（秒）没有新内容算卡住",
+        description=t("config.idle"),
     )
     keepalive_interval_s: float = param(
         15.0,
         name="call.keepalive_interval_s",
         gt=0,
-        description="压着不发（提交点之前）时多久（秒）给调用方发一次保活注释",
+        description=t("config.keepalive"),
     )
-    max_attempts: int = param(
-        4, name="call.max_attempts", ge=1, description="一次调用最多试几条线路"
-    )
+    max_attempts: int = param(4, name="call.max_attempts", ge=1, description=t("config.attempts"))
     drain_timeout_s: int = param(
         120,
         name="gateway.drain_timeout_s",
         restart=True,
         ge=0,
-        description=(
-            "发版时旧网关实例等手上的回答结束的上限（秒），超过的连接被断开。"
-            "要小于 Pod 的 terminationGracePeriodSeconds"
-        ),
+        description=(t("config.drain")),
     )
     config_check_interval_s: float = param(
         1.0,
         name="gateway.config_check_interval_s",
         restart=True,
         gt=0,
-        description="网关最多多久（秒）看一次配置版本号（模型、线路、Key 改了以后多久生效）",
+        description=t("config.versionCheck"),
     )
     config_fallback_reload_s: float = param(
         30.0,
         name="gateway.config_fallback_reload_s",
         restart=True,
         gt=0,
-        description="网关状态（Redis）不可用时，多久（秒）按时间重新加载一次配置",
+        description=t("config.fallbackReload"),
     )
     key_negative_ttl_s: float = param(
         10.0,
         name="gateway.key_negative_ttl_s",
         restart=True,
         ge=0,
-        description="认不出的 Key 记多久（秒），防止错 Key 打满库",
+        description=t("config.unknownKey"),
     )
     record_flush_interval_s: float = param(
         1.0,
         name="record.flush_interval_s",
         restart=True,
         gt=0,
-        description="调用记录多久（秒）批量写一次库",
+        description=t("config.flushEvery"),
     )
     record_batch: int = param(
-        200, name="record.batch", restart=True, ge=1, description="调用记录一批写多少条"
+        200, name="record.batch", restart=True, ge=1, description=t("config.batch")
     )
     record_queue_max: int = param(
         20_000,
         name="record.queue_max",
         restart=True,
         ge=1,
-        description="调用记录在内存里最多攒多少条（库写不进去时，超过的丢掉）",
+        description=t("config.queueMax"),
     )
 
     account_check_interval_s: float = param(
@@ -201,24 +181,21 @@ class GatewaySettings(ServiceSettings):
         name="jobs.account_check_interval_s",
         restart=True,
         ge=0,
-        description="多久（秒）检查一次异常账号、查一次余额。0 = 不跑",
+        description=t("config.accountCheck"),
     )
     key_refresh_interval_s: float = param(
         300.0,
         name="jobs.key_refresh_interval_s",
         restart=True,
         ge=0,
-        description=(
-            "多久（秒）重算一次用户 Key 的有效模型（用户中心那边的变化没有通知）。"
-            "0 = 不跑（删旧的调用记录也跟着不跑）"
-        ),
+        description=(t("config.keyRefresh")),
     )
     call_retention_months: int = param(
         6,
         name="record.retention_months",
         restart=True,
         ge=1,
-        description="调用记录保留几个月（按月分区整块删）",
+        description=t("config.retention"),
     )
 
     def client_type_apps(self) -> dict[str, list[str]]:

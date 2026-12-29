@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
 
-from atlas_base import utcnow
+from atlas_base import dump_text, said, utcnow
 from atlas_redislock import LockBusy, LockLost, RedisLock
 from atlas_tenancy import SystemReason, TenantScope, TenantSweep
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -22,6 +22,7 @@ from ..db.models import (
     IndexingStatus,
     Segment,
 )
+from ..i18n import t
 from ..index.index_versions import IndexVersions
 from ..index.loader import VectorIndex
 from ..index.versions import WriteTargets
@@ -170,7 +171,13 @@ class IngestionPipeline:
             await self._set(doc_uuid, indexing_status=IndexingStatus.PAUSED, paused_at=utcnow())
         except Exception as exc:
             logger.exception("文档 %s 入库失败", doc_uuid)
-            await self._set(doc_uuid, indexing_status=IndexingStatus.ERROR, error=str(exc)[:2000])
+            words = said(exc)
+            await self._set(
+                doc_uuid,
+                indexing_status=IndexingStatus.ERROR,
+                error=words[:2000],
+                error_text=dump_text(words),
+            )
 
     async def _run(self, doc_uuid: UUID) -> None:
         async with self._sm() as s:
@@ -183,12 +190,12 @@ class IngestionPipeline:
             ds = await DatasetRepository(s).get(doc.dataset_uuid)
             rule = await SegmentRepository(s).rule(doc.process_rule_uuid)
             if ds is None or rule is None:
-                raise RuntimeError("知识库或处理规则不存在")
+                raise RuntimeError(t("ingest.noRule"))
             resume = doc.splitting_completed_at is not None
             started = time.monotonic()
             if doc.processing_started_at is None:
                 doc.processing_started_at = utcnow()
-            doc.error = None
+            doc.problem = None
             doc.paused_at = None
             await s.commit()
 
@@ -230,7 +237,7 @@ class IngestionPipeline:
                     "knowledge.child_chunks", sum(len(n.children or []) for n in nodes)
                 )
             if not nodes:
-                raise RuntimeError("没有解析出任何文本内容")
+                raise RuntimeError(t("ingest.noText"))
             doc_chars, concurrency = await self._rt.config.get_many(
                 CONTEXTUAL_DOC_CHARS, LLM_CONCURRENCY
             )
@@ -280,7 +287,7 @@ class IngestionPipeline:
     async def _extract(self, doc: Document, parser: str = "auto") -> DocIR:
         info = doc.data_source_info
         if doc.data_source_type != "upload_file":
-            raise RuntimeError(f"暂不支持的数据源：{doc.data_source_type}")
+            raise RuntimeError(t("ingest.badSource", source=doc.data_source_type))
         data = await asyncio.to_thread(self._rt.storage.get, info["object_key"])
         return await asyncio.to_thread(
             ParserRouter.parse, info.get("filename") or doc.name, data, parser

@@ -20,6 +20,9 @@ node_modules/
 **/ops-web/**/out/
 # 从依赖里拷出来的 pdf.js、mermaid（wiki/web/vendor.mjs）
 /wiki/web/public/vendor/
+# 应用和它用到的共享包的英文词条，合成一个文件（packages/site/words.mjs）
+**/web/public/locales/
+**/ops-web/**/public/locales/
 next-env.d.ts
 .env.local
 *.tsbuildinfo

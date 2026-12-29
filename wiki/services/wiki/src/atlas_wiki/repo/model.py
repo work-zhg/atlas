@@ -12,6 +12,7 @@ from atlas_ucclient import Level
 
 from ..access import PushRule
 from ..errors import Conflict, Forbidden, Invalid, NotFound, Unavailable, WikiError
+from ..i18n import t
 
 __all__ = [
     "Author",
@@ -51,20 +52,20 @@ class RepoFault(StrEnum):
 def repo_error(fault: RepoFault, message: str = "") -> WikiError:
     match fault:
         case RepoFault.UNREACHABLE:
-            return Unavailable("GIT_UNAVAILABLE", "Git 服务连接失败，请稍后重试")
+            return Unavailable("GIT_UNAVAILABLE", t("repo.connectFailed"))
         case RepoFault.MISSING:
-            return Conflict("REPO_MISSING", "仓库不存在或无法访问")
+            return Conflict("REPO_MISSING", t("repo.inaccessible"))
         case RepoFault.NOT_FOUND:
-            return NotFound("FILE_NOT_FOUND", "没有这个文件，可能已经改名或删除")
+            return NotFound("FILE_NOT_FOUND", t("file.missing"))
         case RepoFault.STALE:
-            return Conflict("FILE_STALE", "文件已更新，请重试")
+            return Conflict("FILE_STALE", t("repo.fileChanged"))
         case RepoFault.TOO_LARGE:
-            return Invalid("PROJECT_TOO_LARGE", message or "仓库里的文件太多")
+            return Invalid("PROJECT_TOO_LARGE", message or t("repo.tooMany"))
         case RepoFault.USED:
-            return Conflict("REPO_USED", "这个仓库已经被使用")
+            return Conflict("REPO_USED", t("adopt.taken"))
         case RepoFault.NOT_OWNER:
-            return Forbidden("NOT_REPO_OWNER", "只有仓库的 Owner 能接入它")
-    return Invalid("REPO_REJECTED", message or "代码仓库拒绝了这次操作")
+            return Forbidden("NOT_REPO_OWNER", t("repo.ownerOnly"))
+    return Invalid("REPO_REJECTED", message or t("repo.refused"))
 
 
 @dataclass(frozen=True)

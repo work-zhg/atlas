@@ -1,10 +1,11 @@
 "use client";
 
-import { copyText, CountFilter, EmptyState, errorText, Icon, ListToolbar, PageHead } from "@atlas/ui";
+import { copyText, CountFilter, EmptyState, errorText, Icon, ListToolbar, PageHead, Rich } from "@atlas/ui";
 import { Alert, App as AntdApp, Button, Dropdown, Input, Modal, Skeleton, Switch, Tag, Typography } from "antd";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
+import { t } from "@/i18n";
 import {
   type Credential,
   type CredentialKind,
@@ -45,18 +46,18 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
   const shown = filter === "all" ? list : list.filter((c) => c.kind === filter);
   const repo = repoQ.data?.enabled ? repoQ.data : undefined;
   const canManage = data?.owner.can_manage ?? false;
-  const ownerLabel = owner === "me" ? "" : owner === "shared" ? "共享" : (data?.owner.name ?? "");
+  const ownerLabel = owner === "me" ? "" : owner === "shared" ? t("credential.sharedMark") : (data?.owner.name ?? "");
 
   if (listQ.isLoading) return <Skeleton active style={{ padding: 24 }} />;
   if (listQ.error) {
     return (
-      <PageFrame head={<PageHead title="凭据" />}>
+      <PageFrame head={<PageHead title={t("credential.title")} />}>
         <Alert
           type="error"
           showIcon
-          message="凭据没有取到"
+          message={t("credential.loadFailed")}
           description={errorText(listQ.error)}
-          action={<Button size="small" onClick={() => void listQ.refetch()}>重试</Button>}
+          action={<Button size="small" onClick={() => void listQ.refetch()}>{t("common.retry")}</Button>}
         />
       </PageFrame>
     );
@@ -65,10 +66,10 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
 
   const [title, desc] =
     owner === "me"
-      ? ["我的凭据", "以你的身份运行的智能体会用这些凭据。"]
+      ? [t("nav.myCredentials"), t("credential.mineNote")]
       : owner === "shared"
-        ? ["共享凭据", "所有智能体都能用（数字员工可以选择不用）。个人或数字员工有同名的，用它们自己的。"]
-        : [data.owner.name, "以这个数字员工的身份运行，所有使用者共用这些凭据。"];
+        ? [t("credential.shared"), t("credential.sharedNote")]
+        : [data.owner.name, t("credential.employeeNote")];
 
   const addMenu = {
     items: KIND_ORDER.map((t) => ({
@@ -87,7 +88,7 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
   const addButton = (
     <Dropdown menu={addMenu} trigger={["click"]} placement="bottomRight">
       <Button type="primary" icon={<Icon name="plus" size={14} />}>
-        添加凭据
+        {t("credential.add")}
       </Button>
     </Dropdown>
   );
@@ -96,28 +97,28 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
     actions.update.mutate(
       { id: c.id, enabled: !c.enabled },
       {
-        onSuccess: (x) => message.success(x.enabled ? "已启用" : "已停用，智能体暂时不会用它"),
+        onSuccess: (x) => message.success(x.enabled ? t("common.enabled") : t("credential.disabledNote")),
         onError: (e) => message.error(errorText(e)),
       },
     );
 
   const more = (c: Credential) => {
     const items = [
-      { key: "edit", icon: <Icon name="pencil" size={14} />, label: "编辑" },
-      ...(c.kind === "ssh" ? [{ key: "copy", icon: <Icon name="copy" size={14} />, label: "复制公钥" }] : []),
+      { key: "edit", icon: <Icon name="pencil" size={14} />, label: t("common.edit") },
+      ...(c.kind === "ssh" ? [{ key: "copy", icon: <Icon name="copy" size={14} />, label: t("credential.copyPublicKey") }] : []),
       ...(c.kind === "ssh" && c.source === "generate"
-        ? [{ key: "rotate", icon: <Icon name="refresh" size={14} />, label: "更换密钥" }]
+        ? [{ key: "rotate", icon: <Icon name="refresh" size={14} />, label: t("credential.replaceKey") }]
         : []),
-      ...(c.kind === "ssh" ? [{ key: "pubkey", icon: <Icon name="upload" size={14} />, label: "把公钥加到网站上" }] : []),
+      ...(c.kind === "ssh" ? [{ key: "pubkey", icon: <Icon name="upload" size={14} />, label: t("credential.addKeyToSite") }] : []),
       { type: "divider" as const },
-      { key: "delete", icon: <Icon name="trash" size={14} />, label: "删除", danger: true },
+      { key: "delete", icon: <Icon name="trash" size={14} />, label: t("common.delete"), danger: true },
     ];
     return {
       items,
       onClick: ({ key }: { key: string }) => {
         if (key === "edit") setDialog({ kind: "edit", type: c.kind, editing: c });
         if (key === "copy" && c.public_key)
-          void copyText(c.public_key).then((ok) => (ok ? message.success("已复制公钥") : message.error("复制失败，请手动复制")));
+          void copyText(c.public_key).then((ok) => (ok ? message.success(t("credential.publicKeyCopied")) : message.error(t("workspace.copyFailed"))));
         if (key === "pubkey") setDialog({ kind: "pubkey", c });
         if (key === "delete") setDialog({ kind: "delete", c });
         if (key === "rotate")
@@ -126,8 +127,8 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
               const regs = x.registrations.filter((r) => r.state === "registered");
               message.success(
                 regs.length
-                  ? `已更换，${regs.map((r) => `@${r.username}`).join("、")} 上的公钥已替换`
-                  : "已更换，记得把新公钥加到网站上",
+                  ? t("credential.replacedOn", { accounts: regs.map((r) => `@${r.username}`).join(t("common.listSeparator")) })
+                  : t("credential.replacedManual"),
               );
             },
             onError: (e) => message.error(errorText(e)),
@@ -142,14 +143,14 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
         <>
           <PageHead
             title={title}
-            tags={owner.startsWith("agent:") && <Tag color="blue">数字员工</Tag>}
+            tags={owner.startsWith("agent:") && <Tag color="blue">{t("common.digitalEmployee")}</Tag>}
             sub={
               <>
                 {desc}
                 {data.owner.agent_id && (
                   <>
                     {" "}
-                    · <Link href={`/agents/${data.owner.agent_id}`}>打开智能体</Link>
+                    · <Link href={`/agents/${data.owner.agent_id}`}>{t("credential.openAgent")}</Link>
                   </>
                 )}
               </>
@@ -162,7 +163,7 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
                 value={filter}
                 onChange={setFilter}
                 options={[
-                  { value: "all", label: "全部", count: list.length },
+                  { value: "all", label: t("common.all"), count: list.length },
                   ...KIND_ORDER.map((k) => ({ value: k, label: KINDS[k].title, count: list.filter((c) => c.kind === k).length })),
                 ]}
               />
@@ -181,18 +182,18 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
       )}
       {repoQ.data?.error && (
         <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
-          代码仓库暂时连不上（{repoQ.data.error}）：凭据照常管理
+          {t("credential.repoDownNote", { error: repoQ.data.error })}
         </Typography.Paragraph>
       )}
 
       {list.length === 0 ? (
         <EmptyState action={canManage && addButton}>
           {owner === "shared"
-            ? "还没有共享凭据：在这里配的，所有智能体都能用"
-            : "还没有凭据：访问代码仓库、私服、内部接口时需要的密钥、令牌和配置放在这里"}
+            ? t("credential.noShared")
+            : t("credential.empty")}
         </EmptyState>
       ) : shown.length === 0 ? (
-        <EmptyState>没有{filter === "all" ? "凭据" : KINDS[filter].title}</EmptyState>
+        <EmptyState>{t("credential.noneOfKind", { kind: filter === "all" ? t("credential.title") : KINDS[filter].title })}</EmptyState>
       ) : (
         <div className={styles.list}>
           {shown.map((c) => (
@@ -217,7 +218,7 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
           pending={actions.setUseShared.isPending}
           onChange={(v) =>
             actions.setUseShared.mutate(v, {
-              onSuccess: () => message.success(v ? "已使用共享凭据" : "这个数字员工不再使用共享凭据"),
+              onSuccess: () => message.success(v ? t("credential.usingShared") : t("credential.notUsingShared")),
               onError: (e) => message.error(errorText(e)),
             })
           }
@@ -225,8 +226,7 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
       )}
 
       <p className={styles.foot}>
-        <Icon name="check" size={12} /> 修改立即生效：下一轮对话起使用
-        {owner !== "shared" && "。本机 CLI 智能体用你电脑自己的凭据，不用这里的"}
+        <Icon name="check" size={12} /> {t("credential.immediateFoot", { note: owner !== "shared" ? t("credential.localCliNote") : "" })}
       </p>
 
       {dialog?.kind === "edit" && (
@@ -244,7 +244,7 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
             if (generated && pending.length > 0) setDialog({ kind: "pubkey", c });
             else {
               setDialog(null);
-              message.success(dialog.editing ? "已保存" : "已添加");
+              message.success(dialog.editing ? t("common.saved") : t("service.added"));
             }
           }}
         />
@@ -259,7 +259,7 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
             actions.remove.mutate(dialog.c.id, {
               onSuccess: () => {
                 setDialog(null);
-                message.success("已删除");
+                message.success(t("common.deleted"));
               },
               onError: (e) => message.error(errorText(e)),
             })
@@ -275,7 +275,7 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
             actions.acceptHost.mutate(dialog.site.ssh ?? "", {
               onSuccess: () => {
                 setDialog(null);
-                message.success("已信任新身份，智能体恢复访问");
+                message.success(t("credential.trusted"));
               },
               onError: (e) => message.error(errorText(e)),
             })
@@ -297,8 +297,8 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
                   setDialog(null);
                   message.success(
                     r.registration.state === "registered"
-                      ? `已创建 @${r.account.username}，去代码仓库把它加进项目`
-                      : `已创建 @${r.account.username}，公钥登记失败：${r.registration.error ?? ""}（在密钥上重试）`,
+                      ? t("credential.accountCreated", { username: r.account.username })
+                      : t("credential.accountCreatedKeyFailed", { username: r.account.username, error: r.registration.error ?? "" }),
                   );
                 },
                 onError: (e) => message.error(errorText(e)),
@@ -314,9 +314,9 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
 function usage(c: Credential): React.ReactNode {
   switch (c.kind) {
     case "token":
-      return <span>访问时自动带上{c.tail ? ` · ••••${c.tail}` : ""}</span>;
+      return <span>{t("credential.addedOnAccess", { tail: c.tail ? ` · ••••${c.tail}` : "" })}</span>;
     case "password":
-      return <span>用户 {c.username} · 访问时自动带上</span>;
+      return <span>{t("credential.userAddedOnAccess", { username: c.username })}</span>;
     case "env":
       return (
         <span>
@@ -327,7 +327,7 @@ function usage(c: Credential): React.ReactNode {
     case "file":
       return (
         <span>
-          {c.lines ?? 0} 行{c.note ? ` · ${c.note}` : ""}
+          {t("credential.lines", { count: c.lines ?? 0, note: c.note ? ` · ${c.note}` : "" })}
         </span>
       );
     default:
@@ -358,15 +358,15 @@ function CredentialRow({
   const partial = "partial" in c && c.partial;
   const tags = [
     <Tag key="t">{KINDS[c.kind].title}</Tag>,
-    c.kind === "ssh" && c.source === "generate" ? <Tag key="g">平台生成</Tag> : null,
-    c.kind === "env" && c.secret ? <Tag key="s">机密</Tag> : null,
+    c.kind === "ssh" && c.source === "generate" ? <Tag key="g">{t("credential.platformGenerated")}</Tag> : null,
+    c.kind === "env" && c.secret ? <Tag key="s">{t("credential.secret")}</Tag> : null,
     c.repo ? (
-      <Tag key="r" color="purple" title="为数字员工创建代码仓库账号时一起生成">
-        代码仓库
+      <Tag key="r" color="purple" title={t("credential.generatedWithAccount")}>
+        {t("common.codeRepo")}
       </Tag>
     ) : null,
-    shared ? <Tag key="sh" color="blue">共享</Tag> : null,
-    !c.enabled ? <Tag key="off">已停用</Tag> : null,
+    shared ? <Tag key="sh" color="blue">{t("credential.sharedMark")}</Tag> : null,
+    !c.enabled ? <Tag key="off">{t("common.disabled")}</Tag> : null,
   ];
   const accountOf = (instanceId?: string | null) => repo?.accounts.find((a) => a.instance_id === instanceId);
   return (
@@ -389,15 +389,15 @@ function CredentialRow({
             s.changed && c.enabled ? (
               <span key={siteKey(s)} className={`${styles.site} ${styles.siteBad}`}>
                 <Icon name="alert" size={12} />
-                {s.name} 的身份变了
+                {t("credential.identityChanged", { name: s.name })}
                 {onTrust && (
                   <a style={{ marginLeft: 4, fontWeight: 600 }} onClick={() => onTrust(s)}>
-                    核对
+                    {t("credential.check")}
                   </a>
                 )}
               </span>
             ) : (
-              <span key={siteKey(s)} className={styles.site} title={s.ssh ?? s.hosts.join("、")}>
+              <span key={siteKey(s)} className={styles.site} title={s.ssh ?? s.hosts.join(t("common.listSeparator"))}>
                 <Icon name={s.source === "coderepo" ? "book" : "globe"} size={12} />
                 {s.name}
               </span>
@@ -407,15 +407,15 @@ function CredentialRow({
             r.state === "registered" ? (
               <span key={r.id} className={styles.reg}>
                 <Icon name="check" size={12} />
-                已登记到 @{r.username || accountOf(r.instance_id)?.username}
+                {t("credential.registeredOn", { username: r.username || accountOf(r.instance_id)?.username })}
               </span>
             ) : (
               <span key={r.id} className={`${styles.reg} ${styles.regBad}`} title={r.error ?? ""}>
                 <Icon name="alert" size={12} />
-                {r.state === "failed" ? `登记到 ${r.instance_name} 失败` : `等待从 ${r.instance_name} 删除`}
+                {r.state === "failed" ? t("credential.registerFailed", { instance: r.instance_name }) : t("credential.waitingRemoval", { instance: r.instance_name })}
                 {onRetry && (
                   <a style={{ marginLeft: 4 }} onClick={() => onRetry(r.id)}>
-                    重试
+                    {t("common.retry")}
                   </a>
                 )}
               </span>
@@ -426,9 +426,9 @@ function CredentialRow({
         <div className={styles.meta} style={{ marginTop: 7 }}>
           {ov
             ? partial
-              ? `部分网站被「${ov}」覆盖`
-              : `被「${ov}」覆盖`
-            : `更新于 ${relativeTime(c.updated_at)} · ${c.last_used_at ? `最近使用 ${relativeTime(c.last_used_at)}` : "还没用过"}`}
+              ? t("credential.partlyOverridden", { name: ov })
+              : t("credential.overridden", { name: ov })
+            : t("credential.updatedAt", { time: relativeTime(c.updated_at), used: c.last_used_at ? t("credential.lastUsed", { time: relativeTime(c.last_used_at) }) : t("agent.neverUsed") })}
         </div>
       </div>
       {!readonly && onToggle && <Switch size="small" checked={c.enabled} onChange={onToggle} style={{ marginTop: 8 }} />}
@@ -453,18 +453,18 @@ function RepoStrip({
   if (owner === "me") {
     return (
       <div className={styles.strip}>
-        <span style={{ color: "var(--fg-3)" }}>代码仓库账号</span>
+        <span style={{ color: "var(--fg-3)" }}>{t("credential.repoAccounts")}</span>
         {repo.instances.map((i) => {
           const a = repo.accounts.find((x) => x.instance_id === i.id);
           return (
             <span key={i.id} className={styles.site}>
               <Icon name="book" size={12} />
-              {i.name} {a ? <b>@{a.username}</b> : <span style={{ color: "var(--fg-4)" }}>未关联</span>}
+              {i.name} {a ? <b>@{a.username}</b> : <span style={{ color: "var(--fg-4)" }}>{t("credential.notLinked")}</span>}
             </span>
           );
         })}
         {repo.instances.some((i) => !repo.accounts.some((a) => a.instance_id === i.id)) && (
-          <span style={{ fontSize: 12, color: "var(--fg-3)" }}>没有账号找代码仓库管理员</span>
+          <span style={{ fontSize: 12, color: "var(--fg-3)" }}>{t("credential.askRepoAdmin")}</span>
         )}
       </div>
     );
@@ -473,9 +473,9 @@ function RepoStrip({
     <div className={`${styles.strip} ${styles.stripCol}`}>
       <div style={{ display: "flex", padding: "2px 0 6px" }}>
         <span className={styles.grow} style={{ color: "var(--fg-3)" }}>
-          代码仓库账号
+          {t("credential.repoAccounts")}
         </span>
-        <span style={{ fontSize: 12, color: "var(--fg-4)" }}>数据来自代码仓库</span>
+        <span style={{ fontSize: 12, color: "var(--fg-4)" }}>{t("credential.fromRepo")}</span>
       </div>
       {repo.instances.map((i) => {
         const a = repo.accounts.find((x) => x.instance_id === i.id);
@@ -488,23 +488,23 @@ function RepoStrip({
                 <span>
                   <b>@{a.username}</b>
                 </span>
-                {a.external && <Tag title="只能看到被明确授权的项目">外部用户</Tag>}
+                {a.external && <Tag title={t("credential.externalUserNote")}>{t("credential.externalUser")}</Tag>}
                 <span className={styles.grow} style={{ color: "var(--fg-3)" }}>
-                  只能访问被加进去的项目：去代码仓库把它加进项目
+                  {t("credential.projectOnlyNote")}
                 </span>
               </>
             ) : i.can_create ? (
               <>
                 <span className={styles.grow} style={{ color: "var(--fg-3)" }}>
-                  还没有账号。创建后，它用自己的账号拉代码、提合并请求
+                  {t("credential.noAccountNote")}
                 </span>
                 <Button size="small" type="primary" disabled={!i.healthy} onClick={() => onCreate(i.id, i.name)}>
-                  创建账号
+                  {t("credential.createAccount")}
                 </Button>
               </>
             ) : (
               <span className={styles.grow} style={{ color: "var(--fg-3)" }}>
-                不能自动建账号：手工注册机器人账号后，在代码仓库里邀请
+                {t("credential.cantCreateAccount")}
               </span>
             )}
           </div>
@@ -520,8 +520,8 @@ function SharedSection({ shared, filter }: { shared: SharedCredential[]; filter:
   return (
     <>
       <div className={styles.sectionHead}>
-        <h3>共享凭据</h3>
-        <span style={{ fontSize: 13, color: "var(--fg-3)" }}>管理员配置，所有智能体都能用；你有同名的会用你自己的</span>
+        <h3>{t("credential.shared")}</h3>
+        <span style={{ fontSize: 13, color: "var(--fg-3)" }}>{t("credential.sharedByAdmin")}</span>
       </div>
       <div className={styles.list}>
         {shown.map((c) => (
@@ -537,12 +537,12 @@ function UseSharedSwitch({ on, pending, onChange }: { on: boolean; pending: bool
     <div className={styles.inherit}>
       <div style={{ display: "flex", alignItems: "center" }}>
         <b className={styles.grow} style={{ fontSize: 13.5 }}>
-          使用共享凭据
+          {t("credential.useShared")}
         </b>
         <Switch checked={on} loading={pending} onChange={onChange} />
       </div>
       <div style={{ marginTop: 4, fontSize: 13, color: "var(--fg-3)" }}>
-        {on ? "管理员配的共享凭据也给这个数字员工用；同一个位置用它自己的" : "不使用管理员配的共享凭据，只用上面这些"}
+        {on ? t("credential.useSharedHint") : t("credential.dontUseShared")}
       </div>
     </div>
   );
@@ -561,40 +561,40 @@ function DeleteModal({
   onClose: () => void;
   onOk: () => void;
 }) {
-  const names = c.sites.map((s) => s.name).join("、");
+  const names = c.sites.map((s) => s.name).join(t("common.listSeparator"));
   const regs = c.registrations.filter((r) => r.state === "registered");
   return (
     <Modal
       open
-      title={`删除「${c.name}」？`}
-      okText="删除"
+      title={t("common.confirmDelete", { name: c.name })}
+      okText={t("common.delete")}
       okButtonProps={{ danger: true }}
-      cancelText="取消"
+      cancelText={t("common.cancel")}
       confirmLoading={pending}
       onCancel={onClose}
       onOk={onOk}
     >
       {c.kind === "ssh" && (
         <>
-          <p>智能体以后不能再用它访问 {names}。</p>
-          {regs.length > 0 && <p>登记在 {regs.map((r) => `@${r.username}`).join("、")} 上的公钥一并删掉。</p>}
+          <p>{t("credential.deleteSshNote", { names })}</p>
+          {regs.length > 0 && <p>{t("credential.deleteRegisteredNote", { accounts: regs.map((r) => `@${r.username}`).join(t("common.listSeparator")) })}</p>}
           <p style={{ color: "var(--fg-3)", fontSize: 13 }}>
-            {c.source === "generate" ? "其他网站上的公钥，建议也去删掉。" : "你电脑上的密钥不受影响。"}
+            {c.source === "generate" ? t("credential.deleteOthersNote") : t("credential.localKeySafe")}
           </p>
         </>
       )}
       {(c.kind === "token" || c.kind === "password") && (
         <>
-          <p>智能体以后访问 {names} 时不再带上它。</p>
-          <p style={{ color: "var(--fg-3)", fontSize: 13 }}>要彻底作废，请到网站上吊销。</p>
+          <p>{t("credential.deleteTokenNote", { names })}</p>
+          <p style={{ color: "var(--fg-3)", fontSize: 13 }}>{t("credential.revokeOnSite")}</p>
         </>
       )}
       {(c.kind === "env" || c.kind === "file") && (
         <p>
-          以后的命令里不再有 <span className={styles.code}>{c.kind === "env" ? `$${c.name}` : c.name}</span>。
+          <Rich>{t.rich("credential.deleteEnvNote", { name: <span className={styles.code}>{c.kind === "env" ? `$${c.name}` : c.name}</span> })}</Rich>
         </p>
       )}
-      {shared && <p style={{ color: "var(--fg-3)", fontSize: 13 }}>共享凭据：所有智能体都不再使用。</p>}
+      {shared && <p style={{ color: "var(--fg-3)", fontSize: 13 }}>{t("credential.deleteSharedNote")}</p>}
     </Modal>
   );
 }
@@ -613,26 +613,26 @@ function TrustModal({
   return (
     <Modal
       open
-      title={`${site.name} 的身份变了`}
-      okText="信任新身份"
-      cancelText="先不处理"
+      title={t("credential.identityChanged", { name: site.name })}
+      okText={t("credential.trustNew")}
+      cancelText={t("credential.notNow")}
       confirmLoading={pending}
       onCancel={onClose}
       onOk={onOk}
     >
       <p>
-        智能体连接 <b>{site.ssh}</b> 时，发现它和上次记住的不一样，所以暂时停止使用这个网站。
+        <Rich>{t.rich("credential.mismatchNote", { ssh: <b>{site.ssh}</b> })}</Rich>
       </p>
       <ul style={{ margin: "10px 0", paddingLeft: 20, color: "var(--fg-2)" }}>
-        <li>这台服务器最近重装、迁移或升级过：点「信任新身份」</li>
-        <li>不确定：先问一下它的管理员，再来确认</li>
+        <li>{t("credential.mismatchKnown")}</li>
+        <li>{t("credential.mismatchUnsure")}</li>
       </ul>
       <details>
-        <summary style={{ cursor: "pointer", color: "var(--fg-3)", fontSize: 13 }}>技术细节</summary>
+        <summary style={{ cursor: "pointer", color: "var(--fg-3)", fontSize: 13 }}>{t("credential.technicalDetails")}</summary>
         <div style={{ display: "grid", gridTemplateColumns: "60px 1fr", gap: "6px 10px", marginTop: 8, fontSize: 12 }}>
-          <span style={{ color: "var(--fg-3)" }}>上次</span>
+          <span style={{ color: "var(--fg-3)" }}>{t("credential.lastTime")}</span>
           <span className={styles.mono}>{site.fingerprints.join("\n") || "—"}</span>
-          <span style={{ color: "var(--fg-3)" }}>这次</span>
+          <span style={{ color: "var(--fg-3)" }}>{t("credential.thisTime")}</span>
           <span className={styles.mono}>{site.pending.join("\n") || "—"}</span>
         </div>
       </details>
@@ -647,25 +647,25 @@ function PublicKeyModal({ c, onClose }: { c: Credential; onClose: () => void }) 
   return (
     <Modal
       open
-      title={allDone ? "已生成并登记" : "把公钥加到网站上"}
+      title={allDone ? t("credential.generatedAndRegistered") : t("credential.addKeyToSite")}
       footer={
         <Button type="primary" onClick={onClose}>
-          完成
+          {t("device.done")}
         </Button>
       }
       onCancel={onClose}
     >
-      {!allDone && <p style={{ marginBottom: 10 }}>还有网站要自己加公钥：</p>}
+      {!allDone && <p style={{ marginBottom: 10 }}>{t("credential.addYourself")}</p>}
       <div className={styles.pubbox}>{c.public_key}</div>
       <div style={{ margin: "10px 0 16px" }}>
         <Button
           size="small"
           icon={<Icon name="copy" size={13} />}
           onClick={() =>
-            void copyText(c.public_key ?? "").then((ok) => (ok ? message.success("已复制公钥") : message.error("复制失败，请手动复制")))
+            void copyText(c.public_key ?? "").then((ok) => (ok ? message.success(t("credential.publicKeyCopied")) : message.error(t("workspace.copyFailed"))))
           }
         >
-          复制公钥
+          {t("credential.copyPublicKey")}
         </Button>
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -675,14 +675,14 @@ function PublicKeyModal({ c, onClose }: { c: Credential; onClose: () => void }) 
             {done(s) ? (
               <span className={styles.reg}>
                 <Icon name="check" size={12} />
-                已登记
+                {t("credential.registered")}
               </span>
             ) : s.add_key_url ? (
               <a href={s.add_key_url} target="_blank" rel="noopener noreferrer">
-                去添加 ↗
+                {t("credential.goAdd")}
               </a>
             ) : (
-              <span style={{ fontSize: 13, color: "var(--fg-3)" }}>到这个网站的个人设置里添加 SSH Key</span>
+              <span style={{ fontSize: 13, color: "var(--fg-3)" }}>{t("credential.addSshKeyHint")}</span>
             )}
           </div>
         ))}
@@ -705,24 +705,24 @@ function CreateAccountModal({
   onOk: (username: string) => void;
 }) {
   const [name, setName] = useState("");
-  const hint = useMemo(() => (name.trim() ? `@${name.trim()}` : "不填按代码仓库的规则生成（atlas- 开头）"), [name]);
+  const hint = useMemo(() => (name.trim() ? `@${name.trim()}` : t("credential.usernameAuto")), [name]);
   return (
     <Modal
       open
-      title={`为 ${agentName} 创建 ${instanceName} 账号`}
-      okText="创建"
-      cancelText="取消"
+      title={t("credential.createAccountFor", { name: agentName, instance: instanceName })}
+      okText={t("common.create")}
+      cancelText={t("common.cancel")}
       confirmLoading={pending}
       onCancel={onClose}
       onOk={() => onOk(name.trim())}
     >
       <div className={styles.field}>
-        <span className={styles.label}>用户名</span>
-        <Input style={{ width: 320 }} value={name} placeholder="例如 atlas-code-review" onChange={(e) => setName(e.target.value)} />
+        <span className={styles.label}>{t("common.username")}</span>
+        <Input style={{ width: 320 }} value={name} placeholder={t("credential.usernameExample")} onChange={(e) => setName(e.target.value)} />
         <div className={styles.help}>{hint}</div>
       </div>
       <Typography.Paragraph type="secondary" style={{ fontSize: 13 }}>
-        账号建成外部用户：只能看到被明确授权的项目。平台同时生成一把 SSH 密钥登记到这个账号，作为一条凭据放在这里。建好后去代码仓库把它加进项目。
+        {t("credential.createAccountNote")}
       </Typography.Paragraph>
     </Modal>
   );

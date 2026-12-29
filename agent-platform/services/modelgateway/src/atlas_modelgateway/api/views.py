@@ -10,6 +10,7 @@ from atlas_ucclient import GrantInfo, SubjectType
 
 from ..accounts import AccountStatus, Health
 from ..db.models import GwAccount, GwApiKey, GwModel, GwModelCall, GwParamStyle, GwRoute
+from ..i18n import t
 from ..keys import mask
 from ..provider import ProviderCatalog, ProviderSpec
 from ..shared.health import RouteHealth
@@ -21,6 +22,7 @@ from ..shared.kernel import (
     Price,
 )
 from ..shared.params import GENERIC_KEYS, ParamSpec, ValueType
+from ..styles import shown_description, shown_name
 from .schemas import (
     AccountOut,
     CallOut,
@@ -111,7 +113,7 @@ def account_out(
         low_balance=status.low_balance,
         routes=routes,
         checked_at=row.checked_at,
-        check_error=row.check_error,
+        check_error=row.check_problem,
         created_by=row.created_by,
         created_at=row.created_at,
     )
@@ -169,8 +171,8 @@ def generic_keys_out() -> list[GenericKeyOut]:
 def style_out(row: GwParamStyle) -> StyleOut:
     return StyleOut(
         code=row.code,
-        name=row.name,
-        description=row.description,
+        name=shown_name(row),
+        description=shown_description(row),
         base=row.base,
         templates=dict(row.templates or {}),
         builtin=row.builtin,
@@ -258,7 +260,7 @@ def model_out(
                 account_id=r.account_uuid,
                 account_name=accounts[r.account_uuid].name
                 if r.account_uuid in accounts
-                else "（已删除）",
+                else t("account.deleted"),
                 provider=accounts[r.account_uuid].provider if r.account_uuid in accounts else "",
                 upstream_model=r.upstream_model,
                 priority=r.priority,
@@ -358,7 +360,7 @@ def key_out(
             for m in key.models or []
         ],
         status=key.status,
-        block_reason=key.block_reason,
+        block_reason=key.blocked_for,
         masked=mask(key.secret_tail),
         monthly_budget=key.monthly_budget,
         rpm=key.rpm,

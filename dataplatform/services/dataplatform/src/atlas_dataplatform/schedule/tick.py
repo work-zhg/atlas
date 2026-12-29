@@ -6,6 +6,7 @@ from datetime import datetime
 from atlas_base import utcnow
 from atlas_jobs import Job, JobContext, NoParams
 
+from ..i18n import t
 from ..release import FreshnessBoard
 from .deadline import DeadlineWatch
 from .service import ScheduleService
@@ -15,7 +16,7 @@ __all__ = ["RecountJob", "ScheduleTick"]
 
 class ScheduleTick(Job):
     type = "dataplatform.schedule"
-    description = "创建每日批次、调度就绪任务、推进补数、检查截止时间"
+    description = t("job.schedule")
 
     def __init__(
         self,
@@ -43,7 +44,7 @@ class ScheduleTick(Job):
 
 class RecountJob(Job):
     type = "dataplatform.recount"
-    description = "复核前一天的数据行数，变化时重跑任务及下游"
+    description = t("job.recount")
 
     def __init__(self, schedule: ScheduleService) -> None:
         self._schedule = schedule

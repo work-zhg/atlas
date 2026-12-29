@@ -7,7 +7,7 @@ from datetime import timedelta
 from itertools import batched
 from uuid import UUID
 
-from atlas_base import utcnow
+from atlas_base import SYSTEM_BUSY, utcnow
 from atlas_servicekit import Sessions
 
 from ..content import ContentService, TextExtractor, kind_of
@@ -48,7 +48,7 @@ class IndexUpdater:
         except Exception as exc:
             if not isinstance(exc, WikiError):
                 logger.exception("更新项目 %s 的搜索没成", project)
-            reason = exc.message if isinstance(exc, WikiError) else "系统忙不过来了"
+            reason = exc.message if isinstance(exc, WikiError) else SYSTEM_BUSY
             async with self._sessions() as session:
                 await IndexRepository(session).failed(project, reason, utcnow() + RETRY_AFTER)
                 await session.commit()

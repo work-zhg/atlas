@@ -8,6 +8,7 @@ import { Button, Select, Tag } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { appFields } from "@/components/appForm";
 import { FieldsDrawer } from "@/components/FieldsDrawer";
 import { SecretModal, useAppActions } from "@/components/useAppActions";
@@ -30,7 +31,7 @@ export default function AppsPage() {
   return (
     <>
       <PageHead
-        title="应用管理"
+        title={t("app.title")}
         extra={
           <Button
             type="primary"
@@ -39,22 +40,22 @@ export default function AppsPage() {
             title={actions.admin ? undefined : NO_WRITE}
             onClick={() => setCreating(true)}
           >
-            接入应用
+            {t("app.connect")}
           </Button>
         }
       />
       <ListToolbar>
-        <SearchInput placeholder="搜索应用名称、编码" value={keyword} onChange={setKeyword} />
+        <SearchInput placeholder={t("app.search")} value={keyword} onChange={setKeyword} />
         <Select
           allowClear
-          aria-label="类型"
-          placeholder="全部类型"
+          aria-label={t("common.type")}
+          placeholder={t("common.allTypes")}
           style={{ width: 130 }}
           value={kind}
           onChange={setKind}
           options={[
-            { value: "builtin", label: "内置" },
-            { value: "external", label: "外部" },
+            { value: "builtin", label: t("common.builtIn") },
+            { value: "external", label: t("app.external") },
           ]}
         />
       </ListToolbar>
@@ -65,11 +66,11 @@ export default function AppsPage() {
         onRetry={() => void q.refetch()}
         dataSource={rows}
         pagination={LOCAL_PAGING}
-        empty={kw || kind ? "没有符合条件的应用" : "暂无应用"}
+        empty={kw || kind ? t("app.noMatch") : t("app.none")}
         onOpen={(a) => router.push(`/apps/${a.id}`)}
         columns={[
           {
-            title: "应用",
+            title: t("common.app"),
             minWidth: 220,
             render: (_, a) => (
               <span className="ops-row">
@@ -78,20 +79,20 @@ export default function AppsPage() {
               </span>
             ),
           },
-          { title: "类型", width: 90, render: (_, a) => (a.is_platform ? "内置" : "外部") },
-          { title: "入口地址", minWidth: 200, render: (_, a) => <span className="ops-mono">{a.home_url ?? "—"}</span> },
-          { title: "状态", width: 100, render: (_, a) => (a.status === "active" ? <Tag color="success">正常</Tag> : <Tag>已停用</Tag>) },
-          { title: "接入日期", width: 130, render: (_, a) => day(a.created_at) },
-          { title: "操作", width: 100, render: (_, a) => <RowActions items={actions.items(a)} /> },
+          { title: t("common.type"), width: 90, render: (_, a) => (a.is_platform ? t("common.builtIn") : t("app.external")) },
+          { title: t("app.homeUrl"), minWidth: 200, render: (_, a) => <span className="ops-mono">{a.home_url ?? "—"}</span> },
+          { title: t("common.status"), width: 100, render: (_, a) => (a.status === "active" ? <Tag color="success">{t("common.normal")}</Tag> : <Tag>{t("common.disabled")}</Tag>) },
+          { title: t("app.connectedOn"), width: 130, render: (_, a) => day(a.created_at) },
+          { title: t("common.actions"), width: 100, render: (_, a) => <RowActions items={actions.items(a)} /> },
         ]}
       />
       {creating && (
         <FieldsDrawer<AppCreate>
-          title="接入应用"
-          okText="接入"
+          title={t("app.connect")}
+          okText={t("app.connectOk")}
           fields={appFields()}
           onClose={() => setCreating(false)}
-          onSubmit={(v) => act(async () => setCreated(await uc.post("/apps", v)), "已接入", [["apps"]])}
+          onSubmit={(v) => act(async () => setCreated(await uc.post("/apps", v)), t("app.connected"), [["apps"]])}
         />
       )}
       {created && (

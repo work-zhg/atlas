@@ -12,6 +12,7 @@ from ..access import Caller, Level
 from ..content import Tree
 from ..db.session import get_session
 from ..errors import Forbidden, NotFound, Unauthorized
+from ..i18n import t
 from ..projects import Project, ProjectService
 from ..repo import TreeEntry
 from ..wiring import Wiki
@@ -90,10 +91,10 @@ EditableDep = Annotated[Target, Depends(editable)]
 
 async def pushed(request: Request, wiki: WikiDep) -> UUID:
     if request.headers.get("x-caller-app") != wiki.settings.coderepo_caller:
-        raise Forbidden("INTERNAL_ONLY", "这个接口只给代码仓库服务调用")
+        raise Forbidden("INTERNAL_ONLY", t("access.codeRepoOnly"))
     tenant = parse_tenant(request.headers.get("x-tenant-id"))
     if tenant is None:
-        raise Unauthorized("NOT_LOGGED_IN", "缺少企业")
+        raise Unauthorized("NOT_LOGGED_IN", t("access.tenantRequired"))
     TenantScope.bind(tenant)
     return tenant
 
@@ -104,5 +105,5 @@ PushedDep = Annotated[UUID, Depends(pushed)]
 def entry_of(tree: Tree, path: str) -> TreeEntry:
     entry = tree.find(path)
     if entry is None:
-        raise NotFound("FILE_NOT_FOUND", "没有这个文件，可能已经改名或删除")
+        raise NotFound("FILE_NOT_FOUND", t("file.missing"))
     return entry

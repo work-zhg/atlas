@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Dept, User
 from ..errors import Invalid
+from ..i18n import t
 from ..kernel.audit import Actor, record
 from ..states import Status
 
@@ -20,13 +21,13 @@ class LeaderRule:
     async def check(self, dept: Dept, leader_uuid: UUID) -> None:
         leader = await self.session.scalar(select(User).where(User.uuid == leader_uuid))
         if leader is None:
-            raise Invalid("SUBJECT_NOT_FOUND", "用户不存在")
+            raise Invalid("SUBJECT_NOT_FOUND", t("user.notFound"))
         if leader.status == Status.DISABLED:
-            raise Invalid("LEADER_DISABLED", "不能把已停用的用户设为负责人")
+            raise Invalid("LEADER_DISABLED", t("dept.leaderDisabled"))
         if leader.is_digital:
-            raise Invalid("DIGITAL_NOT_ALLOWED", "数字员工不能做部门负责人")
+            raise Invalid("DIGITAL_NOT_ALLOWED", t("dept.leaderDigital"))
         if leader.dept_uuid is None or not await self._in_subtree(leader.dept_uuid, dept):
-            raise Invalid("LEADER_NOT_IN_DEPT", "负责人必须是本部门或其下级部门的成员")
+            raise Invalid("LEADER_NOT_IN_DEPT", t("dept.leaderNotMember"))
 
     async def _in_subtree(self, dept_uuid: UUID, root: Dept) -> bool:
         path = await self.session.scalar(select(Dept.path).where(Dept.uuid == dept_uuid))

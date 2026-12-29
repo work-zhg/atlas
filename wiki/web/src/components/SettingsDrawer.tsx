@@ -4,6 +4,7 @@ import { copyText, errorText, ErrorBox, Icon } from "@atlas/ui";
 import { useMutation } from "@tanstack/react-query";
 import { Alert, App, Button, Drawer, Form, Space, Spin, Tabs } from "antd";
 
+import { t } from "@/i18n";
 import { useRemoveProject } from "@/lib/actions";
 import { api } from "@/lib/api";
 import { useClone, useProject, useRefresh } from "@/lib/hooks";
@@ -27,11 +28,11 @@ function RepoAddress({ id }: { id: string }) {
       <Button
         type="text"
         size="small"
-        aria-label="复制仓库地址"
+        aria-label={t("repo.copyUrl")}
         disabled={!url}
         icon={<Icon name="copy" size={14} />}
         onClick={async () => {
-          if (url && (await copyText(url))) message.success("已复制");
+          if (url && (await copyText(url))) message.success(t("common.copied"));
         }}
       />
     </div>
@@ -47,7 +48,7 @@ function BasePanel({ project, onClose }: { project: Project; onClose: () => void
     mutationFn: (fields: ProjectFields) => api.patch(`/projects/${project.id}`, fields),
     onSuccess: async () => {
       await refresh();
-      message.success("已保存");
+      message.success(t("common.saved"));
       onClose();
     },
     onError: (e) => message.error(errorText(e)),
@@ -64,11 +65,11 @@ function BasePanel({ project, onClose }: { project: Project; onClose: () => void
   };
   const archive = () =>
     modal.confirm({
-      title: `归档「${project.name}」？`,
-      content: "归档后只读，不再显示在项目列表，仓库保留。",
-      okText: "归档",
+      title: t("common.confirmArchive", { name: project.name }),
+      content: t("project.archiveEffect"),
+      okText: t("common.archive"),
       okButtonProps: { danger: true },
-      onOk: () => run(() => api.post(`/projects/${project.id}/archive`, { archived: true }), "已归档"),
+      onOk: () => run(() => api.post(`/projects/${project.id}/archive`, { archived: true }), t("project.archived")),
     });
   const remove = useRemoveProject(project);
   return (
@@ -76,34 +77,34 @@ function BasePanel({ project, onClose }: { project: Project; onClose: () => void
       <Form form={form} layout="vertical" initialValues={project} disabled={project.archived} onFinish={(fields) => save.mutate(fields)}>
         <ProjectFieldItems />
         {visibility === "public" && project.visibility === "private" && (
-          <Alert type="info" showIcon style={{ marginBottom: 20 }} message="公开后，企业全部成员可查看全部文件和历史版本" />
+          <Alert type="info" showIcon style={{ marginBottom: 20 }} message={t("project.publicEffect")} />
         )}
       </Form>
-      <div className={styles.label}>Git 仓库</div>
+      <div className={styles.label}>{t("repo.git")}</div>
       <RepoAddress id={project.id} />
-      <div className={styles.label}>归档</div>
+      <div className={styles.label}>{t("common.archive")}</div>
       {project.archived ? (
-        <Button onClick={() => void run(() => api.post(`/projects/${project.id}/archive`, { archived: false }), "已取消归档")}>取消归档</Button>
+        <Button onClick={() => void run(() => api.post(`/projects/${project.id}/archive`, { archived: false }), t("project.unarchived"))}>{t("project.unarchive")}</Button>
       ) : (
         <Space>
           <Button danger onClick={archive}>
-            归档项目
+            {t("project.archive")}
           </Button>
-          <span className="wk-sub">归档后只读，不再显示在项目列表，仓库保留</span>
+          <span className="wk-sub">{t("project.archiveNote")}</span>
         </Space>
       )}
       {project.removable && (
         <>
-          <div className={styles.label}>移除</div>
+          <div className={styles.label}>{t("common.remove")}</div>
           <Button danger onClick={remove}>
-            移除项目
+            {t("project.remove")}
           </Button>
         </>
       )}
       <div className={styles.foot}>
-        <Button onClick={onClose}>取消</Button>
+        <Button onClick={onClose}>{t("common.cancel")}</Button>
         <Button type="primary" disabled={project.archived} loading={save.isPending} onClick={form.submit}>
-          保存
+          {t("common.save")}
         </Button>
       </div>
     </>
@@ -113,7 +114,7 @@ function BasePanel({ project, onClose }: { project: Project; onClose: () => void
 export function SettingsDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const project = useProject(id);
   return (
-    <Drawer open title="项目设置" width={WIDTH} onClose={onClose}>
+    <Drawer open title={t("project.settings")} width={WIDTH} onClose={onClose}>
       {project.isLoadingError ? (
         <ErrorBox error={project.error} onRetry={() => void project.refetch()} />
       ) : !project.data ? (
@@ -121,8 +122,8 @@ export function SettingsDrawer({ id, onClose }: { id: string; onClose: () => voi
       ) : (
         <Tabs
           items={[
-            { key: "base", label: "常规", children: <BasePanel project={project.data} onClose={onClose} /> },
-            { key: "members", label: "成员", children: <MembersPanel project={project.data} /> },
+            { key: "base", label: t("project.general"), children: <BasePanel project={project.data} onClose={onClose} /> },
+            { key: "members", label: t("common.members"), children: <MembersPanel project={project.data} /> },
           ]}
         />
       )}

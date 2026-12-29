@@ -3,6 +3,8 @@ from __future__ import annotations
 import secrets
 from typing import Any, TypedDict
 
+from atlas_base import LOCALES
+from atlas_servicekit import Said
 from fastapi import APIRouter, Query, Request, Response
 from pydantic import BaseModel
 
@@ -10,6 +12,7 @@ from .. import assembly
 from ..access.credential import (
     ACCESS_COOKIE,
     CSRF_COOKIE,
+    LOCALE_COOKIE,
     REFRESH_COOKIE,
     check_csrf,
 )
@@ -21,6 +24,8 @@ from ..catalog.apps import AppCatalog
 from ..catalog.enablement import AppEnablement
 from ..catalog.menus import MenuNode
 from ..common import Page
+from ..db.models import User
+from ..directory.languages import Languages
 from ..directory.password_policy import PasswordPolicy
 from ..directory.people import People, user_brief
 from ..errors import UCError
@@ -37,6 +42,7 @@ class LoginBody(BaseModel):
     account: str
     password: str
     tenant: str | None = None
+    timezone: str | None = None
 
 
 class PasswordBody(BaseModel):
@@ -47,6 +53,8 @@ class PasswordBody(BaseModel):
 class MeBody(BaseModel):
     email: str | None = None
     phone: str | None = None
+    locale: str | None = None
+    timezone: str | None = None
 
 
 def _client_ip(request: Request) -> str | None:
@@ -96,6 +104,18 @@ def _set_session_cookies(
         )
 
 
+def _set_locale_cookie(response: Response, settings: Any, user: User) -> None:
+    response.set_cookie(
+        LOCALE_COOKIE,
+        Languages(settings).of(user),
+        max_age=365 * 86400,
+        httponly=False,
+        secure=settings.cookie_secure,
+        samesite="lax",
+        path=_cookie_paths(settings)[0],
+    )
+
+
 def _clear_session_cookies(response: Response, settings: Any) -> None:
     root, refresh_path = _cookie_paths(settings)
     for name in (ACCESS_COOKIE, CSRF_COOKIE):
@@ -106,7 +126,9 @@ def _clear_session_cookies(response: Response, settings: Any) -> None:
 async def _login(body: LoginBody, request: Request, session: Any, settings: Any) -> Issued:
     svc = LoginService(session, settings)
     try:
-        return await svc.login(body.account, body.password, _client_ip(request), body.tenant)
+        return await svc.login(
+            body.account, body.password, _client_ip(request), body.tenant, body.timezone
+        )
     except UCError:
         await session.commit()
         raise
@@ -119,6 +141,7 @@ class TokensOut(TypedDict):
     refresh_token: str
     refresh_expires_in: int
     must_change_password: bool
+    locale: str
 
 
 def _tokens_view(issued: Issued, settings: Any) -> TokensOut:
@@ -129,6 +152,7 @@ def _tokens_view(issued: Issued, settings: Any) -> TokensOut:
         "refresh_token": issued.refresh_token,
         "refresh_expires_in": settings.refresh_days * 86400,
         "must_change_password": issued.must_change_password,
+        "locale": Languages(settings).of(issued.user),
     }
 
 
@@ -147,6 +171,7 @@ async def login(
     """Web 登录：令牌写进 Cookie。凭据不对一律 401（触发锁定的那一次也是）。"""
     issued = await _login(body, request, session, settings)
     _set_session_cookies(response, settings, issued.access_token, issued.refresh_token, csrf=True)
+    _set_locale_cookie(response, settings, issued.user)
     return {"must_change_password": issued.must_change_password}
 
 
@@ -165,6 +190,7 @@ async def refresh(
         await session.commit()
         raise
     _set_session_cookies(response, settings, issued.access_token, issued.refresh_token, csrf=False)
+    _set_locale_cookie(response, settings, issued.user)
     return {"must_change_password": issued.must_change_password}
 
 
@@ -238,12 +264,14 @@ class PasswordRules(TypedDict):
 
 
 class PasswordPolicyOut(TypedDict):
-    password_policy: str
+    password_policy: Said
     password_rules: PasswordRules
 
 
 class MyProfile(UserOut):
     dept_path: list[str]
+    locale: str
+    timezone: str
 
 
 class MyTenant(TypedDict):
@@ -269,7 +297,12 @@ async def me(principal: PrincipalDep, session: SessionDep, settings: SettingsDep
     path = await org.path_names(await org.get(u.dept_uuid)) if u.dept_uuid else []
     manager, source = await org.manager_of(u)
     return {
-        "user": {**user_view(u, principal.credential), "dept_path": path},
+        "user": {
+            **user_view(u, principal.credential),
+            "dept_path": path,
+            "locale": Languages(settings).of(u),
+            "timezone": Languages.timezone_of(u),
+        },
         "must_change_password": principal.credential.must_change_password,
         "first_login": u.activated_at is None,
         "manager": {**user_brief(manager), "source": source} if manager else None,
@@ -340,10 +373,22 @@ async def my_login_logs(
 
 @router.patch("/me")
 async def update_me(
-    body: MeBody, principal: PrincipalDep, session: SessionDep, settings: SettingsDep
+    body: MeBody,
+    principal: PrincipalDep,
+    response: Response,
+    session: SessionDep,
+    settings: SettingsDep,
 ) -> UserOut:
+    """改自己的资料、语言、时区；只改传了的那几项。浏览器顺手换掉语言 Cookie。"""
     data = body.model_dump(exclude_unset=True)
+    languages = Languages(settings)
+    if "locale" in data:
+        data["locale"] = languages.check(data["locale"])
+    if "timezone" in data:
+        data["timezone"] = languages.check_timezone(data["timezone"])
     u = await assembly.persons(session, principal.actor, settings).update_self(principal.user, data)
+    if principal.carrier == Carrier.COOKIE:
+        _set_locale_cookie(response, settings, u)
     return user_view(u, principal.credential)
 
 
@@ -416,6 +461,27 @@ async def tenant_required(session: SessionDep) -> TenantRequiredOut:
     with platform_scope(session):
         sole = await sole_tenant(session)
         return {"required": sole is None, "tenant": {"name": sole.name} if sole else None}
+
+
+class LocaleOut(TypedDict):
+    code: str
+    name: str
+
+
+class LocalesOut(TypedDict):
+    locales: list[LocaleOut]
+
+
+@router.get("/auth/locales")
+async def locales(settings: SettingsDep) -> LocalesOut:
+    """开放了哪些语言（不用登录）：登录页、个人设置按它给选项，网关按它决定请求能用哪种语言。"""
+    return {
+        "locales": [
+            {"code": code, "name": name}
+            for code, name in LOCALES.items()
+            if code in settings.open_locales
+        ]
+    }
 
 
 @router.get("/me/apps")

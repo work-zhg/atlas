@@ -522,6 +522,7 @@ async def test_cli_gets_the_notice_after_the_other_system_prompt_sections(
     from atlas_agent.cli import capabilities as caps_mod
     from atlas_agent.credentials.delivery import TurnCredentials
     from atlas_agent.settings import get_settings
+    from atlas_engine.runtime.prompt import language_hint
 
     token = _opened("token", "Gitea 令牌", ["http:git.corp"], "tok-secret-123", how="basic")
     turn = TurnCredentials(notice=CredentialNotice.build([token], set()))
@@ -549,10 +550,11 @@ async def test_cli_gets_the_notice_after_the_other_system_prompt_sections(
     assembly = cls(get_settings(), None)  # type: ignore[arg-type]
     monkeypatch.setattr(assembly._handoff, "mcp_servers", servers)
     spec = SimpleNamespace(name="文档助手", model=SimpleNamespace(model="m"), tool_names=())
-    segment = SimpleNamespace(spec=spec)
+    segment = SimpleNamespace(spec=spec, locale="zh-CN")
 
     text = (await assembly.resolve(segment, None)).system_prompt_append  # type: ignore[arg-type]
-    assert text is not None and text.startswith("## 可查的知识\n\n这一轮沙箱里能用下面的凭据")
+    head = f"{language_hint('简体中文')}\n\n## 可查的知识\n\n这一轮沙箱里能用下面的凭据"
+    assert text is not None and text.startswith(head)
     assert "令牌「Gitea 令牌」：用命令经 HTTPS 访问 git.corp 时平台在出口自动带上认证" in text
     assert REDACTED not in text, "CLI 的模型看到的是原始输出：不说打码"
     browser[0] = object()

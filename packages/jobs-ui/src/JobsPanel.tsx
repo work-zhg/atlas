@@ -4,6 +4,7 @@ import { DataTable, ListToolbar, NameCell, SearchInput } from "@atlas/ui";
 import { Select } from "antd";
 import { type ReactNode, useMemo, useState } from "react";
 
+import { t } from "./i18n";
 import { byJob, type JobRow, useJobs } from "./api";
 import { JobDetailDrawer } from "./JobDetailDrawer";
 import { isFailing, JobStatus, latestRun } from "./JobStatus";
@@ -35,17 +36,17 @@ export function JobsPanel({ endpoint, lead }: JobsPanelProps) {
     <>
       <ListToolbar>
         {lead}
-        <SearchInput placeholder="搜索任务" value={keyword} onChange={setKeyword} />
+        <SearchInput placeholder={t("job.search")} value={keyword} onChange={setKeyword} />
         <Select<State>
           allowClear
-          aria-label="状态"
-          placeholder="全部状态"
+          aria-label={t("common.status")}
+          placeholder={t("common.allStatuses")}
           style={{ width: 120 }}
           value={state}
           onChange={setState}
           options={[
-            { value: "ok", label: "正常" },
-            { value: "failing", label: "异常" },
+            { value: "ok", label: t("common.normal") },
+            { value: "failing", label: t("common.abnormal") },
           ]}
         />
       </ListToolbar>
@@ -55,13 +56,13 @@ export function JobsPanel({ endpoint, lead }: JobsPanelProps) {
         error={q.error}
         onRetry={() => void q.refetch()}
         dataSource={rows}
-        empty={jobs.length === 0 ? "暂无任务" : "没有符合条件的任务"}
+        empty={jobs.length === 0 ? t("job.none") : t("job.noMatch")}
         onOpen={(j) => setDetail({ type: j.type, open: true })}
         columns={[
-          { title: "任务", minWidth: 240, render: (_, j) => <NameCell name={j.description || j.type} sub={j.description && j.type} mono /> },
-          { title: "执行周期", width: 170, render: (_, j) => schedule(j) },
+          { title: t("job.name"), minWidth: 240, render: (_, j) => <NameCell name={j.description || j.type} sub={j.description && j.type} mono /> },
+          { title: t("job.schedule"), width: 170, render: (_, j) => schedule(j) },
           {
-            title: "最近执行",
+            title: t("job.lastRun"),
             width: 160,
             render: (_, j) => {
               const last = latestRun(j.replicas);
@@ -69,7 +70,7 @@ export function JobsPanel({ endpoint, lead }: JobsPanelProps) {
             },
           },
           {
-            title: "耗时",
+            title: t("common.duration"),
             width: 110,
             align: "right",
             render: (_, j) => {
@@ -77,7 +78,7 @@ export function JobsPanel({ endpoint, lead }: JobsPanelProps) {
               return cost == null ? "—" : duration(cost);
             },
           },
-          { title: "状态", width: 110, render: (_, j) => <JobStatus jobs={j.replicas.map((r) => r.job)} /> },
+          { title: t("common.status"), width: 110, render: (_, j) => <JobStatus jobs={j.replicas.map((r) => r.job)} /> },
         ]}
       />
       {detail && (

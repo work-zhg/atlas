@@ -1,10 +1,11 @@
+import { t } from "@/i18n";
 import type { Level, MarketTemplate, NodeStatus, ProcessStatus, ReviewRule } from "./types";
 
 export const LEVEL: Record<Level, { label: string; color: string; hint: string }> = {
-  OWNER: { label: "团队管理员", color: "purple", hint: "另外能配置团队、流程模板、项目" },
-  WRITE: { label: "读写", color: "blue", hint: "发起流程、在项目里担任角色" },
-  READ: { label: "只读", color: "default", hint: "只能看" },
-  NONE: { label: "无", color: "default", hint: "" },
+  OWNER: { label: t("level.owner"), color: "purple", hint: t("level.ownerNote") },
+  WRITE: { label: t("common.readWrite"), color: "blue", hint: t("level.writeNote") },
+  READ: { label: t("common.readOnly"), color: "default", hint: t("level.readNote") },
+  NONE: { label: t("common.none"), color: "default", hint: "" },
 };
 
 export const levelOptions = <L extends Level>(levels: L[]) =>
@@ -15,31 +16,30 @@ export const levelOptions = <L extends Level>(levels: L[]) =>
   }));
 
 export const NODE_STATUS: Record<NodeStatus, { label: string; color: string; bg: string; hint?: string }> = {
-  pending: { label: "未开始", color: "#64748b", bg: "#f1f5f9" },
-  working: { label: "进行中", color: "#1d4ed8", bg: "#e0ecff" },
-  exit_review: { label: "准出评审中", color: "#b45309", bg: "#fef3e2" },
-  exited: { label: "已准出", color: "#0f766e", bg: "#ddf7f2", hint: "等下一步的人确认接收" },
-  admit_review: { label: "准入评审中", color: "#7e22ce", bg: "#f5edff", hint: "下一步的人在审上一步交付的文件" },
-  passed: { label: "已完成", color: "#15803d", bg: "#e3f7e8" },
-  returned: { label: "被退回", color: "#b91c1c", bg: "#fdeaea", hint: "前面的步骤重做后再走准入" },
+  pending: { label: t("status.notStarted"), color: "#64748b", bg: "#f1f5f9" },
+  working: { label: t("common.inProgress"), color: "#1d4ed8", bg: "#e0ecff" },
+  exit_review: { label: t("status.exitReview"), color: "#b45309", bg: "#fef3e2" },
+  exited: { label: t("event.exited"), color: "#0f766e", bg: "#ddf7f2", hint: t("status.exitReviewNote") },
+  admit_review: { label: t("status.admitReview"), color: "#7e22ce", bg: "#f5edff", hint: t("status.admitReviewNote") },
+  passed: { label: t("common.completed"), color: "#15803d", bg: "#e3f7e8" },
+  returned: { label: t("status.returned"), color: "#b91c1c", bg: "#fdeaea", hint: t("status.returnedNote") },
 };
 
-export const MATERIALS_DIR = "资料";
-
 export const PROCESS_STATUS: Record<ProcessStatus, { label: string; color: string }> = {
-  running: { label: "进行中", color: "processing" },
-  completed: { label: "已完成", color: "success" },
-  terminated: { label: "已终止", color: "default" },
+  running: { label: t("common.inProgress"), color: "processing" },
+  completed: { label: t("common.completed"), color: "success" },
+  terminated: { label: t("flow.isTerminated"), color: "default" },
 };
 
 export const MARKET_STATUS: Record<MarketTemplate["status"], [string, string]> = {
-  listed: ["上架中", "success"],
-  unlisted: ["已下架", "default"],
-  draft: ["还没发布", "warning"],
+  listed: [t("market.published"), "success"],
+  unlisted: [t("market.unpublished"), "default"],
+  draft: [t("template.notPublished"), "warning"],
 };
 
-export const RULE: Record<ReviewRule, string> = { any: "任一人同意", all: "全部同意" };
-export const STAGE = { admit: "准入", exit: "准出" } as const;
+export const RULE: Record<ReviewRule, string> = { any: t("rule.any"), all: t("rule.all") };
+export const STAGE = { admit: t("stage.admit"), exit: t("stage.exit") } as const;
+export const STAGE_INLINE = { admit: t("stage.admitInline"), exit: t("stage.exitInline") } as const;
 
 export function dt(iso: string | null | undefined): string {
   if (!iso) return "—";
@@ -51,10 +51,10 @@ export function dt(iso: string | null | undefined): string {
 export function ago(iso: string | null | undefined): string {
   if (!iso) return "—";
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
-  if (s < 60) return "刚刚";
-  if (s < 3600) return `${Math.floor(s / 60)} 分钟前`;
-  if (s < 86400) return `${Math.floor(s / 3600)} 小时前`;
-  if (s < 86400 * 2) return "昨天";
+  if (s < 60) return t("common.justNow");
+  if (s < 3600) return t("time.minutesAgo", { count: Math.floor(s / 60) });
+  if (s < 86400) return t("time.hoursAgo", { count: Math.floor(s / 3600) });
+  if (s < 86400 * 2) return t("common.yesterday");
   return dt(iso);
 }
 
@@ -62,9 +62,9 @@ export function since(iso: string | null | undefined): string {
   if (!iso) return "—";
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
   if (s < 86400 * 2) return ago(iso);
-  if (s < 86400 * 30) return `${Math.floor(s / 86400)} 天前`;
-  if (s < 86400 * 365) return `${Math.floor(s / (86400 * 30))} 个月前`;
-  return `${Math.floor(s / (86400 * 365))} 年前`;
+  if (s < 86400 * 30) return t("time.daysAgo", { count: Math.floor(s / 86400) });
+  if (s < 86400 * 365) return t("time.monthsAgo", { count: Math.floor(s / (86400 * 30)) });
+  return t("time.yearsAgo", { count: Math.floor(s / (86400 * 365)) });
 }
 
 export function size(bytes: number | null | undefined): string {

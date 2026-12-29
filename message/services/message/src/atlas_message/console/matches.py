@@ -14,6 +14,7 @@ from ..accounts import Contact
 from ..bots import Bot, CredentialVault
 from ..channels import ChannelRegistry
 from ..errors import Conflict, Unavailable
+from ..i18n import t
 from ..inbound import Chat
 from ..outbound import Match, Miss, PeopleFinder
 
@@ -22,10 +23,10 @@ __all__ = ["MatchBoard", "MatchFilter", "MatchPage", "MatchRow", "MatchState"]
 SEARCH_LIMIT = 200
 
 ADVICE = {
-    Miss.GONE: "请在用户中心确认员工状态",
-    Miss.NO_PHONE: "请在用户中心补充手机号后重新匹配",
-    Miss.NOT_FOUND: "请确认员工已加入渠道中的企业，且手机号一致",
-    Miss.REFUSED: "请检查机器人的权限或凭据后重新匹配",
+    Miss.GONE: t("match.checkStatus"),
+    Miss.NO_PHONE: t("match.addPhone"),
+    Miss.NOT_FOUND: t("match.checkChannel"),
+    Miss.REFUSED: t("match.checkBot"),
 }
 
 
@@ -92,10 +93,10 @@ class MatchBoard:
 
     async def refresh(self, bot: Bot, uids: Collection[str]) -> list[MatchRow]:
         if not bot.usable:
-            raise Conflict("BOT_NOT_READY", bot.reason or "机器人已停用")
+            raise Conflict("BOT_NOT_READY", bot.problem or t("bot.disabled"))
         credential = await self._vault.open(bot)
         if credential is None:
-            raise Unavailable("KMS_UNAVAILABLE", "密钥管理服务暂时无法访问，请稍后重试")
+            raise Unavailable("KMS_UNAVAILABLE", t("bot.kmsUnavailable"))
         wanted = list(dict.fromkeys(uids))
         found = await self._finder.find(
             bot.bot_uuid, self._channels.get(bot.channel), credential, wanted, again=True
@@ -154,8 +155,9 @@ def _row(
     phone: str | None,
     depts: dict[str, str],
 ) -> MatchRow:
+    name: str
     if isinstance(person, str):
-        uid, name, dept = person, "已删除的员工", None
+        uid, name, dept = person, t("person.deleted"), None
     else:
         uid, name, dept = person["id"], person["name"], depts.get(person["dept_id"] or "")
     match = matches.get(uid)
@@ -166,7 +168,7 @@ def _row(
         at = match.created_at
         state = MatchState.MATCHED
         if match.miss is not None:
-            state, reason = MatchState.UNMATCHED, match.error
+            state, reason = MatchState.UNMATCHED, match.problem
             advice = ADVICE[Miss(match.miss)]
     return MatchRow(uid, name, dept, _masked(phone), state, reason, advice, at)
 

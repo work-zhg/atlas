@@ -1,4 +1,4 @@
-import { baseOf, folderOf } from "@atlas/web-core";
+import { baseOf, byName, folderOf } from "@atlas/web-core";
 
 import type { WikiFile } from "./types";
 
@@ -44,7 +44,7 @@ export function resolveLink(from: string, href: string): LinkTarget {
 export function allFolders(files: readonly WikiFile[]): string[] {
   const found = new Set<string>();
   for (const { path } of files) for (let at = folderOf(path); at; at = folderOf(at)) found.add(at);
-  return [...found].sort((a, b) => a.localeCompare(b, "zh-CN", { numeric: true }));
+  return [...found].sort(byName);
 }
 
 export function fileHref(project: string, path?: string | null, commit?: string): string {

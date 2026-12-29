@@ -12,6 +12,7 @@ from ..common import GrantedOut
 from ..db.models import App, DataType, DataTypeAcl, User
 from ..directory.subjects import SubjectResolver
 from ..errors import Forbidden, Invalid, NotFound
+from ..i18n import t
 from ..kernel.audit import Actor, record
 from ..states import SubjectType, UserType
 from .authority import GrantAuthority
@@ -50,7 +51,7 @@ class TypeGrants:
             await self.session.execute(select(DataType).where(DataType.uuid == dt_uuid))
         ).scalar_one_or_none()
         if dt is None:
-            raise NotFound("DATA_TYPE_NOT_FOUND", "数据编码不存在")
+            raise NotFound("DATA_TYPE_NOT_FOUND", t("dataType.notFound"))
         return dt
 
     async def _require_manager(self, by: GrantAuthority, dt: DataType) -> None:
@@ -58,7 +59,7 @@ class TypeGrants:
             return
         if by.person and (await self.levels.of_type(by.person, dt.uuid))[0] >= Level.OWNER:
             return
-        raise Forbidden("NOT_DATA_TYPE_OWNER", "只有该编码的 Owner 或权限管理员可以修改")
+        raise Forbidden("NOT_DATA_TYPE_OWNER", t("dataType.ownerOnly"))
 
     async def of_type(
         self, by: GrantAuthority, dt_uuid: UUID, *, can_view_all: bool
@@ -66,7 +67,7 @@ class TypeGrants:
         dt = await self._type(dt_uuid)
         my_level, hits = await self.levels.of_type(by.person, dt.uuid) if by.person else (0, [])
         if not (can_view_all or by.can_grant_types or my_level):
-            raise Forbidden("PERMISSION_DENIED", "没有该编码的权限")
+            raise Forbidden("PERMISSION_DENIED", t("dataType.noPermission"))
         rows = list(
             await self.session.scalars(
                 select(DataTypeAcl)
@@ -76,7 +77,12 @@ class TypeGrants:
         )
         app = (await self.session.execute(select(App).where(App.uuid == dt.app_uuid))).scalar_one()
         return {
-            "data_type": {"id": str(dt.uuid), "code": dt.code, "name": dt.name, "app": app.name},
+            "data_type": {
+                "id": str(dt.uuid),
+                "code": dt.code,
+                "name": dt.said("name"),
+                "app": app.said("name"),
+            },
             "my_level": level_name(my_level),
             "my_sources": await sources(self.session, hits),
             "can_manage": by.can_grant_types or my_level >= Level.OWNER,
@@ -114,7 +120,7 @@ class TypeGrants:
             .where(User.uuid.in_(user_ids), User.user_type == UserType.DIGITAL)
             .limit(1)
         ):
-            raise Invalid("DIGITAL_NOT_ALLOWED", "全部数据授权不能授给数字员工，请按单条数据共享")
+            raise Invalid("DIGITAL_NOT_ALLOWED", t("dataType.notForDigital"))
         existing = {
             a.user_uuid or a.dept_uuid: a
             for a in await self.session.scalars(
@@ -163,7 +169,7 @@ class TypeGrants:
             await self.session.execute(select(DataTypeAcl).where(DataTypeAcl.uuid == acl_uuid))
         ).scalar_one_or_none()
         if a is None:
-            raise NotFound("DATA_TYPE_ACL_NOT_FOUND", "数据编码授权不存在")
+            raise NotFound("DATA_TYPE_ACL_NOT_FOUND", t("dataType.grantNotFound"))
         return a
 
     async def change(

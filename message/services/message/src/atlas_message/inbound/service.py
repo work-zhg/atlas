@@ -16,6 +16,7 @@ from ..bots import Bot
 from ..channels import ChannelRegistry, InboundContent, RawMessage
 from ..db.queue import retry_at
 from ..delivery import DeliveryService
+from ..i18n import t
 from ..notices import WORK_READY
 from ..settings import MessageSettings
 from .model import Chat, Inbound, InboundStatus
@@ -25,12 +26,12 @@ __all__ = ["InboundService", "Replier"]
 REMIND_EVERY = timedelta(minutes=10)
 MAX_ATTEMPTS = 5
 
-EXTERNAL_PERSON = "这个机器人只给企业内部的员工使用。"
-VERIFY_IN_PRIVATE = "你还没有验证身份。请先单独给我发一条消息，按提示完成验证，再到群里 @ 我。"
-VERIFIED = "验证通过，以后可以直接和我对话。"
-CODE_WRONG = "验证码不对或已经过期，请回到网页上重新获取。"
-NOTIFY_ONLY = "这个机器人只发通知，不能对话。"
-CODE_BLOCKED = "输错的次数太多，请过 10 分钟再试。"
+EXTERNAL_PERSON = t("reply.externalPerson")
+VERIFY_IN_PRIVATE = t("reply.verifyInPrivate")
+VERIFIED = t("reply.verified")
+CODE_WRONG = t("reply.wrongCode")
+NOTIFY_ONLY = t("reply.notifyOnly")
+CODE_BLOCKED = t("reply.blocked")
 
 
 class Replier(Protocol):
@@ -84,7 +85,7 @@ class InboundService:
             return
         bot = await self._session.scalar(select(Bot).where(Bot.bot_uuid == m.bot_uuid))
         if bot is None:
-            _ignore(m, "机器人已删除")
+            _ignore(m, t("bot.deleted"))
             return
         bot.last_in_at = m.sent_at
         content = self._content(bot, m)
@@ -92,7 +93,7 @@ class InboundService:
         m.chat_uuid = chat.chat_uuid
         self._notices.after_commit(self._session, WORK_READY)
         if content.sender is None:
-            _ignore(m, "发送人不是企业内部的员工")
+            _ignore(m, t("ignored.externalPerson"))
             if chat.kind == "group":
                 await self._replier.notice(chat.chat_uuid, EXTERNAL_PERSON)
             return
@@ -104,7 +105,7 @@ class InboundService:
         if contact.uid is None and coded:
             await self._verify(bot, m, chat, contact, content.text)
         elif not self._systems.receives(bot.owner_system):
-            _ignore(m, "所属系统只发通知，不接收消息")
+            _ignore(m, t("ignored.notifyOnly"))
             await self._replier.notice(chat.chat_uuid, NOTIFY_ONLY)
         elif contact.uid is not None:
             self._hand(bot, m, chat, content, contact.uid)
@@ -115,7 +116,7 @@ class InboundService:
         m = await self._session.scalar(select(Inbound).where(Inbound.inbound_uuid == inbound_uuid))
         if m is None or m.status != InboundStatus.RECEIVED:
             return
-        m.error = reason
+        m.problem = reason
         if m.attempts >= MAX_ATTEMPTS:
             m.status = InboundStatus.IGNORED.value
         else:
@@ -136,16 +137,13 @@ class InboundService:
             return
         await self._replier.notice(
             chat.chat_uuid,
-            f"首次使用需要验证身份：\n\n"
-            f"1. 打开 [我的渠道账号]({self._settings.accounts_url})，获取 6 位验证码\n"
-            f"2. 把验证码发给我\n\n"
-            f"验证通过后，刚才的消息会自动处理。"
+            t("verify.steps", url=self._settings.accounts_url)
             if chat.kind == "single"
             else VERIFY_IN_PRIVATE,
         )
 
     async def _verify(self, bot: Bot, m: Inbound, chat: Chat, contact: Contact, code: str) -> None:
-        _ignore(m, "用于身份验证，不投递")
+        _ignore(m, t("ignored.verification"))
         m.raw = None
         result = await self._accounts.verify(contact, code)
         words = {
@@ -209,4 +207,4 @@ class InboundService:
 
 
 def _ignore(m: Inbound, reason: str) -> None:
-    m.status, m.error = InboundStatus.IGNORED.value, reason
+    m.status, m.problem = InboundStatus.IGNORED.value, reason

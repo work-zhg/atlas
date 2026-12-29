@@ -58,9 +58,11 @@ def _menu_tree(menus: list[Menu], bound: set[UUID]) -> tuple[list[MenuNode], set
         for m in menus:
             if m.parent_uuid == parent and m.uuid in visible:
                 if m.type == MenuType.DIR:
-                    out.append({"name": m.name, "icon": m.icon, "children": build(m.uuid)})
+                    out.append({"name": m.said("name"), "icon": m.icon, "children": build(m.uuid)})
                 else:
-                    out.append({"code": m.code, "name": m.name, "icon": m.icon, "path": m.path})
+                    out.append(
+                        {"code": m.code, "name": m.said("name"), "icon": m.icon, "path": m.path}
+                    )
         return out
 
     return build(None), visible

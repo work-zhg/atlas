@@ -2,6 +2,7 @@ import { type ChatRef, chatUrl, MAX_REFS, type RefResult, sendToChat, takeFromCh
 import { App } from "antd";
 import { createContext, createElement, useCallback, useContext, useEffect, useState } from "react";
 
+import { t } from "@/i18n";
 import { openChat } from "./actions";
 
 const CLOSING_MS = 300;
@@ -30,8 +31,8 @@ export function useCite(): { hosted: boolean; cite: (ref: ChatRef) => Promise<vo
       if (!chat) return openChat([ref]);
       const result: RefResult = await sendToChat(chat, ref);
       if (result === "closed") window.location.assign(chatUrl(chat, ref));
-      else if (result === "full") message.warning(`对话中已引用 ${MAX_REFS} 项，请移除一部分后重试`);
-      else message.success(createElement("span", null, "已引用到对话　", createElement("a", { onClick: () => goBack(chat) }, "返回对话")));
+      else if (result === "full") message.warning(t("chat.full", { max: MAX_REFS }));
+      else message.success(createElement("span", null, `${t("chat.quoted")}　`, createElement("a", { onClick: () => goBack(chat) }, t("chat.goBack"))));
     },
     [chat, message],
   );

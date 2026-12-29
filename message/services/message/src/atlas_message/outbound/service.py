@@ -1,16 +1,17 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
-from atlas_base import utcnow, uuid7
+from atlas_base import SOURCE_LOCALE, dump_text, load_text, localize, utcnow, uuid7
 from atlas_notices import Notices
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..accounts import Contact
 from ..bots import Bot, BotService, CredentialVault
 from ..channels import (
     Button,
@@ -22,6 +23,7 @@ from ..channels import (
 )
 from ..db.queue import BACKOFF_S, retry_at
 from ..errors import Conflict, Invalid, NotFound
+from ..i18n import t
 from ..inbound.model import Chat
 from ..notices import WORK_READY
 from .finding import Found, PeopleFinder
@@ -33,9 +35,11 @@ __all__ = ["OWN", "Notice", "NoticeResult", "OutboundService", "Outgoing", "Pers
 logger = logging.getLogger(__name__)
 
 OWN = "message"
-TEST = "收到这条消息，说明机器人可以正常发送通知。"
-SYSTEM_BUSY_TEXT = "系统忙，稍后回复你。"
+TEST = t("test.body")
+SYSTEM_BUSY_TEXT = t("reply.busy")
 _LIVE_TRIES = 3
+
+type Languages = Callable[[Collection[str]], Awaitable[dict[str, str]]]
 
 
 @dataclass(frozen=True)
@@ -96,6 +100,7 @@ class OutboundService:
         vault: CredentialVault,
         notices: Notices,
         finder: PeopleFinder,
+        languages: Languages,
     ) -> None:
         self._session = session
         self._channels = channels
@@ -103,12 +108,13 @@ class OutboundService:
         self._vault = vault
         self._notices = notices
         self._finder = finder
+        self._languages = languages
 
     async def submit(self, system: str, messages: Sequence[Outgoing]) -> None:
         chats = await self._chats(system, {m.chat_uuid for m in messages})
         for m in messages:
             if m.chat_uuid not in chats:
-                raise NotFound("CHAT_NOT_FOUND", "会话不存在", chat_id=str(m.chat_uuid))
+                raise NotFound("CHAT_NOT_FOUND", t("chat.missing"), chat_id=str(m.chat_uuid))
         known = await self._known(system, [m.client_id for m in messages])
         lives = await self._lives(system, {m.live for m in messages if m.live})
         # 逐个：两个请求同时交同一个编号时靠唯一约束分先后，撞上的那条单独退回；一批最多 100 条
@@ -146,11 +152,11 @@ class OutboundService:
         bots = {b.bot_uuid: b for b in await self._bots.many(system, {n.bot_uuid for n in notices})}
         for n in notices:
             if n.bot_uuid not in bots:
-                raise NotFound("BOT_NOT_FOUND", "机器人不存在", bot_id=str(n.bot_uuid))
+                raise NotFound("BOT_NOT_FOUND", t("bot.missing"), bot_id=str(n.bot_uuid))
             if self._to_group(bots[n.bot_uuid]) == bool(n.uids):
                 raise Invalid(
                     "NOTICE_TARGET_WRONG",
-                    "群机器人不能指定接收人" if n.uids else "请指定接收人",
+                    t("notice.groupNoPeople") if n.uids else t("notice.choosePeople"),
                     bot_id=str(n.bot_uuid),
                 )
         known = await self._known(system, [n.client_id for n in notices])
@@ -171,9 +177,11 @@ class OutboundService:
 
     async def test(self, bot: Bot, uid: str) -> UUID:
         if not bot.usable:
-            raise Conflict("BOT_NOT_READY", bot.reason or "机器人已停用")
+            raise Conflict("BOT_NOT_READY", bot.problem or t("bot.disabled"))
         to = [] if self._to_group(bot) else [uid]
-        message = self._add_notice(OWN, bot, Notice(None, bot.bot_uuid, to, "测试消息", TEST))
+        message = self._add_notice(
+            OWN, bot, Notice(None, bot.bot_uuid, to, localize(t("test.title")), localize(TEST))
+        )
         await self._session.flush()
         self._notices.after_commit(self._session, WORK_READY)
         return message
@@ -209,9 +217,9 @@ class OutboundService:
         if any(s.status in (SendStatus.QUEUED, SendStatus.SENDING) for s in sends) or not (
             stuck or lost
         ):
-            raise Conflict("NOTHING_TO_RESEND", "没有需要重新发送的内容")
+            raise Conflict("NOTHING_TO_RESEND", t("send.nothingToResend"))
         if any(s.body is None for s in sends):
-            raise Conflict("CONTENT_CLEARED", "消息内容已过保留期，无法重新发送")
+            raise Conflict("CONTENT_CLEARED", t("send.contentCleared"))
         if lost:
             await self._again(sends, lost)
         kept = set(
@@ -223,7 +231,7 @@ class OutboundService:
         now = utcnow()
         for s in stuck:
             if s.id not in empty:
-                s.status, s.error, s.attempts = SendStatus.QUEUED.value, None, 0
+                s.status, s.problem, s.attempts = SendStatus.QUEUED.value, None, 0
                 s.next_try_at = now
         if empty:
             await self._session.flush()
@@ -234,7 +242,7 @@ class OutboundService:
         first = sends[0]
         batch = max(s.batch or 0 for s in sends) + 1
         for p in lost:
-            p.batch, p.error, p.external_id = batch, None, None
+            p.batch, p.problem, p.external_id = batch, None, None
         pieces = [_piece(s) for s in sends if s.batch == first.batch]
         self._session.add_all(_sends(first.message_uuid, first.bot_uuid, batch, pieces))
         await self._session.flush()
@@ -248,9 +256,9 @@ class OutboundService:
             )
         )
         if not unknown:
-            raise Conflict("NOTHING_TO_SETTLE", "发送结果已明确")
+            raise Conflict("NOTHING_TO_SETTLE", t("send.settled"))
         for s in unknown:
-            s.status, s.error = SendStatus.SENT.value, None
+            s.status, s.problem = SendStatus.SENT.value, None
 
     def _add_notice(self, system: str, bot: Bot, n: Notice) -> UUID:
         message = uuid7()
@@ -284,7 +292,17 @@ class OutboundService:
         bot = await self._session.scalar(select(Bot).where(Bot.bot_uuid == chat.bot_uuid))
         if bot is None:
             return
-        self._add(OWN, Outgoing(None, chat_uuid, "提示", text), chat, bot)
+        contact = await self._session.scalar(
+            select(Contact.uid).where(
+                Contact.channel == bot.channel,
+                Contact.external_id == chat.peer_id,
+                Contact.uid.is_not(None),
+            )
+        )
+        spoken = await self._languages([u for u in (contact, bot.created_by) if u])
+        locale = spoken.get(contact or "") or spoken.get(bot.created_by) or SOURCE_LOCALE
+        said = Outgoing(None, chat_uuid, localize(t("reply.title"), locale), localize(text, locale))
+        self._add(OWN, said, chat, bot)
         self._notices.after_commit(self._session, WORK_READY)
 
     def _add(
@@ -333,7 +351,7 @@ class OutboundService:
 
     async def results(self, system: str, client_ids: Collection[str]) -> list[Result]:
         rows = await self._session.execute(
-            select(Outbound.client_id, Send.status, Send.error)
+            select(Outbound.client_id, Send.status, Send.error, Send.error_text)
             .join(Send, Send.message_uuid == Outbound.message_uuid)
             .where(
                 Outbound.system == system,
@@ -342,8 +360,8 @@ class OutboundService:
             )
         )
         worst: dict[str, Result] = {}
-        for client_id, status, error in rows:
-            found = Result(client_id, SendStatus(status), error)
+        for client_id, status, error, error_text in rows:
+            found = Result(client_id, SendStatus(status), load_text(error_text, error))
             held = worst.get(client_id)
             if held is None or _BADNESS[found.status] > _BADNESS[held.status]:
                 worst[client_id] = found
@@ -373,7 +391,7 @@ class OutboundService:
             worst[key] = _worse(worst.get(key), send)
             overall[send.message_uuid] = _worse(overall.get(send.message_uuid), send)
         found = {
-            message: NoticeResult(known[message], SendStatus(send.status), send.error, [])
+            message: NoticeResult(known[message], SendStatus(send.status), send.problem, [])
             for message, send in overall.items()
         }
         for person in people:
@@ -381,8 +399,8 @@ class OutboundService:
             found[person.message_uuid].people.append(
                 PersonResult(
                     person.uid,
-                    SendStatus.FAILED if person.error is not None else SendStatus(send.status),
-                    person.error or send.error,
+                    SendStatus.FAILED if person.problem is not None else SendStatus(send.status),
+                    person.problem or send.problem,
                 )
             )
         return list(found.values())
@@ -429,7 +447,9 @@ class OutboundService:
             return
         self._settle(send, result)
         if result.credential_bad and bot is not None:
-            await self._bots.mark_invalid(bot.bot_uuid, sealed, result.reason or "凭据验证失败")
+            await self._bots.mark_invalid(
+                bot.bot_uuid, sealed, result.reason or t("bot.badCredential")
+            )
         self._notices.after_commit(self._session, WORK_READY)
 
     async def _send(
@@ -441,7 +461,7 @@ class OutboundService:
         attempts: int,
     ) -> SendResult:
         if chat is None:
-            return SendResult(SendOutcome.REJECTED, reason="机器人已删除")
+            return SendResult(SendOutcome.REJECTED, reason=t("bot.deleted"))
         opened = await self._open(bot)
         if isinstance(opened, SendResult):
             return opened
@@ -456,7 +476,11 @@ class OutboundService:
             await self._session.execute(
                 update(Live)
                 .where(Live.live_uuid == live)
-                .values(status=LiveStatus.FAILED.value, error=result.reason)
+                .values(
+                    status=LiveStatus.FAILED.value,
+                    error=result.reason,
+                    error_text=dump_text(result.reason),
+                )
             )
             await self._session.commit()
             await adapter.fail_live(credential, str(live))
@@ -464,12 +488,12 @@ class OutboundService:
 
     async def _open(self, bot: Bot | None) -> tuple[Bot, Credential] | SendResult:
         if bot is None:
-            return SendResult(SendOutcome.REJECTED, reason="机器人已删除")
+            return SendResult(SendOutcome.REJECTED, reason=t("bot.deleted"))
         if not bot.usable:
-            return SendResult(SendOutcome.REJECTED, reason=bot.reason or "机器人已停用")
+            return SendResult(SendOutcome.REJECTED, reason=bot.problem or t("bot.disabled"))
         credential = await self._vault.open(bot)
         if credential is None:
-            return SendResult(SendOutcome.RETRY, reason="密钥管理服务暂时无法访问")
+            return SendResult(SendOutcome.RETRY, reason=t("send.kmsUnavailable"))
         return bot, credential
 
     async def _deliver_notice(self, send: Send) -> None:
@@ -513,7 +537,7 @@ class OutboundService:
                 await self._finish(send_uuid, result, bot, sealed)
                 return
         if not people:
-            result = SendResult(SendOutcome.REJECTED, reason="没有可送达的接收人")
+            result = SendResult(SendOutcome.REJECTED, reason=t("send.nobody"))
             await self._finish(send_uuid, result, bot, sealed)
             return
         peers = {p.external_id: p for p in people if p.external_id is not None}
@@ -532,7 +556,7 @@ class OutboundService:
             if p.external_id is not None:
                 ready.append(p)
             elif p.uid in found.missing:
-                p.error = found.missing[p.uid].reason
+                p.problem = found.missing[p.uid].reason
             else:
                 waiting.append(p)
         if ready and waiting:
@@ -556,7 +580,7 @@ class OutboundService:
 
     @staticmethod
     def _settle(send: Send, result: SendResult) -> None:
-        send.error = result.reason
+        send.problem = result.reason
         match result.outcome:
             case SendOutcome.SENT:
                 send.status, send.sent_at = SendStatus.SENT.value, utcnow()
@@ -568,7 +592,7 @@ class OutboundService:
             case _:
                 send.status = SendStatus.FAILED.value
         if send.status in (SendStatus.FAILED, SendStatus.UNKNOWN):
-            logger.warning("没发出去：%s %s：%s", send.send_uuid, send.status, send.error)
+            logger.warning("没发出去：%s %s：%s", send.send_uuid, send.status, send.problem)
 
     async def _get(self, send_uuid: UUID) -> Send | None:
         return await self._session.scalar(
@@ -583,7 +607,7 @@ def _close(live: Live) -> None:
         case LiveStatus.OPEN:
             live.status = LiveStatus.CLOSED.value
         case LiveStatus.NEW:
-            live.status, live.error = LiveStatus.FAILED.value, "卡片未创建成功"
+            live.status, live.problem = LiveStatus.FAILED.value, t("send.cardNotCreated")
 
 
 def _cut(text: str, limit: int, button: Button | None) -> list[_Piece]:

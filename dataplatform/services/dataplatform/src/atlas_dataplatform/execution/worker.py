@@ -9,6 +9,7 @@ from collections.abc import Callable, Mapping
 from ..alerts import AlertKind, Alerts
 from ..catalog import CatalogService, TaskDef, TaskGraph, TaskKind
 from ..db.session import Sessions
+from ..i18n import t
 from ..release import CheckReport, Filled, ReleaseService
 from ..runs import FailureKind, Lease, LeaseLost, RunQueue
 from ..runs.queue import LEASE_S, RENEW_EVERY_S
@@ -125,7 +126,7 @@ class Worker:
         task = graph.tasks.get(lease.task_uuid)
         try:
             if task is None:
-                raise TaskFailure(FailureKind.CONFIG, "任务已下线")
+                raise TaskFailure(FailureKind.CONFIG, t("run.taskOffline"))
             await self._attempt(lease, task, graph)
         except LeaseLost:
             logger.warning("%s 已经被别人接走，结果作废", lease.tag)
@@ -157,7 +158,7 @@ class Worker:
             filled = await executor.fill(Work(task, lease, staging, progress))
         report, rows = await self._check(lease, task, graph, staging, filled)
         if report.blocked:
-            raise TaskFailure(FailureKind.CHECK, f"数据校验未通过，未发布：{report.describe()}")
+            raise TaskFailure(FailureKind.CHECK, t("check.blocked", problems=report.describe()))
         read = max(filled.source_rows) if filled.source_rows else None
         await self._queue.begin_publish(
             lease, rows_read=read, rows_written=rows, borrowed_from=filled.borrowed_from
@@ -168,7 +169,7 @@ class Worker:
         for w in report.warnings:
             await self._alerts.add(
                 AlertKind.FLUCTUATION,
-                f"{lease.biz_date} {w.message}，已照常发布",
+                t("alert.published", biz_date=lease.biz_date, message=w.message),
                 dedupe_key=f"{lease.tag}:{w.code}",
                 biz_date=lease.biz_date,
                 batch_uuid=lease.batch_uuid,
@@ -193,7 +194,9 @@ class Worker:
             for rule in self._catalog.definition(task.code).totals:
                 upstream = graph.by_code(rule.upstream)
                 if upstream is None:
-                    raise TaskFailure(FailureKind.CONFIG, f"总额对账依赖的 {rule.upstream} 不存在")
+                    raise TaskFailure(
+                        FailureKind.CONFIG, t("check.noUpstream", upstream=rule.upstream)
+                    )
                 totals.append((rule, upstream.table))
         return await self._releases.check(
             task.table,

@@ -4,6 +4,8 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from uuid import UUID
 
+from atlas_base import DEFAULT_TIMEZONE, SOURCE_LOCALE
+
 __all__ = ["HUMAN_CALLERS", "LEVEL_RANK", "Principal"]
 
 LEVEL_RANK = {"NONE": 0, "READ": 1, "WRITE": 2, "OWNER": 3}
@@ -18,6 +20,8 @@ class Principal:
     caller_app: str = "unknown"
     tenant_id: str | None = None
     name: str = ""
+    locale: str = SOURCE_LOCALE
+    timezone: str = DEFAULT_TIMEZONE
     operations: frozenset[str] = field(default_factory=frozenset)
     data_levels: Mapping[str, str] = field(default_factory=dict)
     data_check: Callable[[str, str], Awaitable[str]] | None = field(

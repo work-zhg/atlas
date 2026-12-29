@@ -7,6 +7,7 @@ from atlas_kmsclient import KmsClient, KmsError
 
 from ..channels import Credential
 from ..errors import Unavailable
+from ..i18n import t
 from .model import Bot
 
 __all__ = ["CredentialVault"]
@@ -21,7 +22,7 @@ class CredentialVault:
         try:
             return await self._kms.encrypt(self._key, json.dumps(dict(credential)))
         except KmsError as exc:
-            raise Unavailable("KMS_UNAVAILABLE", "密钥管理服务暂时无法访问，请稍后重试") from exc
+            raise Unavailable("KMS_UNAVAILABLE", t("bot.kmsUnavailable")) from exc
 
     async def open_many(self, ciphertexts: Iterable[str]) -> dict[str, Credential]:
         found = await self._kms.decrypt_many(ciphertexts)

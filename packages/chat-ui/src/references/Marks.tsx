@@ -1,7 +1,8 @@
+import { t } from "../i18n";
 import styles from "./references.module.css";
 import type { ChangedFile } from "./source";
 
-const WORDS: Partial<Record<ChangedFile["change"], string>> = { added: "新增", deleted: "删除", renamed: "重命名" };
+const WORDS: Partial<Record<ChangedFile["change"], string>> = { added: t("change.added"), deleted: t("change.deleted"), renamed: t("change.renamed") };
 
 export function Marks({ file: { change, added, removed } }: { file: ChangedFile }) {
   return (

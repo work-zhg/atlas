@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 import httpx
 from atlas_servicekit import observed_transport
 
+from ..i18n import t
 from .base import (
     ChannelUnavailable,
     Content,
@@ -29,7 +30,7 @@ from .spec import ChannelSpec, CredentialField
 __all__ = ["DINGTALK_GROUP", "FEISHU_GROUP", "WECOM_GROUP", "GroupKind", "GroupWebhookAdapter"]
 
 _URL, _SECRET = "url", "secret"
-_ONLY_SENDS = "群机器人只能发送消息"
+_ONLY_SENDS = t("group.onlySends")
 
 type Request = tuple[dict[str, str], dict[str, Any]]
 
@@ -58,12 +59,12 @@ class GroupWebhookAdapter:
         self._http = httpx.AsyncClient(
             timeout=timeout_s, transport=observed_transport(kind.code, transport)
         )
-        secret = CredentialField(_SECRET, "加签密钥", secret=True, required=False)
+        secret = CredentialField(_SECRET, t("group.secret"), secret=True, required=False)
         self._spec = ChannelSpec(
             code=kind.code,
             name=kind.name,
             fields=(
-                CredentialField(_URL, "Webhook 地址", secret=True),
+                CredentialField(_URL, t("group.url"), secret=True),
                 *((secret,) if kind.signed else ()),
             ),
             steps=kind.steps,
@@ -94,7 +95,7 @@ class GroupWebhookAdapter:
         except ValueError:
             known = False
         if not known:
-            raise CredentialRejected(f"Webhook 地址错误，请从{self._kind.name}的设置中复制")
+            raise CredentialRejected(t("group.badUrl", bot=self._kind.name))
 
     async def notify(
         self, credential: Credential, peers: Sequence[str], content: Content
@@ -104,13 +105,15 @@ class GroupWebhookAdapter:
         try:
             r = await self._http.post(url, json=body)
         except (httpx.ConnectError, httpx.ConnectTimeout):
-            return SendResult(SendOutcome.RETRY, reason=f"连接{self._kind.name}失败")
+            return SendResult(SendOutcome.RETRY, reason=t("group.unreachable", bot=self._kind.name))
         except httpx.HTTPError as exc:
-            return SendResult(SendOutcome.UNKNOWN, reason=f"发送中断（{type(exc).__name__}）")
+            return SendResult(
+                SendOutcome.UNKNOWN, reason=t("group.interrupted", name=type(exc).__name__)
+            )
         if r.status_code == 429 or r.status_code >= 500:
-            return SendResult(SendOutcome.RETRY, reason=f"渠道返回 {r.status_code}")
+            return SendResult(SendOutcome.RETRY, reason=t("group.status", status=r.status_code))
         if r.is_error:
-            return SendResult(SendOutcome.REJECTED, reason=f"渠道返回 {r.status_code}")
+            return SendResult(SendOutcome.REJECTED, reason=t("group.status", status=r.status_code))
         return self._said(r)
 
     def _said(self, r: httpx.Response) -> SendResult:
@@ -119,15 +122,13 @@ class GroupWebhookAdapter:
         except ValueError:
             reply = None
         if not isinstance(reply, dict):
-            return SendResult(
-                SendOutcome.REJECTED, reason="渠道返回的内容无法识别，请检查 Webhook 地址"
-            )
+            return SendResult(SendOutcome.REJECTED, reason=t("group.notJson"))
         code = reply.get("code", reply.get("errcode", 0))
         if not code:
             return SendResult(SendOutcome.SENT)
         said = str(reply.get("msg") or reply.get("errmsg") or "")[:200]
         outcome = SendOutcome.RETRY if code in self._kind.busy else SendOutcome.REJECTED
-        return SendResult(outcome, reason=f"渠道拒绝：{said}（{code}）")
+        return SendResult(outcome, reason=t("group.refused", said=said, code=code))
 
     async def send(self, credential: Credential, target: Target, content: Content) -> SendResult:
         return await self.notify(credential, [], content)
@@ -141,7 +142,7 @@ class GroupWebhookAdapter:
         raise ChannelUnavailable(_ONLY_SENDS)
 
     def normalize(self, raw: RawMessage) -> InboundContent:
-        raise ValueError(_ONLY_SENDS)
+        raise ValueError("群机器人只能发送消息")
 
     async def find(self, credential: Credential, phone: str) -> str | None:
         return None
@@ -211,12 +212,12 @@ def _feishu(content: Content, secret: str) -> Request:
 
 DINGTALK_GROUP = GroupKind(
     code="dingtalk_group",
-    name="钉钉群机器人",
+    name=t("group.dingtalk"),
     hosts=frozenset({"oapi.dingtalk.com"}),
     steps=(
-        "在钉钉群的「群设置 → 机器人」里添加「自定义」机器人",
-        "安全设置选择「加签」，复制以 SEC 开头的密钥",
-        "复制 Webhook 地址，和密钥一起填到这里",
+        t("group.dingtalkStepAdd"),
+        t("group.dingtalkStepSign"),
+        t("group.dingtalkStepUrl"),
     ),
     text_limit=5000,
     busy=frozenset({-1, 130101, 130102}),
@@ -225,9 +226,9 @@ DINGTALK_GROUP = GroupKind(
 
 WECOM_GROUP = GroupKind(
     code="wecom_group",
-    name="企业微信群机器人",
+    name=t("group.wecom"),
     hosts=frozenset({"qyapi.weixin.qq.com"}),
-    steps=("在企业微信群里添加群机器人", "复制机器人的 Webhook 地址，填到这里"),
+    steps=(t("group.wecomStepAdd"), t("group.wecomStepUrl")),
     text_limit=1000,
     busy=frozenset({-1, 45009}),
     compose=_wecom,
@@ -236,11 +237,11 @@ WECOM_GROUP = GroupKind(
 
 FEISHU_GROUP = GroupKind(
     code="feishu_group",
-    name="飞书群机器人",
+    name=t("group.feishu"),
     hosts=frozenset({"open.feishu.cn", "open.larksuite.com"}),
     steps=(
-        "在飞书群的「设置 → 群机器人」里添加「自定义机器人」",
-        "复制 Webhook 地址；启用了「签名校验」的，再复制密钥",
+        t("group.feishuStepAdd"),
+        t("group.feishuStepUrl"),
     ),
     text_limit=5000,
     busy=frozenset({9499, 11232}),

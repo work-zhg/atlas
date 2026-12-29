@@ -11,6 +11,7 @@ from ..bots import BotEvent, receive
 from ..deps import RedisDep, SessionDep, SettingsDep
 from ..device.registry import DeviceService
 from ..errors import Forbidden, InvalidPairingCode, Unauthorized
+from ..i18n import t
 
 router = APIRouter(prefix="/internal", tags=["internal"], include_in_schema=False)
 
@@ -33,7 +34,7 @@ async def redeem_pairing_code(
     service = DeviceService(session, redis=redis, pairing_ttl_s=settings.device_pairing_ttl_s)
     issued = await service.redeem(body.code, body.report)
     if issued is None:
-        raise InvalidPairingCode("配对码无效或已过期")
+        raise InvalidPairingCode(t("device.badPairingCode"))
     return JSONResponse(issued.to_json())
 
 
@@ -48,7 +49,7 @@ async def authenticate_device(
     """
     identity = await DeviceService(session).authenticate(body.token, body.report)
     if identity is None:
-        raise Unauthorized("设备令牌无效或设备已吊销")
+        raise Unauthorized(t("device.badToken"))
     return JSONResponse(identity.to_json())
 
 
@@ -56,9 +57,9 @@ async def authenticate_device(
 async def bot_event(body: BotEvent, session: SessionDep, request: Request) -> None:
     """存下就答：消息服务只等 5 秒，没答就会再送。处理在定时任务里（bots/jobs.py）。"""
     if request.headers.get("x-caller-app") != "message":
-        raise Forbidden("只有消息服务能调这个接口")
+        raise Forbidden(t("internal.messageServiceOnly"))
     tenant = parse_tenant(request.headers.get("x-tenant-id"))
     if tenant is None:
-        raise Unauthorized("请求头里要写 X-Tenant-Id")
+        raise Unauthorized(t("internal.tenantHeader"))
     TenantScope.bind(tenant)
     await receive(session, body)

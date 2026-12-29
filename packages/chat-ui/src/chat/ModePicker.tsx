@@ -3,6 +3,7 @@
 import { Icon } from "@atlas/ui";
 import { Dropdown } from "antd";
 
+import { t } from "../i18n";
 import type { ApprovalMode } from "../lib/events";
 import { APPROVAL_MODES, approvalMode } from "../lib/labels";
 import styles from "./chat.module.css";
@@ -40,7 +41,7 @@ export function ModePicker({
         })),
       }}
     >
-      <button type="button" className={styles.pill} disabled={disabled} title={current.hint} aria-label="执行前确认">
+      <button type="button" className={styles.pill} disabled={disabled} title={current.hint} aria-label={t("mode.pickerLabel")}>
         <Icon name="shield" size={14} />
         {current.label}
         <Icon name="down" size={13} />

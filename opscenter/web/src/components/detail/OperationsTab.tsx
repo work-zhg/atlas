@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Descriptions, Drawer, Tag, Timeline } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { SetupReport } from "@/components/setup";
 import { ACTION_LABEL, KIND_LABEL } from "@/lib/format";
 import type { Operation, SetupItem } from "@/lib/types";
@@ -13,17 +14,17 @@ import type { Operation, SetupItem } from "@/lib/types";
 type Step = Operation["steps"][number];
 
 function OperationTag({ op }: { op: Operation }) {
-  if (op.status === "DONE") return <Tag color="success">成功</Tag>;
-  if (op.status === "VOID") return <Tag>已取消</Tag>;
-  return op.stuck ? <Tag color="warning">重试中</Tag> : <Tag color="processing">进行中</Tag>;
+  if (op.status === "DONE") return <Tag color="success">{t("common.succeeded")}</Tag>;
+  if (op.status === "VOID") return <Tag>{t("common.canceled")}</Tag>;
+  return op.stuck ? <Tag color="warning">{t("operation.retrying")}</Tag> : <Tag color="processing">{t("common.inProgress")}</Tag>;
 }
 
 const STEP_COLOR: Record<Step["status"], string> = { DONE: "green", FAILED: "red", PENDING: "gray" };
 
 function stepNote(s: Step): string {
   if (s.status === "DONE") return dateTime(s.finished_at);
-  if (s.status === "FAILED") return `第 ${s.attempts} 次未成功，将于 ${dateTime(s.next_attempt_at)} 自动重试`;
-  return s.attempts ? "进行中" : "等待执行";
+  if (s.status === "FAILED") return t("operation.attempts", { count: s.attempts, time: dateTime(s.next_attempt_at) });
+  return s.attempts ? t("common.inProgress") : t("operation.waiting");
 }
 
 export function OperationsTab({ ops, admin, items }: { ops: Operation[]; admin: boolean; items?: SetupItem[] }) {
@@ -34,14 +35,14 @@ export function OperationsTab({ ops, admin, items }: { ops: Operation[]; admin: 
       <DataTable<Operation>
         rowKey="id"
         dataSource={ops}
-        empty="暂无操作记录"
+        empty={t("audit.none")}
         onOpen={(o) => setShown(o.id)}
         columns={[
-          { title: "操作", minWidth: 140, render: (_, o) => <b>{KIND_LABEL[o.kind]}</b> },
-          { title: "操作人", width: 140, render: (_, o) => o.requested_by ?? "—" },
-          { title: "开始时间", width: 190, render: (_, o) => dateTime(o.created_at) },
-          { title: "完成时间", width: 190, render: (_, o) => dateTime(o.finished_at) },
-          { title: "结果", width: 100, render: (_, o) => <OperationTag op={o} /> },
+          { title: t("common.actions"), minWidth: 140, render: (_, o) => <b>{KIND_LABEL[o.kind]}</b> },
+          { title: t("audit.actor"), width: 140, render: (_, o) => o.requested_by ?? "—" },
+          { title: t("operation.startedAt"), width: 190, render: (_, o) => dateTime(o.created_at) },
+          { title: t("audit.finishedAt"), width: 190, render: (_, o) => dateTime(o.finished_at) },
+          { title: t("common.result"), width: 100, render: (_, o) => <OperationTag op={o} /> },
         ]}
       />
       {op && <OperationDrawer op={op} admin={admin} items={items} onClose={() => setShown(null)} />}
@@ -66,7 +67,7 @@ function OperationDrawer({ op, admin, items, onClose }: { op: Operation; admin: 
         op.status === "RUNNING" &&
         op.stuck && (
           <Button disabled={!admin} title={admin ? undefined : NO_WRITE} onClick={() => void retry(op)}>
-            重试
+            {t("common.retry")}
           </Button>
         )
       }
@@ -76,9 +77,9 @@ function OperationDrawer({ op, admin, items, onClose }: { op: Operation; admin: 
         column={1}
         style={{ marginBottom: 20 }}
         items={[
-          { key: "by", label: "操作人", children: op.requested_by ?? "—" },
-          { key: "at", label: "开始时间", children: dateTime(op.created_at) },
-          ...(op.reason ? [{ key: "why", label: "原因", children: op.reason }] : []),
+          { key: "by", label: t("audit.actor"), children: op.requested_by ?? "—" },
+          { key: "at", label: t("operation.startedAt"), children: dateTime(op.created_at) },
+          ...(op.reason ? [{ key: "why", label: t("common.reason"), children: op.reason }] : []),
         ]}
       />
       <Timeline
@@ -105,7 +106,7 @@ export function useRetry() {
   return async (op: Operation) => {
     try {
       await api.post(`/operations/${op.id}/retry`);
-      message.success("正在重试");
+      message.success(t("operation.retryStarted"));
       await qc.invalidateQueries({ queryKey: ["tenant", op.tenant_id] });
     } catch (e) {
       message.error(errorText(e));

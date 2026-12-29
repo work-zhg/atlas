@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from uuid import UUID
 
+from atlas_base import load_text
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,9 +32,11 @@ class ConnectionRepository:
         if not ids:
             return {}
         rows = await self.session.execute(
-            select(Connection.conn_uuid, Connection.name).where(Connection.conn_uuid.in_(ids))
+            select(Connection.conn_uuid, Connection.name_text, Connection.name).where(
+                Connection.conn_uuid.in_(ids)
+            )
         )
-        return {conn_uuid: name for conn_uuid, name in rows}
+        return {uid: load_text(saved, name) or name for uid, saved, name in rows}
 
     async def by_name(self, name: str) -> Connection | None:
         return await self.session.scalar(

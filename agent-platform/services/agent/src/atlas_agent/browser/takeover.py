@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from atlas_base import said
 from atlas_engine.contracts import TakeoverLogin
 from atlas_engine.runtime import TakeoverAsk
 
@@ -12,6 +13,7 @@ from ..db.models import Approval, Run, Thread
 from ..db.session import fetch_one
 from ..device.gateway import GatewayUnavailable
 from ..errors import Conflict, Forbidden, NotFound
+from ..i18n import t
 from ..sandbox.base.lifecycle.runtime import SandboxGone
 from .daemon import DaemonClient, DaemonError
 from .device import DeviceBrowserHost, on_device
@@ -56,9 +58,9 @@ class Takeover:
 class TakeoverPolicy:
     def may_handle(self, takeover: Takeover, user: UUID) -> None:
         if not takeover.owned_by(user):
-            raise Forbidden("只有会话的创建人能处理接管：浏览器里是他的登录")
+            raise Forbidden(t("takeover.creatorOnly"))
         if not takeover.pending():
-            raise Conflict("这次接管已经处理过或已失效", approval_id=str(takeover.id))
+            raise Conflict(t("takeover.settled"), approval_id=str(takeover.id))
 
 
 class LoginCapture:
@@ -71,7 +73,7 @@ class LoginCapture:
         try:
             ref = await hosts.current(thread)
             if ref is None:
-                raise BrowserUnavailable("浏览器已经不在了")
+                raise BrowserUnavailable(t("browser.gone"))
             captured = await self._daemon.takeover_close(ref, str(takeover.id))
             sites = captured.sites()
             if sites:
@@ -110,7 +112,7 @@ class TakeoverDesk:
     async def get(self, approval_id: UUID) -> Takeover:
         approval = await self._approvals.get(approval_id)
         if approval is None or approval.kind != "takeover":
-            raise NotFound("接管不存在", approval_id=str(approval_id))
+            raise NotFound(t("takeover.missing"), approval_id=str(approval_id))
         run = await fetch_one(self._session, Run, Run.run_uuid == approval.run_uuid)
         thread = (
             await fetch_one(self._session, Thread, Thread.thread_uuid == run.thread_uuid)
@@ -118,7 +120,7 @@ class TakeoverDesk:
             else None
         )
         if run is None or thread is None:
-            raise NotFound("接管所在的会话不在了", approval_id=str(approval_id))
+            raise NotFound(t("takeover.chatGone"), approval_id=str(approval_id))
         return Takeover(approval, run, thread)
 
     async def open(self, user: UUID, approval_id: UUID) -> Takeover:
@@ -128,7 +130,7 @@ class TakeoverDesk:
             await self._open_on_device(takeover)
             return takeover
         if self._hosts is None or self._daemon is None:
-            raise TakeoverUnavailable("这个部署没有开浏览器能力", approval_id=str(approval_id))
+            raise TakeoverUnavailable(t("browser.disabled"), approval_id=str(approval_id))
         spec = await spec_of_thread(self._session, takeover.thread, takeover.run.agent_version_uuid)
         try:
             ref = await self._hosts.ensure(takeover.thread, spec)
@@ -136,27 +138,27 @@ class TakeoverDesk:
                 ref, str(takeover.id), takeover.ask.url, screen=screen_of(takeover.thread)
             )
         except (BrowserUnavailable, DaemonError, SandboxGone) as exc:
-            raise TakeoverUnavailable(f"打不开接管：{exc}", approval_id=str(approval_id)) from exc
+            raise TakeoverUnavailable(
+                t("takeover.cantOpen", exc=exc), approval_id=str(approval_id)
+            ) from exc
         except Exception as exc:
             logger.warning("打开接管 %s 失败", approval_id, exc_info=True)
             raise TakeoverUnavailable(
-                f"打不开接管：浏览器起不来（{exc}）", approval_id=str(approval_id)
+                t("takeover.browserFailed", exc=exc), approval_id=str(approval_id)
             ) from exc
         return takeover
 
     async def _open_on_device(self, takeover: Takeover) -> None:
         if self._device is None:
-            raise TakeoverUnavailable(
-                "这个部署没有设备网关，打不开电脑上的浏览器", approval_id=str(takeover.id)
-            )
+            raise TakeoverUnavailable(t("takeover.noGateway"), approval_id=str(takeover.id))
         try:
             await self._device.open_takeover(takeover.thread, str(takeover.id), takeover.ask.url)
         except BrowserUnavailable as exc:
-            raise TakeoverUnavailable(str(exc), approval_id=str(takeover.id)) from exc
+            raise TakeoverUnavailable(said(exc), approval_id=str(takeover.id)) from exc
         except GatewayUnavailable as exc:
             logger.warning("打开接管 %s 时设备网关不可用：%s", takeover.id, exc)
             raise TakeoverUnavailable(
-                "打不开接管：连不上设备网关，稍后再试", approval_id=str(takeover.id)
+                t("takeover.gatewayDown"), approval_id=str(takeover.id)
             ) from exc
 
     async def hand_back(self, user: UUID, approval_id: UUID, note: str | None) -> dict[str, Any]:
@@ -167,7 +169,7 @@ class TakeoverDesk:
             await self._approvals.decide_takeover(approval_id, "approved", by=user, note=note)
             return {"decision": "approved", "login": None}
         if self._capture is None or self._hosts is None:
-            raise TakeoverUnavailable("这个部署没有开浏览器能力", approval_id=str(approval_id))
+            raise TakeoverUnavailable(t("browser.disabled"), approval_id=str(approval_id))
         login = await self._capture.capture(takeover, self._hosts)
         await self._approvals.decide_takeover(
             approval_id, "approved", by=user, note=note, login=dict(login)

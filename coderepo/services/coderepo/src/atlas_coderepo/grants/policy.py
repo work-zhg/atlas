@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from ..access import Level
 from ..accounts import Account, LinkState
 from ..errors import Forbidden, Invalid
+from ..i18n import t
 from ..instances import CodeHost, ProjectRef
 from .roles import RoleSet
 
@@ -28,18 +29,18 @@ class ManageDecision:
         if not self.can_manage:
             raise Forbidden(
                 "PROJECT_MANAGE_FORBIDDEN",
-                f"管理这个项目的成员要实例读写权限，或者在项目上是{roles.manage_role().name}以上",
+                t("grant.needManage", name=roles.manage_role().name),
                 my_role=self.my_role,
             )
 
     def require_grantable(self, roles: RoleSet, role: str) -> None:
         r = roles.get(role)
         if not r.grantable or roles.rank(role) < 0:
-            raise Invalid("ROLE_NOT_GRANTABLE", f"不能授这个角色：{role}")
+            raise Invalid("ROLE_NOT_GRANTABLE", t("grant.roleNotAllowed", role=role))
         if roles.rank(role) > roles.rank(self.max_role):
             raise Forbidden(
                 "ROLE_TOO_HIGH",
-                f"授出的角色不能高于你自己（你最多能授{roles.get(self.max_role or '').name}）",
+                t("grant.roleTooHigh", name=roles.get(self.max_role or "").name),
                 max_role=self.max_role,
             )
 

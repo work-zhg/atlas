@@ -8,6 +8,7 @@ from atlas_base import utcnow
 
 from ..db.models import Entry, MemoryInstance, Topic
 from ..errors import Conflict, Invalid, NotFound
+from ..i18n import t
 from .journal import ChangeJournal, ChangeRecord
 from .latest_wins import LatestWins
 from .repository import ContentRepository
@@ -76,7 +77,9 @@ class ContentService:
     ) -> Topic:
         check_topic_code(code)
         if (existing := await self._repo.active_topic(inst, code)) is not None:
-            raise Conflict(f"主题 {code} 已存在", code="TOPIC_EXISTS", topic=topic_view(existing))
+            raise Conflict(
+                t("topic.exists", code=code), code="TOPIC_EXISTS", topic=topic_view(existing)
+            )
         topic = _new_topic(inst, code, description, attrs, inst.next_version())
         await self._repo.save(topic)
         return topic
@@ -97,7 +100,7 @@ class ContentService:
     async def delete_topic(self, inst: MemoryInstance, code: str) -> None:
         topic = await self._repo.require_topic(inst, code)
         if topic.entry_count:
-            raise Conflict(f"主题 {code} 里还有 {topic.entry_count} 条有效条目，不能删除")
+            raise Conflict(t("topic.notEmpty", code=code, count=topic.entry_count))
         topic.retire()
         await self._versioning.touch(inst, [topic], recount=False)
 
@@ -172,12 +175,12 @@ class ContentService:
         self, inst: MemoryInstance, numbers: list[int], to_code: str
     ) -> list[TopicChange]:
         if not numbers:
-            raise Invalid("至少给出一条条目")
+            raise Invalid(t("entry.noneGiven"))
         target = await self._repo.require_topic(inst, to_code)
         entries = await self._repo.entries(inst, numbers)
         for e in entries:
             if e.status != "active":
-                raise Conflict(f"条目 #{e.number} 已删除，不能移动", code="ENTRY_NOT_ACTIVE")
+                raise Conflict(t("entry.cannotMove", number=e.number), code="ENTRY_NOT_ACTIVE")
         sources = await self._repo.topics(inst, [e.topic_uuid for e in entries])
         for e in entries:
             e.move_to(target)
@@ -240,7 +243,7 @@ class ContentService:
 
     async def detail(self, inst: MemoryInstance | None, number: int) -> EntryChainOut:
         if inst is None:
-            raise NotFound(f"条目 #{number} 不存在", code="ENTRY_NOT_FOUND")
+            raise NotFound(t("entry.notFound", number=number), code="ENTRY_NOT_FOUND")
         entry, chain = await self._chain.component(inst, number)
         topics = await self._repo.topics(inst, [e.topic_uuid for e in chain])
         codes = {t.uuid: t.code for t in topics}

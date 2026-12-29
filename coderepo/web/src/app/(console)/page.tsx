@@ -1,10 +1,11 @@
 "use client";
 
-import { ErrorBox, Icon } from "@atlas/ui";
+import { ErrorBox, Icon, Rich } from "@atlas/ui";
 import { Button, Spin } from "antd";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { t } from "@/i18n";
 import { ConnectModal } from "@/components/ConnectModal";
 import { useInstances, useMe } from "@/lib/session";
 
@@ -24,16 +25,15 @@ export default function Home() {
   return (
     <div className="cr-empty">
       <Icon name="server" size={36} style={{ color: "var(--fg-4)" }} />
-      <h2>还没有接入代码托管实例</h2>
-      <p className="cr-sm">接入公司 GitLab、GitHub 组织或 Gitea 后，就能在这里管理账号、公钥和项目权限</p>
+      <h2>{t("instance.none")}</h2>
+      <p className="cr-sm">{t("instance.about")}</p>
       {me?.can_connect ? (
         <Button type="primary" onClick={() => setConnecting(true)}>
-          接入实例
+          {t("instance.connect")}
         </Button>
       ) : (
         <p className="cr-sm">
-          接入实例要有「全部代码仓库实例」的读写权限。企业管理员可以到<a href="/uc-ui/perm/data">用户中心的「权限」→「数据」</a>
-          里授权，也可以给自己加；其他人请联系企业管理员
+          <Rich>{t.rich("instance.needAccess", { a: (said) => <a href="/uc-ui/perm/data">{said}</a> })}</Rich>
         </p>
       )}
       <ConnectModal

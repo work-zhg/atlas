@@ -474,6 +474,12 @@
           "type": "varchar(300)"
         },
         {
+          "name": "text_text",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "text 的词条和变量，按看的人的语言重新拼出来。空就显示 text 的原文"
+        },
+        {
           "name": "link",
           "type": "varchar(300)",
           "description": "前端路由，如 #/flows/{流程}/n/{节点}"

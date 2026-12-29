@@ -17,6 +17,7 @@ function _M.init(path)
   settings = s
   require("atlas_gw.ban").init(s.ban)
   require("atlas_gw.keyring").init(s.jwks)
+  require("atlas_gw.locale").init(s.locales, s.texts)
   require("atlas_gw.access")
   require("atlas_gw.admin")
 end

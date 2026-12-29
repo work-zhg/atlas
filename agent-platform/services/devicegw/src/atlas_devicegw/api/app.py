@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from ..binding import SessionGrantOut, Upstream
 from ..capability import CapabilityProxy, SessionRegistry
 from ..errors import CATALOG
+from ..i18n import t
 from ..link import AuthUnavailable, DeviceAuth, LinkServer
 from ..params import gateway_config, params_engine
 from ..relay import BrowserRelay, FileRelay, FileRequest, HostRelay, ViewRelay
@@ -55,7 +56,7 @@ class PresenceIn(BaseModel):
 
 
 class DisconnectIn(BaseModel):
-    reason: str = "设备已吊销"
+    reason: str = ""
 
 
 _BROWSER_OPS = r"^(takeover\.open|takeover\.close|clipboard\.set|clipboard\.get|status)$"
@@ -161,9 +162,9 @@ def create_app(
         try:
             issued = await request.app.state.links.pair(body.code.strip().upper(), body.report)
         except AuthUnavailable:
-            return ErrorBody.new("UNAVAILABLE", "平台暂时不可用，稍后再试").response(503)
+            return ErrorBody.new("UNAVAILABLE", t("platform.unavailable")).response(503)
         if issued is None:
-            refused = "配对码无效或已过期，请在网页上重新获取"
+            refused = t("pair.badCode")
             return ErrorBody.new("INVALID_CODE", refused).response(400)
         return JSONResponse(issued)
 
@@ -183,7 +184,7 @@ def create_app(
         token = settings.internal_token
         given = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
         if token and not hmac.compare_digest(given.encode(), token.encode()):
-            raise HTTPException(401, "缺少或错误的服务令牌")
+            raise HTTPException(401, t("access.badServiceToken"))
 
     internal = [Depends(internal_only)]
 
@@ -197,7 +198,7 @@ def create_app(
         """上一版 Agent 服务还在用（滚动发布时新旧同时在跑）：下一版删。"""
         found = await request.app.state.links.presence([device])
         if device not in found:
-            return ErrorBody.new("DEVICE_OFFLINE", "设备不在线").response(404)
+            return ErrorBody.new("DEVICE_OFFLINE", t("device.offline")).response(404)
         return JSONResponse(found[device].to_json())
 
     @app.post("/internal/devices/{device}/disconnect", dependencies=internal)

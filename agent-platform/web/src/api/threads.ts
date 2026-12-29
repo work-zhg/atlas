@@ -8,6 +8,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
+import { t } from "@/i18n";
 import { http } from "@/lib/http";
 import { qk } from "./keys";
 import type {
@@ -91,7 +92,7 @@ export function previewFileUrl(baseUrl: string, path: string): string {
 
 export class PreviewFetchError extends Error {
   constructor(readonly status: number) {
-    super(status === 410 ? "预览已过期" : status === 404 ? "文件已不存在" : `读取失败（${status}）`);
+    super(status === 410 ? t("file.previewExpired") : status === 404 ? t("file.gone") : t("file.readFailedStatus", { status }));
   }
 }
 
@@ -126,11 +127,11 @@ export async function uploadThreadFile(threadId: string, file: File): Promise<st
     return (await http.putFile(`/v1/threads/${threadId}/files`, file, query)).path;
   } catch (e) {
     if (!(e instanceof ApiError)) throw e;
-    throw new ApiError(e.status, e.code, `「${file.name}」上传失败：${e.message}`, e.details, e.requestId);
+    throw new ApiError(e.status, e.code, t("file.uploadFailed", { name: file.name, message: e.message }), e.details, e.requestId);
   }
 }
 
 export function withAttachments(text: string, paths: string[]): string {
   if (paths.length === 0) return text;
-  return `${text}\n\n附件：\n${paths.map((p) => `- ${p}`).join("\n")}`;
+  return t("chat.withAttachments", { text, paths: paths.map((p) => `- ${p}`).join("\n") });
 }

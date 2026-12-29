@@ -6,7 +6,7 @@ from collections.abc import Iterable, Sequence
 from typing import Any, NotRequired, TypedDict
 from uuid import UUID
 
-from atlas_base import iso
+from atlas_base import iso, localize
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,9 +15,10 @@ from ..common import GrantedOut, Page
 from ..db.models import App, Dept, Grant, Position, PositionRole, Role, User
 from ..directory.subjects import SubjectResolver, path_uuids
 from ..errors import Invalid, NotFound
+from ..i18n import t
 from ..kernel.audit import Actor, record
 from ..states import GrantKind, Status, SubjectType
-from .effective import EffectivePermissions
+from .effective import EffectivePermissions, dept_source
 from .super_admin import SuperAdminGuard
 
 __all__ = ["GrantService"]
@@ -113,7 +114,7 @@ class GrantService:
             await self.session.execute(select(Grant).where(Grant.uuid == uuid))
         ).scalar_one_or_none()
         if g is None:
-            raise NotFound("GRANT_NOT_FOUND", "授权不存在")
+            raise NotFound("GRANT_NOT_FOUND", t("grant.notFound"))
         return g
 
     async def describe(self, grants: list[Grant]) -> list[GrantOut]:
@@ -128,7 +129,7 @@ class GrantService:
             if role_ids
             else {}
         )
-        apps = {a.uuid: a.name for a in await self.session.scalars(select(App))}
+        apps = {a.uuid: a.said("name") for a in await self.session.scalars(select(App))}
         positions = (
             {
                 p.uuid: p
@@ -163,7 +164,7 @@ class GrantService:
                 r = roles[g.role_uuid]  # type: ignore[index]
                 target = {
                     "id": str(r.uuid),
-                    "name": r.name,
+                    "name": r.said("name"),
                     "code": r.code,
                     "app": apps.get(r.app_uuid),
                 }
@@ -255,7 +256,7 @@ class GrantService:
                 await self.session.execute(select(User).where(User.uuid == uuid))
             ).scalar_one_or_none()
             if user is None:
-                raise NotFound("USER_NOT_FOUND", "用户不存在")
+                raise NotFound("USER_NOT_FOUND", t("user.notFound"))
             own = list(await self.session.scalars(select(Grant).where(Grant.user_uuid == uuid)))
             inherited = []
             if user.dept_uuid is not None:
@@ -270,7 +271,7 @@ class GrantService:
                 await self.session.execute(select(Dept).where(Dept.uuid == uuid))
             ).scalar_one_or_none()
             if dept is None:
-                raise NotFound("DEPT_NOT_FOUND", "部门不存在")
+                raise NotFound("DEPT_NOT_FOUND", t("dept.notFound"))
             own = list(await self.session.scalars(select(Grant).where(Grant.dept_uuid == uuid)))
             anc = path_uuids(dept.path)[:-1]
             inherited = (
@@ -283,7 +284,7 @@ class GrantService:
                 else []
             )
         else:
-            raise Invalid("VALIDATION_FAILED", "授权对象类型只能是 user 或 dept")
+            raise Invalid("VALIDATION_FAILED", t("grant.subjectTypeInvalid"))
         rows = await self.describe([*own, *inherited])
         return {"own": rows[: len(own)], "inherited": rows[len(own) :]}
 
@@ -291,7 +292,7 @@ class GrantService:
         self, kind: str, targets: Sequence[Any], subjects: Sequence[tuple[str, UUID]]
     ) -> builtins.list[str]:
         if any(st not in SubjectType for st, _ in subjects):
-            raise Invalid("VALIDATION_FAILED", "授权对象类型只能是 user 或 dept")
+            raise Invalid("VALIDATION_FAILED", t("grant.subjectTypeInvalid"))
         user_ids = {sid for st, sid in subjects if st == SubjectType.USER}
         dept_ids = {sid for st, sid in subjects if st == SubjectType.DEPT}
         users = (
@@ -309,12 +310,12 @@ class GrantService:
             )
             depts = dict(rows.tuples().all())
         if len(users) != len(user_ids):
-            raise Invalid("SUBJECT_NOT_FOUND", "用户不存在")
+            raise Invalid("SUBJECT_NOT_FOUND", t("user.notFound"))
         if len(depts) != len(dept_ids):
-            raise Invalid("SUBJECT_NOT_FOUND", "部门不存在")
+            raise Invalid("SUBJECT_NOT_FOUND", t("dept.notFound"))
         disabled = [u.name for u in users.values() if u.status == Status.DISABLED]
         if disabled:
-            raise Invalid("USER_DISABLED", f"不能授权给已停用的用户：{'、'.join(disabled)}")
+            raise Invalid("USER_DISABLED", t("grant.usersDisabled", disabled=list(disabled)))
         digital = [u.name for u in users.values() if u.is_digital]
         if digital:
             await self._check_digital_targets(kind, targets, digital)
@@ -342,7 +343,7 @@ class GrantService:
         if hit:
             raise Invalid(
                 "DIGITAL_NOT_ALLOWED",
-                f"用户中心的角色不能授给数字员工：{'、'.join(digital)}",
+                t("grant.notForDigital", digital=list(digital)),
             )
 
     async def add(
@@ -353,9 +354,9 @@ class GrantService:
         include_sub: bool,
     ) -> GrantedOut:
         if kind not in ("role", "position"):
-            raise Invalid("VALIDATION_FAILED", "授权内容只能是 role 或 position")
+            raise Invalid("VALIDATION_FAILED", t("grant.targetTypeInvalid"))
         if not target_uuids or not subjects:
-            raise Invalid("VALIDATION_FAILED", "请选择授权内容与授权对象")
+            raise Invalid("VALIDATION_FAILED", t("grant.chooseBoth"))
         rows: Iterable[Role | Position] = (
             await self.session.scalars(select(Role).where(Role.uuid.in_(target_uuids)))
             if kind == GrantKind.ROLE
@@ -363,7 +364,7 @@ class GrantService:
         )
         targets = {t.uuid: t for t in rows}
         if len(targets) != len(set(target_uuids)):
-            raise Invalid("TARGET_NOT_FOUND", "岗位或角色不存在")
+            raise Invalid("TARGET_NOT_FOUND", t("grant.targetNotFound"))
         names = await self._check_subjects(kind, list(targets.values()), subjects)
         added = updated = 0
         col = Grant.role_uuid if kind == GrantKind.ROLE else Grant.position_uuid
@@ -464,7 +465,7 @@ class GrantService:
     async def set_include_sub(self, uuid: UUID, include_sub: bool) -> Grant:
         g = await self.get(uuid)
         if g.subject_type != SubjectType.DEPT:
-            raise Invalid("VALIDATION_FAILED", "只有部门授权可以设置「含下级」")
+            raise Invalid("VALIDATION_FAILED", t("grant.onlyDeptWithSub"))
         async with self.guard.protect():
             g.include_sub = include_sub
         record(
@@ -545,13 +546,13 @@ class GrantService:
             sources: list[str] = []
             for g in mapping[u.uuid]:
                 if g.position_uuid is not None:
-                    sources.append(f"岗位：{positions.get(g.position_uuid)}")
-                elif g.dept_uuid is not None:
                     sources.append(
-                        f"部门：{depts[g.dept_uuid].name}{'（含下级）' if g.include_sub else ''}"
+                        localize(t("source.position", name=positions.get(g.position_uuid) or ""))
                     )
+                elif g.dept_uuid is not None:
+                    sources.append(localize(dept_source(depts[g.dept_uuid].name, g.include_sub)))
                 else:
-                    sources.append("直接授权")
+                    sources.append(localize(t("source.direct")))
             out.append(
                 {
                     "user": {
@@ -560,7 +561,7 @@ class GrantService:
                         "account": u.account,
                         "status": Status(u.status),
                     },
-                    "dept": depts[u.dept_uuid].name if u.dept_uuid else "数字员工",
+                    "dept": depts[u.dept_uuid].name if u.dept_uuid else localize(t("digital.name")),
                     "sources": sorted(set(sources)),
                 }
             )

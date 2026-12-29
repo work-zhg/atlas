@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useElapsed } from "@atlas/chat-ui/src/lib/elapsed";
 import { thinkingDuration } from "@atlas/chat-ui/src/lib/format";
 import type { ThinkingBlock as Block } from "@atlas/chat-ui/src/lib/run-reducer";
+import { t } from "@/i18n";
 import { Icon, Spin } from "@/components/ui";
 import { C, F } from "@/theme";
 
@@ -20,13 +21,13 @@ export function ThinkingBlock({ block, live }: { block: Block; live: boolean }) 
   }, [active]);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
 
-  const title = active ? `正在思考… ${seconds(elapsed)} 秒` : `已思考 ${thinkingDuration(block.durationMs)}`;
+  const title = active ? t("thinking.activeFor", { elapsed: seconds(elapsed) }) : t("thinking.done", { duration: thinkingDuration(block.durationMs) });
   const icon = active ? <Spin /> : <Icon name="spark" size={15} color={C.ink4} />;
   if (!hasText) {
     return (
       <View style={s.head}>
         {icon}
-        <Text style={s.title}>{block.redacted ? `${title}（模型没有给出思考内容）` : title}</Text>
+        <Text style={s.title}>{block.redacted ? t("thinking.redacted", { title }) : title}</Text>
       </View>
     );
   }
@@ -67,8 +68,8 @@ export function ThinkingWait({ sinceMs, thinkingOff }: { sinceMs: number; thinki
     <View style={s.head}>
       <Spin />
       <Text style={s.title}>
-        {thinkingOff ? "正在生成…" : "正在思考…"}
-        {secs >= 1 ? ` ${secs} 秒` : ""}
+        {thinkingOff ? t("thinking.generating") : t("thinking.active")}
+        {secs >= 1 ? t("thinking.seconds", { secs }) : ""}
       </Text>
     </View>
   );

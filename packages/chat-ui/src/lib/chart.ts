@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import type { ChartSnapshot } from "./events";
 import type { ToolCall } from "./run-reducer";
 
@@ -19,16 +20,16 @@ export type ChartKind = (typeof CHART_KINDS)[number];
 const KNOWN_VERSIONS = new Set(["2.6"]);
 
 const KIND_LABEL: Record<ChartKind, string> = {
-  Line: "折线图",
-  Area: "面积图",
-  Column: "柱状图",
-  Bar: "条形图",
-  Pie: "饼图",
-  Scatter: "散点图",
-  DualAxes: "双轴图",
-  Funnel: "漏斗图",
-  Radar: "雷达图",
-  Heatmap: "热力图",
+  Line: t("chartKind.line"),
+  Area: t("chartKind.area"),
+  Column: t("chartKind.column"),
+  Bar: t("chartKind.bar"),
+  Pie: t("chartKind.pie"),
+  Scatter: t("chartKind.scatter"),
+  DualAxes: t("chartKind.dualAxes"),
+  Funnel: t("chartKind.funnel"),
+  Radar: t("chartKind.radar"),
+  Heatmap: t("chartKind.heatmap"),
 };
 
 export function chartOf(call: ToolCall): ChartSnapshot | null {
@@ -37,7 +38,7 @@ export function chartOf(call: ToolCall): ChartSnapshot | null {
 }
 
 export function chartLabel(chart: Pick<ChartSnapshot, "kind">): string {
-  return KIND_LABEL[chart.kind as ChartKind] ?? "图表";
+  return KIND_LABEL[chart.kind as ChartKind] ?? t("chartKind.other");
 }
 
 export function chartTitle(chart: Pick<ChartSnapshot, "kind" | "title">): string {
@@ -45,9 +46,9 @@ export function chartTitle(chart: Pick<ChartSnapshot, "kind" | "title">): string
 }
 
 export function cannotDraw(chart: ChartSnapshot): string | null {
-  if (!CHART_KINDS.includes(chart.kind as ChartKind)) return `不认识的图表类型 ${chart.kind}`;
-  if (!KNOWN_VERSIONS.has(chart.catalog_version)) return "这张图的格式这一版界面还不认识";
-  if (!Array.isArray(chart.config?.data)) return "这张图没有数据";
+  if (!CHART_KINDS.includes(chart.kind as ChartKind)) return t("chart.unknownKind", { kind: chart.kind });
+  if (!KNOWN_VERSIONS.has(chart.catalog_version)) return t("chart.unknownFormat");
+  if (!Array.isArray(chart.config?.data)) return t("chart.noData");
   return null;
 }
 

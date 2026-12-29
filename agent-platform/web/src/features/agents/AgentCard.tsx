@@ -4,6 +4,7 @@ import { errorText, Icon, ItemCard, RowActions } from "@atlas/ui";
 import { App as AntdApp, Button, Tag, Tooltip } from "antd";
 import { useRouter } from "next/navigation";
 
+import { t } from "@/i18n";
 import { useCreateAgent, useSetAgentStatus, useSetDefaultAgent } from "@/api/agents";
 import type { Agent } from "@/api/types";
 import { http } from "@/lib/http";
@@ -37,20 +38,20 @@ export function AgentCard({
   const createAgent = useCreateAgent();
   const editable = canEditAgent(agent);
   const owner = agent.my_level === "OWNER";
-  const who = agent.mine ? "我创建的" : (agent.owner_name ?? "共享给我的");
+  const who = agent.mine ? t("agent.createdByMe") : (agent.owner_name ?? t("agent.sharedWithMe"));
 
   const duplicate = async () => {
     try {
       const src = await http.get(`/v1/agents/${agent.id}`);
       const copy = await createAgent.mutateAsync({
         slug: newSlug("agent"),
-        name: `${agent.name} 副本`,
+        name: t("agent.copyName", { name: agent.name }),
         description: agent.description,
         avatar_key: agent.avatar_key,
         spec: src.spec as never,
         auth_subject: "user",
       });
-      message.success("已复制为新的智能体（草稿）");
+      message.success(t("agent.duplicated"));
       router.push(`/agents/${copy.id}`);
     } catch (e) {
       message.error(errorText(e));
@@ -59,17 +60,17 @@ export function AgentCard({
 
   const archive = () =>
     modal.confirm({
-      title: `归档「${agent.name}」？`,
-      content: "归档后不能再发起新对话，已有的对话仍然保留。可以随时在「已归档」里恢复。",
-      okText: "归档",
+      title: t("common.confirmArchive", { name: agent.name }),
+      content: t("agent.archiveHint"),
+      okText: t("common.archive"),
       okButtonProps: { danger: true },
-      cancelText: "取消",
-      onOk: () => setStatus.mutateAsync("archived").then(() => message.success("已归档")),
+      cancelText: t("common.cancel"),
+      onOk: () => setStatus.mutateAsync("archived").then(() => message.success(t("agent.archived"))),
     });
 
   const makeDefault = () =>
     setDefault.mutate(agent.id, {
-      onSuccess: () => message.success("已设为默认智能体"),
+      onSuccess: () => message.success(t("agent.madeDefault")),
       onError: (e) => message.error(errorText(e)),
     });
 
@@ -84,26 +85,26 @@ export function AgentCard({
       title={agent.name}
       tags={
         <>
-          {isDefault && <Tag color="processing">默认</Tag>}
-          {agent.status === "draft" && <Tag color="warning">草稿</Tag>}
+          {isDefault && <Tag color="processing">{t("agent.default")}</Tag>}
+          {agent.status === "draft" && <Tag color="warning">{t("common.draft")}</Tag>}
           {agent.kind === "cli" && <Tag color="blue">Claude Code</Tag>}
           {agent.placement === "device" && (
-            <Tag color="green" title="在使用者自己的电脑上运行">
-              本机
+            <Tag color="green" title={t("agent.localHint")}>
+              {t("agent.local")}
             </Tag>
           )}
         </>
       }
       sub={who}
-      desc={agent.description || "（没有描述）"}
+      desc={agent.description || t("common.noDescription")}
       onOpen={archivedView ? undefined : open}
       foot={
         archivedView ? (
-          `归档于 ${relativeTime(agent.updated_at)}`
+          t("agent.archivedAt", { time: relativeTime(agent.updated_at) })
         ) : (
           <>
             <Icon name="clock" size={13} />
-            {agent.last_used_at ? `最近使用 ${relativeTime(agent.last_used_at)}` : "还没用过"}
+            {agent.last_used_at ? t("agent.lastUsed", { time: relativeTime(agent.last_used_at) }) : t("agent.neverUsed")}
           </>
         )
       }
@@ -113,14 +114,14 @@ export function AgentCard({
             <Button
               size="small"
               loading={setStatus.isPending}
-              onClick={() => setStatus.mutate("enabled", { onSuccess: () => message.success("已恢复") })}
+              onClick={() => setStatus.mutate("enabled", { onSuccess: () => message.success(t("agent.restored")) })}
             >
-              恢复
+              {t("memoryOp.restore")}
             </Button>
           )
         ) : (
           <>
-            <Tooltip title={agent.status === "draft" ? "发布后才能对话" : undefined}>
+            <Tooltip title={agent.status === "draft" ? t("agent.publishFirst") : undefined}>
               <Button
                 size="small"
                 type="primary"
@@ -128,15 +129,15 @@ export function AgentCard({
                 disabled={agent.status !== "enabled"}
                 onClick={() => router.push(`/?agent=${agent.id}`)}
               >
-                对话
+                {t("agent.chat")}
               </Button>
             </Tooltip>
             <RowActions
               items={[
-                editable && { key: "edit", label: "编辑", onClick: () => router.push(`/agents/${agent.id}`) },
-                { key: "dup", label: "复制为新智能体", onClick: () => void duplicate() },
-                isAdmin && agent.status === "enabled" && !isDefault && { key: "default", label: "设为默认智能体", onClick: makeDefault },
-                owner && { key: "archive", label: "归档", danger: true, onClick: archive },
+                editable && { key: "edit", label: t("common.edit"), onClick: () => router.push(`/agents/${agent.id}`) },
+                { key: "dup", label: t("agent.duplicate"), onClick: () => void duplicate() },
+                isAdmin && agent.status === "enabled" && !isDefault && { key: "default", label: t("agent.makeDefault"), onClick: makeDefault },
+                owner && { key: "archive", label: t("common.archive"), danger: true, onClick: archive },
               ]}
             />
           </>

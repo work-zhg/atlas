@@ -4,15 +4,16 @@ import { dateTime } from "@atlas/ops-ui";
 import { DataTable, NameCell, RowActions, usePaging } from "@atlas/ui";
 import { Drawer, Tag } from "antd";
 
+import { t } from "@/i18n";
 import { useCan } from "@/lib/api";
 import { type Backfill, useBackfills, useTables } from "@/lib/pipeline";
 
 import { useStopBackfill } from "./useStopBackfill";
 
 const STATUS: Record<Backfill["status"], [string, string]> = {
-  running: ["运行中", "processing"],
-  done: ["成功", "success"],
-  cancelled: ["已停止", "default"],
+  running: [t("common.running"), "processing"],
+  done: [t("common.succeeded"), "success"],
+  cancelled: [t("run.stopped"), "default"],
 };
 
 export function BackfillsDrawer({ onClose }: { onClose: () => void }) {
@@ -24,7 +25,7 @@ export function BackfillsDrawer({ onClose }: { onClose: () => void }) {
   const title = (code: string) => tables.find((t) => t.code === code)?.title ?? code;
 
   return (
-    <Drawer open width={960} title="补数记录" onClose={onClose}>
+    <Drawer open width={960} title={t("backfill.title")} onClose={onClose}>
       <DataTable<Backfill>
         inset
         rowKey="backfill_uuid"
@@ -33,28 +34,28 @@ export function BackfillsDrawer({ onClose }: { onClose: () => void }) {
         onRetry={() => void q.refetch()}
         dataSource={q.data?.data}
         pagination={paging.pagination(q.data?.total)}
-        empty="暂无补数记录"
+        empty={t("backfill.none")}
         columns={[
-          { title: "业务日期", width: 200, render: (_, b) => (b.date_from === b.date_to ? b.date_from : `${b.date_from} 至 ${b.date_to}`) },
+          { title: t("run.bizDate"), width: 200, render: (_, b) => (b.date_from === b.date_to ? b.date_from : t("backfill.range", { from: b.date_from, to: b.date_to })) },
           {
-            title: "数据表",
+            title: t("table.title"),
             minWidth: 200,
             render: (_, b) => (
               <>
-                {b.tasks.map(title).join("、")}
-                {b.with_downstream && <div className="ops-sub">含下游表</div>}
+                {b.tasks.map(title).join(t("common.listSeparator"))}
+                {b.with_downstream && <div className="ops-sub">{t("backfill.withDownstream")}</div>}
               </>
             ),
           },
-          { title: "原因", minWidth: 160, dataIndex: "reason" },
-          { title: "状态", width: 90, render: (_, b) => <Tag color={STATUS[b.status][1]}>{STATUS[b.status][0]}</Tag> },
-          { title: "提交人", width: 170, render: (_, b) => <NameCell name={b.operator} sub={dateTime(b.created_at)} /> },
+          { title: t("common.reason"), minWidth: 160, dataIndex: "reason" },
+          { title: t("common.status"), width: 90, render: (_, b) => <Tag color={STATUS[b.status][1]}>{STATUS[b.status][0]}</Tag> },
+          { title: t("backfill.submittedBy"), width: 170, render: (_, b) => <NameCell name={b.operator} sub={dateTime(b.created_at)} /> },
           {
-            title: "操作",
+            title: t("common.actions"),
             width: 70,
             render: (_, b) =>
               b.status === "running" && (
-                <RowActions items={[{ key: "stop", label: "停止", danger: true, disabled: !can.write, hint: can.hint, onClick: () => stop(b.backfill_uuid) }]} />
+                <RowActions items={[{ key: "stop", label: t("common.stop"), danger: true, disabled: !can.write, hint: can.hint, onClick: () => stop(b.backfill_uuid) }]} />
               ),
           },
         ]}

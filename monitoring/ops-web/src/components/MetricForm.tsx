@@ -4,13 +4,14 @@ import { Icon } from "@atlas/ui";
 import { Button, Form, Input, Segmented, Select } from "antd";
 import type { ReactNode } from "react";
 
+import { t } from "@/i18n";
 import { useCan } from "@/lib/api";
 import type { Preview, Problem } from "@/lib/monitoring";
 
 import styles from "./edit.module.css";
 import { type Draft, newDimension, newValue, problemAt, put } from "./form";
 
-const EVERY = ([1, 5, 15, 60] as const).map((m) => ({ value: m, label: m === 60 ? "每小时" : `每 ${m} 分钟` }));
+const EVERY = ([1, 5, 15, 60] as const).map((m) => ({ value: m, label: m === 60 ? t("query.hourly") : t("query.everyMinutes", { count: m }) }));
 
 export function Wrong({ children }: { children: ReactNode }) {
   return children ? <div className={styles.wrong}>{children}</div> : null;
@@ -51,26 +52,26 @@ export function MetricForm({
   return (
     <>
       <div className={styles.two}>
-        <Form.Item label="数据来源">
+        <Form.Item label={t("query.source")}>
           <Segmented<Draft["source"]>
             value={d.source}
             onChange={switchTo}
             options={[
-              { value: "sql", label: "业务数据（SQL）", disabled: !sqlOpen, title: sqlOpen ? undefined : "未配置数据源" },
-              { value: "promql", label: "系统指标（PromQL）" },
+              { value: "sql", label: t("query.sql"), disabled: !sqlOpen, title: sqlOpen ? undefined : t("query.noSource") },
+              { value: "promql", label: t("query.promql") },
             ]}
           />
         </Form.Item>
         {sql && (
-          <Form.Item label="执行周期">
-            <Select value={d.every_minutes} onChange={(every_minutes) => change({ every_minutes })} options={EVERY} aria-label="执行周期" />
+          <Form.Item label={t("query.interval")}>
+            <Select value={d.every_minutes} onChange={(every_minutes) => change({ every_minutes })} options={EVERY} aria-label={t("query.interval")} />
           </Form.Item>
         )}
       </div>
-      <Form.Item label="查询语句" required validateStatus={queryProblem ? "error" : undefined} help={queryProblem || undefined}>
+      <Form.Item label={t("query.statement")} required validateStatus={queryProblem ? "error" : undefined} help={queryProblem || undefined}>
         <Input.TextArea
           className={styles.code}
-          aria-label="查询语句"
+          aria-label={t("query.statement")}
           value={d.query}
           onChange={(e) => change({ query: e.target.value })}
           autoSize={{ minRows: sql ? 6 : 3, maxRows: 24 }}
@@ -79,52 +80,52 @@ export function MetricForm({
         />
       </Form.Item>
       {loose.length > 0 && (
-        <Form.Item label="未设置的字段" validateStatus="warning">
+        <Form.Item label={t("query.unsetFields")} validateStatus="warning">
           {loose.map((c) => (
             <div key={c.name} className={styles.loose}>
               <span className="ops-mono">{c.name}</span>
               <Button size="small" onClick={() => change({ dimensions: [...d.dimensions, newDimension(c.name)] })}>
-                设为分组字段
+                {t("query.asGroup")}
               </Button>
               {sql && c.numeric && (
                 <Button size="small" onClick={() => change({ values: [...d.values, newValue(c.name)] })}>
-                  设为数值字段
+                  {t("query.asValue")}
                 </Button>
               )}
             </div>
           ))}
         </Form.Item>
       )}
-      <Form.Item label="分组字段" tooltip="每组取值单独判断、单独告警">
+      <Form.Item label={t("query.groupFields")} tooltip={t("query.groupNote")}>
         {d.dimensions.map((x, i) => {
           const wrong = problemAt(problems, `dimensions.${i}`);
           const set = (part?: Partial<typeof x>) => change({ dimensions: put(d.dimensions, i, part) });
           return (
             <div key={i} className={styles.row}>
-              <Input className={styles.code} aria-label="分组字段" value={x.column} status={wrong ? "error" : undefined} placeholder={sql ? "字段，例如 tenant_name" : "标签，例如 service"} onChange={(e) => set({ column: e.target.value })} />
-              <Input aria-label="分组字段的显示名称" value={x.name} placeholder="显示名称，例如 企业" maxLength={60} onChange={(e) => set({ name: e.target.value })} />
-              <Remove label="删除分组字段" onClick={() => set()} />
+              <Input className={styles.code} aria-label={t("query.groupFields")} value={x.column} status={wrong ? "error" : undefined} placeholder={sql ? t("query.fieldExample") : t("query.labelExample")} onChange={(e) => set({ column: e.target.value })} />
+              <Input aria-label={t("query.groupLabel")} value={x.name} placeholder={t("query.groupLabelExample")} maxLength={60} onChange={(e) => set({ name: e.target.value })} />
+              <Remove label={t("query.removeGroup")} onClick={() => set()} />
               <Wrong>{wrong}</Wrong>
             </div>
           );
         })}
-        <Add onClick={() => change({ dimensions: [...d.dimensions, newDimension()] })}>添加分组字段</Add>
+        <Add onClick={() => change({ dimensions: [...d.dimensions, newDimension()] })}>{t("query.addGroup")}</Add>
       </Form.Item>
-      <Form.Item label="数值字段" required tooltip="用于触发条件的计算和比较" className={styles.last}>
+      <Form.Item label={t("query.valueFields")} required tooltip={t("query.valueNote")} className={styles.last}>
         {d.values.map((x, i) => {
           const wrong = problemAt(problems, `values.${i}`);
           const set = (part?: Partial<typeof x>) => change({ values: put(d.values, i, part) });
           return (
             <div key={i} className={styles.row}>
-              <Input className={styles.code} aria-label="数值字段" value={x.column} status={wrong ? "error" : undefined} placeholder={sql ? "字段，例如 model_cost" : "名称，例如 memory_gb"} onChange={(e) => set({ column: e.target.value })} />
-              <Input aria-label="数值字段的显示名称" value={x.name} placeholder="显示名称，例如 模型费用" maxLength={60} onChange={(e) => set({ name: e.target.value })} />
-              <Input aria-label="单位" value={x.unit} placeholder="单位" maxLength={12} style={{ maxWidth: 100 }} onChange={(e) => set({ unit: e.target.value })} />
-              <Remove label="删除数值字段" onClick={() => set()} />
+              <Input className={styles.code} aria-label={t("query.valueFields")} value={x.column} status={wrong ? "error" : undefined} placeholder={sql ? t("query.valueExample") : t("query.valueNameExample")} onChange={(e) => set({ column: e.target.value })} />
+              <Input aria-label={t("query.valueLabel")} value={x.name} placeholder={t("query.valueLabelExample")} maxLength={60} onChange={(e) => set({ name: e.target.value })} />
+              <Input aria-label={t("query.unit")} value={x.unit} placeholder={t("query.unit")} maxLength={12} style={{ maxWidth: 100 }} onChange={(e) => set({ unit: e.target.value })} />
+              <Remove label={t("query.removeValue")} onClick={() => set()} />
               <Wrong>{wrong}</Wrong>
             </div>
           );
         })}
-        {(sql || !d.values.length) && <Add onClick={() => change({ values: [...d.values, newValue()] })}>添加数值字段</Add>}
+        {(sql || !d.values.length) && <Add onClick={() => change({ values: [...d.values, newValue()] })}>{t("query.addValue")}</Add>}
         <Wrong>{problemAt(problems, "values")}</Wrong>
       </Form.Item>
     </>

@@ -6,6 +6,7 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { Button, Drawer, Spin } from "antd";
 import { useMemo, useState } from "react";
 
+import { t } from "../i18n";
 import { touchedFiles } from "./changed";
 import { usePageLink } from "./chat";
 import { Directory } from "./Directory";
@@ -37,7 +38,7 @@ export function SourceButton({ source, references, mentioned = [], changes, acts
       <Button size="small" type="text" icon={<Icon name={source.icon} size={15} />} aria-haspopup="dialog" onClick={() => setOpen(true)}>
         {source.name}
         {touched.length > 0 && (
-          <span className={styles.faint} title={`这次对话改了 ${touched.length} 个文件`}>
+          <span className={styles.faint} title={t("change.inChat", { count: touched.length })}>
             {touched.length}
           </span>
         )}
@@ -52,15 +53,15 @@ export function SourceButton({ source, references, mentioned = [], changes, acts
         extra={
           <a className={styles.outward} {...pageLink(`${source.home}/`)}>
             <Icon name="external" size={14} />
-            打开 {source.name}
+            {t("reference.open", { source: source.name })}
           </a>
         }
         footer={
           refs.length > 0 && (
             <div className={styles.foot}>
-              <span className={styles.faint}>已引用 {refs.length} 项</span>
+              <span className={styles.faint}>{t("reference.count", { count: refs.length })}</span>
               <Button type="primary" onClick={() => setOpen(false)}>
-                完成
+                {t("common.done")}
               </Button>
             </div>
           )

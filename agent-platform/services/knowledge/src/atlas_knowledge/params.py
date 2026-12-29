@@ -10,6 +10,7 @@ from .document.limits import (
     MAX_SEGMENT_LENGTH,
     UPLOAD_MAX_MB,
 )
+from .i18n import t
 from .models.embedding import DEFAULT_EMBEDDING_MODEL
 from .retrieval.retention import RETRIEVAL_LOG_DAYS
 from .settings import KnowledgeSettings
@@ -20,7 +21,7 @@ DEFAULT_STORAGE_MB = ConfigKey(
     "capacity.default_storage_mb",
     int,
     default=0,
-    description="未单独设置配额的企业：知识库文件存储上限（MB，0 表示不限）",
+    description=t("param.quota"),
 )
 CONFIG_KEYS = [
     DEFAULT_STORAGE_MB,

@@ -4,6 +4,7 @@ from enum import StrEnum
 from typing import Protocol
 
 from ..errors import Conflict
+from ..i18n import t
 
 __all__ = [
     "NODE_TRANSITIONS",
@@ -62,7 +63,8 @@ def move_node(node: _Node, to: NodeStatus) -> None:
     current = NodeStatus(node.status)
     if to != current and to not in NODE_TRANSITIONS[current]:
         raise Conflict(
-            "ILLEGAL_NODE_TRANSITION", f"节点「{node.node_id}」不能从 {current} 变成 {to}"
+            "ILLEGAL_NODE_TRANSITION",
+            t("step.badTransition", node=node.node_id, current=current, to=to),
         )
     node.status = to
 

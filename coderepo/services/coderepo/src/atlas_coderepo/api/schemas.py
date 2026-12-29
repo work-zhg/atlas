@@ -5,6 +5,7 @@ from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
+from atlas_servicekit import Said
 from atlas_ucclient import Level, LevelName
 from pydantic import BaseModel, Field, SecretStr
 
@@ -30,9 +31,9 @@ from ..platform import Outcome
 
 class RoleOut(BaseModel):
     key: str
-    name: str
+    name: Said
     en: str
-    hint: str
+    hint: Said
     grantable: bool
 
     @classmethod
@@ -42,9 +43,9 @@ class RoleOut(BaseModel):
 
 class CapabilityOut(BaseModel):
     key: Capability
-    name: str
+    name: Said
     supported: bool
-    reason: str | None = None
+    reason: Said | None = None
 
 
 def capabilities(kind: HostKind) -> list[CapabilityOut]:
@@ -153,12 +154,12 @@ class InstanceOut(BaseModel):
     instance_uuid: UUID
     kind: HostKind
     kind_title: str
-    name: str
+    name: Said
     base_url: str
     ssh_endpoint: str | None
     health: Health
-    health_text: str
-    health_reason: str | None
+    health_text: Said
+    health_reason: Said | None
     health_since: datetime | None
     level: LevelName
     capabilities: list[CapabilityOut]
@@ -182,12 +183,12 @@ class InstanceOut(BaseModel):
             instance_uuid=i.instance_uuid,
             kind=i.host_kind,
             kind_title=i.host_kind.label,
-            name=i.name,
+            name=i.title,
             base_url=i.base_url,
             ssh_endpoint=i.ssh_endpoint,
             health=i.health_state,
             health_text=HEALTH_TEXT[i.health_state],
-            health_reason=i.health_reason,
+            health_reason=i.problem,
             health_since=i.health_since,
             level=level.code,
             capabilities=capabilities(i.host_kind),
@@ -246,8 +247,8 @@ class HostInfoOut(BaseModel):
     scopes: list[str] | None
     ssh_endpoint: str | None
     expires_at: date | None
-    problems: list[str]
-    warnings: list[str]
+    problems: list[Said]
+    warnings: list[Said]
     capabilities: list[CapabilityOut]
 
     @classmethod
@@ -291,7 +292,7 @@ class ProjectsOut(BaseModel):
     page: int
     has_more: bool
     filtered: bool
-    notice: str | None = None
+    notice: Said | None = None
 
 
 class GroupRefOut(BaseModel):
@@ -399,7 +400,7 @@ class MemberDetailOut(BaseModel):
     account: AccountOut | None = None
     remote: RemoteUserOut | None = None
     keys: list[KeyOut] | None = None
-    error: str | None = None
+    error: Said | None = None
     unreachable: bool = False
 
 
@@ -440,15 +441,15 @@ class ConfirmIn(BaseModel):
 
 class BlockResultOut(BaseModel):
     instance_uuid: UUID
-    instance_name: str
+    instance_name: Said
     username: str
     outcome: Literal["done", "skipped", "failed"]
-    reason: str | None = None
+    reason: Said | None = None
 
 
 class InternalInstanceOut(BaseModel):
     instance_id: UUID
-    name: str
+    name: Said
     kind: str
     base_url: str
     ssh_endpoint: str | None
@@ -460,7 +461,7 @@ class InternalInstanceOut(BaseModel):
 class InternalAccountOut(BaseModel):
     account_uuid: UUID
     instance_id: UUID
-    instance_name: str
+    instance_name: Said
     username: str
     state: LinkState
     created_by_platform: bool
@@ -500,7 +501,7 @@ class GitAccountsIn(BaseModel):
 class GitAccountOut(BaseModel):
     uid: UUID
     outcome: Outcome
-    reason: str | None
+    reason: Said | None
 
 
 class GitTokenOut(BaseModel):

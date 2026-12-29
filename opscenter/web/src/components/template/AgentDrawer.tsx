@@ -6,12 +6,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Checkbox, Collapse, Form, Input, Select, Skeleton, Switch } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { agent, type GeneralAgentTemplate, KEY, SAVED, useCan, useGeneralAgent, useMcp, useSkills } from "./api";
 
 const APPROVAL = [
-  { value: "auto", label: "自动（仅高风险操作需确认）" },
-  { value: "manual", label: "手动（每次操作需确认）" },
-  { value: "plan", label: "先规划后执行" },
+  { value: "auto", label: t("approval.auto") },
+  { value: "manual", label: t("approval.manual") },
+  { value: "plan", label: t("approval.plan") },
 ];
 
 export function AgentDrawer({ onClose }: { onClose: () => void }) {
@@ -31,7 +32,7 @@ export function AgentDrawer({ onClose }: { onClose: () => void }) {
     setBusy(true);
     try {
       qc.setQueryData(KEY.agent, await agent.put("/tenant-setup/general-agent", { template }));
-      message.success(template ? SAVED : "已恢复默认配置");
+      message.success(template ? SAVED : t("agent.restored"));
       onClose();
     } catch (e) {
       setError(e);
@@ -42,7 +43,7 @@ export function AgentDrawer({ onClose }: { onClose: () => void }) {
 
   return (
     <FormDrawer
-      title="默认智能体"
+      title={t("template.agents")}
       width={680}
       busy={busy}
       disabled={!can.write || !q.data}
@@ -52,7 +53,7 @@ export function AgentDrawer({ onClose }: { onClose: () => void }) {
       extra={
         q.data?.customized && (
           <Button disabled={!can.write || busy} onClick={() => void save(null)}>
-            恢复默认配置
+            {t("agent.restore")}
           </Button>
         )
       }
@@ -68,49 +69,49 @@ export function AgentDrawer({ onClose }: { onClose: () => void }) {
           initialValues={q.data.template}
           onFinish={(v) => void save({ ...q.data.template, ...v })}
         >
-          <Form.Item name="name" label="名称" rules={[{ required: true, whitespace: true, message: "请输入名称" }]}>
+          <Form.Item name="name" label={t("common.name")} rules={[{ required: true, whitespace: true, message: t("common.enterName") }]}>
             <Input maxLength={128} />
           </Form.Item>
-          <Form.Item name="description" label="描述">
+          <Form.Item name="description" label={t("common.description")}>
             <Input maxLength={2048} />
           </Form.Item>
-          <Form.Item name="system_prompt" label="系统提示词">
+          <Form.Item name="system_prompt" label={t("agent.prompt")}>
             <Input.TextArea autoSize={{ minRows: 5, maxRows: 16 }} />
           </Form.Item>
-          <Form.Item name="tool_names" label="工具">
+          <Form.Item name="tool_names" label={t("agent.tools")}>
             <Checkbox.Group options={q.data.tools.map((t) => ({ value: t.name, label: t.display_name, title: t.description }))} />
           </Form.Item>
-          <Form.Item name="skills" label="技能" tooltip="从默认技能中选择">
-            <Select mode="multiple" placeholder="选择技能" options={installed.map((slug) => ({ value: slug, label: slug }))} />
+          <Form.Item name="skills" label={t("common.skill")} tooltip={t("agent.skillsHint")}>
+            <Select mode="multiple" placeholder={t("agent.chooseSkills")} options={installed.map((slug) => ({ value: slug, label: slug }))} />
           </Form.Item>
-          <Form.Item name="mcp_tools" label="MCP 工具" tooltip="从公开的默认 MCP 服务中选择">
-            <Select mode="tags" placeholder="选择工具" options={mcpTools} tokenSeparators={[",", " "]} />
+          <Form.Item name="mcp_tools" label={t("agent.mcpTools")} tooltip={t("agent.mcpHint")}>
+            <Select mode="tags" placeholder={t("agent.chooseTools")} options={mcpTools} tokenSeparators={[",", " "]} />
           </Form.Item>
-          <Form.Item name="suggested_questions" label="推荐问题">
-            <Select mode="tags" open={false} suffixIcon={null} placeholder="输入后按回车添加" />
+          <Form.Item name="suggested_questions" label={t("agent.suggestions")}>
+            <Select mode="tags" open={false} suffixIcon={null} placeholder={t("signup.enterToAdd")} />
           </Form.Item>
           <Collapse
             ghost
             items={[
               {
                 key: "more",
-                label: "高级设置",
+                label: t("common.advancedSettings"),
                 forceRender: true,
                 children: (
                   <>
-                    <Form.Item name="approval_mode" label="审批模式">
+                    <Form.Item name="approval_mode" label={t("agent.approval")}>
                       <Select options={APPROVAL} />
                     </Form.Item>
                     <div className="ops-cols-2">
-                      <Form.Item name="browser" label="浏览器" valuePropName="checked" tooltip="需同时启用 Shell 工具">
+                      <Form.Item name="browser" label={t("agent.browser")} valuePropName="checked" tooltip={t("agent.browserNote")}>
                         <Switch />
                       </Form.Item>
-                      <Form.Item name="knowledge_all_readable" label="检索用户可访问的全部知识库" valuePropName="checked">
+                      <Form.Item name="knowledge_all_readable" label={t("agent.knowledgeNote")} valuePropName="checked">
                         <Switch />
                       </Form.Item>
                     </div>
-                    <Form.Item name="model_preference" label="首选模型" tooltip="按顺序使用第一个可用的模型；均不可用时，使用企业内任一可用模型">
-                      <Select mode="tags" placeholder="输入模型 ID" tokenSeparators={[",", " "]} />
+                    <Form.Item name="model_preference" label={t("agent.models")} tooltip={t("agent.modelsNote")}>
+                      <Select mode="tags" placeholder={t("agent.enterModel")} tokenSeparators={[",", " "]} />
                     </Form.Item>
                   </>
                 ),

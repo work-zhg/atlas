@@ -1,11 +1,13 @@
 "use client";
 
 import { CountFilter, DataTable, errorText, Icon, ListToolbar, PageHead, RowActions, SearchInput } from "@atlas/ui";
+import { clauses } from "@atlas/web-core";
 import { Alert, App as AntdApp, Button, Drawer, Segmented, Skeleton, Tabs, Tag } from "antd";
 import { THINKING_LABEL } from "@atlas/model-params-ui";
 import Link from "next/link";
 import { type ComponentProps, type ReactNode, useMemo, useState } from "react";
 
+import { t } from "@/i18n";
 import {
   interfacesText,
   MG_ADOPTION_SOURCE,
@@ -29,7 +31,7 @@ export function MgGate({ children }: { children: (me: MgMe) => ReactNode }) {
   if (meQ.error) {
     return (
       <PageFrame>
-        <Alert type="error" showIcon message="暂时连不上模型服务" description={errorText(meQ.error)} />
+        <Alert type="error" showIcon message={t("model.serviceDown")} description={errorText(meQ.error)} />
       </PageFrame>
     );
   }
@@ -51,10 +53,10 @@ type RowActionItem = ComponentProps<typeof RowActions>["items"][number];
 type Filter = "all" | "public" | "private" | "off";
 
 const FILTERS: { value: Filter; label: string }[] = [
-  { value: "all", label: "全部" },
-  { value: "public", label: "公有" },
-  { value: "private", label: "私有" },
-  { value: "off", label: "已停用" },
+  { value: "all", label: t("common.all") },
+  { value: "public", label: t("key.public") },
+  { value: "private", label: t("key.private") },
+  { value: "off", label: t("common.disabled") },
 ];
 
 function matches(m: MgModel, filter: Filter): boolean {
@@ -88,14 +90,14 @@ function ModelsList({ manage, gatewayUrl }: { manage: boolean; gatewayUrl: strin
 
   const confirmDelete = (m: MgModel) =>
     modal.confirm({
-      title: `删除模型 ${m.name}`,
-      okText: "删除",
+      title: t("model.confirmDelete", { name: m.name }),
+      okText: t("common.delete"),
       okButtonProps: { danger: true },
-      content: `删除后 ${m.name} 立即不能调用，线路和授权一起删除，${m.keys ? `${m.keys} 把 Key 会去掉它` : "没有 Key 在用它"}。只是暂时不让用，请选「停用」。`,
+      content: t("model.deleteWarning", { name: m.name, keys: m.keys ? t("model.keysDrop", { count: m.keys }) : t("model.noKeysUsing") }),
       onOk: () =>
         remove.mutateAsync(m.id).then(
           (r) => {
-            message.success(`已删除 ${m.name}${r.keys_updated ? `，更新了 ${r.keys_updated} 把 Key` : ""}`);
+            message.success(t("model.deletedNamed", { name: m.name, note: r.keys_updated ? t("model.keysUpdated", { count: r.keys_updated }) : "" }));
             setDetail(undefined);
           },
           (e: Error) => message.error(errorText(e)),
@@ -104,19 +106,19 @@ function ModelsList({ manage, gatewayUrl }: { manage: boolean; gatewayUrl: strin
   const setEnabled = (m: MgModel, enabled: boolean) =>
     toggle.mutate(
       { id: m.id, enabled },
-      { onSuccess: () => message.success(enabled ? "已启用" : "已停用"), onError: (e) => message.error(errorText(e)) },
+      { onSuccess: () => message.success(enabled ? t("common.enabled") : t("common.disabled")), onError: (e) => message.error(errorText(e)) },
     );
 
   const removeFromTenant = (m: MgModel, adoption: string) =>
     modal.confirm({
-      title: `从本企业移除 ${m.display_name}`,
-      okText: "移除",
+      title: t("model.confirmRemove", { name: m.display_name }),
+      okText: t("common.remove"),
       okButtonProps: { danger: true },
-      content: `移除后模型列表里不再有它，${m.keys ? `${m.keys} 把 Key 里它不再生效（正在用的智能体会调用失败，先换模型）` : "没有 Key 在用它"}。想再用，随时可以从模型市场重新添加。`,
+      content: t("model.removeWarning", { keys: m.keys ? t("model.keysStop", { count: m.keys }) : t("model.noKeysUsing") }),
       onOk: () =>
         market.remove.mutateAsync(adoption).then(
           () => {
-            message.success(`已移除 ${m.display_name}`);
+            message.success(t("model.removedNamed", { name: m.display_name }));
             setDetail(undefined);
           },
           (e: Error) => message.error(errorText(e)),
@@ -127,21 +129,21 @@ function ModelsList({ manage, gatewayUrl }: { manage: boolean; gatewayUrl: strin
     const done = (text: string) => ({ onSuccess: () => message.success(text), onError: (e: Error) => message.error(errorText(e)) });
     const open = m.visibility === "public";
     return [
-      !open && { key: "grant", label: "授权", primary: true, onClick: () => setGranting(m.id) },
+      !open && { key: "grant", label: t("model.giveAccess"), primary: true, onClick: () => setGranting(m.id) },
       {
         key: "visibility",
-        label: open ? "改为授权后可选" : "改为全员可选",
+        label: open ? t("model.makePrivate") : t("model.makePublic"),
         primary: true,
         onClick: () =>
-          market.update.mutate({ id, visibility: open ? "private" : "public" }, done(open ? "已改为授权后可选" : "已改为全员可选")),
+          market.update.mutate({ id, visibility: open ? "private" : "public" }, done(open ? t("model.madePrivate") : t("model.madePublic"))),
       },
       {
         key: "enabled",
-        label: enabled ? "在本企业停用" : "启用",
+        label: enabled ? t("model.disableInOrg") : t("common.enable"),
         danger: enabled,
-        onClick: () => market.update.mutate({ id, enabled: !enabled }, done(enabled ? "已在本企业停用" : "已启用")),
+        onClick: () => market.update.mutate({ id, enabled: !enabled }, done(enabled ? t("model.disabledInOrg") : t("common.enabled"))),
       },
-      { key: "remove", label: "移除", danger: true, onClick: () => removeFromTenant(m, id) },
+      { key: "remove", label: t("common.remove"), danger: true, onClick: () => removeFromTenant(m, id) },
     ];
   };
 
@@ -149,10 +151,10 @@ function ModelsList({ manage, gatewayUrl }: { manage: boolean; gatewayUrl: strin
     m.market
       ? marketOps(m, m.market)
       : [
-          { key: "edit", label: "编辑", primary: true, onClick: () => setForm({ model: m }) },
-          m.visibility === "private" && { key: "grant", label: "授权", primary: true, onClick: () => setGranting(m.id) },
-          { key: "enabled", label: m.enabled ? "停用" : "启用", danger: m.enabled, onClick: () => setEnabled(m, !m.enabled) },
-          { key: "delete", label: "删除", danger: true, onClick: () => confirmDelete(m) },
+          { key: "edit", label: t("common.edit"), primary: true, onClick: () => setForm({ model: m }) },
+          m.visibility === "private" && { key: "grant", label: t("model.giveAccess"), primary: true, onClick: () => setGranting(m.id) },
+          { key: "enabled", label: m.enabled ? t("common.disable") : t("common.enable"), danger: m.enabled, onClick: () => setEnabled(m, !m.enabled) },
+          { key: "delete", label: t("common.delete"), danger: true, onClick: () => confirmDelete(m) },
         ];
 
   return (
@@ -160,22 +162,22 @@ function ModelsList({ manage, gatewayUrl }: { manage: boolean; gatewayUrl: strin
       head={
         <>
           <PageHead
-            title="模型"
+            title={t("common.models")}
             extra={
               manage && (
                 <>
                   <Link href="/models/market">
-                    <Button icon={<Icon name="grid" size={14} />}>模型市场</Button>
+                    <Button icon={<Icon name="grid" size={14} />}>{t("nav.modelMarket")}</Button>
                   </Link>
                   <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setForm({})}>
-                    登记模型
+                    {t("model.register")}
                   </Button>
                 </>
               )
             }
           />
           <ListToolbar>
-            <SearchInput placeholder="搜索模型名、显示名称" value={q} onChange={setQ} />
+            <SearchInput placeholder={t("model.search")} value={q} onChange={setQ} />
             {manage && (
               <CountFilter
                 value={filter}
@@ -192,7 +194,7 @@ function ModelsList({ manage, gatewayUrl }: { manage: boolean; gatewayUrl: strin
           type="warning"
           showIcon
           style={{ marginBottom: 12 }}
-          message={issues.map((m) => `${m.display_name}：${MG_MODEL_STATUS[m.status].hint}`).join("；")}
+          message={clauses(issues.map((m) => t("model.nameWithHint", { name: m.display_name, hint: MG_MODEL_STATUS[m.status].hint })))}
         />
       )}
       <DataTable<MgModel>
@@ -203,23 +205,23 @@ function ModelsList({ manage, gatewayUrl }: { manage: boolean; gatewayUrl: strin
         dataSource={rows}
         empty={
           q || filter !== "all"
-            ? "没有找到，换个条件试试"
+            ? t("model.noMatch")
             : manage
-              ? "还没有模型：从模型市场添加（不用准备 Key），或先在「账号」里登记供应商账号再登记模型"
-              : "还没有你能用的模型"
+              ? t("model.emptyAdmin")
+              : t("model.empty")
         }
         onOpen={(m) => setDetail(m.id)}
         columns={[
-          { title: "模型", render: (_, m) => <ModelName model={m} /> },
-          ...(manage ? [{ title: "线路", width: 200, render: (_: unknown, m: MgModel) => <RouteChips model={m} /> }] : []),
-          { title: "上下文", width: 90, render: (_, m) => fmtTokens(m.caps.context_window) },
-          { title: "价格（元 / 百万 token，输入 / 输出）", width: 230, render: (_, m) => priceText(m.price) },
+          { title: t("common.model"), render: (_, m) => <ModelName model={m} /> },
+          ...(manage ? [{ title: t("account.routes"), width: 200, render: (_: unknown, m: MgModel) => <RouteChips model={m} /> }] : []),
+          { title: t("context.title"), width: 90, render: (_, m) => fmtTokens(m.caps.context_window) },
+          { title: t("model.priceColumn"), width: 230, render: (_, m) => priceText(m.price) },
           {
-            title: "谁能用",
+            title: t("mcp.whoCanUse"),
             width: 200,
-            render: (_: unknown, m: MgModel) => (manage ? <AccessCell model={m} /> : m.access === "public" ? "所有人" : "授权给你"),
+            render: (_: unknown, m: MgModel) => (manage ? <AccessCell model={m} /> : m.access === "public" ? t("mcp.everyone") : t("model.sharedWithYou")),
           },
-          ...(manage ? [{ title: "状态", width: 120, render: (_: unknown, m: MgModel) => <StatusTag model={m} /> }] : []),
+          ...(manage ? [{ title: t("common.status"), width: 120, render: (_: unknown, m: MgModel) => <StatusTag model={m} /> }] : []),
         ]}
       />
 
@@ -242,8 +244,8 @@ function ModelName({ model: m }: { model: MgModel }) {
   return (
     <div>
       <b>{m.display_name}</b> {!m.caps.interfaces.includes("chat") && <Tag>{interfacesText(m.caps)}</Tag>}
-      {m.caps.vision && <Tag color="blue">看图</Tag>}
-      {m.source === "market" && <Tag color="purple">模型市场</Tag>}
+      {m.caps.vision && <Tag color="blue">{t("model.vision")}</Tag>}
+      {m.source === "market" && <Tag color="purple">{t("nav.modelMarket")}</Tag>}
       <div className={styles.desc2} style={{ fontFamily: "var(--mono)" }}>
         {m.name}
       </div>
@@ -252,7 +254,7 @@ function ModelName({ model: m }: { model: MgModel }) {
 }
 
 function RouteChips({ model: m }: { model: MgModel }) {
-  if (m.source === "market") return <span className={styles.muted}>平台维护</span>;
+  if (m.source === "market") return <span className={styles.muted}>{t("model.byPlatform")}</span>;
   if (!m.routes.length) return <span className={styles.muted}>—</span>;
   const accounts = [...new Map(m.routes.map((r) => [r.account_id, r])).values()];
   return (
@@ -269,12 +271,12 @@ function RouteChips({ model: m }: { model: MgModel }) {
 function StatusTag({ model: m }: { model: MgModel }) {
   const mk = m.market;
   if (mk) {
-    if (mk.market_status === "disabled") return <Tag color="error" title="平台停用了它：所有企业都不能用">平台已停用</Tag>;
-    if (!mk.adoption_enabled) return <Tag>本企业已停用</Tag>;
+    if (mk.market_status === "disabled") return <Tag color="error" title={t("model.platformDisabledHint")}>{t("model.platformDisabled")}</Tag>;
+    if (!mk.adoption_enabled) return <Tag>{t("model.orgDisabled")}</Tag>;
     if (mk.market_status === "delisted")
       return (
-        <Tag color="warning" title={mk.delist_reason || "市场已下架，本企业还能继续用"}>
-          市场已下架
+        <Tag color="warning" title={mk.delist_reason || t("model.marketDelistedHint")}>
+          {t("model.marketDelisted")}
         </Tag>
       );
   }
@@ -287,20 +289,20 @@ function StatusTag({ model: m }: { model: MgModel }) {
 }
 
 function AccessCell({ model: m }: { model: MgModel }) {
-  if (m.visibility === "public") return <span>所有人</span>;
+  if (m.visibility === "public") return <span>{t("mcp.everyone")}</span>;
   const grants = m.grants ?? [];
   if (!grants.length)
     return (
-      <Tag color="warning" title="除管理员外没人能用">
-        私有 · 还没授权
+      <Tag color="warning" title={t("model.adminsOnly")}>
+        {t("model.privateNoAccess")}
       </Tag>
     );
   const labels = grants.map(grantLabel);
   return (
     <span>
-      <Tag>私有</Tag>
-      {labels.slice(0, 2).join("、")}
-      {labels.length > 2 && <span className={styles.muted}> 等 {labels.length} 项</span>}
+      <Tag>{t("key.private")}</Tag>
+      {labels.slice(0, 2).join(t("common.listSeparator"))}
+      {labels.length > 2 && <span className={styles.muted}> {t("model.andMore", { count: labels.length })}</span>}
     </span>
   );
 }
@@ -309,7 +311,7 @@ function DrawerTitle({ model: m }: { model: MgModel }) {
   return (
     <div>
       <div>
-        {m.display_name} {m.visibility === "public" ? <Tag color="blue">公有</Tag> : <Tag>私有</Tag>}
+        {m.display_name} {m.visibility === "public" ? <Tag color="blue">{t("key.public")}</Tag> : <Tag>{t("key.private")}</Tag>}
         <StatusTag model={m} />
       </div>
       <div className={styles.sub} style={{ fontFamily: "var(--mono)", fontWeight: 400 }}>
@@ -322,13 +324,13 @@ function DrawerTitle({ model: m }: { model: MgModel }) {
 function ModelDetail({ model: m, manage, gatewayUrl }: { model: MgModel; manage: boolean; gatewayUrl: string | null }) {
   const items = [
     ...(m.market
-      ? [{ key: "market", label: "来源", children: <MarketTab model={m} /> }]
+      ? [{ key: "market", label: t("common.source"), children: <MarketTab model={m} /> }]
       : manage
-        ? [{ key: "routes", label: `线路 ${m.routes.length}`, children: <RoutesTab model={m} /> }]
+        ? [{ key: "routes", label: t("model.routesCount", { count: m.routes.length }), children: <RoutesTab model={m} /> }]
         : []),
-    { key: "access", label: "谁能用", children: <AccessTab model={m} manage={manage} /> },
-    { key: "spec", label: "规格与价格", children: <SpecTab model={m} /> },
-    { key: "code", label: "调用示例", children: <CodeTab model={m} gatewayUrl={gatewayUrl} /> },
+    { key: "access", label: t("mcp.whoCanUse"), children: <AccessTab model={m} manage={manage} /> },
+    { key: "spec", label: t("model.specAndPrice"), children: <SpecTab model={m} /> },
+    { key: "code", label: t("model.sampleCode"), children: <CodeTab model={m} gatewayUrl={gatewayUrl} /> },
   ];
   return (
     <>
@@ -338,7 +340,7 @@ function ModelDetail({ model: m, manage, gatewayUrl }: { model: MgModel; manage:
           type="info"
           showIcon
           style={{ marginBottom: 12 }}
-          message="已停用：调用会返回「模型已停用」。Key 里还留着它，重新启用后不用重新分配。"
+          message={t("model.disabledNote")}
         />
       )}
       <Tabs items={items} />
@@ -355,12 +357,12 @@ function MarketTab({ model: m }: { model: MgModel }) {
           type="warning"
           showIcon
           style={{ marginBottom: 12 }}
-          message={`市场已下架这个模型${mk.delist_reason ? `：${mk.delist_reason}` : ""}。本企业还能继续用，建议换到市场里的新模型`}
+          message={t("model.delistedNote", { reason: mk.delist_reason ? t("model.reason", { reason: mk.delist_reason }) : "" })}
         />
       )}
-      <Kv k="来源" v={`模型市场 · ${MG_ADOPTION_SOURCE[mk.adoption_source] ?? mk.adoption_source}`} />
-      <Kv k="本企业的上限" v={`${marketLimitText({ rpm: mk.rpm, concurrency: mk.concurrency })}（平台定；超了请稍后再试）`} />
-      <Kv k="上游" v="由平台维护：地址、密钥、线路在企业里看不到，也不用管" />
+      <Kv k={t("common.source")} v={t("model.fromMarket", { source: MG_ADOPTION_SOURCE[mk.adoption_source] ?? mk.adoption_source })} />
+      <Kv k={t("model.orgLimit")} v={t("model.orgLimitNote", { limit: marketLimitText({ rpm: mk.rpm, concurrency: mk.concurrency }) })} />
+      <Kv k={t("model.upstream")} v={t("model.upstreamByPlatform")} />
     </>
   );
 }
@@ -370,7 +372,7 @@ function RoutesTab({ model: m }: { model: MgModel }) {
   return (
     <>
       <p className={styles.muted} style={{ marginBottom: 8 }}>
-        优先级数字小的先用；同一优先级按权重分流，同一个会话尽量留在同一条线路上。线路出错（限流、过载、欠费）会自动换下一条。
+        {t("model.routesNote")}
       </p>
       <DataTable
         inset
@@ -378,30 +380,30 @@ function RoutesTab({ model: m }: { model: MgModel }) {
         dataSource={m.routes}
         columns={[
           {
-            title: "优先级",
+            title: t("model.priority"),
             width: 80,
             render: (_, r) => (
               <span>
-                {r.priority} <span className={styles.muted}>{r.priority === firstPriority ? "首选" : "备用"}</span>
+                {r.priority} <span className={styles.muted}>{r.priority === firstPriority ? t("model.preferred") : t("model.backup")}</span>
               </span>
             ),
           },
-          { title: "账号", render: (_, r) => r.account_name },
+          { title: t("common.account"), render: (_, r) => r.account_name },
           {
-            title: "上游模型",
+            title: t("model.upstreamModel"),
             render: (_, r) => (
               <span style={{ fontFamily: "var(--mono)" }}>
                 {r.upstream_model}
                 {r.upstream_model !== m.name && (
-                  <Tag style={{ marginLeft: 6 }} title="和模型名不同，网关转发时换成它">
-                    ≠ 模型名
+                  <Tag style={{ marginLeft: 6 }} title={t("model.differentNameHint")}>
+                    {t("model.differentName")}
                   </Tag>
                 )}
               </span>
             ),
           },
-          { title: "权重", width: 60, render: (_, r) => r.weight },
-          { title: "状态", width: 90, render: (_, r) => <Tag color={MG_HEALTH[r.status].color}>{MG_HEALTH[r.status].label}</Tag> },
+          { title: t("model.weight"), width: 60, render: (_, r) => r.weight },
+          { title: t("common.status"), width: 90, render: (_, r) => <Tag color={MG_HEALTH[r.status].color}>{MG_HEALTH[r.status].label}</Tag> },
         ]}
       />
     </>
@@ -409,8 +411,8 @@ function RoutesTab({ model: m }: { model: MgModel }) {
 }
 
 function AccessTab({ model: m, manage }: { model: MgModel; manage: boolean }) {
-  if (m.visibility === "public") return <p>所有人都能用：在「我的 Key」里选上就行，智能体也能选它。</p>;
-  if (!manage) return <p>已授权给你或你所在的部门。</p>;
+  if (m.visibility === "public") return <p>{t("model.publicNote")}</p>;
+  if (!manage) return <p>{t("model.sharedNote")}</p>;
   const grants = m.grants ?? [];
   return grants.length ? (
     <div>
@@ -418,11 +420,11 @@ function AccessTab({ model: m, manage }: { model: MgModel; manage: boolean }) {
         <Tag key={g.id}>{grantLabel(g)}</Tag>
       ))}
       <p className={styles.muted} style={{ marginTop: 8 }}>
-        {m.keys} 把 Key 选了它。收回授权后，对应的人的 Key 里它会失效。
+        {t("model.keysUsing", { count: m.keys })}
       </p>
     </div>
   ) : (
-    <p className={styles.muted}>还没有授权，除管理员外没人能用。</p>
+    <p className={styles.muted}>{t("model.noAccessGiven")}</p>
   );
 }
 
@@ -431,32 +433,32 @@ function SpecTab({ model: m }: { model: MgModel }) {
   const chat = c.interfaces.includes("chat");
   return (
     <>
-      <Kv k="支持的接口" v={interfacesText(c)} />
-      <Kv k="上下文窗口" v={fmtTokens(c.context_window)} />
-      <Kv k="最大输出" v={fmtTokens(c.max_output)} />
+      <Kv k={t("model.interfaces")} v={interfacesText(c)} />
+      <Kv k={t("model.contextWindowShort")} v={fmtTokens(c.context_window)} />
+      <Kv k={t("model.maxOutputShort")} v={fmtTokens(c.max_output)} />
       {chat && (
         <>
-          <Kv k="看图" v={c.vision ? "支持（开了浏览器的智能体还能用 computer use）" : "不支持"} />
-          <Kv k="工具调用" v={c.tools ? "支持" : "不支持"} />
-          <Kv k="思考" v={THINKING_LABEL[c.thinking]} />
+          <Kv k={t("model.vision")} v={c.vision ? t("model.computerUse") : t("common.unsupported")} />
+          <Kv k={t("model.toolCalling")} v={c.tools ? t("model.supported") : t("common.unsupported")} />
+          <Kv k={t("model.thinking")} v={THINKING_LABEL[c.thinking]} />
           <Kv
-            k="登记的参数"
+            k={t("model.registeredParams")}
             v={
               c.params.length
                 ? c.params.map((p) => (
                     <Tag key={p.key}>
                       {p.label || p.key}
-                      {p.default !== undefined && p.default !== null ? ` · 默认 ${String(p.default)}` : ""}
+                      {p.default !== undefined && p.default !== null ? t("model.paramDefault", { value: String(p.default) }) : ""}
                     </Tag>
                   ))
-                : "没登记（思考、温度这类参数一律不传）"
+                : t("model.noParams")
             }
           />
         </>
       )}
-      <Kv k="价格" v={`${priceText(m.price)}（元 / 百万 token，输入 / 输出）`} />
+      <Kv k={t("model.price")} v={t("model.priceUnit", { price: priceText(m.price) })} />
       <p className={styles.muted} style={{ marginTop: 8 }}>
-        超出能力的请求（比如给不能看图的模型发图片）网关直接拒绝；参数只发登记了的，按线路的参数映射转换为厂商的字段。
+        {t("model.capsNote")}
       </p>
     </>
   );
@@ -472,14 +474,14 @@ function CodeTab({ model: m, gatewayUrl }: { model: MgModel; gatewayUrl: string 
         style={{ marginBottom: 8 }}
         options={[
           { value: "claude-code", label: "Claude Code" },
-          { value: "universal", label: "通用接口" },
-          { value: "anthropic", label: "Anthropic 格式" },
-          { value: "openai", label: "OpenAI 格式" },
+          { value: "universal", label: t("key.universalApi") },
+          { value: "anthropic", label: t("format.anthropic") },
+          { value: "openai", label: t("format.openai") },
         ]}
       />
       <pre className={styles.code}>{snippet(kind, gatewayUrl, m.name)}</pre>
       <p className={styles.muted} style={{ marginTop: 8 }}>
-        把 $MODEL_API_KEY 换成你的 Key（在「我的 Key」里新建），几种接口用同一把 Key。{FORMAT_HINT}
+        {t("model.sampleNote", { hint: FORMAT_HINT })}
       </p>
     </>
   );

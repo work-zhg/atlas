@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..db.models import Agent, AppWorkspace
 from ..domain.workspace_layout import app_space_prefix
 from ..errors import Conflict, NotFound
+from ..i18n import t
 from ..providers.filesystem import UserFiles, make_space_files
 from .repository import AppWorkspaceRepository
 
@@ -26,12 +27,12 @@ class AttachPolicy:
     @staticmethod
     def check(space: AppWorkspace, *, app: str | None, agent: Agent) -> None:
         if space.app_code != app:
-            raise NotFound("应用工作空间不存在", app_workspace=str(space.space_uuid))
+            raise NotFound(t("appWorkspace.missing"), app_workspace=str(space.space_uuid))
         if space.released:
-            raise SpaceReleased("应用工作空间已释放", app_workspace=str(space.space_uuid))
+            raise SpaceReleased(t("appWorkspace.released"), app_workspace=str(space.space_uuid))
         if not agent.acts_as_itself:
             raise Conflict(
-                "应用工作空间只能给以数字员工为权限的智能体用",
+                t("appWorkspace.digitalOnly"),
                 app_workspace=str(space.space_uuid),
                 agent_id=str(agent.agent_uuid),
             )
@@ -45,20 +46,20 @@ class AppWorkspaces:
     async def get(self, space_uuid: UUID, *, app: str | None) -> AppWorkspace:
         space = await self._repo.get(space_uuid)
         if space is None or app is None or space.app_code != app:
-            raise NotFound("应用工作空间不存在", app_workspace=str(space_uuid))
+            raise NotFound(t("appWorkspace.missing"), app_workspace=str(space_uuid))
         return space
 
     async def open(
         self, space_uuid: UUID, title: str, *, app: str | None, actor: UUID
     ) -> tuple[AppWorkspace, bool]:
         if app is None:
-            raise Conflict("只有业务应用能申请应用工作空间（请求头 X-Caller-App）")
+            raise Conflict(t("appWorkspace.appsOnly"))
         existing = await self._repo.get(space_uuid)
         if existing is not None:
             if existing.app_code != app:
-                raise Conflict("这个编号已经被别的应用用了", app_workspace=str(space_uuid))
+                raise Conflict(t("appWorkspace.idTakenByOther"), app_workspace=str(space_uuid))
             if existing.released:
-                raise SpaceReleased("应用工作空间已释放", app_workspace=str(space_uuid))
+                raise SpaceReleased(t("appWorkspace.released"), app_workspace=str(space_uuid))
             return existing, False
         space = AppWorkspace(
             space_uuid=space_uuid,
@@ -71,7 +72,7 @@ class AppWorkspaces:
             raced = await self._repo.get(space_uuid)
             if raced is not None and raced.app_code == app and not raced.released:
                 return raced, False
-            raise Conflict("这个编号已经被用了", app_workspace=str(space_uuid))
+            raise Conflict(t("appWorkspace.idTaken"), app_workspace=str(space_uuid))
         return space, True
 
     async def release(self, space_uuids: Collection[UUID], *, app: str | None) -> None:
@@ -99,10 +100,10 @@ class AppWorkspaces:
     async def files(self, space_uuid: UUID, *, app: str | None) -> UserFiles:
         space = await self.get(space_uuid, app=app)
         if space.released:
-            raise SpaceReleased("应用工作空间已释放", app_workspace=str(space_uuid))
+            raise SpaceReleased(t("appWorkspace.released"), app_workspace=str(space_uuid))
         files = make_space_files(self._settings, space.prefix.rstrip("/"))
         if files is None:
-            raise NotFound("没有配置对象存储，这个部署没有文件能力")
+            raise NotFound(t("workspace.noStorage"))
         return files
 
     async def released(self, space_uuid: UUID) -> bool:

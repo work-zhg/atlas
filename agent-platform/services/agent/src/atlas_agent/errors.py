@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from typing import Any, ClassVar
 
-from atlas_base import SYSTEM_BUSY
+from atlas_base import SYSTEM_BUSY, said
 from atlas_base import AppError as BaseAppError
 from atlas_servicekit import ErrorCatalog
 from atlas_ucclient import FORWARDED_CODES
+
+from .i18n import t
 
 
 class AppError(BaseAppError):
@@ -31,7 +33,7 @@ class AccountDisabled(Unauthorized):
     code = "ACCOUNT_DISABLED"
 
     def __init__(self) -> None:
-        super().__init__("账号已停用，请联系管理员")
+        super().__init__(t("auth.accountDisabled"))
 
 
 class Forbidden(AppError):
@@ -52,7 +54,7 @@ class AgentIsArchived(Conflict):
     code = "AGENT_ARCHIVED"
 
     def __init__(self, name: str) -> None:
-        super().__init__(f"智能体「{name}」已归档，不能再发起对话。需要时请联系它的所有者恢复")
+        super().__init__(t("agent.archived", name=name))
 
 
 class SlugTaken(Conflict):
@@ -112,7 +114,7 @@ class CapabilityUnavailable(RuntimeError):
 
     @property
     def user_message(self) -> str:
-        return SYSTEM_BUSY if self.system_fault else str(self)
+        return SYSTEM_BUSY if self.system_fault else said(self)
 
 
 CATALOG = ErrorCatalog(

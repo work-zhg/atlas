@@ -1,9 +1,10 @@
 "use client";
 
-import { errorText, Icon } from "@atlas/ui";
+import { errorText, Icon, Rich } from "@atlas/ui";
 import { App as AntdApp, Alert, Button, Segmented, Switch, Tag, Tooltip } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { t } from "@/i18n";
 import { useDeviceDir } from "@/api/devices";
 import {
   downloadThreadFile,
@@ -83,7 +84,7 @@ export function FilePreviewPage({ threadId, path }: { threadId: string; path: st
   }, [textQ.error, session]);
 
   useEffect(() => {
-    document.title = `${name || "文件"} · 文件预览`;
+    document.title = t("file.previewTitle", { name: name || t("common.file") });
   }, [name]);
 
   const reload = useCallback(async () => {
@@ -110,33 +111,33 @@ export function FilePreviewPage({ threadId, path }: { threadId: string; path: st
   const isJson = extOf(path) === "json";
   const downloadButton = (
     <Button icon={<Icon name="download" size={14} />} loading={downloading} onClick={() => void download()}>
-      下载
+      {t("common.download")}
     </Button>
   );
 
   const body = (() => {
-    if (!path) return <Message text="缺少文件路径" />;
+    if (!path) return <Message text={t("file.pathMissing")} />;
     if (session.error) {
-      return <Message text={errorText(session.error, "无法打开预览：")} />;
+      return <Message text={errorText(session.error, t("file.previewFailed"))} />;
     }
     if (threadQ.isPending) return <Loading />;
     if (device && dirQ.error) return <Message text={errorText(dirQ.error)} />;
     if (!device && filesQ.data && !filesQ.data.configured) {
-      return <Message text="这个部署没有配置对象存储，会话没有文件能力" />;
+      return <Message text={t("file.noStorage")} />;
     }
     if (listing.isSuccess && !listing.data.truncated && !entry) {
-      return <Message text="文件已不存在" />;
+      return <Message text={t("file.gone")} />;
     }
     if (!url || (!entry && listing.isPending)) return <Loading />;
 
     switch (kind) {
       case "empty":
-        return <Message text="空文件" />;
+        return <Message text={t("file.empty")} />;
       case "pdf":
         return <PdfFrame url={url} title={path} />;
       case "image":
         if ((entry?.size ?? 0) > IMAGE_MAX_BYTES) {
-          return <Message text={`图片过大（${formatBytes(entry!.size)}），请下载查看`}>{downloadButton}</Message>;
+          return <Message text={t("file.imageTooLarge", { size: formatBytes(entry!.size) })}>{downloadButton}</Message>;
         }
         return <ImageView key={entry?.etag} url={`${url}?v=${entry?.etag ?? ""}`} alt={path} />;
       case "html":
@@ -148,12 +149,12 @@ export function FilePreviewPage({ threadId, path }: { threadId: string; path: st
     if (textQ.error) {
       return (
         <div style={{ padding: "var(--s-5)" }}>
-          <Alert type="error" showIcon message="读取失败" description={errorText(textQ.error)} />
+          <Alert type="error" showIcon message={t("file.readFailed")} description={errorText(textQ.error)} />
         </div>
       );
     }
     const data = textQ.data;
-    if (data.binary) return <Message text="二进制文件，不支持预览">{downloadButton}</Message>;
+    if (data.binary) return <Message text={t("file.binary")}>{downloadButton}</Message>;
     if (kind === "markdown" && view === "preview") return <MarkdownView data={data} />;
     return <TextView data={data} wrap={wrap} formatJson={isJson && formatJson} />;
   })();
@@ -172,8 +173,8 @@ export function FilePreviewPage({ threadId, path }: { threadId: string; path: st
           </span>
         )}
         {device && (
-          <Tag title={`${device.name} 上的 ${device.project_dir}`} style={{ marginInlineEnd: 0 }}>
-            <Icon name="laptop" size={12} style={{ verticalAlign: -2 }} /> {device.name} 上的文件 · 只读
+          <Tag title={t("file.projectOn", { name: device.name, directory: device.project_dir })} style={{ marginInlineEnd: 0 }}>
+            <Icon name="laptop" size={12} style={{ verticalAlign: -2 }} /> {t("file.onComputer", { name: device.name })}
           </Tag>
         )}
 
@@ -184,35 +185,35 @@ export function FilePreviewPage({ threadId, path }: { threadId: string; path: st
               value={view}
               onChange={setView}
               options={[
-                { label: "预览", value: "preview" },
-                { label: "源码", value: "source" },
+                { label: t("common.preview"), value: "preview" },
+                { label: t("file.source"), value: "source" },
               ]}
             />
           )}
           {showsText && (
             <span className={styles.meta} style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              换行 <Switch size="small" checked={wrap} onChange={setWrap} />
+              {t("file.wrap")} <Switch size="small" checked={wrap} onChange={setWrap} />
             </span>
           )}
           {showsText && isJson && (
             <span className={styles.meta} style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              格式化 <Switch size="small" checked={formatJson} onChange={setFormatJson} />
+              {t("file.format")} <Switch size="small" checked={formatJson} onChange={setFormatJson} />
             </span>
           )}
-          <Tooltip title="重新加载">
+          <Tooltip title={t("file.reload")}>
             <Button
               type="text"
-              aria-label="重新加载"
+              aria-label={t("file.reload")}
               icon={<Icon name="retry" size={14} />}
               loading={session.isFetching}
               onClick={() => void reload()}
             />
           </Tooltip>
           {url && (
-            <Tooltip title="打开原始文件（HTML 会以无工具栏的整页打开）">
+            <Tooltip title={t("file.openRawHint")}>
               <Button
                 type="text"
-                aria-label="打开原始文件"
+                aria-label={t("file.openRaw")}
                 icon={<Icon name="globe" size={14} />}
                 href={url}
                 target="_blank"
@@ -227,10 +228,7 @@ export function FilePreviewPage({ threadId, path }: { threadId: string; path: st
       {siteChanged && (
         <div className={styles.banner}>
           <Icon name="warn" size={14} />
-          页面的文件已更新
-          <Button size="small" onClick={() => void reload()}>
-            重新加载
-          </Button>
+          <Rich>{t.rich("file.updated", { a: (said) => <Button size="small" onClick={() => void reload()}>{said}</Button> })}</Rich>
         </div>
       )}
 

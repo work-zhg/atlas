@@ -3,6 +3,7 @@ import { PAGE_SIZE } from "@atlas/ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import dayjs from "dayjs";
 
+import { t } from "@/i18n";
 import { logquery } from "./api";
 
 export type { Level, LogLineOut as LogLine, QueryRecordOut as QueryRecord, VolumeSlot } from "@atlas/api-types/logquery";
@@ -40,9 +41,9 @@ export const useServices = () => useLogQuery(["services"], () => logquery.get("/
 export const useRecords = (page: number) => useLogQuery(["records", page], () => logquery.get("/logs/records", { limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }));
 
 export const LEVEL: Record<Level, { label: string; color: string; tag: string }> = {
-  error: { label: "错误", color: "var(--danger)", tag: "error" },
-  warning: { label: "警告", color: "var(--warning)", tag: "warning" },
-  info: { label: "信息", color: "var(--line-2)", tag: "default" },
+  error: { label: t("level.error"), color: "var(--danger)", tag: "error" },
+  warning: { label: t("level.warning"), color: "var(--warning)", tag: "warning" },
+  info: { label: t("level.info"), color: "var(--line-2)", tag: "default" },
 };
 
 export const levelOf = (level: string) => LEVEL[level as Level] ?? { label: level, color: "var(--line-2)", tag: "default" };

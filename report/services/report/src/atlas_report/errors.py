@@ -4,6 +4,8 @@ from atlas_base import AppError
 from atlas_servicekit import ErrorCatalog
 from atlas_ucclient import FORWARDED_CODES
 
+from .i18n import t
+
 __all__ = [
     "CATALOG",
     "Conflict",
@@ -49,7 +51,10 @@ class SourceUnreachable(Unavailable):
     public = True
 
     def __init__(self, name: str, reason: str) -> None:
-        super().__init__("CONNECTION_UNREACHABLE", f"数据源「{name}」{reason}")
+        super().__init__(
+            "CONNECTION_UNREACHABLE",
+            t("source.unavailable", name=name, reason=reason),
+        )
 
 
 CATALOG = ErrorCatalog(

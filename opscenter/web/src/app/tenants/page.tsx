@@ -6,6 +6,7 @@ import { Button, Select } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { Backfill } from "@/components/Backfill";
 import { OpenTenant } from "@/components/OpenTenant";
 import { Expiry, seats, TenantTags } from "@/components/tenant";
@@ -13,10 +14,10 @@ import { useTenantActions } from "@/components/tenantActions";
 import { SOURCE_LABEL } from "@/lib/format";
 
 const STATES: { value: Exclude<TenantState, "all">; label: string }[] = [
-  { value: "active", label: "正常" },
-  { value: "expiring", label: "即将到期" },
-  { value: "suspended", label: "已停用" },
-  { value: "closed", label: "已关闭" },
+  { value: "active", label: t("common.normal") },
+  { value: "expiring", label: t("tenant.expiring") },
+  { value: "suspended", label: t("common.disabled") },
+  { value: "closed", label: t("tenant.closed") },
 ];
 
 export default function TenantsPage() {
@@ -36,22 +37,22 @@ export default function TenantsPage() {
   return (
     <>
       <PageHead
-        title="企业列表"
+        title={t("tenant.title")}
         extra={
           <>
             <Button type="primary" icon={<Icon name="plus" />} disabled={!admin} title={hint} onClick={() => setCreating(true)}>
-              开通企业
+              {t("tenant.new")}
             </Button>
-            <RowActions items={[{ key: "backfill", label: "补建系统数据", disabled: !admin, hint, onClick: () => setBackfilling(true) }]} />
+            <RowActions items={[{ key: "backfill", label: t("tenant.backfill"), disabled: !admin, hint, onClick: () => setBackfilling(true) }]} />
           </>
         }
       />
       <ListToolbar>
-        <SearchInput placeholder="搜索企业名称、企业代码" value={typed} onChange={setTyped} />
+        <SearchInput placeholder={t("tenant.search")} value={typed} onChange={setTyped} />
         <Select
           allowClear
-          aria-label="状态"
-          placeholder="全部状态"
+          aria-label={t("common.status")}
+          placeholder={t("common.allStatuses")}
           style={{ width: 130 }}
           value={state === "all" ? undefined : state}
           options={STATES}
@@ -66,15 +67,15 @@ export default function TenantsPage() {
         dataSource={q.data?.data}
         pagination={pagination(q.data?.total)}
         onOpen={(t) => router.push(`/tenants/${t.id}`)}
-        empty={kw || state !== "all" ? "没有符合条件的企业" : "暂无企业"}
+        empty={kw || state !== "all" ? t("tenant.noMatch") : t("tenant.none")}
         columns={[
-          { title: "企业", minWidth: 200, render: (_, t) => <NameCell name={t.name} sub={t.code} mono /> },
-          { title: "状态", width: 160, render: (_, t) => <TenantTags tenant={t} /> },
-          { title: "来源", width: 110, render: (_, t) => (t.source ? SOURCE_LABEL[t.source] : "—") },
-          { title: "人数 / 上限", width: 120, align: "right", render: (_, t) => seats(t) },
-          { title: "到期日期", width: 190, render: (_, t) => <Expiry tenant={t} /> },
-          { title: "开通日期", width: 120, render: (_, t) => day(t.created_at) },
-          { title: "操作", width: 100, render: (_, t) => <RowActions items={actions.items(t)} /> },
+          { title: t("common.organization"), minWidth: 200, render: (_, t) => <NameCell name={t.name} sub={t.code} mono /> },
+          { title: t("common.status"), width: 160, render: (_, t) => <TenantTags tenant={t} /> },
+          { title: t("common.source"), width: 110, render: (_, t) => (t.source ? SOURCE_LABEL[t.source] : "—") },
+          { title: t("tenant.seats"), width: 120, align: "right", render: (_, t) => seats(t) },
+          { title: t("tenant.expiresOn"), width: 190, render: (_, t) => <Expiry tenant={t} /> },
+          { title: t("tenant.openedOn"), width: 120, render: (_, t) => day(t.created_at) },
+          { title: t("common.actions"), width: 100, render: (_, t) => <RowActions items={actions.items(t)} /> },
         ]}
       />
       {creating && <OpenTenant onClose={() => setCreating(false)} onOpened={(id) => router.push(`/tenants/${id}`)} />}

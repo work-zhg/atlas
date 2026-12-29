@@ -1,4 +1,4 @@
-.PHONY: images up down sync hooks config config-check lint types api-types api-types-check coverage secrets arch conventions errors itest-cases itest-check c4 migrations-check alerts-check test migrate serve check smoke regress skill-migrate skill-serve \
+.PHONY: images up down sync hooks config config-check lint types api-types api-types-check coverage secrets arch conventions errors itest-cases itest-check i18n c4 migrations-check alerts-check test migrate serve check smoke regress skill-migrate skill-serve \
         memory-migrate memory-serve mcpgw-migrate mcpgw-serve modelgw-migrate modelgw-serve modelgw-gateway memory-scopes \
         ops-migrate ops-serve ops-web-dev ops-ui-dev \
         uc-migrate uc-serve uc-bootstrap uc-web-install uc-web-dev uc-dev \
@@ -26,6 +26,8 @@ arch:    ; uv run lint-imports
 conventions: ; uv run python scripts/check_conventions.py
 # 错误码：抛的、各服务 CATALOG 里登记的、前端判断的，三边一致
 errors:  ; uv run python scripts/check_errors.py
+# 界面文字：代码里的 key 和中英文词条对得上，变量、标签、用词一致（要先 make web-install）。看改了中文没改英文的：make i18n SINCE=origin/main
+i18n:    ; uv run python scripts/i18n.py $(if $(SINCE),--since $(SINCE))
 itest-cases: ; uv run python scripts/itest_cases.py write
 itest-check: ; uv run python scripts/itest_cases.py check
 # C4 图里画的表和代码里的模型一致
@@ -95,7 +97,7 @@ tf-dev:
 	@$(MAKE) -j2 tf-serve tf-web-dev
 # 发布：在本机把 main 上最新的提交全部查一遍，过了才让 GitHub 构建镜像（只查不构建：scripts/release_images.py --check）
 images: ; uv run python scripts/release_images.py
-check: lint arch conventions errors itest-check c4 config-check types api-types-check test
+check: lint arch conventions errors i18n itest-check c4 config-check types api-types-check test
 # 部署并滚动重启后的冒烟（Agent 评测 L0，只看硬门槛；会真实调用模型）
 smoke: ; deploy/local/smoke.sh
 # L1 回归：跑一轮 agent-baseline 并与基线（var/bench/baselines/agent-l1）配对比较

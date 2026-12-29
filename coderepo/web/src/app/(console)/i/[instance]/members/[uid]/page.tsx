@@ -1,15 +1,16 @@
 "use client";
 
 import { usePathParams } from "@atlas/site";
-import { DataTable, ErrorBox, errorText, Icon, LoadMore, PageHead, PersonAvatar, RowActions, useDebounced } from "@atlas/ui";
+import { DataTable, dateTime, ErrorBox, errorText, Icon, LoadMore, PageHead, PersonAvatar, RowActions, useDebounced } from "@atlas/ui";
 import { atLeast } from "@atlas/web-core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Input, Modal, Result, Select, Tag } from "antd";
 import { useEffect, useState } from "react";
 
+import { t } from "@/i18n";
 import { Tip } from "@/components/common";
 import { api } from "@/lib/api";
-import { ACCOUNT_STATE, fmtTime } from "@/lib/format";
+import { ACCOUNT_STATE } from "@/lib/format";
 import { can, cannotReason, guard, useCurrentInstance } from "@/lib/session";
 import type { Key } from "@/lib/types";
 import { useUnmatched } from "@/lib/unmatched";
@@ -58,29 +59,29 @@ export default function MemberDetailView() {
 
   const create = useMutation({
     mutationFn: () => api.post(`${base}/account`, { username: text.trim() || null }),
-    onSuccess: done("已创建账号"),
+    onSuccess: done(t("account.created")),
   });
   const link = useMutation({
     mutationFn: () => api.post(`${base}/account/link`, { remote_user_id: remoteId! }),
-    onSuccess: done("已关联"),
+    onSuccess: done(t("account.linked")),
   });
   const invite = useMutation({
     mutationFn: () => api.post(`${base}/account/invite`, { username: text.trim() }),
-    onSuccess: done("已发出邀请"),
+    onSuccess: done(t("account.invited")),
   });
-  const unlink = useMutation({ mutationFn: () => api.del(`${base}/account`), onSuccess: done("已解除关联") });
+  const unlink = useMutation({ mutationFn: () => api.del(`${base}/account`), onSuccess: done(t("account.unlinked")) });
   const block = useMutation({
     mutationFn: () => api.post(`${base}/account/block`),
-    onSuccess: done("已在实例上停用"),
+    onSuccess: done(t("account.disabledOn")),
     onError: (e) => message.error(errorText(e)),
   });
   const addKey = useMutation({
     mutationFn: () => api.post(`${base}/keys`, { public_key: text, title: title.trim() || null }),
-    onSuccess: done("已添加公钥"),
+    onSuccess: done(t("key.added")),
   });
   const removeKey = useMutation({
     mutationFn: (k: Key) => api.del(`${base}/keys/${k.id}`),
-    onSuccess: done("已从实例删除"),
+    onSuccess: done(t("key.removed")),
     onError: (e) => message.error(errorText(e)),
   });
   const offboard = useMutation({
@@ -88,15 +89,14 @@ export default function MemberDetailView() {
     onSuccess: async (results) => {
       await reload();
       modal.info({
-        title: "离职处理结果",
+        title: t("leave.result"),
         width: 520,
         content: (
           <ul style={{ paddingLeft: 18, margin: 0 }}>
-            {results.length === 0 && <li>他在任何实例上都没有关联的账号</li>}
+            {results.length === 0 && <li>{t("leave.noAccounts")}</li>}
             {results.map((r) => (
               <li key={r.instance_uuid}>
-                {r.instance_name} @{r.username}：
-                {r.outcome === "done" ? "已停用" : r.outcome === "skipped" ? `跳过（${r.reason}）` : `失败（${r.reason}）`}
+                {t("leave.resultLine", { instance: r.instance_name, username: r.username, result: r.outcome === "done" ? t("common.disabled") : r.outcome === "skipped" ? t("leave.skipped", { reason: r.reason }) : t("leave.failed", { reason: r.reason }) })}
               </li>
             ))}
           </ul>
@@ -108,7 +108,7 @@ export default function MemberDetailView() {
 
   if (!instance) return null;
   if (!atLeast(instance.level, "READ")) {
-    return <Result status="403" title="看成员要这个实例的只读权限" />;
+    return <Result status="403" title={t("access.needRead")} />;
   }
   const write = guard(instance.level, "WRITE");
   const ok = instance.health === "ok" && !unreachable;
@@ -117,27 +117,27 @@ export default function MemberDetailView() {
   const keysSupported = can(instance, "manage_keys");
 
   const accountActions = () => {
-    if (!ok) return <span className="cr-xs" style={{ color: "var(--danger)" }}>实例连接失败，暂时不能操作</span>;
+    if (!ok) return <span className="cr-xs" style={{ color: "var(--danger)" }}>{t("instance.unreachable")}</span>;
     if (!acc) {
       return (
         <div className="cr-row">
           {can(instance, "create_user") && (
-            <Tip title={write.disabled ? write.title : !s?.active ? "已离职的人不能再建账号" : undefined}>
+            <Tip title={write.disabled ? write.title : !s?.active ? t("account.leftCantCreate") : undefined}>
               <Button type="primary" size="small" icon={<Icon name="plus" size={14} />} disabled={write.disabled || !s?.active} onClick={() => setDialog("create")}>
-                创建账号
+                {t("account.create")}
               </Button>
             </Tip>
           )}
           {instance.kind === "github" ? (
             <Tip title={write.disabled ? write.title : undefined}>
               <Button size="small" icon={<Icon name="link" size={14} />} disabled={write.disabled} onClick={() => setDialog("invite")}>
-                邀请
+                {t("account.invite")}
               </Button>
             </Tip>
           ) : (
             <Tip title={write.disabled ? write.title : undefined}>
               <Button size="small" icon={<Icon name="link" size={14} />} disabled={write.disabled} onClick={() => setDialog("link")}>
-                关联已有
+                {t("account.linkExisting")}
               </Button>
             </Tip>
           )}
@@ -150,28 +150,28 @@ export default function MemberDetailView() {
           {
             key: "unlink",
             icon: <Icon name="unlink" size={14} />,
-            label: "解除关联（实例上的账号照常能用）",
+            label: t("account.unlink"),
             disabled: write.disabled,
             hint: write.title,
             onClick: () =>
               modal.confirm({
-                title: `解除 @${acc.username} 和 ${s?.name} 的关联？`,
-                content: "只删本系统里的对应关系，实例上的账号照常能用。",
+                title: t("account.confirmUnlink", { username: acc.username, name: s?.name }),
+                content: t("account.unlinkEffect"),
                 onOk: () => unlink.mutateAsync(),
               }),
           },
           {
             key: "block",
             icon: <Icon name="ban" size={14} />,
-            label: "在实例上停用",
+            label: t("account.disableOn"),
             danger: true,
             disabled: write.disabled || !can(instance, "block_user") || !!data?.remote?.blocked,
             hint: write.title ?? cannotReason(instance, "block_user"),
             onClick: () =>
               modal.confirm({
-                title: `在 ${instance.name} 上停用 @${acc.username}？`,
-                content: "停用后这个账号不能再登录、拉代码。",
-                okText: "停用",
+                title: t("account.confirmDisable", { name: instance.name, username: acc.username }),
+                content: t("account.disableEffect"),
+                okText: t("common.disable"),
                 okButtonProps: { danger: true },
                 onOk: () => block.mutateAsync(),
               }),
@@ -188,13 +188,13 @@ export default function MemberDetailView() {
         title={s?.name ?? "…"}
         tags={
           <>
-            {s?.kind === "digital" && <Tag color="blue">数字员工</Tag>}
-            {s && !s.active && <Tag color="error">已离职</Tag>}
+            {s?.kind === "digital" && <Tag color="blue">{t("common.digitalEmployee")}</Tag>}
+            {s && !s.active && <Tag color="error">{t("member.left")}</Tag>}
           </>
         }
         sub={
           s &&
-          (s.kind === "digital" ? `Atlas 智能体 · 所有者 ${s.owner_name ?? s.owner_uid ?? "—"}` : [s.email, s.dept].filter(Boolean).join(" · "))
+          (s.kind === "digital" ? t("member.agentOwner", { owner: s.owner_name ?? s.owner_uid ?? "—" }) : [s.email, s.dept].filter(Boolean).join(" · "))
         }
         extra={
           s &&
@@ -205,15 +205,15 @@ export default function MemberDetailView() {
               loading={offboard.isPending}
               onClick={() =>
                 modal.confirm({
-                  title: `为 ${s.name} 做离职处理？`,
-                  content: "按对应关系找出这个人在每台实例上的账号逐个停用（只停你有读写权限的实例）",
-                  okText: "停用这些账号",
+                  title: t("leave.confirm", { name: s.name }),
+                  content: t("leave.effect"),
+                  okText: t("leave.ok"),
                   okButtonProps: { danger: true },
                   onOk: () => offboard.mutateAsync(),
                 })
               }
             >
-              离职处理
+              {t("leave.title")}
             </Button>
           )
         }
@@ -224,7 +224,7 @@ export default function MemberDetailView() {
         <Card loading={isFetching && !data} styles={{ body: { padding: "14px 18px" } }}>
           <div className="cr-row">
             <span className="cr-sm cr-muted" style={{ width: 60 }}>
-              账号
+              {t("common.account")}
             </span>
             <div className="cr-grow">
               {acc ? (
@@ -234,19 +234,19 @@ export default function MemberDetailView() {
                     {ACCOUNT_STATE[acc.state].text}
                   </Tag>
                   {data?.remote?.external && (
-                    <Tag style={{ margin: 0 }} title="只能看到被明确授权的项目">
-                      外部用户
+                    <Tag style={{ margin: 0 }} title={t("account.externalNote")}>
+                      {t("account.external")}
                     </Tag>
                   )}
-                  {data?.remote?.blocked && <Tag style={{ margin: 0 }}>实例上已停用</Tag>}
-                  {acc.created_by_platform && <span className="cr-xs cr-muted">由本系统创建</span>}
+                  {data?.remote?.blocked && <Tag style={{ margin: 0 }}>{t("account.disabledMark")}</Tag>}
+                  {acc.created_by_platform && <span className="cr-xs cr-muted">{t("account.bySystem")}</span>}
                 </span>
               ) : (
                 <>
-                  <Tag style={{ margin: 0 }}>未关联</Tag>
+                  <Tag style={{ margin: 0 }}>{t("account.notLinked")}</Tag>
                   {s?.kind === "digital" && !can(instance, "create_user") && (
                     <div className="cr-xs cr-muted" style={{ marginTop: 3 }}>
-                      {instance.kind_title} 不能用接口建账号：先手工注册一个机器人账号，再邀请
+                      {t("account.cantCreateByApi", { kind: instance.kind_title })}
                     </div>
                   )}
                 </>
@@ -259,9 +259,9 @@ export default function MemberDetailView() {
           <Card
             title={
               <div className="cr-card-h">
-                <h2>SSH 公钥</h2>
+                <h2>{t("key.title")}</h2>
                 <span className="cr-sm cr-muted" style={{ fontWeight: 400 }}>
-                  {data?.keys ? `${data.keys.length} · ` : ""}从 {instance.kind_title} 现取
+                  {t("key.fromInstance", { total: data?.keys ? `${data.keys.length} · ` : "", kind: instance.kind_title })}
                 </span>
               </div>
             }
@@ -270,7 +270,7 @@ export default function MemberDetailView() {
               ok && (
                 <Tip title={write.disabled ? write.title : undefined}>
                   <Button size="small" icon={<Icon name="plus" size={14} />} disabled={write.disabled} onClick={() => setDialog("key")}>
-                    添加公钥
+                    {t("key.add")}
                   </Button>
                 </Tip>
               )
@@ -284,10 +284,10 @@ export default function MemberDetailView() {
               showHeader={false}
               empty={
                 acc?.state !== "linked"
-                  ? "先关联或创建账号"
+                  ? t("key.linkFirst")
                   : data?.keys
-                    ? "还没有 SSH 公钥"
-                    : (data?.error ?? "公钥没有取到，暂时不知道有没有")
+                    ? t("key.none")
+                    : (data?.error ?? t("key.unknown"))
               }
               columns={[
                 {
@@ -298,8 +298,8 @@ export default function MemberDetailView() {
                         <div className="cr-row" style={{ gap: 6 }}>
                           <b style={{ fontWeight: 550 }}>{k.title}</b>
                           {k.from_atlas && (
-                            <Tag color="purple" style={{ margin: 0 }} title="标题以「Atlas · 」开头：是 Agent 平台为智能体登记的，删了对应的智能体会连不上">
-                              来自 Atlas
+                            <Tag color="purple" style={{ margin: 0 }} title={t("key.atlasNote")}>
+                              {t("key.fromAtlas")}
                             </Tag>
                           )}
                         </div>
@@ -310,7 +310,7 @@ export default function MemberDetailView() {
                     </div>
                   ),
                 },
-                { width: 180, render: (_, k) => <span className="cr-sm cr-muted">添加于 {fmtTime(k.created_at)}</span> },
+                { width: 180, render: (_, k) => <span className="cr-sm cr-muted">{t("key.addedAt", { time: dateTime(k.created_at) })}</span> },
                 {
                   width: 56,
                   align: "right",
@@ -320,15 +320,15 @@ export default function MemberDetailView() {
                         items={[
                           {
                             key: "remove",
-                            label: "删除",
+                            label: t("common.delete"),
                             danger: true,
                             disabled: write.disabled,
                             hint: write.title,
                             onClick: () =>
                               modal.confirm({
-                                title: `从这个实例删除公钥「${k.title}」？`,
-                                content: k.from_atlas ? "它是 Agent 平台登记的：建议先到 Atlas 的凭据管理里删凭据。" : undefined,
-                                okText: "删除",
+                                title: t("key.confirmDelete", { title: k.title }),
+                                content: k.from_atlas ? t("key.atlasWarning") : undefined,
+                                okText: t("common.delete"),
                                 okButtonProps: { danger: true },
                                 onOk: () => removeKey.mutateAsync(k),
                               }),
@@ -343,13 +343,13 @@ export default function MemberDetailView() {
         )}
       </div>
       <p className="cr-xs cr-muted" style={{ marginTop: 12 }}>
-        他在哪些项目上有权限是跨项目的汇总，这一期不做；在项目页里能看到每个项目的成员。
+        {t("member.projectsNote")}
       </p>
 
       <Modal
         open={dialog === "create"}
-        title={`在 ${instance.name} 上为 ${s?.name ?? ""} 创建账号`}
-        okText="创建"
+        title={t("account.createTitle", { instance: instance.name, member: s?.name ?? "" })}
+        okText={t("common.create")}
         confirmLoading={create.isPending}
         onOk={() => create.mutate()}
         onCancel={() => setDialog(null)}
@@ -357,17 +357,17 @@ export default function MemberDetailView() {
       >
         <p className="cr-sm cr-muted">
           {s?.kind === "digital"
-            ? `数字员工建成外部用户（只能看到被授权的项目），用户名默认 ${instance.agent_prefix ?? "atlas-"} 前缀、邮箱 ${instance.agent_mail_domain ?? ""}，随机密码`
-            : "用户名按实例规则（被占用时加数字后缀）、公司邮箱；建好后本人用「忘记密码」设一次密码"}
+            ? t("account.digitalNote", { prefix: instance.agent_prefix ?? "atlas-", domain: instance.agent_mail_domain ?? "" })
+            : t("account.userNote")}
         </p>
-        <Input placeholder="用户名（留空按规则生成）" value={text} onChange={(e) => setText(e.target.value)} />
+        <Input placeholder={t("account.usernameHint")} value={text} onChange={(e) => setText(e.target.value)} />
         {create.error && <Alert type="error" showIcon message={errorText(create.error)} style={{ marginTop: 12 }} />}
       </Modal>
 
       <Modal
         open={dialog === "link"}
-        title={`把 ${s?.name ?? ""} 关联到 ${instance.name} 上已有的账号`}
-        okText="关联"
+        title={t("account.linkTitle", { member: s?.name ?? "", instance: instance.name })}
+        okText={t("account.link")}
         okButtonProps={{ disabled: !remoteId }}
         confirmLoading={link.isPending}
         onOk={() => link.mutate()}
@@ -375,17 +375,17 @@ export default function MemberDetailView() {
         afterClose={() => setTyped("")}
         destroyOnHidden
       >
-        <p className="cr-sm cr-muted">只列还没有对应关系的账号，从实例现取；没看到就输入用户名或邮箱搜</p>
+        <p className="cr-sm cr-muted">{t("account.linkNote")}</p>
         <Select
           showSearch
           style={{ width: "100%" }}
           loading={unmatched.isFetching}
           value={remoteId}
           onChange={setRemoteId}
-          placeholder="选一个账号"
+          placeholder={t("account.choose")}
           filterOption={false}
           onSearch={setTyped}
-          notFoundContent={unmatched.isFetching ? "正在取…" : unmatched.error ? errorText(unmatched.error) : "没有找到"}
+          notFoundContent={unmatched.isFetching ? t("account.loading") : unmatched.error ? errorText(unmatched.error) : t("common.nothingFound")}
           popupRender={(menu) => (
             <>
               {menu}
@@ -394,7 +394,7 @@ export default function MemberDetailView() {
           )}
           options={users.map((u) => ({
             value: u.id,
-            label: `@${u.username}${u.email ? ` · ${u.email}` : ""}${u.blocked ? "（已停用）" : ""}`,
+            label: `@${u.username}${u.email ? ` · ${u.email}` : ""}${u.blocked ? t("account.disabledSuffix") : ""}`,
           }))}
         />
         {link.error && <Alert type="error" showIcon message={errorText(link.error)} style={{ marginTop: 12 }} />}
@@ -402,32 +402,32 @@ export default function MemberDetailView() {
 
       <Modal
         open={dialog === "invite"}
-        title={`邀请 ${s?.name ?? ""} 加入 ${instance.name}`}
-        okText="发邀请"
+        title={t("account.inviteTitle", { member: s?.name ?? "", instance: instance.name })}
+        okText={t("account.sendInvite")}
         okButtonProps={{ disabled: !text.trim() }}
         confirmLoading={invite.isPending}
         onOk={() => invite.mutate()}
         onCancel={() => setDialog(null)}
         destroyOnHidden
       >
-        <p className="cr-sm cr-muted">GitHub 不能用接口建账号：填对方已有的 GitHub 用户名，邀请进组织；对方接受后再看时自动变成已关联</p>
-        <Input prefix="@" placeholder="GitHub 用户名" value={text} onChange={(e) => setText(e.target.value)} />
+        <p className="cr-sm cr-muted">{t("account.githubNote")}</p>
+        <Input prefix="@" placeholder={t("account.githubUsername")} value={text} onChange={(e) => setText(e.target.value)} />
         {invite.error && <Alert type="error" showIcon message={errorText(invite.error)} style={{ marginTop: 12 }} />}
       </Modal>
 
       <Modal
         open={dialog === "key"}
-        title={`给 @${acc?.username ?? ""} 添加 SSH 公钥`}
-        okText="添加"
+        title={t("key.addTitle", { username: acc?.username ?? "" })}
+        okText={t("common.add")}
         okButtonProps={{ disabled: !text.trim() }}
         confirmLoading={addKey.isPending}
         onOk={() => addKey.mutate()}
         onCancel={() => setDialog(null)}
         destroyOnHidden
       >
-        <p className="cr-sm cr-muted">贴 .pub 文件里的那一行（ssh-ed25519 AAAA… 开头）。私钥一律拒收；同一把公钥加两次只算一次</p>
+        <p className="cr-sm cr-muted">{t("key.pasteNote")}</p>
         <Input.TextArea rows={4} className="cr-mono" value={text} onChange={(e) => setText(e.target.value)} placeholder="ssh-ed25519 AAAAC3Nza… zhou@MacBook-Pro" />
-        <Input style={{ marginTop: 10 }} placeholder="标题（留空用公钥的备注）" value={title} onChange={(e) => setTitle(e.target.value)} />
+        <Input style={{ marginTop: 10 }} placeholder={t("key.titleHint")} value={title} onChange={(e) => setTitle(e.target.value)} />
         {addKey.error && <Alert type="error" showIcon message={errorText(addKey.error)} style={{ marginTop: 12 }} />}
       </Modal>
     </>

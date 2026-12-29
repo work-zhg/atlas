@@ -1,7 +1,9 @@
 import * as SecureStore from "expo-secure-store";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { toApiError, type ClientConfig } from "@atlas/web-core";
+import { locale, toApiError, type ClientConfig } from "@atlas/web-core";
+
+import { rememberLanguage, switchLanguage, type LocaleOption } from "@/lib/language";
 
 const KEY_SERVER = "atlas.server";
 const KEY_LEGACY_CSRF = "atlas.csrf";
@@ -15,6 +17,7 @@ interface Tokens {
   access_token: string;
   refresh_token: string;
   must_change_password?: boolean;
+  locale?: string;
 }
 
 export interface Session {
@@ -65,6 +68,15 @@ export async function fetchSignupOpen(rawServer: string): Promise<boolean> {
   }
 }
 
+export async function fetchLocales(rawServer: string): Promise<LocaleOption[]> {
+  try {
+    const res = await fetch(`${normalizeServer(rawServer)}/uc/api/v1/auth/locales`);
+    return res.ok ? ((await res.json()) as { locales: LocaleOption[] }).locales : [];
+  } catch {
+    return [];
+  }
+}
+
 export function signupPage(rawServer: string): string {
   return `${normalizeServer(rawServer)}/uc-ui/signup`;
 }
@@ -107,8 +119,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const code = rawTenant?.trim().toLowerCase() || undefined;
       const res = await fetch(`${base}/uc/api/v1/auth/token`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ account: acct.trim(), password, tenant: code }),
+        headers: { "Content-Type": "application/json", "Accept-Language": locale() },
+        body: JSON.stringify({
+          account: acct.trim(),
+          password,
+          tenant: code,
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        }),
       });
       if (!res.ok) throw await toApiError(res);
       const tokens = (await res.json()) as Tokens;
@@ -121,6 +138,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setAccount(acct.trim());
       setTenant(code ?? "");
       await keep(tokens);
+      if (tokens.locale) await switchLanguage(tokens.locale);
       return { mustChangePassword: Boolean(tokens.must_change_password) };
     },
     [keep],
@@ -140,7 +158,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         try {
           const res = await fetch(`${server}/uc/api/v1/auth/token/refresh`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", "Accept-Language": locale() },
             body: JSON.stringify({ refresh_token: rt }),
           });
           if (res.status === 401) {
@@ -148,7 +166,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             return false;
           }
           if (!res.ok) return false;
-          await keep((await res.json()) as Tokens);
+          const tokens = (await res.json()) as Tokens;
+          await keep(tokens);
+          if (tokens.locale) await rememberLanguage(tokens.locale);
           return true;
         } catch {
           return false;
@@ -177,7 +197,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const client = useMemo<ClientConfig>(
     () => ({
       apiBase: `${server}/atlas`,
-      headers: (): Record<string, string> => (access.current ? { Authorization: `Bearer ${access.current}` } : {}),
+      headers: (): Record<string, string> => ({
+        "Accept-Language": locale(),
+        ...(access.current ? { Authorization: `Bearer ${access.current}` } : {}),
+      }),
       refresh,
     }),
     [server, refresh],

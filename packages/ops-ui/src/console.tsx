@@ -1,12 +1,13 @@
 "use client";
 
 import { ConsoleFrame, type ConsoleLink, type ConsoleMenu } from "@atlas/shell-ui";
-import { ErrorBox } from "@atlas/ui";
+import { ErrorBox, useLocalizedTitle } from "@atlas/ui";
 import { ApiError, loginUrl, logout } from "@atlas/web-core";
 import { Result, Spin } from "antd";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 
+import { t } from "./i18n";
 import { opsUrl } from "./links";
 import { consoleOf, CONSOLES, isAllowed, type NavPage, visibleMenus } from "./nav";
 import { access, systemName, useMe, useSystems } from "./session";
@@ -22,6 +23,7 @@ const linkTo = (page: NavPage, site: string): ConsoleLink =>
 export function OpsShell({ site, children }: { site: string; children: ReactNode }) {
   const { data: me, error } = useMe();
   const systems = useSystems(!!me);
+  useLocalizedTitle(consoleOf(site).title);
   const unauth = error instanceof ApiError && error.status === 401;
 
   useEffect(() => {
@@ -32,9 +34,9 @@ export function OpsShell({ site, children }: { site: string; children: ReactNode
     return (
       <Result
         status="403"
-        title={`未开通${consoleOf(site).title}`}
-        subTitle="请联系平台管理员开通"
-        extra={<a onClick={() => void logout()}>切换账号</a>}
+        title={t("console.notOpened", { title: consoleOf(site).title })}
+        subTitle={t("console.askToOpen")}
+        extra={<a onClick={() => void logout()}>{t("common.switchAccount")}</a>}
       />
     );
   }
@@ -78,9 +80,9 @@ function Console({ site, me, systems, children }: { site: string; me: Me; system
       extraApps={others}
     >
       {!deployed ? (
-        <Result status="404" title={`当前环境未部署${systemName(systems, site)}`} />
+        <Result status="404" title={t("console.notDeployed", { system: systemName(systems, site) })} />
       ) : denied || !home ? (
-        <Result status="403" title="无访问权限" subTitle="请联系平台管理员在用户中心授权" />
+        <Result status="403" title={t("common.noAccess")} subTitle={t("console.askToGrant")} />
       ) : (
         children
       )}

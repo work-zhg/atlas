@@ -986,7 +986,7 @@ forbidden_modules = ["atlas_lifecycle", "atlas_notices", "atlas_acp", "atlas_ben
 
 [[tool.importlinter.contracts]]
 # 租户隔离嵌入每个业务服务（c4-model/infra-platform/code-tenancy.html）：谁都可以用，因此它不能认识其中任何一个
-name = "atlas_tenancy 不依赖本仓任何其它包"
+name = "atlas_tenancy 只依赖 atlas_base"
 type = "forbidden"
 source_modules = ["atlas_tenancy"]
 forbidden_modules = ["atlas_lifecycle", "atlas_notices", "atlas_acp", "atlas_bench", "atlas_bridge", "atlas_skill", "atlas_engine", "atlas_host", "atlas_jsonrpc", "atlas_knowledge", "atlas_agent", "atlas_teamflow", "atlas_ucclient", "atlas_usercenter", "atlas_redislock", "atlas_appconfig", "atlas_jobs", "atlas_opsapi", "atlas_mcpgateway", "atlas_modelgateway", "atlas_memory", "atlas_devicegw"]
@@ -994,7 +994,7 @@ forbidden_modules = ["atlas_lifecycle", "atlas_notices", "atlas_acp", "atlas_ben
 [[tool.importlinter.contracts]]
 # 出站地址守卫（SSRF 防护）：MCP 网关、模型平台、报表、Atlas 都用，因此它不能认识其中任何一个；
 # 钉 IP 按鸭子类型装进 httpx / httpx2，不 import 它们
-name = "atlas_netguard 不依赖本仓任何其它包，也不依赖 HTTP 库"
+name = "atlas_netguard 只依赖 atlas_base，也不依赖 HTTP 库"
 type = "forbidden"
 source_modules = ["atlas_netguard"]
 forbidden_modules = ["atlas_acp", "atlas_agent", "atlas_appconfig", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_gateway", "atlas_host", "atlas_jobs", "atlas_jsonrpc", "atlas_kms", "atlas_kmsclient", "atlas_knowledge", "atlas_lifecycle", "atlas_mcpgateway", "atlas_memory", "atlas_message", "atlas_modelgateway", "atlas_notices", "atlas_objectstore", "atlas_opsapi", "atlas_opscenter", "atlas_redis", "atlas_redislock", "atlas_report", "atlas_skill", "atlas_teamflow", "atlas_tenancy", "atlas_ucclient", "atlas_usercenter", "atlas_wiki", "httpcore", "httpx"]

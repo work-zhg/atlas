@@ -18,6 +18,7 @@ from ..db.models import (
     McpTool,
 )
 from ..errors import NotFound
+from ..i18n import t
 from ..upstream.kinds import ServiceKind
 
 __all__ = ["ServiceRepository"]
@@ -74,7 +75,7 @@ class ServiceRepository:
         out = await self.named(names)
         for name in names:
             if name not in out:
-                raise NotFound(f"MCP 服务 {name} 不存在", service=name)
+                raise NotFound(t("service.missing", name=name), service=name)
         return out
 
     def _tool_model(self, svc: AnyService) -> Any:
@@ -112,7 +113,7 @@ class ServiceRepository:
     async def tool(self, svc: AnyService, name: str) -> AnyTool:
         row = await self.find_tool(svc, name)
         if row is None:
-            raise NotFound(f"MCP 服务 {svc.name} 上没有工具 {name}", tool=name)
+            raise NotFound(t("tool.missing", service=svc.name, name=name), tool=name)
         return row
 
     async def lock(self, svc: AnyService) -> None:

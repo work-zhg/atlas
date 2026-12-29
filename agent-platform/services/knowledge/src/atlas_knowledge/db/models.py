@@ -6,7 +6,14 @@ from typing import Any, Literal, NotRequired, TypedDict
 from uuid import UUID, uuid4
 
 from atlas_base import utcnow
-from atlas_servicekit import JSONType, UTCDateTime, UUIDType
+from atlas_servicekit import (
+    JSONType,
+    JSONTypeNullable,
+    SpokenJSON,
+    SpokenText,
+    UTCDateTime,
+    UUIDType,
+)
 from atlas_tenancy import TenantOwned
 from sqlalchemy import (
     BigInteger,
@@ -150,7 +157,7 @@ class Document(TenantOwned, _Row, Base):
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     doc_form: Mapped[DocForm] = mapped_column(String(32), nullable=False)
     content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    parse_report: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
+    parse_report: Mapped[dict[str, Any] | None] = mapped_column(SpokenJSON, nullable=True)
     docir_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
 
     indexing_status: Mapped[IndexingStatus] = mapped_column(
@@ -163,6 +170,8 @@ class Document(TenantOwned, _Row, Base):
     paused_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     paused_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable, nullable=True)
+    problem = SpokenText("error", "error_text")
     word_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     indexing_latency: Mapped[float | None] = mapped_column(Float, nullable=True)
 
@@ -182,7 +191,7 @@ class Document(TenantOwned, _Row, Base):
 
     def requeue(self) -> None:
         self.indexing_status = IndexingStatus.WAITING
-        self.paused_at = self.paused_by = self.error = None
+        self.paused_at = self.paused_by = self.problem = None
 
     __table_args__ = (Index(None, "dataset_uuid", "position"), Index(None, "indexing_status"))
 
@@ -271,7 +280,7 @@ class Retrieval(TenantOwned, _Row, Base):
     source_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_by: Mapped[str] = mapped_column(String(64), nullable=False)
     config: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
-    stages: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, nullable=False)
+    stages: Mapped[list[dict[str, Any]]] = mapped_column(SpokenJSON, nullable=False)
     results: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, nullable=False)
     trace_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     latency_ms: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -294,6 +303,8 @@ class IndexVersion(TenantOwned, _Row, Base):
     auto_activate: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     progress: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable, nullable=True)
+    problem = SpokenText("error", "error_text")
     activated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     created_by: Mapped[str] = mapped_column(String(64), nullable=False)
 
@@ -304,7 +315,7 @@ class IndexVersion(TenantOwned, _Row, Base):
         self.status = "ready"
 
     def fail(self, error: str) -> None:
-        self.status, self.error = "failed", error[:2000]
+        self.status, self.problem = "failed", error
 
     def activate(self) -> None:
         self.status, self.activated_at = "active", utcnow()

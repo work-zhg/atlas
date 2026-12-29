@@ -4,11 +4,19 @@ from collections.abc import Sequence
 from typing import Annotated, TypedDict
 from uuid import UUID
 
-from atlas_base import iso
+from atlas_base import current_locale, iso
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
-from ..notify import BotFormat, BotView, Channel, ChannelIn, ChannelKind, SystemAlerts
+from ..notify import (
+    BotFormat,
+    BotView,
+    Channel,
+    ChannelIn,
+    ChannelKind,
+    SystemAlerts,
+    channel_title,
+)
 from ..wiring import Monitoring
 from .deps import PREFIX, Operator, verified
 
@@ -22,6 +30,7 @@ class ChannelBody(BaseModel):
     bot_uuid: UUID | None = None
     people: Annotated[list[UUID], Field(max_length=200)] = []
     system_alerts: SystemAlerts = SystemAlerts.NONE
+    locale: Annotated[str, Field(max_length=20)] | None = None
 
     def read(self) -> ChannelIn:
         return ChannelIn(
@@ -31,6 +40,7 @@ class ChannelBody(BaseModel):
             self.bot_uuid,
             [str(uid) for uid in self.people],
             self.system_alerts,
+            self.locale or current_locale(),
         )
 
 
@@ -77,6 +87,7 @@ class ChannelOut(TypedDict):
     bot: ChannelBotOut | None
     people: list[PersonOut]
     system_alerts: SystemAlerts
+    locale: str
     fixed: bool
     last_sent_at: str | None
     failures: int
@@ -168,7 +179,7 @@ def _bot(uuid: UUID, bots: dict[UUID, BotView]) -> ChannelBotOut:
 def _channel(row: Channel, bots: dict[UUID, BotView]) -> ChannelOut:
     return {
         "channel_uuid": row.channel_uuid,
-        "name": row.name,
+        "name": channel_title(row.name),
         "kind": ChannelKind(row.kind),
         "bot_format": BotFormat(row.bot_format) if row.bot_format else None,
         "url_hint": row.url_hint,
@@ -176,8 +187,9 @@ def _channel(row: Channel, bots: dict[UUID, BotView]) -> ChannelOut:
         "bot": _bot(row.bot_uuid, bots) if row.bot_uuid else None,
         "people": [{"uid": p["uid"], "name": p["name"]} for p in row.people],
         "system_alerts": SystemAlerts(row.system_alerts),
+        "locale": row.locale,
         "fixed": row.fixed,
         "last_sent_at": iso(row.last_sent_at) if row.last_sent_at else None,
         "failures": row.failures,
-        "last_error": row.last_error,
+        "last_error": row.problem,
     }

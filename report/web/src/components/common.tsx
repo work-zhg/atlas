@@ -4,13 +4,14 @@ import { Icon, type IconName } from "@atlas/ui";
 import { Tooltip } from "antd";
 import type { ReactNode } from "react";
 
+import { t } from "@/i18n";
 import type { Failure, FieldKind } from "@/lib/types";
 
 const KIND_MARK: Record<FieldKind | "metric", [string, string]> = {
-  time: ["日", "时间"],
-  dimension: ["Ab", "维度"],
-  number: ["#", "数值"],
-  metric: ["Σ", "指标"],
+  time: [t("text.day"), t("common.time")],
+  dimension: ["Ab", t("field.dimension")],
+  number: ["#", t("field.number")],
+  metric: ["Σ", t("dataset.metrics")],
 };
 
 export function FieldType({ kind }: { kind: FieldKind | "metric" }) {
@@ -35,17 +36,17 @@ const FAILURE_ICON: Record<string, IconName> = {
 };
 
 const FAILURE_TITLE: Record<string, string> = {
-  NO_PERMISSION: "无查看权限",
-  FIELD_CHANGED: "字段已变更",
-  METRIC_DELETED: "指标已删除",
-  METRIC_BROKEN: "指标无法计算",
-  DATASET_DELETED: "数据集已删除",
-  CONNECTION_DELETED: "数据源已删除",
-  CONNECTION_REVOKED: "数据源已停用",
-  TIMEOUT: "查询超时",
-  UNREACHABLE: "数据源连接失败",
-  BUSY: "排队中",
-  BAD_QUERY: "图表未配置完整",
+  NO_PERMISSION: t("dataset.noAccess"),
+  FIELD_CHANGED: t("problem.fieldsChanged"),
+  METRIC_DELETED: t("problem.metricDeleted"),
+  METRIC_BROKEN: t("problem.metricBroken"),
+  DATASET_DELETED: t("problem.datasetDeleted"),
+  CONNECTION_DELETED: t("problem.sourceDeleted"),
+  CONNECTION_REVOKED: t("problem.sourceDisabled"),
+  TIMEOUT: t("source.timeout"),
+  UNREACHABLE: t("problem.sourceDown"),
+  BUSY: t("common.queued"),
+  BAD_QUERY: t("chart.incomplete"),
 };
 
 const RETRYABLE = new Set(["TIMEOUT", "UNREACHABLE", "FAILED"]);
@@ -66,10 +67,10 @@ export function FailureView({
     <div className="rp-msg" role="status">
       <span className="rp-row" style={{ gap: 6 }}>
         {busy ? <span className="rp-spin" /> : <Icon name={FAILURE_ICON[failure.code] ?? "alert"} size={15} />}
-        <b>{FAILURE_TITLE[failure.code] ?? "加载失败"}</b>
+        <b>{FAILURE_TITLE[failure.code] ?? t("common.loadFailed")}</b>
       </span>
       {!small && <span className="s">{failure.message}</span>}
-      {onRetry && RETRYABLE.has(failure.code) && (retrying ? <span className="rp-muted">重试中…</span> : <a onClick={onRetry}>重试</a>)}
+      {onRetry && RETRYABLE.has(failure.code) && (retrying ? <span className="rp-muted">{t("text.retrying")}</span> : <a onClick={onRetry}>{t("common.retry")}</a>)}
     </div>
   );
 }

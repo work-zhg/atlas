@@ -4,7 +4,7 @@ from collections.abc import Iterable, Sequence
 from datetime import date
 from uuid import UUID
 
-from atlas_base import utcnow, uuid7
+from atlas_base import dump_text, utcnow, uuid7
 from sqlalchemy import delete, func, insert, select
 from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -67,6 +67,7 @@ class ReleaseRepository:
                     "expected": r.expected,
                     "actual": r.actual,
                     "message": r.message,
+                    "message_text": dump_text(r.message),
                     "created_at": now,
                     "updated_at": now,
                 }

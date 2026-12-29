@@ -5,6 +5,7 @@ from datetime import date
 
 from atlas_jobs import Job, JobContext, NoParams
 
+from ..i18n import t
 from ..release import Retention
 from ..runs import RunQueue
 from .kube import SyncPods
@@ -14,7 +15,7 @@ __all__ = ["SweepJob"]
 
 class SweepJob(Job):
     type = "dataplatform.sweep"
-    description = "清理过期数据、临时分区和同步 Pod"
+    description = t("job.sweep")
 
     def __init__(
         self,

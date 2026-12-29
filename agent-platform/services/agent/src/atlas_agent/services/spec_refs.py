@@ -5,11 +5,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID
 
+from atlas_base import joined, said
 from atlas_engine.contracts.mcp_naming import parse_tool_id
 from atlas_engine.contracts.spec import resolve_summarizer_model
 from atlas_skill.schemas import SkillVersionOut
 
 from ..errors import CapabilityUnavailable, DependencyUnavailable, InvalidReference
+from ..i18n import t
 from ..providers.knowledge import KnowledgeService, KnowledgeUnavailable
 from ..providers.llm.model_platform import ModelPlatformUnavailable
 from ..providers.mcp import McpCatalog, make_mcp_catalog, mcp_agent_access
@@ -52,10 +54,13 @@ class _Skills:
     def of(self, ref: SkillRefIn) -> SkillVersionOut:
         if ref.version is None:
             if (found := self.latest.get(ref.slug)) is None:
-                raise InvalidReference(f"技能 {ref.slug} 没有已发布的版本", skill=ref.slug)
+                raise InvalidReference(t("skill.noPublished", slug=ref.slug), skill=ref.slug)
             return found
         if (found := self.pinned.get((ref.slug, ref.version))) is None:
-            raise InvalidReference(f"技能 {ref.slug} v{ref.version} 不存在或未发布", skill=ref.slug)
+            raise InvalidReference(
+                t("skill.missingVersion", slug=ref.slug, version=ref.version),
+                skill=ref.slug,
+            )
         return found
 
 
@@ -95,9 +100,7 @@ class SkillScope:
         if not directory.configured:
             missing = [r.slug for r in refs if r.version is None]
             if missing:
-                raise InvalidReference(
-                    "未接入技能目录（SKILL_BASE_URL），技能引用必须写明版本号", skills=missing
-                )
+                raise InvalidReference(t("skill.versionRequired"), skills=missing)
             return None
         pinned = [(r.slug, r.version) for r in refs if r.version is not None]
         unpinned = [r.slug for r in refs if r.version is None]
@@ -107,7 +110,7 @@ class SkillScope:
                 latest=await directory.latest_many(unpinned) if unpinned else {},
             )
         except SkillServiceUnavailable as exc:
-            raise DependencyUnavailable(f"技能目录暂时不可用，无法保存：{exc}") from exc
+            raise DependencyUnavailable(t("skill.cantSave", exc=exc)) from exc
 
     def pin(
         self,
@@ -126,20 +129,33 @@ class SkillScope:
             info = skills.of(ref)
             if info.status == "revoked":
                 raise InvalidReference(
-                    f"技能 {info.slug} v{info.version} 已被紧急下架，请移除",
+                    t(
+                        "skill.takenDown",
+                        slug=info.slug,
+                        version=info.version,
+                    ),
                     skill=info.slug,
                     reason=info.status_reason or "",
                 )
             if info.status == "disabled" and (info.slug, info.version) not in keep:
                 raise InvalidReference(
-                    f"技能 {info.slug} v{info.version} 已停用，不能新增引用", skill=info.slug
+                    t(
+                        "skill.disabled",
+                        slug=info.slug,
+                        version=info.version,
+                    ),
+                    skill=info.slug,
                 )
             total += len(info.description)
             out.append(SkillRefIn(slug=info.slug, version=info.version))
         if total > budget:
             raise InvalidReference(
-                f"{owner} 挂的技能描述共 {total} 字符，超过上限 {budget}"
-                " —— 描述常驻每一轮上下文，请精简或减少技能",
+                t(
+                    "skill.tooMuchAbout",
+                    owner=owner,
+                    total=total,
+                    budget=budget,
+                ),
                 total=total,
             )
         return out
@@ -154,7 +170,7 @@ class McpToolScope:
         try:
             return await make_mcp_catalog(self._settings, self._redis)
         except CapabilityUnavailable as exc:
-            raise DependencyUnavailable(f"MCP 网关暂时不可用，无法保存：{exc}") from exc
+            raise DependencyUnavailable(t("mcp.cantSave", exc=exc)) from exc
 
     @staticmethod
     def pin(tool_names: Iterable[str], catalog: McpCatalog | None) -> dict[str, str]:
@@ -167,17 +183,24 @@ class McpToolScope:
         out: dict[str, str] = {}
         for server, tools in sorted(wanted.items()):
             if catalog.server(server) is None:
-                raise InvalidReference(
-                    f"MCP 服务 {server} 未在 MCP 网关注册或已停用", server=server
-                )
+                raise InvalidReference(t("mcp.notRegistered", name=server), server=server)
             snap = catalog.snapshot(server)
             for tool in tools:
                 found = snap.tool(tool)
                 if found is None:
-                    raise InvalidReference(f"MCP server {server} 上没有工具 {tool}", tool=tool)
+                    raise InvalidReference(
+                        t("mcp.noTool", server=server, tool=tool),
+                        tool=tool,
+                    )
                 if not found.usable:
                     raise InvalidReference(
-                        f"MCP 工具 {server}/{tool} 不可用：{'；'.join(found.issues)}", tool=tool
+                        t(
+                            "mcp.toolUnusable",
+                            server=server,
+                            tool=tool,
+                            issues=joined(found.issues),
+                        ),
+                        tool=tool,
                     )
                 out[f"mcp:{server}:{tool}"] = found.digest
         return out
@@ -200,16 +223,19 @@ class McpToolScope:
                 )
                 allowed = dict(found.servers)
         except CapabilityUnavailable as exc:
-            raise DependencyUnavailable(f"MCP 网关暂时不可用，无法保存：{exc}") from exc
+            raise DependencyUnavailable(t("mcp.cantSave", exc=exc)) from exc
         denied = [f"{s}__{t}" for s, t in added if t not in allowed.get(s, frozenset())]
         if denied:
-            where = (
-                "新建的智能体只能选公开的 MCP 服务（保存后在 MCP 网关给它的 Key 分配私有服务）"
-                if agent is None
-                else "这个智能体的 MCP Key 没有被授权使用这些工具"
-            )
             raise InvalidReference(
-                f"{where}：{', '.join(denied)}，请联系服务所有者或 MCP 管理员",
+                t(
+                    "mcp.privateForNew",
+                    denied=denied,
+                )
+                if agent is None
+                else t(
+                    "mcp.toolsDeniedList",
+                    denied=denied,
+                ),
                 tools=",".join(denied),
             )
 
@@ -235,13 +261,17 @@ class ModelScope:
                 agent.agent_uuid if agent else None, agent.name if agent else ""
             )
         except ModelPlatformUnavailable as exc:
-            raise DependencyUnavailable(f"模型管理平台暂时不可用，无法保存：{exc}") from exc
+            raise DependencyUnavailable(t("model.cantSave", exc=exc)) from exc
         allowed = {m.name for m in choices.models}
-        where = "这个智能体的模型 Key 里" if choices.assigned else "模型管理平台上"
         denied = [m for m in added if m not in allowed]
         if denied:
             raise InvalidReference(
-                f"{where}没有模型：{', '.join(denied)}，请换一个，或联系模型管理员",
+                t(
+                    "model.notInKey",
+                    denied=denied,
+                )
+                if choices.assigned
+                else t("model.notOnPlatform", denied=denied),
                 models=",".join(denied),
             )
 
@@ -268,21 +298,20 @@ class KnowledgeScope:
             return
         if target.subject is None:
             raise InvalidReference(
-                "以 Agent 为权限的 Agent 要先保存（建出数字员工），"
-                "把知识库共享给数字员工后再选知识集",
+                t("knowledge.saveFirst"),
                 set_ids=",".join(added),
             )
         try:
             readable = await KnowledgeService(self._settings).readable(target.subject, added)
         except KnowledgeUnavailable as exc:
-            raise DependencyUnavailable(str(exc)) from exc
+            raise DependencyUnavailable(said(exc)) from exc
         if readable is None:
-            raise InvalidReference("服务端未接入知识库服务，不能选知识集")
+            raise InvalidReference(t("knowledge.notConnected"))
         ok = {d["id"] for d in readable}
         missing = [d for d in added if d not in ok]
         if missing:
             raise InvalidReference(
-                "权限主体用不了这些知识集（不存在，或里面没有能读的知识库），请库的所有者共享后再选",
+                t("knowledge.setsDenied"),
                 set_ids=",".join(missing),
             )
 
@@ -320,4 +349,4 @@ class ReferenceGuard:
             }
 
         subs = [sub.model_copy(update=resolved(sub, sub.name)) for sub in spec.subagents]
-        return spec.model_copy(update={**resolved(spec, "主智能体"), "subagents": subs})
+        return spec.model_copy(update={**resolved(spec, t("agent.main")), "subagents": subs})

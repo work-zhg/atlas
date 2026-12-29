@@ -5,6 +5,7 @@ from ..access.key_access import KeyAccess
 from ..catalog.definitions import content_hash, model_name, read_only, schema_from_params
 from ..catalog.service import Preview
 from ..db.models import AnyService, AnyTool, ApiKey, KeyStatus
+from ..i18n import t
 from ..keys.secret import KeySecret
 from ..upstream import grpc as grpc_up
 from ..upstream import rest as rest_up
@@ -27,7 +28,7 @@ from .schemas import (
     ToolOut,
 )
 
-DISABLED_ISSUE = "MCP 管理员已停用这个工具"
+DISABLED_ISSUE = t("tool.disabledByAdmin")
 
 
 def credential_out(svc: AnyService) -> CredentialOut:
@@ -67,7 +68,7 @@ def service_out(svc: AnyService, tools: list[AnyTool], my: MyAccessOut | None = 
         created_at=svc.created_at,
         updated_at=svc.updated_at,
         fetched_at=svc.fetched_at,
-        fetch_error=svc.fetch_error,
+        fetch_error=svc.fetch_problem,
         changed_at=svc.changed_at,
         tool_count=len(current),
         active_tool_count=sum(1 for t in current if t.callable()),
@@ -222,24 +223,24 @@ def key_out(k: ApiKey, grants: list[ServiceScopeOut] | None = None) -> KeyOut:
 
 
 def metadata_out(svc: AnyService, tools: list[AnyTool]) -> MetadataServiceOut:
-    current = [t for t in tools if t.removed_at is None]
+    current = [tool for tool in tools if tool.removed_at is None]
     out_tools = []
-    for t in current:
-        issues = list(t.issues) + ([DISABLED_ISSUE] if t.status == "disabled" else [])
+    for tool in current:
+        issues = list(tool.issues) + ([DISABLED_ISSUE] if tool.status == "disabled" else [])
         out_tools.append(
             MetadataToolOut(
-                name=t.name,
-                model_name=model_name(svc.name, t.name),
-                description=t.description,
-                input_schema=t.input_schema,
-                annotations=t.annotations,
-                read_only=read_only(t.annotations),
-                effect=t.effect,
-                digest=t.digest,
+                name=tool.name,
+                model_name=model_name(svc.name, tool.name),
+                description=tool.description,
+                input_schema=tool.input_schema,
+                annotations=tool.annotations,
+                read_only=read_only(tool.annotations),
+                effect=tool.effect,
+                digest=tool.digest,
                 issues=issues,
                 status="invalid" if issues else "ok",
-                changed_at=t.changed_at,
-                previous=t.previous,
+                changed_at=tool.changed_at,
+                previous=tool.previous,
             )
         )
     return MetadataServiceOut(
@@ -251,9 +252,9 @@ def metadata_out(svc: AnyService, tools: list[AnyTool]) -> MetadataServiceOut:
         enabled=svc.status == "enabled",
         platform=svc.platform,
         fetched_at=svc.fetched_at,
-        fetch_error=svc.fetch_error,
+        fetch_error=svc.fetch_problem,
         changed_at=svc.changed_at,
-        content_hash=svc.content_hash or content_hash(t.digest for t in current),
+        content_hash=svc.content_hash or content_hash(tool.digest for tool in current),
         tools=out_tools,
-        removed_tools=sorted(t.name for t in tools if t.removed_at is not None),
+        removed_tools=sorted(tool.name for t in tools if tool.removed_at is not None),
     )

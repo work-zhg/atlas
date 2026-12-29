@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
+from .i18n import t
+
 __all__ = ["TypeMismatch", "ValueKind", "ValueType"]
 
 
@@ -69,18 +71,26 @@ class ValueType:
         if self.kind is ValueKind.LIST:
             if not isinstance(value, list):
                 raise TypeMismatch(
-                    f"要一个列表（{self.describe()}），拿到的是 {type(value).__name__}"
+                    t(
+                        "value.list",
+                        expected=self.describe(),
+                        actual=type(value).__name__,
+                    )
                 )
             return [_scalar(self.element, v, where=f"[{i}]") for i, v in enumerate(value)]  # type: ignore[arg-type]
         if self.kind is ValueKind.MAP:
             if not isinstance(value, dict):
                 raise TypeMismatch(
-                    f"要一个映射（{self.describe()}），拿到的是 {type(value).__name__}"
+                    t(
+                        "value.map",
+                        expected=self.describe(),
+                        actual=type(value).__name__,
+                    )
                 )
             out = {}
             for k, v in value.items():
                 if not isinstance(k, str):
-                    raise TypeMismatch(f"映射的 key 只能是字符串：{k!r}")
+                    raise TypeMismatch(t("value.mapKeys", name=repr(k)))
                 out[k] = _scalar(self.element, v, where=f"[{k!r}]")  # type: ignore[arg-type]
             return out
         return _scalar(self.kind, value, where="")
@@ -88,7 +98,7 @@ class ValueType:
 
 def _scalar(kind: ValueKind, value: Any, *, where: str) -> Any:
     if value is None:
-        raise TypeMismatch(f"值{where}不能为空")
+        raise TypeMismatch(t("value.empty", where=where))
     if kind is ValueKind.BOOL:
         ok = isinstance(value, bool)
     elif kind is ValueKind.INT:
@@ -101,6 +111,12 @@ def _scalar(kind: ValueKind, value: Any, *, where: str) -> Any:
         ok = isinstance(value, str)
     if not ok:
         raise TypeMismatch(
-            f"值{where} 要是 {kind.value}，拿到的是 {type(value).__name__}：{value!r}"
+            t(
+                "value.expected",
+                where=where,
+                expected=kind.value,
+                actual=type(value).__name__,
+                value=repr(value),
+            )
         )
     return value

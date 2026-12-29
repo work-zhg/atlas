@@ -6,6 +6,7 @@ from uuid import UUID
 
 from ..accounts import Account, AccountService, LinkState
 from ..errors import Conflict, NotSupported
+from ..i18n import t
 from ..instances import Capability, HostKey, Instance, InstanceRegistry
 from .openssh import OpenSshPublicKey
 
@@ -44,9 +45,9 @@ class KeyPolicy:
         if not instance.can(Capability.MANAGE_KEYS):
             raise NotSupported(instance.host_kind.cannot_reason(Capability.MANAGE_KEYS))
         if account is None:
-            raise Conflict("NO_ACCOUNT", f"他在 {instance.name} 上还没有账号：先关联或创建账号")
+            raise Conflict("NO_ACCOUNT", t("key.noAccount", instance=instance.title))
         if account.link_state is not LinkState.LINKED:
-            raise Conflict("ACCOUNT_NOT_LINKED", f"@{account.username} 还在等对方接受邀请")
+            raise Conflict("ACCOUNT_NOT_LINKED", t("key.invitePending", username=account.username))
         return account
 
 
@@ -85,10 +86,10 @@ class KeyService:
             if exc.code != "KEY_TAKEN":
                 raise
             holder = await host.key_holder(fingerprint)
-            who = f"@{holder.username}" if holder else "别的账号"
+            who = f"@{holder.username}" if holder else t("key.anotherAccount")
             raise Conflict(
                 "KEY_TAKEN",
-                f"这把公钥已经挂在 {instance.name} 的 {who} 上：一把公钥只能挂在一个账号上",
+                t("key.takenBy", instance=instance.title, who=who),
                 holder=holder.username if holder else None,
             ) from exc
         return RemoteKey.of(added)

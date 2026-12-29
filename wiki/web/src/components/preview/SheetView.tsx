@@ -2,6 +2,7 @@
 
 import { type MouseEvent, type UIEvent, useEffect, useMemo, useRef, useState } from "react";
 
+import { t } from "@/i18n";
 import { cellAt as placeOf, columnName, columnWidths, isNumber, type Range, rangeName, rangeOf, rangeText } from "@/lib/cells";
 import { rowWith } from "@/lib/cite";
 import type { CellChange, FileDiff, Sheet } from "@/lib/types";
@@ -49,7 +50,7 @@ export function SheetView({ sheets, changes, cited, onQuote }: SheetViewProps) {
   const marks = useMemo(() => sheets.map((s) => (changes ? marksIn(s.name, changes) : NO_MARKS)), [sheets, changes]);
   const [index, setIndex] = useState(() => found?.sheet ?? Math.max(0, marks.findIndex((m) => m.first !== undefined)));
   const sheet = sheets[Math.min(index, sheets.length - 1)];
-  if (!sheet) return <p className="wk-muted">暂无内容</p>;
+  if (!sheet) return <p className="wk-muted">{t("markdown.empty")}</p>;
   return (
     <div className={styles.sheet}>
       <Grid key={index} sheet={sheet} marks={marks[index] ?? NO_MARKS} cited={found?.sheet === index ? found.row : undefined} onQuote={onQuote} />
@@ -67,7 +68,7 @@ export function SheetView({ sheets, changes, cited, onQuote }: SheetViewProps) {
               }}
             >
               {s.name}
-              {marks[i]?.first !== undefined && <i className={styles.dot} title="有改动" />}
+              {marks[i]?.first !== undefined && <i className={styles.dot} title={t("diff.changed")} />}
             </button>
           ))}
         </div>
@@ -202,7 +203,7 @@ function Grid({ sheet, marks, cited, onQuote }: GridProps) {
           </tbody>
         </table>
       </div>
-      {truncated && <div className={styles.more}>内容较多，只显示了一部分，完整内容请下载后查看</div>}
+      {truncated && <div className={styles.more}>{t("preview.partialText")}</div>}
     </>
   );
 }

@@ -1,10 +1,11 @@
 "use client";
 
-import { copyText, errorText, Icon } from "@atlas/ui";
+import { copyText, errorText, Icon, Rich } from "@atlas/ui";
 import type { ChatRef } from "@atlas/web-core";
 import { Alert, App, Button, Skeleton, Tag } from "antd";
 import { Fragment, useEffect, useRef, type ReactNode } from "react";
 
+import { t } from "../i18n";
 import { useRunTrace } from "../api/runs";
 import type { Message } from "../api/types";
 import { Markdown } from "../components/Markdown";
@@ -178,7 +179,7 @@ function NoticeRow({ notice }: { notice: Notice }) {
     return (
       <div className={styles.modeBadge}>
         <Icon name="spark" size={13} />
-        加载技能 <Tag style={{ marginInlineEnd: 0 }}>{notice.data.slug}</Tag>
+        {t("notice.loadSkill")} <Tag style={{ marginInlineEnd: 0 }}>{notice.data.slug}</Tag>
         <span className={styles.modeHint}>v{notice.data.version}</span>
       </div>
     );
@@ -187,23 +188,23 @@ function NoticeRow({ notice }: { notice: Notice }) {
     return (
       <div className={styles.modeBadge}>
         <Icon name="warn" size={13} />
-        技能 <Tag color="error" style={{ marginInlineEnd: 0 }}>{notice.data.slug} v{notice.data.version}</Tag>
+        {t("common.skill")} <Tag color="error" style={{ marginInlineEnd: 0 }}>{notice.data.slug} v{notice.data.version}</Tag>
         <span className={styles.modeHint}>
-          {notice.data.reason === "revoked" ? "已被紧急下架，本轮未装载" : `未装载（${notice.data.reason}）`}
+          {notice.data.reason === "revoked" ? t("notice.skillRevoked") : t("notice.skillNotLoaded", { reason: notice.data.reason })}
         </span>
       </div>
     );
   }
   if (notice.type === "knowledge.skipped") {
     const [what, skipped] = notice.data.set_ids
-      ? ["知识集", notice.data.set_ids]
-      : ["知识库", notice.data.dataset_ids ?? []];
+      ? [t("notice.knowledgeCollection"), notice.data.set_ids]
+      : [t("common.knowledgeBase"), notice.data.dataset_ids ?? []];
     return (
       <div className={styles.modeBadge}>
         <Icon name="book" size={13} />
         {skipped.length > 0 && (
           <>
-            {what} <Tag color="warning" style={{ marginInlineEnd: 0 }}>跳过 {skipped.length} 个</Tag>
+            {what} <Tag color="warning" style={{ marginInlineEnd: 0 }}>{t("notice.skipped", { count: skipped.length })}</Tag>
           </>
         )}
         <span className={styles.modeHint}>{notice.data.message}</span>
@@ -233,31 +234,29 @@ function ModeBadge({ mode }: { mode: AgentModeData }) {
   if (mode.source === "plan_approved") {
     return (
       <div className={styles.modeBadge}>
-        计划已批准，以
-        <Tag color="processing" style={{ marginInlineEnd: 0 }}>
+        <Rich>{t.rich("notice.planApproved", { mode: <Tag color="processing" style={{ marginInlineEnd: 0 }}>
           {APPROVAL_MODE_LABEL[mode.effective as ApprovalMode] ?? mode.effective}
-        </Tag>
-        模式执行
+        </Tag> })}</Rich>
       </div>
     );
   }
   if (!mode.degraded) {
     return (
       <div className={styles.modeBadge}>
-        CLI 权限模式：<Tag style={{ marginInlineEnd: 0 }}>{cliModeLabel(mode.effective)}</Tag>
+        {t("notice.cliMode")}<Tag style={{ marginInlineEnd: 0 }}>{cliModeLabel(mode.effective)}</Tag>
       </div>
     );
   }
   return (
     <div className={styles.modeBadge}>
-      CLI 权限模式：
+      {t("notice.cliMode")}
       <Tag color="warning" style={{ marginInlineEnd: 0 }}>
         {cliModeLabel(mode.requested)} → {cliModeLabel(mode.effective)}
       </Tag>
       <span className={styles.modeHint}>
         {mode.effective
-          ? "要求的模式未能生效，以实际模式运行"
-          : "CLI 不支持权限模式，按它的默认行为运行"}
+          ? t("notice.cliModeDegraded")
+          : t("notice.cliModeUnsupported")}
       </span>
     </div>
   );
@@ -329,12 +328,12 @@ function AssistantTurnBody({
           type="error"
           showIcon
           style={{ marginTop: "var(--s-3)" }}
-          message="这一轮没有完成"
+          message={t("turn.incomplete")}
           description={state.error.message}
         />
       )}
       {state.status === "cancelled" && (
-        <Alert type="info" showIcon style={{ marginTop: "var(--s-3)" }} message="已取消" />
+        <Alert type="info" showIcon style={{ marginTop: "var(--s-3)" }} message={t("common.canceled")} />
       )}
       {blocks.length === 0 && endedWithoutAnswer(state) && <NoAnswer onRetry={onRetry} />}
     </>
@@ -347,12 +346,12 @@ function NoAnswer({ onRetry }: { onRetry?: () => void }) {
       type="warning"
       showIcon
       style={{ marginTop: "var(--s-3)" }}
-      message="这一轮做完了，但没有写出回答"
-      description="上面的步骤已经执行过。可以让它接着说，或者换一种问法。"
+      message={t("turn.noAnswer")}
+      description={t("turn.incompleteHint")}
       action={
         onRetry && (
           <Button size="small" onClick={onRetry}>
-            重试
+            {t("common.retry")}
           </Button>
         )
       }
@@ -389,14 +388,14 @@ function UserMessage({
           <button
             type="button"
             className={styles.iconBtn}
-            title="复制"
-            aria-label="复制这条消息"
-            onClick={() => void copyText(text).then((ok) => ok && message.success("已复制"))}
+            title={t("common.copy")}
+            aria-label={t("message.copy")}
+            onClick={() => void copyText(text).then((ok) => ok && message.success(t("common.copied")))}
           >
             <Icon name="copy" size={14} />
           </button>
           {onReuse && (
-            <button type="button" className={styles.iconBtn} title="改了再发" aria-label="改了再发" onClick={() => onReuse(text, refs)}>
+            <button type="button" className={styles.iconBtn} title={t("message.editAndResend")} aria-label={t("message.editAndResend")} onClick={() => onReuse(text, refs)}>
               <Icon name="pencil" size={14} />
             </button>
           )}
@@ -471,7 +470,7 @@ export function MessageStream({
       {hasMore && (
         <div style={{ display: "flex", justifyContent: "center", padding: "var(--s-4)" }}>
           <Button size="small" loading={loadingMore} onClick={onLoadMore}>
-            加载更早的消息
+            {t("stream.loadEarlier")}
           </Button>
         </div>
       )}
@@ -536,7 +535,7 @@ export function MessageStream({
             <span className={styles.msgName}>{agentName}</span>
             {reconnecting && (
               <Tag color="warning" style={{ marginInlineEnd: 0 }}>
-                重新连接中…
+                {t("stream.reconnecting")}
               </Tag>
             )}
           </div>
@@ -546,7 +545,7 @@ export function MessageStream({
               type="warning"
               showIcon
               style={{ marginBottom: "var(--s-4)" }}
-              message={`以下工具本期未接入，本轮不会被调用：${live.meta.unsupported_tools.join("、")}`}
+              message={t("stream.unsupportedTools", { tools: live.meta.unsupported_tools.join(t("common.listSeparator")) })}
             />
           )}
 
@@ -565,8 +564,8 @@ export function MessageStream({
               type="info"
               showIcon
               style={{ marginTop: "var(--s-3)" }}
-              message="第一轮要准备运行环境，通常要一到两分钟"
-              description="正在启动命令行工具、读取项目说明。可以先离开，做完会保留在这个对话里；后面几轮会快很多。"
+              message={t("stream.firstTurn")}
+              description={t("stream.firstTurnHint")}
             />
           )}
 
@@ -575,7 +574,7 @@ export function MessageStream({
               type="info"
               showIcon
               style={{ marginTop: "var(--s-3)" }}
-              message="正在等待子智能体完成，这一轮还没结束"
+              message={t("stream.waitingSubAgents")}
             />
           )}
 
@@ -584,7 +583,7 @@ export function MessageStream({
               type="error"
               showIcon
               style={{ marginTop: "var(--s-3)" }}
-              message="这一轮没有完成"
+              message={t("turn.incomplete")}
               description={
                 <>
                   {live.error.message}
@@ -594,7 +593,7 @@ export function MessageStream({
               action={
                 onRetry && (
                   <Button size="small" onClick={onRetry}>
-                    重试
+                    {t("common.retry")}
                   </Button>
                 )
               }
@@ -604,7 +603,7 @@ export function MessageStream({
           {endedWithoutAnswer(live) && <NoAnswer onRetry={onRetry} />}
 
           {live.status === "cancelled" && (
-            <Alert type="info" showIcon style={{ marginTop: "var(--s-3)" }} message="已取消" />
+            <Alert type="info" showIcon style={{ marginTop: "var(--s-3)" }} message={t("common.canceled")} />
           )}
         </div>
       )}
@@ -615,7 +614,7 @@ export function MessageStream({
             type="error"
             showIcon
             icon={<Icon name="warn" size={16} />}
-            message="事件流连接失败"
+            message={t("stream.connectFailed")}
             description={errorText(streamError)}
           />
         </div>

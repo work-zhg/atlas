@@ -9,7 +9,7 @@ export function loadScript(name: string): Promise<void> {
     const script = document.createElement("script");
     script.src = vendorUrl(name);
     script.onload = () => resolve();
-    script.onerror = () => reject(new Error(`${name} 加载失败`));
+    script.onerror = () => reject(new Error(script.src));
     document.head.append(script);
   });
 }

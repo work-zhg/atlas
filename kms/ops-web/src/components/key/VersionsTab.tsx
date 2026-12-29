@@ -2,6 +2,7 @@
 
 import { DataTable, LOCAL_PAGING, type RowAction, RowActions } from "@atlas/ui";
 
+import { t } from "@/i18n";
 import { date, dateTime } from "@/lib/format";
 import { useGates } from "@/lib/access";
 import type { KeyDetail, VersionRow } from "@/lib/types";
@@ -10,7 +11,7 @@ import { VersionTag } from "../common";
 import type { useKeyActions } from "../useKeyActions";
 
 function Due({ v }: { v: VersionRow }) {
-  if (v.state === "pending_destroy") return <div className="ops-sub">{date(v.destroy_after)} 销毁</div>;
+  if (v.state === "pending_destroy") return <div className="ops-sub">{t("version.destroyOn", { date: date(v.destroy_after) })}</div>;
   if (v.state === "destroyed") return <div className="ops-sub">{date(v.destroyed_at)}</div>;
   return null;
 }
@@ -22,14 +23,14 @@ export function VersionsTab({ k, actions }: { k: KeyDetail; actions: ReturnType<
   const of = (v: VersionRow): RowAction[] => {
     switch (v.state) {
       case "enabled":
-        return [{ key: "disable", label: "停用", primary: true, ...w, onClick: () => actions.disableVersion(k, v) }];
+        return [{ key: "disable", label: t("common.disable"), primary: true, ...w, onClick: () => actions.disableVersion(k, v) }];
       case "disabled":
         return [
-          { key: "enable", label: "启用", primary: true, ...w, onClick: () => void actions.enableVersion(k, v) },
-          { key: "destroy", label: "计划销毁", danger: true, ...o, onClick: () => actions.destroyVersion(k, v) },
+          { key: "enable", label: t("common.enable"), primary: true, ...w, onClick: () => void actions.enableVersion(k, v) },
+          { key: "destroy", label: t("version.schedule"), danger: true, ...o, onClick: () => actions.destroyVersion(k, v) },
         ];
       case "pending_destroy":
-        return [{ key: "cancel", label: "取消销毁", primary: true, ...o, onClick: () => void actions.cancelDestroy(k, v) }];
+        return [{ key: "cancel", label: t("version.unschedule"), primary: true, ...o, onClick: () => void actions.cancelDestroy(k, v) }];
       default:
         return [];
     }
@@ -39,11 +40,11 @@ export function VersionsTab({ k, actions }: { k: KeyDetail; actions: ReturnType<
       rowKey="version"
       dataSource={k.versions}
       pagination={LOCAL_PAGING}
-      empty="暂无版本"
+      empty={t("version.none")}
       columns={[
-        { title: "版本", width: 120, render: (_, v) => <b>v{v.version}</b> },
+        { title: t("common.version"), width: 120, render: (_, v) => <b>v{v.version}</b> },
         {
-          title: "状态",
+          title: t("common.status"),
           minWidth: 180,
           render: (_, v) => (
             <>
@@ -52,9 +53,9 @@ export function VersionsTab({ k, actions }: { k: KeyDetail; actions: ReturnType<
             </>
           ),
         },
-        { title: "创建时间", width: 190, render: (_, v) => dateTime(v.created_at) },
-        { title: "最近解密时间", width: 190, render: (_, v) => dateTime(v.last_read) },
-        { title: "操作", width: 130, render: (_, v) => <RowActions items={of(v)} /> },
+        { title: t("common.createdAt"), width: 190, render: (_, v) => dateTime(v.created_at) },
+        { title: t("version.lastDecrypt"), width: 190, render: (_, v) => dateTime(v.last_read) },
+        { title: t("common.actions"), width: 130, render: (_, v) => <RowActions items={of(v)} /> },
       ]}
     />
   );

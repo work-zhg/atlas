@@ -1,10 +1,11 @@
 "use client";
 
-import { errorText } from "@atlas/ui";
+import { errorText, Rich } from "@atlas/ui";
 import { App as AntdApp, Alert, Button, Card, Modal, Select, Space } from "antd";
 import Link from "next/link";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { useAgents, useDefaultAgent, useSetDefaultAgent } from "@/api/agents";
 import { useModels } from "@/api/meta";
 import { useMgMe } from "@/api/model-gateway";
@@ -23,9 +24,9 @@ export function SeedModal({ open, onClose }: { open: boolean; onClose: (r?: Seed
   return (
     <Modal
       open={open}
-      title="创建通用助手"
-      okText="创建并设为默认"
-      cancelText="取消"
+      title={t("defaultAgent.createAssistant")}
+      okText={t("defaultAgent.createAndSet")}
+      cancelText={t("common.cancel")}
       confirmLoading={busy}
       okButtonProps={{ disabled: !picked }}
       onCancel={() => onClose()}
@@ -42,9 +43,9 @@ export function SeedModal({ open, onClose }: { open: boolean; onClose: (r?: Seed
       }}
     >
       <p style={{ color: "var(--fg-2)", marginTop: 0 }}>
-        按平台推荐的配置建：能执行命令、读写文件、制定计划、记住偏好，能查使用者有权限的全部知识库；共享给本企业所有人，进来就能直接用。之后可以在「智能体」里随时修改。
+        {t("defaultAgent.createHint")}
       </p>
-      <div style={{ fontWeight: 600, margin: "12px 0 6px" }}>模型</div>
+      <div style={{ fontWeight: 600, margin: "12px 0 6px" }}>{t("common.model")}</div>
       <Select
         style={{ width: "100%" }}
         loading={modelsQ.isPending}
@@ -73,20 +74,20 @@ export function DefaultAgentCard({ canManage }: { canManage: boolean }) {
     <Card>
       <div style={{ display: "flex", alignItems: "flex-start", gap: 16 }}>
         <div style={{ flex: 1 }}>
-          <div style={{ fontWeight: 600 }}>默认智能体</div>
-          <div style={{ fontSize: 13, color: "var(--fg-3)", marginTop: 2 }}>首页输入框默认使用它；用户可以在输入框里换成别的。没有机器人的智能体，通知由它的机器人发送</div>
+          <div style={{ fontWeight: 600 }}>{t("defaultAgent.title")}</div>
+          <div style={{ fontSize: 13, color: "var(--fg-3)", marginTop: 2 }}>{t("defaultAgent.hint")}</div>
         </div>
         <Space>
           <Select
             style={{ width: 240 }}
-            placeholder="选择智能体"
+            placeholder={t("picker.choose")}
             loading={agentsQ.isPending || defaultQ.isPending}
             value={current?.id}
             disabled={!canManage}
             allowClear
             onChange={(id?: string) =>
               setDefault.mutate(id ?? null, {
-                onSuccess: () => message.success(id ? "已设为默认智能体" : "已取消默认智能体"),
+                onSuccess: () => message.success(id ? t("agent.madeDefault") : t("defaultAgent.cleared")),
                 onError: (e) => message.error(errorText(e)),
               })
             }
@@ -111,9 +112,9 @@ export function DefaultAgentCard({ canManage }: { canManage: boolean }) {
           style={{ marginTop: 16 }}
           type="warning"
           showIcon
-          message={`默认智能体用的模型「${currentModel?.display_name || current?.model}」现在不可用`}
-          description="模型平台上它的线路都用不了（余额、密钥或上游故障）。用户的新对话会自动换成别的可用模型；要长期解决，请模型管理员处理线路，或给默认智能体换个模型。"
-          action={current && <Link href={`/agents/${current.id}`}>去换模型</Link>}
+          message={t("defaultAgent.modelDown", { name: currentModel?.display_name || current?.model })}
+          description={t("defaultAgent.modelDownHint")}
+          action={current && <Link href={`/agents/${current.id}`}>{t("defaultAgent.changeModel")}</Link>}
         />
       )}
       {canManage && !defaultQ.isPending && !current && (
@@ -121,11 +122,11 @@ export function DefaultAgentCard({ canManage }: { canManage: boolean }) {
           style={{ marginTop: 16 }}
           type="info"
           showIcon
-          message="还没有默认智能体"
-          description="可以一键创建一个通用助手：用推荐配置建好、共享给本企业所有人并设为默认。"
+          message={t("defaultAgent.none")}
+          description={t("defaultAgent.noneHint")}
           action={
             <Button type="primary" onClick={() => setSeeding(true)}>
-              创建通用助手
+              {t("defaultAgent.createAssistant")}
             </Button>
           }
         />
@@ -135,17 +136,17 @@ export function DefaultAgentCard({ canManage }: { canManage: boolean }) {
           style={{ marginTop: 16 }}
           type={result.modelAssigned ? "success" : "warning"}
           showIcon
-          message={`已创建「${result.name}」${result.madeDefault ? "并设为默认" : ""}`}
+          message={t("defaultAgent.created", { name: result.name, note: result.madeDefault ? t("defaultAgent.alsoDefault") : "" })}
           description={
             <>
-              {!result.sharedToAll && <div>没找到公司根部门，还没共享给其他人：请在智能体的「共享」里添加。</div>}
+              {!result.sharedToAll && <div>{t("defaultAgent.notShared")}</div>}
               {result.modelAssigned ? (
                 <div>
-                  模型已就绪，现在就能用了。<Link href={`/agents/${result.agentId}`}>查看配置</Link>
+                  <Rich>{t.rich("defaultAgent.ready", { a: (said) => <Link href={`/agents/${result.agentId}`}>{said}</Link> })}</Rich>
                 </div>
               ) : (
                 <div>
-                  还需要模型管理员在「模型 › Key 管理」里给它分配模型，分配之前它还不能回答。
+                  {t("defaultAgent.needsModel")}
                 </div>
               )}
             </>

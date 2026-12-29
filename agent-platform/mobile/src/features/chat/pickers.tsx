@@ -7,6 +7,7 @@ import { selectableModels, useAgentModels } from "@atlas/chat-ui/src/api/models"
 import type { Agent } from "@atlas/chat-ui/src/api/types";
 import type { ApprovalMode } from "@atlas/chat-ui/src/lib/events";
 import { APPROVAL_MODES, approvalMode, FEEDBACK_REASONS, type FeedbackReason } from "@atlas/chat-ui/src/lib/labels";
+import { t } from "@/i18n";
 import { useDeviceChoices, useDeviceProjects, type DeviceChoice } from "@/api/queries";
 import { Avatar, Button, IconButton, Sheet, SheetGroup, SheetRow, Tag, useToast } from "@/components/ui";
 import { C, F, MONO, R } from "@/theme";
@@ -28,7 +29,7 @@ export function ModePill({
   return (
     <>
       <Pill icon={value === "plan" ? "list" : "shield"} label={approvalMode(value).label} onPress={options.length > 1 ? () => setOpen(true) : undefined} disabled={disabled} />
-      <Sheet open={open} onClose={() => setOpen(false)} title="执行前确认">
+      <Sheet open={open} onClose={() => setOpen(false)} title={t("mode.pickerLabel")}>
         <View style={{ paddingHorizontal: 12, paddingBottom: 8 }}>
           {options.map((m) => (
             <SheetRow
@@ -69,16 +70,16 @@ export function ModelPill({
   return (
     <>
       <Pill icon="brain" label={label} onPress={models.length > 0 ? () => setOpen(true) : undefined} disabled={disabled} />
-      <Sheet open={open} onClose={() => setOpen(false)} title="模型" subtitle="只换这个对话的主模型，子智能体不变">
+      <Sheet open={open} onClose={() => setOpen(false)} title={t("common.model")} subtitle={t("model.onlyThisChat")}>
         <ScrollView contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 8 }}>
           {models.map((m) => (
             <SheetRow
               key={m.model}
               icon="brain"
               title={m.display_name || m.model}
-              sub={m.is_available ? undefined : "暂不可用"}
+              sub={m.is_available ? undefined : t("model.unavailable")}
               disabled={!m.is_available}
-              right={m.model === defaultModel ? <Tag>智能体默认</Tag> : undefined}
+              right={m.model === defaultModel ? <Tag>{t("model.agentDefault")}</Tag> : undefined}
               checked={m.model === value}
               onPress={() => {
                 onChange(m.model);
@@ -126,9 +127,9 @@ export function AgentSheet({
           <Text style={{ fontSize: F.body, fontWeight: "600", color: C.ink, flexShrink: 1 }} numberOfLines={1}>
             {a.name}
           </Text>
-          {a.placement === "device" && <Tag tone="success">本机</Tag>}
+          {a.placement === "device" && <Tag tone="success">{t("agent.local")}</Tag>}
           {a.kind === "cli" && <Tag tone="blue">Claude Code</Tag>}
-          {a.id === defaultId && <Tag>默认</Tag>}
+          {a.id === defaultId && <Tag>{t("agent.default")}</Tag>}
         </View>
       }
       sub={a.description ? <Text style={st.sub} numberOfLines={1}>{a.description}</Text> : undefined}
@@ -140,16 +141,16 @@ export function AgentSheet({
     />
   );
   return (
-    <Sheet open={open} onClose={onClose} title="选择智能体" tall>
+    <Sheet open={open} onClose={onClose} title={t("agent.choose")} tall>
       <View style={st.search}>
-        <TextInput style={st.searchInput} value={q} onChangeText={setQ} placeholder="搜索智能体" placeholderTextColor={C.ink4} />
+        <TextInput style={st.searchInput} value={q} onChangeText={setQ} placeholder={t("agent.search")} placeholderTextColor={C.ink4} />
       </View>
       <ScrollView contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 12 }}>
-        {recent.length > 0 && <SheetGroup>最近使用</SheetGroup>}
+        {recent.length > 0 && <SheetGroup>{t("agent.recent")}</SheetGroup>}
         {recent.map(row)}
-        {rest.length > 0 && <SheetGroup>{recent.length > 0 ? "全部" : "智能体"}</SheetGroup>}
+        {rest.length > 0 && <SheetGroup>{recent.length > 0 ? t("common.all") : t("common.agent")}</SheetGroup>}
         {rest.map(row)}
-        <Text style={st.foot}>创建和修改智能体请到电脑上</Text>
+        <Text style={st.foot}>{t("agent.useComputer")}</Text>
       </ScrollView>
     </Sheet>
   );
@@ -194,11 +195,11 @@ export function DeviceSheet({
   onChange: (p: DevicePick) => void;
 }) {
   const projectsQ = useDeviceProjects(value.deviceId, open);
-  const why = (c: DeviceChoice) => (!c.online ? "不在线" : !c.has_cli ? `没装 ${cliType}` : "");
+  const why = (c: DeviceChoice) => (!c.online ? t("device.notOnline") : !c.has_cli ? t("device.cliMissing", { cli: cliType }) : "");
   return (
-    <Sheet open={open} onClose={onClose} title="在哪台电脑上运行" tall>
+    <Sheet open={open} onClose={onClose} title={t("device.which")} tall>
       <ScrollView contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 12 }}>
-        {choices.length === 0 && <Text style={st.foot}>还没有配对的电脑：在电脑版「我的设备」里配对，并在电脑上启动连接器</Text>}
+        {choices.length === 0 && <Text style={st.foot}>{t("device.nonePaired")}</Text>}
         {choices.map((c) => (
           <SheetRow
             key={c.id}
@@ -206,20 +207,20 @@ export function DeviceSheet({
             title={
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                 <Text style={{ fontSize: F.body, color: C.ink }}>{c.name}</Text>
-                {c.is_default && <Tag>默认</Tag>}
+                {c.is_default && <Tag>{t("agent.default")}</Tag>}
               </View>
             }
-            sub={c.selectable ? <Text style={{ color: C.success, fontSize: 12.5 }}>在线</Text> : why(c)}
+            sub={c.selectable ? <Text style={{ color: C.success, fontSize: 12.5 }}>{t("device.online")}</Text> : why(c)}
             disabled={!c.selectable}
             checked={c.id === value.deviceId}
             onPress={() => onChange({ deviceId: c.id, dir: undefined })}
           />
         ))}
-        <SheetGroup>项目目录</SheetGroup>
+        <SheetGroup>{t("directory.title")}</SheetGroup>
         <SheetRow
           icon="plus"
-          title="新目录"
-          sub={<Text style={st.mono}>{`${defaultProjectDir || "~/atlas-projects"}/对话 id`}</Text>}
+          title={t("directory.new")}
+          sub={<Text style={st.mono}>{t("directory.chatId", { dir: defaultProjectDir || "~/atlas-projects" })}</Text>}
           checked={!value.dir}
           onPress={() => onChange({ ...value, dir: undefined })}
         />
@@ -236,11 +237,11 @@ export function DeviceSheet({
             />
           )),
         )}
-        <Text style={st.foot}>只列出电脑上允许的目录（本机策略 allowed_roots）</Text>
+        <Text style={st.foot}>{t("directory.allowedOnly")}</Text>
       </ScrollView>
       <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
         <Button kind="primary" onPress={onClose}>
-          完成
+          {t("common.done")}
         </Button>
       </View>
     </Sheet>
@@ -266,16 +267,16 @@ export function MessageActions({
   const [reasons, setReasons] = useState<FeedbackReason[]>([]);
   const [comment, setComment] = useState("");
   const rate = (rating: Rating | null, extra?: { reasons: FeedbackReason[]; comment: string }) =>
-    setFb.mutate({ messageId, rating, ...extra }, { onError: (e) => toast(`没有提交成功：${(e as Error).message}`) });
+    setFb.mutate({ messageId, rating, ...extra }, { onError: (e) => toast(t("message.submitFailed", { message: (e as Error).message })) });
 
   return (
     <View style={st.acts}>
-      <IconButton name="copy" label="复制" size={18} color={C.ink4} onPress={() => void Clipboard.setStringAsync(text).then(() => toast("已复制"))} />
-      {onRegenerate && <IconButton name="refresh" label="重新生成" size={18} color={C.ink4} onPress={onRegenerate} />}
-      <IconButton name="like" label="有帮助" size={18} color={mine?.rating === "up" ? C.primary : C.ink4} onPress={() => rate(mine?.rating === "up" ? null : "up")} />
+      <IconButton name="copy" label={t("common.copy")} size={18} color={C.ink4} onPress={() => void Clipboard.setStringAsync(text).then(() => toast(t("common.copied")))} />
+      {onRegenerate && <IconButton name="refresh" label={t("message.regenerate")} size={18} color={C.ink4} onPress={onRegenerate} />}
+      <IconButton name="like" label={t("message.helpful")} size={18} color={mine?.rating === "up" ? C.primary : C.ink4} onPress={() => rate(mine?.rating === "up" ? null : "up")} />
       <IconButton
         name="dislike"
-        label="没帮助"
+        label={t("message.notHelpful")}
         size={18}
         color={mine?.rating === "down" ? C.primary : C.ink4}
         onPress={() => {
@@ -289,8 +290,8 @@ export function MessageActions({
       <Sheet
         open={ask}
         onClose={() => setAsk(false)}
-        title="哪里不好？"
-        subtitle="会交给智能体的维护人改进"
+        title={t("message.whatsWrong")}
+        subtitle={t("message.feedbackHint")}
         footer={
           <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
             <Button
@@ -298,10 +299,10 @@ export function MessageActions({
               onPress={() => {
                 rate("down", { reasons, comment: comment.trim() });
                 setAsk(false);
-                toast("谢谢，已提交");
+                toast(t("message.thanks"));
               }}
             >
-              提交
+              {t("common.submit")}
             </Button>
           </View>
         }
@@ -323,7 +324,7 @@ export function MessageActions({
             value={comment}
             onChangeText={setComment}
             maxLength={2000}
-            placeholder="补充说明（可选）"
+            placeholder={t("message.feedbackNote")}
             placeholderTextColor={C.ink4}
           />
         </View>

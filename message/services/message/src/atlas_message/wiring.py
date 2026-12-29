@@ -139,6 +139,7 @@ class Message:
             self.vault,
             self.notices,
             self._finder(session),
+            self.access.languages,
         )
 
     def live(self, session: AsyncSession) -> LiveMessages:

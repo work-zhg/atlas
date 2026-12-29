@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "出站地址守卫 —— 租户填的地址不能指向平台自己的网络（SSRF 防护）：解析、逐个检查、连接时钉住检查过的 IP。"
 requires-python = ">=3.13"
 # 不依赖 httpx：钉 IP 的网络后端按鸭子类型写，httpx（httpcore）和 MCP SDK 用的 httpx2（httpcore2）都能装
-dependencies = []
+dependencies = ["atlas-base"]
 
 [build-system]
 requires = ["hatchling"]

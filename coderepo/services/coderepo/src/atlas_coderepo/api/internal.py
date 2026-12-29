@@ -8,6 +8,7 @@ from fastapi import APIRouter, Query, Response
 from ..access import Basis, Level
 from ..accounts import LinkState
 from ..errors import CodeRepoError, Forbidden
+from ..i18n import t
 from ..instances import Capability, Instance
 from ..platform import Subject, Tenant
 from .deps import AgentPlatformDep, CodeRepoDep, InternalActorDep, SessionDep, UserCenterDep
@@ -32,7 +33,7 @@ router = APIRouter(prefix="/internal/v1", tags=["internal"])
 def _instance_out(i: Instance) -> InternalInstanceOut:
     return InternalInstanceOut(
         instance_id=i.instance_uuid,
-        name=i.name,
+        name=i.title,
         kind=i.kind,
         base_url=i.base_url,
         ssh_endpoint=i.ssh_endpoint,
@@ -79,7 +80,7 @@ async def accounts_of(
             InternalAccountOut(
                 account_uuid=refreshed.account_uuid,
                 instance_id=inst.instance_uuid,
-                instance_name=inst.name,
+                instance_name=inst.title,
                 username=refreshed.username,
                 state=LinkState(refreshed.state),
                 created_by_platform=refreshed.created_by_platform,
@@ -89,7 +90,7 @@ async def accounts_of(
     if basis is None and not out:
         raise Forbidden(
             "SUBJECT_FORBIDDEN",
-            "你不能查这个成员的账号：只能是本人、数字员工的所有者，或者对实例有读写权限",
+            t("access.accountsForbidden"),
         )
     return out
 
@@ -104,9 +105,7 @@ async def create_account(
 ) -> InternalAccountOut:
     basis = await cr.guard().may_act_for(actor, uid, body.instance_id)
     if basis is Basis.SELF:
-        raise Forbidden(
-            "SELF_CREATE_FORBIDDEN", "人的代码仓库账号要找代码仓库管理员创建（或关联已有账号）"
-        )
+        raise Forbidden("SELF_CREATE_FORBIDDEN", t("account.askAdmin"))
     service = cr.accounts(session)
     inst = await service.registry.get(body.instance_id)
     acc = await service.create(inst, uid, actor.uid, body.username or None)
@@ -121,7 +120,7 @@ async def create_account(
     return InternalAccountOut(
         account_uuid=acc.account_uuid,
         instance_id=inst.instance_uuid,
-        instance_name=inst.name,
+        instance_name=inst.title,
         username=acc.username,
         state=LinkState(acc.state),
         created_by_platform=True,

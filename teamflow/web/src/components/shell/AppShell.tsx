@@ -7,8 +7,9 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { t } from "@/i18n";
 import { Icon, type IconName } from "@/components/ui";
-import { AppSwitcher, UserAvatar, ucProfileUrl } from "@atlas/shell-ui";
+import { AppSwitcher, UserAvatar, ucProfileUrl, useLanguageMenu } from "@atlas/shell-ui";
 import { errorText, LoadMore, PAGE_SIZE, SiderButton, SiderMask, useDebounced, useSider } from "@atlas/ui";
 import { ApiError, goLogin, logout } from "@atlas/web-core";
 import { api } from "@/lib/api";
@@ -23,17 +24,17 @@ const MIN_KEY = "teamflow.sider.min";
 
 type PlatformId = "projects" | "team" | "market";
 const PLATFORMS: { id: PlatformId; label: string; icon: IconName; href: string }[] = [
-  { id: "projects", label: "项目", icon: "layers", href: "/projects" },
-  { id: "team", label: "团队", icon: "users", href: "/team" },
-  { id: "market", label: "流程市场", icon: "grid", href: "/market" },
+  { id: "projects", label: t("common.projects"), icon: "layers", href: "/projects" },
+  { id: "team", label: t("shell.team"), icon: "users", href: "/team" },
+  { id: "market", label: t("market.title"), icon: "grid", href: "/market" },
 ];
 
 export const MARKET_CATEGORIES: { key: string; label: string; icon: IconName }[] = [
-  { key: "all", label: "全部", icon: "grid" },
-  { key: "rd", label: "软件研发", icon: "terminal" },
-  { key: "content", label: "内容", icon: "pencil" },
-  { key: "legal", label: "法务与合规", icon: "shield" },
-  { key: "data", label: "数据分析", icon: "layers" },
+  { key: "all", label: t("common.all"), icon: "grid" },
+  { key: "rd", label: t("category.rd"), icon: "terminal" },
+  { key: "content", label: t("common.content"), icon: "pencil" },
+  { key: "legal", label: t("category.legal"), icon: "shield" },
+  { key: "data", label: t("category.data"), icon: "layers" },
 ];
 
 function platformOf(path: string): PlatformId | null {
@@ -72,7 +73,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <span className={styles.brandName}>AI TeamFlow</span>
         </Link>
         <TeamSwitch />
-        <nav className={styles.platforms} aria-label="平台">
+        <nav className={styles.platforms} aria-label={t("shell.platform")}>
           {PLATFORMS.map((p) => (
             <Link key={p.id} href={p.href} className={styles.platform} aria-current={p.id === current ? "page" : undefined}>
               <Icon name={p.icon} size={16} />
@@ -108,16 +109,16 @@ function Sider({ platform, min, onToggle }: { platform: PlatformId | null; min: 
   if (platform === "projects" && projectId) {
     const cfg = pathname === `/projects/${projectId}/config`;
     items = [
-      { href: `/projects/${projectId}`, label: "流程", icon: "share", on: !cfg },
-      { href: `/projects/${projectId}/config`, label: "配置", icon: "sliders", on: cfg },
+      { href: `/projects/${projectId}`, label: t("flow.all"), icon: "share", on: !cfg },
+      { href: `/projects/${projectId}/config`, label: t("shell.config"), icon: "sliders", on: cfg },
     ];
   } else if (platform === "team") {
     items = [
-      { href: "/team", label: "成员与数字员工", icon: "users", on: pathname === "/team" },
+      { href: "/team", label: t("shell.members"), icon: "users", on: pathname === "/team" },
       ...(can.configFlow
-        ? [{ href: "/team/templates", label: "流程模板", icon: "list" as IconName, on: pathname.startsWith("/team/templates") }]
+        ? [{ href: "/team/templates", label: t("template.title"), icon: "list" as IconName, on: pathname.startsWith("/team/templates") }]
         : []),
-      ...(can.configTeam ? [{ href: "/team/settings", label: "团队设置", icon: "cog" as IconName, on: pathname === "/team/settings" }] : []),
+      ...(can.configTeam ? [{ href: "/team/settings", label: t("shell.teamSettings"), icon: "cog" as IconName, on: pathname === "/team/settings" }] : []),
     ];
   } else if (platform === "market") {
     const onList = pathname === "/market";
@@ -144,9 +145,9 @@ function Sider({ platform, min, onToggle }: { platform: PlatformId | null; min: 
       </div>
       {platform === "projects" && !min ? <ProjectList current={projectId} /> : <div className={styles.spacer} />}
       <div className={styles.siderFoot}>
-        <button type="button" className={styles.item} onClick={onToggle} title={min ? "展开菜单" : "收起菜单"}>
+        <button type="button" className={styles.item} onClick={onToggle} title={min ? t("common.expandMenu") : t("common.collapseMenu")}>
           <Icon name={min ? "right" : "left"} size={16} />
-          <span className={styles.label}>收起</span>
+          <span className={styles.label}>{t("common.collapse")}</span>
         </button>
       </div>
     </aside>
@@ -164,9 +165,9 @@ function ProjectList({ current }: { current: string | undefined }) {
   return (
     <div className={styles.hist}>
       <div className={styles.histHead}>
-        <span>项目 · {team?.name ?? "—"}</span>
+        <span>{t("shell.projects", { name: team?.name ?? "—" })}</span>
         {can.configFlow && (
-          <button type="button" className={styles.iconBtn} title="新建项目" onClick={() => setCreating(true)}>
+          <button type="button" className={styles.iconBtn} title={t("project.new")} onClick={() => setCreating(true)}>
             <Icon name="plus" size={14} />
           </button>
         )}
@@ -181,12 +182,12 @@ function ProjectList({ current }: { current: string | undefined }) {
         >
           <Icon name="layers" size={14} />
           <span className={styles.histTitle}>{p.name}</span>
-          {!!p.todos && <span className={styles.badge} title="等你处理">{p.todos}</span>}
+          {!!p.todos && <span className={styles.badge} title={t("shell.waitingYou")}>{p.todos}</span>}
         </Link>
       ))}
       {projects && !list.length && (
         <div className="xs faint" style={{ padding: "8px 10px" }}>
-          还没有项目{can.configFlow ? "" : "，等团队管理员建"}
+          {t("shell.noProjects", { more: can.configFlow ? "" : t("shell.waitAdminCreate") })}
         </div>
       )}
       {creating && team && <NewProjectModal team={team} onClose={() => setCreating(false)} />}
@@ -217,15 +218,15 @@ function TeamSwitch() {
                 autoFocus
                 allowClear
                 size="small"
-                placeholder="按名字找团队"
+                placeholder={t("shell.findTeam")}
                 value={keyword}
                 onChange={(e) => setKeyword(e.target.value)}
                 onKeyDown={(e) => e.stopPropagation()}
               />
             )}
-            {searchable && !teams.isFetching && !list.length && <div className="xs faint">没有叫这个名字的团队</div>}
+            {searchable && !teams.isFetching && !list.length && <div className="xs faint">{t("shell.noSuchTeam")}</div>}
             {menu}
-            {total > list.length && <div className="xs faint">还有 {total - list.length} 个，输入名字来找</div>}
+            {total > list.length && <div className="xs faint">{t("shell.moreTeams", { count: total - list.length })}</div>}
           </div>
         )}
         menu={{
@@ -240,7 +241,7 @@ function TeamSwitch() {
                 </div>
               ),
             })),
-            ...(can.createTeam ? [{ type: "divider" as const }, { key: "__new", icon: <Icon name="plus" size={14} />, label: "新建团队" }] : []),
+            ...(can.createTeam ? [{ type: "divider" as const }, { key: "__new", icon: <Icon name="plus" size={14} />, label: t("team.new") }] : []),
           ],
           selectedKeys: team ? [team.id] : [],
           onClick: ({ key }) => {
@@ -252,7 +253,7 @@ function TeamSwitch() {
       >
         <button type="button" className={styles.team}>
           <Icon name="users" size={14} />
-          <span className={styles.teamName}>{team?.name ?? (loading ? "…" : error ? "没有取到团队" : "还没有团队")}</span>
+          <span className={styles.teamName}>{team?.name ?? (loading ? "…" : error ? t("shell.teamsFailed") : t("shell.noTeams"))}</span>
           <Icon name="down" size={14} />
         </button>
       </Dropdown>
@@ -279,26 +280,26 @@ function Bell() {
       {mine.length > 0 && (
         <>
           <div className="row" style={{ padding: "2px 4px 6px" }}>
-            <b>要你处理</b>
+            <b>{t("shell.todo")}</b>
             <span className="xs faint">{mine.length}</span>
           </div>
-          {mine.map((t) => (
+          {mine.map((one) => (
             <div
-              key={t.process_id + t.node_id + t.kind}
+              key={one.process_id + one.node_id + one.kind}
               className="row"
               style={{ alignItems: "flex-start", padding: "8px 4px", borderTop: "1px solid var(--tf-line-soft)", cursor: "pointer" }}
               onClick={() => {
                 setOpen(false);
-                router.push(`/flows/${t.process_id}/n/${t.node_id}`);
+                router.push(`/flows/${one.process_id}/n/${one.node_id}`);
               }}
             >
               <span className="rtag exit" style={{ marginTop: 2 }}>
-                {STAGE[t.kind]}评审
+                {t("shell.stageReview", { stage: STAGE[one.kind] })}
               </span>
               <div className="grow">
-                <div className="sm">「{t.node_name}」等你评审</div>
+                <div className="sm">{t("shell.nodeWaits", { name: one.node_name })}</div>
                 <div className="xs faint">
-                  {t.process_code} {t.process_title} · {ago(t.since)}
+                  {one.process_code} {one.process_title} · {ago(one.since)}
                 </div>
               </div>
             </div>
@@ -307,11 +308,11 @@ function Bell() {
         </>
       )}
       <div className="row" style={{ padding: "2px 4px 8px" }}>
-        <b>动态</b>
+        <b>{t("shell.activity")}</b>
         <span className="sp" />
         {unread > 0 && (
           <a className="xs" onClick={() => void readAll()}>
-            全部已读
+            {t("shell.markAllRead")}
           </a>
         )}
       </div>
@@ -338,7 +339,7 @@ function Bell() {
         ))
       ) : (
         <div className="sm muted" style={{ padding: "16px 4px" }}>
-          没有新动态
+          {t("shell.noActivity")}
         </div>
       )}
       <LoadMore query={notices} />
@@ -346,7 +347,7 @@ function Bell() {
   );
   return (
     <Popover content={body} trigger="click" placement="bottomRight" open={open} onOpenChange={setOpen}>
-      <button type="button" className={styles.iconBtn} style={{ width: 32, height: 32 }} title="要你处理的事和动态">
+      <button type="button" className={styles.iconBtn} style={{ width: 32, height: 32 }} title={t("shell.todoAndActivity")}>
         <Badge count={mine.length || unread} size="small" offset={[2, -2]} color={mine.length ? undefined : "#94a3b8"}>
           <BellOutlined style={{ fontSize: 17 }} />
         </Badge>
@@ -358,6 +359,7 @@ function Bell() {
 function MeMenu() {
   const { data: me } = useMe();
   const operator = me?.market === "maintain";
+  const languages = useLanguageMenu();
   const qc = useQueryClient();
   const router = useRouter();
   return (
@@ -372,14 +374,15 @@ function MeMenu() {
             label: (
               <div style={{ color: "var(--fg)", minWidth: 180 }}>
                 <div style={{ fontWeight: 600 }}>{me?.name ?? "—"}</div>
-                {operator && <div style={{ fontSize: 12, color: "var(--fg-3)" }}>运营管理员</div>}
+                {operator && <div style={{ fontSize: 12, color: "var(--fg-3)" }}>{t("shell.operator")}</div>}
               </div>
             ),
           },
           { type: "divider" },
-          { key: "me", icon: <Icon name="user" size={14} />, label: "个人中心" },
-          ...(operator ? [{ key: "jobs", icon: <Icon name="clock" size={14} />, label: "定时任务" }] : []),
-          { key: "logout", icon: <Icon name="logout" size={14} />, label: "退出登录" },
+          { key: "me", icon: <Icon name="user" size={14} />, label: t("common.profile") },
+          ...(operator ? [{ key: "jobs", icon: <Icon name="clock" size={14} />, label: t("job.title") }] : []),
+          ...languages,
+          { key: "logout", icon: <Icon name="logout" size={14} />, label: t("common.signOut") },
         ],
         onClick: ({ key }) => {
           if (key === "me") window.location.assign(ucProfileUrl());
@@ -391,7 +394,7 @@ function MeMenu() {
         },
       }}
     >
-      <button type="button" className={styles.me} title={me?.name ?? "我"} aria-label="我的账号">
+      <button type="button" className={styles.me} title={me?.name ?? t("shell.me")} aria-label={t("common.myAccount")}>
         <UserAvatar name={me?.name ?? ""} />
       </button>
     </Dropdown>
@@ -420,20 +423,20 @@ export function NewTeamModal({ onClose, onCreated }: { onClose: () => void; onCr
     }
   };
   return (
-    <Modal open title="新建团队" onCancel={onClose} onOk={ok} okText="创建" confirmLoading={busy} okButtonProps={{ disabled: !name.trim() }}>
+    <Modal open title={t("team.new")} onCancel={onClose} onOk={ok} okText={t("common.create")} confirmLoading={busy} okButtonProps={{ disabled: !name.trim() }}>
       <div className="col" style={{ gap: 12 }}>
         <div>
-          <div className="sm" style={{ marginBottom: 6 }}>团队名称</div>
-          <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={64} placeholder="如：研发二部" />
-          <div className="xs faint" style={{ marginTop: 4 }}>同一企业里不能重名</div>
+          <div className="sm" style={{ marginBottom: 6 }}>{t("team.name")}</div>
+          <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={64} placeholder={t("team.nameExample")} />
+          <div className="xs faint" style={{ marginTop: 4 }}>{t("team.nameUnique")}</div>
         </div>
         <div>
-          <div className="sm" style={{ marginBottom: 6 }}>说明（可选）</div>
-          <Input value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={200} placeholder="这个团队做什么" />
+          <div className="sm" style={{ marginBottom: 6 }}>{t("team.descriptionOptional")}</div>
+          <Input value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={200} placeholder={t("team.descriptionHint")} />
         </div>
         <div className="banner info">
           <Icon name="shield" size={15} />
-          <div>你会成为这个团队的团队管理员；建好后在「团队 → 成员与数字员工」里加人</div>
+          <div>{t("team.youAreAdmin")}</div>
         </div>
       </div>
     </Modal>
@@ -461,18 +464,18 @@ export function NewProjectModal({ team, onClose }: { team: Team; onClose: () => 
     }
   };
   return (
-    <Modal open title={`新建项目 · ${team.name}`} onCancel={onClose} onOk={ok} okText="创建" confirmLoading={busy} okButtonProps={{ disabled: !name.trim() }}>
+    <Modal open title={t("project.newTitle", { name: team.name })} onCancel={onClose} onOk={ok} okText={t("common.create")} confirmLoading={busy} okButtonProps={{ disabled: !name.trim() }}>
       <div className="col" style={{ gap: 12 }}>
         <div>
-          <div className="sm" style={{ marginBottom: 6 }}>项目名称</div>
+          <div className="sm" style={{ marginBottom: 6 }}>{t("project.name")}</div>
           <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={64} />
-          <div className="xs faint" style={{ marginTop: 4 }}>团队内唯一</div>
+          <div className="xs faint" style={{ marginTop: 4 }}>{t("project.nameUnique")}</div>
         </div>
         <div>
-          <div className="sm" style={{ marginBottom: 6 }}>说明（可选）</div>
-          <Input value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={200} placeholder="这个项目做什么" />
+          <div className="sm" style={{ marginBottom: 6 }}>{t("team.descriptionOptional")}</div>
+          <Input value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={200} placeholder={t("project.descriptionHint")} />
         </div>
-        <div className="xs muted">建好后到「配置」绑定流程模板、给角色分配成员和数字员工</div>
+        <div className="xs muted">{t("project.afterCreate")}</div>
       </div>
     </Modal>
   );

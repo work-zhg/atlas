@@ -16,6 +16,7 @@ from ..content.values import WriteResult, require_aware
 from ..db.models import MemoryInstance, Revision
 from ..db.queries import json_contains
 from ..errors import Conflict, NotFound
+from ..i18n import t
 
 __all__ = ["RevisionFilter", "RevisionLog", "revision_view"]
 
@@ -66,7 +67,7 @@ class RevisionLog:
         if rev is None:
             return None
         if rev.result is None:
-            raise Conflict("这个幂等键对应的写入已被彻底删除", code="IDEMPOTENCY_GONE")
+            raise Conflict(t("write.erased"), code="IDEMPOTENCY_GONE")
         return {**cast(WriteResult, rev.result), "replayed": True}
 
     async def get(self, inst: MemoryInstance, revision_uuid: UUID) -> Revision:
@@ -76,7 +77,7 @@ class RevisionLog:
             )
         )
         if rev is None:
-            raise NotFound("修订不存在", code="REVISION_NOT_FOUND")
+            raise NotFound(t("revision.notFound"), code="REVISION_NOT_FOUND")
         return rev
 
     async def list(

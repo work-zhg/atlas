@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from ..access import AccessControl
 from ..dashboards import SkippedFilter
 from ..datasets import Rollup
+from ..i18n import t
 from ..query import (
     Compare,
     DimRef,
@@ -100,7 +101,7 @@ async def run_query(
     try:
         if body.query is None:
             if body.dashboard is None or body.chart is None:
-                raise QueryFailure(FailureCode.BAD_QUERY, "缺少查询条件")
+                raise QueryFailure(FailureCode.BAD_QUERY, t("query.empty"))
             bound, defn = await dashboards.bind_saved(
                 c, body.dashboard, body.chart, body.filters, now
             )
@@ -115,7 +116,7 @@ async def run_query(
         query = bound.query
         if body.variant == "spark":
             if defn is None:
-                raise QueryFailure(FailureCode.DATASET_DELETED, "数据集已被删除")
+                raise QueryFailure(FailureCode.DATASET_DELETED, t("dataset.deleted"))
             spark = service.spark(query, defn)
             if spark is None:
                 return {"ok": True, "result": None, "skipped": skipped}
@@ -136,7 +137,7 @@ async def run_query(
 async def trial(
     body: TrialIn, c: CallerDep, rp: ReportDep, session: SessionDep
 ) -> TrialValue | TrialError | FailedOut:
-    AccessControl.require_manager(c, what="指标试算")
+    AccessControl.require_manager(c)
     try:
         return await rp.query(session).trial(
             c, body.dataset, body.expr, body.by, rollup=body.rollup

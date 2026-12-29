@@ -59,42 +59,42 @@ make serve         # http://localhost:8000，改了代码自动重启
 
 **应用**
 
-| 编码 | 名称 | 入口地址 |
-|---|---|---|
-| `atlas` | Atlas | `/atlas` |
+| 编码 | 名称 | 英文名称 | 入口地址 |
+|---|---|---|---|
+| `atlas` | Atlas | Atlas | `/atlas` |
 
 **操作码**
 
-| 模块 | 编码 | 名称 | 谁在判断 |
-|---|---|---|---|
-| 对话 | `chat:use` | 使用对话 | 网页导航 |
-| 智能体 | `agent:create` | 新建智能体 | atlas-server |
-| 知识库 | `kb:create` | 新建知识库 | 知识库服务、网页 |
-| 租户 | `settings:manage` | 租户设置（默认智能体、组织指令、系统功能模型、每人上限） | atlas-server |
+| 模块 | 编码 | 名称 | 英文名称 | 谁在判断 |
+|---|---|---|---|---|
+| 对话 | `chat:use` | 使用对话 | Chats / Use chats | 网页导航 |
+| 智能体 | `agent:create` | 新建智能体 | Agents / Create agents | atlas-server |
+| 知识库 | `kb:create` | 新建知识库 | Knowledge bases / Create knowledge bases | 知识库服务、网页 |
+| 租户 | `settings:manage` | 租户设置（默认智能体、组织指令、系统功能模型、每人上限） | Organization / Organization settings | atlas-server |
 
 **菜单**（前端按路径显示，编码、路径要和前端一致）
 
-| 编码 | 名称 | 图标 | 路径 |
-|---|---|---|---|
-| `chat` | 对话 | 💬 | `/chat` |
-| `agents` | 智能体 | 🤖 | `/agents` |
-| `memories` | 记忆 | 🧠 | `/memories` |
-| `knowledge` | 知识库 | 📚 | `/knowledge` |
+| 编码 | 名称 | 英文名称 | 图标 | 路径 |
+|---|---|---|---|---|
+| `chat` | 对话 | Chats | 💬 | `/chat` |
+| `agents` | 智能体 | Agents | 🤖 | `/agents` |
+| `memories` | 记忆 | Memories | 🧠 | `/memories` |
+| `knowledge` | 知识库 | Knowledge bases | 📚 | `/knowledge` |
 
 **数据编码**
 
-| 编码 | 名称 | 说明 |
-|---|---|---|
-| `AtlasAgent` | 智能体 | 一个智能体一条：使用（READ）/ 编辑（WRITE）/ 所有者（OWNER） |
-| `AtlasKnowledgeBase` | 知识库 | 一个知识库一条：检索（READ）/ 编辑文档（WRITE）/ 所有者：删除、共享（OWNER） |
+| 编码 | 名称 | 英文名称 | 说明 |
+|---|---|---|---|
+| `AtlasAgent` | 智能体 | Agents | 一个智能体一条：使用（READ）/ 编辑（WRITE）/ 所有者（OWNER） |
+| `AtlasKnowledgeBase` | 知识库 | Knowledge bases | 一个知识库一条：检索（READ）/ 编辑文档（WRITE）/ 所有者：删除、共享（OWNER） |
 
 **建议的内置角色**
 
-| 编码 | 名称 | 操作码 | 菜单 |
-|---|---|---|---|
-| `ATLAS_MEMBER` | 成员 | `chat:use` | 对话、智能体、记忆 |
-| `ATLAS_BUILDER` | 构建者 | 成员 + `agent:create`、`kb:create` | 再加知识库 |
-| `ATLAS_ADMIN` | 管理员 | 全部 | 全部 |
+| 编码 | 名称 | 英文名称 | 操作码 | 菜单 |
+|---|---|---|---|---|
+| `ATLAS_MEMBER` | 成员 | Member | `chat:use` | 对话、智能体、记忆 |
+| `ATLAS_BUILDER` | 构建者 | Builder | 成员 + `agent:create`、`kb:create` | 再加知识库 |
+| `ATLAS_ADMIN` | 管理员 | Administrator | 全部 | 全部 |
 
 「管理全部智能体 / 知识库」不是操作码：在租户的用户中心里授数据权限「全部智能体 / 全部知识库 · Owner」。
 

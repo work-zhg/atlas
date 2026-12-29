@@ -1,4 +1,5 @@
 import { type IconName } from "@atlas/ui";
+import { t } from "@/i18n";
 import type { Me, MenuNode } from "@/lib/types";
 
 export type PlatformId = "org" | "perm" | "apps" | "me";
@@ -31,31 +32,31 @@ const always = () => true;
 export const PLATFORMS: Platform[] = [
   {
     id: "org",
-    label: "组织",
+    label: t("grant.org"),
     icon: "sitemap",
     items: [
-      { href: "/org", icon: "sitemap", label: "组织架构", match: under("/org"), visible: menu("org") },
-      { href: "/users", icon: "users", label: "人员", match: under("/users"), visible: menu("users") },
-      { href: "/digital", icon: "bot", label: "数字员工", match: under("/digital"), visible: menu("users") },
+      { href: "/org", icon: "sitemap", label: t("org.title"), match: under("/org"), visible: menu("org") },
+      { href: "/users", icon: "users", label: t("grant.people"), match: under("/users"), visible: menu("users") },
+      { href: "/digital", icon: "bot", label: t("common.digitalEmployees"), match: under("/digital"), visible: menu("users") },
     ],
   },
   {
     id: "perm",
-    label: "权限",
+    label: t("common.permissions"),
     icon: "shield",
     items: [
-      { href: "/perm/roles", icon: "badge", label: "角色", match: under("/perm/roles"), visible: perm("role:view") },
-      { href: "/perm/positions", icon: "briefcase", label: "岗位", match: under("/perm/positions"), visible: perm("position:view") },
-      { href: "/perm/data", icon: "database", label: "数据", match: under("/perm/data"), visible: perm("data:view") },
-      { href: "/perm/grants", icon: "shield", label: "授权", match: under("/perm/grants"), visible: perm("grant:view") },
+      { href: "/perm/roles", icon: "badge", label: t("role.title"), match: under("/perm/roles"), visible: perm("role:view") },
+      { href: "/perm/positions", icon: "briefcase", label: t("position.title"), match: under("/perm/positions"), visible: perm("position:view") },
+      { href: "/perm/data", icon: "database", label: t("data.title"), match: under("/perm/data"), visible: perm("data:view") },
+      { href: "/perm/grants", icon: "shield", label: t("grant.title"), match: under("/perm/grants"), visible: perm("grant:view") },
     ],
   },
   {
     id: "me",
-    label: "个人中心",
+    label: t("common.profile"),
     icon: "user",
     items: [
-      { href: "/me", icon: "user", label: "个人资料", match: (p) => p === "/me", visible: always },
+      { href: "/me", icon: "user", label: t("me.profile"), match: (p) => p === "/me", visible: always },
     ],
   },
 ];

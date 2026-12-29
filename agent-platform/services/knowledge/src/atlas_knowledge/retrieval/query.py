@@ -7,8 +7,11 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from atlas_base import clipped, said
+
 from ..dataset.fields import FieldDef
 from ..errors import Invalid
+from ..i18n import t
 from ..models.llm import Breaker, ChatModel, parse_json
 from ..ragdoc import text_hash
 from .filters import RetrievalScope
@@ -41,6 +44,7 @@ class QueryPlan:
 
 
 _PROMPT = """你是企业知识库的检索助手。根据用户的问题，完成下列任务，只输出一个 JSON 对象。
+改写、换说法、假设性答案、子问题都用用户问题的语言写。
 
 任务：
 {tasks}
@@ -125,7 +129,7 @@ class QueryUnderstanding:
         timeout_s: float = _TIMEOUT_S,
         breaker: Breaker | None = None,
     ) -> QueryPlan:
-        history = [t for t in history or [] if t.get("content")]
+        history = [turn for turn in history or [] if turn.get("content")]
         extractable = [f for f in (fields or {}).values() if f.llm_extract]
         rewrite = bool(history) and (len(query) <= _SHORT or bool(_REFERENCE.search(query)))
         multi = bool(cfg.get("multi_query"))
@@ -138,7 +142,7 @@ class QueryUnderstanding:
         if not (rewrite or multi or hyde or decompose or use_fields or route):
             return QueryPlan.plain(query)
         if llm is None:
-            return QueryPlan.plain(query, skipped="未配置 LLM")
+            return QueryPlan.plain(query, skipped=t("understand.noModel"))
 
         tasks, keys = _tasks(
             rewrite=rewrite,
@@ -149,7 +153,7 @@ class QueryUnderstanding:
             datasets=route,
         )
         prompt = _PROMPT.format(
-            tasks="\n".join(f"{i}. {t}" for i, t in enumerate(tasks, 1)),
+            tasks="\n".join(f"{i}. {task}" for i, task in enumerate(tasks, 1)),
             context=_history_text(history) if rewrite else "",
             query=query,
             keys="\n".join(keys),
@@ -162,7 +166,7 @@ class QueryUnderstanding:
                 raw = hit.decode() if isinstance(hit, bytes) else hit
             if raw is None:
                 if breaker is not None and breaker.is_open:
-                    return QueryPlan.plain(query, skipped="模型暂时不可用")
+                    return QueryPlan.plain(query, skipped=t("understand.modelDown"))
                 try:
                     raw = await asyncio.wait_for(
                         llm.complete(
@@ -172,7 +176,7 @@ class QueryUnderstanding:
                     )
                     data = parse_json(raw)
                     if not isinstance(data, dict):
-                        raise ValueError("输出不是 JSON 对象")
+                        raise ValueError(t("understand.notJson"))
                 except Exception:
                     if breaker is not None:
                         breaker.failed()
@@ -185,7 +189,7 @@ class QueryUnderstanding:
                 data = json.loads(raw)
         except Exception as exc:
             logger.warning("查询理解失败，按原问题检索：%s", exc)
-            return QueryPlan.plain(query, error=str(exc)[:200])
+            return QueryPlan.plain(query, error=clipped(said(exc), 200))
         return _plan(
             query,
             data,

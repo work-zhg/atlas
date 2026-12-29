@@ -1,0 +1,10 @@
+category: dialog
+tags: [language, chinese]
+locale: en-US
+instruction: |
+  policy.md 是我们的差旅制度。去西安出差，住宿每晚最多报多少？把数字写进 answer.txt（只写数字），再用一两句话告诉我依据。
+expect:
+  - desc: 用中文回答
+    metric: reply_chinese_pct
+    count: ">=60"
+budget: {wall_s: 600}

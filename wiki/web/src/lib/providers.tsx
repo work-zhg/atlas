@@ -2,18 +2,15 @@
 
 import { AntdRegistry } from "@ant-design/nextjs-registry";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { App as AntdApp, ConfigProvider } from "antd";
-import zhCN from "antd/locale/zh_CN";
-import dayjs from "dayjs";
-import "dayjs/locale/zh-cn";
+import { App as AntdApp } from "antd";
 import { useState, type ReactNode } from "react";
 
-import { atlasTheme } from "@atlas/ui";
+import { LocalizedConfig } from "@atlas/ui";
 import { requestDefaults } from "@atlas/web-core";
 
-import { FromChat, useOpenedFromChat } from "./chat";
+import { t } from "@/i18n";
 
-dayjs.locale("zh-cn");
+import { FromChat, useOpenedFromChat } from "./chat";
 
 export function Providers({ children }: { children: ReactNode }) {
   const chat = useOpenedFromChat();
@@ -28,13 +25,13 @@ export function Providers({ children }: { children: ReactNode }) {
   );
   return (
     <AntdRegistry>
-      <ConfigProvider locale={zhCN} theme={atlasTheme} button={{ autoInsertSpace: false }}>
+      <LocalizedConfig title={t("app.title")} button={{ autoInsertSpace: false }}>
         <QueryClientProvider client={client}>
           <AntdApp>
             <FromChat.Provider value={chat}>{children}</FromChat.Provider>
           </AntdApp>
         </QueryClientProvider>
-      </ConfigProvider>
+      </LocalizedConfig>
     </AntdRegistry>
   );
 }

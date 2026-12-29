@@ -13,6 +13,7 @@ from typing import Any
 from ..runner import _git_commit
 from ..settings import BenchSettings
 from .cluster import ClusterError, ClusterOps
+from .language import chinese_pct
 from .marks import mark_report
 from .platforms.atlas import Answerer, AtlasAgentPlatform, AtlasError, TrialRun
 from .schema import AgentExperimentConfig, Task, TrialResult, VariantConfig
@@ -270,6 +271,7 @@ async def _attempt(
     metrics = metrics_from_trace(trace, runs)
     metrics.update(event_invariants(trace, tr.stream, runs))
     metrics.update(_turn_metrics(tr))
+    metrics["reply_chinese_pct"] = chinese_pct(_final_message(trace))
     metrics["approval_wait_ms"] = sum(a["latency_ms"] for a in tr.approvals)
     metrics["approvals_rejected"] = sum(1 for a in tr.approvals if a["decision"] == "rejected")
     metrics["approvals_exec"] = sum(1 for a in tr.approvals if a.get("kind") == "execute")

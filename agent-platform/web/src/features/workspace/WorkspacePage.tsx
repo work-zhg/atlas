@@ -1,6 +1,7 @@
 "use client";
 
-import { copyText, DataTable, EmptyState, errorText, Icon, type IconName, PageHead, SearchInput } from "@atlas/ui";
+import { copyText, DataTable, EmptyState, errorText, Icon, type IconName, PageHead, Rich, SearchInput } from "@atlas/ui";
+import { byName } from "@atlas/web-core";
 import {
   App as AntdApp,
   Alert,
@@ -18,6 +19,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { t } from "@/i18n";
 import {
   downloadWorkspaceFile,
   downloadWorkspaceZip,
@@ -156,8 +158,8 @@ export function WorkspacePage() {
       message.error(errorText(e)),
     );
   const copyPath = async (path: string) => {
-    if (await copyText(path)) message.success(`已复制 ${path}`);
-    else message.error("复制失败，请手动复制");
+    if (await copyText(path)) message.success(t("workspace.copiedPath", { path }));
+    else message.error(t("workspace.copyFailed"));
   };
   const open = (row: Row) => (row.kind === "dir" ? go(row.path) : go(dir, row.path));
 
@@ -183,17 +185,17 @@ export function WorkspacePage() {
         trigger={["click"]}
         menu={{
           items: [
-            ...(row.kind === "dir" && rw ? [{ key: "chat", icon: <Icon name="chat" size={14} />, label: "在这个目录新建对话" }, { type: "divider" as const }] : []),
+            ...(row.kind === "dir" && rw ? [{ key: "chat", icon: <Icon name="chat" size={14} />, label: t("workspace.newChatInDir") }, { type: "divider" as const }] : []),
             row.kind === "dir"
-              ? { key: "zip", icon: <Icon name="download" size={14} />, label: "下载（zip）" }
-              : { key: "download", icon: <Icon name="download" size={14} />, label: "下载" },
-            { key: "copy", icon: <Icon name="copy" size={14} />, label: "复制路径" },
+              ? { key: "zip", icon: <Icon name="download" size={14} />, label: t("workspace.downloadZip") }
+              : { key: "download", icon: <Icon name="download" size={14} />, label: t("common.download") },
+            { key: "copy", icon: <Icon name="copy" size={14} />, label: t("workspace.copyPath") },
             ...(rw
               ? [
                   { type: "divider" as const },
-                  { key: "rename", icon: <Icon name="pencil" size={14} />, label: "重命名" },
-                  { key: "move", icon: <Icon name="folder" size={14} />, label: "移动" },
-                  { key: "delete", icon: <Icon name="trash" size={14} />, label: "删除", danger: true },
+                  { key: "rename", icon: <Icon name="pencil" size={14} />, label: t("common.rename") },
+                  { key: "move", icon: <Icon name="folder" size={14} />, label: t("memoryOp.move") },
+                  { key: "delete", icon: <Icon name="trash" size={14} />, label: t("common.delete"), danger: true },
                 ]
               : []),
           ],
@@ -208,39 +210,39 @@ export function WorkspacePage() {
           },
         }}
       >
-        <Button size="small" type="text" aria-label="更多" icon={<Icon name="more" size={15} />} onClick={(e) => e.stopPropagation()} />
+        <Button size="small" type="text" aria-label={t("common.more")} icon={<Icon name="more" size={15} />} onClick={(e) => e.stopPropagation()} />
       </Dropdown>
     );
   };
 
   const columns: TableColumnsType<Row> = [
     {
-      title: "名称",
+      title: t("common.name"),
       key: "name",
-      sorter: (a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name, "zh") : a.kind === "dir" ? -1 : 1),
+      sorter: (a, b) => (a.kind === b.kind ? byName(a.name, b.name) : a.kind === "dir" ? -1 : 1),
       render: (_, row) => (
         <div className={styles.name}>
           <FileIcon row={row} />
           <span className={styles.text}>{row.name}</span>
-          {row.kind === "dir" && <span className={styles.count}>{row.files} 项</span>}
+          {row.kind === "dir" && <span className={styles.count}>{t("dir.items", { count: row.files })}</span>}
           {isHidden(row.name) && (
             <span className={styles.lock}>
               <Icon name="lock" size={12} />
-              对话内部记录
+              {t("workspace.internal")}
             </span>
           )}
         </div>
       ),
     },
     {
-      title: "大小",
+      title: t("common.size"),
       key: "size",
       width: 110,
       sorter: (a, b) => a.size - b.size,
       render: (_, row) => <span style={{ color: "var(--fg-3)" }}>{row.kind === "dir" && !row.files ? "—" : formatBytes(row.size)}</span>,
     },
     {
-      title: "修改时间",
+      title: t("workspace.modifiedAt"),
       key: "modified",
       width: 120,
       responsive: ["lg"],
@@ -254,9 +256,9 @@ export function WorkspacePage() {
       render: (_, row) => (
         <div className={styles.ops}>
           {row.kind === "dir"
-            ? !isHidden(row.path) && opButton("在这个目录新建对话", "chat", () => newChat(row.path), styles.chatOp)
-            : opButton("预览", "eye", () => go(dir, row.path))}
-          {opButton(row.kind === "dir" ? "下载（zip）" : "下载", "download", () => void download(row))}
+            ? !isHidden(row.path) && opButton(t("workspace.newChatInDir"), "chat", () => newChat(row.path), styles.chatOp)
+            : opButton(t("common.preview"), "eye", () => go(dir, row.path))}
+          {opButton(row.kind === "dir" ? t("workspace.downloadZip") : t("common.download"), "download", () => void download(row))}
           {moreMenu(row)}
         </div>
       ),
@@ -266,7 +268,7 @@ export function WorkspacePage() {
   if (overview.data && !overview.data.configured) {
     return (
       <div className={styles.page}>
-        <Result status="info" title="工作空间暂不可用" subTitle="这个部署没有配置文件存储，请联系管理员" style={{ margin: "auto" }} />
+        <Result status="info" title={t("workspace.unavailable")} subTitle={t("workspace.noStorage")} style={{ margin: "auto" }} />
       </div>
     );
   }
@@ -274,9 +276,9 @@ export function WorkspacePage() {
   const parts = dir ? dir.split("/") : [];
   const head = dir ? (
     <div className={styles.titleRow}>
-      <nav className={styles.crumbs} aria-label="位置">
+      <nav className={styles.crumbs} aria-label={t("dir.location")}>
         <button type="button" onClick={() => go("")}>
-          我的工作空间
+          {t("dir.myWorkspace")}
         </button>
         {parts.map((p, i) => (
           <span key={i} style={{ display: "contents" }}>
@@ -293,35 +295,35 @@ export function WorkspacePage() {
           </span>
         ))}
       </nav>
-      {!previewFile && <SearchInput placeholder="搜索文件和文件夹" value={q} onChange={setQ} />}
+      {!previewFile && <SearchInput placeholder={t("workspace.search")} value={q} onChange={setQ} />}
     </div>
   ) : (
     <PageHead
-      title="我的工作空间"
+      title={t("dir.myWorkspace")}
       sub={
         overview.data ? (
           <>
-            已用 {formatBytes(overview.data.used_bytes)}
-            {overview.data.quota_bytes > 0 && ` / ${formatBytes(overview.data.quota_bytes)}`} · {overview.data.files} 个文件
+            {t("workspace.used", { size: formatBytes(overview.data.used_bytes) })}
+            {t("workspace.quotaAndFiles", { quota: overview.data.quota_bytes > 0 ? ` / ${formatBytes(overview.data.quota_bytes)}` : "", count: overview.data.files })}
           </>
         ) : (
           "…"
         )
       }
-      extra={<SearchInput placeholder="搜索文件和文件夹" value={q} onChange={setQ} />}
+      extra={<SearchInput placeholder={t("workspace.search")} value={q} onChange={setQ} />}
     />
   );
 
   const toolbar = selected.length ? (
     <>
-      <span style={{ fontWeight: 600, fontSize: 13 }}>已选 {selected.length} 项</span>
+      <span style={{ fontWeight: 600, fontSize: 13 }}>{t("workspace.selected", { count: selected.length })}</span>
       {writable && (
         <Button size="small" danger icon={<Icon name="trash" size={14} />} onClick={() => setDialog({ type: "delete", rows: rows.filter((r) => selected.includes(r.key)) })}>
-          删除
+          {t("common.delete")}
         </Button>
       )}
       <Button size="small" type="text" onClick={() => setSelected([])}>
-        取消选择
+        {t("workspace.clearSelection")}
       </Button>
     </>
   ) : (
@@ -331,23 +333,23 @@ export function WorkspacePage() {
           trigger={["click"]}
           menu={{
             items: [
-              { key: "files", icon: <Icon name="file" size={14} />, label: "上传文件" },
-              { key: "dir", icon: <Icon name="folder" size={14} />, label: "上传文件夹" },
+              { key: "files", icon: <Icon name="file" size={14} />, label: t("workspace.uploadFiles") },
+              { key: "dir", icon: <Icon name="folder" size={14} />, label: t("workspace.uploadFolder") },
             ],
             onClick: ({ key }) => (key === "files" ? pickFiles : pickDir).current?.click(),
           }}
         >
           <Button type="primary" icon={<Icon name="upload" size={14} />}>
-            上传 <Icon name="down" size={12} />
+            {t("common.upload")} <Icon name="down" size={12} />
           </Button>
         </Dropdown>
         <Button icon={<Icon name="folder" size={14} />} onClick={() => setDialog({ type: "folder" })}>
-          新建文件夹
+          {t("workspace.newFolder")}
         </Button>
         {dir && (
-          <Tooltip title="以这个目录为工作目录开始一个新对话">
+          <Tooltip title={t("workspace.newChatHint")}>
             <Button icon={<Icon name="chat" size={14} />} onClick={() => newChat(dir)}>
-              在此新建对话
+              {t("workspace.newChatHere")}
             </Button>
           </Tooltip>
         )}
@@ -359,7 +361,7 @@ export function WorkspacePage() {
   if (searching) {
     content = <SearchResults q={q} result={search} onOpenDir={(p) => (setQ(""), go(p))} onOpenFile={(p) => (setQ(""), go(parentOf(p), p))} />;
   } else if (listing.error) {
-    content = <Alert type="error" showIcon message="读取失败" description={errorText(listing.error)} />;
+    content = <Alert type="error" showIcon message={t("file.readFailed")} description={errorText(listing.error)} />;
   } else if (listing.isPending) {
     content = <Skeleton active />;
   } else if (!rows.length) {
@@ -367,9 +369,9 @@ export function WorkspacePage() {
       <EmptyState>
         {dir
           ? writable
-            ? "这个文件夹是空的：把文件拖到这里，或点「上传」"
-            : "这个文件夹是空的"
-          : "还没有文件：上传文件、新建文件夹，或者直接开始对话 —— 智能体生成的文件都会出现在这里"}
+            ? t("workspace.emptyCanUpload")
+            : t("workspace.empty")
+          : t("workspace.noFiles")}
       </EmptyState>
     );
   } else {
@@ -381,7 +383,7 @@ export function WorkspacePage() {
         rowSelection={writable ? { selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]) } : undefined}
         rowClassName={(row) => `${styles.row} ${row.path === previewPath ? styles.current : ""}`}
         onOpen={(row) => open(row)}
-        footer={listing.data?.truncated ? () => "文件太多，统计只看了前一部分" : undefined}
+        footer={listing.data?.truncated ? () => t("workspace.statsPartial") : undefined}
       />
     );
   }
@@ -394,7 +396,7 @@ export function WorkspacePage() {
           {dir && isHidden(dir) && (
             <div className={styles.meta}>
               <Icon name="lock" size={13} />
-              对话的内部记录，只读
+              {t("workspace.internalNote")}
             </div>
           )}
           {!searching && (
@@ -403,7 +405,7 @@ export function WorkspacePage() {
               <span style={{ flex: 1 }} />
               <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12.5, color: "var(--fg-3)", cursor: "pointer" }}>
                 <Switch size="small" checked={hidden} onChange={setHidden} />
-                显示隐藏文件
+                {t("workspace.showHidden")}
               </label>
             </div>
           )}
@@ -449,7 +451,7 @@ export function WorkspacePage() {
         <div className={styles.drop}>
           <div className={`${styles.dropIn} ${canDrop ? "" : styles.dropNo}`}>
             <Icon name={canDrop ? "upload" : "folder"} size={36} />
-            {canDrop ? `松开上传到「${dir || "我的工作空间"}」` : "这里不能上传"}
+            {canDrop ? t("workspace.dropTo", { dir: dir || t("dir.myWorkspace") }) : t("workspace.cantUploadHere")}
           </div>
         </div>
       )}
@@ -458,9 +460,9 @@ export function WorkspacePage() {
 
       {dialog?.type === "folder" && (
         <NameModal
-          title="新建文件夹"
-          initial="新建文件夹"
-          okText="创建"
+          title={t("workspace.newFolder")}
+          initial={t("workspace.newFolder")}
+          okText={t("common.create")}
           taken={rows.map((r) => r.name)}
           onClose={() => setDialog(null)}
           onSubmit={(name) => makeFolder(join(dir, name))}
@@ -492,7 +494,7 @@ export function WorkspacePage() {
 
   async function makeFolder(path: string) {
     await mkdir.mutateAsync(path);
-    message.success("已创建文件夹");
+    message.success(t("workspace.folderCreated"));
   }
 }
 
@@ -531,23 +533,23 @@ function SearchResults({
   onOpenFile: (path: string) => void;
 }) {
   if (result.isPending) return <Skeleton active />;
-  if (result.error) return <Alert type="error" showIcon message="搜索失败" description={errorText(result.error)} />;
+  if (result.error) return <Alert type="error" showIcon message={t("workspace.searchFailed")} description={errorText(result.error)} />;
   const data = result.data!;
   const rows: Row[] = [
     ...data.dirs.map((d) => ({ key: `d:${d.path}`, kind: "dir" as const, name: d.name, path: d.path, size: 0 })),
     ...data.files.map((f) => ({ key: `f:${f.path}`, kind: "file" as const, name: f.name, path: f.path, size: f.size, modified_at: f.modified_at })),
   ];
-  if (!rows.length) return <EmptyState>没有找到「{q.trim()}」：只按名称搜索，不搜文件内容</EmptyState>;
+  if (!rows.length) return <EmptyState>{t("workspace.searchEmpty", { query: q.trim() })}</EmptyState>;
   return (
     <DataTable<Row>
       rowKey="key"
       dataSource={rows}
       rowClassName={() => styles.row ?? ""}
       onOpen={(row) => (row.kind === "dir" ? onOpenDir(row.path) : onOpenFile(row.path))}
-      footer={data.truncated ? () => "结果太多，只显示了一部分：换个更具体的关键词" : undefined}
+      footer={data.truncated ? () => t("workspace.searchTruncated") : undefined}
       columns={[
         {
-          title: `搜索「${q.trim()}」`,
+          title: t("workspace.searchFor", { query: q.trim() }),
           key: "name",
           render: (_, row) => (
             <div className={styles.name}>
@@ -557,13 +559,13 @@ function SearchResults({
           ),
         },
         {
-          title: "所在位置",
+          title: t("workspace.foundIn"),
           key: "where",
           width: 260,
-          render: (_, row) => <span style={{ color: "var(--fg-3)" }}>{parentOf(row.path) || "我的工作空间"}</span>,
+          render: (_, row) => <span style={{ color: "var(--fg-3)" }}>{parentOf(row.path) || t("dir.myWorkspace")}</span>,
         },
         {
-          title: "大小",
+          title: t("common.size"),
           key: "size",
           width: 110,
           render: (_, row) => <span style={{ color: "var(--fg-3)" }}>{row.kind === "file" ? formatBytes(row.size) : "—"}</span>,
@@ -574,10 +576,10 @@ function SearchResults({
 }
 
 function nameError(name: string, taken: string[], original?: string): string | undefined {
-  if (!name) return "名称不能为空";
-  if (/[\\/]/.test(name)) return "名称里不能有 / 或 \\";
-  if (name.startsWith(".")) return "不能以 . 开头（这类名称是隐藏文件）";
-  if (name !== original && taken.includes(name)) return "已有同名的文件或文件夹";
+  if (!name) return t("workspace.nameRequired");
+  if (/[\\/]/.test(name)) return t("workspace.nameNoSlash");
+  if (name.startsWith(".")) return t("workspace.nameNoDot");
+  if (name !== original && taken.includes(name)) return t("workspace.nameTaken");
   return undefined;
 }
 
@@ -622,7 +624,7 @@ function NameModal({
     }
   };
   return (
-    <Modal open title={title} okText={okText} cancelText="取消" onCancel={onClose} onOk={() => void submit()} confirmLoading={busy} okButtonProps={{ disabled: blocked }}>
+    <Modal open title={title} okText={okText} cancelText={t("common.cancel")} onCancel={onClose} onOk={() => void submit()} confirmLoading={busy} okButtonProps={{ disabled: blocked }}>
       {!blocked && (
         <>
           <Input
@@ -646,8 +648,8 @@ function NameModal({
 const threadNames = (ts: { title: string }[]) =>
   ts
     .slice(0, 3)
-    .map((t) => `「${t.title || "未命名对话"}」`)
-    .join("、") + (ts.length > 3 ? ` 等 ${ts.length} 个` : "");
+    .map((one) => t("workspace.quoted", { title: one.title || t("thread.untitled") }))
+    .join(t("common.listSeparator")) + (ts.length > 3 ? t("workspace.andMore", { count: ts.length }) : "");
 
 function RenameModal({ row, taken, onClose, onDone }: { row: Row; taken: string[]; onClose: () => void; onDone: (to: string) => void }) {
   const move = useMoveEntry();
@@ -656,10 +658,10 @@ function RenameModal({ row, taken, onClose, onDone }: { row: Row; taken: string[
   const blocked = row.kind === "dir" && users.length > 0;
   return (
     <NameModal
-      title={`重命名${row.kind === "dir" ? "文件夹" : "文件"}`}
+      title={t("workspace.renameKind", { kind: row.kind === "dir" ? t("workspace.folder") : t("common.file") })}
       initial={row.name}
       original={row.name}
-      okText="确定"
+      okText={t("common.ok")}
       taken={taken}
       blocked={blocked}
       extra={
@@ -667,8 +669,8 @@ function RenameModal({ row, taken, onClose, onDone }: { row: Row; taken: string[
           <Alert
             type="warning"
             showIcon
-            message={`${threadNames(users)}对话以这里为工作目录，不能改名`}
-            description="对话的工作目录在建对话时定下、之后不能换（沙箱里要挂载它）。要用新名字，就在新目录里开始新对话。"
+            message={t("workspace.cantRename", { chats: threadNames(users) })}
+            description={t("workspace.cantRenameHint")}
           />
         )
       }
@@ -692,7 +694,7 @@ function MoveModal({ row, onClose, onDone }: { row: Row; onClose: () => void; on
   const submit = async (dir: string) => {
     try {
       await move.mutateAsync({ src: row.path, dst: join(dir, row.name) });
-      message.success(`已移到「${dir || "我的工作空间"}」`);
+      message.success(t("workspace.movedTo", { dir: dir || t("dir.myWorkspace") }));
       onDone();
       onClose();
     } catch (e) {
@@ -702,8 +704,8 @@ function MoveModal({ row, onClose, onDone }: { row: Row; onClose: () => void; on
   return (
     <DirBrowser
       start={from}
-      title={`移动「${row.name}」`}
-      okText="移到这里"
+      title={t("workspace.move", { name: row.name })}
+      okText={t("workspace.moveHere")}
       busy={move.isPending}
       refuse={(dir) => dir === from || inside(dir)}
       blocked={
@@ -713,18 +715,18 @@ function MoveModal({ row, onClose, onDone }: { row: Row; onClose: () => void; on
             style={{ marginBottom: 12 }}
             type="warning"
             showIcon
-            message={`${threadNames(users)}对话以这里为工作目录，不能移动`}
+            message={t("workspace.cantMove", { chats: threadNames(users) })}
           />
         )
       }
       hint={(dir) =>
         dir === from ? (
-          "它现在就在这里：点进别的文件夹再移动"
+          t("workspace.alreadyHere")
         ) : inside(dir) ? (
-          "不能移到它自己里面"
+          t("workspace.cantMoveIntoSelf")
         ) : (
           <span>
-            移到 <code>{dir || "我的工作空间"}</code>
+            <Rich>{t.rich("workspace.moveTo", { dir: <code>{dir || t("dir.myWorkspace")}</code> })}</Rich>
           </span>
         )
       }
@@ -745,7 +747,7 @@ function DeleteModal({ rows, onClose, onDone }: { rows: Row[]; onClose: () => vo
   const submit = async () => {
     try {
       await del.mutateAsync(rows.map((r) => r.path));
-      message.success(`已删除 ${rows.length} 项`);
+      message.success(t("workspace.deleted", { count: rows.length }));
       onDone();
       onClose();
     } catch (e) {
@@ -755,15 +757,15 @@ function DeleteModal({ rows, onClose, onDone }: { rows: Row[]; onClose: () => vo
   return (
     <Modal
       open
-      title={`删除 ${rows.length} 项？`}
-      okText="删除"
-      cancelText="取消"
+      title={t("workspace.confirmDelete", { count: rows.length })}
+      okText={t("common.delete")}
+      cancelText={t("common.cancel")}
       okButtonProps={{ danger: true, disabled: busy.length > 0 || refs.isPending }}
       confirmLoading={del.isPending}
       onCancel={onClose}
       onOk={() => void submit()}
     >
-      <p>{count > rows.length ? `连同文件夹里的内容共 ${count} 个文件，` : ""}删除后无法恢复。</p>
+      <p>{t("workspace.deleteWarning", { total: count > rows.length ? t("workspace.folderContents", { count }) : "" })}</p>
       <div style={{ padding: "8px 12px", background: "var(--bg-2)", borderRadius: 9, fontSize: 13 }}>
         {rows.slice(0, 5).map((r) => (
           <div key={r.key} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -771,13 +773,13 @@ function DeleteModal({ rows, onClose, onDone }: { rows: Row[]; onClose: () => vo
             {r.kind === "dir" ? "/" : ""}
           </div>
         ))}
-        {rows.length > 5 && <div style={{ color: "var(--fg-4)" }}>…还有 {rows.length - 5} 项</div>}
+        {rows.length > 5 && <div style={{ color: "var(--fg-4)" }}>{t("workspace.moreItems", { count: rows.length - 5 })}</div>}
       </div>
       {busy.length > 0 ? (
-        <Alert style={{ marginTop: 12 }} type="error" showIcon message={`${threadNames(busy)}正在运行，它的工作目录在要删除的范围里，等它结束再删`} />
+        <Alert style={{ marginTop: 12 }} type="error" showIcon message={t("workspace.busy", { chats: threadNames(busy) })} />
       ) : (
         users.length > 0 && (
-          <Alert style={{ marginTop: 12 }} type="info" showIcon message={`${users.length} 个对话以这里为工作目录（${threadNames(users)}）：对话保留，下次运行时从空目录开始`} />
+          <Alert style={{ marginTop: 12 }} type="info" showIcon message={t("workspace.usedByChats", { count: users.length, chats: threadNames(users) })} />
         )
       )}
     </Modal>

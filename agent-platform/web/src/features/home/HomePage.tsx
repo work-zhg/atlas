@@ -5,6 +5,7 @@ import { App as AntdApp, Button, Result, Skeleton } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
+import { t } from "@/i18n";
 import { useAgent, useAgents, useDefaultAgent } from "@/api/agents";
 import { SETTINGS_MANAGE } from "@/api/tenant-settings";
 import { uploadThreadFile, useCreateThread, withAttachments } from "@/api/threads";
@@ -31,7 +32,7 @@ import styles from "./home.module.css";
 
 function greeting(): string {
   const h = new Date().getHours();
-  return h < 6 ? "夜深了" : h < 11 ? "早上好" : h < 14 ? "中午好" : h < 18 ? "下午好" : "晚上好";
+  return h < 6 ? t("greeting.lateNight") : h < 11 ? t("greeting.morning") : h < 14 ? t("greeting.noon") : h < 18 ? t("greeting.afternoon") : t("greeting.evening");
 }
 
 export function HomePage() {
@@ -98,7 +99,7 @@ export function HomePage() {
   const send = async (text: string, files: File[], refs: ChatRef[]) => {
     if (!agentId) return;
     if (deviceCli && !devicePick.deviceId) {
-      message.warning("没有可用的电脑：先在「我的设备」里配对，并在电脑上启动连接器");
+      message.warning(t("home.noComputer"));
       throw new Error("no device");
     }
     try {
@@ -150,11 +151,11 @@ export function HomePage() {
         ) : (
           <Result
             status="info"
-            title="还没有可以对话的智能体"
-            subTitle="创建一个智能体，或者请管理员设置默认智能体。"
+            title={t("home.noAgents")}
+            subTitle={t("home.noAgentsHint")}
             extra={
               <Button type="primary" onClick={() => router.push("/agents")}>
-                去创建
+                {t("home.goCreate")}
               </Button>
             }
           />
@@ -174,7 +175,7 @@ export function HomePage() {
         </div>
       )}
       <h1 className={styles.title}>
-        {greeting()}，{me?.name ?? ""}
+        {t("home.greeting", { greeting: greeting(), name: me?.name ?? "" })}
       </h1>
       <div className={styles.box}>
         <Composer
@@ -183,7 +184,7 @@ export function HomePage() {
           autoFocus
           running={false}
           acceptFiles
-          placeholder={dir && !deviceCli ? "想让智能体用这个目录里的文件做什么？" : "有什么可以帮你？"}
+          placeholder={dir && !deviceCli ? t("home.promptWithDirectory") : t("home.prompt")}
           fill={fill}
           sources={sources}
           references={references}
@@ -220,7 +221,7 @@ export function HomePage() {
                   replaced={resolved?.replaced}
                   onChange={setModel}
                   loading={modelsQ.isPending && modelsQ.isFetching}
-                  locked={isCli ? "CLI 智能体不能在对话里换模型，请到智能体配置里修改" : undefined}
+                  locked={isCli ? t("home.cliModelLocked") : undefined}
                 />
               )}
               {approval && (

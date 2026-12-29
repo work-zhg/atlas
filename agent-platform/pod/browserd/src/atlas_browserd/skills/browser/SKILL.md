@@ -1,6 +1,6 @@
 ---
 name: browser
-description: 用浏览器操作网页（快照方式）：打开网址、拍快照（无障碍树）找元素编号、点击、填写、截图；遇到登录、验证码请用户接管。Use when the task needs a real web page — 查订单、填表、在网站后台点操作、看只有登录后才能看的页面，或任何 curl 拿不到（要执行 JavaScript、要登录）的网页内容。
+description: 用浏览器操作网页（快照方式）：打开网址、拍快照（无障碍树）找元素编号、点击、填写、截图；遇到登录、验证码请用户接管。Use when the task needs a real web page — 查订单、填表、在网站后台点操作、看只有登录后才能看的页面，或任何 curl 拿不到（要执行 JavaScript、要登录）的网页内容。Also for requests in English: open a website, look up an order, fill in a form, click through an admin page, read a page behind a sign-in.
 ---
 
 # 浏览器

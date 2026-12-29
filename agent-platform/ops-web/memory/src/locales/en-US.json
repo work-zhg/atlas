@@ -1,0 +1,21 @@
+{
+  "scope.check": "Data permission check",
+  "scope.checkSwitch": "Check data permissions",
+  "scope.code": "Code",
+  "scope.codeExample": "For example: user_project",
+  "scope.dataType": "Data type",
+  "scope.dataTypeHint": "Generated from the scope code if left blank",
+  "scope.dimensions": "Isolation dimensions",
+  "scope.dimensionsHint": "For example: uid. Press Enter to add.",
+  "scope.edit": "Edit scope",
+  "scope.enterCode": "Enter a code",
+  "scope.enterDimensions": "Enter isolation dimensions",
+  "scope.generated": "Generated automatically",
+  "scope.name": "Scope",
+  "scope.new": "New scope",
+  "scope.none": "No scopes yet",
+  "scope.off": "Off",
+  "scope.on": "On",
+  "scope.title": "Memory scopes",
+  "scope.updatedOn": "Updated on"
+}

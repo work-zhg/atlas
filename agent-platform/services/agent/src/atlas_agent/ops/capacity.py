@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from atlas_opsapi import OperatorStamp
+from atlas_opsapi import OperatorName, OperatorStamp
 from atlas_tenancy import SystemReason, TenantScope
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
@@ -58,7 +58,7 @@ class TenantQuotaOut(QuotaOut):
     tenant_uuid: UUID
     is_default: bool
     usage: UsageOut
-    updated_by: str | None = None
+    updated_by: OperatorName | None = None
     updated_at: datetime | None = None
 
 

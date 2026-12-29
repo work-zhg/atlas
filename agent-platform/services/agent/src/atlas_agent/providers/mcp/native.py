@@ -12,6 +12,7 @@ from atlas_engine.contracts.mcp_naming import parse_tool_id
 from atlas_engine.contracts.tools import ToolResult, ToolSpec
 
 from ...errors import CapabilityUnavailable
+from ...i18n import t
 from .admission import McpAdmission
 from .arguments import argument_problems
 from .catalog import McpCatalog, ServerSnapshot, describe_error, root_causes
@@ -364,9 +365,7 @@ class NativeMcpTools:
         if not wanted:
             return []
         snaps = {server: self.catalog.snapshot(server) for server in wanted}
-        admission = McpAdmission(
-            self.catalog, access, digests or {}, drift_policy, reviews, subject_label(ctx)
-        )
+        admission = McpAdmission(self.catalog, access, digests or {}, drift_policy, reviews)
         if notices is not None:
             admission.notices = notices
         out: list[Any] = []
@@ -389,10 +388,10 @@ class NativeMcpTools:
         assert config is not None
         missing = sorted(n for n in names if snap.tool(n) is None)
         if missing:
-            raise MissingTool(f"MCP server {snap.server!r} 上不存在工具：{missing}")
+            raise MissingTool(t("mcp.missingTools", server=repr(snap.server), missing=missing))
         unusable = {n: snap.tool(n).issues for n in names if not snap.tool(n).usable}  # type: ignore[union-attr]
         if unusable:
-            raise MissingTool(f"MCP server {snap.server!r} 的工具不可用：{unusable}")
+            raise MissingTool(t("mcp.unusableTools", server=repr(snap.server), unusable=unusable))
 
         timeout_s = config.call_timeout_s or self.call_timeout_s
         watch = ResponseWatch()

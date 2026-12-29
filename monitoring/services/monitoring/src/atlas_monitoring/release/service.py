@@ -5,7 +5,7 @@ from collections.abc import Callable, Collection
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from atlas_base import utcnow
+from atlas_base import dump_text, utcnow
 from sqlalchemy import ColumnElement, delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +15,7 @@ from ..configs.definition import changes, problems
 from ..configs.service import spec_of
 from ..db.session import Sessions
 from ..errors import Conflict, Invalid, MonitoringError, NotFound
+from ..i18n import t
 from ..metrics import MetricStore, QueryRunner, Source
 from ..settings import MonitoringSettings
 from .model import IN_PROGRESS, Release, ReleaseAction, ReleaseStatus
@@ -52,7 +53,7 @@ class ReleaseService:
         config = await self._configs.get(config_uuid)
         draft = config.draft_definition
         if draft is None:
-            raise Conflict("CONFIG_STATE", "没有待发布的修改")
+            raise Conflict("CONFIG_STATE", t("release.nothing"))
         await self._ready(config_uuid, draft, channels)
         live = (await self._configs.live([config_uuid])).get(config_uuid)
         return await self._apply(
@@ -64,24 +65,24 @@ class ReleaseService:
     ) -> Release:
         config = await self._configs.get(config_uuid)
         if config.live_version == version and config.state == ConfigState.ON.value:
-            raise Conflict("CONFIG_STATE", f"当前已是第 {version} 版")
+            raise Conflict("CONFIG_STATE", t("release.already", version=version))
         old = (await self._configs.version(config_uuid, version)).read()
         await self._ready(config_uuid, old, channels)
-        summary = f"回滚到第 {version} 版"
+        summary = t("change.rolledBack", version=version)
         return await self._apply(config, ReleaseAction.ROLLBACK, who, old, summary=summary)
 
     async def enable(self, config_uuid: UUID, channels: Collection[UUID], who: str) -> Release:
         config = await self._configs.get(config_uuid)
         live = (await self._configs.live([config_uuid])).get(config_uuid)
         if config.state != ConfigState.OFF.value or live is None:
-            raise Conflict("CONFIG_STATE", "只能启用已停用的规则")
+            raise Conflict("CONFIG_STATE", t("release.enableDisabledOnly"))
         await self._ready(config_uuid, live, channels)
         return await self._apply(config, ReleaseAction.ENABLE, who, live)
 
     async def disable(self, config_uuid: UUID, who: str) -> Release:
         config = await self._configs.get(config_uuid)
         if config.state != ConfigState.ON.value:
-            raise Conflict("CONFIG_STATE", "只能停用已启用的规则")
+            raise Conflict("CONFIG_STATE", t("release.disableEnabledOnly"))
         return await self._apply(config, ReleaseAction.DISABLE, who, None)
 
     async def _ready(
@@ -104,7 +105,11 @@ class ReleaseService:
             if total > self._settings.max_series:
                 raise Invalid(
                     "TOO_MANY_SERIES",
-                    f"加上这条一共 {total:,} 条时间序列，超过总上限 {self._settings.max_series:,}",
+                    t(
+                        "release.tooManySeries",
+                        total=f"{total:,}",
+                        most=f"{self._settings.max_series:,}",
+                    ),
                 )
 
     async def _apply(
@@ -129,7 +134,7 @@ class ReleaseService:
                 )
         except IntegrityError as exc:
             await self._drop(release.release_uuid)
-            raise Conflict("NAME_TAKEN", "该版本的规则名称已被其他规则使用") from exc
+            raise Conflict("NAME_TAKEN", t("release.nameTaken")) from exc
         except BaseException:
             await self._drop(release.release_uuid)
             raise
@@ -157,7 +162,7 @@ class ReleaseService:
             async with self._sessions() as s, s.begin():
                 s.add(release)
         except IntegrityError as exc:
-            raise Conflict("RELEASE_BUSY", "上一次发布尚未生效，请稍后再试") from exc
+            raise Conflict("RELEASE_BUSY", t("release.busy")) from exc
         return release
 
     async def _drop(self, release_uuid: UUID) -> None:
@@ -183,7 +188,7 @@ class ReleaseService:
             select(Config).where(Config.config_uuid == config_uuid).with_for_update()
         )
         if row is None:
-            raise NotFound("CONFIG_NOT_FOUND", "告警规则不存在")
+            raise NotFound("CONFIG_NOT_FOUND", t("rule.missing"))
         row.updated_by = who
         if definition is None:
             row.state = ConfigState.OFF.value
@@ -197,6 +202,7 @@ class ReleaseService:
                     version=row.live_version,
                     definition=definition.model_dump(mode="json"),
                     summary=summary,
+                    summary_text=dump_text(summary),
                     author=who,
                 )
             )
@@ -243,7 +249,7 @@ class ReleaseService:
         except MonitoringError as exc:
             loaded, why = None, exc.message
         else:
-            why = "Prometheus 一直没有换上新规则"
+            why = t("release.notLoaded")
         if loaded == release.revision:
             await self._finish(release.release_uuid, ReleaseStatus.LIVE, None)
         elif overdue:
@@ -291,7 +297,7 @@ class ReleaseService:
                 if row.draft is None and not await _name_taken(s, before["name"], config_uuid):
                     row.name = before["name"]
                 await self._resume(s, row)
-            release.status, release.reason = ReleaseStatus.REVERTED.value, why
+            release.status, release.why = ReleaseStatus.REVERTED.value, why
             release.lock, release.finished_at = None, utcnow()
 
     async def _resume(self, s: AsyncSession, row: Config) -> None:
@@ -309,14 +315,20 @@ class ReleaseService:
             await s.execute(
                 update(Release)
                 .where(Release.release_uuid == release_uuid)
-                .values(status=status.value, reason=why, lock=None, finished_at=utcnow())
+                .values(
+                    status=status.value,
+                    reason=why,
+                    reason_text=dump_text(why),
+                    lock=None,
+                    finished_at=utcnow(),
+                )
             )
 
     async def _get(self, release_uuid: UUID) -> Release:
         async with self._sessions() as s:
             row = await s.scalar(select(Release).where(Release.release_uuid == release_uuid))
         if row is None:
-            raise NotFound("CONFIG_NOT_FOUND", "发布记录不存在")
+            raise NotFound("CONFIG_NOT_FOUND", t("release.missing"))
         return row
 
     async def latest(self, config_uuids: Collection[UUID]) -> dict[UUID, Release]:

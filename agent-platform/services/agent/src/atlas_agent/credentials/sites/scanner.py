@@ -11,6 +11,7 @@ from atlas_netguard import (
     AddressUnresolvable,
 )
 
+from ...i18n import t
 from .values import HostKeys, HostUnreachable, SshEndpoint
 
 _PUBLIC = AddressGuard(AddressPolicy.of(public_only=True))
@@ -45,19 +46,17 @@ class HostKeyScanner:
             )
         except FileNotFoundError as exc:
             logger.error("服务端找不到 %s，取不了主机公钥", self._binary)
-            raise HostUnreachable("系统暂时连不上这台主机，请稍后再试") from exc
+            raise HostUnreachable(t("host.systemDown")) from exc
         try:
             out, err = await asyncio.wait_for(proc.communicate(), timeout=seconds * 3 + 5)
         except TimeoutError as exc:
             proc.kill()
-            raise HostUnreachable(f"连 {endpoint} 超时") from exc
+            raise HostUnreachable(t("host.timeout", endpoint=endpoint)) from exc
         lines = [x for x in out.decode(errors="replace").splitlines() if not x.startswith("#")]
         keys = HostKeys.of(endpoint, lines)
         if keys.empty():
             logger.info("取 %s 的主机公钥失败：%s", endpoint, err.decode(errors="replace")[-300:])
-            raise HostUnreachable(
-                f"连不上 {endpoint} 的 SSH 服务。检查地址；端口不是 22 的写成 {endpoint.host}:端口"
-            )
+            raise HostUnreachable(t("host.unreachable", endpoint=endpoint, host=endpoint.host))
         return keys
 
     async def _address(self, endpoint: SshEndpoint, *, allow_private: bool) -> str:
@@ -65,9 +64,6 @@ class HostKeyScanner:
         try:
             return str(await guard.pinned(endpoint.host, endpoint.port))
         except AddressUnresolvable as exc:
-            raise HostUnreachable(f"找不到主机 {endpoint.host}") from exc
+            raise HostUnreachable(t("host.notFound", host=endpoint.host)) from exc
         except AddressBlocked as exc:
-            raise HostUnreachable(
-                f"{endpoint.host} 是内网地址：只能连公网上的主机。"
-                "公司内网的代码仓库请找管理员接入代码仓库"
-            ) from exc
+            raise HostUnreachable(t("host.private", host=endpoint.host)) from exc

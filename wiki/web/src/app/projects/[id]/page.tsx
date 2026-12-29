@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, Suspense, useCallback, useEffect, useState } from "react";
 
+import { t } from "@/i18n";
 import { LocalDialog, RenameDialog, ReplaceDialog, SourceDialog, UploadDialog } from "@/components/dialogs";
 import { type Dialog, FilePane } from "@/components/FilePane";
 import { HistoryDrawer } from "@/components/History";
@@ -20,7 +21,7 @@ import { isMissing, useDiff, useProject, useTree } from "@/lib/hooks";
 import { fileHref, folderOf } from "@/lib/paths";
 import type { Done, Project } from "@/lib/types";
 
-const NEW_FILE = "新建文件：";
+const NEW_FILE = t("chat.newFile");
 
 function Creating({ project }: { project: Project }) {
   const { message } = App.useApp();
@@ -33,18 +34,18 @@ function Creating({ project }: { project: Project }) {
   });
   if (!project.error)
     return (
-      <Result icon={<Spin size="large" />} title="正在创建项目" subTitle="完成后自动打开" />
+      <Result icon={<Spin size="large" />} title={t("project.creatingTitle")} subTitle={t("project.opensWhenDone")} />
     );
   return (
     <Result
       status="error"
-      title="创建失败"
+      title={t("project.createFailed")}
       subTitle={project.error}
       extra={
         <Space>
-          {project.removable && <Button onClick={remove}>移除</Button>}
+          {project.removable && <Button onClick={remove}>{t("common.remove")}</Button>}
           <Button type="primary" loading={retry.isPending} onClick={() => retry.mutate()}>
-            重试
+            {t("common.retry")}
           </Button>
         </Space>
       }
@@ -95,11 +96,11 @@ function Reading() {
         {isMissing(projectQ.error) ? (
           <Result
             status="403"
-            title="没有访问权限"
-            subTitle="项目不存在或没有访问权限"
+            title={t("project.noAccess")}
+            subTitle={t("project.missing")}
             extra={
               <Link href="/">
-                <Button>返回项目列表</Button>
+                <Button>{t("project.backToList")}</Button>
               </Link>
             }
           />
@@ -121,11 +122,11 @@ function Reading() {
   const editable = tree?.edit.allowed ?? false;
   const newChat = () => openChat([wikiRef(project)], NEW_FILE);
   const settings = project.level === "OWNER" && (
-    <Button type="text" size="small" icon={<Icon name="sliders" size={15} />} onClick={() => setDialog("settings")} aria-label="项目设置" title="项目设置" />
+    <Button type="text" size="small" icon={<Icon name="sliders" size={15} />} onClick={() => setDialog("settings")} aria-label={t("project.settings")} title={t("project.settings")} />
   );
   const treeButton = (
     <span className={styles.treeButton}>
-      <Button type="text" size="small" icon={<Icon name="menu" />} aria-label="目录" onClick={sider.toggle} />
+      <Button type="text" size="small" icon={<Icon name="menu" />} aria-label={t("common.directory")} onClick={sider.toggle} />
     </span>
   );
 
@@ -162,19 +163,19 @@ function Reading() {
               editable && (
                 <Space>
                   <Button type="primary" icon={<Icon name="spark" size={14} />} onClick={newChat}>
-                    在对话中新建
+                    {t("file.newInChat")}
                   </Button>
                   <Button icon={<Icon name="upload" size={14} />} onClick={() => setDialog("upload")}>
-                    上传文件
+                    {t("file.upload")}
                   </Button>
                 </Space>
               )
             }
           >
-            暂无文件
+            {t("file.none")}
           </EmptyState>
         ) : (
-          <EmptyState action={<Button onClick={goHome}>返回首页</Button>}>文件不存在，可能已重命名或删除</EmptyState>
+          <EmptyState action={<Button onClick={goHome}>{t("file.backHome")}</Button>}>{t("file.missing")}</EmptyState>
         )}
       </div>
     );
@@ -190,10 +191,10 @@ function Reading() {
           <Alert
             banner
             type="warning"
-            message={`Git 服务连接失败，当前为 ${dateTime(tree.at)} 的内容，暂时不能修改`}
+            message={t("git.stale", { time: dateTime(tree.at) })}
             action={
               <Button size="small" loading={treeQ.isFetching} onClick={() => void treeQ.refetch()}>
-                重试
+                {t("common.retry")}
               </Button>
             }
           />

@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Form, Input, Modal, Space, Tag } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { GrantToModal } from "@/components/grantActions";
 import { RoleChecks, usePositions } from "@/components/grantPickers";
 import { api } from "@/lib/api";
@@ -20,18 +21,18 @@ export default function PositionsPage() {
   const [grantTo, setGrantTo] = useState<PositionRow | null>(null);
   const del = useMutation({
     mutationFn: (id: string) => api.del(`/positions/${id}`),
-    onSuccess: () => (qc.invalidateQueries({ queryKey: ["positions"] }), message.success("已删除")),
+    onSuccess: () => (qc.invalidateQueries({ queryKey: ["positions"] }), message.success(t("common.deleted"))),
     onError: (e) => message.error(errorText(e)),
   });
   return (
     <>
       <PageHead
-        title="岗位"
-        sub="岗位 = 一组默认角色。把岗位授给人或部门，拿到岗位的人自动拥有它的默认角色。"
+        title={t("position.title")}
+        sub={t("position.about")}
         extra={
           can("position:manage") && (
             <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setForm({ open: true, pos: null })}>
-              新建岗位
+              {t("position.new")}
             </Button>
           )
         }
@@ -42,10 +43,10 @@ export default function PositionsPage() {
         error={list.error}
         onRetry={() => void list.refetch()}
         dataSource={list.data ?? []}
-        empty="还没有岗位：新建一个，把常一起授的角色放进去"
+        empty={t("position.none")}
         columns={[
           {
-            title: "岗位",
+            title: t("position.one"),
             render: (_, p) => (
               <>
                 <b>{p.name}</b>
@@ -54,7 +55,7 @@ export default function PositionsPage() {
             ),
           },
           {
-            title: "默认角色",
+            title: t("position.defaultRoles"),
             render: (_, p) =>
               p.roles.length ? (
                 <Space size={[4, 4]} wrap>
@@ -65,44 +66,44 @@ export default function PositionsPage() {
                   ))}
                 </Space>
               ) : (
-                <span className="uc-muted">无</span>
+                <span className="uc-muted">{t("common.none")}</span>
               ),
           },
           {
-            title: "授予给",
+            title: t("position.grantedTo"),
             minWidth: 200,
             render: (_, p) =>
               p.grants.length ? (
                 <span>
                   {p.grants
                     .slice(0, 2)
-                    .map((g) => `${g.subject.name}${g.include_sub ? "（含下级）" : ""}`)
-                    .join("、")}
-                  {p.grants.length > 2 && <span className="uc-muted"> 等 {p.grants.length} 个</span>}
+                    .map((g) => `${g.subject.name}${g.include_sub ? t("grant.withChildren") : ""}`)
+                    .join(t("common.listSeparator"))}
+                  {p.grants.length > 2 && <span className="uc-muted"> {t("position.andMore", { count: p.grants.length })}</span>}
                 </span>
               ) : (
-                <span className="uc-muted">尚未授予</span>
+                <span className="uc-muted">{t("position.notGranted")}</span>
               ),
           },
-          { title: "持有人", render: (_, p) => <span className="uc-nw">{p.holders} 人</span> },
+          { title: t("position.holders"), render: (_, p) => <span className="uc-nw">{t("position.holderCount", { count: p.holders })}</span> },
           {
             title: "",
             align: "right",
             render: (_, p) => (
               <RowActions
                 items={[
-                  can("grant:manage") && { key: "grant", label: "授予", primary: true, onClick: () => setGrantTo(p) },
-                  can("position:manage") && { key: "edit", label: "编辑", primary: true, onClick: () => setForm({ open: true, pos: p }) },
+                  can("grant:manage") && { key: "grant", label: t("grant.grant"), primary: true, onClick: () => setGrantTo(p) },
+                  can("position:manage") && { key: "edit", label: t("common.edit"), primary: true, onClick: () => setForm({ open: true, pos: p }) },
                   can("position:manage") && {
                     key: "del",
                     danger: true,
                     icon: <Icon name="trash" size={14} />,
-                    label: "删除",
+                    label: t("common.delete"),
                     onClick: () =>
                       modal.confirm({
-                        title: `删除岗位 · ${p.name}`,
-                        content: `持有该岗位的 ${p.holders} 人将失去它的默认角色（直接授予的角色不受影响）。`,
-                        okText: "删除",
+                        title: t("position.deleteTitle", { name: p.name }),
+                        content: t("position.deleteEffect", { count: p.holders }),
+                        okText: t("common.delete"),
                         okButtonProps: { danger: true },
                         onOk: () => del.mutateAsync(p.id),
                       }),
@@ -129,26 +130,26 @@ function PositionForm({ pos, onClose }: { pos: PositionRow | null; onClose: () =
       if (pos) await api.patch(`/positions/${pos.id}`, { name: v.name, role_ids: roles, version: pos.version });
       else await api.post("/positions", { code: v.code, name: v.name, role_ids: roles });
       qc.invalidateQueries({ queryKey: ["positions"] });
-      message.success("岗位已保存");
+      message.success(t("position.saved"));
       onClose();
     } catch (e) {
       message.error(errorText(e));
     }
   }
   return (
-    <Modal open title={pos ? `编辑岗位 · ${pos.name}` : "新建岗位"} onCancel={onClose} onOk={() => form.submit()} okText="保存" width={620}>
+    <Modal open title={pos ? t("position.editTitle", { name: pos.name }) : t("position.new")} onCancel={onClose} onOk={() => form.submit()} okText={t("common.save")} width={620}>
       <Form form={form} layout="vertical" onFinish={submit} initialValues={pos ? { name: pos.name, code: pos.code } : {}}>
         <div className="uc-two">
-          <Form.Item name="name" label="岗位名称" rules={[{ required: true }]}>
+          <Form.Item name="name" label={t("position.name")} rules={[{ required: true }]}>
             <Input maxLength={32} />
           </Form.Item>
-          <Form.Item name="code" label="岗位编码" rules={[{ required: true, pattern: /^[A-Z][A-Z0-9_]{1,31}$/, message: "大写字母开头，大写字母、数字、下划线" }]}>
-            <Input disabled={!!pos} placeholder="如 BACKEND_ENGINEER" />
+          <Form.Item name="code" label={t("position.code")} rules={[{ required: true, pattern: /^[A-Z][A-Z0-9_]{1,31}$/, message: t("position.codeRule") }]}>
+            <Input disabled={!!pos} placeholder={t("position.codeExample")} />
           </Form.Item>
         </div>
-        <div style={{ fontWeight: 600, marginBottom: 2 }}>默认角色</div>
+        <div style={{ fontWeight: 600, marginBottom: 2 }}>{t("position.defaultRoles")}</div>
         <div className="uc-sub" style={{ marginBottom: 8 }}>
-          拿到这个岗位的人（含通过部门拿到的）自动拥有这些角色；调整后立即生效
+          {t("position.rolesNote")}
         </div>
         <RoleChecks value={roles} onChange={setRoles} />
       </Form>

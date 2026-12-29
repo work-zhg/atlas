@@ -11,6 +11,7 @@
     "module": "esnext",
     "moduleResolution": "bundler",
     "jsx": "preserve",
+    "resolveJsonModule": true,
     "isolatedModules": true,
     "plugins": [{ "name": "next" }]
   },

@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..access.control import AccessControl, Principal
 from ..db.session import get_session
 from ..errors import Forbidden, Unauthorized
+from ..i18n import t
 from ..market.service import MarketService
 from ..settings import SkillSettings, get_settings
 from ..store.objects import SkillStorage, StorageNotConfigured, make_storage
@@ -71,7 +72,7 @@ AccessDep = Annotated[AccessControl, Depends(get_access)]
 async def verified_tenant(request: Request, access: AccessDep) -> UUID:
     tenant = parse_tenant(request.headers.get("x-tenant-id"))
     if tenant is None:
-        raise Unauthorized("缺少租户（X-Tenant-Id）")
+        raise Unauthorized(t("common.tenantHeaderMissing"))
     request.state.principal = await access.principal(request.headers, tenant)
     TenantScope.bind(tenant)
     return tenant
@@ -82,7 +83,7 @@ async def current_principal(
 ) -> Principal:
     principal: Principal | None = request.state.principal
     if principal is None:
-        raise Unauthorized("请先登录")
+        raise Unauthorized(t("common.signInFirst"))
     return principal
 
 
@@ -92,7 +93,7 @@ PrincipalDep = Annotated[Principal, Depends(current_principal)]
 def require_any(*ops: str):
     def dep(principal: PrincipalDep) -> Principal:
         if not principal.has_any(*ops):
-            raise Forbidden("没有权限执行该操作")
+            raise Forbidden(t("access.actionDenied"))
         return principal
 
     return dep

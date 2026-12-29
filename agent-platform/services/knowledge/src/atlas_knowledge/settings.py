@@ -8,6 +8,8 @@ from atlas_servicekit import ServiceSettings
 from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import SettingsConfigDict
 
+from .i18n import t
+
 __all__ = ["KnowledgeSettings", "get_settings"]
 
 
@@ -98,33 +100,27 @@ class KnowledgeSettings(ServiceSettings):
         "http://127.0.0.1:8030",
         name="uc.base_url",
         restart=True,
-        description="用户中心的地址（授权快照、库级权限、用户姓名）",
+        description=t("param.ucUrl"),
     )
     uc_app_code: str = param(
         "atlas",
         name="uc.app_code",
         restart=True,
-        description=(
-            "知识库在用户中心的应用编码（知识库属于 Atlas 应用）：调用户中心、模型平台时写进"
-            "请求头 X-Caller-App"
-        ),
+        description=(t("param.appCode")),
     )
     authz_ttl_s: float = param(
         30.0,
         name="uc.authz_ttl_s",
         restart=True,
         ge=0,
-        description="授权快照（操作码）在进程里缓存多久（秒）：收回权限最多滞后这么久",
+        description=t("param.accessTtl"),
     )
     data_level_ttl_s: float = param(
         10.0,
         name="uc.data_level_ttl_s",
         restart=True,
         ge=0,
-        description=(
-            "库级权限（某人对某库的级别、可读哪些库）在进程里缓存多久（秒）：撤权最多滞后这么久；"
-            "0 = 不缓存，只合并同时到的相同查询"
-        ),
+        description=(t("param.grantTtl")),
     )
 
     http_keep_alive_s: int = param(
@@ -132,136 +128,111 @@ class KnowledgeSettings(ServiceSettings):
         name="http.keep_alive_s",
         restart=True,
         ge=1,
-        description=(
-            "空闲的入站连接保持多久（秒）。要比前面代理的后端空闲连接时间（集群内 Traefik 默认"
-            " 90 秒）长，否则代理复用到刚被关掉的连接就是 502"
-        ),
+        description=(t("param.keepAlive")),
     )
 
     model_platform_url: str = param(
         "",
         name="model.platform_url",
         restart=True,
-        description=(
-            "模型平台的地址（取服务级客户端 Key）。空 = 只用镜像里的本地向量、重排模型，"
-            "没有对话模型（入库增强、查询理解不做）"
-        ),
+        description=(t("param.platformUrl")),
     )
     model_gateway_url: str = param(
         "",
         name="model.gateway_url",
         restart=True,
-        description=(
-            "模型网关的地址：对话连 {地址}/universal/v1/messages，向量、重排连"
-            " {地址}/v1/embeddings、/v1/rerank。接了模型平台就必须配"
-        ),
+        description=(t("param.gatewayUrl")),
     )
     chat_client: str = param(
         "",
         name="model.chat_client",
         pattern=_CLIENT,
-        description=(
-            "入库增强、查询理解用的客户端 Key（客户端类型:编码，如 Service:knowledge-chat）"
-        ),
+        description=(t("param.chatClient")),
     )
     enrich_model: str = param(
         "",
         name="model.enrich_model",
-        description=(
-            "入库增强（上下文补全、表格摘要）用的对话模型，要在上面那把 Key 的可用模型里。"
-            "空 = 不做增强"
-        ),
+        description=(t("param.enhanceModel")),
     )
     query_model: str = param(
         "",
         name="model.query_model",
-        description="查询理解（挑库、改写、多表述）用的对话模型。空 = 同入库增强",
+        description=t("param.queryModel"),
     )
     embedding_client: str = param(
         "",
         name="model.embedding_client",
         pattern=_CLIENT,
         restart=True,
-        description="远程向量模型用的客户端 Key：建库时可选的远程向量模型 = 这把 Key 的可用模型",
+        description=t("param.embeddingClient"),
     )
     rerank_client: str = param(
         "",
         name="model.rerank_client",
         pattern=_CLIENT,
         restart=True,
-        description="远程重排模型用的客户端 Key：建库时可选的远程重排模型 = 这把 Key 的可用模型",
+        description=t("param.rerankClient"),
     )
     model_key_ttl_s: float = param(
         60.0,
         name="model.key_ttl_s",
         restart=True,
         ge=0,
-        description=(
-            "客户端 Key 缓存多久（秒）：Key 被重置后最多滞后这么久（网关回 401 时马上重取）"
-        ),
+        description=(t("param.keyTtl")),
     )
     remote_model_timeout_s: float = param(
         60.0,
         name="model.remote_timeout_s",
         restart=True,
         gt=0,
-        description="调远程向量、重排模型的超时（秒）",
+        description=t("param.remoteTimeout"),
     )
     llm_timeout_s: float = param(
         60.0,
         name="model.chat_timeout_s",
         gt=0,
-        description="入库增强调对话模型的超时（秒）；失败重试 3 次",
+        description=t("param.enhanceTimeout"),
     )
     chat_thinking_tokens: int = param(
         4096,
         name="model.chat_thinking_tokens",
         ge=0,
-        description=(
-            "思考关不掉的对话模型（如 qwen4），max_tokens 上再给思考留多少 token："
-            "思考也算在 max_tokens 里，不留的话正文会被挤没"
-        ),
+        description=(t("param.thinkingTokens")),
     )
 
     query_timeout_s: float = param(
         5.0,
         name="retrieval.query_timeout_s",
         gt=0,
-        description=(
-            "查询理解（挑库、改写、多表述）的超时（秒）。它在用户等着的路径上，不重试，"
-            "超时或失败就按原问题检索"
-        ),
+        description=(t("param.queryTimeout")),
     )
     query_embedding_ttl_s: int = param(
         600,
         name="retrieval.query_embedding_ttl_s",
         ge=0,
-        description="查询向量缓存多久（秒）",
+        description=t("param.vectorTtl"),
     )
     trace_url_template: str = param(
         "",
         name="retrieval.trace_url_template",
-        description="前端「查看链路」的地址模板，{trace_id} 会被替换；空 = 不显示链接",
+        description=t("param.traceUrl"),
     )
 
     embedding_batch: int = param(
-        32, name="ingest.embedding_batch", ge=1, description="入库时一批向量化多少段"
+        32, name="ingest.embedding_batch", ge=1, description=t("param.embedBatch")
     )
     ingest_bulk_threshold: int = param(
         5,
         name="ingest.bulk_threshold",
         ge=1,
-        description="一次上传超过这么多篇走批量队列：和别人零星的上传轮流入库",
+        description=t("param.bulkUpload"),
     )
     ingest_sweep_interval_s: float = param(
         60.0,
         name="ingest.sweep_interval_s",
         restart=True,
         ge=0,
-        description=(
-            "入库巡检多久跑一次（秒）：把停在入库中间状态、却没有任务在做的文档重新投递"
-            "（worker 被杀后的恢复）。0 = 不跑"
-        ),
+        description=(t("param.sweepEvery")),
     )
 
     @property

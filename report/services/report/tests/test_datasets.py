@@ -66,7 +66,7 @@ async def test_metric_expression_rules(env: Env) -> None:
 
     r = await put("SUM([大区])")
     assert r.status_code == 422
-    assert "[大区] 不是数值，不能求和" in r.json()["message"]
+    assert "[大区] 不是数值，不能用于 SUM" in r.json()["message"]
     r = await put("[毛利] / [销售额]")
     assert "需要使用聚合函数" in r.json()["message"]
     r = await put("SUM(AVG([毛利]))")

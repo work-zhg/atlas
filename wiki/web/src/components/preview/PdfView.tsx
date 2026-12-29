@@ -6,6 +6,7 @@ import { Alert, Spin } from "antd";
 import type { PDFDocumentProxy, RenderTask, TextLayer } from "pdfjs-dist";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 
+import { t } from "@/i18n";
 import { placeOf, showCited } from "@/lib/cite";
 import { usePdf } from "@/lib/hooks";
 import type { Preview } from "@/lib/types";
@@ -29,7 +30,7 @@ function load(): Promise<Pdfjs> {
     },
     () => {
       library = undefined;
-      throw new ApiError(0, "UNREACHABLE", "预览组件加载失败，请刷新页面重试");
+      throw new ApiError(0, "UNREACHABLE", t("pdf.viewerFailed"));
     },
   );
   return library;
@@ -90,7 +91,7 @@ export function PdfView({ project, preview, cited }: { project: string; preview:
         if (gone) void doc.destroy();
         else setOpened(made);
       },
-      (e: unknown) => !gone && setBroken(e instanceof ApiError ? e : new ApiError(422, "BROKEN", "无法预览：文件已加密或损坏，请下载后查看")),
+      (e: unknown) => !gone && setBroken(e instanceof ApiError ? e : new ApiError(422, "BROKEN", t("pdf.broken"))),
     );
     return () => {
       gone = true;
@@ -191,7 +192,7 @@ function Page({ opened, number, width, cited }: { opened: Opened; number: number
         )}
       </div>
       <div className={styles.pageNumber}>
-        第 {number} 页，共 {doc.numPages} 页
+        {t("pdf.page", { number, total: doc.numPages })}
       </div>
     </div>
   );

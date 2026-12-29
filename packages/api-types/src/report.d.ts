@@ -2285,6 +2285,7 @@ export interface components {
             name: string;
             description: string | null;
             group: string | null;
+            group_title: string | null;
             status: components["schemas"]["Status"];
             owner_uid: string;
             owner_name: string;
@@ -2310,6 +2311,7 @@ export interface components {
         };
         DashboardGroup: {
             name: string;
+            title: string;
             dashboards: number;
         };
         DashboardIn: {
@@ -2322,6 +2324,7 @@ export interface components {
             name: string;
             description: string | null;
             group: string | null;
+            group_title: string | null;
             status: components["schemas"]["Status"];
             owner_uid: string;
             owner_name: string;
@@ -2687,6 +2690,13 @@ export interface components {
             /** Format: password */
             password: string;
             description?: string | null;
+            translations?: {
+                [key: string]: components["schemas"]["ProvidedWords"];
+            };
+        };
+        ProvidedWords: {
+            name: string;
+            description?: string | null;
         };
         PublishIn: {
             published: boolean;
@@ -3004,6 +3014,7 @@ export type PromqlIn = components['schemas']['PromqlIn'];
 export type PromqlLabel = components['schemas']['PromqlLabel'];
 export type PromqlOut = components['schemas']['PromqlOut'];
 export type ProvidedConnectionIn = components['schemas']['ProvidedConnectionIn'];
+export type ProvidedWords = components['schemas']['ProvidedWords'];
 export type PublishIn = components['schemas']['PublishIn'];
 export type QueryFailureOut = components['schemas']['QueryFailureOut'];
 export type QueryIn = components['schemas']['QueryIn'];

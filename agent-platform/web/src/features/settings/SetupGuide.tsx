@@ -4,6 +4,7 @@ import { Button, Card, Space, Steps } from "antd";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { t } from "@/i18n";
 import { useDefaultAgent } from "@/api/agents";
 import { useModels } from "@/api/meta";
 import { useMgMe } from "@/api/model-gateway";
@@ -32,9 +33,9 @@ export function SetupGuide() {
 
   return (
     <Card style={{ width: "100%", maxWidth: 640 }}>
-      <div style={{ fontWeight: 600, fontSize: 16 }}>开始使用</div>
+      <div style={{ fontWeight: 600, fontSize: 16 }}>{t("setup.title")}</div>
       <div style={{ fontSize: 13, color: "var(--fg-3)", margin: "4px 0 16px" }}>
-        这是一个新企业，默认的模型和通用助手正在准备，好了这里会自动变成对话框。没有自动准备的，按下面的顺序来。
+        {t("setup.intro")}
       </div>
       <Steps
         direction="vertical"
@@ -42,32 +43,32 @@ export function SetupGuide() {
         current={current}
         items={[
           {
-            title: "准备一个对话模型",
+            title: t("setup.model"),
             description: hasModel ? (
-              "已有可用的模型"
+              t("setup.modelReady")
             ) : mg?.can_manage ? (
               <>
-                <div>从模型市场添加一个（不用准备 Key），或添加供应商账号后登记自己的模型。</div>
+                <div>{t("setup.modelHint")}</div>
                 <Space style={{ marginTop: 8 }}>
                   <Button type="primary" size="small" onClick={() => router.push("/models/market")}>
-                    去模型市场
+                    {t("setup.goMarket")}
                   </Button>
                   <Button size="small" onClick={() => router.push("/models/accounts")}>
-                    登记自己的模型
+                    {t("setup.registerOwn")}
                   </Button>
                 </Space>
               </>
             ) : (
-              "需要模型管理员在「模型」里添加：请联系有模型管理权限的同事。"
+              t("setup.needsModelAdmin")
             ),
           },
           {
-            title: "创建默认智能体",
+            title: t("setup.agent"),
             description: hasDefault ? (
-              `首页默认使用「${defaultQ.data?.name}」`
+              t("setup.agentReady", { name: defaultQ.data?.name })
             ) : (
               <>
-                <div>一键创建通用助手：共享给本企业所有人，并设为首页默认。</div>
+                <div>{t("setup.agentHint")}</div>
                 <Button
                   type={hasModel ? "primary" : "default"}
                   size="small"
@@ -75,20 +76,20 @@ export function SetupGuide() {
                   disabled={!hasModel}
                   onClick={() => setSeeding(true)}
                 >
-                  创建通用助手
+                  {t("defaultAgent.createAssistant")}
                 </Button>
               </>
             ),
           },
           {
-            title: "系统功能用的模型（可选）",
+            title: t("setup.serviceModels"),
             description: servicesReady ? (
-              "会话标题、记忆补记、判断器都已配好"
+              t("setup.serviceModelsReady")
             ) : (
               <>
-                <div>会话标题、记忆补记、自动模式判断器用哪个模型；不配也能对话，这些功能会降级。</div>
+                <div>{t("setup.serviceModelsHint")}</div>
                 <Button size="small" style={{ marginTop: 8 }} disabled={!hasModel} onClick={() => router.push("/settings")}>
-                  去设置
+                  {t("setup.goSettings")}
                 </Button>
               </>
             ),

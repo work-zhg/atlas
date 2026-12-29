@@ -1,17 +1,37 @@
+import { isChinese } from "@atlas/web-core";
+
+import { t } from "../i18n";
 import type { DataType, MetricProps, NumberFormat } from "./types";
 
 export const UNIT_TEXT: [NonNullable<NumberFormat["unit"]>, string][] = [
-  ["none", "无"],
-  ["auto", "自动（万 / 亿）"],
-  ["k", "千"],
-  ["w", "万"],
-  ["yi", "亿"],
+  ["none", t("common.none")],
+  ["auto", t("unit.auto")],
+  ["k", t("unit.thousand")],
+  ["w", t("unit.tenThousand")],
+  ["yi", t("unit.hundredMillion")],
 ];
-const UNIT_DIV: Record<string, [number, string]> = { k: [1e3, "千"], w: [1e4, "万"], yi: [1e8, "亿"] };
+type Scale = [number, string];
+const SCALES: { unit: Record<string, Scale>; auto: Scale[] } = isChinese()
+  ? {
+      unit: { k: [1e3, t("scale.thousand")], w: [1e4, t("scale.tenThousand")], yi: [1e8, t("scale.hundredMillion")] },
+      auto: [
+        [1e8, t("scale.hundredMillion")],
+        [1e4, t("scale.tenThousand")],
+      ],
+    }
+  : {
+      unit: { k: [1e3, "K"], w: [1e3, "K"], yi: [1e6, "M"] },
+      auto: [
+        [1e9, "B"],
+        [1e6, "M"],
+        [1e3, "K"],
+      ],
+    };
+const SHORTEN_FROM = 1e4;
 
 const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB"];
 
-export const TYPE_TEXT: Record<DataType, string> = { integer: "整数", decimal: "小数", percent: "百分比", bytes: "容量" };
+export const TYPE_TEXT: Record<DataType, string> = { integer: t("dataType.integer"), decimal: t("dataType.decimal"), percent: t("format.percent"), bytes: t("format.bytes") };
 
 export function typeFormat(t: DataType | null | undefined): NumberFormat {
   if (t === "integer") return { type: "number", unit: "none", dec: 0, sep: true };
@@ -43,9 +63,9 @@ export function formatValue(v: unknown, f: NumberFormat, short = false): string 
     if (short) dec = Math.abs(x) < 10 ? 2 : Math.min(dec, 1);
     return `${pre}${numStr(x, i ? dec : 0, false, true)} ${BYTE_UNITS[i]}${suf}`;
   }
-  let u = f.unit ?? "none";
-  if (u === "auto" || (short && u === "none" && a >= 1e4)) u = a >= 1e8 ? "yi" : a >= 1e4 ? "w" : "none";
-  const ud = UNIT_DIV[u];
+  const u = f.unit ?? "none";
+  const auto = u === "auto" || (short && u === "none");
+  const ud = auto ? SCALES.auto.find(([from]) => a >= Math.max(from, SHORTEN_FROM)) : SCALES.unit[u];
   const x = ud ? n / ud[0] : n;
   if (f.unit === "auto") {
     dec = Math.abs(x) >= 1000 ? 0 : Math.abs(x) >= 100 ? Math.min(dec, 1) : a > 0 && a < 0.1 ? Math.max(dec, 3) : dec;
@@ -54,7 +74,7 @@ export function formatValue(v: unknown, f: NumberFormat, short = false): string 
     if (a > 0 && a < 1 && dec > 0) dec = Math.min(4, Math.ceil(-Math.log10(a)) + 1);
     else dec = ud && Math.abs(x) < 1000 ? 1 : Math.min(dec, 1);
   }
-  return `${pre}${numStr(x, dec, f.sep !== false, short)}${ud ? ` ${ud[1]}` : ""}${suf}`;
+  return `${pre}${numStr(x, dec, f.sep !== false, short)}${ud ? (isChinese() ? ` ${ud[1]}` : ud[1]) : ""}${suf}`;
 }
 
 export function metricLook(
@@ -68,11 +88,11 @@ export function metricLook(
 }
 
 export function describeFormat(f: NumberFormat): string {
-  const ps = f.prefix || f.suffix ? `前后缀「${f.prefix ?? ""}…${f.suffix ?? ""}」` : "";
+  const ps = f.prefix || f.suffix ? t("format.describeAffixes", { prefix: f.prefix ?? "", suffix: f.suffix ?? "" }) : "";
   if (f.type !== "number")
-    return [f.type === "percent" ? "百分比" : "容量", `${f.dec ?? 1} 位小数`, ps].filter(Boolean).join(" · ");
-  const unit = f.unit && f.unit !== "none" ? `单位：${UNIT_TEXT.find((u) => u[0] === f.unit)?.[1]}` : "";
-  return ["数字", unit, `${f.dec ?? 2} 位小数`, f.sep !== false ? "千分位" : "", ps].filter(Boolean).join(" · ");
+    return [f.type === "percent" ? t("format.percent") : t("format.bytes"), t("format.describeDecimals", { count: f.dec ?? 1 }), ps].filter(Boolean).join(" · ");
+  const unit = f.unit && f.unit !== "none" ? t("format.describeUnit", { unit: UNIT_TEXT.find((u) => u[0] === f.unit)?.[1] }) : "";
+  return [t("format.number"), unit, t("format.describeDecimals", { count: f.dec ?? 2 }), f.sep !== false ? t("format.thousands") : "", ps].filter(Boolean).join(" · ");
 }
 
 export function timeAgo(iso: string | null | undefined): string {
@@ -92,11 +112,11 @@ export function relTime(iso: string | null | undefined): string {
   if (!iso) return "";
   const d = new Date(iso);
   const s = (Date.now() - d.getTime()) / 1000;
-  if (s < 60) return "刚刚";
-  if (s < 3600) return `${Math.floor(s / 60)} 分钟前`;
-  if (s < 86400) return `${Math.floor(s / 3600)} 小时前`;
-  if (s < 2 * 86400) return "昨天";
-  if (s < 7 * 86400) return `${Math.floor(s / 86400)} 天前`;
+  if (s < 60) return t("common.justNow");
+  if (s < 3600) return t("time.minutesAgo", { count: Math.floor(s / 60) });
+  if (s < 86400) return t("time.hoursAgo", { count: Math.floor(s / 3600) });
+  if (s < 2 * 86400) return t("common.yesterday");
+  if (s < 7 * 86400) return t("time.daysAgo", { count: Math.floor(s / 86400) });
   const pad = (x: number) => String(x).padStart(2, "0");
   const ymd = `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   return d.getFullYear() === new Date().getFullYear() ? ymd : `${d.getFullYear()}-${ymd}`;

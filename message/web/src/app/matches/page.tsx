@@ -18,6 +18,7 @@ import { App, Button, Select, Tag } from "antd";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { Manager } from "@/components/Manager";
 import { api } from "@/lib/api";
 import { when } from "@/lib/format";
@@ -27,10 +28,10 @@ type Show = "all" | "matched" | "unmatched";
 
 const SIZE = 20;
 const STATE = {
-  verified: <Tag color="success">本人已验证</Tag>,
-  matched: <Tag color="success">已匹配</Tag>,
-  unmatched: <Tag color="warning">未匹配</Tag>,
-  pending: <Tag>待匹配</Tag>,
+  verified: <Tag color="success">{t("match.verified")}</Tag>,
+  matched: <Tag color="success">{t("match.matched")}</Tag>,
+  unmatched: <Tag color="warning">{t("match.lost")}</Tag>,
+  pending: <Tag>{t("match.waiting")}</Tag>,
 };
 
 function Matches() {
@@ -56,7 +57,7 @@ function Matches() {
     try {
       const found = await api.post(`/bots/${bot}/matches`, { uids });
       const lost = found.filter((m) => m.state === "unmatched").length;
-      message.success(`匹配完成：${found.length - lost} 人已匹配，${lost} 人未匹配`);
+      message.success(t("match.done", { matched: found.length - lost, lost }));
     } catch (e) {
       message.error(errorText(e));
     }
@@ -64,15 +65,15 @@ function Matches() {
     await qc.invalidateQueries({ queryKey: ["matches"] });
   };
 
-  const options = (bots.data?.items ?? []).map((b) => ({ value: b.id, label: `${b.name}（${b.channel_name}）` }));
+  const options = (bots.data?.items ?? []).map((b) => ({ value: b.id, label: t("match.botOption", { name: b.name, channel: b.channel_name }) }));
   if (chosen && !name && !options.some((o) => o.value === chosen.id)) {
-    options.unshift({ value: chosen.id, label: `${chosen.name}（${chosen.channel_name}）` });
+    options.unshift({ value: chosen.id, label: t("match.botOption", { name: chosen.name, channel: chosen.channel_name }) });
   }
 
   return (
     <>
       <PageHead
-        title="账号匹配"
+        title={t("bot.matches")}
         extra={
           <Button
             type="primary"
@@ -80,7 +81,7 @@ function Matches() {
             loading={busy === "page"}
             onClick={() => void again((rows ?? []).map((m) => m.uid), "page")}
           >
-            批量匹配本页
+            {t("match.page")}
           </Button>
         }
       />
@@ -88,27 +89,27 @@ function Matches() {
         <Select
           showSearch
           filterOption={false}
-          aria-label="机器人"
-          placeholder="选择机器人"
+          aria-label={t("common.bot")}
+          placeholder={t("match.chooseBot")}
           style={{ width: 240 }}
           value={bot}
           options={options}
           loading={bots.isFetching}
-          notFoundContent="暂无机器人"
+          notFoundContent={t("match.noBots")}
           onSearch={setName}
           onChange={(v: string) => {
             setPicked(v);
             setName("");
           }}
         />
-        <SearchInput value={text} onChange={setText} placeholder="搜索员工姓名、账号" width={200} />
+        <SearchInput value={text} onChange={setText} placeholder={t("match.search")} width={200} />
         <CountFilter<Show>
           value={show}
           onChange={setShow}
           options={[
-            { value: "all", label: "全部" },
-            { value: "matched", label: "已匹配" },
-            { value: "unmatched", label: "未匹配" },
+            { value: "all", label: t("common.all") },
+            { value: "matched", label: t("match.matched") },
+            { value: "unmatched", label: t("match.lost") },
           ]}
         />
       </ListToolbar>
@@ -119,15 +120,15 @@ function Matches() {
         error={matches.error ?? bots.error}
         onRetry={() => void (bots.error ? bots.refetch() : matches.refetch())}
         pagination={paging.pagination(matches.data?.total)}
-        empty={!bot ? "暂无机器人" : q || show !== "all" ? "没有符合条件的员工" : "暂无员工"}
+        empty={!bot ? t("match.noBots") : q || show !== "all" ? t("match.noMatch") : t("match.none")}
         columns={[
-          { title: "员工", minWidth: 160, render: (_, m) => <NameCell name={m.name} sub={m.dept} /> },
-          { title: "手机号", width: 140, render: (_, m) => m.phone ?? "—" },
-          { title: "匹配状态", width: 130, render: (_, m) => STATE[m.state] },
-          { title: "未匹配原因", minWidth: 260, render: (_, m) => [m.reason, m.advice].filter(Boolean).join("，") || "—" },
-          { title: "匹配时间", width: 180, dataIndex: "checked_at", render: when },
+          { title: t("match.employee"), minWidth: 160, render: (_, m) => <NameCell name={m.name} sub={m.dept} /> },
+          { title: t("match.phone"), width: 140, render: (_, m) => m.phone ?? "—" },
+          { title: t("match.status"), width: 130, render: (_, m) => STATE[m.state] },
+          { title: t("match.reason"), minWidth: 260, render: (_, m) => [m.reason, m.advice].filter(Boolean).join(t("match.reasonJoin")) || "—" },
+          { title: t("match.time"), width: 180, dataIndex: "checked_at", render: when },
           {
-            title: "操作",
+            title: t("common.actions"),
             width: 110,
             render: (_, m) =>
               m.state !== "verified" && (
@@ -135,7 +136,7 @@ function Matches() {
                   items={[
                     {
                       key: "again",
-                      label: m.state === "pending" ? "匹配" : "重新匹配",
+                      label: m.state === "pending" ? t("match.match") : t("match.again"),
                       primary: true,
                       loading: busy === m.uid,
                       disabled: busy !== null || chosen?.status !== "ready",

@@ -7,6 +7,7 @@ from fastapi import APIRouter
 from ...auth.authz import PrincipalDep, ensure_run_owner
 from ...deps import ApprovalServiceDep, RunServiceDep, SessionDep
 from ...errors import NotFound
+from ...i18n import t
 from ...schemas.run import (
     ApprovalDecision,
     ApprovalOut,
@@ -72,7 +73,7 @@ async def list_pending_approvals(
                 tool_name=r.tool_name,
                 args=r.args,
                 kind=r.kind,
-                reason=r.reason,
+                reason=r.grounds,
                 execution_modes=r.execution_modes,
                 created_at=r.created_at,
             )
@@ -120,7 +121,7 @@ async def decide_approval(
     await ensure_run_owner(session, run_id, principal)
     approval = await approvals.get(approval_id)
     if approval is None:
-        raise NotFound("确认项不存在", approval_id=str(approval_id))
+        raise NotFound(t("approval.missing"), approval_id=str(approval_id))
     await ensure_run_owner(session, approval.run_uuid, principal)
     await approvals.decide(
         approval_id,

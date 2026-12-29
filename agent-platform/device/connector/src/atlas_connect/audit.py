@@ -4,6 +4,8 @@ import time
 from collections import deque
 from pathlib import Path
 
+from atlas_base.texts import localize
+
 __all__ = ["AuditLog"]
 
 
@@ -12,7 +14,7 @@ class AuditLog:
         self._path = path
 
     def record(self, kind: str, detail: str) -> None:
-        line = f"{time.strftime('%m-%d %H:%M:%S')}  {kind:<10}  {detail}\n"
+        line = f"{time.strftime('%m-%d %H:%M:%S')}  {localize(kind):<10}  {localize(detail)}\n"
         self._path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with self._path.open("a", encoding="utf-8") as f:
             f.write(line)

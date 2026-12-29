@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Literal
 from uuid import UUID
 
+from atlas_servicekit import Said
 from pydantic import BaseModel, Field
 
 from ..providers.llm.model_platform import ParamType, ParamValue
@@ -14,11 +15,11 @@ class ModelParamInfo(BaseModel):
 
     key: str
     type: ParamType
-    label: str
-    description: str = ""
+    label: Said
+    description: Said = ""
     custom: bool = False
     choices: list[ParamValue] | None = None
-    choice_labels: dict[str, str] | None = None
+    choice_labels: dict[str, Said] | None = None
     minimum: float | None = None
     maximum: float | None = None
     default: ParamValue | None = None
@@ -62,11 +63,11 @@ class ModelListResponse(BaseModel):
 class ToolInfo(BaseModel):
     name: str
     kind: Literal["builtin", "mcp"]
-    display_name: str
-    description: str
+    display_name: Said
+    description: Said
     available: bool
     icon: str = "wrench"
-    note: str | None = None
+    note: Said | None = None
     model_tool_names: list[str] = []
     server: str | None = None
     digest: str | None = None
@@ -77,7 +78,7 @@ class ToolStepOut(BaseModel):
     """对话里怎么给人看一次工具调用（engine 的 tool_registry.StepView）。"""
 
     icon: str
-    label: str
+    label: Said
     target: list[str] = []
 
 

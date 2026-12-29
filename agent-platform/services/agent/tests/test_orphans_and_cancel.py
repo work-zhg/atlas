@@ -22,6 +22,7 @@ class _Runs:
             awaiting_user=False,
             error_kind=None,
             error_message=None,
+            problem=None,
             last_seq=0,
             input_tokens=0,
             output_tokens=0,

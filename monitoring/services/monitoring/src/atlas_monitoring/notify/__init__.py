@@ -10,6 +10,7 @@ from .model import (
     Messenger,
     Outgoing,
     SystemAlerts,
+    channel_title,
 )
 from .senders import ChannelSender, Sender, SendFailed
 from .service import FailureBoard, NotifyService, Told
@@ -35,4 +36,5 @@ __all__ = [
     "Sender",
     "SystemAlerts",
     "Told",
+    "channel_title",
 ]

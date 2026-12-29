@@ -11,6 +11,7 @@ import atlas_doctext as doctext
 from openpyxl.utils import get_column_letter
 
 from ..content import FileKind
+from ..i18n import t
 from ..params import Limits
 from ..preview import csv_rows, read_sheets
 from .model import CellDiff, Hunk, Line, RowDiff, Way
@@ -126,7 +127,7 @@ def _word(data: bytes, limits: Limits) -> list[_Page]:
 def _slides(data: bytes, limits: Limits) -> list[_Page]:
     sections = doctext.extract_pptx(data) if data else []
     texts = {s.page: _shown(s.text) for s in sections if s.page is not None}
-    return [(f"第 {n} 页", texts.get(n, [])) for n in range(1, max(texts, default=0) + 1)]
+    return [(t("compare.page", n=n), texts.get(n, [])) for n in range(1, max(texts, default=0) + 1)]
 
 
 def _csv(data: bytes, limits: Limits) -> tuple[_Grid, bool]:

@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from uuid import UUID
 
+from ..i18n import t
+
 __all__ = [
     "DATA_MOUNT",
     "DEFAULT_WORKSPACE_DIR",
@@ -42,18 +44,18 @@ class InvalidWorkspaceDir(ValueError):
 
 def normalize_workspace_dir(raw: str) -> str:
     if "\x00" in raw or "\\" in raw:
-        raise InvalidWorkspaceDir(f"工作目录含非法字符：{raw!r}")
+        raise InvalidWorkspaceDir(t("folder.badCharacters", raw=repr(raw)))
     parts = [p for p in raw.strip().split("/") if p.strip() not in ("", ".")]
     if not parts:
-        raise InvalidWorkspaceDir("工作目录不能是工作空间的根目录")
+        raise InvalidWorkspaceDir(t("folder.notRoot"))
     for part in parts:
         if part == "..":
-            raise InvalidWorkspaceDir(f"工作目录不能含 ..：{raw!r}")
+            raise InvalidWorkspaceDir(t("folder.noDots", raw=repr(raw)))
         if part.startswith("."):
-            raise InvalidWorkspaceDir(f"工作目录不能是隐藏目录：{raw!r}")
+            raise InvalidWorkspaceDir(t("folder.notHidden", raw=repr(raw)))
     out = "/".join(parts)
     if len(out) > WORKSPACE_DIR_MAX:
-        raise InvalidWorkspaceDir(f"工作目录太长（超过 {WORKSPACE_DIR_MAX} 个字符）")
+        raise InvalidWorkspaceDir(t("folder.tooLong", workspace_dir_max=WORKSPACE_DIR_MAX))
     return out
 
 

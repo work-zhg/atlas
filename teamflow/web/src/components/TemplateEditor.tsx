@@ -1,10 +1,11 @@
 "use client";
 
-import { errorText } from "@atlas/ui";
+import { errorText, Rich } from "@atlas/ui";
 import { App, Button, Input, Modal, Popconfirm, Segmented, Tag, Tooltip } from "antd";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
+import { t } from "@/i18n";
 import {
   addNode,
   addTrack,
@@ -111,7 +112,7 @@ export function TemplateEditor(p: EditorProps) {
   const doPublish = async () => {
     try {
       await p.publish(note.trim());
-      message.success(`已发布 v${p.nextVersion}`);
+      message.success(t("editor.publishedVersion", { version: p.nextVersion }));
       setPublishing(false);
       setNote("");
     } catch (e) {
@@ -141,17 +142,17 @@ export function TemplateEditor(p: EditorProps) {
     add(s.flow[i]?.type === "parallel" ? addTrack(s, i) : makeParallel(s, i));
   };
   const status = {
-    saved: justSaved ? <span className="xs faint">已自动保存</span> : null,
-    dirty: <span className="xs faint">有修改，马上保存…</span>,
-    saving: <span className="xs faint">保存中…</span>,
-    error: <Tag color="error">没有保存</Tag>,
+    saved: justSaved ? <span className="xs faint">{t("editor.autosaved")}</span> : null,
+    dirty: <span className="xs faint">{t("editor.savingSoon")}</span>,
+    saving: <span className="xs faint">{t("editor.saving")}</span>,
+    error: <Tag color="error">{t("editor.notSaved")}</Tag>,
   }[saveState];
   const problems = (issues?.errors.length ?? 0) + (issues?.warnings.length ?? 0);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 }}>
       <div className="edtop">
-        <Link className="row" href={p.backHref} title="返回">
+        <Link className="row" href={p.backHref} title={t("common.back")}>
           <Icon name="left" size={16} />
         </Link>
         <b>{p.title}</b>
@@ -163,27 +164,27 @@ export function TemplateEditor(p: EditorProps) {
           value={tab}
           onChange={(v) => setTab(v as "steps" | "form")}
           options={[
-            { value: "steps", label: `步骤（${Object.keys(s.nodes).length}）` },
-            { value: "form", label: `表单（${formOf(s).fields.length}）` },
+            { value: "steps", label: t("editor.stepsCount", { count: Object.keys(s.nodes).length }) },
+            { value: "form", label: t("editor.formCount", { count: formOf(s).fields.length }) },
           ]}
         />
         <span className="sp" />
         <Button size="small" icon={<Icon name="users" size={13} />} onClick={() => setRoles(true)}>
-          角色（{Object.keys(s.roles).length}）
+          {t("editor.rolesCount", { count: Object.keys(s.roles).length })}
         </Button>
         <Button size="small" onClick={() => void check()}>
-          检查{issues && problems ? `（${problems}）` : ""}
+          {t("editor.check", { count: issues && problems ? t("editor.problemCount", { count: problems }) : "" })}
         </Button>
         <Button size="small" type="primary" onClick={() => void startPublish()}>
-          发布 v{p.nextVersion}
+          {t("editor.publish", { version: p.nextVersion })}
         </Button>
       </div>
       {saveState === "error" && (
         <div className="banner danger" style={{ margin: "10px 18px" }} role="alert">
           <Icon name="alert" size={15} />
-          <div className="grow">保存失败：{saveError}</div>
+          <div className="grow"><Rich>{t.rich("editor.saveFailed", { error: saveError })}</Rich></div>
           <Button size="small" onClick={() => void save()}>
-            重试
+            {t("common.retry")}
           </Button>
         </div>
       )}
@@ -195,10 +196,10 @@ export function TemplateEditor(p: EditorProps) {
           <FlowGraph structure={s} selected={sel} onSelect={setSel} bad={bad} />
           <div className="row" style={{ position: "absolute", left: 18, bottom: 14 }}>
             <Button icon={<Icon name="plus" size={13} />} onClick={addStep}>
-              添加步骤
+              {t("editor.addStep")}
             </Button>
             <Button icon={<Icon name="layers" size={13} />} onClick={addParallel}>
-              添加同时进行的步骤
+              {t("editor.addParallel")}
             </Button>
           </div>
         </div>
@@ -220,7 +221,7 @@ export function TemplateEditor(p: EditorProps) {
               {!problems && (
                 <div className="banner info">
                   <Icon name="check" size={14} />
-                  <div className="sm">没有问题，可以发布</div>
+                  <div className="sm">{t("editor.noProblems")}</div>
                 </div>
               )}
             </div>
@@ -238,28 +239,28 @@ export function TemplateEditor(p: EditorProps) {
               }}
             />
           ) : (
-            <div className="sm muted">点画布上的步骤来编辑；用左下角的按钮加步骤</div>
+            <div className="sm muted">{t("editor.pickStep")}</div>
           )}
         </div>
       </div>
       )}
       {roles && <RolesModal s={s} hint={p.roleHint} onChange={change} onClose={() => setRoles(false)} />}
-      <Modal open={publishing} title={`发布 v${p.nextVersion}`} onCancel={() => setPublishing(false)} onOk={() => void doPublish()} okText="发布" okButtonProps={{ disabled: !!issues?.errors.length }}>
+      <Modal open={publishing} title={t("editor.publish", { version: p.nextVersion })} onCancel={() => setPublishing(false)} onOk={() => void doPublish()} okText={t("common.publish")} okButtonProps={{ disabled: !!issues?.errors.length }}>
         {issues?.errors.length ? (
           <div className="banner danger">
             <Icon name="alert" size={15} />
-            <div>还有 {issues.errors.length} 个问题没解决，解决后才能发布（看右侧列表）</div>
+            <div>{t("editor.problems", { count: issues.errors.length })}</div>
           </div>
         ) : (
           <div className="col" style={{ gap: 10 }}>
             {!!issues?.warnings.length && (
               <div className="banner warn">
                 <Icon name="warn" size={15} />
-                <div>有 {issues.warnings.length} 条提醒，不挡发布</div>
+                <div>{t("editor.reminders", { count: issues.warnings.length })}</div>
               </div>
             )}
             <div className="sm muted">{p.publishHint}</div>
-            <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="这一版改了什么（可选）" />
+            <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder={t("editor.versionNote")} />
           </div>
         )}
       </Modal>
@@ -283,7 +284,7 @@ function RoleChips({ s, value, onChange, multi }: { s: Structure; value: string[
           </Tag.CheckableTag>
         );
       })}
-      {!Object.keys(s.roles).length && <span className="xs warn-text">先在顶栏「角色」里加角色</span>}
+      {!Object.keys(s.roles).length && <span className="xs warn-text">{t("editor.addRolesFirst")}</span>}
     </div>
   );
 }
@@ -311,44 +312,44 @@ function Inspector({
   return (
     <>
       <div className="row" style={{ marginBottom: 12 }}>
-        <h2 className="grow ellipsis">{n.name || "（未命名）"}</h2>
+        <h2 className="grow ellipsis">{n.name || t("graph.unnamed")}</h2>
         <Button size="small" type="text" disabled={i === 0} onClick={() => onChange(moveStep(s, i, -1))}>
-          前移
+          {t("editor.moveEarlier")}
         </Button>
         <Button size="small" type="text" disabled={i === s.flow.length - 1} onClick={() => onChange(moveStep(s, i, 1))}>
-          后移
+          {t("editor.moveLater")}
         </Button>
         {track >= 0 && (
-          <Button size="small" type="text" onClick={() => onAppend(appendToTrack(s, i, track))} title="同一条线上，接在它后面再做一步">
-            接一步
+          <Button size="small" type="text" onClick={() => onAppend(appendToTrack(s, i, track))} title={t("editor.appendNote")}>
+            {t("editor.append")}
           </Button>
         )}
         {/* 未保存：编辑器里删局部内容，点保存才生效 */}
-        <Popconfirm title="删除这一步？" onConfirm={onRemove} disabled={total <= 1}>
-          <Button size="small" type="text" danger disabled={total <= 1} title={total <= 1 ? "至少留一步" : undefined}>
-            删除
+        <Popconfirm title={t("editor.confirmDeleteStep")} onConfirm={onRemove} disabled={total <= 1}>
+          <Button size="small" type="text" danger disabled={total <= 1} title={total <= 1 ? t("editor.keepOne") : undefined}>
+            {t("common.delete")}
           </Button>
         </Popconfirm>
       </div>
       <div className="fld">
-        <label className="label">名称</label>
+        <label className="label">{t("common.name")}</label>
         <Input value={n.name} onChange={(e) => set({ name: e.target.value })} maxLength={32} status={n.name.includes("/") ? "error" : undefined} />
-        {n.name.includes("/") && <div className="help warn-text">名称里不能有 /（它也是这一步的文件夹名）</div>}
+        {n.name.includes("/") && <div className="help warn-text">{t("editor.noSlash")}</div>}
       </div>
       <div className="fld">
         <label className="label">
-          <Tooltip title="数字员工开始时收到的第一条说明，会自动带上上一步交付的文件和成员上传的资料">工作说明</Tooltip>
+          <Tooltip title={t("editor.instructionsNote")}>{t("template.instructions")}</Tooltip>
         </label>
         <Input.TextArea value={n.instructions} onChange={(e) => set({ instructions: e.target.value })} autoSize={{ minRows: 4, maxRows: 12 }} maxLength={4000} />
       </div>
       <div className="fld">
-        <label className="label">谁来做</label>
+        <label className="label">{t("template.whoDoes")}</label>
         <RoleChips s={s} value={n.exec_role ? [n.exec_role] : []} onChange={(v) => set({ exec_role: v[0] ?? "" })} multi={false} />
       </div>
       {!root && (
         <div className="fld">
           <label className="label">
-            <Tooltip title="开始前审上一步交付的文件；不选就直接开始">准入评审</Tooltip>
+            <Tooltip title={t("editor.admitNote")}>{t("editor.admitReview")}</Tooltip>
           </label>
           <RoleChips
             s={s}
@@ -361,7 +362,7 @@ function Inspector({
       )}
       <div className="fld">
         <label className="label">
-          <Tooltip title="交付前审这一步的文件">准出评审</Tooltip>
+          <Tooltip title={t("editor.exitNote")}>{t("editor.exitReview")}</Tooltip>
         </label>
         <RoleChips s={s} value={n.exit.roles} onChange={(v) => set({ exit: { ...n.exit, roles: v } })} multi />
         <RuleSeg value={n.exit.rule} onChange={(r) => set({ exit: { ...n.exit, rule: r } })} />
@@ -373,14 +374,14 @@ function Inspector({
 function RuleSeg({ value, onChange }: { value: ReviewRule; onChange: (r: ReviewRule) => void }) {
   return (
     <div className="row" style={{ marginTop: 8 }}>
-      <span className="sm muted">通过规则</span>
+      <span className="sm muted">{t("editor.passRule")}</span>
       <Segmented
         size="small"
         value={value}
         onChange={(v) => onChange(v as ReviewRule)}
         options={[
-          { value: "any", label: "任一人同意" },
-          { value: "all", label: "全部同意" },
+          { value: "any", label: t("rule.any") },
+          { value: "all", label: t("rule.all") },
         ]}
       />
     </div>
@@ -398,9 +399,9 @@ function RolesModal({ s, hint, onChange, onClose }: { s: Structure; hint: string
     setName("");
   };
   return (
-    <Modal open title="模板角色" onCancel={onClose} footer={<Button onClick={onClose}>完成</Button>}>
+    <Modal open title={t("editor.roles")} onCancel={onClose} footer={<Button onClick={onClose}>{t("text.done")}</Button>}>
       <div className="sm muted" style={{ marginBottom: 10 }}>
-        {hint}。一个角色可以负责或评审好几步
+        {t("editor.rolesNote", { hint })}
       </div>
       <div className="col" style={{ gap: 6 }}>
         {Object.entries(s.roles).map(([k, v]) => (
@@ -413,8 +414,8 @@ function RolesModal({ s, hint, onChange, onClose }: { s: Structure; hint: string
             />
             {/* 未保存：编辑器里删局部内容，点保存才生效 */}
             <Popconfirm
-              title={`删除角色「${v}」？`}
-              description={used(k) ? "步骤上用到它的地方会一起清掉" : undefined}
+              title={t("editor.confirmDeleteRole", { name: v })}
+              description={used(k) ? t("editor.deleteRoleEffect") : undefined}
               onConfirm={() => onChange(removeRole(s, k))}
             >
               <Button type="text" icon={<Icon name="trash" size={14} />} />
@@ -422,9 +423,9 @@ function RolesModal({ s, hint, onChange, onClose }: { s: Structure; hint: string
           </div>
         ))}
         <div className="row" style={{ marginTop: 6 }}>
-          <Input value={name} onChange={(e) => setName(e.target.value)} onPressEnter={add} maxLength={32} placeholder="新角色，如：产品、开发、测试" />
+          <Input value={name} onChange={(e) => setName(e.target.value)} onPressEnter={add} maxLength={32} placeholder={t("editor.newRoleHint")} />
           <Button onClick={add} disabled={!name.trim()}>
-            添加
+            {t("common.add")}
           </Button>
         </div>
       </div>

@@ -3,6 +3,7 @@ import { ApiError } from "@atlas/web-core";
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 
+import { t } from "@/i18n";
 import { api } from "./api";
 import type { Preview } from "./types";
 
@@ -176,4 +177,4 @@ export function useGitMembers(id: string) {
 
 export const isMissing = (error: unknown) => error instanceof ApiError && error.status === 404;
 
-export const LEVELS: Record<NewcomerOut["level"], string> = { NONE: "无权限", READ: "只读", WRITE: "读写", OWNER: "Owner" };
+export const LEVELS: Record<NewcomerOut["level"], string> = { NONE: t("common.noPermission"), READ: t("common.readOnly"), WRITE: t("common.readWrite"), OWNER: "Owner" };

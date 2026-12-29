@@ -2,13 +2,13 @@
 
 import { AntdRegistry } from "@ant-design/nextjs-registry";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { App as AntdApp, ConfigProvider } from "antd";
-import zhCN from "antd/locale/zh_CN";
+import { App as AntdApp } from "antd";
 import { useState, type ReactNode } from "react";
 
 import { AtlasClientProvider } from "@atlas/chat-ui/src/client";
+import { t } from "@/i18n";
 import { atlasClient } from "@/lib/http";
-import { atlasTheme } from "@atlas/ui";
+import { LocalizedConfig } from "@atlas/ui";
 import { requestDefaults } from "@atlas/web-core";
 
 function makeQueryClient(): QueryClient {
@@ -25,13 +25,13 @@ export function Providers({ children }: { children: ReactNode }) {
 
   return (
     <AntdRegistry>
-      <ConfigProvider theme={atlasTheme} locale={zhCN} componentSize="middle" button={{ autoInsertSpace: false }}>
+      <LocalizedConfig title={t("app.title")} componentSize="middle" button={{ autoInsertSpace: false }}>
         <QueryClientProvider client={queryClient}>
           <AtlasClientProvider config={atlasClient}>
             <AntdApp>{children}</AntdApp>
           </AtlasClientProvider>
         </QueryClientProvider>
-      </ConfigProvider>
+      </LocalizedConfig>
     </AntdRegistry>
   );
 }

@@ -10,6 +10,7 @@ from langgraph.constants import TAG_NOSTREAM
 
 from atlas_engine.contracts import UnsupportedProvider
 from atlas_engine.contracts.spec import ModelSpec
+from atlas_engine.i18n import t
 from atlas_engine.runtime.compat import apply_litellm_compat
 from atlas_engine.runtime.observe import ModelObserver, callback_for
 from atlas_engine.runtime.translator import extract_text
@@ -47,7 +48,9 @@ def build_chat_model(
             callbacks=callbacks,
             headers=headers,
         )
-    raise UnsupportedProvider(f"未知 provider: {spec.provider!r}", provider=spec.provider)
+    raise UnsupportedProvider(
+        t("model.unknownProvider", provider=repr(spec.provider)), provider=spec.provider
+    )
 
 
 _DISPLAY = {"thinking_display": "summarized"}
@@ -100,7 +103,7 @@ def _build_openai(
         from langchain_openai import ChatOpenAI
     except ImportError as exc:
         raise UnsupportedProvider(
-            "provider='openai' 需要 langchain-openai，本期未安装",
+            t("model.openaiMissing"),
             provider="openai",
         ) from exc
 

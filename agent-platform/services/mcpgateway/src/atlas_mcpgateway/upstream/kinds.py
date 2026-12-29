@@ -4,6 +4,7 @@ from enum import StrEnum
 from typing import Literal
 
 from ..errors import Invalid
+from ..i18n import t
 
 __all__ = ["Effect", "GrpcStream", "ServiceKind"]
 
@@ -21,4 +22,4 @@ class ServiceKind(StrEnum):
         try:
             return cls(value)
         except ValueError:
-            raise Invalid(f"不支持的服务类型 {value}") from None
+            raise Invalid(t("service.badKind", value=value)) from None

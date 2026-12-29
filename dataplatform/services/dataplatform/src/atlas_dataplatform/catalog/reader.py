@@ -11,6 +11,7 @@ import asyncpg
 from atlas_dataexport import MANIFEST, SCHEMA, TENANT_COLUMN, OnMissing, ReadMode, split_comment
 
 from ..errors import link_reason
+from ..i18n import t
 from .model import Column
 from .policy import warehouse_type
 
@@ -56,13 +57,13 @@ class SourceError(Exception):
 
 def _reason(exc: Exception) -> str:
     if isinstance(exc, asyncpg.TooManyConnectionsError):
-        return "数据库连接数已满"
+        return t("database.full")
     if isinstance(exc, asyncpg.OperatorInterventionError):
-        return "数据库正在重启或查询被中止"
+        return t("database.restarting")
     if isinstance(exc, asyncpg.PostgresConnectionError | asyncpg.InterfaceError):
-        return "连接中断"
+        return t("link.lost")
     if isinstance(exc, asyncpg.PostgresError):
-        return f"数据库返回错误 {exc.sqlstate}"
+        return t("database.errorCode", sqlstate=exc.sqlstate)
     return link_reason(exc)
 
 
@@ -83,21 +84,31 @@ async def _connect(source: SourceSpec) -> AsyncIterator[asyncpg.Connection]:
             server_settings={"default_transaction_read_only": "on"},
         )
     except (asyncpg.InvalidPasswordError, asyncpg.InvalidAuthorizationSpecificationError) as exc:
-        raise SourceError(f"{source.code} 的只读账号登录失败", retryable=False, auth=True) from exc
+        raise SourceError(
+            t("source.loginFailed", source=source.code), retryable=False, auth=True
+        ) from exc
     except asyncpg.InvalidCatalogNameError as exc:
-        raise SourceError(f"{source.code}：库 {source.database} 不存在", retryable=False) from exc
+        raise SourceError(
+            t("source.noDatabase", source=source.code, database=source.database), retryable=False
+        ) from exc
     except (OSError, TimeoutError, asyncpg.PostgresError) as exc:
-        raise SourceError(f"{source.code} 连接失败：{_reason(exc)}", retryable=True) from exc
+        raise SourceError(
+            t("source.connectFailed", source=source.code, reason=_reason(exc)), retryable=True
+        ) from exc
     try:
         yield conn
     except asyncpg.InsufficientPrivilegeError as exc:
         raise SourceError(
-            f"{source.code} 的只读账号没有读取权限（{exc}）", retryable=False, auth=True
+            t("source.noReadPermission", source=source.code, exc=exc), retryable=False, auth=True
         ) from exc
     except (asyncpg.UndefinedTableError, asyncpg.UndefinedColumnError) as exc:
-        raise SourceError(f"{source.code} 缺少要读取的表或字段（{exc}）", retryable=False) from exc
+        raise SourceError(
+            t("source.noObject", source=source.code, exc=exc), retryable=False
+        ) from exc
     except (OSError, TimeoutError, asyncpg.PostgresError, asyncpg.InterfaceError) as exc:
-        raise SourceError(f"{source.code} 读取失败：{_reason(exc)}", retryable=True) from exc
+        raise SourceError(
+            t("source.readFailed", source=source.code, reason=_reason(exc)), retryable=True
+        ) from exc
     finally:
         await conn.close(timeout=5)
 

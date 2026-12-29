@@ -7,17 +7,19 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Form, InputNumber, Modal, Select, Tag } from "antd";
 import { useState } from "react";
 
+import { t } from "@/i18n";
+
 const market = opsOf<ModelGateway>("modelgateway");
 
 const SOURCE: Record<AdoptionSource, string> = {
-  OPEN_DEFAULT: "开通模板",
-  TENANT: "企业添加",
-  OPS_OFFER: "运营添加",
-  MIGRATED: "历史迁移",
+  OPEN_DEFAULT: t("template.title"),
+  TENANT: t("models.byOrg"),
+  OPS_OFFER: t("models.byOps"),
+  MIGRATED: t("models.migrated"),
 };
 
 const limitText = (l: LimitIO) =>
-  [l.rpm && `每分钟 ${l.rpm} 次`, l.concurrency && `并发 ${l.concurrency}`].filter(Boolean).join("，") || "不限";
+  [l.rpm && t("models.rpm", { rpm: l.rpm }), l.concurrency && t("models.concurrency", { concurrency: l.concurrency })].filter(Boolean).join(t("models.join")) || t("common.unlimited");
 
 export function ModelsTab({ tenantId, open }: { tenantId: string; open: boolean }) {
   const acc = useAccess();
@@ -44,11 +46,11 @@ export function ModelsTab({ tenantId, open }: { tenantId: string; open: boolean 
 
   const remove = (m: MarketModelOut) =>
     modal.confirm({
-      title: `移除「${m.display_name}」？`,
-      content: "移除后，该企业不能再使用此模型，正在使用的智能体将调用失败。",
-      okText: "移除",
+      title: t("models.confirmRemove", { name: m.display_name }),
+      content: t("models.removeEffect"),
+      okText: t("common.remove"),
       okButtonProps: { danger: true },
-      onOk: () => act(() => market.del(`/market/tenants/${tenantId}/adoptions/${m.adoption!.id}`), "已移除"),
+      onOk: () => act(() => market.del(`/market/tenants/${tenantId}/adoptions/${m.adoption!.id}`), t("common.removed")),
     });
 
   return (
@@ -56,7 +58,7 @@ export function ModelsTab({ tenantId, open }: { tenantId: string; open: boolean 
       <ListToolbar
         extra={
           <Button icon={<Icon name="plus" size={14} />} disabled={!admin} title={hint} onClick={() => setAdding(true)}>
-            添加模型
+            {t("models.add")}
           </Button>
         }
       />
@@ -66,33 +68,33 @@ export function ModelsTab({ tenantId, open }: { tenantId: string; open: boolean 
         error={q.error}
         onRetry={() => void q.refetch()}
         dataSource={q.data}
-        empty="暂无模型"
+        empty={t("models.none")}
         columns={[
           {
-            title: "模型",
+            title: t("common.model"),
             minWidth: 200,
             render: (_, m) => <NameCell name={m.display_name} sub={m.name} mono tags={m.status !== "listed" && <Tag>{m.status_text}</Tag>} />,
           },
-          { title: "添加方式", width: 180, render: (_, m) => <NameCell name={SOURCE[m.adoption!.source]} sub={dateTime(m.adoption!.created_at)} /> },
+          { title: t("models.addedBy"), width: 180, render: (_, m) => <NameCell name={SOURCE[m.adoption!.source]} sub={dateTime(m.adoption!.created_at)} /> },
           {
-            title: "调用限制",
+            title: t("models.limits"),
             width: 220,
             render: (_, m) => (
               <span className="ops-tags">
                 {limitText(m.adoption!.limit)}
-                {m.adoption!.limit_overridden && <Tag color="processing">自定义</Tag>}
+                {m.adoption!.limit_overridden && <Tag color="processing">{t("common.custom")}</Tag>}
               </span>
             ),
           },
-          { title: "状态", width: 90, render: (_, m) => (m.adoption!.enabled ? <Tag color="success">启用</Tag> : <Tag>停用</Tag>) },
+          { title: t("common.status"), width: 90, render: (_, m) => (m.adoption!.enabled ? <Tag color="success">{t("models.on")}</Tag> : <Tag>{t("models.off")}</Tag>) },
           {
-            title: "操作",
+            title: t("common.actions"),
             width: 130,
             render: (_, m) => (
               <RowActions
                 items={[
-                  { key: "limit", label: "调整限制", primary: true, disabled: !admin, hint, onClick: () => setLimiting(m) },
-                  { key: "remove", label: "移除", danger: true, disabled: !admin, hint, onClick: () => remove(m) },
+                  { key: "limit", label: t("models.changeLimits"), primary: true, disabled: !admin, hint, onClick: () => setLimiting(m) },
+                  { key: "remove", label: t("common.remove"), danger: true, disabled: !admin, hint, onClick: () => remove(m) },
                 ]}
               />
             ),
@@ -103,14 +105,14 @@ export function ModelsTab({ tenantId, open }: { tenantId: string; open: boolean 
         <LimitModal
           model={limiting}
           onClose={() => setLimiting(null)}
-          onSave={(v) => act(() => market.patch(`/market/tenants/${tenantId}/adoptions/${limiting.adoption!.id}`, v), "已保存")}
+          onSave={(v) => act(() => market.patch(`/market/tenants/${tenantId}/adoptions/${limiting.adoption!.id}`, v), t("common.saved"))}
         />
       )}
       {adding && (
         <AddModel
           taken={(q.data ?? []).map((m) => m.id)}
           onClose={() => setAdding(false)}
-          onAdd={(id) => act(() => market.post(`/market/models/${id}/offer`, { tenants: [tenantId] }), "已添加")}
+          onAdd={(id) => act(() => market.post(`/market/models/${id}/offer`, { tenants: [tenantId] }), t("models.added"))}
         />
       )}
     </>
@@ -129,8 +131,8 @@ function LimitModal({ model: m, onSave, onClose }: { model: MarketModelOut; onSa
   return (
     <Modal
       open
-      title={`调用限制：${m.display_name}`}
-      okText="保存"
+      title={t("models.limitsOf", { name: m.display_name })}
+      okText={t("common.save")}
       confirmLoading={busy}
       onCancel={onClose}
       onOk={() => form.submit()}
@@ -138,7 +140,7 @@ function LimitModal({ model: m, onSave, onClose }: { model: MarketModelOut; onSa
         <>
           {own && (
             <Button disabled={busy} onClick={() => void save({ rpm: null, concurrency: null })}>
-              恢复默认
+              {t("models.restore")}
             </Button>
           )}
           {origin}
@@ -146,11 +148,11 @@ function LimitModal({ model: m, onSave, onClose }: { model: MarketModelOut; onSa
       )}
     >
       <Form<LimitIO> form={form} layout="vertical" initialValues={own ? m.adoption!.limit : undefined} onFinish={(v) => void save(v)}>
-        <Form.Item name="rpm" label="每分钟调用次数">
-          <InputNumber min={1} style={{ width: "100%" }} placeholder={`默认 ${m.limit.rpm ?? "不限"}`} />
+        <Form.Item name="rpm" label={t("models.rpmLabel")}>
+          <InputNumber min={1} style={{ width: "100%" }} placeholder={t("models.defaultRpm", { value: m.limit.rpm ?? t("common.unlimited") })} />
         </Form.Item>
-        <Form.Item name="concurrency" label="并发数">
-          <InputNumber min={1} style={{ width: "100%" }} placeholder={`默认 ${m.limit.concurrency ?? "不限"}`} />
+        <Form.Item name="concurrency" label={t("models.concurrencyLabel")}>
+          <InputNumber min={1} style={{ width: "100%" }} placeholder={t("models.defaultConcurrency", { value: m.limit.concurrency ?? t("common.unlimited") })} />
         </Form.Item>
       </Form>
     </Modal>
@@ -164,8 +166,8 @@ function AddModel({ taken, onAdd, onClose }: { taken: string[]; onAdd: (id: stri
   return (
     <Modal
       open
-      title="添加模型"
-      okText="添加"
+      title={t("models.add")}
+      okText={t("common.add")}
       okButtonProps={{ disabled: !id }}
       confirmLoading={busy}
       onCancel={onClose}
@@ -176,17 +178,17 @@ function AddModel({ taken, onAdd, onClose }: { taken: string[]; onAdd: (id: stri
       }}
     >
       <Form layout="vertical">
-        <Form.Item label="模型" help={q.isLoadingError ? errorText(q.error) : undefined} validateStatus={q.isLoadingError ? "error" : undefined}>
+        <Form.Item label={t("common.model")} help={q.isLoadingError ? errorText(q.error) : undefined} validateStatus={q.isLoadingError ? "error" : undefined}>
           <Select
             showSearch
             optionFilterProp="label"
-            placeholder="选择已上架的模型"
+            placeholder={t("models.choose")}
             loading={q.isLoading}
             value={id}
             onChange={setId}
             options={(q.data ?? [])
               .filter((m) => m.status === "listed" && !taken.includes(m.id))
-              .map((m) => ({ value: m.id, label: `${m.display_name}（${m.name}）` }))}
+              .map((m) => ({ value: m.id, label: t("models.option", { displayName: m.display_name, name: m.name }) }))}
           />
         </Form.Item>
       </Form>

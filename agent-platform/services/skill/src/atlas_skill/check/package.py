@@ -7,7 +7,10 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from atlas_base import joined
+
 from ..errors import Invalid
+from ..i18n import t
 
 __all__ = ["ArchiveGuard", "Limits", "RawPackage", "ScanBlocked"]
 
@@ -32,16 +35,17 @@ class Limits:
     max_file_bytes: int
 
 
-_LAYERS = {"archive": "压缩包安全", "structure": "文件结构"}
+_LAYERS = {
+    "archive": t("check.archiveFailed"),
+    "structure": t("check.structureFailed"),
+}
 
 
 class ScanBlocked(Invalid):
     default_code = "SCAN_BLOCKED"
 
     def __init__(self, layer: str, hits: list[str]) -> None:
-        super().__init__(
-            f"{_LAYERS[layer]}检查未通过：" + "；".join(hits[:10]), layer=layer, hits=list(hits)
-        )
+        super().__init__(_LAYERS[layer].fill(hits=joined(hits[:10])), layer=layer, hits=list(hits))
         self.layer = layer
         self.hits = hits
 
@@ -64,29 +68,33 @@ class ArchiveGuard:
         try:
             archive = zipfile.ZipFile(io.BytesIO(data))
         except zipfile.BadZipFile as exc:
-            raise ScanBlocked("archive", ["不是有效的 zip 文件"]) from exc
+            raise ScanBlocked("archive", [t("check.notZip")]) from exc
 
         infos = [i for i in archive.infolist() if not i.is_dir() and not cls._is_junk(i.filename)]
         if len(infos) > limits.max_files:
-            raise ScanBlocked("archive", [f"文件数 {len(infos)} 超过上限 {limits.max_files}"])
+            raise ScanBlocked(
+                "archive", [t("check.fileCount", count=len(infos), max_files=limits.max_files)]
+            )
         declared = sum(i.file_size for i in infos)
         if declared > limits.max_bytes:
-            raise ScanBlocked("archive", [f"解压后 {declared} 字节，超过上限 {limits.max_bytes}"])
+            raise ScanBlocked(
+                "archive", [t("check.unpackedSize", declared=declared, max_bytes=limits.max_bytes)]
+            )
 
         for info in infos:
             mode = info.external_attr >> 16
             if stat.S_ISLNK(mode):
-                hits.append(f"符号链接：{info.filename}")
+                hits.append(t("check.symlink", filename=info.filename))
                 continue
             path = cls._check_path(info.filename, hits)
             if path is None:
                 continue
             if info.file_size > limits.max_file_bytes:
-                hits.append(f"单文件超限：{path}（{info.file_size} 字节）")
+                hits.append(t("check.fileSize", path=path, file_size=info.file_size))
                 continue
             body = archive.read(info)
             if len(body) > limits.max_file_bytes:
-                hits.append(f"单文件超限：{path}")
+                hits.append(t("check.fileTooLarge", path=path))
                 continue
             cls._check_binary(path, body, hits)
             pkg.files[path] = body
@@ -94,7 +102,7 @@ class ArchiveGuard:
                 pkg.executable.add(path)
 
         if pkg.size > limits.max_bytes:
-            hits.append(f"总大小 {pkg.size} 超过上限 {limits.max_bytes}")
+            hits.append(t("check.totalSize", size=pkg.size, max_bytes=limits.max_bytes))
         if hits:
             raise ScanBlocked("archive", hits)
         return cls._strip_single_root(pkg)
@@ -110,13 +118,13 @@ class ArchiveGuard:
             if cls._is_junk(rel):
                 continue
             if item.is_symlink():
-                hits.append(f"符号链接：{rel}")
+                hits.append(t("check.symlinkAt", rel=rel))
                 continue
             if len(pkg.files) >= limits.max_files:
-                raise ScanBlocked("archive", [f"文件数超过上限 {limits.max_files}"])
+                raise ScanBlocked("archive", [t("check.tooManyFiles", max_files=limits.max_files)])
             size = item.stat().st_size
             if size > limits.max_file_bytes:
-                hits.append(f"单文件超限：{rel}（{size} 字节）")
+                hits.append(t("check.fileSizeAt", rel=rel, size=size))
                 continue
             body = item.read_bytes()
             cls._check_binary(rel, body, hits)
@@ -124,7 +132,7 @@ class ArchiveGuard:
             if item.stat().st_mode & 0o111:
                 pkg.executable.add(rel)
         if pkg.size > limits.max_bytes:
-            hits.append(f"总大小 {pkg.size} 超过上限 {limits.max_bytes}")
+            hits.append(t("check.totalSize", size=pkg.size, max_bytes=limits.max_bytes))
         if hits:
             raise ScanBlocked("archive", hits)
         return pkg
@@ -136,21 +144,21 @@ class ArchiveGuard:
     @staticmethod
     def _check_path(raw: str, hits: list[str]) -> str | None:
         if "\x00" in raw or "\\" in raw:
-            hits.append(f"非法路径字符：{raw!r}")
+            hits.append(t("check.badPathCharacters", raw=repr(raw)))
             return None
         if raw.startswith("/"):
-            hits.append(f"绝对路径：{raw}")
+            hits.append(t("check.absolutePath", raw=raw))
             return None
         norm = posixpath.normpath(raw)
         if norm.startswith("..") or "/../" in f"/{raw}/":
-            hits.append(f"路径穿越：{raw}")
+            hits.append(t("check.pathTraversal", raw=raw))
             return None
         return norm
 
     @staticmethod
     def _check_binary(path: str, data: bytes, hits: list[str]) -> None:
         if path.lower().endswith(_BINARY_EXT) or data.startswith(_BINARY_MAGIC):
-            hits.append(f"二进制可执行文件：{path}")
+            hits.append(t("check.binary", path=path))
 
     @staticmethod
     def _strip_single_root(pkg: RawPackage) -> RawPackage:

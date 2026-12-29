@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from .accounts import AccountService
 from .db.models import GwAccount, GwApiKey, GwMarketModel
+from .i18n import t
 from .keys import KeyService
 from .kms import ModelSecrets
 from .market import MarketService
@@ -45,7 +46,7 @@ async def _try_job_lock(redis: Any | None, name: str, *, ttl_s: int) -> bool:
 
 class AccountCheck(Job):
     type = "modelgateway.account_check"
-    description = "检查异常账号、查余额"
+    description = t("job.checkAccounts")
 
     def __init__(
         self,
@@ -162,7 +163,7 @@ class AccountCheck(Job):
 
 class KeyRefresh(Job):
     type = "modelgateway.key_refresh"
-    description = "重算用户 Key 的有效模型"
+    description = t("job.refreshKeys")
 
     def __init__(
         self,
@@ -220,7 +221,7 @@ class KeyRefresh(Job):
 
 class CallRetentionJob(Job):
     type = "modelgateway.call_retention"
-    description = "删掉保留期之外的调用记录"
+    description = t("job.dropCalls")
 
     def __init__(
         self,
@@ -247,7 +248,7 @@ class CallRetentionJob(Job):
 
 class KmsRewrap(Job):
     type = "modelgateway.kms_rewrap"
-    description = "KMS 轮换以后，把账号密钥、客户端 Key 原文换成主版本加密的"
+    description = t("job.rewrap")
 
     def __init__(
         self,

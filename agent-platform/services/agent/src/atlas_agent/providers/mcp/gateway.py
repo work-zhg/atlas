@@ -10,10 +10,12 @@ from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID
 
 import httpx
+from atlas_base import current_locale
 from atlas_servicekit import ErrorBody, internal_client
 
 from ...caching import MISS, STALE_FOR_S, ExpiringCache
 from ...errors import CapabilityUnavailable
+from ...i18n import t
 from ...outbound import outbound_headers
 from .catalog import McpToolDef, McpUnavailable, ServerSnapshot
 from .config import McpServerConfig
@@ -116,14 +118,14 @@ class McpGatewayClient:
                     method, f"{self.base_url}{path}", headers=outbound_headers(), **kw
                 )
         except httpx.HTTPError as exc:
-            raise GatewayUnavailable(f"MCP 网关暂时不可用：{type(exc).__name__}") from exc
+            raise GatewayUnavailable(t("mcp.gatewayDown", reason=type(exc).__name__)) from exc
         if r.status_code == 404 and missing_ok:
             return None
         if r.status_code >= 400:
             said = ErrorBody.read(r).message
             if rejected and r.status_code < 500:
                 raise GatewayRejected(said)
-            raise GatewayUnavailable(f"MCP 网关返回 HTTP {r.status_code}：{said}")
+            raise GatewayUnavailable(t("mcp.status", status_code=r.status_code, said=said))
         return r.json()
 
     async def metadata(self, names: Collection[str] = ()) -> list[dict[str, Any]]:
@@ -189,7 +191,7 @@ def _tool(server: str, raw: Mapping[str, Any]) -> McpToolDef:
 
 def snapshot_of(meta: Mapping[str, Any]) -> ServerSnapshot:
     server = str(meta["name"])
-    tools = tuple(_tool(server, t) for t in meta.get("tools") or ())
+    tools = tuple(_tool(server, tool) for tool in meta.get("tools") or ())
     previous = []
     for raw, current in zip(meta.get("tools") or (), tools, strict=True):
         before = raw.get("previous")
@@ -237,7 +239,7 @@ class GatewayCatalog:
     def snapshot(self, name: str) -> ServerSnapshot:
         meta = self._by_name.get(name)
         if meta is None or not meta.get("enabled"):
-            raise McpUnavailable(f"MCP 服务 {name!r} 未在 MCP 网关注册或已停用")
+            raise McpUnavailable(t("mcp.notRegistered", name=repr(name)))
         return snapshot_of(meta)
 
     def cached(self, name: str) -> ServerSnapshot | None:
@@ -247,7 +249,7 @@ class GatewayCatalog:
     def public_access(self) -> dict[str, frozenset[str]]:
         return {
             str(m["name"]): frozenset(
-                str(t["name"]) for t in m.get("tools") or () if not t.get("issues")
+                str(tool["name"]) for tool in m.get("tools") or () if not tool.get("issues")
             )
             for m in self.metadata
             if m.get("enabled") and m.get("visibility") == "public"
@@ -264,24 +266,27 @@ class GatewayCatalog:
         out: dict[str, dict[tuple[str, str], str]] = {}
         for meta in self.metadata:
             decisions: dict[tuple[str, str], str] = {}
-            for t in meta.get("tools") or ():
-                if t.get("status") == "rejected":
-                    decisions[(str(t["name"]), str(t["digest"]))] = "rejected"
-                elif t.get("status") == "ok" and meta.get("review_required"):
-                    decisions[(str(t["name"]), str(t["digest"]))] = "approved"
+            for tool in meta.get("tools") or ():
+                if tool.get("status") == "rejected":
+                    decisions[(str(tool["name"]), str(tool["digest"]))] = "rejected"
+                elif tool.get("status") == "ok" and meta.get("review_required"):
+                    decisions[(str(tool["name"]), str(tool["digest"]))] = "approved"
             out[str(meta["name"])] = decisions
         return out
 
 
+type _Slot = tuple[str, tuple[str, ...], str]
+
+
 class _MetadataCache:
     def __init__(self) -> None:
-        self._rows: dict[tuple[str, tuple[str, ...]], tuple[list[dict[str, Any]], float]] = {}
+        self._rows: dict[_Slot, tuple[list[dict[str, Any]], float]] = {}
 
     def forget(self, tenant: str | None = None) -> None:
         if tenant is None:
             self._rows.clear()
         else:
-            self._rows.pop((tenant, ()), None)
+            self._rows = {slot: row for slot, row in self._rows.items() if slot[:2] != (tenant, ())}
 
     async def get(
         self,
@@ -291,7 +296,8 @@ class _MetadataCache:
         names: tuple[str, ...] = (),
     ) -> list[dict[str, Any]]:
         key = (_tenant_of_call(), names)
-        row = self._rows.get(key)
+        slot = (*key, current_locale())
+        row = self._rows.get(slot)
         if row is not None and time.monotonic() - row[1] < ttl_s:
             return row[0]
         value = row[0] if row is not None else None
@@ -306,7 +312,7 @@ class _MetadataCache:
             logger.warning("MCP 网关不可用，继续使用缓存的元数据")
         if len(self._rows) > 10_000:
             self._rows.clear()
-        self._rows[key] = (value, time.monotonic())
+        self._rows[slot] = (value, time.monotonic())
         return value
 
 
@@ -384,7 +390,7 @@ async def agent_access(
 
 def _gateway_url(settings: Settings) -> str:
     if not settings.mcp_gateway_url:
-        raise GatewayUnavailable("没有配置 MCP 网关（MCP_GATEWAY_URL），用不了 MCP 工具")
+        raise GatewayUnavailable(t("mcp.noGateway"))
     return settings.mcp_gateway_url
 
 

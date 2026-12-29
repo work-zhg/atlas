@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import {
   EventType,
   type AgentModeData,
@@ -309,7 +310,7 @@ function upsertSubagent(
 ): SubagentRun[] {
   const i = list.findIndex((s) => s.runId === runId);
   if (i === -1) {
-    return [...list, { runId, name: "子智能体", task: "", status: "running", ...patch }];
+    return [...list, { runId, name: t("subAgent.defaultName"), task: "", status: "running", ...patch }];
   }
   const next = [...list];
   next[i] = { ...next[i]!, ...patch };
@@ -328,7 +329,7 @@ function upsertTool(list: ToolCall[], callId: string, patch: Partial<ToolCall>):
   if (i === -1) {
     return [
       ...list,
-      { callId, name: patch.name ?? "(未知工具)", status: "running", depth: 0, ...clean },
+      { callId, name: patch.name ?? t("run.unknownTool"), status: "running", depth: 0, ...clean },
     ];
   }
   const next = [...list];
@@ -604,7 +605,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
         ...settled(base, event),
         subagents: upsertSubagent(base.subagents, s.subagent_run_id, {
           runId: s.subagent_run_id,
-          name: s.name || "子智能体",
+          name: s.name || t("subAgent.defaultName"),
           title: s.title || undefined,
           task: s.task ?? "",
           status: "running",
@@ -761,7 +762,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
         subagents: settleSubagents(base.subagents, "error"),
         error: {
           kind: f.error_kind ?? "unknown",
-          message: f.message ?? "运行失败",
+          message: f.message ?? t("run.failed"),
           partialText: f.partial_text,
         },
       };

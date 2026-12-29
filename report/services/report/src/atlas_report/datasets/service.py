@@ -4,7 +4,7 @@ import logging
 from dataclasses import dataclass, field
 from uuid import UUID
 
-from atlas_base import uuid7
+from atlas_base import joined, localize, uuid7
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access import AccessControl, Caller, Visibility
@@ -16,6 +16,7 @@ from ..connections import (
     label_from_comment,
 )
 from ..errors import Conflict, Forbidden, Invalid, NotFound, SourceUnreachable
+from ..i18n import t
 from .expr import ExprError, MetricExpr
 from .model import (
     Dataset,
@@ -114,7 +115,7 @@ class DatasetService:
     async def get(self, dataset_uuid: UUID) -> Dataset:
         ds = await self.repo.get(dataset_uuid)
         if ds is None:
-            raise NotFound("DATASET_NOT_FOUND", "数据集不存在或已被删除")
+            raise NotFound("DATASET_NOT_FOUND", t("dataset.missing"))
         return ds
 
     async def definition(self, dataset_uuid: UUID) -> DatasetDef | None:
@@ -129,9 +130,12 @@ class DatasetService:
         try:
             columns = await self.connections.describe_conn(conn, req.table, fresh=True)
         except DbError as exc:
-            raise SourceUnreachable(conn.name, exc.message) from exc
+            raise SourceUnreachable(conn.shown, exc.message) from exc
         if not columns:
-            raise NotFound("TABLE_NOT_FOUND", f"数据源「{conn.name}」中没有数据表 {req.table}")
+            raise NotFound(
+                "TABLE_NOT_FOUND",
+                t("dataset.noTable", source=conn.shown, table=req.table),
+            )
         name = (req.name or "").strip() or req.table
         await self._unique_name(name)
         fields = [
@@ -148,7 +152,7 @@ class DatasetService:
         time_fields = [f.code for f in fields if f.kind == FieldKind.TIME]
         time_field = req.time_field or (time_fields[0] if time_fields else None)
         if time_field is not None and time_field not in time_fields:
-            raise Invalid("BAD_TIME_FIELD", f"{time_field} 不是日期字段，不能作为时间字段")
+            raise Invalid("BAD_TIME_FIELD", t("dataset.notDate", field=time_field))
         numeric = [f.code for f in fields if f.kind == FieldKind.NUMBER]
         chosen = numeric if req.metric_columns is None else req.metric_columns
         metrics: list[Metric] = []
@@ -193,7 +197,7 @@ class DatasetService:
         conn = await self.connections.get(req.conn_uuid, lock="share")
         name = req.name.strip()
         if not name:
-            raise Invalid("NAME_REQUIRED", "请输入名称")
+            raise Invalid("NAME_REQUIRED", t("common.nameRequired"))
         await self._unique_name(name)
         ds = Dataset(
             dataset_uuid=uuid7(),
@@ -216,7 +220,7 @@ class DatasetService:
             DatasetField(
                 dataset_uuid=ds.dataset_uuid,
                 code=TIME_FIELD,
-                label="时间",
+                label=localize(t("preset.time")),
                 kind=FieldKind.TIME.value,
                 position=0,
             )
@@ -239,19 +243,19 @@ class DatasetService:
         old_name = ds.name
         name = patch.name.strip()
         if not name:
-            raise Invalid("NAME_REQUIRED", "请输入名称")
+            raise Invalid("NAME_REQUIRED", t("common.nameRequired"))
         if name != ds.name:
             await self._unique_name(name)
         if patch.fields is not None:
             self._apply_fields(ds, patch.fields)
         kinds = {f.code: f.kind for f in ds.fields}
         if patch.time_field is not None and kinds.get(patch.time_field) != FieldKind.TIME:
-            raise Invalid("BAD_TIME_FIELD", "时间字段的类型必须为「时间」")
+            raise Invalid("BAD_TIME_FIELD", t("dataset.timeKind"))
         ds.name = name
         ds.description = (patch.description or "").strip() or None
         if ds.from_promql:
             if patch.time_field != TIME_FIELD:
-                raise Invalid("BAD_TIME_FIELD", "PromQL 数据集的时间字段固定为采样时间")
+                raise Invalid("BAD_TIME_FIELD", t("dataset.promqlTime"))
         else:
             ds.time_field = patch.time_field
             ds.time_grain = _grain(patch.time_field, patch.time_grain)
@@ -266,20 +270,20 @@ class DatasetService:
         by_code = {p.code: p for p in patches}
         unknown = set(by_code) - {f.code for f in ds.fields}
         if unknown:
-            raise Invalid("UNKNOWN_FIELD", f"数据集中没有字段：{'、'.join(sorted(unknown))}")
+            raise Invalid("UNKNOWN_FIELD", t("dataset.unknownFields", fields=sorted(unknown)))
         labels: set[str] = set()
         for f in ds.fields:
             p = by_code.get(f.code)
             if p is None:
                 continue
             if ds.from_promql and (p.kind != f.kind or p.order_by):
-                raise Invalid("FIELD_KIND_FIXED", "PromQL 数据集的字段仅可修改显示名和隐藏")
+                raise Invalid("FIELD_KIND_FIXED", t("dataset.promqlFields"))
             label = p.label.strip() or f.code
             if label in labels:
-                raise Invalid("DUPLICATE_LABEL", f"字段显示名「{label}」重复")
+                raise Invalid("DUPLICATE_LABEL", t("dataset.labelRepeated", label=label))
             labels.add(label)
             if p.order_by and p.order_by not in {x.code for x in ds.fields}:
-                raise Invalid("UNKNOWN_FIELD", f"排序依据 {p.order_by} 不是该数据集的字段")
+                raise Invalid("UNKNOWN_FIELD", t("dataset.badSort", field=p.order_by))
             f.label, f.kind, f.hidden, f.order_by = label, p.kind.value, p.hidden, p.order_by
 
     def _check_metrics(self, ds: Dataset) -> None:
@@ -288,10 +292,12 @@ class DatasetService:
             try:
                 m.expr(ds.fields)
             except ExprError as exc:
-                broken.append(f"「{m.name}」：{exc.message}")
+                broken.append(t("dataset.brokenMetric", metric=m.name, problem=exc.message))
         if broken:
             raise Invalid(
-                "METRICS_BROKEN", "以下指标将无法计算：" + "；".join(broken), metrics=broken
+                "METRICS_BROKEN",
+                t("dataset.brokenMetrics", metrics=joined(broken)),
+                metrics=broken,
             )
 
     async def put_metric(
@@ -309,7 +315,7 @@ class DatasetService:
     ) -> Metric:
         name = draft.name.strip()
         if not name:
-            raise Invalid("NAME_REQUIRED", "请输入指标名称")
+            raise Invalid("NAME_REQUIRED", t("metric.nameRequired"))
         expr = (
             self._table_expr(ds, draft)
             if conn is None
@@ -317,9 +323,9 @@ class DatasetService:
         )
         metric = ds.metric(draft.metric_uuid) if draft.metric_uuid else None
         if draft.metric_uuid and metric is None:
-            raise NotFound("METRIC_NOT_FOUND", "指标不存在或已被删除")
+            raise NotFound("METRIC_NOT_FOUND", t("metric.missing"))
         if any(m.name == name and m is not metric for m in ds.metrics):
-            raise Conflict("NAME_TAKEN", f"指标「{name}」已存在")
+            raise Conflict("NAME_TAKEN", t("metric.nameTaken", name=name))
         if metric is None:
             metric = Metric(
                 dataset_uuid=ds.dataset_uuid,
@@ -343,12 +349,12 @@ class DatasetService:
         if lost:
             shown = {f.code: f.label for f in ds.fields}
             labels = "、".join(f"[{shown.get(c, c)}]" for c in lost)
-            raise Invalid("FIELD_CHANGED", f"{labels} 已不存在，不能用于指标")
+            raise Invalid("FIELD_CHANGED", t("metric.fieldsGone", fields=labels))
         return expr
 
     async def _promql_expr(self, ds: Dataset, conn: Connection, draft: MetricDraft) -> PromExpr:
         if draft.rollup is None:
-            raise Invalid("ROLLUP_REQUIRED", "请选择汇总方式")
+            raise Invalid("ROLLUP_REQUIRED", t("metric.rollupRequired"))
         try:
             expr = PromExpr.parse(draft.expr, draft.rollup)
             series = await self.connections.sample(conn, expr.promql)
@@ -356,8 +362,10 @@ class DatasetService:
             raise Invalid("EXPR_INVALID", exc.message, pos=exc.pos) from exc
         except DbError as exc:
             if exc.kind is DbErrorKind.BAD_QUERY:
-                raise Invalid("EXPR_INVALID", f"PromQL 错误：{exc.message}", pos=0) from exc
-            raise SourceUnreachable(conn.name, exc.message) from exc
+                raise Invalid(
+                    "EXPR_INVALID", t("promql.wrong", problem=exc.message), pos=0
+                ) from exc
+            raise SourceUnreachable(conn.shown, exc.message) from exc
         known = {f.code for f in ds.fields} | set(ds.schema_ignored or [])
         for label in labels_of(series):
             if label not in known:
@@ -370,7 +378,7 @@ class DatasetService:
         ds = await self._editable(dataset_uuid, expected_version)
         metric = ds.metric(metric_uuid)
         if metric is None:
-            raise NotFound("METRIC_NOT_FOUND", "指标不存在或已被删除")
+            raise NotFound("METRIC_NOT_FOUND", t("metric.missing"))
         ds.metrics.remove(metric)
         ds.touch()
         await self.repo.save()
@@ -407,9 +415,9 @@ class DatasetService:
         ds = await self._editable(dataset_uuid, expected_version)
         f = ds.field(code)
         if f is None:
-            raise NotFound("FIELD_NOT_FOUND", "字段不存在或已被删除")
+            raise NotFound("FIELD_NOT_FOUND", t("dataset.fieldMissing"))
         if ds.from_promql and code == TIME_FIELD:
-            raise Invalid("BAD_TIME_FIELD", "PromQL 数据集的时间字段不能删除")
+            raise Invalid("BAD_TIME_FIELD", t("dataset.promqlTimeFixed"))
         gone = self.affected_metrics(ds, code)
         for m in gone:
             ds.metrics.remove(m)
@@ -460,10 +468,10 @@ class DatasetService:
     ) -> DatasetField:
         ds = await self._editable(dataset_uuid, expected_version)
         if ds.field(column) is not None:
-            raise Conflict("FIELD_EXISTS", "字段已在数据集中")
+            raise Conflict("FIELD_EXISTS", t("dataset.fieldExists"))
         if ds.from_promql:
             if column not in (ds.schema_ignored or []):
-                raise NotFound("COLUMN_NOT_FOUND", f"标签 {column} 不存在")
+                raise NotFound("COLUMN_NOT_FOUND", t("dataset.noLabel", column=column))
             f = _label_field(ds, column)
             ds.fields.append(f)
             ds.schema_ignored = [c for c in ds.schema_ignored if c != column]
@@ -474,10 +482,10 @@ class DatasetService:
         try:
             columns = await self.connections.describe_conn(conn, ds.table_name, fresh=True)
         except DbError as exc:
-            raise SourceUnreachable(conn.name, exc.message) from exc
+            raise SourceUnreachable(conn.shown, exc.message) from exc
         col = next((c for c in columns if c.name == column), None)
         if col is None:
-            raise NotFound("COLUMN_NOT_FOUND", f"数据表中没有字段 {column}")
+            raise NotFound("COLUMN_NOT_FOUND", t("dataset.columnMissing", column=column))
         f = DatasetField(
             dataset_uuid=ds.dataset_uuid,
             code=col.name,
@@ -515,17 +523,17 @@ class DatasetService:
         ds = await self.get(dataset_uuid)
         _own(ds)
         if ds.row_version != expected_version:
-            raise Conflict("VERSION_CONFLICT", "数据集已被其他人修改，请刷新后重试")
+            raise Conflict("VERSION_CONFLICT", t("dataset.changed"))
         return ds
 
     async def _unique_name(self, name: str) -> None:
         if await self.repo.by_name(name) is not None:
-            raise Conflict("NAME_TAKEN", f"数据集「{name}」已存在")
+            raise Conflict("NAME_TAKEN", t("dataset.nameTaken", name=name))
 
 
 def _own(ds: Dataset) -> None:
     if ds.preset is not None:
-        raise Forbidden("PRESET_READONLY", f"「{ds.name}」为系统预置数据集，不能修改或删除")
+        raise Forbidden("PRESET_READONLY", t("dataset.preset", name=ds.shown))
 
 
 def _label_field(ds: Dataset, label: str) -> DatasetField:
@@ -542,7 +550,7 @@ def _grain(time_field: str | None, chosen: TimeGrain | None) -> str | None:
     if time_field is None:
         return None
     if chosen is None or chosen is TimeGrain.MINUTE:
-        raise Invalid("TIME_GRAIN_REQUIRED", "请选择时间粒度（按日或按月）")
+        raise Invalid("TIME_GRAIN_REQUIRED", t("dataset.grainRequired"))
     return chosen.value
 
 
@@ -550,7 +558,7 @@ def _unique_metric_names(names: list[str]) -> None:
     seen: set[str] = set()
     for n in names:
         if n in seen:
-            raise Invalid("DUPLICATE_METRIC", f"指标名称「{n}」重复")
+            raise Invalid("DUPLICATE_METRIC", t("metric.nameRepeated", name=n))
         seen.add(n)
 
 

@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Mapping
 from typing import Any
 
+from atlas_base import Text, said
 from opentelemetry import propagate
 
 __all__ = [
@@ -67,5 +68,8 @@ def root_causes(exc: BaseException) -> list[BaseException]:
 
 def describe_error(exc: BaseException) -> str:
     root = root_causes(exc)[0]
-    text = str(root) or type(root).__name__
+    words = said(root)
+    if isinstance(words, Text):
+        return words
+    text = words or type(root).__name__
     return f"{type(root).__name__}: {text}"[:500]

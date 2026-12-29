@@ -8,6 +8,7 @@ from typing import Any
 from uuid import UUID
 
 import httpx
+from atlas_base import spelled
 from atlas_jobs import Job, JobContext, NoParams
 from atlas_ucclient import (
     AuthzSnapshot,
@@ -29,6 +30,7 @@ from .gateway import (
     stamp_of,
 )
 from .gateway_api import OpsGateway
+from .i18n import t
 
 __all__ = [
     "AUDIT_OP",
@@ -50,6 +52,14 @@ logger = logging.getLogger(__name__)
 APP_CODE = "opscenter"
 TENANT_MODULE = "OpsTenant"
 AUDIT_OP = "ops:audit"
+_AUDIT = t("audit.name")
+_VIEW_AUDIT = t("audit.view")
+_LEVELS = t("module.levels")
+
+
+def _named(name: str, description: str) -> dict[str, Any]:
+    said = spelled(name=name, description=description)
+    return {"name": name, "description": description, "translations": said}
 
 
 @dataclass(frozen=True)
@@ -61,9 +71,10 @@ class OpsModule:
 
 class ModuleCatalog:
     def __init__(self, registry: SystemRegistry) -> None:
-        self._tenant = OpsModule(TENANT_MODULE, "企业运营")
+        self._tenant = OpsModule(TENANT_MODULE, t("module.tenant"))
         self._systems = {
-            e.code: OpsModule(e.module_code, f"{e.name}运营", e.code) for e in registry.all()
+            e.code: OpsModule(e.module_code, t("module.system", system=e.name), e.code)
+            for e in registry.all()
         }
         codes = [self._tenant.code, *(m.code for m in self._systems.values())]
         if len(set(codes)) != len(codes):
@@ -120,7 +131,7 @@ class AccessPolicy:
         if principal.grants.level(module) < need:
             raise Forbidden(
                 "MODULE_FORBIDDEN",
-                f"需要「{module.name}」的{need.text}权限",
+                t("access.levelNeeded", module_name=module.name, need=need.text),
                 module=module.code,
                 need=need.name,
             )
@@ -128,17 +139,19 @@ class AccessPolicy:
     @staticmethod
     def require_op(principal: OpsPrincipal, code: str) -> None:
         if code not in principal.operations:
-            raise Forbidden("PERMISSION_DENIED", f"缺少操作权限：{code}", missing=[code])
+            raise Forbidden(
+                "PERMISSION_DENIED", t("access.operationMissing", code=code), missing=[code]
+            )
 
 
 def _error(fault: UserCenterFault) -> Exception:
     if fault.kind is Fault.UNAVAILABLE:
-        return Upstream("UC_UNAVAILABLE", "用户中心暂时不可用")
+        return Upstream("UC_UNAVAILABLE", t("access.usercenterDown"))
     return _not_operator()
 
 
 def _not_operator() -> Forbidden:
-    return Forbidden("NOT_OPERATOR", "未开通运营中心，请联系平台管理员")
+    return Forbidden("NOT_OPERATOR", t("access.notOperator"))
 
 
 class AuthzSnapshotClient:
@@ -150,7 +163,7 @@ class AuthzSnapshotClient:
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._client = UserCenterClient(
-            address, app_name="运营中心", to_error=_error, timeout=timeout, transport=transport
+            address, app_name=t("app.name"), to_error=_error, timeout=timeout, transport=transport
         )
 
     async def aclose(self) -> None:
@@ -181,7 +194,7 @@ class PrincipalResolver:
             uid = UUID(headers.get("x-uid") or "")
             tid = UUID(headers.get("x-tenant-id") or "")
         except ValueError as exc:
-            raise Unauthorized("NOT_LOGGED_IN", "请先登录") from exc
+            raise Unauthorized("NOT_LOGGED_IN", t("common.signInFirst")) from exc
         hit = self._cache.get((uid, tid))
         if hit and hit[0] > time.monotonic():
             return hit[1]
@@ -198,7 +211,7 @@ class PrincipalResolver:
 
 class CatalogSync(Job):
     type = "opscenter.catalog_sync"
-    description = "把运营中心的应用目录（模块的数据编码等）同步进用户中心，给系统租户开通"
+    description = t("job.catalogSync")
 
     def __init__(self, client: OpsClient, catalog: ModuleCatalog, home_url: str) -> None:
         self.client = client
@@ -207,25 +220,23 @@ class CatalogSync(Job):
 
     def spec(self) -> dict[str, Any]:
         return {
-            "name": "运营中心",
-            "description": "企业开通与关闭、各系统运营。仅平台企业可用",
+            **_named(t("app.name"), t("app.description")),
             "icon": "🛠",
             "home_url": self.home_url,
             "system_only": True,
-            "operations": [{"module": "运营审计", "code": AUDIT_OP, "name": "查看运营审计"}],
-            "data_types": [
+            "operations": [
                 {
-                    "code": m.code,
-                    "name": m.name,
-                    "description": "授「全部」级别：只读能看，读写能改，Owner 还能做不可恢复的操作",
+                    "code": AUDIT_OP,
+                    "module": _AUDIT,
+                    "name": _VIEW_AUDIT,
+                    "translations": spelled(module=_AUDIT, name=_VIEW_AUDIT),
                 }
-                for m in self.catalog.all()
             ],
+            "data_types": [{"code": m.code, **_named(m.name, _LEVELS)} for m in self.catalog.all()],
             "roles": [
                 {
                     "code": "OPS_AUDITOR",
-                    "name": "运营审计员",
-                    "description": "看全部模块的运营审计，什么都改不了",
+                    **_named(t("role.auditor"), t("role.auditorDescription")),
                     "operations": [AUDIT_OP],
                 }
             ],
@@ -235,14 +246,14 @@ class CatalogSync(Job):
         uc = OpsGateway(self.client).user_center(stamp_of(None, Who.system().name))
         app = await uc.upsert_app(APP_CODE, self.spec())
         # 逐个：只有系统租户会往下走，全平台就一个
-        for t in await uc.tenants():
-            if not t["is_system"]:
+        for tenant in await uc.tenants():
+            if not tenant["is_system"]:
                 continue
-            apps = await uc.tenant_apps(t["id"])
+            apps = await uc.tenant_apps(tenant["id"])
             if any(a["app"]["id"] == app["id"] and a["enabled"] for a in apps):
                 continue
-            await uc.enable_app(t["id"], app["id"], True)
-            logger.info("已给系统租户 %s 开通运营中心", t["code"])
+            await uc.enable_app(tenant["id"], app["id"], True)
+            logger.info("已给系统租户 %s 开通运营中心", tenant["code"])
 
     async def execute(self, ctx: JobContext, params: NoParams) -> None:
         try:

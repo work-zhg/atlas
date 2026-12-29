@@ -1,11 +1,12 @@
 "use client";
 
-import { DataTable, Icon, LOCAL_PAGING, NameCell, PageHead, RowActions, errorText } from "@atlas/ui";
+import { DataTable, Icon, LOCAL_PAGING, NameCell, PageHead, Rich, RowActions, errorText } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Result, Spin } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 
+import { t } from "@/i18n";
 import { ConnectionDrawer, ConnectionStatus } from "@/components/ConnectionDrawer";
 import { ConnectionForm } from "@/components/ConnectionForm";
 import { NewDatasetWizard } from "@/components/NewDatasetWizard";
@@ -16,8 +17,7 @@ import type { Connection } from "@/lib/types";
 function NeedManager() {
   return (
     <>
-      添加数据源要有「报表管理员」角色。企业管理员可以到<a href="/uc-ui/perm/roles">用户中心的「权限」→「角色」</a>
-      里授权，也可以给自己加；其他人请联系企业管理员
+      <Rich>{t.rich("source.needRole", { a: (said) => <a href="/uc-ui/perm/roles">{said}</a> })}</Rich>
     </>
   );
 }
@@ -43,7 +43,7 @@ function ConnectionsPage() {
   const cur = conns?.find((c) => c.conn_uuid === opened);
 
   if (!me) return <Spin style={{ margin: 40 }} />;
-  if (!me.manager) return <Result status="403" title="无访问权限" subTitle={<NeedManager />} />;
+  if (!me.manager) return <Result status="403" title={t("common.noAccess")} subTitle={<NeedManager />} />;
 
   const open = (id: string) => router.replace(`/connections?conn=${id}`, { scroll: false });
   const close = () => router.replace("/connections", { scroll: false });
@@ -65,15 +65,15 @@ function ConnectionsPage() {
 
   const remove = (c: Connection) =>
     modal.confirm({
-      title: `删除「${c.name}」？`,
-      content: "仅删除连接信息，不影响数据库中的数据。",
-      okText: "删除",
+      title: t("common.confirmDelete", { name: c.name }),
+      content: t("source.deleteEffect"),
+      okText: t("common.delete"),
       okButtonProps: { danger: true },
       onOk: async () => {
         try {
           await api.del(`/connections/${c.conn_uuid}`);
           await qc.invalidateQueries({ queryKey: ["connections"] });
-          message.success("已删除");
+          message.success(t("common.deleted"));
         } catch (e) {
           message.error(errorText(e));
         }
@@ -83,10 +83,10 @@ function ConnectionsPage() {
   return (
     <>
       <PageHead
-        title="数据源"
+        title={t("source.title")}
         extra={
           <Button type="primary" icon={<Icon name="plus" />} onClick={() => setEditing("new")}>
-            新建数据源
+            {t("source.new")}
           </Button>
         }
       />
@@ -97,33 +97,33 @@ function ConnectionsPage() {
         onRetry={() => void refetch()}
         dataSource={conns}
         pagination={LOCAL_PAGING}
-        empty="暂无数据源"
+        empty={t("source.none")}
         onOpen={(c) => open(c.conn_uuid)}
         columns={[
-          { title: "数据源", minWidth: 220, render: (_, c) => <NameCell name={c.name} sub={c.description ?? undefined} /> },
-          { title: "类型", width: 140, dataIndex: "kind_text" },
-          { title: "来源", width: 120, render: (_, c) => (c.source === "provided" ? "平台提供" : "自建") },
-          { title: "状态", width: 130, render: (_, c) => <ConnectionStatus conn={c} /> },
+          { title: t("source.one"), minWidth: 220, render: (_, c) => <NameCell name={c.name} sub={c.description ?? undefined} /> },
+          { title: t("common.type"), width: 140, dataIndex: "kind_text" },
+          { title: t("common.source"), width: 120, render: (_, c) => (c.source === "provided" ? t("source.platform") : t("source.own")) },
+          { title: t("common.status"), width: 130, render: (_, c) => <ConnectionStatus conn={c} /> },
           {
-            title: "操作",
+            title: t("common.actions"),
             width: 170,
             render: (_, c) => (
               <RowActions
                 items={[
                   c.status !== "revoked" && {
                     key: "test",
-                    label: "测试连接",
+                    label: t("common.testConnection"),
                     primary: true,
                     loading: testing === c.conn_uuid,
                     onClick: () => void test(c),
                   },
-                  c.source === "own" && { key: "edit", label: "编辑", onClick: () => setEditing(c) },
+                  c.source === "own" && { key: "edit", label: t("common.edit"), onClick: () => setEditing(c) },
                   c.source === "own" && {
                     key: "delete",
-                    label: "删除",
+                    label: t("common.delete"),
                     danger: true,
                     disabled: !!c.datasets,
-                    hint: c.datasets ? "已被数据集使用，无法删除" : undefined,
+                    hint: c.datasets ? t("source.inUse") : undefined,
                     onClick: () => remove(c),
                   },
                 ]}

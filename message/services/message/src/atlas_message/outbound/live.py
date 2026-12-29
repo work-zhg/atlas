@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..bots import Bot, CredentialVault
 from ..channels import ChannelRegistry, SendOutcome
 from ..errors import NotFound
+from ..i18n import t
 from ..inbound.model import Chat
 from .fitting import split_text
 from .model import Live, LiveStatus
@@ -45,7 +46,7 @@ class LiveMessages:
             )
         ).one_or_none()
         if found is None:
-            raise NotFound("CHAT_NOT_FOUND", "会话不存在", chat_id=str(chat_uuid))
+            raise NotFound("CHAT_NOT_FOUND", t("chat.missing"), chat_id=str(chat_uuid))
         chat, bot = found
         adapter = self._channels.get(bot.channel)
         wait_s = adapter.live_wait_s(bot.options)
@@ -109,6 +110,6 @@ class LiveMessages:
         )
         moved = row is not None and row.status in (LiveStatus.NEW, LiveStatus.OPEN)
         if row is not None and moved:
-            row.status, row.error = status.value, error
+            row.status, row.problem = status.value, error
         await self._session.commit()
         return moved

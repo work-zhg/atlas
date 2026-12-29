@@ -14,6 +14,7 @@ from ..auth.principal import LEVEL_RANK, Principal
 from ..db.models import Agent, AgentBot
 from ..db.session import fetch_one
 from ..errors import Conflict, NotFound
+from ..i18n import t
 from .client import MessageClient
 
 __all__ = ["AgentBots", "BotTaken", "BotUnavailable", "Candidate", "ChannelBot"]
@@ -86,7 +87,7 @@ class AgentBots:
         await self._owned(principal, agent_id)
         bot = (await self._client.bots([bot_id])).get(str(bot_id))
         if bot is None or bot["channel"] != channel or bot["status"] != "ready":
-            raise BotUnavailable("机器人不可用，请重新选择")
+            raise BotUnavailable(t("bot.pickAnother"))
         row = await self._find(agent_id, channel)
         try:
             async with self._session.begin_nested():
@@ -95,19 +96,19 @@ class AgentBots:
                     self._session.add(row)
                 row.bot_uuid, row.created_by_uuid = bot_id, principal.uid
         except IntegrityError as exc:
-            raise BotTaken("该机器人已被其他智能体使用，请重新选择") from exc
+            raise BotTaken(t("bot.taken")) from exc
 
     async def remove(self, principal: Principal, agent_id: UUID, channel: str) -> None:
         await self._owned(principal, agent_id)
         row = await self._find(agent_id, channel)
         if row is None:
-            raise NotFound("该智能体在此渠道未选择机器人", channel=channel)
+            raise NotFound(t("bot.noneSelected"), channel=channel)
         await self._session.delete(row)
 
     async def _agent(self, agent_id: UUID) -> Agent:
         agent = await fetch_one(self._session, Agent, Agent.agent_uuid == agent_id)
         if agent is None:
-            raise NotFound(f"智能体 {agent_id} 不存在", agent_id=str(agent_id))
+            raise NotFound(t("agent.missing", agent_id=agent_id), agent_id=str(agent_id))
         return agent
 
     async def _owned(self, principal: Principal, agent_id: UUID) -> Agent:

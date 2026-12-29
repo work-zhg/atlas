@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 from conftest import LIMITS, World
 
 EXPORT = "产品/订单导出.md"
@@ -18,6 +19,19 @@ def test_only_that_change_is_undone(world: World) -> None:
     world.revert(world.tip)
     assert "恢复：上限改为 10 万行" in world.message()
     assert "10 万" in (work.at / EXPORT).read_text()
+
+
+def test_the_title_is_in_the_language_of_the_person(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    second = world.push({EXPORT: LIMITS.replace("5 万", "10 万")}, "Raise the limit")
+    world.open()
+    monkeypatch.setenv("ATLAS_LOCALE", "en-US")
+    world.revert(second)
+    assert "Undo: Raise the limit" in world.message()
+    monkeypatch.setenv("ATLAS_LOCALE", "zh-CN")
+    world.revert(world.tip)
+    assert "恢复：Raise the limit" in world.message()
 
 
 def test_later_edits_of_the_same_lines_block_it(world: World) -> None:

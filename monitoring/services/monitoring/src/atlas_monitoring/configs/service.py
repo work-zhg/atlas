@@ -5,12 +5,13 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from uuid import UUID
 
-from atlas_base import utcnow
+from atlas_base import said, utcnow
 from sqlalchemy import and_, delete, func, select
 from sqlalchemy.exc import IntegrityError
 
 from ..db.session import Sessions
 from ..errors import Conflict, Invalid, NotFound
+from ..i18n import t
 from ..metrics import (
     MetricSpec,
     MetricStore,
@@ -95,7 +96,7 @@ class ConfigService:
         async with self._sessions() as s:
             row = await s.scalar(select(Config).where(Config.config_uuid == config_uuid))
         if row is None:
-            raise NotFound("CONFIG_NOT_FOUND", "告警规则不存在")
+            raise NotFound("CONFIG_NOT_FOUND", t("rule.missing"))
         return row
 
     async def live(self, config_uuids: Collection[UUID] | None = None) -> dict[UUID, Definition]:
@@ -133,7 +134,7 @@ class ConfigService:
                 )
             )
         if row is None:
-            raise NotFound("VERSION_NOT_FOUND", f"第 {version} 版不存在")
+            raise NotFound("VERSION_NOT_FOUND", t("rule.noVersion", version=version))
         return row
 
     async def using_channel(self, channel_uuid: UUID) -> list[str]:
@@ -165,7 +166,7 @@ class ConfigService:
                     select(Config).where(Config.config_uuid == config_uuid).with_for_update()
                 )
                 if row is None:
-                    raise NotFound("CONFIG_NOT_FOUND", "告警规则不存在")
+                    raise NotFound("CONFIG_NOT_FOUND", t("rule.missing"))
                 row.name = definition.name
                 row.draft = definition.model_dump(mode="json")
                 row.updated_by = who
@@ -176,7 +177,7 @@ class ConfigService:
     async def discard(self, config_uuid: UUID, who: str) -> None:
         live = (await self.live([config_uuid])).get(config_uuid)
         if live is None:
-            raise Conflict("CONFIG_STATE", "规则未发布过，没有可恢复的版本")
+            raise Conflict("CONFIG_STATE", t("rule.neverPublished"))
         async with self._sessions() as s, s.begin():
             row = await s.scalar(
                 select(Config).where(Config.config_uuid == config_uuid).with_for_update()
@@ -190,20 +191,20 @@ class ConfigService:
                 select(Config).where(Config.config_uuid == config_uuid).with_for_update()
             )
             if row is None:
-                raise NotFound("CONFIG_NOT_FOUND", "告警规则不存在")
+                raise NotFound("CONFIG_NOT_FOUND", t("rule.missing"))
             if row.state == ConfigState.ON.value:
-                raise Conflict("CONFIG_RUNNING", "请先停用再删除")
+                raise Conflict("CONFIG_RUNNING", t("rule.disableFirst"))
             await s.execute(delete(ConfigVersion).where(ConfigVersion.config_uuid == config_uuid))
             await s.delete(row)
 
     @staticmethod
     def _named(definition: Definition) -> None:
         if not definition.name:
-            raise Invalid("CONFIG_INVALID", "请输入规则名称", problems=[])
+            raise Invalid("CONFIG_INVALID", t("rule.enterName"), problems=[])
 
     @staticmethod
     def _taken(definition: Definition) -> Conflict:
-        return Conflict("NAME_TAKEN", f"告警规则「{definition.name}」已存在")
+        return Conflict("NAME_TAKEN", t("rule.nameTaken", name=definition.name))
 
     async def preview(
         self, definition: Definition, channels: Collection[UUID], *, backtest: bool = False
@@ -235,7 +236,7 @@ class ConfigService:
         try:
             node, text = tree(definition, rule), condition_text(definition, rule)
         except ExpressionError as exc:
-            return RulePreview(rule.id, "", str(exc))
+            return RulePreview(rule.id, "", said(exc))
         return RulePreview(
             rule.id, text, firing=[i for i, row in enumerate(rows) if holds(node, _numbers(row))]
         )

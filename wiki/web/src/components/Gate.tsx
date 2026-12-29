@@ -5,6 +5,7 @@ import { ApiError, loginUrl, logout } from "@atlas/web-core";
 import { Result, Spin } from "antd";
 import { useEffect, type ReactNode } from "react";
 
+import { t } from "@/i18n";
 import { useMe } from "@/lib/hooks";
 
 import { Shell } from "./Shell";
@@ -21,13 +22,13 @@ export function Gate({ children }: { children: ReactNode }) {
     return (
       <Result
         status="403"
-        title="未开通 Wiki"
-        subTitle="请联系企业管理员开通"
-        extra={<a onClick={() => void logout()}>切换账号</a>}
+        title={t("gate.notOpened")}
+        subTitle={t("gate.askToOpen")}
+        extra={<a onClick={() => void logout()}>{t("common.switchAccount")}</a>}
       />
     );
   }
-  if (error && !unauth) return <Result status="error" title="加载失败" subTitle={errorText(error)} />;
+  if (error && !unauth) return <Result status="error" title={t("common.loadFailed")} subTitle={errorText(error)} />;
   if (!me) return <Spin style={{ display: "block", marginTop: 120 }} />;
   return <Shell me={me}>{children}</Shell>;
 }

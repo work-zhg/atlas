@@ -7,12 +7,14 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
+from atlas_base import joined
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .audit import AuditLog
 from .db.models import GwAccount, GwModel, GwRoute, Visibility
 from .errors import Conflict, Invalid, NotFound
+from .i18n import t
 from .notify import ConfigNotifier
 from .perms import Grant, Permissions
 from .provider import PROVIDERS
@@ -58,7 +60,7 @@ class ModelRegistry:
     async def get(self, uuid: UUID) -> GwModel:
         row = await self.session.scalar(select(GwModel).where(GwModel.uuid == uuid))
         if row is None:
-            raise NotFound("模型不存在")
+            raise NotFound(t("model.notFound"))
         return row
 
     async def by_name(self, name: str) -> GwModel | None:
@@ -92,9 +94,9 @@ class ModelRegistry:
     ) -> GwModel:
         name = name.strip()
         if not MODEL_NAME_PATTERN.match(name):
-            raise Invalid("模型名只能用字母、数字和 . _ : / -，以字母或数字开头，最长 128 个字符")
+            raise Invalid(t("market.badName"))
         if await self.by_name(name) is not None:
-            raise Conflict(f"已经有叫 {name} 的模型了")
+            raise Conflict(t("model.nameTaken", name=name))
         from .market import MarketNames
 
         await MarketNames(self.session).check_tenant_name(name)
@@ -174,23 +176,36 @@ class ModelRegistry:
         self, row: GwModel, routes: Sequence[RouteInput], accounts: dict[UUID, GwAccount]
     ) -> None:
         if not routes:
-            raise Invalid("至少要有一条线路")
+            raise Invalid(t("model.routeRequired"))
         seen: set[tuple[UUID, str]] = set()
         styles = await StyleService(self.session).codes()
         planned: list[tuple[RouteInput, str, str]] = []
         for r in routes:
             account = accounts.get(r.account_uuid)
             if account is None:
-                raise Invalid("线路里的账号不存在")
+                raise Invalid(t("model.routeAccountMissing"))
             upstream = (r.upstream_model or row.name).strip()
             if (r.account_uuid, upstream) in seen:
-                raise Invalid(f"同一账号「{account.name}」的同一上游模型 {upstream} 出现了两次")
+                raise Invalid(
+                    t(
+                        "model.routeTwice",
+                        account=account.name,
+                        model=upstream,
+                    )
+                )
             seen.add((r.account_uuid, upstream))
             if r.weight < 1 or r.priority < 0:
-                raise Invalid("权重至少是 1，优先级不能是负数")
+                raise Invalid(t("model.badWeight"))
             style = r.param_style.strip() or default_style(account.provider)
             if style not in styles:
-                raise Invalid(f"线路「{account.name} · {upstream}」的参数映射 {style} 不存在")
+                raise Invalid(
+                    t(
+                        "model.routeStyleMissing",
+                        account=account.name,
+                        model=upstream,
+                        style=style,
+                    )
+                )
             planned.append((r, upstream, style))
         await self.session.execute(delete(GwRoute).where(GwRoute.model_uuid == row.uuid))
         for r, upstream, style in planned:
@@ -209,12 +224,12 @@ class ModelRegistry:
     @staticmethod
     def _check_basics(data: ModelInput) -> None:
         if data.visibility not in ("public", "private"):
-            raise Invalid("可见范围只能是公有或私有")
+            raise Invalid(t("model.badVisibility"))
         prices = [data.price.input, data.price.cache_hit, data.price.output]
         if data.price.cache_write is not None:
             prices.append(data.price.cache_write)
         if any(p < 0 for p in prices):
-            raise Invalid("价格不能是负数")
+            raise Invalid(t("model.priceNegative"))
 
 
 def default_style(provider: str) -> str:
@@ -225,14 +240,14 @@ def default_style(provider: str) -> str:
 def check_caps(caps: ModelCaps, *, accounts: set[str] | None = None) -> None:
     problems: list[str] = []
     if not caps.interfaces:
-        problems.append("至少勾一个支持的接口")
+        problems.append(t("model.interfaceRequired"))
     problems.extend(spec_problems(caps.params))
     if caps.off_max_effort is not None and caps.off_max_effort not in EFFORT_LEVELS:
-        problems.append(f"关闭思考时的力度上限只能是 {'、'.join(EFFORT_LEVELS)}")
+        problems.append(t("model.badOffEffort", options=list(EFFORT_LEVELS)))
     if accounts is not None:
         for p in caps.params:
             stray = [a for a in p.accounts if a not in accounts]
             if stray:
-                problems.append(f"自定义参数 {p.key} 选了这个模型线路上没有的账号")
+                problems.append(t("model.paramAccountMissing", name=p.key))
     if problems:
-        raise Invalid("；".join(problems))
+        raise Invalid(joined(problems))

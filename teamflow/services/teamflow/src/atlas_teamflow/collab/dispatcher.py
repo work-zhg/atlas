@@ -6,13 +6,14 @@ from collections.abc import Callable
 from typing import Any
 from uuid import UUID
 
-from atlas_base import utcnow
+from atlas_base import speaking, utcnow
 from atlas_notices import CatchUpReason, Notices, Signal
 from atlas_tenancy import TenantScope, TenantSweep
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..agentplatform import RunBusy
 from ..errors import TFError
+from ..i18n import t
 from ..notices import NODE_PENDING
 from ..outbound import acting_as
 from ..process.service import NodeContext, ProcessService
@@ -116,12 +117,12 @@ class InstructionDispatcher:
                 return did
             agent = ns.atlas_agent_id or ctx.atlas_agent_id
             if agent is None:
-                ins.last_error = "执行角色没有可用的数字员工，请团队管理员在项目里给角色配数字员工"
+                ins.problem = t("work.noAgent")
                 await s.commit()
                 return did
             try:
                 if ns.atlas_thread_id is None:
-                    with acting_as(ctx.started_by):
+                    with acting_as(ctx.started_by), speaking(ctx.locale):
                         ns.atlas_thread_id = await self.atlas.create_thread(
                             agent,
                             title=f"F-{ctx.process_no} {ctx.process_title} · {ctx.node_name}",
@@ -131,18 +132,18 @@ class InstructionDispatcher:
                     await s.commit()
                     ns = await repo.lock(node_uuid)
                     assert ns is not None and ns.atlas_thread_id is not None
-                with acting_as(ins.author or ctx.started_by):
+                with acting_as(ins.author or ctx.started_by), speaking(ctx.locale):
                     run_id = await self.atlas.send(
                         ns.atlas_thread_id,
                         [{"type": "text", "text": ins.text}],
                         idem=str(ins.uuid),
                     )
             except RunBusy:
-                ins.last_error = "会话里还有没结束的 run，稍后再投"
+                ins.problem = t("work.stillRunning")
                 await s.commit()
                 return did
             except TFError as exc:
-                ins.last_error = exc.message[:300]
+                ins.problem = exc.message
                 log.warning("投递节点 %s 的指令失败，等扫描重试：%s", node_uuid, exc.message)
                 await s.commit()
                 return did
@@ -158,7 +159,7 @@ class InstructionDispatcher:
         proc = await process.get(ctx.process_uuid, lock=True)
         await s.refresh(ins)
         if ins.status != "sent":
-            ins.status, ins.atlas_run_id, ins.sent_at, ins.last_error = (
+            ins.status, ins.atlas_run_id, ins.sent_at, ins.problem = (
                 "sent",
                 run_id,
                 utcnow(),

@@ -13,6 +13,7 @@ from ..audit import AuditLog
 from ..catalog.repository import ServiceRepository
 from ..db.models import AnyService
 from ..errors import Conflict, Forbidden, Invalid, Unauthorized
+from ..i18n import t
 from .key_access import AccessCache, KeyAccess
 from .objects import DataObjectRegistry
 from .usercenter import DATA_SERVER, DATA_TOOL, AclEntry, NewObject, UserCenter, tool_data_id
@@ -81,15 +82,15 @@ class ScopeChange:
 
     def checked(self, existing: Collection[str]) -> ScopeChange:
         if self.service.visibility == "public" and self.scope is not GrantScope.NONE:
-            raise Invalid("公开服务不需要授权：任何有效的 Key 都能用全部工具")
+            raise Invalid(t("grant.publicService"))
         if self.scope is not GrantScope.TOOLS:
             return replace(self, tools=())
         wanted = tuple(dict.fromkeys(self.tools))
         unknown = [n for n in wanted if n not in existing]
         if unknown:
-            raise Invalid(f"MCP 服务 {self.service.name} 上没有工具：{'、'.join(unknown)}")
+            raise Invalid(t("tool.missingFrom", service=self.service.name, unknown=list(unknown)))
         if not wanted:
-            raise Invalid("请至少选一个工具")
+            raise Invalid(t("grant.selectTool"))
         return replace(self, tools=wanted)
 
 
@@ -123,7 +124,7 @@ class Authorization:
     async def operator(self, uid: str, auth_uid: str, tenant: UUID) -> Operator:
         snap = await self._uc.authz(auth_uid, tenant)
         if snap.tenant is not None and snap.tenant != tenant:
-            raise Unauthorized("请求头里的租户和用户所属的不一致")
+            raise Unauthorized(t("common.tenantMismatch"))
         return Operator(uid=uid, auth_uid=auth_uid, operations=snap.operations)
 
     async def with_ownership(self, op: Operator) -> Operator:
@@ -136,13 +137,13 @@ class Authorization:
         op = op if op.can_manage else await self.with_ownership(op)
         for service in services:
             if not op.can_assign(service):
-                raise Forbidden(f"只有 MCP 服务 {service} 的所有者或 MCP 管理员可以授权")
+                raise Forbidden(t("grant.serviceForbidden", service=service))
         return op
 
     async def require_grantor(self, op: Operator) -> Operator:
         op = op if op.can_manage else await self.with_ownership(op)
         if not op.grants_anything:
-            raise Forbidden("只有服务所有者或 MCP 管理员可以授权")
+            raise Forbidden(t("grant.anyForbidden"))
         return op
 
     async def grants_of(self, svc: AnyService) -> ServerGrants:
@@ -237,9 +238,9 @@ class Authorization:
     async def add_owner(self, svc: AnyService, user: str, *, operator: str) -> None:
         info = await self._uc.user(user)
         if info is None or info.get("status") != "active":
-            raise Invalid("用户中心里找不到这个用户，或已停用")
+            raise Invalid(t("owner.missing"))
         if info.get("user_type") == "digital":
-            raise Invalid("所有者必须是人")
+            raise Invalid(t("owner.mustBePerson"))
         servers, tools = await self._acl_with_tools(svc)
         for data_code, acl in ((DATA_SERVER, servers), (DATA_TOOL, tools)):
             missing = [i for i, rows in acl.items() if not _owned_by(rows, user)]

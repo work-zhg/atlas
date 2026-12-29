@@ -2,6 +2,7 @@
 
 import { Tag, theme } from "antd";
 
+import { t } from "./i18n";
 import type { InstanceJobOut, JobReplica } from "./api";
 
 export function useMono() {
@@ -12,9 +13,9 @@ export function useMono() {
 export const isFailing = (job: InstanceJobOut) => job.consecutive_failures > 0;
 
 export function JobStatus({ jobs }: { jobs: InstanceJobOut[] }) {
-  if (jobs.some(isFailing)) return <Tag color="error">异常</Tag>;
-  if (jobs.some((j) => j.running)) return <Tag color="processing">运行中</Tag>;
-  return <Tag color="success">正常</Tag>;
+  if (jobs.some(isFailing)) return <Tag color="error">{t("common.abnormal")}</Tag>;
+  if (jobs.some((j) => j.running)) return <Tag color="processing">{t("common.running")}</Tag>;
+  return <Tag color="success">{t("common.normal")}</Tag>;
 }
 
 export const latestRun = (replicas: JobReplica[]) =>

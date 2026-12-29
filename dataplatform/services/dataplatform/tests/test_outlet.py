@@ -10,6 +10,7 @@ import pytest
 from atlas_dataplatform.errors import Conflict, Unavailable
 from atlas_dataplatform.outlet import OutletSync, ReaderConnection, ReportConnections
 from atlas_dataplatform.outlet.model import Outlet, OutletStatus
+from atlas_dataplatform.outlet.service import CONNECTION_NAME
 from atlas_opsapi.signature import verify
 from atlas_tenancy import SystemReason, TenantScope
 from conftest import READER_KEY
@@ -139,11 +140,15 @@ async def test_report_connections_signs_and_hides_the_password() -> None:
         key=SecretStr(READER_KEY),
         transport=httpx.MockTransport(handle),
     )
-    connection = ReaderConnection("平台数据", "sr", 9030, DB, ACCOUNT, "p@ss")
+    connection = ReaderConnection(CONNECTION_NAME, "sr", 9030, DB, ACCOUNT, "p@ss")
     assert await registry.register(A, connection) == A
     assert seen[0].url.path == f"/ops/v1/tenants/{A}/provided-connections/dataplatform"
     body: dict[str, Any] = json.loads(seen[0].content)
     assert (body["kind"], body["password"], body["port"]) == ("starrocks", "p@ss", 9030)
+    assert (body["name"], body["translations"]) == (
+        "平台数据",
+        {"en-US": {"name": "Platform data"}},
+    )
     await registry.revoke(A)
     assert seen[1].method == "DELETE"
     answer["status"] = 500

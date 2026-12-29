@@ -23,6 +23,7 @@ from ..check.service import PackageCheck
 from ..db.models import Base, Skill, SkillAudit, SkillVersion
 from ..db.session import get_sessionmaker
 from ..errors import Invalid
+from ..i18n import t
 from ..market.service import MarketService
 from ..params import skill_config
 from ..schemas import MarketSkillOut, MarketVersionOut
@@ -63,11 +64,11 @@ async def publish(op: Operator, request: Request, service: MarketServiceDep) -> 
     form = await request.form()
     file = form.get("file")
     if not isinstance(file, StarletteUploadFile):
-        raise Invalid("缺少技能包（表单字段 file）")
+        raise Invalid(t("upload.missing"))
     limits = limits_of(service.settings)
     data = await file.read(limits.max_bytes + 1)
     if len(data) > limits.max_bytes:
-        raise ScanBlocked("archive", [f"上传的 zip 超过 {limits.max_bytes} 字节"])
+        raise ScanBlocked("archive", [t("upload.tooLarge", max_bytes=limits.max_bytes)])
     row = await service.publish(PackageCheck.load_zip(data, limits), actor=op.who)
     await service.session.commit()
     return MarketVersionOut.model_validate(row, from_attributes=True)
@@ -102,7 +103,7 @@ class SkillTenantLifecycle(TenantLifecycle):
         if skills is not None and (
             not isinstance(skills, list) or not all(isinstance(x, str) for x in skills)
         ):
-            raise Rejected("skills 必须是字符串列表（slug 或 slug@版本）")
+            raise Rejected(t("install.notList"))
         if skills:
             await self.install(skills)
 
@@ -112,7 +113,7 @@ class SkillTenantLifecycle(TenantLifecycle):
             service = MarketService(
                 session=session, storage=_storage(self._app, settings), settings=settings
             )
-            installed = await service.install_many(refs, actor="运营中心（开通租户）")
+            installed = await service.install_many(refs, actor=OperatorStamp().who)
             await session.commit()
         return [i.slug for i in installed]
 

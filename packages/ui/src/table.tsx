@@ -4,6 +4,8 @@ import { Button, Dropdown, Empty, Table, type TableProps } from "antd";
 import type { AnyObject } from "antd/es/_util/type";
 import type { MouseEvent, ReactNode } from "react";
 
+import { t } from "./i18n";
+import { Rich } from "./localized";
 import { errorText } from "./error";
 import { MoreGlyph } from "./glyphs";
 import styles from "./ui.module.css";
@@ -34,7 +36,7 @@ function withMinWidth<T extends AnyObject>(columns: TableProps<T>["columns"]): T
 }
 
 export function DataTable<T extends AnyObject>({
-  empty = "暂无数据",
+  empty = t("list.empty"),
   error,
   onRetry,
   loading,
@@ -77,8 +79,8 @@ export function DataTable<T extends AnyObject>({
   return (
     <>
       <div className={styles.stale} role="alert">
-        刷新失败，当前显示的是上次的数据：{errorText(error)}
-        {onRetry && <a onClick={onRetry}>重试</a>}
+        <Rich>{t.rich("list.stale", { error: errorText(error) })}</Rich>
+        {onRetry && <a onClick={onRetry}>{t("common.retry")}</a>}
       </div>
       {body}
     </>
@@ -96,10 +98,10 @@ function Blank({ children }: { children: ReactNode }) {
 function Failed({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   return (
     <div className={styles.empty} role="alert">
-      <div>加载失败：{errorText(error)}</div>
+      <div><Rich>{t.rich("common.loadFailedBecause", { error: errorText(error) })}</Rich></div>
       {onRetry && (
         <Button size="small" style={{ marginTop: 10 }} onClick={onRetry}>
-          重试
+          {t("common.retry")}
         </Button>
       )}
     </div>
@@ -162,7 +164,7 @@ export function RowActions({ items }: { items: (RowAction | false | null | undef
             onClick: (e) => e.domEvent.stopPropagation(),
           }}
         >
-          <Button type="text" size="small" aria-label="更多操作" icon={<MoreGlyph />} />
+          <Button type="text" size="small" aria-label={t("list.moreActions")} icon={<MoreGlyph />} />
         </Dropdown>
       )}
     </span>

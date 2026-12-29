@@ -635,6 +635,12 @@
           "description": "最近一次失败的原因"
         },
         {
+          "name": "health_reason_text",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "health_reason 的词条和变量，按看的人的语言重新拼出来。空就显示 health_reason 的原文"
+        },
+        {
           "name": "health_since",
           "type": "timestamptz",
           "nullable": true,

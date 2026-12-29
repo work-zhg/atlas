@@ -11,6 +11,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langgraph.constants import TAG_NOSTREAM
 
 from atlas_engine.contracts import ToolEffect
+from atlas_engine.i18n import t
 
 __all__ = [
     "JUDGE_RULES",
@@ -73,7 +74,7 @@ STAGE1_ASK = (
 STAGE2_ASK = (
     "复核「待判定的操作」。先简短地逐步核对：命中哪条拦截规则 → 是否落在例外里 → 用户有没有明确要求这个"
     "具体动作 → 结论。最后单独一行只输出一个 JSON 对象：\n"
-    '{"block": true 或 false, "rule": "命中的规则名，不拦时为空", "reason": "一句话理由，会原样交给智能体"}'
+    '{"block": true 或 false, "rule": "命中的规则名，不拦时为空", "reason": "一句话理由，用用户的语言写，会原样交给智能体和用户"}'
 )
 
 STAGE1_MAX_TOKENS = 512
@@ -203,7 +204,7 @@ def _parse_verdict(text: str) -> JudgeVerdict:
 
 
 def blocked_reason(verdict: JudgeVerdict) -> str:
-    return verdict.reason.strip().rstrip("。.") or "判断器认为这个操作有风险"
+    return verdict.reason.strip().rstrip("。.") or t("approval.judgeSaysRisky")
 
 
 def blocked_result(verdict: JudgeVerdict) -> str:

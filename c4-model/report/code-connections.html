@@ -670,10 +670,22 @@
           "description": "显示名，如「经营数据源」"
         },
         {
+          "name": "name_text",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "name 的词条和变量，按看的人的语言重新拼出来。空就显示 name 的原文"
+        },
+        {
           "name": "description",
           "type": "text",
           "nullable": true,
           "description": "用途说明"
+        },
+        {
+          "name": "description_text",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "description 的词条和变量，按看的人的语言重新拼出来。空就显示 description 的原文"
         },
         {
           "name": "source",
@@ -763,6 +775,12 @@
           "type": "text",
           "nullable": true,
           "description": "最近一次失败的原因"
+        },
+        {
+          "name": "status_reason_text",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "status_reason 的词条和变量，按看的人的语言重新拼出来。空就显示 status_reason 的原文"
         },
         {
           "name": "checked_at",

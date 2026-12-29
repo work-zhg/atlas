@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..dataset.retrieval_config import RetrievalConfig
 from ..errors import Invalid
+from ..i18n import t
 from ..index.vdb import Hit, VectorFactory
 from ..models.embedding import ModelHub
 from ..ragdoc import Document
@@ -216,7 +217,7 @@ class RetrievalService:
 
         if rcfg["reranking_enable"] and merged:
             if _weighted(rcfg) and mixed_models:
-                raise Invalid("加权重排要求各知识库使用同一个向量模型；请改用重排模型")
+                raise Invalid(t("retrieval.sameEmbedding"))
             qvec: list[float] | None = None
             if _weighted(rcfg) and any(d.similarity is None for d in merged):
                 with rec.stage("embed_query", span_kind="EMBEDDING"):

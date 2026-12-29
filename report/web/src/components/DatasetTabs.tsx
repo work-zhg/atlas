@@ -1,11 +1,12 @@
 "use client";
 
-import { DataTable, errorText, Icon, ListToolbar, RowActions, usePaging } from "@atlas/ui";
+import { DataTable, errorText, Icon, ListToolbar, Rich, RowActions, usePaging } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { App, Alert, Button, Input, Modal, Radio, Select, Spin, Switch, Tooltip, type TableColumnsType } from "antd";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { TYPE_TEXT } from "@/lib/format";
 import { useUsage } from "@/lib/hooks";
@@ -17,7 +18,7 @@ import { PromqlMetricEditor } from "./PromqlMetricEditor";
 
 type OnChange = (d: Dataset) => void;
 
-const KIND_TEXT: Record<FieldKind, string> = { time: "时间", dimension: "维度", number: "数值" };
+const KIND_TEXT: Record<FieldKind, string> = { time: t("common.time"), dimension: t("field.dimension"), number: t("field.number") };
 
 function shortType(t: string): string {
   return t
@@ -67,7 +68,7 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
         version: ds.version,
       });
       onChange(out);
-      message.success("字段已保存");
+      message.success(t("field.saved"));
     } catch (e) {
       message.error(errorText(e));
     } finally {
@@ -78,7 +79,7 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
   const column = async (col: string, act: "accept" | "ignore") => {
     try {
       onChange(await api.post(`/datasets/${ds.dataset_uuid}/columns/${encodeURIComponent(col)}/${act}`, { version: ds.version }));
-      message.success(act === "accept" ? `已加入 ${col}` : `已忽略 ${col}`);
+      message.success(act === "accept" ? t("field.added", { column: col }) : t("field.ignored", { column: col }));
     } catch (e) {
       message.error(errorText(e));
     }
@@ -88,16 +89,16 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
 
   const tableOnly: TableColumnsType<DatasetField> = [
     {
-      title: "库中类型",
+      title: t("field.dbType"),
       width: 130,
       render: (_, f) => <span className="rp-mono rp-xs rp-nw">{f.missing ? "—" : shortType(f.db_type)}</span>,
     },
     {
-      title: "注释",
+      title: t("source.comment"),
       render: (_, f) => <span className="rp-xs rp-muted">{f.missing ? "—" : comments[f.code] || ""}</span>,
     },
     {
-      title: "排序依据",
+      title: t("field.sortBy"),
       width: 140,
       render: (_, f) =>
         f.kind === "dimension" && !f.missing ? (
@@ -105,7 +106,7 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
             <Select
               size="small"
               allowClear
-              placeholder="按值"
+              placeholder={t("field.byValue")}
               style={{ width: 120 }}
               value={f.order_by ?? undefined}
               onChange={(v) => setField(f.code, { order_by: v ?? null })}
@@ -125,9 +126,9 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
         dataSource={draft.fields}
         rowClassName={(f) => (f.missing ? "rp-row-bad" : "")}
         columns={[
-          { title: "字段", dataIndex: "code", width: 150, render: (v: string) => <span className="rp-mono rp-sm">{v}</span> },
+          { title: t("dataset.field"), dataIndex: "code", width: 150, render: (v: string) => <span className="rp-mono rp-sm">{v}</span> },
           {
-            title: "显示名",
+            title: t("field.displayName"),
             width: 170,
             render: (_, f) =>
               editable && !f.missing ? (
@@ -137,11 +138,11 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
               ),
           },
           {
-            title: "类型",
+            title: t("common.type"),
             width: 130,
             render: (_, f) =>
               f.missing ? (
-                <span className="rp-pill" data-tone="bad">已不存在</span>
+                <span className="rp-pill" data-tone="bad">{t("field.gone")}</span>
               ) : editable && !promql ? (
                 <Select
                   size="small"
@@ -158,13 +159,13 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
           },
           ...(promql ? [] : tableOnly),
           {
-            title: "设置",
+            title: t("common.settings"),
             width: 230,
             render: (_, f) => {
               if (f.missing)
                 return editable ? (
                   <Button size="small" danger onClick={() => setDropping(f.code)}>
-                    删除字段
+                    {t("field.delete")}
                   </Button>
                 ) : null;
               if (f.kind === "time" && promql) return null;
@@ -176,7 +177,7 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
                       disabled={!editable}
                       onChange={() => setDraft((d) => ({ ...d, time_field: f.code, time_grain: d.time_grain ?? "month" }))}
                     >
-                      <span className="rp-xs">时间筛选字段</span>
+                      <span className="rp-xs">{t("field.timeField")}</span>
                     </Radio>
                     {draft.time_field === f.code && (
                       <Select
@@ -185,15 +186,15 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
                         value={draft.time_grain ?? "month"}
                         onChange={(g: TimeGrain) => setDraft((d) => ({ ...d, time_grain: g }))}
                         options={[
-                          { value: "month", label: "按月" },
-                          { value: "day", label: "按日" },
+                          { value: "month", label: t("filter.byMonth") },
+                          { value: "day", label: t("filter.byDay") },
                         ]}
                       />
                     )}
                   </span>
                 );
               return (
-                <Tooltip title={f.hidden ? "已隐藏" : "图表中可选"}>
+                <Tooltip title={f.hidden ? t("field.hidden") : t("field.selectable")}>
                   <Switch size="small" disabled={!editable} checked={!f.hidden} onChange={(v) => setField(f.code, { hidden: !v })} />
                 </Tooltip>
               );
@@ -203,13 +204,13 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
       />
       {draft.time_field == null && draft.fields.some((f) => f.kind === "time") && (
         <div className="rp-xs rp-muted" style={{ marginTop: 10 }}>
-          未设置时间筛选字段，看板的时间筛选不生效
+          {t("field.noTimeField")}
         </div>
       )}
       {ds.schema.added.length > 0 && (
         <div className="rp-panel" style={{ marginTop: 14, padding: 12 }}>
           <div className="rp-sm" style={{ marginBottom: 8 }}>
-            <b>新增字段</b>
+            <b>{t("field.new")}</b>
           </div>
           {ds.schema.added.map((col) => {
             const c = ds.schema.snapshot.find((x) => x.name === col);
@@ -221,10 +222,10 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
                 {manager && (
                   <>
                     <Button size="small" onClick={() => column(col, "accept")}>
-                      加入
+                      {t("field.include")}
                     </Button>
                     <Button size="small" type="text" onClick={() => column(col, "ignore")}>
-                      忽略
+                      {t("field.ignore")}
                     </Button>
                   </>
                 )}
@@ -235,11 +236,11 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
       )}
       {editable && dirty && (
         <div className="rp-savebar">
-          <span className="rp-sm">有未保存的修改</span>
+          <span className="rp-sm">{t("field.unsaved")}</span>
           <span className="rp-grow" />
-          <Button onClick={() => setDraft(draftOf(ds))}>放弃</Button>
+          <Button onClick={() => setDraft(draftOf(ds))}>{t("editor.discard")}</Button>
           <Button type="primary" loading={saving} onClick={save}>
-            保存
+            {t("common.save")}
           </Button>
         </div>
       )}
@@ -261,7 +262,7 @@ function DropFieldModal({ ds, code, onClose, onChange }: { ds: Dataset; code: st
     setBusy(true);
     try {
       onChange(await api.del(`/datasets/${ds.dataset_uuid}/fields/${encodeURIComponent(code!)}`, { version: ds.version }));
-      message.success("已删除");
+      message.success(t("common.deleted"));
       onClose();
     } catch (e) {
       message.error(errorText(e));
@@ -271,11 +272,11 @@ function DropFieldModal({ ds, code, onClose, onChange }: { ds: Dataset; code: st
   };
   return (
     <Modal
-      title={`删除字段「${field?.label ?? code}」？`}
+      title={t("field.confirmDelete", { label: field?.label ?? code })}
       open={!!code}
       onCancel={onClose}
       onOk={drop}
-      okText="删除"
+      okText={t("common.delete")}
       okButtonProps={{ danger: true, loading: busy, disabled: isLoading }}
       destroyOnHidden
     >
@@ -284,24 +285,24 @@ function DropFieldModal({ ds, code, onClose, onChange }: { ds: Dataset; code: st
       ) : (
         <>
           <p className="rp-sm">
-            <b>同时删除的指标</b>：{data.metrics.length ? data.metrics.map((m) => m.name).join("、") : "无"}
+            <Rich>{t.rich("field.metricsDeleted", { b: (said) => <b>{said}</b>, metrics: data.metrics.length ? data.metrics.map((m) => m.name).join(t("common.listSeparator")) : t("common.none") })}</Rich>
           </p>
           <div className="rp-sm">
-            <b>受影响的图表</b>
+            <b>{t("field.chartsAffected")}</b>
             {data.charts.length === 0 ? (
-              "：无"
+              t("field.noCharts")
             ) : (
               <ul style={{ margin: "6px 0", paddingLeft: 18 }}>
                 {data.charts.map((c) => (
                   <li key={c.chart_uuid}>
-                    {c.dashboard_name} · {c.title} <span className="rp-xs rp-muted">（{c.owner_name}，{c.status === "published" ? "已发布" : "草稿"}）</span>
+                    {c.dashboard_name} · {c.title} <span className="rp-xs rp-muted">{t("field.chartOwner", { owner: c.owner_name, status: c.status === "published" ? t("dashboard.published") : t("common.draft") })}</span>
                   </li>
                 ))}
               </ul>
             )}
           </div>
           {data.charts.length > 0 && (
-            <Alert type="warning" showIcon message="受影响的图表需要由负责人调整" />
+            <Alert type="warning" showIcon message={t("field.ownersMustFix")} />
           )}
         </>
       )}
@@ -314,14 +315,14 @@ export function MetricsTab({ ds, manager, onChange }: { ds: Dataset; manager: bo
   const [editing, setEditing] = useState<DatasetMetric | "new" | null>(null);
   const remove = (m: DatasetMetric) =>
     modal.confirm({
-      title: `删除「${m.name}」？`,
-      content: "使用该指标的图表将无法显示。",
-      okText: "删除",
+      title: t("common.confirmDelete", { name: m.name }),
+      content: t("metric.deleteEffect"),
+      okText: t("common.delete"),
       okButtonProps: { danger: true },
       onOk: async () => {
         try {
           onChange(await api.del(`/datasets/${ds.dataset_uuid}/metrics/${m.metric_uuid}`, { version: ds.version }));
-          message.success("已删除");
+          message.success(t("common.deleted"));
         } catch (e) {
           message.error(errorText(e));
         }
@@ -333,18 +334,18 @@ export function MetricsTab({ ds, manager, onChange }: { ds: Dataset; manager: bo
         <ListToolbar
           extra={
             <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setEditing("new")}>
-              新建指标
+              {t("metric.new")}
             </Button>
           }
         />
       )}
       <DataTable<DatasetMetric>
         rowKey="metric_uuid"
-        empty="暂无指标"
+        empty={t("metric.none")}
         dataSource={ds.metrics}
         columns={[
           {
-            title: "指标",
+            title: t("dataset.metric"),
             width: 180,
             render: (_, m) => (
               <span className="rp-row" style={{ gap: 6 }}>
@@ -353,21 +354,21 @@ export function MetricsTab({ ds, manager, onChange }: { ds: Dataset; manager: bo
               </span>
             ),
           },
-          { title: "数据类型", width: 90, render: (_, m) => <span className="rp-sm">{TYPE_TEXT[m.data_type]}</span> },
+          { title: t("metric.dataType"), width: 90, render: (_, m) => <span className="rp-sm">{TYPE_TEXT[m.data_type]}</span> },
           {
-            title: ds.source === "promql" ? "PromQL" : "表达式",
+            title: ds.source === "promql" ? "PromQL" : t("metric.expression"),
             render: (_, m) => (
               <>
                 <span className="rp-mono rp-sm" style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{m.display}</span>
                 {m.error && (
                   <div className="rp-xs rp-warn-text">
-                    <Icon name="warn" size={12} /> 计算失败：{m.error}
+                    <Icon name="warn" size={12} /> {t("metric.failed", { error: m.error })}
                   </div>
                 )}
                 {m.warnings.map((w) => (
                   <div key={w} className="rp-xs rp-muted">
                     <span className="rp-pill" data-tone="warn" style={{ fontSize: 11 }}>
-                      注意
+                      {t("metric.warning")}
                     </span>{" "}
                     {w}
                   </div>
@@ -375,16 +376,16 @@ export function MetricsTab({ ds, manager, onChange }: { ds: Dataset; manager: bo
               </>
             ),
           },
-          { title: "描述", render: (_, m) => <span className="rp-xs rp-muted">{m.description}</span> },
+          { title: t("common.description"), render: (_, m) => <span className="rp-xs rp-muted">{m.description}</span> },
           {
-            title: "操作",
+            title: t("common.actions"),
             width: 120,
             render: (_, m) =>
               manager ? (
                 <RowActions
                   items={[
-                    { key: "edit", label: "编辑", primary: true, onClick: () => setEditing(m) },
-                    { key: "delete", label: "删除", danger: true, onClick: () => remove(m) },
+                    { key: "edit", label: t("common.edit"), primary: true, onClick: () => setEditing(m) },
+                    { key: "delete", label: t("common.delete"), danger: true, onClick: () => remove(m) },
                   ]}
                 />
               ) : null,
@@ -420,7 +421,7 @@ export function PreviewTab({ ds }: { ds: Dataset }) {
         <FailureView
           failure={{
             code: "NO_PERMISSION",
-            message: `「${ds.name}」是私有数据集，请联系管理员授权`,
+            message: t("dataset.privateNote", { name: ds.name }),
             details: {},
           }}
         />
@@ -438,9 +439,9 @@ export function PreviewTab({ ds }: { ds: Dataset }) {
   return (
     <>
       <div className="rp-row" style={{ marginBottom: 10 }}>
-        <span className="rp-xs rp-muted rp-grow">前 50 行</span>
+        <span className="rp-xs rp-muted rp-grow">{t("dataset.first50")}</span>
         <Button size="small" icon={<Icon name="refresh" size={13} />} loading={isFetching} onClick={() => refetch()}>
-          刷新
+          {t("common.refresh")}
         </Button>
       </div>
       <DataTable
@@ -469,13 +470,13 @@ export function AccessTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
   const { message, modal } = App.useApp();
   const switchTo = (v: "public" | "private") =>
     modal.confirm({
-      title: v === "public" ? "设为公开？" : "设为私有？",
-      content: v === "public" ? "所有人都将可以查看数据，现有授权会被清除。" : "只有被授权的人可以查看数据。",
-      okText: "确定",
+      title: v === "public" ? t("dataset.makePublic") : t("dataset.makePrivate"),
+      content: v === "public" ? t("dataset.publicEffect") : t("dataset.privateEffect"),
+      okText: t("common.ok"),
       onOk: async () => {
         try {
           onChange(await api.put(`/datasets/${ds.dataset_uuid}/visibility`, { visibility: v, version: ds.version }));
-          message.success(v === "public" ? "已设为公开" : "已设为私有");
+          message.success(v === "public" ? t("dataset.nowPublic") : t("dataset.nowPrivate"));
         } catch (e) {
           message.error(errorText(e));
         }
@@ -488,7 +489,7 @@ export function AccessTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
           type="warning"
           showIcon
           style={{ marginBottom: 16 }}
-          message={`无查看权限${ds.owner_name ? `，请联系 ${ds.owner_name} 授权` : ""}`}
+          message={t("dataset.noAccessAsk", { more: ds.owner_name ? t("dataset.askOwner", { name: ds.owner_name }) : "" })}
         />
       )}
       <Radio.Group
@@ -498,17 +499,17 @@ export function AccessTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
         style={{ display: "flex", flexDirection: "column", gap: 14 }}
       >
         <Radio value="public">
-          <b>公开</b>
-          <div className="rp-xs rp-muted">所有人可查看数据</div>
+          <b>{t("dataset.public")}</b>
+          <div className="rp-xs rp-muted">{t("dataset.publicNote")}</div>
         </Radio>
         <Radio value="private">
-          <b>私有</b>
-          <div className="rp-xs rp-muted">仅被授权的人可查看数据</div>
+          <b>{t("dataset.private")}</b>
+          <div className="rp-xs rp-muted">{t("dataset.privateNoteShort")}</div>
         </Radio>
       </Radio.Group>
       {ds.visibility === "private" && manager && (
         <a href={UC_DATA_PERM} target="_blank" rel="noreferrer" className="rp-row rp-sm" style={{ marginTop: 18, gap: 4 }}>
-          在用户中心管理授权
+          {t("dataset.manageGrants")}
           <Icon name="right" size={13} />
         </a>
       )}
@@ -525,23 +526,23 @@ export function UsageTab({ ds }: { ds: Dataset }) {
       loading={isLoading}
       error={error}
       onRetry={() => void refetch()}
-      empty="暂无图表使用该数据集"
+      empty={t("dataset.noCharts")}
       pagination={paging.pagination(data?.total)}
       dataSource={data?.items}
       columns={[
-        { title: "图表", dataIndex: "title" },
+        { title: t("dataset.chart"), dataIndex: "title" },
         {
-          title: "看板",
+          title: t("dashboard.one"),
           render: (_, u) =>
             u.dashboard_uuid ? <Link href={`/dashboards/${u.dashboard_uuid}`}>{u.dashboard_name}</Link> : <span className="rp-muted">{u.dashboard_name}</span>,
         },
-        { title: "负责人", dataIndex: "owner_name", width: 120 },
+        { title: t("dashboard.owner"), dataIndex: "owner_name", width: 120 },
         {
-          title: "状态",
+          title: t("common.status"),
           width: 90,
           render: (_, u) => (
             <span className="rp-pill" data-tone={u.status === "published" ? "ok" : undefined}>
-              {u.status === "published" ? "已发布" : "草稿"}
+              {u.status === "published" ? t("dashboard.published") : t("common.draft")}
             </span>
           ),
         },

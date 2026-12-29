@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from ...auth.principal import Principal
 from ...db.models import Credential, KeyRegistration
 from ...errors import Conflict, NotFound
+from ...i18n import t
 from ...outbound import CallIdentity, use_identity
 from ...settings import Settings
 from ..kinds import CredentialKind, Slot
@@ -76,7 +77,7 @@ class RepoAccounts:
     @property
     def client(self) -> CodeRepoClient:
         if self._client is None:
-            raise RepoNotConnected("还没有接入代码仓库")
+            raise RepoNotConnected(t("repo.notConnected"))
         return self._client
 
     @property
@@ -105,7 +106,7 @@ class RepoAccounts:
         out = []
         for instance_id in dict.fromkeys(wanted):
             if (inst := found.get(instance_id)) is None:
-                raise NotFound("代码仓库里没有这个实例", instance_id=instance_id)
+                raise NotFound(t("repo.noInstance"), instance_id=instance_id)
             out.append(inst)
         return out
 
@@ -118,16 +119,14 @@ class RepoAccounts:
         username: str | None = None,
     ) -> tuple[RepoAccount, Credential, KeyRegistration]:
         if owner.kind is not OwnerKind.AGENT:
-            raise Conflict("人的代码仓库账号要找代码仓库管理员创建")
+            raise Conflict(t("repo.personAccount"))
         await self.store.require(principal, owner)
         [inst] = await self._instances([instance_id])
         endpoint = _require_endpoint(inst)
         if not inst.can_create:
-            raise Conflict(
-                f"{inst.name} 不能用接口建账号：请先手工注册一个机器人账号，再请管理员邀请"
-            )
+            raise Conflict(t("repo.cantCreateAccount", inst_name=inst.name))
         if not inst.healthy:
-            raise Conflict(f"{inst.name} 现在连接失败，暂时建不了账号")
+            raise Conflict(t("repo.instanceDown", inst_name=inst.name))
         account = await self.client.create_account(owner.uuid, instance_id, username)
         row = await self._key_at(owner, endpoint)
         if row is None:
@@ -159,19 +158,17 @@ class RepoAccounts:
     ) -> list[KeyRegistration]:
         row = await self.store.get(principal, credential_uuid)
         if row.kind != CredentialKind.SSH:
-            raise Conflict("只有 SSH 密钥能登记到代码仓库账号")
+            raise Conflict(t("repo.sshOnly"))
         if row.owner_kind == OwnerKind.TENANT:
-            raise Conflict("共享凭据不登记到个人账号")
+            raise Conflict(t("repo.sharedNotAdded"))
         instances = await self._instances(instance_ids)
         slots = (await self.store.slots([row]))[row.credential_uuid]
         for inst in instances:
             endpoint = _require_endpoint(inst)
             if Slot.ssh(endpoint).text not in slots:
-                raise Conflict(
-                    f"这把密钥没有用于 {inst.name}（{endpoint}）：先在「用于哪些网站」里选上它"
-                )
+                raise Conflict(t("repo.keyNotForSite", inst_name=inst.name, endpoint=endpoint))
             if not inst.can_manage_keys:
-                raise Conflict(f"{inst.name} 不能代管公钥：请在它的网页设置里自己添加")
+                raise Conflict(t("repo.cantManageKeys", inst_name=inst.name))
         key = _Key.of(row)
         kept = {
             r.instance_id: r
@@ -189,7 +186,7 @@ class RepoAccounts:
         for inst in todo:
             if inst.instance_id not in accounts:
                 raise Conflict(
-                    f"还没有 {inst.name} 的账号：先关联或创建账号", instance_id=inst.instance_id
+                    t("repo.noAccount", inst_name=inst.name), instance_id=inst.instance_id
                 )
         # 逐个：每个实例都是另一个代码平台，各记各的结果；一次最多 8 个（CredentialIn.register）
         for inst in todo:
@@ -244,7 +241,7 @@ class RepoAccounts:
         cred = await self.store.get(principal, credential_uuid)
         row = await self._repo.get(registration_uuid)
         if row is None or row.credential_uuid != cred.credential_uuid:
-            raise NotFound("没有这条登记")
+            raise NotFound(t("repo.noRegistration"))
         return cred, row
 
     async def retry(
@@ -300,7 +297,7 @@ class RepoAccounts:
             await self._repo.remove(row)
             return True
         if self._client is None:
-            row.delete_pending("还没有接入代码仓库")
+            row.delete_pending(t("repo.notConnected"))
             await self._repo.flush()
             return False
         try:
@@ -322,7 +319,7 @@ class RepoAccounts:
 def _require_endpoint(inst: RepoInstance) -> SshEndpoint:
     endpoint = inst.endpoint
     if endpoint is None:
-        raise Conflict(f"{inst.name} 没有 SSH 地址：请代码仓库管理员测试一次连接")
+        raise Conflict(t("repo.noSshAddress", inst_name=inst.name))
     return endpoint
 
 

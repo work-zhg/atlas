@@ -4,21 +4,23 @@ import type { MeOut } from "@atlas/api-types/message";
 import { ConsoleFrame, type ConsoleMenu } from "@atlas/shell-ui";
 import type { ReactNode } from "react";
 
-const MINE: ConsoleMenu = { label: "我的渠道账号", icon: "user", pages: [{ href: "/", label: "我的渠道账号", icon: "user" }] };
+import { t } from "@/i18n";
+
+const MINE: ConsoleMenu = { label: t("my.title"), icon: "user", pages: [{ href: "/", label: t("my.title"), icon: "user" }] };
 
 const MANAGED: ConsoleMenu = {
-  label: "消息管理",
+  label: t("shell.manage"),
   icon: "chat",
   pages: [
-    { href: "/bots", label: "机器人", icon: "bot" },
-    { href: "/records", label: "消息记录", icon: "chat" },
-    { href: "/matches", label: "账号匹配", icon: "users" },
+    { href: "/bots", label: t("common.bots"), icon: "bot" },
+    { href: "/records", label: t("bot.records"), icon: "chat" },
+    { href: "/matches", label: t("bot.matches"), icon: "users" },
   ],
 };
 
 export function Shell({ me, children }: { me: MeOut; children: ReactNode }) {
   return (
-    <ConsoleFrame app="message" title="消息服务" icon="chat" home={{ href: "/" }} menus={me.manager ? [MINE, MANAGED] : [MINE]} user={{ name: me.name }}>
+    <ConsoleFrame app="message" title={t("common.messaging")} icon="chat" home={{ href: "/" }} menus={me.manager ? [MINE, MANAGED] : [MINE]} user={{ name: me.name }}>
       {children}
     </ConsoleFrame>
   );

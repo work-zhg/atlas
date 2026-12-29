@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from uuid import UUID, uuid4
 
+from atlas_base import current_locale
 from atlas_engine.runtime.translator import extract_text
 from atlas_redis import RedisClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,6 +13,7 @@ from ..db.models import Run
 from ..domain.references import ReferenceBlocks
 from ..domain.run_executor import RunExecutor
 from ..errors import Conflict, InvalidApprovalMode, InvalidModelChoice, NotFound
+from ..i18n import t
 from ..repositories.agent import AgentRepository
 from ..repositories.continuation import ContinuationQueries
 from ..repositories.event_archive import EventArchive
@@ -36,7 +38,7 @@ def _to_out(run: Run) -> RunOut:
         status=run.status,  # type: ignore[arg-type]
         awaiting_user=run.awaiting_user,
         error_kind=run.error_kind,
-        error_message=run.error_message,
+        error_message=run.problem,
         last_seq=run.last_seq,
         input_tokens=run.input_tokens,
         output_tokens=run.output_tokens,
@@ -77,6 +79,7 @@ class RunService:
         initiator: UUID | None = None,
         auth_uid: UUID | None = None,
         agent_version_id: UUID | None = None,
+        timezone: str | None = None,
     ) -> RunAccepted:
         if idempotency_key:
             existing = await self._relay.lookup_idempotency(idempotency_key)
@@ -91,17 +94,20 @@ class RunService:
 
         found = await self._threads.get(thread_id)
         if found is None:
-            raise NotFound(f"会话 {thread_id} 不存在", thread_id=str(thread_id))
+            raise NotFound(t("chat.missingId", thread_id=thread_id), thread_id=str(thread_id))
         thread, agent = found
 
         agent_row = await self._agents.get(agent.agent_uuid)
         if agent_row is None or agent_row[0].current_version_uuid is None:
-            raise NotFound(f"智能体 {agent.agent_uuid} 无可用版本", agent_id=str(agent.agent_uuid))
+            raise NotFound(
+                t("agent.noUsableVersion", agent_uuid=agent.agent_uuid),
+                agent_id=str(agent.agent_uuid),
+            )
         version = agent_row[1]
         if agent_version_id is not None and agent_version_id != version.agent_version_uuid:
             override = await self._agents.version(agent_version_id)
             if override is None or override.agent_uuid != agent.agent_uuid:
-                raise NotFound("配置版本不存在", agent_version_id=str(agent_version_id))
+                raise NotFound(t("run.noVersion"), agent_version_id=str(agent_version_id))
             version = override
         auth_uid = AuthSubjectPolicy.auth_uid_for(agent_row[0], auth_uid or initiator)
         approval_mode = ApprovalModePolicy.resolve(
@@ -132,6 +138,8 @@ class RunService:
                 auth_uid=auth_uid,
                 auth_subject=agent_row[0].auth_subject,
                 approval_mode=approval_mode,
+                locale=current_locale(),
+                timezone=timezone,
             )
             await self._session.commit()
         except Exception:
@@ -147,12 +155,12 @@ class RunService:
     async def get(self, run_id: UUID) -> RunOut:
         run = await self._runs.get(run_id)
         if run is None:
-            raise NotFound(f"run {run_id} 不存在", run_id=str(run_id))
+            raise NotFound(t("run.missingId", run_id=run_id), run_id=str(run_id))
         return _to_out(run)
 
     async def trace(self, run_id: UUID) -> RunTraceOut:
         if await self._runs.get(run_id) is None:
-            raise NotFound(f"run {run_id} 不存在", run_id=str(run_id))
+            raise NotFound(t("run.missingId", run_id=run_id), run_id=str(run_id))
         rows = await self._events.archived_run_trace(run_id)
         return RunTraceOut(
             data=[
@@ -172,10 +180,10 @@ class RunService:
     async def cancel(self, run_id: UUID) -> RunOut:
         run = await self._runs.get(run_id)
         if run is None:
-            raise NotFound(f"run {run_id} 不存在", run_id=str(run_id))
+            raise NotFound(t("run.missingId", run_id=run_id), run_id=str(run_id))
         if run.status in _TERMINAL_STATUSES:
             if not await self._cancel_descendants(run_id):
-                raise Conflict(f"run 已处于终止状态 {run.status!r}", status=run.status)
+                raise Conflict(t("run.alreadyEnded", status=repr(run.status)), status=run.status)
             return _to_out(run)
         await self._executor.cancel(run_id)
 
@@ -204,9 +212,7 @@ def _model_for(spec: dict, requested: str | None) -> str | None:
 
     parsed = AgentSpecIn.model_validate(spec)
     if parsed.kind != "native":
-        raise InvalidModelChoice(
-            "CLI 智能体不能在对话里换模型，请到智能体配置里修改", model=requested
-        )
+        raise InvalidModelChoice(t("run.cliModel"), model=requested)
     return None if requested == parsed.model.model else requested
 
 
@@ -218,12 +224,12 @@ class ApprovalModePolicy:
         parsed = AgentSpecIn.model_validate(spec)
         if parsed.kind != "native":
             if requested is not None:
-                raise InvalidApprovalMode("acp 智能体的权限由 CLI 的权限模式决定，不支持审批模式")
+                raise InvalidApprovalMode(t("run.cliNoApproval"))
             return None
         approval = parsed.approval.to_engine()
         if requested is not None and requested not in approval.allowed_modes:
             raise InvalidApprovalMode(
-                "所选的审批模式不在该智能体允许的范围里",
+                t("run.modeNotAllowed"),
                 approval_mode=requested,
                 allowed=list(approval.allowed_modes),
             )

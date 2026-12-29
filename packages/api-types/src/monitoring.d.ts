@@ -1271,6 +1271,7 @@ export interface components {
             bot_uuid?: string | null;
             people?: string[];
             system_alerts?: components["schemas"]["SystemAlerts"];
+            locale?: string | null;
         };
         ChannelBotOut: {
             /** Format: uuid */
@@ -1293,6 +1294,7 @@ export interface components {
             bot: components["schemas"]["ChannelBotOut"] | null;
             people: components["schemas"]["PersonOut"][];
             system_alerts: components["schemas"]["SystemAlerts"];
+            locale: string;
             fixed: boolean;
             last_sent_at: string | null;
             failures: number;

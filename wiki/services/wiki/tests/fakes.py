@@ -57,6 +57,7 @@ class Person:
     can_access: bool = True
     can_create: bool = True
     dept: str | None = None
+    locale: str = "zh-CN"
 
 
 @dataclass
@@ -132,6 +133,8 @@ class FakeUserCenter:
                 "status": p.status,
                 "dept_id": p.dept,
                 "owner_id": None,
+                "locale": p.locale,
+                "timezone": "Asia/Shanghai",
             }
 
         def refused(code: str, status: int = 409) -> JSONResponse:

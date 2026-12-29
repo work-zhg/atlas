@@ -6,9 +6,11 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from atlas_base import localize
 from openpyxl import Workbook
 
 from ..access import Caller
+from ..i18n import t
 from ..query import QueryFailure, QueryService
 from .service import DashboardService
 
@@ -18,7 +20,7 @@ _BAD = re.compile(r"[\[\]:*?/\\]")
 
 
 def _sheet_name(title: str, used: set[str]) -> str:
-    base = _BAD.sub(" ", title).strip()[:28] or "图表"
+    base = _BAD.sub(" ", title).strip()[:28] or localize(t("chart.chart"))
     name, i = base, 2
     while name in used:
         name = f"{base[:26]}{i}"
@@ -44,22 +46,24 @@ class DataExport:
         used: set[str] = set()
         # 逐个：每张图是各自的一条统计 SQL，可能在不同的数据源上
         for bound, defn in await self._dashboards.bind_board(d, values, now):
-            ws = wb.create_sheet(_sheet_name(bound.title or "图表", used))
+            ws = wb.create_sheet(_sheet_name(localize(bound.title or t("chart.chart")), used))
             if defn is None:
-                ws.append(["数据集已被删除"])
+                ws.append([localize(t("dataset.deleted"))])
                 continue
             try:
                 result = await self._query.run(caller, bound.query, bound.conditions)
             except QueryFailure as exc:
-                ws.append([exc.message])
+                ws.append([localize(exc.message)])
                 continue
-            ws.append([c.label for c in result.columns])
+            ws.append([localize(c.label) for c in result.columns])
             for row in result.rows:
                 ws.append(row)
             if result.truncated:
-                ws.append([f"仅导出前 {result.limit} 行"])
+                ws.append([localize(t("export.truncated", count=result.limit))])
         if not d.charts:
-            wb.create_sheet("看板").append(["暂无图表"])
+            wb.create_sheet(localize(t("dashboard.dashboard"))).append(
+                [localize(t("dashboard.noCharts"))]
+            )
         buf = io.BytesIO()
         wb.save(buf)
-        return f"{d.name}.xlsx", buf.getvalue()
+        return f"{localize(d.shown)}.xlsx", buf.getvalue()

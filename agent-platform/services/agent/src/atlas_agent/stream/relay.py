@@ -99,7 +99,7 @@ class StreamEntry:
             event.seq,
             event.thread_seq,
             event.type.value,
-            event.model_dump_json(),
+            event.to_store(),
             event.source_seq,
         )
 
@@ -121,7 +121,7 @@ class StreamEntry:
     @staticmethod
     def parse(fields: Mapping[str, str], thread_id: UUID, entry_id: str) -> TraceEvent | None:
         try:
-            event = TraceEvent.model_validate_json(fields["payload"])
+            event = TraceEvent.from_store(fields["payload"])
             source_seq = fields.get("source_seq")
             return event.received_at(int(source_seq)) if source_seq else event
         except Exception:

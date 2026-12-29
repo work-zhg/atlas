@@ -13,10 +13,11 @@ from math import ceil
 from typing import Any
 from uuid import UUID
 
-from atlas_base import uuid7
+from atlas_base import clipped, uuid7
 from atlas_lifecycle import Background
 from atlas_tenancy import TenantScope
 
+from ..i18n import t
 from ..shared.kernel import (
     Entry,
     ErrorCategory,
@@ -40,10 +41,10 @@ __all__ = ["Answer", "Attempt", "Call", "ErrorMapper", "Invocation", "Timeouts"]
 
 logger = logging.getLogger(__name__)
 
-MSG_BUSY = "模型繁忙，请稍后重试或换个模型"
-MSG_NO_ROUTE = "这个模型暂时用不了，请换个模型"
-MSG_UPSTREAM = "系统忙不过来了，请稍后再试"
-MSG_INTERRUPTED = "回答中断了，请重试"
+MSG_BUSY = t("call.busy")
+MSG_NO_ROUTE = t("call.unusable")
+MSG_UPSTREAM = t("common.systemBusy")
+MSG_INTERRUPTED = t("call.brokenOff")
 
 
 @dataclass(frozen=True)
@@ -82,7 +83,7 @@ class Attempt:
             "upstream_model": self.route.upstream_model,
             "path": self.path,
             "outcome": self.outcome,
-            "message": self.message[:300],
+            "message": clipped(self.message, 300),
             "ms": int((time.monotonic() - self.started) * 1000),
             "first_content_ms": self.first_content_ms,
         }
@@ -149,7 +150,7 @@ class ErrorMapper:
             return GatewayError(
                 ErrorCategory.NO_ROUTE,
                 MSG_NO_ROUTE,
-                detail=f"模型 {model} 没有配置线路",
+                detail=t("call.noRoutes", model=model),
                 no_retry=True,
             )
         if not failures:
@@ -159,12 +160,12 @@ class ErrorMapper:
                     MSG_BUSY,
                     no_retry=True,
                     retry_after_s=cooling_retry_after_s,
-                    detail="全部可用线路都在限流冷却中（半开保护拦截并发重试）",
+                    detail=t("call.allCooling"),
                 )
             return GatewayError(
                 ErrorCategory.NO_ROUTE,
                 MSG_NO_ROUTE,
-                detail="线路的账号都停用或异常（余额不足、密钥失效）",
+                detail=t("call.accountsDown"),
                 no_retry=True,
             )
         kinds = {a.outcome for a in failures}
@@ -199,7 +200,7 @@ class ErrorMapper:
             )
         return GatewayError(
             ErrorCategory.BAD_REQUEST,
-            message or "请求有误（上游拒绝）",
+            message or t("call.upstreamRejected"),
             upstream_body=failure.body,
             detail=failure.message,
         )
@@ -240,7 +241,7 @@ class StreamCommitPump:
                     left = deadline - time.monotonic()
                     if left <= 0:
                         self.failure = UpstreamFailure(
-                            FailureKind.OVERLOADED, "等不到第一段内容（超时）", timeout=True
+                            FailureKind.OVERLOADED, t("call.firstContentTimeout"), timeout=True
                         )
                         break
                     done, _ = await asyncio.wait({task}, timeout=min(self._t.keepalive_s, left))
@@ -254,14 +255,14 @@ class StreamCommitPump:
             try:
                 piece: Piece = task.result()
             except StopAsyncIteration:
-                self.failure = UpstreamFailure(FailureKind.OVERLOADED, "上游没给任何内容就结束了")
+                self.failure = UpstreamFailure(FailureKind.OVERLOADED, t("call.emptyAnswer"))
                 break
             except UpstreamError as exc:
                 self.failure = exc.failure
                 break
             except Exception as exc:
                 self.failure = UpstreamFailure(
-                    FailureKind.OVERLOADED, f"读上游的回答时出错：{exc!r}"
+                    FailureKind.OVERLOADED, t("call.readFailed", problem=repr(exc))
                 )
                 break
             if piece.info.failure is not None:
@@ -293,23 +294,21 @@ class StreamCommitPump:
                 if not task.done():
                     task.cancel()
             if timed_out:
-                self.error = ErrorMapper.interrupted(
-                    f"两段之间超过 {self._t.idle_s:.0f} 秒没有新内容"
-                )
+                self.error = ErrorMapper.interrupted(t("call.stalled", count=round(self._t.idle_s)))
                 break
             try:
                 piece = task.result()
             except StopAsyncIteration:
                 break
             except Exception as exc:
-                self.error = ErrorMapper.interrupted(f"读上游的回答时出错：{exc!r}")
+                self.error = ErrorMapper.interrupted(t("call.readFailed", problem=repr(exc)))
                 break
             self._absorb(piece)
             if piece.info.failure is not None:
                 self.error = ErrorMapper.interrupted(piece.info.failure.message)
                 if piece.data:
                     yield piece.data
-                    self.error.detail += "（已转给调用方）"
+                    self.error.detail = t("call.passedOn", detail=self.error.detail)
                     self._call.error, self._call.status = self.error, "interrupted"
                     self.error = None
                 break
@@ -507,14 +506,14 @@ class Invocation:
             completed = True
         except asyncio.CancelledError:
             call.status = "interrupted"
-            call.error = ErrorMapper.interrupted("调用方断开了")
+            call.error = ErrorMapper.interrupted(t("call.callerLeft"))
             raise
         except GatewayError as err:
             call.error, call.status = err, "error"
             raise
         finally:
             if not completed and call.error is None:
-                call.error = ErrorMapper.interrupted("调用方断开了")
+                call.error = ErrorMapper.interrupted(t("call.callerLeft"))
                 call.status = "interrupted" if call.committed else "error"
             if upstream is not None:
                 try:
@@ -646,14 +645,14 @@ def _notes(call: Call) -> dict[str, Any]:
         if last.dropped:
             notes["dropped"] = last.dropped
     if call.error is not None and call.error.detail:
-        notes["error"] = call.error.detail[:500]
+        notes["error"] = clipped(call.error.detail, 500)
     return notes
 
 
 def _failure_of(exc: Exception) -> UpstreamFailure:
     if isinstance(exc, UpstreamError):
         return exc.failure
-    return UpstreamFailure(FailureKind.OVERLOADED, "等不到上游的回答（超时）", timeout=True)
+    return UpstreamFailure(FailureKind.OVERLOADED, t("call.upstreamTimeout"), timeout=True)
 
 
 def _stream_headers() -> dict[str, str]:

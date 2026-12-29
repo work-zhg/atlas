@@ -6,6 +6,7 @@ import { Button, Result, Spin } from "antd";
 import { usePathname } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 
+import { t } from "@/i18n";
 import { useMe } from "@/lib/session";
 
 const PUBLIC = ["/login"];
@@ -26,11 +27,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return (
       <Result
         status="warning"
-        title="暂时连不上 Atlas 服务"
+        title={t("app.unreachable")}
         subTitle={errorText(error)}
         extra={
           <Button type="primary" loading={isFetching} onClick={() => void refetch()}>
-            重试
+            {t("common.retry")}
           </Button>
         }
         style={{ margin: "80px auto" }}

@@ -4,9 +4,11 @@ import posixpath
 import re
 from typing import Any, Protocol
 
+from atlas_base import localize
 from pydantic import SecretStr
 
 from ...errors import AppError
+from ...i18n import t
 from ..sites.values import Site
 from .openssh import OpenSshPrivateKey
 from .values import CredentialKind, Current, DeliveryRoute, Draft, Slot, Validated
@@ -41,19 +43,19 @@ class KindRule(Protocol):
 def _name(raw: str | None, current: Current | None, *, default: str = "") -> str:
     name = " ".join((raw if raw is not None else (current.name if current else default)).split())
     if not name:
-        raise InvalidCredential("名称要填")
+        raise InvalidCredential(t("credential.nameRequired"))
     if len(name) > _NAME_MAX:
-        raise InvalidCredential(f"名称最多 {_NAME_MAX} 个字")
+        raise InvalidCredential(t("credential.nameTooLong", name_max=_NAME_MAX))
     return name
 
 
 def _sites(draft: Draft, current: Current | None) -> tuple[Site, ...] | None:
     if draft.sites is None:
         if current is None:
-            raise InvalidCredential("至少选一个网站")
+            raise InvalidCredential(t("credential.siteRequired"))
         return None
     if not draft.sites:
-        raise InvalidCredential("至少选一个网站")
+        raise InvalidCredential(t("credential.siteRequired"))
     return tuple({s.ref: s for s in draft.sites}.values())
 
 
@@ -61,7 +63,7 @@ def _secret(draft: Draft, current: Current | None, what: str) -> SecretStr | Non
     if draft.secret is not None and draft.secret.get_secret_value().strip():
         return draft.secret
     if current is None:
-        raise InvalidCredential(f"{what}要填")
+        raise InvalidCredential(t("credential.required", what=what))
     return None
 
 
@@ -73,7 +75,7 @@ def _tail(secret: SecretStr) -> str:
 def _single_line(secret: SecretStr, what: str) -> SecretStr:
     value = secret.get_secret_value().strip()
     if any(ch in value for ch in "\r\n\x00"):
-        raise InvalidCredential(f"{what}只能是一行")
+        raise InvalidCredential(t("credential.oneLine", what=what))
     return SecretStr(value)
 
 
@@ -81,7 +83,7 @@ def _http_slots(sites: tuple[Site, ...]) -> tuple[Slot, ...]:
     slots: dict[str, Slot] = {}
     for site in sites:
         if not site.http_hosts:
-            raise InvalidCredential(f"{site.name} 没有网址，令牌和账号密码用不了它")
+            raise InvalidCredential(t("credential.siteNoUrl", site_name=site.name))
         for host in site.http_hosts:
             slots.setdefault(host, Slot.http(host))
     return tuple(slots.values())
@@ -94,7 +96,7 @@ class SshKeyRule:
         sites = _sites(draft, current)
         if current is not None:
             if draft.secret is not None:
-                raise InvalidCredential("SSH 密钥不能改私钥：删掉重新添加，或者更换平台生成的密钥")
+                raise InvalidCredential(t("credential.cantChangeKey"))
             return Validated(
                 name=_name(draft.name, current),
                 public={},
@@ -102,7 +104,7 @@ class SshKeyRule:
                 sites=tuple(s.ref for s in sites) if sites is not None else None,
             )
         if draft.secret is None:
-            raise InvalidCredential("请粘贴私钥")
+            raise InvalidCredential(t("key.paste"))
         key = OpenSshPrivateKey.parse(draft.secret.get_secret_value(), draft.passphrase)
         assert sites is not None
         return self.of_key(key, sites, name=draft.name, source="import")
@@ -110,7 +112,7 @@ class SshKeyRule:
     def of_key(
         self, key: OpenSshPrivateKey, sites: tuple[Site, ...], *, name: str | None, source: str
     ) -> Validated:
-        default = key.comment or f"{key.key_type} 密钥"
+        default = key.comment or localize(t("credential.keyName", key_type=key.key_type))
         return Validated(
             name=_name(name or None, None, default=default),
             public={
@@ -129,7 +131,7 @@ class SshKeyRule:
         slots: dict[str, Slot] = {}
         for site in sites:
             if site.ssh is None:
-                raise InvalidCredential(f"{site.name} 没有 SSH 地址，SSH 密钥用不了它")
+                raise InvalidCredential(t("credential.siteNoSsh", site_name=site.name))
             slot = Slot.ssh(site.ssh)
             slots.setdefault(slot.text, slot)
         return tuple(slots.values())
@@ -160,10 +162,10 @@ class TokenRule:
 
     def validate(self, draft: Draft, current: Current | None) -> Validated:
         sites = _sites(draft, current)
-        secret = _secret(draft, current, "令牌")
+        secret = _secret(draft, current, t("credential.token"))
         public: dict[str, Any] = {}
         if secret is not None:
-            secret = _single_line(secret, "令牌")
+            secret = _single_line(secret, t("credential.token"))
             public["tail"] = _tail(secret)
         if sites is not None:
             public["code_hosts"] = {
@@ -191,18 +193,18 @@ class TokenRule:
         old = current.public if current else {}
         how = draft.how or old.get("how") or "bearer"
         if how not in _HOWS:
-            raise InvalidCredential("带法只能是 Bearer、用户名加令牌、自定义请求头")
+            raise InvalidCredential(t("credential.badHow"))
         out: dict[str, Any] = {"how": how, "username": None, "header": None}
         if how == "basic":
             username = (draft.username if draft.username is not None else old.get("username")) or ""
             if not username.strip() or ":" in username:
-                raise InvalidCredential("用户名加令牌：要填用户名（不能带冒号）")
+                raise InvalidCredential(t("credential.tokenUsername"))
             out["username"] = username.strip()
         if how == "header":
             header = (draft.header if draft.header is not None else old.get("header")) or ""
             header = header.strip()
             if not _HEADER.match(header) or header.lower() in _RESERVED_HEADERS:
-                raise InvalidCredential(f"请求头名不合法：{header!r}")
+                raise InvalidCredential(t("credential.badHeader", header=repr(header)))
             out["header"] = header
         return out
 
@@ -213,15 +215,15 @@ class PasswordRule:
     def validate(self, draft: Draft, current: Current | None) -> Validated:
         sites = _sites(draft, current)
         if sites is not None and len(sites) != 1:
-            raise InvalidCredential("账号密码只能用于一个网站")
-        secret = _secret(draft, current, "密码")
+            raise InvalidCredential(t("credential.passwordOneSite"))
+        secret = _secret(draft, current, t("credential.password"))
         if secret is not None:
-            secret = _single_line(secret, "密码")
+            secret = _single_line(secret, t("credential.password"))
         old = current.public if current else {}
         username = (draft.username if draft.username is not None else old.get("username")) or ""
         username = username.strip()
         if not username or ":" in username:
-            raise InvalidCredential("要填用户名（不能带冒号）")
+            raise InvalidCredential(t("credential.usernameRequired"))
         return Validated(
             name=_name(draft.name, current),
             public={"username": username},
@@ -275,9 +277,9 @@ class EnvRule:
     def validate(self, draft: Draft, current: Current | None) -> Validated:
         name = (draft.name if draft.name is not None else (current.name if current else "")).strip()
         if not _ENV_NAME.match(name):
-            raise InvalidCredential("变量名只能用大写字母、数字和下划线，且不以数字开头")
+            raise InvalidCredential(t("credential.badVariable"))
         if name in _RESERVED_ENV or name.startswith(_RESERVED_ENV_PREFIXES):
-            raise InvalidCredential(f"{name} 是系统或平台自己的变量，不能在这里设")
+            raise InvalidCredential(t("credential.reservedVariable", name=name))
         old = current.public if current else {}
         was_secret = bool(old.get("secret"))
         secret_flag = draft.secret_flag
@@ -285,18 +287,18 @@ class EnvRule:
             secret_flag = was_secret if current else guess_secret(name)
         value = draft.secret.get_secret_value() if draft.secret is not None else None
         if value is None and current is None:
-            raise InvalidCredential("值要填")
+            raise InvalidCredential(t("credential.valueRequired"))
         if value is None and not secret_flag and was_secret:
-            raise InvalidCredential("改成非机密要重新填值")
+            raise InvalidCredential(t("credential.reenterValue"))
         if value is None and secret_flag and not was_secret:
             value = str(old.get("value") or "")
         if value is not None:
             if len(value.encode()) > _ENV_VALUE_MAX:
-                raise InvalidCredential("值太长（最多 32 KB）")
+                raise InvalidCredential(t("credential.valueTooLong"))
             if "\x00" in value:
-                raise InvalidCredential("值里不能有 NUL 字符")
+                raise InvalidCredential(t("credential.valueNul"))
             if "'" in value and "$" in value:
-                raise InvalidCredential("值里不能同时有单引号和 $（写不进命令环境）")
+                raise InvalidCredential(t("credential.valueQuotes"))
         public: dict[str, Any] = {"secret": secret_flag}
         if secret_flag:
             public["value"] = None
@@ -320,19 +322,19 @@ _FILE_MAX = 64 * 1024
 def normalize_path(raw: str) -> str:
     path = (raw or "").strip()
     if not path.startswith("~/"):
-        raise InvalidCredential("路径要以 ~/ 开头")
+        raise InvalidCredential(t("credential.pathHome"))
     rest = path[2:]
     if not rest or rest.endswith("/") or "\x00" in rest or "\n" in rest:
-        raise InvalidCredential("路径不合法")
+        raise InvalidCredential(t("credential.badPath"))
     parts = rest.split("/")
     if any(p in ("", ".", "..") for p in parts):
-        raise InvalidCredential("路径里不能有 .、.. 或连续的 /")
+        raise InvalidCredential(t("credential.pathDots"))
     normal = "~/" + posixpath.normpath(rest)
     if len(normal) > 256:
-        raise InvalidCredential("路径太长")
+        raise InvalidCredential(t("credential.pathTooLong"))
     for reserved in _PLATFORM_PATHS:
         if normal == reserved or normal.startswith(reserved + "/"):
-            raise InvalidCredential(f"{reserved} 是平台自己用的目录，不能放文件")
+            raise InvalidCredential(t("credential.reservedFolder", reserved=reserved))
     return normal
 
 
@@ -343,13 +345,13 @@ class FileRule:
         path = normalize_path(
             draft.name if draft.name is not None else (current.name if current else "")
         )
-        secret = _secret(draft, current, "文件内容")
+        secret = _secret(draft, current, t("credential.fileContent"))
         old = current.public if current else {}
         public: dict[str, Any] = {"path": path}
         if secret is not None:
             content = secret.get_secret_value()
             if len(content.encode()) > _FILE_MAX:
-                raise InvalidCredential("文件太大（最多 64 KB）")
+                raise InvalidCredential(t("credential.fileTooLarge"))
             public["lines"] = len(content.splitlines())
         note = draft.note if draft.note is not None else old.get("note")
         public["note"] = " ".join((note or "").split())[:128] or None

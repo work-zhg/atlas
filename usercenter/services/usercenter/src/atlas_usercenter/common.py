@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .db.models import Credential, User
 from .errors import Invalid
+from .i18n import t
 from .states import PersonStatus, Status
 
 __all__ = [
@@ -64,9 +65,13 @@ class GrantedOut(TypedDict):
 def require_text(value: str | None, field: str, label: str, max_len: int) -> str:
     v = (value or "").strip()
     if not v:
-        raise Invalid("VALIDATION_FAILED", f"请填写{label}", field=field)
+        raise Invalid("VALIDATION_FAILED", t("form.required", label=label), field=field)
     if len(v) > max_len:
-        raise Invalid("VALIDATION_FAILED", f"{label}最多 {max_len} 个字符", field=field)
+        raise Invalid(
+            "VALIDATION_FAILED",
+            t("form.tooLong", label=label, max_len=max_len),
+            field=field,
+        )
     return v
 
 

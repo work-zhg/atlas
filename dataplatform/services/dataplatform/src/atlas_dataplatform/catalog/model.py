@@ -3,11 +3,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, time
 from enum import StrEnum
+from typing import Any
 from uuid import UUID
 
 from atlas_base import uuid7
 from atlas_dataexport import ReadMode, column_comment
-from atlas_servicekit import UTCDateTime, UUIDType
+from atlas_servicekit import JSONTypeNullable, SpokenText, UTCDateTime, UUIDType
 from sqlalchemy import Boolean, Index, Integer, Text, Time
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -107,6 +108,8 @@ class DataSource(Timestamps, Base):
     password_kms: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False, default=SourceStatus.OK.value)
     status_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status_reason_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable)
+    problem = SpokenText("status_reason", "status_reason_text")
     checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
 

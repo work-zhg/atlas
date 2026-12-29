@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..access import Level
 from ..accounts import AccountRepository
 from ..errors import CodeRepoError, Conflict, Forbidden, Invalid, NotFound
+from ..i18n import t
 from ..instances import (
     FileHost,
     HostFactory,
@@ -78,11 +79,11 @@ class Adoption:
         for instance in await self.instances.list():
             if instance.host_kind is not HostKind.GITEA:
                 label = instance.host_kind.label
-                notices.append(f"「{instance.name}」是 {label}，暂不支持选用上面的仓库")
+                notices.append(t("adopt.unsupported", instance=instance.title, label=label))
                 continue
             account = await self.accounts.by_subject(instance.instance_uuid, uid)
             if account is None:
-                notices.append(f"「{instance.name}」上没有关联你的账号，请联系代码仓库管理员关联")
+                notices.append(t("adopt.noAccount", instance=instance.title))
                 continue
             try:
                 host = await self._factory.files(instance)
@@ -91,7 +92,7 @@ class Adoption:
                 )
             except CodeRepoError as exc:
                 logger.warning("列 %s 的仓库没成：%s", instance.name, exc.message)
-                notices.append(f"「{instance.name}」暂时连接不上")
+                notices.append(t("adopt.unreachable", instance=instance.title))
                 continue
             used = await self.rows.by_remotes(
                 instance.instance_uuid, [p.ref.id for p in found.items]
@@ -124,14 +125,14 @@ class Adoption:
         instance, host = await self._reach(instance_uuid)
         if mine is not None:
             if (mine.instance_uuid, mine.remote_id) != (instance_uuid, remote_id):
-                raise Conflict("REPO_KEY_TAKEN", "这个编号已经登记了另一个仓库")
+                raise Conflict("REPO_KEY_TAKEN", t("adopt.keyTaken"))
             return await host.repo(remote_id)
         await self._require_owner(instance, host, ProjectRef(ProjectKind.PROJECT, remote_id), uid)
         repo = await host.repo(remote_id)
         if await self._too_many(host, repo):
             raise Invalid(
                 "REPO_TOO_LARGE",
-                f"仓库里的文件超过 {self._limits.max_files} 个，不能接入",
+                t("adopt.tooManyFiles", count=self._limits.max_files),
                 limit=self._limits.max_files,
             )
         row = ManagedRepo(
@@ -148,14 +149,14 @@ class Adoption:
             await self.session.commit()
         except IntegrityError as exc:
             await self.session.rollback()
-            raise Conflict("REPO_USED", "这个仓库已经被使用") from exc
+            raise Conflict("REPO_USED", t("adopt.taken")) from exc
         await self._pushes.subscribe(host, row)
         return repo
 
     async def _reach(self, instance_uuid: UUID) -> tuple[Instance, FileHost]:
         instance = await self.instances.get(instance_uuid)
         if instance is None:
-            raise NotFound("INSTANCE_NOT_FOUND", "没有接入过这个代码仓库，或者已经断开")
+            raise NotFound("INSTANCE_NOT_FOUND", t("adopt.missing"))
         return instance, await self._factory.files(instance)
 
     async def _require_owner(
@@ -164,7 +165,7 @@ class Adoption:
         account = await self.accounts.by_subject(instance.instance_uuid, uid)
         found = await host.member(ref, account.remote_user_id) if account is not None else None
         if found is None or level_of(instance.host_kind, found.role) < Level.OWNER:
-            raise Forbidden("NOT_REPO_OWNER", "只有仓库的 Owner 能接入它")
+            raise Forbidden("NOT_REPO_OWNER", t("adopt.ownerOnly"))
 
     async def _too_many(self, host: FileHost, repo: HostRepo) -> bool:
         head = None if repo.empty else await host.head(repo.path, repo.default_branch)

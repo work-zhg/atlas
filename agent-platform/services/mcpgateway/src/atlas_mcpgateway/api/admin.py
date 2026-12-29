@@ -13,6 +13,7 @@ from ..access.key_access import KeyAccess
 from ..catalog.service import NewTool, ServiceCatalog
 from ..db.models import AnyService, ApiKey, KeyStatus, KeyType
 from ..errors import Conflict, Forbidden, Invalid, NotFound, Unavailable
+from ..i18n import t
 from ..invocation.rejection import Rejection
 from ..keys.service import ApiKeys
 from ..upstream import UpstreamUnavailable
@@ -100,7 +101,7 @@ def _descriptor(raw: str | None) -> bytes | None:
     try:
         return base64.b64decode(raw, validate=True)
     except ValueError as exc:
-        raise Invalid("描述文件不是 base64 编码的 FileDescriptorSet") from exc
+        raise Invalid(t("grpc.descriptorNotBase64")) from exc
 
 
 async def _accesses(authz: Authorization, keys: Sequence[ApiKey]) -> dict[UUID, KeyAccess]:
@@ -226,7 +227,7 @@ async def _detail(
     row = await catalog.get(name)
     viewer = await _Viewer.load(operator, authz, keys)
     if not viewer.sees(row):
-        raise NotFound(f"MCP 服务 {name} 不存在", service=name)
+        raise NotFound(t("service.missing", name=name), service=name)
     return service_detail(
         row,
         await catalog.tools(row, include_removed=True),
@@ -255,7 +256,7 @@ async def update_service(
 ) -> ServiceDetailOut:
     changes = body.model_dump(exclude_unset=True)
     if "display_name" in changes and not (changes["display_name"] or "").strip():
-        raise Invalid("显示名称不能为空")
+        raise Invalid(t("service.displayNameRequired"))
     await catalog.update(name, changes, actor=operator.uid)
     await session.commit()
     return await _detail(name, operator, catalog, authz, keys)
@@ -355,15 +356,15 @@ async def test_service(name: str, operator: ManagerDep, catalog: CatalogDep) -> 
         try:
             status = await catalog.upstream.probe(row.connection["base_url"])
         except UpstreamUnavailable as exc:
-            return TestOut(ok=False, detail=f"连不上：{exc}")
-        return TestOut(ok=True, detail=f"能连上（HTTP {status}）")
+            return TestOut(ok=False, detail=t("test.unreachable", exc=exc))
+        return TestOut(ok=True, detail=t("test.reachable", status=status))
     try:
         preview = await catalog.preview_of(row)
     except Invalid as exc:
         return TestOut(ok=False, detail=exc.message)
     found = preview.found
     count = len(preview.definitions or found.operations or found.methods)
-    return TestOut(ok=True, detail=f"连接正常，发现 {count} 个工具")
+    return TestOut(ok=True, detail=t("test.found", count=count))
 
 
 @router.post("/services/{name}/rediscover", response_model=DiscoveredOut)
@@ -372,7 +373,7 @@ async def rediscover(
 ) -> DiscoveredOut:
     row = await catalog.get(name)
     if row.kind == "mcp":
-        raise Invalid("MCP 代理的工具从上游拉取，用「立即刷新」")
+        raise Invalid(t("service.useRefresh"))
     preview = await catalog.preview_of(row, descriptor=_descriptor(body.descriptor))
     existing = {t.name for t in await catalog.tools(row, include_removed=True)}
     return discovered_out(preview, existing=existing)
@@ -464,7 +465,7 @@ async def try_call(
     if not operator.can_manage and not (
         key.key_type == "user" and str(key.user_uuid) == operator.uid
     ):
-        raise Forbidden("只能用自己的用户 Key 试调")
+        raise Forbidden(t("key.tryOwnOnly"))
     with _tracer.start_as_current_span(f"try {name}/{tool}") as span:
         trace_id = format(span.get_span_context().trace_id, "032x")
         try:
@@ -612,7 +613,7 @@ async def _my_key(keys: ApiKeys, operator: Operator) -> ApiKey:
     uid = _uid(operator)
     key = await keys.user_key(uid) if uid is not None else None
     if key is None:
-        raise NotFound("你还没有用户 Key")
+        raise NotFound(t("key.noUserKey"))
     return key
 
 
@@ -631,7 +632,7 @@ async def my_key(
 async def apply_key(operator: OperatorDep, keys: KeysDep, session: SessionDep) -> KeySecretOut:
     uid = _uid(operator)
     if uid is None:
-        raise Invalid("当前身份不是用户中心的用户")
+        raise Invalid(t("key.notUser"))
     key, secret = await keys.apply(uid, actor=operator.uid)
     await session.commit()
     return KeySecretOut(**key_out(key).model_dump(), secret=secret)
@@ -708,7 +709,7 @@ async def create_client_key(
     session: SessionDep,
 ) -> KeyOut:
     if not policy.known(body.client_type):
-        raise Invalid(f"没有登记的客户端类型：{body.client_type}")
+        raise Invalid(t("client.typeUnknown", client_type=body.client_type))
     key, created = await keys.ensure_client(
         client_type=body.client_type,
         client_code=body.client_code,
@@ -717,7 +718,9 @@ async def create_client_key(
         actor=operator.uid,
     )
     if not created:
-        raise Conflict(f"{body.client_type}:{body.client_code} 已经有 Key 了")
+        raise Conflict(
+            t("key.clientHasKey", client_type=body.client_type, client_code=body.client_code)
+        )
     await session.commit()
     return key_out(key)
 
@@ -728,7 +731,7 @@ async def _key_action(
     key = await keys.get(key_id)
     if action == "reset":
         if key.key_type == "user":
-            raise Forbidden("用户 Key 只有本人能重置（原文只显示给本人）")
+            raise Forbidden(t("key.resetOwnOnly"))
         await keys.reset(key, actor=operator.uid)
     elif action == "block":
         await keys.block(key, actor=operator.uid)
@@ -765,7 +768,7 @@ async def delete_key(
 ) -> dict[str, bool]:
     key = await keys.get(key_id)
     if key.key_type == "user":
-        raise Forbidden("用户 Key 只有本人能删除；要止血请停用")
+        raise Forbidden(t("key.deleteOwnOnly"))
     await keys.delete(key, actor=operator.uid)
     await session.commit()
     return {"deleted": True}
@@ -776,7 +779,7 @@ async def _visible_key(keys: ApiKeys, key_id: UUID, operator: Operator) -> ApiKe
     if not operator.can_manage and not (
         key.key_type == "user" and str(key.user_uuid) == operator.uid
     ):
-        raise Forbidden("只能查看自己的 Key")
+        raise Forbidden(t("key.viewOwnOnly"))
     return key
 
 
@@ -813,7 +816,7 @@ async def set_key_grants(
     key = await keys.get(key_id)
     wanted = {item.service: item for item in body.grants}
     if len(wanted) != len(body.grants):
-        raise Invalid("同一个服务只能写一次")
+        raise Invalid(t("grant.serviceRepeated"))
     operator = await authz.require_assign(operator, *wanted)
     services = await catalog.get_many(wanted)
     subject = str(key.subject_uid)

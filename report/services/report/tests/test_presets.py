@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -72,6 +73,52 @@ async def test_name_taken_by_company(env: Env) -> None:
     await install(env)
     r = await env.http.get("/v1/datasets", headers=env.as_(env.lina))
     assert {d["name"] for d in r.json()["items"]} >= {"容器资源", "容器资源（系统预置）"}
+
+
+async def test_presets_read_in_the_language_of_the_person(env: Env) -> None:
+    await install(env)
+    headers = {**env.as_(env.wang), "Accept-Language": "en-US"}
+    (row,) = (await env.http.get("/v1/dashboards", headers=headers)).json()["items"]
+    assert (row["name"], row["group"], row["group_title"]) == (
+        "Hosts and containers",
+        "平台监控",
+        "Platform monitoring",
+    )
+    found = await env.http.get("/v1/dashboards?q=containers", headers=headers)
+    assert found.json()["total"] == 1
+
+    url = f"/v1/dashboards/{row['dashboard_uuid']}"
+    shown = (await env.http.get(url, headers=headers)).json()
+    assert "Top 5 services by memory usage" in [c["title"] for c in shown["charts"]]
+    assert [f["title"] for f in shown["filters"]] == ["Time", "Service"]
+    assert "Alert threshold 90%" in str(shown["charts"])
+    assert not re.search("[一-鿿]", str({**shown, "group": ""}))
+
+    summary = (await env.http.get("/v1/dashboards/summary", headers=headers)).json()
+    assert summary["groups"] == [
+        {"name": "平台监控", "title": "Platform monitoring", "dashboards": 1}
+    ]
+    copied = (await env.http.post(f"{url}/copy", json={}, headers=headers)).json()
+    kept = (
+        await env.http.get(f"/v1/dashboards/{copied['dashboard_uuid']}", headers=env.as_(env.wang))
+    ).json()
+    assert kept["name"] == "Hosts and containers (copy)"
+    assert kept["group"] == "Platform monitoring"
+
+
+async def test_cached_results_do_not_keep_the_language(env: Env) -> None:
+    await install(env)
+    shown = await board(env)
+    top = next(c for c in shown["charts"] if c["title"] == "内存使用率最高的 5 个服务")
+    body = {"query": top["query"]}
+
+    async def labels(locale: str) -> list[str]:
+        headers = {**env.as_(env.wang), "Accept-Language": locale}
+        r = await env.http.post("/v1/query", json=body, headers=headers)
+        return [c["label"] for c in r.json()["result"]["columns"]]
+
+    assert await labels("en-US") == ["Time", "Service", "Memory usage"]
+    assert await labels("zh-CN") == ["时间", "服务", "内存使用率"]
 
 
 async def test_unreachable_installs_nothing(env: Env, prom: FakePrometheus) -> None:

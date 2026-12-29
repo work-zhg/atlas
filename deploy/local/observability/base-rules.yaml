@@ -3,6 +3,7 @@
 # 每条都要有：labels.severity   critical = 马上处理；warning = 今天处理
 #             annotations.summary       现在是多少、影响谁（告警响了以后显示、发出去的那句）
 #             annotations.description   什么情况会响，不写模板（规则列表里显示的那句）
+#             annotations.title_en、summary_en、description_en   告警的英文名和上面两句的英文；alertname 不翻，它是编号
 # 查询结果只留认得出对象的标签（max by、sum by）：留下的都会显示成「哪个对象」
 # 改了要跑：make alerts-check（每条规则配一份该响的、一份不该响的，见 base-rules.test.yaml）
 #
@@ -22,8 +23,11 @@ groups:
         for: 2m
         labels: {severity: critical, cause: "{{ .Labels.service }}"}
         annotations:
+          title_en: "Service unavailable"
           description: "一个服务连一个可用的副本都没有，用到它的功能都不能用"
+          description_en: "A service has no available replica. Every feature that uses it is down"
           summary: "{{ .Labels.service }} 一个可用的副本都没有，用到它的功能都不能用"
+          summary_en: "{{ .Labels.service }} has no available replica. Every feature that uses it is down"
       - alert: 依赖服务不可用
         expr: |
           max by (service) (label_replace(
@@ -33,8 +37,11 @@ groups:
         for: 1m
         labels: {severity: critical}
         annotations:
+          title_en: "Dependency unavailable"
           description: "数据库、Redis、对象存储、向量库里有一个没有在运行，依赖它的服务会报错"
+          description_en: "One of the database, Redis, object storage or vector store is not running. Services that depend on it will fail"
           summary: "{{ .Labels.service }}（数据库、Redis、对象存储、向量库之一）没有在运行，依赖它的服务会报错"
+          summary_en: "{{ .Labels.service }} (one of the database, Redis, object storage or vector store) is not running. Services that depend on it will fail"
       - alert: 容器反复重启
         expr: |
           sum by (namespace, container) (
@@ -42,15 +49,21 @@ groups:
           ) > 2.5
         labels: {severity: critical, service: "{{ .Labels.container }}"}
         annotations:
+          title_en: "Container keeps restarting"
           description: "一个容器 15 分钟内重启了 3 次以上"
+          description_en: "A container restarted more than 3 times within 15 minutes"
           summary: '{{ .Labels.namespace }} 的 {{ .Labels.container }} 15 分钟内重启了 {{ printf "%.0f" .Value }} 次'
+          summary_en: '{{ .Labels.container }} in {{ .Labels.namespace }} restarted {{ printf "%.0f" .Value }} times within 15 minutes'
       - alert: 指标取不到
         expr: max by (job, service) (up) == 0
         for: 5m
         labels: {severity: warning}
         annotations:
+          title_en: "Metrics missing"
           description: "一个服务的指标 5 分钟取不到，它的告警这段时间不会响"
+          description_en: "Metrics of a service could not be collected for 5 minutes. Its alerts will not fire during this time"
           summary: "{{ .Labels.job }} / {{ .Labels.service }} 的指标 5 分钟取不到：它的告警这段时间不会响"
+          summary_en: "Metrics of {{ .Labels.job }} / {{ .Labels.service }} could not be collected for 5 minutes. Its alerts will not fire during this time"
 
   - name: base/requests
     rules:
@@ -69,8 +82,11 @@ groups:
             {{- $q := printf `topk(1, sum by (target) (increase(http_client_requests_total{job="services", service="%s", outcome=~"server_error|unreachable"}[5m]))) / ignoring(target) group_left sum(increase(http_client_requests_total{job="services", service="%s", outcome=~"server_error|unreachable"}[5m])) > 0.5` .Labels.service .Labels.service -}}
             {{- with query $q -}}{{- . | first | label "target" -}}{{- else -}}{{- .Labels.service -}}{{- end -}}
         annotations:
+          title_en: "Many failed requests"
           description: "一个服务最近 5 分钟有超过 5% 的请求出错，并且不少于 10 次"
+          description_en: "More than 5% of the requests to a service failed in the last 5 minutes, and at least 10 of them"
           summary: "{{ .Labels.service }} 最近 5 分钟有 {{ humanizePercentage .Value }} 的请求出错"
+          summary_en: "{{ humanizePercentage .Value }} of the requests to {{ .Labels.service }} failed in the last 5 minutes"
       - alert: 请求变慢
         expr: |
           histogram_quantile(0.95, sum by (service, le) (rate(http_request_duration_seconds_bucket{job="services"}[10m]))) > 2
@@ -78,8 +94,11 @@ groups:
         for: 10m
         labels: {severity: warning}
         annotations:
+          title_en: "Slow requests"
           description: "一个服务最慢的 5% 请求超过了 2 秒"
+          description_en: "The slowest 5% of requests to a service took longer than 2 seconds"
           summary: "{{ .Labels.service }} 最慢的 5% 请求超过了 {{ humanizeDuration .Value }}"
+          summary_en: "The slowest 5% of requests to {{ .Labels.service }} took longer than {{ humanizeDuration .Value }}"
 
   - name: base/resources
     rules:
@@ -88,15 +107,21 @@ groups:
           max by (node) (1 - node_filesystem_avail_bytes{job="node", mountpoint="/"} / node_filesystem_size_bytes{job="node", mountpoint="/"}) >= 0.8
         labels: {severity: critical}
         annotations:
+          title_en: "Disk almost full"
           description: "机器的磁盘用到了 80%。到 85% K8s 会删镜像、停 Pod"
+          description_en: "The disk of a machine is 80% full. At 85%, K8s deletes images and stops Pods"
           summary: "机器 {{ .Labels.node }} 的磁盘用了 {{ humanizePercentage .Value }}。到 85% K8s 会删镜像、停 Pod"
+          summary_en: "The disk of machine {{ .Labels.node }} is {{ humanizePercentage .Value }} full. At 85%, K8s deletes images and stops Pods"
       - alert: 磁盘偏满
         expr: |
           max by (node) (1 - node_filesystem_avail_bytes{job="node", mountpoint="/"} / node_filesystem_size_bytes{job="node", mountpoint="/"}) >= 0.75
         labels: {severity: warning}
         annotations:
+          title_en: "Disk filling up"
           description: "机器的磁盘用到了 75%"
+          description_en: "The disk of a machine is 75% full"
           summary: "机器 {{ .Labels.node }} 的磁盘用了 {{ humanizePercentage .Value }}"
+          summary_en: "The disk of machine {{ .Labels.node }} is {{ humanizePercentage .Value }} full"
       - alert: 内存快满
         # ★ 只看进程自己占着的（rss）：读过的文件留在内存里当缓存，要用时随时收回，算进去会天天响
         expr: |
@@ -107,16 +132,22 @@ groups:
         for: 10m
         labels: {severity: warning, service: "{{ .Labels.container }}"}
         annotations:
+          title_en: "Memory almost full"
           description: "一个容器用到了内存上限的 90% 以上，再涨会被重启"
+          description_en: "A container uses more than 90% of its memory limit. It will be restarted if it grows further"
           summary: "{{ .Labels.namespace }} 的 {{ .Labels.container }} 用到了内存上限的 {{ humanizePercentage .Value }}，再涨会被重启"
+          summary_en: "{{ .Labels.container }} in {{ .Labels.namespace }} uses {{ humanizePercentage .Value }} of its memory limit. It will be restarted if it grows further"
       - alert: 数据库连接快用完
         expr: |
           max by (service) (db_pool_connections_in_use{job="services"} / (db_pool_connections_limit{job="services"} > 0)) >= 0.9
         for: 5m
         labels: {severity: warning}
         annotations:
+          title_en: "Database connections running out"
           description: "一个服务用到了连接池的 90%，再多的请求要排队"
+          description_en: "A service uses 90% of its connection pool. Further requests will have to wait"
           summary: "{{ .Labels.service }} 用着连接池的 {{ humanizePercentage .Value }}，再多的请求要排队"
+          summary_en: "{{ .Labels.service }} uses {{ humanizePercentage .Value }} of its connection pool. Further requests will have to wait"
 
   - name: base/background
     rules:
@@ -124,13 +155,19 @@ groups:
         expr: max by (service, job_name) (label_replace(job_consecutive_failures{job="services"}, "job_name", "$1", "exported_job", "(.+)")) >= 3
         labels: {severity: warning}
         annotations:
+          title_en: "Background job keeps failing"
           description: "一个后台任务连续失败 3 次"
+          description_en: "A background job failed 3 times in a row"
           summary: "{{ .Labels.service }} 的后台任务 {{ .Labels.job_name }} 连续失败 {{ .Value }} 次"
+          summary_en: "Background job {{ .Labels.job_name }} of {{ .Labels.service }} failed {{ .Value }} times in a row"
       - alert: 业务告警失灵
         expr: |
           max by (service, name) (sql_metric_consecutive_failures) >= 3
-            or max by (service, name) (label_replace(notify_consecutive_failures, "name", "通知渠道 $1", "channel", "(.+)")) >= 3
+            or max by (service, channel) (notify_consecutive_failures) >= 3
         labels: {severity: warning}
         annotations:
+          title_en: "Business alerting broken"
           description: "一个业务告警的查询或通知渠道连续 3 次失败，相关业务告警可能不会触发或无法发送"
-          summary: "「{{ .Labels.name }}」已连续 {{ .Value }} 次失败，相关业务告警可能不会触发或无法发送"
+          description_en: "The query of a business alert or a notification channel failed 3 times in a row. Related business alerts may not fire or may not be sent"
+          summary: "{{ if .Labels.channel }}通知渠道{{ end }}「{{ or .Labels.channel .Labels.name }}」已连续 {{ .Value }} 次失败，相关业务告警可能不会触发或无法发送"
+          summary_en: '{{ if .Labels.channel }}Notification channel {{ end }}"{{ or .Labels.channel .Labels.name }}" failed {{ .Value }} times in a row. Related business alerts may not fire or may not be sent'

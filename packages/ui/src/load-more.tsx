@@ -2,6 +2,8 @@
 
 import { Button } from "antd";
 
+import { t } from "./i18n";
+import { Rich } from "./localized";
 import { errorText } from "./error";
 import styles from "./ui.module.css";
 
@@ -19,9 +21,9 @@ export function LoadMore({ query }: LoadMoreProps) {
   if (!query.hasNextPage) return null;
   return (
     <div className={styles.more}>
-      {query.isFetchNextPageError && <div role="alert">加载失败：{errorText(query.error)}</div>}
+      {query.isFetchNextPageError && <div role="alert"><Rich>{t.rich("common.loadFailedBecause", { error: errorText(query.error) })}</Rich></div>}
       <Button type="text" size="small" loading={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
-        加载更多
+        {t("list.loadMore")}
       </Button>
     </div>
   );

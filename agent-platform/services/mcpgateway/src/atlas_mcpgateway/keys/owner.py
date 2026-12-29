@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from ..errors import Invalid
+from ..i18n import t
 
 __all__ = ["KeyOwner"]
 
@@ -25,7 +26,7 @@ class KeyOwner:
     def client(cls, client_type: str, client_code: str) -> KeyOwner:
         code = client_code.strip()
         if not code or len(code) > _CODE_MAX:
-            raise Invalid(f"客户端编码不能为空，且不超过 {_CODE_MAX} 个字符")
+            raise Invalid(t("client.badCode", code_max=_CODE_MAX))
         return cls("client", client_type=client_type, client_code=code)
 
     def target(self) -> str:

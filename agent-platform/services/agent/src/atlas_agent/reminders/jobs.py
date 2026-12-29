@@ -12,6 +12,7 @@ from atlas_tenancy import SystemReason, TenantScope
 from sqlalchemy import and_, delete, or_, select
 
 from ..db.models import Reminder
+from ..i18n import t
 from .delivery import ReminderDelivery
 from .finding import ReminderFinder
 
@@ -26,7 +27,7 @@ _KEEP = timedelta(days=7)
 
 class RemindersJob(Job):
     type = "agent.reminders"
-    description = "提醒等人处理和已结束的对话"
+    description = t("job.reminders")
 
     def __init__(
         self, sessions: Sessions, finder: ReminderFinder, delivery: ReminderDelivery
@@ -77,7 +78,7 @@ class RemindersJob(Job):
 
 class ReminderCleanupJob(Job):
     type = "agent.reminder_cleanup"
-    description = "清理旧的提醒记录"
+    description = t("job.reminderCleanup")
 
     def __init__(self, sessions: Sessions) -> None:
         self._sessions = sessions

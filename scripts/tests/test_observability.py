@@ -26,7 +26,8 @@ def test_every_rule_says_how_bad_and_what_happened() -> None:
     assert len(NAMES) == len(set(NAMES))
     for rule in RULES:
         assert rule["labels"]["severity"] in {"critical", "warning"}, rule["alert"]
-        assert rule["annotations"]["summary"], rule["alert"]
+        said = {"summary", "description", "title_en", "summary_en", "description_en"}
+        assert said <= rule["annotations"].keys(), rule["alert"]
 
 
 def test_every_rule_has_data_that_fires_and_data_that_does_not() -> None:
@@ -53,6 +54,17 @@ def test_inhibit_rules_name_real_alerts() -> None:
     assert named <= set(NAMES)
 
 
+def test_every_language_reads_the_same_labels_and_numbers() -> None:
+    for rule in RULES:
+        said = rule["annotations"]
+        for name in ("summary", "description"):
+            here, there = (
+                sorted(re.findall(r"\{\{ .+? \}\}", text))
+                for text in (said[name], said[f"{name}_en"])
+            )
+            assert here == there, rule["alert"]
+
+
 def test_payload_of_every_bot_is_yaml() -> None:
     payloads = re.findall(r'payload="(.+)" ;;', SCRIPT)
     assert len(payloads) == 2
@@ -61,7 +73,7 @@ def test_payload_of_every_bot_is_yaml() -> None:
         assert text.count("__OPS_PAYLOAD__") == 1
         filled = yaml.safe_load(text.replace("__OPS_PAYLOAD__", payload.replace('\\"', '"')))
         (ops,) = (r for r in filled["receivers"] if r["name"] == "ops")
-        assert '{{ template "ops.text" . }}' in str(ops["webhook_configs"][0]["payload"])
+        assert '{{ template "ops.text.${locale}" . }}' in str(ops["webhook_configs"][0]["payload"])
 
 
 def test_no_bot_still_has_every_receiver() -> None:
