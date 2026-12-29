@@ -60,6 +60,7 @@ uv run python -m atlas_coderepo serve      # http://localhost:8120
 没配就不开通：接口回 409 `PLATFORM_GIT_OFF`，用户中心过 10 分钟再问，别的功能不受影响。要开通：
 
 1. `deploy/server/gitea.sh` 起 Gitea。没有 Secret `atlas-coderepo-gitea` 时，它会生成一份管理员令牌放进去。
+   Gitea 只往放行过的地址发推送通知，所以要先部署好本服务；以后重建了它的 Service，也要再跑一次。
 2. 运营中心「系统 → 系统参数」，把代码仓库的 `platform_gitea.url` 填成 Gitea 的 HTTPS 地址。沙箱出口只给 443 端口的
    HTTPS 请求加令牌，填 `http://` 或别的端口，智能体用不了。
 3. KMS 里要有密钥 `coderepo.account-token`（见「运营中心、KMS 登记」）。

@@ -30,7 +30,11 @@ SELECT 'CREATE DATABASE gitea OWNER gitea' WHERE NOT EXISTS (SELECT FROM pg_data
 REVOKE ALL ON DATABASE gitea FROM PUBLIC;
 SQL
 
+CODEREPO_IP="$(kubectl -n atlas-system get svc atlas-coderepo --ignore-not-found -o jsonpath='{.spec.clusterIP}')"
+[ -n "$CODEREPO_IP" ] || echo "代码仓库服务还没部署：部署以后再跑一次本脚本，Gitea 才能把推送通知发给它"
+
 sed -e "s#\${ATLAS_GITEA_HOST}#${ATLAS_GITEA_HOST}#g" -e "s#\${GITEA_SSH_DOMAIN}#${SSH_DOMAIN}#g" \
+  -e "s#\${CODEREPO_IP}#${CODEREPO_IP:+,$CODEREPO_IP/32}#g" \
   deploy/server/12-gitea.yaml | kubectl apply -f -
 kubectl -n gitea rollout status deploy/gitea --timeout=300s
 

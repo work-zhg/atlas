@@ -54,11 +54,12 @@ spec:
             # 大文件（Git LFS）：Wiki 上传的视频、压缩包这些。和仓库放在同一个 PVC 里
             - {name: GITEA__server__LFS_START_SERVER, value: "true"}
             - {name: GITEA__lfs__PATH, value: /var/lib/gitea/data/lfs}
-            # 有人推送时通知代码仓库服务。默认只许发到公网，集群里的地址要点名
-            - {name: GITEA__webhook__ALLOWED_HOST_LIST, value: "external,atlas-coderepo.atlas-system.svc.cluster.local"}
-            # 用户、组织的列表页不给看：几家企业共用这一台
+            # 有人推送时通知代码仓库服务。默认只许发到公网，集群里的地址要点名，域名和 IP 都要写
+            - {name: GITEA__webhook__ALLOWED_HOST_LIST, value: "external,atlas-coderepo.atlas-system.svc.cluster.local${CODEREPO_IP}"}
+            # 组织的列表页不给看：几家企业共用这一台。用户列表不能关：关了连管理员也不能按编号查用户，
+            # 代码仓库服务的账号、公钥、成员同步全都不能用。写过的值留在 app.ini 里，所以明写 false
             - {name: GITEA__service_0X2E_explore__REQUIRE_SIGNIN_VIEW, value: "true"}
-            - {name: GITEA__service_0X2E_explore__DISABLE_USERS_PAGE, value: "true"}
+            - {name: GITEA__service_0X2E_explore__DISABLE_USERS_PAGE, value: "false"}
             - {name: GITEA__service_0X2E_explore__DISABLE_ORGANIZATIONS_PAGE, value: "true"}
             - {name: GITEA__database__DB_TYPE, value: postgres}
             - {name: GITEA__database__HOST, value: "postgres.atlas-infra.svc.cluster.local:5432"}
