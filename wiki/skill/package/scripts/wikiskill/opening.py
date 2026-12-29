@@ -57,7 +57,8 @@ class Opening:
         lines = []
         there = work.trees.files(work.head)
         for path in self._files:
-            if path in there or (work.at / path).is_file():
+            at = work.at / path
+            if path in there or at.is_file() or at.is_dir():
                 continue
             name = PurePosixPath(path).name
             same = [p for p in there if PurePosixPath(p).name == name]

@@ -276,6 +276,11 @@ def test_two_people_in_one_workbook_take_turns(world: World) -> None:
     assert (work.at / "登记表.xlsx").read_bytes() == latest
 
 
+def test_a_folder_is_a_valid_place_to_work_in(world: World) -> None:
+    world.open("产品/", "没有的/")
+    assert "没有「产品/」" not in world.said and "没有「没有的/」" in world.said
+
+
 def test_opening_again_never_drops_unsaved_work(world: World) -> None:
     work = world.open()
     (work.at / EXPORT).write_text("没保存\n")
