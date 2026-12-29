@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wiki 设计</title>
+<style>
+  body { margin: 0; background: #fff; color: #333; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+  main { max-width: 1280px; padding: 24px 32px 64px; }
+  h1 { margin: 8px 0 12px; font-size: 22px; font-weight: 600; color: #222; }
+  h2 { margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e3e3e3; font-size: 17px; font-weight: 600; color: #222; }
+  h3 { margin: 28px 0 8px; font-size: 15px; font-weight: 600; color: #333; }
+  p { max-width: 1100px; margin: 0 0 8px; font-size: 14px; line-height: 1.8; }
+  p.lead { padding: 10px 14px; border-left: 3px solid #1168bd; background: #f4f8fc; }
+  code { padding: 0 3px; background: #f6f8fa; font-family: Menlo, Consolas, monospace; font-size: 12.5px; }
+  a { color: #1168bd; }
+  table { width: 100%; margin: 8px 0 0; border-collapse: collapse; font-size: 13px; line-height: 1.6; }
+  th, td { padding: 6px 10px; border: 1px solid #e3e3e3; text-align: left; vertical-align: top; }
+  th { background: #f6f8fa; font-weight: 600; }
+  ol.steps { margin: 8px 0 0; padding: 0; list-style: none; }
+  ol.steps li { position: relative; margin: 0 0 6px; padding-left: 30px; font-size: 14px; line-height: 1.7; }
+  ol.steps li .n { position: absolute; left: 0; top: 2px; width: 20px; height: 20px; border-radius: 50%; background: #d9480f; color: #fff; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
+  svg { display: block; max-width: 100%; height: auto; margin: 8px 0 4px; }
+  svg text { font-size: 13px; fill: #444; }
+  svg .t-name { font-size: 15px; fill: #1168bd; text-anchor: middle; }
+  svg .t-sub { font-size: 12px; fill: #888; text-anchor: middle; }
+  svg .t-head { font-size: 14px; font-weight: 600; fill: #1168bd; }
+  svg .t-key { font-size: 12px; fill: #888; }
+  svg .t-lab { font-size: 12px; fill: #666; }
+  svg .t-hot { font-size: 12px; fill: #d9480f; }
+  svg .t-mute { font-size: 12px; fill: #aaa; }
+  svg .t-mono { font-size: 12px; fill: #444; font-family: Menlo, Consolas, monospace; }
+  svg .t-big { font-size: 15px; fill: #444; font-family: Menlo, Consolas, monospace; text-anchor: middle; }
+  svg .hot { fill: #d9480f; }
+  svg .mid { text-anchor: middle; }
+  svg .end { text-anchor: end; }
+  svg .b { font-weight: 700; }
+  svg .node { fill: #fff; stroke: #1168bd; stroke-width: 1.6; }
+  svg .node-hot { fill: #fff6f0; stroke: #d9480f; stroke-width: 1.6; }
+  svg .bnd { fill: none; stroke: #1168bd; stroke-width: 1.4; stroke-dasharray: 6 4; }
+  svg .gap { fill: #fff6f0; stroke: #d9480f; stroke-width: 1.2; stroke-dasharray: 5 4; }
+  svg .band-a { fill: #eef4fb; stroke: #1168bd; stroke-width: 1.2; }
+  svg .band-b { fill: #fff3ea; stroke: #d9480f; stroke-width: 1.2; }
+  svg .band-g { fill: #f3f3f3; stroke: #bbb; stroke-width: 1.2; }
+  svg .cell { fill: #fff; stroke: #bbb; stroke-width: 1.2; }
+  svg .e { fill: none; stroke: #444; stroke-width: 1.6; }
+  svg .e-dash { fill: none; stroke: #444; stroke-width: 1.4; stroke-dasharray: 6 4; }
+  svg .e-hot { fill: none; stroke: #d9480f; stroke-width: 2.2; }
+  svg .e-mute { fill: none; stroke: #bbb; stroke-width: 1.4; stroke-dasharray: 6 4; }
+  svg .tick { stroke: #444; stroke-width: 1.2; }
+  p.cap { color: #888; font-size: 13px; }
+  svg .badge circle { fill: #d9480f; stroke: #fff; stroke-width: 2; }
+  svg .badge text { fill: #fff; font-size: 12px; font-weight: 700; text-anchor: middle; }
+</style>
+</head>
+<body>
+<main>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <marker id="a" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#444"/></marker>
+      <marker id="h" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#d9480f"/></marker>
+      <marker id="m" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#bbb"/></marker>
+    </defs>
+  </svg>
+
+  <h1>Wiki 设计：文件只在 Git 里，Wiki 管看和管理，修改在对话里完成</h1>
+  <p class="lead">一句话：<b>一个项目就是一个 Git 仓库。网页上看到的、智能体改出来的、用户在本机推送的，是同一份文件、同一条修改历史；谁能看、谁能改，以用户中心为准。</b>打个比方：Git 仓库是档案室，原件和每次改动的底稿都在里面；Wiki 是阅览窗口，帮人找文件、摊开给人看；智能体是用户的秘书，拿着用户的借阅证去取文件，改好再还回去。</p>
+  <p><b>还没有实现，先画后做；只有「新建用户时开通 Git 账号和令牌」已经做完。</b>这一页讲各个组件怎么配合，下面列出全部的图。为什么要做、功能规则、取舍和分期，见<a href="../../agent-platform/doc/design/wiki-design.html" target="_blank" rel="noopener">Wiki 方案设计</a>；页面见<a href="../../agent-platform/doc/prototype/wiki.html" target="_blank" rel="noopener">原型</a>。</p>
+
+  <h2>先认识几个词</h2>
+  <table>
+    <thead><tr><th style="width: 13%">词</th><th style="width: 52%">意思</th><th>例子</th></tr></thead>
+    <tbody>
+      <tr><td>仓库</td><td>放一个项目全部文件和全部历史的地方。</td><td>项目「订单后台」对应仓库 dingdan-houtai。</td></tr>
+      <tr><td>提交、提交号</td><td>一次修改存进仓库叫一次提交，每次提交有一个独一无二的编号，代表那一刻整个项目的样子。</td><td>b71d904。</td></tr>
+      <tr><td>内容编号</td><td>Git 按文件内容算出来的指纹。内容一样编号就一样，改一个字就变。</td><td>「订单导出」改之前是 c37，改之后是 e92。</td></tr>
+      <tr><td>推送、推送通知</td><td>把本地的提交送进仓库叫推送。有人推送时 Git 服务主动来告诉平台，叫推送通知（Webhook）。</td><td>同事在本机 git push，搜索随后更新。</td></tr>
+      <tr><td>代码仓库服务</td><td>平台上统一对接 GitLab、Gitea、GitHub 的那个服务。Wiki 只和它说话，不直接碰这几家。</td><td>Wiki 说「建一个仓库」，它决定在哪一台、哪个组织下建。</td></tr>
+      <tr><td>级别</td><td>一个人对一个项目能做什么：只读、读写、Owner。记在用户中心。</td><td>客服部对「客服话术」是读写。</td></tr>
+      <tr><td>沙箱</td><td>智能体干活用的隔离电脑，里面能运行程序、读写文件。</td><td>智能体在里面改 Excel 的一个单元格。</td></tr>
+      <tr><td>技能</td><td>给智能体的一份操作说明，可以附带脚本。</td><td>「Wiki」技能带三个脚本：打开、保存、撤销。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>原理 1　一份文件，三条路</h2>
+  <p>网页、对话、本机三种用法，最后都落在同一个仓库上。<b>看和管理</b>走 Wiki 服务，它经代码仓库服务读文件、提交改动。<b>改内容</b>走 Git 本身：智能体把仓库拉到沙箱里改，再推送，和人在本机改是同一条路。所以 Wiki 服务停了，已经打开的修改仍能保存。</p>
+  <svg viewBox="0 0 1100 330" width="1100" role="img" aria-label="图 1　黑线是看和管理，红线是修改内容。三条路改的是同一份文件">
+<rect class="node" x="20" y="30" width="190" height="62" rx="8"/><text class="t-name" x="115.0" y="56" text-anchor="middle">在网页上</text><text class="t-sub" x="115.0" y="76">看、搜索、上传、撤销</text>
+<rect class="node" x="20" y="134" width="190" height="62" rx="8"/><text class="t-name" x="115.0" y="160" text-anchor="middle">在对话里</text><text class="t-sub" x="115.0" y="180">「上限改成 10 万行」</text>
+<rect class="node" x="20" y="238" width="190" height="62" rx="8"/><text class="t-name" x="115.0" y="264" text-anchor="middle">在本机</text><text class="t-sub" x="115.0" y="284">用自己的软件改</text>
+<rect class="node" x="370" y="30" width="190" height="62" rx="8"/><text class="t-name" x="465.0" y="56" text-anchor="middle">Wiki 服务</text><text class="t-sub" x="465.0" y="76">看和管理</text>
+<rect class="node-hot" x="370" y="134" width="190" height="62" rx="8"/><text class="t-name" x="465.0" y="160" text-anchor="middle">智能体的沙箱</text><text class="t-sub" x="465.0" y="180">Wiki 技能：打开、保存</text>
+<rect class="node" x="650" y="30" width="180" height="62" rx="8"/><text class="t-name" x="740.0" y="56" text-anchor="middle">代码仓库服务</text><text class="t-sub" x="740.0" y="76">挡住几家的差别</text>
+<rect class="band-a" x="920" y="90" width="160" height="150" rx="8"/><text class="t-name" x="1000.0" y="150" text-anchor="middle">Git 仓库</text><text class="t-sub" x="1000.0" y="170">文件和全部历史</text><text class="t-sub" x="1000.0" y="190">只有这一份</text>
+<path class="e" d="M210 61 L368 61" marker-end="url(#a)"/>
+<path class="e" d="M560 61 L648 61" marker-end="url(#a)"/>
+<path class="e" d="M830 61 L918 112" marker-end="url(#a)"/>
+<path class="e-hot" d="M210 165 L368 165" marker-end="url(#h)"/>
+<path class="e-hot" d="M560 165 L918 165" marker-end="url(#h)"/>
+<path class="e-hot" d="M210 269 L640 269 L918 218" marker-end="url(#h)"/>
+<path class="e-dash" d="M465 134 L465 94" marker-end="url(#a)"/>
+<text class="t-lab" x="604" y="52" text-anchor="middle">读、提交</text>
+<text class="t-hot" x="740" y="157" text-anchor="middle">拉取、推送</text>
+<text class="t-hot" x="430" y="261" text-anchor="middle">拉取、推送</text>
+<text class="t-lab" x="475" y="119">找文件、确认能不能改</text>
+<text class="t-hot" x="20" y="322">红线是修改内容的路，不经过 Wiki 服务。</text>
+</svg>
+  <p class="cap">图 1　黑线是看和管理，红线是修改内容。三条路改的是同一份文件</p>
+
+  <h2>原理 2　用户中心是名册，Git 里的角色是抄件</h2>
+  <p>网页、搜索和智能体的工具判断权限，只问用户中心，改完授权马上生效。但本机的拉取、推送由 Git 自己判断，它不认识用户中心，所以要把名册抄一份过去。</p>
+  <p>顺序固定：先写名册，再抄。反过来的话，中间断了，Git 里就会有一个谁也没登记过的权限；先写名册，断了只是抄件还没换，接着抄就行。每个人一行，记着「应该是什么」和「已经抄过去的是什么」，两个不一样就继续抄，所以失败、重启、漏了通知，最后都会一致。</p>
+  <svg viewBox="0 0 1100 262" width="1100" role="img" aria-label="图 2　12 个人在网页上马上能改；同步完成后，在本机也能推送">
+<rect class="node" x="20" y="96" width="180" height="66" rx="8"/><text class="t-name" x="110.0" y="124" text-anchor="middle">Owner 加「客服部」</text><text class="t-sub" x="110.0" y="144">读写，12 人</text>
+<rect class="node-hot" x="300" y="96" width="200" height="66" rx="8"/><text class="t-name" x="400.0" y="124" text-anchor="middle">用户中心</text><text class="t-sub" x="400.0" y="144">名册，唯一的源头</text>
+<rect class="node" x="620" y="20" width="200" height="62" rx="8"/><text class="t-name" x="720.0" y="46" text-anchor="middle">网页、搜索、对话</text><text class="t-sub" x="720.0" y="66">直接问，马上生效</text>
+<rect class="node" x="620" y="172" width="200" height="62" rx="8"/><text class="t-name" x="720.0" y="198" text-anchor="middle">Wiki 的成员同步</text><text class="t-sub" x="720.0" y="218">展开到人，挑出有变化的</text>
+<rect class="gap" x="920" y="172" width="160" height="62" rx="8"/><text class="t-name" x="1000.0" y="198" text-anchor="middle">Git 里的角色</text><text class="t-sub" x="1000.0" y="218">抄件，管拉取推送</text>
+<path class="e-hot" d="M200 129 L298 129" marker-end="url(#h)"/>
+<path class="e" d="M500 112 L618 60" marker-end="url(#a)"/>
+<path class="e" d="M500 146 L618 194" marker-end="url(#a)"/>
+<path class="e-dash" d="M820 203 L918 203" marker-end="url(#a)"/>
+<text class="t-hot" x="249" y="120" text-anchor="middle">① 先写</text>
+<text class="t-lab" x="545" y="200" text-anchor="middle">② 再抄</text>
+<text class="t-lab" x="869" y="194" text-anchor="middle">只推变化</text>
+<text class="t-lab" x="20" y="256">每分钟重试失败的；每 5 分钟取一次最新名单；每小时和 Git 核对，被人改过的改回来。</text>
+</svg>
+  <p class="cap">图 2　12 个人在网页上马上能改；同步完成后，在本机也能推送</p>
+
+  <h2>原理 3　按内容编号存，永远不会过期</h2>
+  <p>每次打开页面，只向仓库问一个很小的问题：最新提交号是多少。目录按提交号存，文件、提取出来的文字、转好的 PDF 按内容编号存。内容变了编号就变，自然找不到旧的那份，所以不用判断「过期了没有」，也不靠推送通知来保证页面是新的。</p>
+  <p>算一下：一个 300 个文件的项目改了 1 个，提交号变了，另外 299 个的内容编号没变，只有 1 个要重新读取和转换。</p>
+  <svg viewBox="0 0 1100 208" width="1100" role="img" aria-label="图 3　改了一个文件，只有这一个的内容编号变了">
+<text class="t-head" x="20" y="26">文件</text>
+<text class="t-head" x="250" y="26">提交 8f3c2a1</text>
+<text class="t-head" x="480" y="26">提交 b71d904</text>
+<text class="t-head" x="720" y="26">要做什么</text>
+<text class="t-lab" x="20" y="69">首页.md</text>
+<rect class="cell" x="250" y="44" width="150" height="38" rx="6"/><text class="t-mono" x="325" y="68" text-anchor="middle">a01</text>
+<rect class="cell" x="480" y="44" width="150" height="38" rx="6"/><text class="t-mono" x="555" y="68" text-anchor="middle">a01</text>
+<path class="e-mute" d="M400 63 L478 63" marker-end="url(#m)"/>
+<text class="t-lab" x="720" y="68">没变：直接用以前存下的</text>
+<text class="t-lab" x="20" y="121">订单导出.md</text>
+<rect class="cell" x="250" y="96" width="150" height="38" rx="6"/><text class="t-mono" x="325" y="120" text-anchor="middle">c37</text>
+<rect class="node-hot" x="480" y="96" width="150" height="38" rx="6"/><text class="t-mono" x="555" y="120" text-anchor="middle">e92</text>
+<path class="e-hot" d="M400 115 L478 115" marker-end="url(#h)"/>
+<text class="t-hot" x="720" y="120">变了：读取一次、更新搜索，存在 e92 下面</text>
+<text class="t-lab" x="20" y="173">退款登记表.xlsx</text>
+<rect class="cell" x="250" y="148" width="150" height="38" rx="6"/><text class="t-mono" x="325" y="172" text-anchor="middle">5d8</text>
+<rect class="cell" x="480" y="148" width="150" height="38" rx="6"/><text class="t-mono" x="555" y="172" text-anchor="middle">5d8</text>
+<path class="e-mute" d="M400 167 L478 167" marker-end="url(#m)"/>
+<text class="t-lab" x="720" y="172">没变：直接用以前存下的</text>
+</svg>
+  <p class="cap">图 3　改了一个文件，只有这一个的内容编号变了</p>
+
+  <h2>原理 4　改完由 Git 把最后一关</h2>
+  <p>智能体打开文件到保存，中间可能隔了几十秒，也可能因为等用户回答隔了一天，别人可能已经改过。保存脚本先接上别人的改动再推送；Git 只接受接在最新提交后面的推送，不是最新的就拒绝，脚本从头再来。所以不会用旧内容盖掉别人刚改的。</p>
+  <p>推送用谁的令牌，沿用所有智能体的通用规则：个人助手类型用使用者本人的，数字员工类型用数字员工自己的。令牌在创建用户时就由代码仓库服务分配好，Wiki 不参与。令牌也不进沙箱：脚本照常发请求，沙箱的出口在路上把令牌加进去，而且只对拉取、推送的地址加，不能拿它去删仓库、改成员。只开放 SSH 的仓库做不到这一点，密钥要放进沙箱，所以能用令牌的都用令牌。</p>
+  <svg viewBox="0 0 1100 300" width="1100" role="img" aria-label="图 4　上面一条由脚本处理，不用模型参与；下面一条把别人的最新内容交给智能体重新改">
+<rect class="node" x="20" y="112" width="150" height="62" rx="8"/><text class="t-name" x="95.0" y="138" text-anchor="middle">保存</text><text class="t-sub" x="95.0" y="158">只收该收的改动</text>
+<rect class="node" x="250" y="112" width="180" height="62" rx="8"/><text class="t-name" x="340.0" y="138" text-anchor="middle">接上最新的</text><text class="t-sub" x="340.0" y="158">别人改过吗</text>
+<rect class="node" x="520" y="20" width="270" height="52" rx="8"/><text class="t-lab" x="655.0" y="51" text-anchor="middle">没有，或改的是别的文件、别的行</text>
+<rect class="gap" x="520" y="172" width="270" height="52" rx="8"/><text class="t-lab" x="655.0" y="203" text-anchor="middle">改了同一行，或同一个 Office 文件</text>
+<rect class="node" x="900" y="20" width="180" height="52" rx="8"/><text class="t-name" x="990.0" y="51" text-anchor="middle">推送</text>
+<rect class="node-hot" x="900" y="172" width="180" height="52" rx="8"/><text class="t-name" x="990.0" y="203" text-anchor="middle">智能体重新改</text>
+<path class="e" d="M170 143 L248 143" marker-end="url(#a)"/>
+<path class="e" d="M430 130 L518 50" marker-end="url(#a)"/>
+<path class="e-hot" d="M430 156 L518 192" marker-end="url(#h)"/>
+<path class="e" d="M790 46 L898 46" marker-end="url(#a)"/>
+<path class="e-hot" d="M790 198 L898 198" marker-end="url(#h)"/>
+<path class="e-hot" d="M990 224 L990 262 L95 262 L95 176" marker-end="url(#h)"/>
+<path class="e-dash" d="M940 72 L940 104 L340 104 L340 110" marker-end="url(#a)"/>
+<text class="t-lab" x="640" y="97" text-anchor="middle">被 Git 拒绝：又有人抢先了，再来一遍</text>
+<text class="t-hot" x="540" y="254" text-anchor="middle">在最新内容上改好，再保存一次</text>
+<text class="t-lab" x="20" y="292">连续 3 次都没赶上，就停下来告诉用户「文件正在被频繁修改，请稍后重试」。</text>
+</svg>
+  <p class="cap">图 4　上面一条由脚本处理，不用模型参与；下面一条把别人的最新内容交给智能体重新改</p>
+
+  <h2>原理 5　通知只改目标，活由后台接着干</h2>
+  <p>推送通知会丢、会重复、会乱序。所以收到通知不直接干活，只把项目的「要处理到哪次提交」往前推；后台看到它和「已处理到哪次」不一样就去做，做完一起记下。进程中途停了，下一次从记着的地方接着做。网页上改完、每 5 分钟问一次全部仓库，也只改这一个目标，三个来源走的是同一条路。</p>
+  <p>新建项目用的是同一个办法：每一步做完先记下，断了从那一步接着做，不会建出两个仓库。</p>
+  <svg viewBox="0 0 1100 236" width="1100" role="img" aria-label="图 5　搜索的更新。页面内容不靠它：每次打开都现查最新提交号">
+<rect class="node" x="20" y="14" width="200" height="44" rx="8"/><text class="t-lab" x="120.0" y="41" text-anchor="middle">推送通知</text>
+<rect class="node" x="20" y="82" width="200" height="44" rx="8"/><text class="t-lab" x="120.0" y="109" text-anchor="middle">网页上改完</text>
+<rect class="node" x="20" y="150" width="200" height="44" rx="8"/><text class="t-lab" x="120.0" y="177" text-anchor="middle">每 5 分钟问一次全部仓库</text>
+<rect class="node-hot" x="350" y="40" width="230" height="48" rx="8"/><text class="t-mono" x="465.0" y="69" text-anchor="middle">要处理到：c20e5b8</text>
+<rect class="node" x="350" y="124" width="230" height="48" rx="8"/><text class="t-mono" x="465.0" y="153" text-anchor="middle">已处理到：b71d904</text>
+<rect class="node" x="720" y="82" width="160" height="52" rx="8"/><text class="t-name" x="800.0" y="103" text-anchor="middle">后台任务</text><text class="t-sub" x="800.0" y="123">不一样就去做</text>
+<rect class="node" x="940" y="82" width="140" height="52" rx="8"/><text class="t-name" x="1010.0" y="103" text-anchor="middle">搜索用的词</text><text class="t-sub" x="1010.0" y="123">只更新变了的</text>
+<path class="e" d="M220 36 L348 56" marker-end="url(#a)"/>
+<path class="e" d="M220 104 L348 70" marker-end="url(#a)"/>
+<path class="e" d="M220 172 L300 172 L348 82" marker-end="url(#a)"/>
+<path class="e" d="M580 64 L718 96" marker-end="url(#a)"/>
+<path class="e-hot" d="M720 124 L582 148" marker-end="url(#h)"/>
+<path class="e" d="M880 108 L938 108" marker-end="url(#a)"/>
+<text class="t-hot" x="652" y="162" text-anchor="middle">做完才改</text>
+<text class="t-lab" x="20" y="228">两个编号一样 = 搜索是最新的。漏了、重了、停了，下一轮都会补上。</text>
+</svg>
+  <p class="cap">图 5　搜索的更新。页面内容不靠它：每次打开都现查最新提交号</p>
+
+  <h2>设计决策</h2>
+  <table>
+    <thead><tr><th style="width: 30%">决策</th><th>理由</th><th style="width: 16%">详见</th></tr></thead>
+    <tbody>
+      <tr><td>文件只在 Git 里，Wiki 不另存正文</td><td>再存一份就要处理两边不一致。Wiki 库里除了项目这张表，坏了都能从 Git 和用户中心重做。</td><td><a href="container.html" target="_blank" rel="noopener">容器图</a></td></tr>
+      <tr><td>Wiki 只认代码仓库服务，不认识 GitLab、Gitea、GitHub</td><td>几家的差别挡在一处；以后再接一家，Wiki 不用改。</td><td><a href="code-repo.html" target="_blank" rel="noopener">代码仓库客户端</a></td></tr>
+      <tr><td>判断权限只问用户中心，不问 Git</td><td>Git 里的是抄件，可能还没换；Git 停了也不该影响「能不能看」（原理 2）。</td><td><a href="code-access.html" target="_blank" rel="noopener">身份与权限</a></td></tr>
+      <tr><td>记「应该的」和「已写的」两个级别，不记同步状态</td><td>两边一比就知道有没有好；多记一个状态，进程停在中间就会和事实对不上（原理 2）。</td><td><a href="code-members.html" target="_blank" rel="noopener">成员同步</a></td></tr>
+      <tr><td>按内容编号存，每次打开现查最新提交号</td><td>不用判断过期，也不怕丢通知（原理 3）。</td><td><a href="code-content.html" target="_blank" rel="noopener">内容</a></td></tr>
+      <tr><td>预览的办法做成扩展点，转换组件单独运行</td><td>加一种类型只加一个类。上传的文件最容易拿来攻击，所以不给转换组件网络和凭据。</td><td><a href="code-preview.html" target="_blank" rel="noopener">预览</a></td></tr>
+      <tr><td>智能体用 Git 改文件，不用工具写回</td><td>用工具写，整篇内容要经过模型抄一遍，长文档会漏字，Word、Excel 抄不了（原理 4）。</td><td><a href="code-skill.html" target="_blank" rel="noopener">Wiki 技能</a></td></tr>
+      <tr><td>撤销是再提交一次；页面和技能共用同一套规则</td><td>历史不删除，才查得到谁做过什么；两边各写一遍，结果早晚不一样。</td><td><a href="code-changes.html" target="_blank" rel="noopener">修改与记录</a></td></tr>
+      <tr><td>搜索先划定范围再查，用自己的数据库</td><td>先查后滤会泄露看不到的项目里有什么；18 万个文件以内，数据库的全文检索够用。</td><td><a href="code-search.html" target="_blank" rel="noopener">搜索</a></td></tr>
+    </tbody>
+  </table>
+
+  <h2>别的系统要补什么</h2>
+  <p>这些都是通用能力，不出现「Wiki」。它们自己的 C4 图还没有改，等实现时再画。</p>
+  <table>
+    <thead><tr><th style="width: 14%">系统</th><th>要补的</th><th style="width: 26%">在哪张图里用到</th></tr></thead>
+    <tbody>
+      <tr><td>代码仓库服务</td><td>建仓库、读目录和文件、比较两次提交、提交一组改动、存取大文件；接收推送通知再转给登记过的系统；按名单设成员；创建用户时建 Git 账号并分配访问令牌、加密保管，按身份交给 Agent 平台；停用用户时一起失效。</td><td><a href="dynamic/dynamic-create-project.html" target="_blank" rel="noopener">新建项目</a>、<a href="dynamic/dynamic-grant.html" target="_blank" rel="noopener">加成员</a>、<a href="dynamic/dynamic-git-account.html" target="_blank" rel="noopener">开通 Git 账号</a></td></tr>
+      <tr><td>用户中心</td><td>登记数据权限「Wiki 项目」和操作码「新建 Wiki 项目」；一次查多个项目各有哪些人；新建、停用用户时调用代码仓库服务，失败自动重试。</td><td><a href="code-access.html" target="_blank" rel="noopener">身份与权限</a>、<a href="dynamic/dynamic-git-account.html" target="_blank" rel="noopener">开通 Git 账号</a></td></tr>
+      <tr><td>Agent 平台</td><td>输入框的「引用」和消息里的引用；按智能体的身份向代码仓库服务取令牌（按身份下发凭据已经有）；沙箱出口只对指定的地址加令牌。</td><td><a href="dynamic/dynamic-chat-edit.html" target="_blank" rel="noopener">在对话中修改</a></td></tr>
+      <tr><td>沙箱镜像、文档转换</td><td>镜像预装 Git LFS、读写 Office 的程序；部署开源组件 Gotenberg。</td><td><a href="dynamic/dynamic-read-file.html" target="_blank" rel="noopener">打开 Word 文件</a></td></tr>
+      <tr><td>知识库</td><td>把提取文字的部分抽成公共库，两边共用。</td><td><a href="code-content.html" target="_blank" rel="noopener">内容</a></td></tr>
+    </tbody>
+  </table>
+
+  <h2>图索引</h2>
+
+  <h3>系统、容器与组件</h3>
+  <table>
+    <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
+    <tbody>
+      <tr><td><a href="system-context.html" target="_blank" rel="noopener">Wiki · 系统上下文</a></td><td>谁在用：员工、项目 Owner；和 Agent 平台、MCP 网关、用户中心、代码仓库、Git 服务、文档转换、运营中心怎么配合。</td></tr>
+      <tr><td><a href="container.html" target="_blank" rel="noopener">Wiki · 容器</a></td><td>Wiki 前端、Wiki 服务、Wiki 技能三个要写的东西；库、内容缓存各放什么，Redis 用来做什么。</td></tr>
+      <tr><td><a href="component-server.html" target="_blank" rel="noopener">Wiki 服务 · 组件</a></td><td>三个接口和八个领域；智能体的工具、页面、推送通知分别从哪里进来。</td></tr>
+    </tbody>
+  </table>
+
+  <h3>时序图</h3>
+  <table>
+    <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
+    <tbody>
+      <tr><td><a href="dynamic/dynamic-create-project.html" target="_blank" rel="noopener">新建项目</a></td><td>原理 5：四步，每一步先记下；断了接着做，不会建出两个仓库。</td></tr>
+      <tr><td><a href="dynamic/dynamic-read-file.html" target="_blank" rel="noopener">打开一个 Word 文件</a></td><td>原理 3：现查提交号，按内容编号找；没有转好的才转，同时最多 2 个。</td></tr>
+      <tr><td><a href="dynamic/dynamic-chat-edit.html" target="_blank" rel="noopener">在对话中修改</a></td><td>原理 1、4：按身份取令牌、准备修改、打开、改、保存、更新搜索。令牌不进沙箱。</td></tr>
+      <tr><td><a href="dynamic/dynamic-save.html" target="_blank" rel="noopener">保存时别人也改了</a></td><td>原理 4：同一行改过就重新改；推送时又被抢先，由 Git 拒绝后再来一遍。</td></tr>
+      <tr><td><a href="dynamic/dynamic-grant.html" target="_blank" rel="noopener">加成员并同步到 Git</a></td><td>原理 2：先写用户中心，再同步；一个人失败怎么重试，被人改过怎么改回来。</td></tr>
+      <tr><td><a href="dynamic/dynamic-git-account.html" target="_blank" rel="noopener">新建用户时开通 Git 账号和令牌</a></td><td>用户中心建好用户，调代码仓库建 Gitea 账号并分配令牌；停用时一起失效。Wiki 不参与。</td></tr>
+      <tr><td><a href="dynamic/dynamic-local-push.html" target="_blank" rel="noopener">本机推送以后</a></td><td>原理 5：推送通知只改目标，后台更新搜索；通知丢了怎么补。</td></tr>
+      <tr><td><a href="dynamic/dynamic-revert.html" target="_blank" rel="noopener">在页面上撤销一次修改</a></td><td>撤销提交 2，保留提交 3；什么时候不能撤。</td></tr>
+    </tbody>
+  </table>
+
+  <h3>类图</h3>
+  <table>
+    <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
+    <tbody>
+      <tr><td><a href="code-domains.html" target="_blank" rel="noopener">领域总览</a></td><td>八个领域、依赖方向，五张表里哪张丢不起。先看这一张。</td></tr>
+      <tr><td><a href="code-access.html" target="_blank" rel="noopener">身份与权限</a></td><td>原理 2：能不能看、能不能改、能看到哪些项目；查看用 30 秒前的级别，修改当场问。不建表。</td></tr>
+      <tr><td><a href="code-projects.html" target="_blank" rel="noopener">项目</a></td><td>原理 5：分步新建、接入检查、推送规则；表 wk_project。</td></tr>
+      <tr><td><a href="code-members.html" target="_blank" rel="noopener">成员同步</a></td><td>原理 2：名单怎么比、怎么推、怎么核对；表 wk_role_sync、wk_synced_member。</td></tr>
+      <tr><td><a href="code-content.html" target="_blank" rel="noopener">内容</a></td><td>原理 3：提交号、目录、文件、文字怎么存；不建表。</td></tr>
+      <tr><td><a href="code-preview.html" target="_blank" rel="noopener">预览</a></td><td>每种文件怎么看，转换名额和上限；不建表。</td></tr>
+      <tr><td><a href="code-changes.html" target="_blank" rel="noopener">修改与记录</a></td><td>上传、重命名、删除、历史、对比、撤销；不建表。</td></tr>
+      <tr><td><a href="code-search.html" target="_blank" rel="noopener">搜索</a></td><td>原理 5：切词、范围、更新到哪次提交；表 wk_index、wk_document。</td></tr>
+      <tr><td><a href="code-repo.html" target="_blank" rel="noopener">代码仓库客户端</a></td><td>Wiki 对仓库的全部要求，代码仓库服务要照它补接口；不建表。</td></tr>
+      <tr><td><a href="code-skill.html" target="_blank" rel="noopener">Wiki 技能</a></td><td>原理 4：沙箱里的三个脚本，怎么只收该收的改动、怎么合并。</td></tr>
+    </tbody>
+  </table>
+
+  <h3>方案与原型</h3>
+  <table>
+    <thead><tr><th style="width: 28%">页面</th><th>看什么</th></tr></thead>
+    <tbody>
+      <tr><td><a href="../../agent-platform/doc/design/wiki-design.html" target="_blank" rel="noopener">Wiki 方案设计</a></td><td>目标、不做什么、每条功能规则、安全、分期。</td></tr>
+      <tr><td><a href="../../agent-platform/doc/prototype/wiki.html" target="_blank" rel="noopener">Wiki 原型</a></td><td>项目列表、阅读、设置、修改记录，以及智能平台输入框里的引用。</td></tr>
+    </tbody>
+  </table>
+</main>
+</body>
+</html>
