@@ -7,11 +7,11 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from atlas_agent.api.app import create_app
-from atlas_agent.db.models import Message
+from atlas_agent.db.models import Agent, AgentVersion, Message
 from atlas_agent.db.session import get_engine, get_sessionmaker
 from atlas_agent.repositories.thread import ThreadRepository
 from httpx import ASGITransport
-from sqlalchemy import event, select
+from sqlalchemy import event, select, update
 
 from tests.fake_uc import AS_USER
 
@@ -141,6 +141,22 @@ async def test_batch_returns_own_threads_only(client: httpx.AsyncClient) -> None
         mine[1]: ("二", None),
     }
     assert (await client.post("/v1/threads/batch", json={"ids": []})).json() == {"data": []}
+
+
+async def test_a_thread_tells_what_its_agent_can_quote(client: httpx.AsyncClient) -> None:
+    aid, robot = await make_agent(client), uuid4()
+    async with get_sessionmaker()() as session:
+        version = (await session.scalars(select(AgentVersion))).one()
+        version.spec = {**version.spec, "skills": [{"slug": "wiki", "version": 1}]}
+        await session.execute(
+            update(Agent).values(auth_subject="agent", digital_employee_uid=robot)
+        )
+        await session.commit()
+    tid = (await client.post("/v1/threads", json={"agent_id": aid})).json()["id"]
+    one = (await client.get(f"/v1/threads/{tid}")).json()
+    assert (one["skills"], one["acts_as"]) == (["wiki"], str(robot))
+    (row,) = (await client.get("/v1/threads")).json()["data"]
+    assert (row["skills"], row["acts_as"]) == ([], None)
 
 
 async def test_search_threads_by_title_and_content(client: httpx.AsyncClient) -> None:

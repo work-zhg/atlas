@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
+from uuid import UUID
 
 from pydantic import SecretStr
 
@@ -11,7 +12,9 @@ from ..lifecycle.runtime import SandboxGone
 
 __all__ = [
     "ACCOUNT_HOME",
+    "AGENT_NAME_ENV",
     "ENV_FILE",
+    "THREAD_ENV",
     "CommandGone",
     "CommandSpec",
     "CommandStatus",
@@ -27,9 +30,18 @@ __all__ = [
     "SecretFile",
     "SubmitUnknown",
     "UsageScope",
+    "agent_env",
 ]
 
+AGENT_NAME_ENV = "ATLAS_AGENT_NAME"
+THREAD_ENV = "ATLAS_THREAD_ID"
+
 ACCOUNT_HOME = "/home/agent"
+
+
+def agent_env(name: str, thread: UUID) -> dict[str, str]:
+    env = {THREAD_ENV: str(thread)}
+    return {AGENT_NAME_ENV: name, **env} if name else env
 
 
 class CommandGone(LookupError):

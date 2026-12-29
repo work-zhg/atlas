@@ -30,7 +30,13 @@ class Pods:
         self.fail: Exception | None = None
 
     async def ensure(
-        self, thread: Any, cli: CliSpec, *, model: Any = None, credentials: Any = None
+        self,
+        thread: Any,
+        cli: CliSpec,
+        *,
+        model: Any = None,
+        credentials: Any = None,
+        agent_env: Any = None,
     ) -> PodEndpoint:
         if self.fail is not None:
             raise self.fail

@@ -1,0 +1,38 @@
+import { Icon } from "@atlas/ui";
+import type { ChatRef } from "@atlas/web-core";
+
+import styles from "./references.module.css";
+import { sourceOf } from "./source";
+
+interface Props {
+  value: ChatRef;
+  onRemove?: () => void;
+}
+
+export function ReferenceChip({ value, onRemove }: Props) {
+  const body = (
+    <>
+      <Icon name={sourceOf(value.system)?.icon ?? "link"} size={13} />
+      <span className={styles.name}>{value.name}</span>
+      {value.place && <span className={styles.place}>{value.place}</span>}
+      {value.quote && <span className={styles.quote}>{value.quote.replace(/\s+/g, " ")}</span>}
+    </>
+  );
+  const title = [value.place, value.name].filter(Boolean).join(" / ") + (value.quote ? `\n${value.quote}` : "");
+  if (!onRemove && value.href)
+    return (
+      <a className={styles.chip} href={value.href} target="_blank" rel="noopener noreferrer" title={title}>
+        {body}
+      </a>
+    );
+  return (
+    <span className={styles.chip} title={title}>
+      {body}
+      {onRemove && (
+        <button type="button" className={styles.remove} onClick={onRemove} aria-label={`移除引用 ${value.name}`}>
+          <Icon name="x" size={12} />
+        </button>
+      )}
+    </span>
+  );
+}

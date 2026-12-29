@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
@@ -63,6 +63,8 @@ def _to_out(
     last_run: dict[str, Any] | None = None,
     approval: ThreadApprovalOut | None = None,
     model_choice: ThreadModelOut | None = None,
+    skills: Sequence[str] = (),
+    acts_as: UUID | None = None,
     compact_count: int = 0,
     device: ThreadDeviceOut | None = None,
 ) -> ThreadOut:
@@ -83,6 +85,8 @@ def _to_out(
         approval=approval,
         model=thread.model,
         model_choice=model_choice,
+        skills=list(skills),
+        acts_as=acts_as,
         source_app=thread.source_app,
         workspace_dir=thread.workspace_dir,
         device=device,
@@ -222,6 +226,8 @@ class ThreadService:
             ),
             approval=_approval_of(thread, spec),
             model_choice=_model_choice_of(thread, spec),
+            skills=[skill.slug for skill in spec.skills] if spec is not None else (),
+            acts_as=agent.digital_employee_uid if agent.acts_as_itself else None,
             compact_count=await self._compact_count(thread_id),
             device=await self._device_status(thread),
         )

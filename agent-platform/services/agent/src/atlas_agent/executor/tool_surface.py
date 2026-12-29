@@ -29,6 +29,7 @@ from ..providers.filesystem.skill_copy import (
     skill_dir,
     skill_refs_for,
 )
+from ..sandbox.base.execution.values import agent_env
 from ..settings import Settings
 from ..skills import skill_directory
 from ..stream.relay import EventRelay, RedisCancelToken
@@ -122,7 +123,10 @@ class ToolSurface:
                 ws=WorkspaceRef.of_thread(segment.thread),
                 run_id=run_id,
                 spec=segment.spec.sandbox,
-                env=session_env(segment.thread) if segment.spec.sandbox.browser else None,
+                env={
+                    **agent_env(segment.spec.name, segment.thread.thread_uuid),
+                    **(session_env(segment.thread) if segment.spec.sandbox.browser else {}),
+                },
                 cancel=RedisCancelToken(relay, run_id),
                 polling=PollingPolicy(settings.sandbox_poll_min_s, settings.sandbox_poll_max_s),
                 output_limit=settings.sandbox_output_limit_bytes,

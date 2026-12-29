@@ -81,6 +81,11 @@ class ThreadOut(BaseModel):
     approval: ThreadApprovalOut | None = None
     model: str | None = None
     model_choice: ThreadModelOut | None = None
+    skills: list[str] = Field(default_factory=list, description="智能体现在启用的技能；列表里不带")
+    acts_as: UUID | None = Field(
+        default=None,
+        description="以数字员工为权限的智能体是哪个数字员工；空 = 按使用者本人；列表里不带",
+    )
     source_app: str | None = None
     workspace_dir: str = ""
     device: ThreadDeviceOut | None = None

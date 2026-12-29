@@ -1,6 +1,7 @@
 "use client";
 
 import { copyText, errorText, Icon } from "@atlas/ui";
+import type { ChatRef } from "@atlas/web-core";
 import { Alert, App, Button, Skeleton, Tag } from "antd";
 import { useEffect, useRef, type ReactNode } from "react";
 
@@ -19,6 +20,8 @@ import {
   type TimelineItem,
 } from "../lib/run-reducer";
 import { avatarBackground, avatarLetter } from "../lib/avatar";
+import { ReferenceChip } from "../references/ReferenceChip";
+import refStyles from "../references/references.module.css";
 import { ApprovalCard } from "./ApprovalCard";
 import { ChartCard } from "./chart/ChartCard";
 import { CompactionDivider } from "./CompactionDivider";
@@ -48,7 +51,7 @@ interface Props {
   feedback?: boolean;
   onRegenerate?: () => void;
   onRetry?: () => void;
-  onReuse?: (text: string) => void;
+  onReuse?: (text: string, refs: ChatRef[]) => void;
   failureHint?: ReactNode;
   renderUserMessage?: (message: Message, text: string, runId: string | null) => ReactNode | undefined;
   slowStart?: boolean;
@@ -345,12 +348,14 @@ function NoAnswer({ onRetry }: { onRetry?: () => void }) {
 
 function UserMessage({
   text,
+  refs,
   custom,
   onReuse,
 }: {
   text: string;
+  refs: ChatRef[];
   custom: ReactNode | undefined;
-  onReuse?: (text: string) => void;
+  onReuse?: (text: string, refs: ChatRef[]) => void;
 }) {
   const { message } = App.useApp();
   if (custom === null) return null;
@@ -358,6 +363,13 @@ function UserMessage({
   return (
     <div className={`${styles.msg} ${styles.msgUser}`}>
       <div className={styles.userMsg}>
+        {refs.length > 0 && (
+          <div className={refStyles.sent}>
+            {refs.map((r) => (
+              <ReferenceChip key={`${r.system}|${r.item}|${r.quote ?? ""}`} value={r} />
+            ))}
+          </div>
+        )}
         <div className={styles.bubble}>{text}</div>
         <div className={styles.userActions}>
           <button
@@ -370,7 +382,7 @@ function UserMessage({
             <Icon name="copy" size={14} />
           </button>
           {onReuse && (
-            <button type="button" className={styles.iconBtn} title="改了再发" aria-label="改了再发" onClick={() => onReuse(text)}>
+            <button type="button" className={styles.iconBtn} title="改了再发" aria-label="改了再发" onClick={() => onReuse(text, refs)}>
               <Icon name="pencil" size={14} />
             </button>
           )}
@@ -452,6 +464,7 @@ export function MessageStream({
           <UserMessage
             key={e.message.id}
             text={e.text}
+            refs={e.refs}
             custom={renderUserMessage?.(e.message, e.text, runOfUser?.get(e.message.id) ?? null)}
             onReuse={onReuse}
           />

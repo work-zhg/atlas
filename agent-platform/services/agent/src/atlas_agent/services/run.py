@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth.subject import AuthSubjectPolicy
 from ..db.models import Run
+from ..domain.references import ReferenceBlocks
 from ..domain.run_executor import RunExecutor
 from ..errors import Conflict, InvalidApprovalMode, InvalidModelChoice, NotFound
 from ..repositories.agent import AgentRepository
@@ -113,7 +114,9 @@ class RunService:
 
         try:
             message = await self._threads.add_message(
-                thread_id=thread_id, role="user", content=payload.content
+                thread_id=thread_id,
+                role="user",
+                content=[*payload.content, *ReferenceBlocks.of(payload.references)],
             )
             if (question := extract_text(payload.content)).strip():
                 await self._threads.set_placeholder_title(thread_id, title=fallback_title(question))

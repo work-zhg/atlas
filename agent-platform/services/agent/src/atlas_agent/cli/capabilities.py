@@ -42,6 +42,7 @@ class CliCapabilities:
     permission_mode: str | None = None
     browser: BrowserPlan | None = None
     platform_tools: list[dict[str, Any]] = field(default_factory=list)
+    agent_name: str = ""
 
 
 class CliCapabilityAssembly:
@@ -82,6 +83,7 @@ class CliCapabilityAssembly:
                 "toolIdleS": self._settings.cli_tool_idle_timeout_s,
             },
             browser=browser,
+            agent_name=segment.spec.name,
         )
 
     async def _browser(self, segment: Segment) -> BrowserPlan | None:

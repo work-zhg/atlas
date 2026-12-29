@@ -3,7 +3,7 @@
 import { ErrorBox, errorText } from "@atlas/ui";
 import { App as AntdApp, Button, Result, Skeleton } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { useAgent, useAgents, useDefaultAgent } from "@/api/agents";
 import { SETTINGS_MANAGE } from "@/api/tenant-settings";
@@ -12,10 +12,12 @@ import type { ApprovalMode } from "@/lib/events";
 import { can, useMe } from "@/lib/session";
 import { resolveModel, selectableModels, useAgentModels } from "@atlas/chat-ui/src/api/models";
 import { useSendMessage } from "@atlas/chat-ui/src/api/runs";
-import { Composer } from "@atlas/chat-ui/src/chat/Composer";
+import { Composer, type ComposerFill } from "@atlas/chat-ui/src/chat/Composer";
 import { ModelPicker } from "@atlas/chat-ui/src/chat/ModelPicker";
 import { ModePicker } from "@atlas/chat-ui/src/chat/ModePicker";
 import { newIdempotencyKey } from "@atlas/chat-ui/src/lib/id";
+import { sourcesFor } from "@atlas/chat-ui/src/references/source";
+import { readChatDraft, type ChatRef } from "@atlas/web-core";
 
 import { SetupGuide } from "@/features/settings/SetupGuide";
 import { DirHint, DirPicker } from "@/features/workspace/DirPicker";
@@ -42,8 +44,15 @@ export function HomePage() {
   const [picked, setPicked] = useState<string>();
   const [mode, setMode] = useState<ApprovalMode | null>(null);
   const [model, setModel] = useState<string | null>(null);
-  const [fill, setFill] = useState<{ text: string; seq: number }>();
+  const [fill, setFill] = useState<ComposerFill>();
   const [devicePick, setDevicePick] = useState<DevicePick>({});
+
+  useEffect(() => {
+    const brought = readChatDraft(window.location.hash);
+    if (!brought) return;
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    setFill({ ...brought, seq: Date.now() });
+  }, []);
 
   const dir = params.get("dir") ?? "";
   const pickDir = (next: string) => {
@@ -66,6 +75,7 @@ export function HomePage() {
         cli?: { cli_type: string; placement?: string; default_project_dir?: string; model_source?: string };
         approval?: { default_mode: ApprovalMode; allowed_modes: ApprovalMode[] };
         suggested_questions?: string[];
+        skills?: { slug: string }[];
       }
     | undefined;
   const isCli = spec?.kind === "cli";
@@ -76,7 +86,10 @@ export function HomePage() {
   const resolved = spec?.model && !isCli ? resolveModel(model, spec.model.model, listedModels) : undefined;
   const sendModel = model ?? (resolved?.replaced ? resolved.model : null);
 
-  const send = async (text: string, files: File[]) => {
+  const skills = spec?.skills;
+  const sources = useMemo(() => sourcesFor((skills ?? []).map((s) => s.slug)), [skills]);
+
+  const send = async (text: string, files: File[], refs: ChatRef[]) => {
     if (!agentId) return;
     if (deviceCli && !devicePick.deviceId) {
       message.warning("没有可用的电脑：先在「我的设备」里配对，并在电脑上启动连接器");
@@ -93,6 +106,7 @@ export function HomePage() {
       await sendMessage.mutateAsync({
         threadId: thread.id,
         content: [{ type: "text", text: withAttachments(text, paths) }],
+        references: refs,
         idempotencyKey: newIdempotencyKey(),
         approvalMode: mode ?? undefined,
         model: sendModel ?? undefined,
@@ -156,6 +170,8 @@ export function HomePage() {
           acceptFiles
           placeholder={dir && !deviceCli ? "想让智能体用这个目录里的文件做什么？" : "有什么可以帮你？"}
           fill={fill}
+          sources={sources}
+          actsAs={agent?.auth_subject === "agent" ? (agent.digital_employee_uid ?? undefined) : undefined}
           onSend={send}
           draftKey={me ? `home:${me.id}` : undefined}
           toolbar={

@@ -1,3 +1,4 @@
+export { chatDraftUrl, MAX_QUOTE, MAX_REFS, readChatDraft, type ChatDraft, type ChatRef } from "./chat-draft";
 export { ApiError, OFFLINE_TEXT, SYSTEM_BUSY_TEXT, toApiError } from "./errors";
 export {
   apiUrl,

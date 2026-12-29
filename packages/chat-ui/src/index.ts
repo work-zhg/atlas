@@ -4,6 +4,7 @@ export { AtlasChatTheme } from "./chat/AtlasChatTheme";
 export type { SendMessageInput, SubmitRun } from "./api/runs";
 export type { Message, RunAccepted } from "./api/types";
 export { Markdown } from "./components/Markdown";
+export { sourcesFor, type ReferenceSource } from "./references/source";
 export { BrowserView } from "./chat/BrowserView";
 export {
   useBrowserLogins,

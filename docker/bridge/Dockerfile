@@ -75,6 +75,10 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates sudo openssh-client \
     && rm -rf /var/lib/apt/lists/*
 
+# Git LFS、LibreOffice 和读写 Office 文件的包：和默认沙箱镜像同一份脚本（Wiki 技能要用，见 wiki/skill/）
+COPY docker/sandbox/office.sh /usr/local/lib/atlas-install-office.sh
+RUN sh /usr/local/lib/atlas-install-office.sh
+
 COPY --from=wheels /wheels /tmp/wheels
 RUN pip install --no-cache-dir /tmp/wheels/*.whl \
     && rm -rf /tmp/wheels

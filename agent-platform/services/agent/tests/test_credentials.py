@@ -548,7 +548,8 @@ async def test_cli_gets_the_notice_after_the_other_system_prompt_sections(
     monkeypatch.setattr(caps_mod, "browser_hint", lambda *_a, **_k: "## 浏览器")
     assembly = cls(get_settings(), None)  # type: ignore[arg-type]
     monkeypatch.setattr(assembly._handoff, "mcp_servers", servers)
-    segment = SimpleNamespace(spec=SimpleNamespace(model=SimpleNamespace(model="m"), tool_names=()))
+    spec = SimpleNamespace(name="文档助手", model=SimpleNamespace(model="m"), tool_names=())
+    segment = SimpleNamespace(spec=spec)
 
     text = (await assembly.resolve(segment, None)).system_prompt_append  # type: ignore[arg-type]
     assert text is not None and text.startswith("## 可查的知识\n\n这一轮沙箱里能用下面的凭据")

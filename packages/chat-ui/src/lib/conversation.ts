@@ -1,3 +1,5 @@
+import type { ChatRef } from "@atlas/web-core";
+
 import type { Message } from "../api/types";
 import { chartOf } from "./chart";
 import type { ChartSnapshot } from "./events";
@@ -14,8 +16,12 @@ export function textOf(content: Message["content"]): string {
   return blocksOf(content).join("");
 }
 
+export function refsOf(content: Message["content"]): ChatRef[] {
+  return content.filter((b) => b.type === "reference").map(({ type: _, ...ref }) => ref as unknown as ChatRef);
+}
+
 export type ConversationEntry =
-  | { kind: "user"; message: Message; text: string }
+  | { kind: "user"; message: Message; text: string; refs: ChatRef[] }
   | {
       kind: "assistant";
       message: Message;
@@ -64,7 +70,7 @@ export function planConversation(
   const entries: ConversationEntry[] = [];
   for (const m of shown) {
     if (m.role === "user") {
-      entries.push({ kind: "user", message: m, text: textOf(m.content) });
+      entries.push({ kind: "user", message: m, text: textOf(m.content), refs: refsOf(m.content) });
       continue;
     }
     const run = runOf(m);

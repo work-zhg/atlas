@@ -1,7 +1,7 @@
 "use client";
 
 import { ErrorBox, errorText } from "@atlas/ui";
-import { ApiError } from "@atlas/web-core";
+import { ApiError, type ChatRef } from "@atlas/web-core";
 import { useQueryClient } from "@tanstack/react-query";
 import { Alert, Tag } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -14,9 +14,11 @@ import type { Message } from "../api/types";
 import { avatarBackground, avatarLetter } from "../lib/avatar";
 import type { ApprovalMode } from "../lib/events";
 import { newIdempotencyKey } from "../lib/id";
+import { refsOf, textOf } from "../lib/conversation";
 import { isStreamDone, type RunState } from "../lib/run-reducer";
+import { sourcesFor } from "../references/source";
 import styles from "./chat.module.css";
-import { Composer } from "./Composer";
+import { Composer, type ComposerFill } from "./Composer";
 import { MessageStream } from "./MessageStream";
 import { ModelPicker } from "./ModelPicker";
 import { ModePicker } from "./ModePicker";
@@ -125,7 +127,7 @@ export function ThreadConversation({
 
   const [uploadError, setUploadError] = useState<ReactNode>(null);
   const handleSend = useCallback(
-    async (text: string, files: File[] = []) => {
+    async (text: string, files: File[] = [], refs: ChatRef[] = []) => {
       await beforeSend?.();
       setUploadError(null);
       let paths: string[] = [];
@@ -138,6 +140,7 @@ export function ThreadConversation({
       await sendMessage.mutateAsync({
         threadId,
         content: [{ type: "text", text: withAttachments(text, paths) }],
+        references: refs,
         idempotencyKey: newIdempotencyKey(),
         approvalMode: pickedMode ?? undefined,
         model: sendModel ?? undefined,
@@ -150,20 +153,17 @@ export function ThreadConversation({
     for (let i = messages.length - 1; i >= 0; i--) {
       const m = messages[i]!;
       if (m.role !== "user") continue;
-      const text = m.content
-        .filter((b) => b.type === "text" && typeof b.text === "string")
-        .map((b) => b.text as string)
-        .join("");
-      if (text) return text;
+      const text = textOf(m.content);
+      if (text) return { text, refs: refsOf(m.content) };
     }
     return undefined;
   }, [messages]);
   const onRegenerate =
     regenerate && lastQuestion && !running && !readOnly
-      ? () => void handleSend(lastQuestion).catch(() => undefined)
+      ? () => void handleSend(lastQuestion.text, [], lastQuestion.refs).catch(() => undefined)
       : undefined;
-  const [fill, setFill] = useState<{ text: string; seq: number }>();
-  const onReuse = !readOnly ? (text: string) => setFill({ text, seq: Date.now() }) : undefined;
+  const [fill, setFill] = useState<ComposerFill>();
+  const onReuse = !readOnly ? (text: string, refs: ChatRef[]) => setFill({ text, refs, seq: Date.now() }) : undefined;
   const onRetry = !running && !readOnly ? () => void handleSend(RETRY_TEXT).catch(() => undefined) : undefined;
 
   const modeSelector = approval && !hideModePicker && (
@@ -196,6 +196,8 @@ export function ThreadConversation({
     ) : undefined;
 
   const agent = threadQ.data;
+  const skills = agent?.skills;
+  const sources = useMemo(() => sourcesFor(skills ?? []), [skills]);
   if (denied && threadQ.error instanceof ApiError && [403, 404].includes(threadQ.error.status)) return <>{denied}</>;
 
   return (
@@ -309,6 +311,8 @@ export function ThreadConversation({
           draftKey={threadId}
           foot={hideHeader ? undefined : "内容由 AI 生成，请核实重要信息"}
           fill={fill}
+          sources={sources}
+          actsAs={agent?.acts_as ?? undefined}
         />
       )}
     </section>

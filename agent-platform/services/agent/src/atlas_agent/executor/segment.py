@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..approval import ApprovalService
 from ..db.models import AgentVersion, Message, Run, Thread
+from ..domain.references import ReferenceBlocks
 from ..outbound import CallIdentity, use_identity
 from ..redisx import shared_events_redis, shared_redis
 from ..repositories.carried_state import CarriedStateRepository
@@ -147,7 +148,12 @@ class SegmentLoader:
         resume = input_index is not None and input_index < len(rows) - 1
 
         stored = [
-            StoredMessage(role=r.role, kind=r.kind, content=r.content, ref=str(r.message_uuid))
+            StoredMessage(
+                role=r.role,
+                kind=r.kind,
+                content=ReferenceBlocks.spelled_out(r.content),
+                ref=str(r.message_uuid),
+            )
             for r in rows
         ]
         if input_index is None or resume:
@@ -156,7 +162,7 @@ class SegmentLoader:
             upto: datetime | None = rows[-1].created_at
         else:
             history = stored[:input_index]
-            input_content = rows[input_index].content
+            input_content = ReferenceBlocks.spelled_out(rows[input_index].content)
             upto = rows[input_index - 1].created_at if input_index > 0 else None
 
         waiting_on, decisions = await self.resume_state(session, run, history)

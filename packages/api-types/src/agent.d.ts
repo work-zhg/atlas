@@ -7939,6 +7939,21 @@ export interface components {
             tenants: components["schemas"]["TenantQuotaOut"][];
             total: number;
         };
+        /** @description 消息里引用的一项：哪个系统的哪一项。只说明「是哪个」，内容由智能体用到时再读。 */
+        Reference: {
+            /** @description 哪个系统，例如 wiki */
+            system: string;
+            /** @description 这一项在那个系统里的编号 */
+            item: string;
+            /** @description 给人看的名称 */
+            name: string;
+            /** @description 在哪：项目、目录 */
+            place?: string;
+            /** @description 本站里的地址 */
+            href?: string;
+            /** @description 选中的内容 */
+            quote?: string;
+        };
         RegisterIn: {
             instance_id: string;
         };
@@ -8023,6 +8038,8 @@ export interface components {
             content: {
                 [key: string]: unknown;
             }[];
+            /** @description 引用了哪些；存在消息的 content 里，类型是 reference */
+            references?: components["schemas"]["Reference"][];
             approval_mode?: ("plan" | "manual" | "auto") | null;
             model?: string | null;
         };
@@ -8506,6 +8523,10 @@ export interface components {
             approval: components["schemas"]["ThreadApprovalOut"] | null;
             model: string | null;
             model_choice: components["schemas"]["ThreadModelOut"] | null;
+            /** @description 智能体现在启用的技能；列表里不带 */
+            skills: string[];
+            /** @description 以数字员工为权限的智能体是哪个数字员工；空 = 按使用者本人；列表里不带 */
+            acts_as: string | null;
             source_app: string | null;
             workspace_dir: string;
             device: components["schemas"]["ThreadDeviceOut"] | null;
@@ -8891,6 +8912,7 @@ export type QuestionAnswerIn = components['schemas']['QuestionAnswerIn'];
 export type QuotaIn = components['schemas']['QuotaIn'];
 export type QuotaOut = components['schemas']['QuotaOut'];
 export type QuotasOut = components['schemas']['QuotasOut'];
+export type Reference = components['schemas']['Reference'];
 export type RegisterIn = components['schemas']['RegisterIn'];
 export type RegistrationState = components['schemas']['RegistrationState'];
 export type ReminderSettingsIn = components['schemas']['ReminderSettingsIn'];

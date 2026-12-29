@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
@@ -14,8 +15,9 @@ from atlas_agent.errors import CapabilityUnavailable
 from atlas_agent.executor.segment_data import Segment
 
 from ..approval import RunApprovalGate
-from ..db.models import Thread
+from ..db.models import Message, Thread
 from ..domain.model_builder import ModelBuilder
+from ..domain.references import ReferenceBlocks
 from ..domain.run_executor import DispatchRun
 from ..repositories.run import RunRepository
 from ..services.model_access import ModelResolver
@@ -108,12 +110,16 @@ class Collaboration:
         return JudgePort(setup=setup, timeout_s=settings.approval_judge_timeout_s)
 
 
+def _said(messages: Sequence[Message]) -> list[str]:
+    return [extract_text(ReferenceBlocks.spelled_out(m.content)) for m in messages]
+
+
 async def _judge_instructions(runs: RunRepository, thread: Thread) -> list[Instruction]:
-    own = [extract_text(m.content) for m in await runs.user_inputs(thread.thread_uuid)]
+    own = _said(await runs.user_inputs(thread.thread_uuid))
     root = thread.root_thread_uuid or thread.parent_thread_uuid
     if root is None:
         return [Instruction("user", text) for text in own if text]
-    users = [extract_text(m.content) for m in await runs.user_inputs(root)]
+    users = _said(await runs.user_inputs(root))
     return [
         *(Instruction("user", text) for text in users if text),
         *(Instruction("delegator", text) for text in own if text),

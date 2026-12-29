@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
 from ..browser.host import session_env
 from ..domain.cli_adapters import CliImageMissing
+from ..sandbox.base.execution.values import agent_env
 
 if TYPE_CHECKING:
     from atlas_engine.contracts.spec import CliSpec
@@ -38,13 +39,15 @@ class PodHost:
         self._pods = pods
 
     async def ensure(self, thread: Thread, cli: CliSpec, caps: CliCapabilities) -> HostAccess:
+        env = agent_env(caps.agent_name, thread.thread_uuid)
         extra: dict[str, Any] = {}
         if caps.browser is not None:
             cli = replace(cli, image=caps.browser.image)
-            extra = {"browser": True, "agent_env": session_env(thread)}
+            extra["browser"] = True
+            env |= session_env(thread)
         try:
             endpoint = await self._pods.ensure(
-                thread, cli, model=caps.model, credentials=caps.credentials, **extra
+                thread, cli, model=caps.model, credentials=caps.credentials, agent_env=env, **extra
             )
         except CliImageMissing as exc:
             raise HostUnavailable(str(exc), kind="cli_image_missing") from exc

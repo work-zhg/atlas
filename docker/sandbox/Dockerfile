@@ -21,6 +21,11 @@ RUN apt-get update \
         build-essential \
     && rm -rf /var/lib/apt/lists/*
 
+# 改 Wiki 和代码仓库里的 Word、Excel、PPT（wiki/skill/）：Git LFS 取大文件，LibreOffice 重算公式、转换检查。
+# 命令行智能体的镜像（docker/bridge/）用同一份脚本
+COPY office.sh /usr/local/lib/atlas-install-office.sh
+RUN sh /usr/local/lib/atlas-install-office.sh
+
 # Debian 的 pip 默认拒绝装进系统环境（PEP 668）。放开它是为了让 `pip install`
 # 直接落到 HOME（/home/agent），而不是先报一屏错
 ENV PIP_BREAK_SYSTEM_PACKAGES=1 \

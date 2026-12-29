@@ -10,6 +10,8 @@ from atlas_engine.contracts.events import TraceEvent
 from atlas_engine.contracts.permission import ApprovalKind
 from pydantic import BaseModel, Field
 
+from ..domain.references import MAX_REFERENCES, Reference
+
 RunStatus = Literal[
     "queued",
     "running",
@@ -26,6 +28,11 @@ class RunCreate(BaseModel):
 
     content: list[dict[str, Any]] = Field(
         min_length=1, description="Anthropic content blocks，如 [{'type':'text','text':'...'}]"
+    )
+    references: list[Reference] = Field(
+        default_factory=list,
+        max_length=MAX_REFERENCES,
+        description="引用了哪些；存在消息的 content 里，类型是 reference",
     )
     approval_mode: ApprovalMode | None = None
     model: str | None = Field(default=None, min_length=1, max_length=128)

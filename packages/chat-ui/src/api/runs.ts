@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { ApprovalMode } from "../lib/events";
 import { useAtlasHttp } from "../client";
+import type { ChatRef } from "@atlas/web-core";
 import { applyEvents, initialRunState, type RunState } from "../lib/run-reducer";
 import { qk } from "./keys";
 import type { ApprovalDecision, RunAccepted } from "./types";
@@ -11,6 +12,7 @@ import type { ApprovalDecision, RunAccepted } from "./types";
 export interface SendMessageInput {
   threadId: string;
   content: { type: string; text?: string; [k: string]: unknown }[];
+  references?: ChatRef[];
   idempotencyKey?: string;
   approvalMode?: ApprovalMode;
   model?: string;
@@ -24,11 +26,12 @@ export function useSendMessage(submitRun?: SubmitRun) {
   return useMutation({
     mutationFn: (input: SendMessageInput) => {
       if (submitRun) return submitRun(input);
-      const { threadId, content, idempotencyKey, approvalMode, model } = input;
+      const { threadId, content, references, idempotencyKey, approvalMode, model } = input;
       return http.post(
         `/v1/threads/${threadId}/runs`,
         {
           content,
+          ...(references?.length ? { references } : {}),
           ...(approvalMode ? { approval_mode: approvalMode } : {}),
           ...(model ? { model } : {}),
         },

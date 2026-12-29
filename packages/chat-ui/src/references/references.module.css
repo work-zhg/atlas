@@ -1,0 +1,161 @@
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg-1);
+  color: var(--fg-2);
+  font-size: 12.5px;
+  text-decoration: none;
+}
+
+a.chip:hover {
+  border-color: var(--primary);
+  color: var(--primary-text);
+}
+
+.name,
+.place,
+.quote,
+.label,
+.hint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name {
+  max-width: 180px;
+  font-weight: 550;
+}
+
+.place {
+  max-width: 160px;
+  color: var(--fg-3);
+}
+
+.quote {
+  max-width: 240px;
+  padding-left: 7px;
+  border-left: 2px solid var(--primary);
+  color: var(--fg-3);
+}
+
+.remove {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: var(--fg-3);
+  cursor: pointer;
+}
+
+.remove:hover {
+  background: var(--bg-3);
+  color: var(--fg);
+}
+
+.picker {
+  width: 380px;
+  max-width: calc(100vw - 32px);
+}
+
+.head {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.inside {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.list {
+  max-height: 300px;
+  padding: 6px;
+  overflow-y: auto;
+}
+
+.state {
+  display: block;
+  padding: 18px 10px;
+  color: var(--fg-3);
+  text-align: center;
+}
+
+.option,
+.menu button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: var(--fg-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.option[aria-selected="true"],
+.menu button:hover {
+  background: var(--bg-2);
+  color: var(--fg);
+}
+
+.label {
+  flex: 1;
+  min-width: 0;
+}
+
+.hint {
+  flex: none;
+  max-width: 160px;
+  color: var(--fg-3);
+  font-size: 12px;
+}
+
+.menu {
+  width: 200px;
+  padding: 6px;
+}
+
+.menu button span {
+  flex: 1;
+}
+
+.menu kbd {
+  color: var(--fg-3);
+  font: inherit;
+  font-size: 12px;
+}
+
+.warning {
+  padding: 2px 8px;
+  color: var(--warning);
+  font-size: 12.5px;
+}
+
+.sent {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-bottom: 6px;
+}
