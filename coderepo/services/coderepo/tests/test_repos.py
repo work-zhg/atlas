@@ -119,12 +119,16 @@ class FakeRepos(FakePlatform):
             if want["oid"] in gt.stored:
                 return {"objects": [want]}
             href = f"https://{HOST}/{org}/{name}.git/info/lfs/objects/{want['oid']}/{want['size']}"
-            header = {"Authorization": request.headers["authorization"]}
+            header = {
+                "Authorization": request.headers["authorization"],
+                "Transfer-Encoding": "chunked",
+            }
             return {"objects": [want | {"actions": {"upload": {"href": href, "header": header}}}]}
 
         @app.put("/{org}/{name}.git/info/lfs/objects/{oid}/{size}")
         async def upload(org: str, name: str, oid: str, size: int, request: Request) -> Any:
             assert int(request.headers["content-length"]) == size
+            assert "transfer-encoding" not in request.headers
             gt.stored[oid] = await request.body()
             return Response()
 

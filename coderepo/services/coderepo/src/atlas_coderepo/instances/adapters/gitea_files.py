@@ -297,11 +297,12 @@ class GiteaFiles(GiteaHost):
         upload = (told.get("actions") or {}).get("upload")
         if upload is None:
             return
+        asked = upload.get("header") or {}
         r = await self.request(
             "PUT",
             str(upload["href"]),
             content=chunks,
-            auth=upload.get("header") or {},
+            auth={k: v for k, v in asked.items() if k.lower() != "transfer-encoding"},
             headers={"Content-Type": "application/octet-stream", "Content-Length": str(size)},
             timeout=LFS_TIMEOUT,
         )
