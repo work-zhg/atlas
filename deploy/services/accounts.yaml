@@ -35,7 +35,8 @@ workloads:
               atlas-db-report-migrate, atlas-redis-report, atlas-db-dataplatform, atlas-db-dataplatform-migrate,
               atlas-db-monitoring, atlas-db-monitoring-migrate, atlas-db-logquery, atlas-db-logquery-migrate,
               atlas-db-message, atlas-db-message-migrate, atlas-redis-message,
-              atlas-oss-agent, atlas-oss-skill, atlas-oss-knowledge, atlas-oss-sandbox, atlas-oss-langfuse
+              atlas-db-wiki, atlas-db-wiki-migrate, atlas-redis-wiki,
+              atlas-oss-agent, atlas-oss-skill, atlas-oss-knowledge, atlas-oss-wiki, atlas-oss-sandbox, atlas-oss-langfuse
             ]
           # 「建」没法按名字限制（K8s 的规矩）：能建新的，但读不了、改不了上面没点名的
           - {apiGroups: [""], resources: [secrets], verbs: [create]}

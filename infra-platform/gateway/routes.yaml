@@ -8,7 +8,7 @@
 # 认证模式（mode）：auth（默认，后端）验 JWT 并写身份头；passthrough 原样转给用户中心（登录、刷新）；
 #   self_auth 凭据由后面的子网关自己认；public（默认，前端）不验。后端的 public 只能是预览站点（preview）
 #   或显式标了 anonymous 的匿名接口（自助注册：给还没有账号的人用，服务自己限频）。
-# 转发档位（proxy）：DEFAULT | SSE | WEBSOCKET | UPLOAD | STREAM（见 src/atlas_gateway/templates/proxy/）。
+# 转发档位（proxy）：DEFAULT | SSE | WEBSOCKET | UPLOAD | LARGE_UPLOAD | STREAM（见 src/atlas_gateway/templates/proxy/）。
 # 子路径：/ 是整个服务；以 / 结尾是前缀；否则精确；* 占一整段。同一服务里模式或档位不同的部分单独登记。
 #
 # 改完先跑：uv run python -m atlas_gateway --check --env ATLAS_PUBLIC_HOST=x --env GATEWAY_INTERNAL_INGRESS=10.0.0.1:80
@@ -134,6 +134,15 @@ services:
     routes:
       - {subpath: /v1/}
   - {name: message-ui, kind: ui}
+
+  # ── Wiki（c4-model/wiki/container.html）：只登记 /v1/；上传单个文件允许 100 MB。代码仓库发来的推送通知
+  #    /internal/v1/pushes 只在集群内，这里故意不登记
+  - name: wiki
+    kind: api
+    routes:
+      - {subpath: /v1/}
+      - {subpath: /v1/uploads, proxy: LARGE_UPLOAD}
+  - {name: wiki-ui, kind: ui}
 
   # ── 技能应用、知识库：上传大文件
   - {name: skill, kind: api, legacy_names: [skill-api], proxy: UPLOAD}

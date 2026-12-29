@@ -1,0 +1,72 @@
+# 文档转换（Gotenberg：LibreOffice + 中文字体）：Wiki 用它把 Word、PPT 转成 PDF（c4-model/wiki/code-preview.html）。
+#
+# ★ 要打开的是用户传上来的文件，LibreOffice 有漏洞时最先受害的就是它。所以单独一个命名空间，没有任何凭据，
+#   一个地址都连不出去（DNS 也不行），只有 Wiki 连得进来。
+# ★ LibreOffice 一次只转一个文件。Wiki 那边同时最多交过来几个，看系统参数 preview.convert_slots。
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: converter, namespace: atlas-converter}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: atlas-system}}
+          podSelector: {matchLabels: {app: atlas-wiki}}
+      ports: [{protocol: TCP, port: 3000}]
+  egress: []
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: atlas-converter, namespace: atlas-converter}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: atlas-converter}}
+  template:
+    metadata: {labels: {app: atlas-converter}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        fsGroup: 1001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: gotenberg
+          image: docker.io/gotenberg/gotenberg:9.13.1-libreoffice
+          args:
+            - gotenberg
+            # 一次转多久由 Wiki 管（系统参数 preview.convert_seconds），这里只兜底
+            - --api-timeout=300s
+            - --api-body-limit=110MB
+            - --api-disable-download-from=true
+            - --webhook-disable=true
+            # 一个文件用到这么多内存就放弃它，不让整个容器被杀
+            - --libreoffice-max-memory=1200MB
+            - --libreoffice-auto-start=true
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          ports: [{name: http, containerPort: 3000}]
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          resources:
+            requests: {cpu: 100m, memory: 512Mi, ephemeral-storage: 256Mi}
+            limits: {cpu: "2", memory: 1536Mi, ephemeral-storage: 2Gi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: atlas-converter, namespace: atlas-converter}
+spec:
+  selector: {app: atlas-converter}
+  ports: [{name: http, port: 3000, targetPort: http}]

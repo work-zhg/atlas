@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：Wiki - 在对话中修改",
-  "description": "还没有实现，先画后做。用户引用「订单导出」，说「导出上限从 5 万行改为 10 万行」。令牌按智能体的身份取：个人助手类型用使用者本人的，数字员工类型用数字员工的。先确认能改，再把仓库拉到沙箱里改，最后推送；整篇内容不经过模型抄写。和别人同时改的情况见 dynamic-save.html。参与者见 ../container.html，整体设计见 ../design-wiki.html，方案见 wiki-design.html",
+  "description": "用户引用「订单导出」，说「导出上限从 5 万行改为 10 万行」。令牌按智能体的身份取：个人助手类型用使用者本人的，数字员工类型用数字员工的。先确认能改，再把仓库拉到沙箱里改，最后推送；整篇内容不经过模型抄写。和别人同时改的情况见 dynamic-save.html。参与者见 ../container.html，整体设计见 ../design-wiki.html，方案见 wiki-design.html",
   "boundaries": [
     {
       "id": "wiki",
@@ -178,10 +178,10 @@
     {
       "from": "server",
       "to": "mcp",
-      "description": "可以改：仓库地址、默认分支",
+      "description": "可以改：仓库地址、默认分支、署名",
       "technology": "JSON/HTTP（集群内）",
       "details": {
-        "note": "不能改就返回原因：级别不够、仓库不让直接改、已归档、仓库连不上。智能体告诉用户，不会白改一遍。"
+        "note": "不能改就返回原因：级别不够、仓库不让直接改、已归档、仓库连不上。智能体告诉用户，不会白改一遍。署名的作者是提出要求的人；以数字员工为权限的智能体，再带上它的名字。企业自己接入的仓库，这时顺便给这个身份开通账号和角色。"
       }
     },
     {
@@ -214,7 +214,10 @@
       "from": "agent",
       "to": "skill",
       "description": "运行「保存」",
-      "technology": "HTTP（execd）"
+      "technology": "HTTP（execd）",
+      "details": {
+        "note": "Excel 的公式在这一步重新计算；Word、Excel、PPT 和修改前比，内容变少了先不提交。"
+      }
     },
     {
       "from": "skill",

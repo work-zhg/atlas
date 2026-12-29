@@ -226,6 +226,21 @@ services:
         psql "postgresql://atlas:atlas@postgres:5432/atlas" -c "CREATE DATABASE atlas_message"
     restart: "no"
 
+  # Wiki（atlas-wiki）的库：同一实例上的独立 database，同款幂等写法。
+  # 只存项目、成员同步的进度、搜索用的词；文件和历史在 Git
+  wiki-init-db:
+    image: postgres:16-alpine
+    container_name: atlas-wiki-initdb
+    depends_on:
+      postgres: {condition: service_healthy}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        psql "postgresql://atlas:atlas@postgres:5432/atlas"
+        -tc "SELECT 1 FROM pg_database WHERE datname='atlas_wiki'" | grep -q 1 ||
+        psql "postgresql://atlas:atlas@postgres:5432/atlas" -c "CREATE DATABASE atlas_wiki"
+    restart: "no"
+
   # 监控告警平台（atlas-monitoring）的库：同一实例上的独立 database，同款幂等写法。
   monitoring-init-db:
     image: postgres:16-alpine

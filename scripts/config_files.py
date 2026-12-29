@@ -74,6 +74,7 @@ SERVICES = {
     "monitoring": "atlas_monitoring.settings",
     "logquery": "atlas_logquery.settings",
     "message": "atlas_message.settings",
+    "wiki": "atlas_wiki.settings",
     "accounts": "atlas_accounts.settings",
 }
 

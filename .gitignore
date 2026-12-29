@@ -18,6 +18,8 @@ node_modules/
 # 站点构建出来的静态文件（next build 的产物）
 **/web/out/
 **/ops-web/**/out/
+# 从依赖里拷出来的 pdf.js、mermaid（wiki/web/vendor.mjs）
+/wiki/web/public/vendor/
 next-env.d.ts
 .env.local
 *.tsbuildinfo

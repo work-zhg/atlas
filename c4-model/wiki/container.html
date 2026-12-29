@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "容器图：Wiki",
-  "description": "还没有实现，先画后做。wiki-ui 和 Wiki 接口经 API 网关（/wiki-ui/、/wiki/v1）；推送通知、运营接口只在集群内。服务无状态、多副本，后台工作（同步成员、更新搜索）在同一个进程里，按行抢活。文件只在 Git 里，内容缓存和搜索用的词都能从 Git 重做。整体设计见 design-wiki.html，方案见 wiki-design.html。启动配置、日志、错误格式等由服务底座统一，见 ../infra-platform/design-service-foundation.html",
+  "description": "wiki-ui 和 Wiki 接口经 API 网关（/wiki-ui/、/wiki/v1）；推送通知、运营接口只在集群内。服务无状态、多副本，后台工作（同步成员、更新搜索）在同一个进程里，按行抢活。文件只在 Git 里，内容缓存和搜索用的词都能从 Git 重做。整体设计见 design-wiki.html，方案见 wiki-design.html。启动配置、日志、错误格式等由服务底座统一，见 ../infra-platform/design-service-foundation.html",
   "system": "Wiki",
   "elements": [
     {

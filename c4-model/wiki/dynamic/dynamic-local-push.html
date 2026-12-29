@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：Wiki - 本机推送以后",
-  "description": "还没有实现，先画后做。员工在本机改了两个文件并推送：推送通知让搜索更快更新；通知丢了，打开页面看到的仍是最新内容，搜索最迟 5 分钟补上。智能体推送以后走的也是这个流程。参与者见 ../container.html，整体设计见 ../design-wiki.html，方案见 wiki-design.html",
+  "description": "员工在本机改了两个文件并推送：推送通知让搜索更快更新；通知丢了，打开页面看到的仍是最新内容，搜索最迟 5 分钟补上。智能体推送以后走的也是这个流程。参与者见 ../container.html，整体设计见 ../design-wiki.html，方案见 wiki-design.html",
   "boundaries": [
     {
       "id": "wiki",
@@ -157,10 +157,10 @@
     {
       "from": "server",
       "to": "cr",
-      "description": "上次到 c20e5b8 之间变了哪些文件",
+      "description": "取 c20e5b8 的目录",
       "technology": "JSON/HTTP（内部接口）",
       "details": {
-        "note": "上次的提交已经不在历史里，说明有人强制推送过，就把这个项目的搜索重做一遍。"
+        "note": "和库里记着的内容编号比，就知道变了哪几个。不问「两次提交之间变了什么」：有人强制推送、旧的提交已经不在历史里，也照样算得对。"
       }
     },
     {

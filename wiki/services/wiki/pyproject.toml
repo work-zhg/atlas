@@ -1,0 +1,46 @@
+[project]
+name = "atlas-wiki"
+version = "0.1.0"
+description = "Wiki —— 文件存在 Git 仓库，网页上看和管理，在智能平台的对话里修改。"
+requires-python = ">=3.13"
+
+# ★ 独立应用（c4-model/wiki/design-wiki.html）：仓库经代码仓库服务的接口读写，权限只问用户中心；
+#   与 atlas 其它服务包互不 import（根 pyproject 的 import-linter 守着）。
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+  "sqlalchemy[asyncio]>=2.0.36",
+  "asyncpg>=0.30",
+  "alembic>=1.14",
+  "pydantic-settings>=2.6",
+  "httpx>=0.27",
+  "python-multipart>=0.0.9",
+  # 搜索：中文切词；仓库名：把项目名转成拼音
+  "jieba>=0.42.1",
+  "pypinyin>=0.53",
+  # Excel 预览：读出每个工作表
+  "openpyxl>=3.1",
+  "atlas-base",
+  "atlas-servicekit",
+  "atlas-lifecycle",
+  "atlas-tenancy",
+  "atlas-opsapi",
+  "atlas-appconfig",
+  "atlas-jobs",
+  # 内容缓存；提取文字和知识库共用一套
+  "atlas-objectstore",
+  "atlas-doctext",
+  # 改名删除时更新链接、撤销一次修改：和「Wiki」技能共用一份规则
+  "atlas-gitdoc",
+  # 同一份内容只取一次；转换的名额全部副本共用
+  "atlas-redis",
+  "atlas-redislock",
+  "atlas-ucclient",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/atlas_wiki"]

@@ -64,6 +64,7 @@ if [ "${1:-}" = plan ]; then release "$@"; exit; fi
 
 kubectl apply -f deploy/local/00-namespaces.yaml
 sed "s#__POD_CIDRS__#${pod_cidrs}#" deploy/local/08-sandbox-network.yaml | kubectl apply -f -
+kubectl apply -f deploy/local/50-converter.yaml
 deploy/local/secrets.sh
 [ "$ALERTING" = off ] || deploy/local/observability.sh
 if [ -n "${TENANT_BACKFILL_UUID:-}" ]; then

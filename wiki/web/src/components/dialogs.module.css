@@ -1,0 +1,56 @@
+.picked {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.picked :global(.ant-upload-list-item) {
+  margin-top: 0;
+}
+
+.local {
+  display: grid;
+  gap: 8px;
+  justify-items: stretch;
+}
+
+.local > :global(.ant-segmented) {
+  justify-self: start;
+}
+
+.local h4 {
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+
+.command {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px 7px 14px;
+  border-radius: 9px;
+  background: var(--fg);
+  color: #e2e8f0;
+  font: 12.5px/1.6 var(--mono);
+}
+
+.command span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.command button,
+.command button:hover {
+  color: var(--fg-4) !important;
+}
+
+.source {
+  max-height: 65vh;
+  margin: 0;
+  overflow-y: auto;
+  font: 12.5px/1.7 var(--mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

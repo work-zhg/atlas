@@ -31,6 +31,7 @@ class ProxyProfile(StrEnum):
     SSE = "SSE"
     WEBSOCKET = "WEBSOCKET"
     UPLOAD = "UPLOAD"
+    LARGE_UPLOAD = "LARGE_UPLOAD"
     STREAM = "STREAM"
 
 

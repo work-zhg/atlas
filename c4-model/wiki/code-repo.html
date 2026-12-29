@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Wiki - Wiki 服务 - 代码仓库客户端",
-  "description": "还没有实现，先画后做。Wiki 对仓库的全部要求，和用代码仓库服务的内部接口实现它的那一个客户端；不建表。领域总览见 code-domains.html，整体设计见 design-wiki.html，方案见 wiki-design.html",
+  "description": "Wiki 对仓库的全部要求，和用代码仓库服务的内部接口实现它的那一个客户端；不建表。领域总览见 code-domains.html，整体设计见 design-wiki.html，方案见 wiki-design.html",
   "component": "代码仓库客户端",
   "package": "atlas_wiki.repo",
-  "overview": "Wiki 不直接碰 GitLab、Gitea、GitHub，也不直接调 Git。要建仓库、读文件、提交、设成员，都通过 RepoHost 这一个接口，由 CoderepoClient 转成对代码仓库服务的调用。三家的差别、管理用的令牌、每家企业的组织，都在代码仓库服务那边。\n\n提交是一组改动一起生效：要么全部写进去，要么一个都没写。每一项改动带着「我看到的是哪一份」（内容编号），仓库里已经换成别的了就拒绝，Wiki 提示「文件已更新，请重试」。\n\n以谁的名义：网页上的上传、重命名、删除、撤销由平台的账号提交，作者写操作的人，所以本人没有 Git 账号也能用。智能体在沙箱里推送的那条路不经过这里。\n\n代码仓库服务现在有建用户、停用、公钥和成员的增删改；建仓库、读文件、提交、按名单设成员已经补上，现在只支持 Gitea；推送通知、接入已有仓库、大文件和 GitLab、GitHub 还要补。都是通用能力，那边不出现「Wiki」。",
+  "overview": "Wiki 不直接碰 GitLab、Gitea、GitHub，也不直接调 Git。要建仓库、读文件、提交、设成员，都通过 RepoHost 这一个接口，由 CoderepoClient 转成对代码仓库服务的调用。三家的差别、管理用的令牌、每家企业的组织，都在代码仓库服务那边。\n\n提交是一组改动一起生效：要么全部写进去，要么一个都没写。每一项改动带着「我看到的是哪一份」（内容编号），仓库里已经换成别的了就拒绝，Wiki 提示「文件已更新，请重试」。\n\n以谁的名义：网页上的上传、重命名、删除、撤销由平台的账号提交，作者写操作的人，所以本人没有 Git 账号也能用。智能体在沙箱里推送的那条路不经过这里。\n\n读写文件、接入已有仓库现在只支持 Gitea，GitLab、GitHub 要等代码仓库服务补上，Wiki 这边不用改。这些都是通用能力，那边不出现「Wiki」。",
   "elements": [
     {
       "id": "users",
@@ -57,7 +57,7 @@
       "kind": "interface",
       "name": "RepoHost",
       "stereotype": "扩展点",
-      "responsibility": "Wiki 对一个仓库的全部要求。测试里用内存里的假仓库实现它，不连外部服务。",
+      "responsibility": "Wiki 对一个仓库的全部要求，指哪个仓库就用项目编号。测试里用内存里的假仓库实现它，不连外部服务。",
       "at": [
         0.0,
         0.2
@@ -65,39 +65,43 @@
       "methods": [
         [
           "+",
-          "create(key, name) -> RepoRef"
+          "create · info · forget(project)"
         ],
         [
           "+",
-          "owned_by(uid) -> [RepoChoice] · rules(repo)"
+          "choices · plan · adopt(…, ref)"
         ],
         [
           "+",
-          "heads([repo]) -> {repo: Commit}"
+          "heads([project]) -> {project: HeadResult}"
         ],
         [
           "+",
-          "tree(repo, commit) -> [TreeEntry]"
+          "tree(project, commit) -> [TreeEntry]"
         ],
         [
           "+",
-          "read(repo, blob) -> 字节流"
+          "read(project, commit, path) -> 字节流"
         ],
         [
           "+",
-          "changes(repo, old, new) -> [Change]"
+          "changes(project, old, new) -> [Change]"
         ],
         [
           "+",
-          "log(repo, path?, cursor) -> [Commit]"
+          "log(project, start, path?, page) -> Log"
         ],
         [
           "+",
-          "commit(repo, CommitRequest) -> Commit"
+          "store_large · commit(project, CommitRequest)"
         ],
         [
           "+",
           "members · set_members · share_with_everyone"
+        ],
+        [
+          "+",
+          "push_rule · open_account · drop_unlinked"
         ]
       ]
     },
@@ -106,7 +110,7 @@
       "kind": "class",
       "name": "RepoRef",
       "stereotype": "值对象",
-      "responsibility": "指哪一个仓库：就是项目编号。Wiki 不知道、也不用知道仓库在哪台 Git 服务上，那一层由代码仓库服务登记。",
+      "responsibility": "接入之前，指企业已经接入的哪一个仓库。接入以后和平台新建的一样只用项目编号，仓库在哪台 Git 服务上由代码仓库服务记着。",
       "at": [
         -2.2,
         -0.6
@@ -114,7 +118,7 @@
       "attributes": [
         [
           "+",
-          "project_uuid"
+          "instance_id · remote_id"
         ]
       ]
     },
@@ -148,11 +152,11 @@
       "attributes": [
         [
           "+",
-          "commit_id · author · at · message"
+          "commit_id · parents · author · at · message"
         ],
         [
           "+",
-          "kind · path · old_path? · blob · old_blob"
+          "kind · path · old_path? · blob_id · old_blob_id"
         ]
       ]
     },
@@ -169,15 +173,15 @@
       "attributes": [
         [
           "+",
-          "request_id · base_commit"
+          "request_id · author · message"
         ],
         [
           "+",
-          "author · message"
+          "writes: [FileWrite]"
         ],
         [
           "+",
-          "writes: [路径, 内容, expected]"
+          "路径、内容、expected、from_path?"
         ]
       ]
     },
@@ -201,7 +205,7 @@
     {
       "id": "err",
       "kind": "enum",
-      "name": "RepoError",
+      "name": "RepoFault",
       "stereotype": "值对象",
       "responsibility": "仓库可能出的错，换成 Wiki 认识的几种；对方的原话记日志，不直接给用户看。",
       "at": [
@@ -215,11 +219,15 @@
         ],
         [
           "",
-          "NOT_FOUND 不存在或无权限"
+          "MISSING 仓库不在 · NOT_FOUND 文件不在"
         ],
         [
           "",
-          "STALE 不是最新的"
+          "STALE 不是最新的 · TOO_LARGE 文件太多"
+        ],
+        [
+          "",
+          "USED 已被使用 · NOT_OWNER 不是 Owner"
         ],
         [
           "",
@@ -254,7 +262,7 @@
     {
       "from": "host",
       "to": "ref",
-      "description": "哪个仓库"
+      "description": "接入哪个"
     },
     {
       "from": "host",
@@ -284,7 +292,7 @@
     {
       "from": "cli",
       "to": "cr",
-      "description": "内部接口（服务间签名）"
+      "description": "内部接口（集群内）"
     }
   ],
   "capabilities": [
@@ -323,6 +331,18 @@
       "entry": "members · set_members · share_with_everyone",
       "callers": "成员同步",
       "description": "按名单设置；级别怎么换成那一家的角色由代码仓库服务管"
+    },
+    {
+      "name": "使用已有仓库",
+      "entry": "choices · plan · adopt",
+      "callers": "项目",
+      "description": "列出本人是 Owner 的、看有哪些成员和推送规则、登记；不改仓库里的任何东西"
+    },
+    {
+      "name": "第一次拉取",
+      "entry": "open_account",
+      "callers": "成员同步",
+      "description": "企业自己接入的仓库，本人还没有账号就建一个；没建成说明原因"
     }
   ],
   "decisions": [

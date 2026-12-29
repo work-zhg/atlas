@@ -1,0 +1,64 @@
+# Wiki：在 MCP 网关登记成平台服务（REST 转换），智能体经它查找、读取文件，修改之前确认权限。
+#
+#   python -m atlas_mcpgateway service --platform add --file - < 本文件
+#
+# ★ 设计见 agent-platform/doc/design/wiki-design.html 第 9 章：工具只管「找到、读、能不能改」，真正的修改
+#   由「Wiki」技能（wiki/skill）在沙箱里用 Git 完成，整篇内容不经过模型抄写。
+# ★ 平台服务：所有企业可见。传递调用者身份：网关给 Wiki 写 X-Auth-Uid（按谁的权限判：使用者本人或数字
+#   员工）、X-Uid（谁在用）、X-Tenant-Id；能看哪些、能改哪些由 Wiki 问用户中心。
+# ★ 和页面用的是同一批接口：/v1/search、/v1/projects/{id}/text、/v1/projects/{id}/checkout。
+# ★ 工具名写在 wiki/skill/package/SKILL.md 里，要改一起改。
+kind: rest
+name: wiki
+display_name: Wiki
+description: 企业的文件库：查找、读取文件，修改之前确认权限
+pass_identity: true
+connection:
+  base_url: http://atlas-wiki.atlas-system.svc.cluster.local:8080
+  spec_url: ""
+credential:
+  type: none
+tools:
+  - name: wiki_search
+    description: >-
+      在 Wiki 里查找项目和文件，只返回有权限看的。q 写关键词，几个词用空格隔开，要同时出现；不填就列出项目。
+      结果里 projects 是名称或描述对得上的项目，items 是文件：project_id、path（路径）、snippet（命中的那段）、
+      editable（能不能改）。total 是一共多少个文件，没看全就用 offset 往后翻。indexing 为真
+      表示这个项目的搜索还没建好，结果不全，不要据此说没有这个文件。只读。
+    effect: read
+    mapping:
+      method: GET
+      path: /v1/search
+      params:
+        - {name: q, in: query, type: string, required: false, description: 关键词，几个词用空格隔开}
+        - {name: project_id, in: query, type: string, required: false, description: 只在这个项目里找：项目的编号}
+        - {name: offset, in: query, type: integer, required: false, description: 从第几个文件开始，默认 0}
+        - {name: limit, in: query, type: integer, required: false, description: 最多返回几个，默认 20，最多 50}
+      limit_kb: 64
+  - name: wiki_read
+    description: >-
+      读 Wiki 里一个文件的文字，用来回答问题。Word、Excel、PPT、PDF 返回提取出来的文字。返回 text、
+      offset（从第几个字开始）、total（一共多少字）；没读完就把 offset 加上已经读到的字数再读。
+      用户引用的编号是「项目编号/路径」：第一个斜杠前面是 project_id，后面是 path。只读，不能用来修改。
+    effect: read
+    mapping:
+      method: GET
+      path: /v1/projects/{project_id}/text
+      params:
+        - {name: project_id, in: path, type: string, required: true, description: 项目的编号}
+        - {name: path, in: query, type: string, required: true, description: 文件的路径，例如 产品/订单导出.md}
+        - {name: offset, in: query, type: integer, required: false, description: 从第几个字开始，默认 0}
+        - {name: limit, in: query, type: integer, required: false, description: 最多读多少个字，默认 20000}
+      limit_kb: 400
+  - name: wiki_prepare_edit
+    description: >-
+      修改 Wiki 之前调用：确认有没有权限改这个项目，拿到仓库地址（clone_url）、分支（branch）和署名
+      （signature）。它不修改任何内容；拿到以后按「Wiki」技能的说明打开、修改、保存。
+      没有权限、已归档、仓库连不上时会说明原因，把原因告诉用户，不要绕过。
+    effect: read
+    mapping:
+      method: POST
+      path: /v1/projects/{project_id}/checkout
+      params:
+        - {name: project_id, in: path, type: string, required: true, description: 项目的编号}
+      limit_kb: 8

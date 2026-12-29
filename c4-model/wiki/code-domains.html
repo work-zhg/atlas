@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Wiki - Wiki 服务 - 领域总览",
-  "description": "还没有实现，先画后做。八个领域，只画对外入口，看依赖方向；入口组件怎么调各领域见 component-server.html，领域内部见各自的 code-*.html。领域总览见 code-domains.html，整体设计见 design-wiki.html，方案见 wiki-design.html",
+  "description": "八个领域，只画对外入口，看依赖方向；入口组件怎么调各领域见 component-server.html，领域内部见各自的 code-*.html。领域总览见 code-domains.html，整体设计见 design-wiki.html，方案见 wiki-design.html",
   "component": "领域总览",
   "package": "atlas_wiki",
   "overview": "Wiki 服务分成八个领域。身份与权限回答「这个人能不能看、能不能改、能看到哪些项目」，级别全部来自用户中心。项目管一个项目从新建、接入到归档的一生。成员同步把用户中心的名单换成 Git 里的角色，让本机的拉取、推送和网页一致。内容按内容编号读目录、文件和文字，同一份只取一次。预览决定每种文件怎么看。修改与记录管上传、重命名、删除、历史和撤销。搜索给每个文件做一份切好的词，按人划定范围再查。代码仓库客户端是唯一和仓库打交道的地方。\n\n依赖只往一个方向：入口在最上面；项目、修改与记录、搜索、预览在中间；成员同步、内容在它们下面；代码仓库客户端、身份与权限在最底下，不依赖别的领域。预览、搜索不直接碰仓库，都经内容，所以「同一份内容只取一次」只在一处实现。\n\n数据一共五张表：项目一张；成员同步两张，记的是同步到了哪一级；搜索两张，里面的词能重做。真正丢不起的只有项目这张表；文件和历史在 Git，级别在用户中心。\n\n每张表都带企业，由 atlas_tenancy 按当前企业自动过滤。关闭企业走运营接口：分批删这几张表的行，按企业前缀清内容缓存；仓库和账号由代码仓库服务删，授权由用户中心删。",
@@ -59,8 +59,8 @@
       "stereotype": "应用服务",
       "responsibility": "【身份与权限】认人、进企业；能不能看、能不能改、能看到哪些项目。详见 code-access.html。",
       "at": [
-        -1.8,
-        0.2
+        -2.4,
+        1.2
       ],
       "attributes": [
         [
@@ -71,7 +71,7 @@
       "methods": [
         [
           "+",
-          "caller · can_view · require_edit"
+          "caller · require_view · require_edit"
         ],
         [
           "+",
@@ -98,11 +98,15 @@
       "methods": [
         [
           "+",
-          "create · adopt · update"
+          "create（新建或接入）· retry · update"
         ],
         [
           "+",
           "set_visibility · archive · remove"
+        ],
+        [
+          "+",
+          "checkout -> 仓库地址"
         ]
       ]
     },
@@ -125,7 +129,7 @@
       "methods": [
         [
           "+",
-          "upload · rename · delete"
+          "upload · replace · rename · delete"
         ],
         [
           "+",
@@ -152,7 +156,7 @@
       "methods": [
         [
           "+",
-          "search · references"
+          "search · projects"
         ],
         [
           "+",
@@ -179,11 +183,11 @@
       "methods": [
         [
           "+",
-          "preview(project, entry)"
+          "preview(project, commit, entry)"
         ],
         [
           "+",
-          "warm(project, changes)"
+          "warm(project, commit, entries)"
         ]
       ]
     },
@@ -210,7 +214,7 @@
         ],
         [
           "+",
-          "import_from · sync"
+          "sync · admit"
         ]
       ]
     },
@@ -237,7 +241,7 @@
         ],
         [
           "+",
-          "changed · stage"
+          "changed(project, old, new)"
         ]
       ]
     },
@@ -260,11 +264,11 @@
       "methods": [
         [
           "+",
-          "create · head · tree · read"
+          "create · adopt · head · tree · read"
         ],
         [
           "+",
-          "commit · log · diff · set_members"
+          "commit · log · changes · set_members"
         ]
       ]
     },
@@ -316,7 +320,7 @@
     {
       "from": "proj",
       "to": "mem",
-      "description": "登记 Owner、导入成员"
+      "description": "登记、同步、开通"
     },
     {
       "from": "proj",
@@ -374,6 +378,11 @@
       "from": "cli",
       "to": "host",
       "type": "implements"
+    },
+    {
+      "from": "host",
+      "to": "acc",
+      "description": "推送规则的取值"
     }
   ],
   "capabilities": [

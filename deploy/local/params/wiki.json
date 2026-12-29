@@ -1,0 +1,5 @@
+{
+  "uc.base_url": "http://atlas-usercenter.atlas-system.svc.cluster.local:8080",
+  "coderepo.url": "http://atlas-coderepo.atlas-system.svc.cluster.local:8080",
+  "preview.converter_url": "http://atlas-converter.atlas-converter.svc.cluster.local:3000"
+}

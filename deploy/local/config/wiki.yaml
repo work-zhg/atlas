@@ -1,0 +1,11 @@
+http_port: 8080
+# 数据库（各服务一个库）
+database_url: "postgresql+asyncpg://__HOST_IP__:5433/atlas_wiki"
+redis_url: "redis://__HOST_IP__:6380/0"
+# 对象存储（S3 兼容）：目录、文件、转好的 PDF 的缓存。账号在 Secret atlas-oss-wiki，由账号任务建
+oss_endpoint: "http://__HOST_IP__:9000"
+oss_bucket: "atlas-dev"
+oss_addressing_style: "path"
+oss_region: "us-east-1"
+# 前端与后端同源（都经 API 网关），不需要 CORS
+cors_origins: []

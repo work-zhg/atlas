@@ -65,6 +65,7 @@ https://github.com/user-attachments/assets/5eb70f21-fed7-4550-ae41-092f46537028
 | 代码仓库 | `coderepo/` · `atlas_coderepo` | 8120，前端 3500 | 统一管理各代码托管实例上的账号、SSH 公钥和项目角色 |
 | 报表平台 | `report/` · `atlas_report` | 8130，前端 3600 | 接企业的数据源，做数据集、图表和看板 |
 | 消息服务 | `message/` · `atlas_message` | 8170，前端 3700 | 机器人在这里创建，别的系统选用它来收发消息，不用各自接钉钉；员工在它的页面上验证自己的渠道账号 |
+| Wiki | `wiki/` · `atlas_wiki` | 8180，前端 3800 | 企业的文件库：文件存在 Git 仓库里，网页上看、搜、上传、撤销，在智能平台的对话里改，也可以拉到本机改。见 [wiki/services/wiki/README.md](wiki/services/wiki/README.md) |
 | 数据平台 | `dataplatform/` · `atlas_dataplatform` | 8140 | 每天把业务数据搬进分析库、加工成主题表，按企业分开后登记到报表平台；页面在运营中心「数据平台」里，代码是 `dataplatform/ops-web/`，端口 3320 |
 | 监控告警 | `monitoring/` · `atlas_monitoring` | 8150 | 配告警规则和通知渠道，规则下发给 Prometheus，按通知策略发送；页面是 `monitoring/ops-web/`，端口 3322 |
 | 日志查询 | `logquery/` · `atlas_logquery` | 8160 | 按请求 ID 查一次请求在各服务里的日志；页面在监控告警的「日志」菜单里，代码是 `logquery/ops-web/`，端口 3323 |

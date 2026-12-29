@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：Wiki - 新建项目",
-  "description": "还没有实现，先画后做。新建「订单后台」：先记下项目，再登记权限、建仓库、做第一次提交。每一步做完先记下，中间断了从那一步接着做，不会建出两个仓库。参与者见 ../container.html，整体设计见 ../design-wiki.html，方案见 wiki-design.html",
+  "description": "新建「订单后台」：先记下项目，再登记权限、建仓库、做第一次提交。每一步做完先记下，中间断了从那一步接着做，不会建出两个仓库。参与者见 ../container.html，整体设计见 ../design-wiki.html，方案见 wiki-design.html",
   "boundaries": [
     {
       "id": "wiki",
@@ -153,7 +153,7 @@
       "description": "建仓库 dingdan-houtai，带上项目编号",
       "technology": "JSON/HTTP（内部接口）",
       "details": {
-        "note": "仓库名由程序把项目名转成拼音，重名加数字。网络断了、不知道成没成，再调一次：编号一样就返回同一个仓库。",
+        "note": "仓库名由程序把项目名转成拼音，重名加数字。网络断了、不知道成没成，再调一次：编号一样就返回同一个仓库。使用已有仓库时，这一步换成登记选中的那个，下一步换成把仓库里的成员导入用户中心，不改任何文件。",
         "items": [
           [
             "key",
@@ -162,7 +162,7 @@
           ],
           [
             "name",
-            "RepoNaming（code-projects.html）",
+            "repo_name（code-projects.html）",
             "dingdan-houtai"
           ],
           [

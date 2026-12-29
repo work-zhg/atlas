@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Wiki - Wiki 服务 - 项目",
-  "description": "还没有实现，先画后做。一个项目从新建、接入到归档、移除；断在哪一步都能接着做。领域总览见 code-domains.html，整体设计见 design-wiki.html，方案见 wiki-design.html",
+  "description": "一个项目从新建、接入到归档、移除；断在哪一步都能接着做。领域总览见 code-domains.html，整体设计见 design-wiki.html，方案见 wiki-design.html",
   "component": "项目",
   "package": "atlas_wiki.projects",
-  "overview": "一个项目就是一个仓库。项目的名称、描述、公开或私有、对应哪个仓库记在这里，是 Wiki 唯一丢不起的数据；文件在 Git，级别在用户中心。\n\n新建分四步，按顺序做，每做完一步就记下来：先在库里记下项目，再到用户中心登记（创建人是 Owner），再建仓库，再做第一次提交（首页和大文件规则）。中途断了，从记着的那一步接着做；建仓库时带着项目编号，重复调用返回同一个仓库，不会建出两个。\n\n接入已有仓库不改仓库里的任何文件。先检查：操作的人是不是仓库的 Owner、有没有被别的项目用了、文件是不是超过 5,000 个、是不是对所有登录用户可见（这样的只能接成公开项目）。再把现有成员换成级别，由接入的人确认后写进用户中心，以后就以用户中心为准。\n\n仓库允不允许直接改 main 是仓库自己的规则，不是某个人的权限，也记在项目上：需要读写、需要 Owner，或者不能直接改。接入时读一次，每小时核对成员时顺便更新。",
+  "overview": "一个项目就是一个仓库。项目的名称、描述、公开或私有、对应哪个仓库记在这里，是 Wiki 唯一丢不起的数据；文件在 Git，级别在用户中心。\n\n新建分四步，按顺序做，每做完一步就记下来：先在库里记下项目，再到用户中心登记（创建人是 Owner），再建仓库，再做第一次提交（首页和大文件规则）。中途断了，从记着的那一步接着做；建仓库时带着项目编号，重复调用返回同一个仓库，不会建出两个。\n\n使用已有仓库不改仓库里的任何文件，最后一步从「第一次提交」换成「导入」。先检查：操作的人是不是仓库的 Owner、有没有被别的项目用了、文件是不是超过上限、是不是对所有登录用户可见（这样的只能接成公开项目）。名单在提交表单的那一刻定下来，记在项目上，导入时写进用户中心，以后就以用户中心为准。\n\n仓库允不允许直接改 main 是仓库自己的规则，不是某个人的权限，也记在项目上：需要读写、需要 Owner，或者不能直接改。接入时读一次，每小时核对成员时顺便更新，平台新建的仓库也一样。",
   "elements": [
     {
       "id": "entry",
@@ -57,7 +57,7 @@
       "kind": "class",
       "name": "ProjectService",
       "stereotype": "应用服务",
-      "responsibility": "项目的唯一入口。改名称、描述只影响 Wiki；改公开、私有立刻生效并让成员同步去改「全体成员」；移除时连同用户中心的授权一起清掉，仓库不动。",
+      "responsibility": "项目的唯一入口。改名称、描述只影响 Wiki；改公开、私有立刻生效并让成员同步去改仓库；移除时连同用户中心的授权、代码仓库里的登记一起清掉，仓库不动。给出仓库地址之前，企业自己接入的仓库先给本人开通账号和角色。",
       "at": [
         -0.2,
         0.2
@@ -65,7 +65,7 @@
       "methods": [
         [
           "+",
-          "create(caller, name, description, visibility)"
+          "create(caller, name, description, visibility, repo?)"
         ],
         [
           "+",
@@ -73,11 +73,7 @@
         ],
         [
           "+",
-          "adoptable(caller) -> [RepoChoice]"
-        ],
-        [
-          "+",
-          "adopt(caller, repo, members) -> Project"
+          "view · opened · owned(caller, project_uuid)"
         ],
         [
           "+",
@@ -89,7 +85,7 @@
         ],
         [
           "+",
-          "prepare_edit(caller, project) -> Checkout"
+          "checkout(caller, project, level) -> Checkout"
         ]
       ]
     },
@@ -98,7 +94,7 @@
       "kind": "class",
       "name": "Project",
       "stereotype": "聚合根",
-      "responsibility": "一个项目：叫什么、描述、谁能看、对应哪个仓库、走到了哪一步。归档后只读，不出现在列表和搜索里。",
+      "responsibility": "一个项目：叫什么、描述、谁能看、对应哪个仓库、走到了哪一步。归档后只读，不出现在列表和搜索里。仓库没了的、使用已有仓库没成的才能移除。",
       "at": [
         2.1,
         0.2
@@ -114,7 +110,11 @@
         ],
         [
           "+",
-          "repo: RepoRef? · default_branch"
+          "origin · adopting?"
+        ],
+        [
+          "+",
+          "repo_path? · default_branch"
         ],
         [
           "+",
@@ -128,11 +128,11 @@
       "methods": [
         [
           "+",
-          "advance(step) · fail(reason)"
+          "advance() · fail(reason)"
         ],
         [
           "+",
-          "ready() -> bool"
+          "removable() -> bool"
         ]
       ]
     },
@@ -141,7 +141,7 @@
       "kind": "enum",
       "name": "ProjectStatus · CreateStep",
       "stereotype": "值对象",
-      "responsibility": "状态：创建中、可以用、仓库不存在或无法访问。步骤：登记权限、建仓库、第一次提交。",
+      "responsibility": "状态：创建中、可以用、仓库不存在或无法访问。步骤：登记权限、有仓库、第一次提交；使用已有仓库的，最后一步是导入成员。",
       "at": [
         4.1,
         -0.3
@@ -153,7 +153,11 @@
         ],
         [
           "",
-          "GRANT · REPO · FIRST_COMMIT"
+          "GRANT · REPO"
+        ],
+        [
+          "",
+          "FIRST_COMMIT 或 IMPORT"
         ]
       ]
     },
@@ -181,7 +185,7 @@
     {
       "id": "cre",
       "kind": "class",
-      "name": "ProjectCreation",
+      "name": "ProjectCreation · CreationJob",
       "stereotype": "领域服务",
       "responsibility": "按步骤往下做，每步做完先记下再做下一步；从记着的那一步接着来。失败记原因，页面显示「重试」；进程重启后由定时任务接着做。",
       "at": [
@@ -191,20 +195,20 @@
       "methods": [
         [
           "+",
-          "run(project)"
+          "run(project_uuid)"
         ],
         [
           "+",
-          "resume_stuck()"
+          "每 30 秒接着做停在半路的"
         ]
       ]
     },
     {
       "id": "nam",
-      "kind": "class",
-      "name": "RepoNaming",
+      "kind": "function",
+      "name": "repo_name",
       "stereotype": "策略",
-      "responsibility": "把项目名转成拼音当仓库名：「采购制度」→ caigou-zhidu；重名加数字。以后改名，仓库名不变。",
+      "responsibility": "把项目名转成拼音当仓库名：「采购制度」→ caigou-zhidu；重名由代码仓库服务加数字。以后改名，仓库名不变。",
       "at": [
         -1.7,
         4.2
@@ -212,14 +216,14 @@
       "methods": [
         [
           "+",
-          "name_for(title, taken) -> str"
+          "repo_name(title) -> str"
         ]
       ]
     },
     {
       "id": "fst",
-      "kind": "class",
-      "name": "FirstCommit",
+      "kind": "function",
+      "name": "first_files",
       "stereotype": "工厂",
       "responsibility": "第一次提交的两个文件：首页.md（项目名和描述）、.gitattributes（图片、PDF、Office、音视频走 Git LFS）。",
       "at": [
@@ -229,16 +233,16 @@
       "methods": [
         [
           "+",
-          "files(project) -> [FileWrite]"
+          "first_files(project) -> [FileWrite]"
         ]
       ]
     },
     {
       "id": "chk",
       "kind": "class",
-      "name": "AdoptionCheck",
-      "stereotype": "策略",
-      "responsibility": "能不能接入：已被别的项目用了、文件超过上限、对所有登录用户可见却要做成私有。返回每一条的原因，不只说不行。",
+      "name": "Adoption",
+      "stereotype": "领域服务",
+      "responsibility": "使用已有仓库：列出本人是 Owner 的，看一眼会导入谁，提交时再检查一遍。已被别的项目用了、文件太多、对所有登录用户可见却要做成私有，都不能用，并说明原因。",
       "at": [
         2.1,
         2.6
@@ -246,7 +250,15 @@
       "methods": [
         [
           "+",
-          "problems(repo, visibility) -> [Problem]"
+          "choices(caller, q, page) -> Choices"
+        ],
+        [
+          "+",
+          "preview(caller, ref) -> AdoptionPreview"
+        ],
+        [
+          "+",
+          "prepare(caller, ref, visibility) -> Adopting"
         ]
       ]
     },
@@ -255,7 +267,7 @@
       "kind": "class",
       "name": "ProjectRepository",
       "stereotype": "仓储",
-      "responsibility": "读写 wk_project。列表按 VisibleProjects 过滤并分页。推送通知带的就是项目编号，直接按它找。",
+      "responsibility": "读写 wk_project。列表按 VisibleProjects 过滤并分页；另外给定时任务取停在半路的、要看有没有更新的。推送通知带的就是项目编号，直接按它找。",
       "at": [
         4.1,
         2.6
@@ -263,15 +275,15 @@
       "methods": [
         [
           "+",
-          "page(visible, q, cursor)"
+          "page(visible, creator, q, …)"
         ],
         [
           "+",
-          "get(project_uuid) -> Project?"
+          "get · many(project_uuids)"
         ],
         [
           "+",
-          "save(project)"
+          "stuck · watched(…, limit)"
         ]
       ]
     },
@@ -288,7 +300,7 @@
       "methods": [
         [
           "+",
-          "register_owner · import_from · sync"
+          "track · sync · admit · forget"
         ]
       ]
     },
@@ -305,7 +317,53 @@
       "methods": [
         [
           "+",
-          "create · commit · rules · owned_by"
+          "create · commit · adopt"
+        ],
+        [
+          "+",
+          "choices · plan · push_rule"
+        ]
+      ]
+    },
+    {
+      "id": "pvw",
+      "kind": "class",
+      "name": "AdoptionPreview",
+      "stereotype": "值对象",
+      "responsibility": "给接入的人看的：会导入哪些成员、各是什么级别、谁继承自上级群组；哪些账号对不上企业成员、不导入。停用的人不导入。",
+      "at": [
+        4.1,
+        4.2
+      ],
+      "attributes": [
+        [
+          "+",
+          "plan: RepoPlan"
+        ],
+        [
+          "+",
+          "members: [Newcomer]"
+        ],
+        [
+          "+",
+          "unlinked: [RepoMember]"
+        ]
+      ]
+    },
+    {
+      "id": "rul",
+      "kind": "class",
+      "name": "PushRules",
+      "stereotype": "领域服务",
+      "responsibility": "每小时重读一次仓库的推送规则，记到项目上。",
+      "at": [
+        6.1,
+        0.9
+      ],
+      "methods": [
+        [
+          "+",
+          "refresh(project_uuid)"
         ]
       ]
     }
@@ -324,7 +382,7 @@
     {
       "from": "svc",
       "to": "mem",
-      "description": "登记、导入、同步",
+      "description": "同步、第一次拉取",
       "labelAt": 0.6
     },
     {
@@ -335,7 +393,7 @@
     {
       "from": "svc",
       "to": "chk",
-      "description": "接入前检查",
+      "description": "使用已有仓库",
       "labelAt": 0.45
     },
     {
@@ -375,13 +433,23 @@
     {
       "from": "cre",
       "to": "host",
-      "description": "建仓库、提交",
+      "description": "建或接、提交",
       "labelAt": 0.6
     },
     {
       "from": "chk",
       "to": "host",
-      "description": "文件数、可见范围"
+      "description": "能用哪些、有哪些成员"
+    },
+    {
+      "from": "chk",
+      "to": "pvw",
+      "description": "creates"
+    },
+    {
+      "from": "rul",
+      "to": "pr",
+      "description": "每小时重读"
     }
   ],
   "capabilities": [
@@ -393,15 +461,15 @@
     },
     {
       "name": "列出能接入的仓库",
-      "entry": "adoptable",
+      "entry": "Adoption.choices",
       "callers": "Wiki 接口",
-      "description": "本人是 Owner 的；这一次看的是 Git 里的角色，因为用户中心里还没有这个项目"
+      "description": "本人是 Owner 的；这一次看的是 Git 里的角色，因为用户中心里还没有这个项目。哪些代码仓库没列出来、为什么也一起给"
     },
     {
       "name": "接入已有仓库",
-      "entry": "adopt",
+      "entry": "ProjectService.create（带 repo）→ Adoption.prepare",
       "callers": "Wiki 接口",
-      "description": "不改仓库里的文件；成员名单由接入的人确认"
+      "description": "不改仓库里的文件；名单先给接入的人看，提交时再检查一遍"
     },
     {
       "name": "改公开、私有",
@@ -417,7 +485,7 @@
     },
     {
       "name": "准备修改",
-      "entry": "prepare_edit",
+      "entry": "checkout",
       "callers": "「准备修改」工具",
       "description": "当场确认能改，返回仓库地址和默认分支；不能改就说原因"
     },
@@ -425,7 +493,13 @@
       "name": "移除",
       "entry": "remove",
       "callers": "Wiki 接口（Owner）、运营接口",
-      "description": "仓库不存在时才让 Owner 移除；只删 Wiki 和用户中心里的，仓库不动"
+      "description": "仓库不存在、使用已有仓库没成时才让 Owner 移除；只删 Wiki、用户中心、代码仓库里的登记，仓库不动"
+    },
+    {
+      "name": "更新推送规则",
+      "entry": "PushRules.refresh",
+      "callers": "成员同步（CheckGitJob）",
+      "description": "仓库里改了分支保护，最迟 1 小时反映到页面和对话"
     }
   ],
   "decisions": [
@@ -448,6 +522,10 @@
     {
       "decision": "Wiki 不提供删除项目",
       "reason": "真正要删的是仓库，在代码仓库里删。Wiki 只在仓库已经没了的时候让 Owner 移除记录。"
+    },
+    {
+      "decision": "公开的仓库不能做成私有项目",
+      "reason": "对所有登录用户可见的仓库，网页上拦住了，本机仍能拉取。接入时、以后从公开改成私有时都当场问仓库。"
     }
   ],
   "schemaNote": "主键约定：id 是自增主键，只在库内使用；xxx_uuid 是逻辑主键（Python 侧生成 uuid7），接口和表间引用都用它。表间不建外键约束，连线是逻辑引用，由代码维护；引用别的领域的表时只写列说明，不画连线。时间都是 timestamptz，存 UTC。",
@@ -497,6 +575,12 @@
           "description": "created：平台新建 / adopted：接入已有的"
         },
         {
+          "name": "adopting",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "使用已有仓库、还没做完时：选的是哪个仓库、要导入的成员和级别；做完清空"
+        },
+        {
           "name": "repo_path",
           "type": "text",
           "nullable": true,
@@ -523,7 +607,7 @@
           "name": "step",
           "type": "varchar(16)",
           "nullable": true,
-          "description": "创建走到哪一步：grant / repo / first_commit；做完为空"
+          "description": "创建走到哪一步：grant / repo / first_commit，使用已有仓库的最后是 import；做完为空"
         },
         {
           "name": "error",

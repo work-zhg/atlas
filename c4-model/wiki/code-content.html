@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Wiki - Wiki 服务 - 内容",
-  "description": "还没有实现，先画后做。按内容编号读目录、文件和文字，同一份只取一次；不建表。领域总览见 code-domains.html，整体设计见 design-wiki.html，方案见 wiki-design.html",
+  "description": "按内容编号读目录、文件和文字，同一份只取一次；不建表。领域总览见 code-domains.html，整体设计见 design-wiki.html，方案见 wiki-design.html",
   "component": "内容",
   "package": "atlas_wiki.content",
-  "overview": "打开一个文件，先问最新提交号，再按提交号取目录，从目录里拿到这个文件的内容编号，最后按内容编号取内容。只有第一步每次都问仓库，后面几步大多直接用存下来的。\n\n内容编号由 Git 按内容算出来：内容一样编号就一样，内容变了编号一定变。所以按它存的东西永远不会过期，不用想什么时候清掉旧的，也不用担心给人看到旧内容。\n\n存在对象存储里，键以企业开头，两家企业的文件不会混用。存的有四样：目录、原文件、提取出来的文字、转好的预览。都能重做，丢了再取一次。\n\n同一份内容同时有很多人第一次打开时，只有一个去取，其他人等它存好。仓库连不上时，用项目上记着的上次的提交号继续看，并说明是什么时候的内容。",
+  "overview": "打开一个文件，先问最新提交号，再按提交号取目录，从目录里拿到这个文件的内容编号，最后按内容编号取内容。只有第一步每次都问仓库，后面几步大多直接用存下来的。\n\n内容编号由 Git 按内容算出来：内容一样编号就一样，内容变了编号一定变。所以按它存的东西永远不会过期，不用想什么时候清掉旧的，也不用担心给人看到旧内容。\n\n存在对象存储里，键以企业开头，两家企业的文件不会混用；目录再带上项目，知道别的项目的提交号也取不到它的目录。存的有四样：目录、原文件、提取出来的文字、转好的预览。都能重做，丢了再取一次。\n\n同一份内容同时有很多人第一次打开时，只有一个去取，其他人等它存好。仓库连不上时，用项目上记着的上次的提交号继续看，并说明是什么时候的内容。",
   "elements": [
     {
       "id": "users",
@@ -65,7 +65,7 @@
       "methods": [
         [
           "+",
-          "head(project) -> Head"
+          "head(project, known) -> Head"
         ],
         [
           "+",
@@ -73,19 +73,15 @@
         ],
         [
           "+",
-          "open(project, entry) -> 字节流"
+          "open(project, commit, entry) -> 字节流"
         ],
         [
           "+",
-          "text(project, entry) -> str"
+          "text(project, commit, entry) -> str"
         ],
         [
           "+",
           "changed(project, old, new) -> [Change]"
-        ],
-        [
-          "+",
-          "derived(entry, name, make) -> 结果"
         ]
       ]
     },
@@ -115,7 +111,7 @@
       "kind": "class",
       "name": "Tree",
       "stereotype": "值对象",
-      "responsibility": "一次提交里的全部文件，最多 5,000 个。排好序给页面：首页最前，再是文件夹、文件，名称里的数字按大小排；以 . 开头的不给。",
+      "responsibility": "一次提交里的全部文件，不超过 limit.files 个。排好序给页面：首页最前，再是文件夹、文件，名称里的数字按大小排；以 . 开头的不给。没有「首页.md」就用根目录的 README.md。",
       "at": [
         -2.1,
         1.7
@@ -141,7 +137,7 @@
         ],
         [
           "+",
-          "ordered() -> 目录树"
+          "ordered() -> [TreeEntry]"
         ]
       ]
     },
@@ -175,7 +171,7 @@
       "kind": "class",
       "name": "ContentStore",
       "stereotype": "仓储",
-      "responsibility": "按「企业 / 内容编号 / 是哪一样」存取。目录按提交号存。另有上传用的临时位置，一天后自动清掉。",
+      "responsibility": "按「企业 / 内容编号 / 是哪一样」存取。目录按项目和提交号存。另有上传用的临时位置，一天后自动清掉。实现是 S3ContentStore，测试里换成内存。",
       "at": [
         2.2,
         0.2
@@ -183,15 +179,15 @@
       "methods": [
         [
           "+",
-          "get · put(key)"
+          "get · open · put(key)"
         ],
         [
           "+",
-          "stage(upload) -> StagedFile"
+          "size · delete(key)"
         ],
         [
           "+",
-          "purge(tenant_uuid)"
+          "purge(prefix, limit, before?)"
         ]
       ]
     },
@@ -208,7 +204,7 @@
       "methods": [
         [
           "+",
-          "extract(kind, 字节流) -> str"
+          "extract(path, data) -> str"
         ]
       ]
     },

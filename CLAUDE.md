@@ -36,6 +36,7 @@
 | 代码仓库 | [coderepo/](coderepo/services/coderepo/README.md) | [c4-model/coderepo/](c4-model/coderepo/) |
 | 报表平台 | [report/](report/services/report/README.md) | [c4-model/report/](c4-model/report/) |
 | 消息服务：机器人在这里创建，各系统选用它收发消息 | [message/](message/services/message/README.md) | [c4-model/message/](c4-model/message/) |
+| Wiki：企业的文件库，文件存在 Git 仓库里 | [wiki/](wiki/services/wiki/README.md) | [c4-model/wiki/](c4-model/wiki/) |
 | 数据平台 | [dataplatform/](dataplatform/services/dataplatform/README.md) | [c4-model/dataplatform/](c4-model/dataplatform/) |
 | 监控告警 | [monitoring/](monitoring/services/monitoring/README.md) | [c4-model/monitoring/](c4-model/monitoring/) |
 | 日志查询 | [logquery/](logquery/services/logquery/README.md) | [c4-model/logquery/](c4-model/logquery/) |

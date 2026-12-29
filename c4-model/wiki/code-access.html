@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Wiki - Wiki 服务 - 身份与权限",
-  "description": "还没有实现，先画后做。认人、进企业，回答能不能看、能不能改、能看到哪些项目；不建表。领域总览见 code-domains.html，整体设计见 design-wiki.html，方案见 wiki-design.html",
+  "description": "认人、进企业，回答能不能看、能不能改、能看到哪些项目；不建表。领域总览见 code-domains.html，整体设计见 design-wiki.html，方案见 wiki-design.html",
   "component": "身份与权限",
   "package": "atlas_wiki.access",
   "overview": "这个领域回答三个问题。能不能看：项目是公开的，本企业的人都能看；私有的，要在用户中心对它有级别。能不能改：级别够不够、仓库允不允许直接改、项目有没有归档。能看到哪些项目：公开的，加上有级别的，搜索和列表都先问这一句再查。\n\n按谁的权限判断，看请求头 X-Auth-Uid：以数字员工为权限的智能体，不管谁在用，都按这个数字员工判；没有这个头就按使用者本人。\n\n级别有两种问法。查看用 30 秒内问过的结果，翻几十页文件不用每次都问。修改当场问：刚被移除的人不能再改，刚加进来的人马上就能改。\n\n「能不能新建项目」和哪个项目无关，用操作码；「对哪个项目能做什么」用数据权限「Wiki 项目」，每个项目是用户中心里的一条数据，编号就是项目编号。",
@@ -74,7 +74,7 @@
       "kind": "class",
       "name": "AccessControl",
       "stereotype": "应用服务",
-      "responsibility": "唯一入口。认人后进入企业作用域；看：公开或有级别；改：当场问级别，再对照仓库的推送规则和项目状态，不能改时给出原因。",
+      "responsibility": "唯一入口。认人后核对企业；看：公开或有级别，最多用 30 秒前的结果；改：当场问级别，再对照仓库的推送规则和项目状态，不能改时给出原因。",
       "at": [
         0.0,
         0.2
@@ -82,11 +82,15 @@
       "methods": [
         [
           "+",
-          "caller(request) -> Caller"
+          "caller(headers) -> Caller"
         ],
         [
           "+",
-          "can_view(caller, project) -> bool"
+          "visible(caller, agent_uid?) -> VisibleProjects"
+        ],
+        [
+          "+",
+          "require_view(caller, project) -> Level"
         ],
         [
           "+",
@@ -94,15 +98,11 @@
         ],
         [
           "+",
-          "require_owner(caller, project)"
+          "require_edit · require_owner(caller, project)"
         ],
         [
           "+",
           "require_create(caller)"
-        ],
-        [
-          "+",
-          "visible(caller) -> VisibleProjects"
         ]
       ]
     },
@@ -144,11 +144,17 @@
       "attributes": [
         [
           "+",
-          "allowed: bool"
+          "level: Level"
         ],
         [
           "+",
           "reason: EditRefusal?"
+        ]
+      ],
+      "methods": [
+        [
+          "+",
+          "allowed -> bool"
         ]
       ]
     },
@@ -178,7 +184,7 @@
       "kind": "class",
       "name": "VisibleProjects",
       "stereotype": "值对象",
-      "responsibility": "一个人能看到的项目：公开的全部，加上有级别的；有「全部 Wiki 项目」授权的看到全部。查询直接拿它当条件，不是查完再过滤。",
+      "responsibility": "一个人能看到的项目：公开的全部，加上有级别的；有「全部 Wiki 项目」授权的看到全部。查询直接拿它当条件，不是查完再过滤。两个人都能看到的取交集。",
       "at": [
         0.0,
         2.2
@@ -196,11 +202,15 @@
       "methods": [
         [
           "+",
-          "where() -> 查询条件"
+          "level(project) -> Level"
         ],
         [
           "+",
-          "level(project) -> Level"
+          "sees(project) -> bool"
+        ],
+        [
+          "+",
+          "shared_with(other) -> VisibleProjects"
         ]
       ]
     },
@@ -209,7 +219,7 @@
       "kind": "class",
       "name": "UserCenterGateway",
       "stereotype": "防腐层",
-      "responsibility": "和用户中心说话的唯一地方：把「Wiki 项目」这个数据编码、操作码挡在里面。查看走 30 秒缓存，修改不走。",
+      "responsibility": "和用户中心说话的唯一地方：把「Wiki 项目」这个数据编码、应用编码挡在里面，用户中心的错误换成自己的。",
       "at": [
         2.3,
         0.2
@@ -217,11 +227,7 @@
       "methods": [
         [
           "+",
-          "snapshot(uid) -> AuthzSnapshot"
-        ],
-        [
-          "+",
-          "level(project, uid, *, fresh) -> Level"
+          "level(project, uid) -> Level"
         ],
         [
           "+",
@@ -233,11 +239,15 @@
         ],
         [
           "+",
-          "write_grants · revoke(…, operator)"
+          "grants · write_grants · revoke(…, operator)"
         ],
         [
           "+",
-          "rosters(projects) -> {project: Roster}"
+          "rosters(projects) -> {project: {uid: Level}}"
+        ],
+        [
+          "+",
+          "users · search_users · depts"
         ]
       ]
     },
@@ -275,7 +285,7 @@
         ],
         [
           "+",
-          "holders（现在一次只能查一条）"
+          "rosters（一次多个项目）"
         ]
       ]
     }
@@ -337,7 +347,7 @@
     },
     {
       "name": "能不能看",
-      "entry": "can_view",
+      "entry": "require_view",
       "callers": "Wiki 接口",
       "description": "公开项目不用问级别；私有的最多用 30 秒前的结果"
     },
@@ -363,7 +373,7 @@
       "name": "取一批项目的名单",
       "entry": "UserCenterGateway.rosters",
       "callers": "成员同步",
-      "description": "一次查多个项目各有哪些人，部门展开到人，含有「全部 Wiki 项目」授权的人；这个接口用户中心要补"
+      "description": "一次查多个项目各有哪些人，部门展开到人，含有「全部 Wiki 项目」授权的人"
     }
   ],
   "decisions": [

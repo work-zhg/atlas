@@ -1,0 +1,152 @@
+.author {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.entries {
+  border: 1px solid var(--line);
+  border-radius: 11px;
+}
+
+.entry {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+}
+
+.entry + .entry {
+  border-top: 1px solid var(--line);
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  color: var(--fg-3);
+  font-size: 12px;
+}
+
+.hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  color: var(--fg-3);
+  font-size: 12.5px;
+}
+
+.file {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.file + .file {
+  margin-top: 10px;
+}
+
+.fileHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-side);
+  font-weight: 600;
+}
+
+.count {
+  margin-left: auto;
+  font: 500 12px var(--mono);
+  white-space: nowrap;
+}
+
+.plus {
+  color: var(--success);
+}
+
+.minus {
+  color: var(--danger);
+}
+
+.place {
+  padding: 5px 12px;
+  color: var(--fg-3);
+  font-size: 12px;
+}
+
+.line {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  padding: 3px 12px 3px 4px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.line i {
+  color: var(--fg-4);
+  font-family: var(--mono);
+  font-style: normal;
+  text-align: center;
+}
+
+.line em {
+  border-radius: 3px;
+  font-style: normal;
+}
+
+.line[data-op="+"] {
+  background: #ecfdf3;
+}
+
+.line[data-op="+"] em {
+  background: #a7f3d0;
+}
+
+.line[data-op="-"] {
+  background: #fef2f2;
+}
+
+.line[data-op="-"] em {
+  background: #fecaca;
+}
+
+.cell {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 12px;
+  overflow-wrap: anywhere;
+}
+
+.cell + .cell {
+  border-top: 1px solid var(--line);
+}
+
+.cell b {
+  flex: none;
+  color: var(--fg-3);
+  font: 600 12px var(--mono);
+}
+
+.cell del,
+.cell ins {
+  padding: 0 3px;
+  border-radius: 3px;
+  text-decoration: none;
+}
+
+.cell del {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.cell ins {
+  background: #d1fae5;
+  color: #065f46;
+}

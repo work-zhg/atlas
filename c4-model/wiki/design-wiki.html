@@ -65,7 +65,7 @@
 
   <h1>Wiki 设计：文件只在 Git 里，Wiki 管看和管理，修改在对话里完成</h1>
   <p class="lead">一句话：<b>一个项目就是一个 Git 仓库。网页上看到的、智能体改出来的、用户在本机推送的，是同一份文件、同一条修改历史；谁能看、谁能改，以用户中心为准。</b>打个比方：Git 仓库是档案室，原件和每次改动的底稿都在里面；Wiki 是阅览窗口，帮人找文件、摊开给人看；智能体是用户的秘书，拿着用户的借阅证去取文件，改好再还回去。</p>
-  <p><b>还没有实现，先画后做；只有「新建用户时开通 Git 账号和令牌」已经做完。</b>这一页讲各个组件怎么配合，下面列出全部的图。为什么要做、功能规则、取舍和分期，见<a href="../../agent-platform/doc/design/wiki-design.html" target="_blank" rel="noopener">Wiki 方案设计</a>；页面见<a href="../../agent-platform/doc/prototype/wiki.html" target="_blank" rel="noopener">原型</a>。</p>
+  <p>图和代码一致；还缺什么见<a href="../../wiki/services/wiki/README.md">服务的 README</a>。这一页讲各个组件怎么配合，下面列出全部的图。为什么要做、功能规则、取舍和分期，见<a href="../../agent-platform/doc/design/wiki-design.html" target="_blank" rel="noopener">Wiki 方案设计</a>；页面见<a href="../../agent-platform/doc/prototype/wiki.html" target="_blank" rel="noopener">原型</a>。</p>
 
   <h2>先认识几个词</h2>
   <table>
@@ -214,10 +214,10 @@
     </tbody>
   </table>
 
-  <h2>别的系统要补什么</h2>
-  <p>这些都是通用能力，不出现「Wiki」。它们自己的 C4 图还没有改，等实现时再画。</p>
+  <h2>别的系统提供什么</h2>
+  <p>这些都是通用能力，不出现「Wiki」。读写仓库文件、使用已有仓库现在只支持 Gitea，GitLab、GitHub 还没有做。</p>
   <table>
-    <thead><tr><th style="width: 14%">系统</th><th>要补的</th><th style="width: 26%">在哪张图里用到</th></tr></thead>
+    <thead><tr><th style="width: 14%">系统</th><th>提供的</th><th style="width: 26%">在哪张图里用到</th></tr></thead>
     <tbody>
       <tr><td>代码仓库服务</td><td>建仓库、读目录和文件、比较两次提交、提交一组改动、存取大文件；接收推送通知再转给登记过的系统；按名单设成员；创建用户时建 Git 账号并分配访问令牌、加密保管，按身份交给 Agent 平台；停用用户时一起失效。</td><td><a href="dynamic/dynamic-create-project.html" target="_blank" rel="noopener">新建项目</a>、<a href="dynamic/dynamic-grant.html" target="_blank" rel="noopener">加成员</a>、<a href="dynamic/dynamic-git-account.html" target="_blank" rel="noopener">开通 Git 账号</a></td></tr>
       <tr><td>用户中心</td><td>登记数据权限「Wiki 项目」和操作码「新建 Wiki 项目」；一次查多个项目各有哪些人；新建、停用用户时调用代码仓库服务，失败自动重试。</td><td><a href="code-access.html" target="_blank" rel="noopener">身份与权限</a>、<a href="dynamic/dynamic-git-account.html" target="_blank" rel="noopener">开通 Git 账号</a></td></tr>
@@ -266,7 +266,7 @@
       <tr><td><a href="code-preview.html" target="_blank" rel="noopener">预览</a></td><td>每种文件怎么看，转换名额和上限；不建表。</td></tr>
       <tr><td><a href="code-changes.html" target="_blank" rel="noopener">修改与记录</a></td><td>上传、重命名、删除、历史、对比、撤销；不建表。</td></tr>
       <tr><td><a href="code-search.html" target="_blank" rel="noopener">搜索</a></td><td>原理 5：切词、范围、更新到哪次提交；表 wk_index、wk_document。</td></tr>
-      <tr><td><a href="code-repo.html" target="_blank" rel="noopener">代码仓库客户端</a></td><td>Wiki 对仓库的全部要求，代码仓库服务要照它补接口；不建表。</td></tr>
+      <tr><td><a href="code-repo.html" target="_blank" rel="noopener">代码仓库客户端</a></td><td>Wiki 对仓库的全部要求，由代码仓库服务实现；不建表。</td></tr>
       <tr><td><a href="code-skill.html" target="_blank" rel="noopener">Wiki 技能</a></td><td>原理 4：沙箱里的三个脚本，怎么只收该收的改动、怎么合并。</td></tr>
     </tbody>
   </table>

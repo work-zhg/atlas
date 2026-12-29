@@ -1,0 +1,33 @@
+.foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hits {
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--bg-1);
+}
+
+.hit {
+  display: block;
+  padding: 9px 10px;
+  border-radius: var(--r-md);
+  color: inherit;
+}
+
+.hit:hover {
+  background: var(--bg-2);
+}
+
+.snippet {
+  display: -webkit-box;
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--fg-3);
+  font-size: 12.5px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}

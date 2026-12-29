@@ -28,7 +28,7 @@ services:
       # ★ 再有应用用工作空间，这里和下面的 sandbox 都要加
       write: ["{uuid}/*", "teamflow/*"]
       read: ["{uuid}/_skills/*", "_skills/*"]   # 已发布的技能，拷给用的人
-      deny: ["{uuid}/_skills_drafts/*", "{uuid}/_knowledge/*"]
+      deny: ["{uuid}/_skills_drafts/*", "{uuid}/_knowledge/*", "{uuid}/_wiki/*"]
       browse: [""]   # 清理旧布局（purge-legacy-workspaces）要看有哪些人
   skill:
     database: atlas_skill
@@ -74,6 +74,11 @@ services:
     database: atlas_message
     connections: 60
     redis: {keys: ["atlas:message:*"], channels: ["atlas:message:*"]}
+  wiki:
+    database: atlas_wiki
+    connections: 60
+    redis: {keys: ["atlas:wiki:*"], channels: ["atlas:wiki:*"]}
+    storage: {write: ["{uuid}/_wiki/*"]}
 
 # 不是我们的服务、但也要碰对象存储的。只在启动或挂载时读一次口令，不跟着每季度换
 storage_clients:

@@ -51,7 +51,7 @@ export function SearchInput({
   onChange,
   width = 260,
   ...rest
-}: { value: string; onChange: (value: string) => void; width?: number } & Omit<InputProps, "value" | "onChange" | "width">) {
+}: { value: string; onChange: (value: string) => void; width?: number | string } & Omit<InputProps, "value" | "onChange" | "width">) {
   return (
     <Input
       allowClear

@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Wiki - Wiki 服务 - 修改与记录",
-  "description": "还没有实现，先画后做。网页上的上传、重命名、删除、历史、对比和撤销；一个操作一次提交，不经过智能体；不建表。领域总览见 code-domains.html，整体设计见 design-wiki.html，方案见 wiki-design.html",
+  "description": "网页上的上传、重命名、删除、历史、对比和撤销；一个操作一次提交，不经过智能体；不建表。领域总览见 code-domains.html，整体设计见 design-wiki.html，方案见 wiki-design.html",
   "component": "修改与记录",
   "package": "atlas_wiki.changes",
-  "overview": "网页上的每个操作都是一次提交：先把要改的文件算出来，再一起交给仓库，要么全部生效，要么什么都没变。提交时附上操作的人看到的那一份的内容编号，仓库里已经换了就提示「文件已更新，请重试」，不覆盖别人的。\n\n上传分两步：文件先传到临时位置，全部传完再提交，中途取消不留痕迹。重命名和删除会牵连别的文件：别的 Markdown 里指向它的链接要跟着改，算作同一次提交，撤销时一起恢复。\n\n修改记录就是仓库的提交历史，Wiki 不另外记一本账。提交说明末尾有固定格式的两行，写着是哪个智能体改的、资料是什么，页面据此显示「通用助手 代 林晓」。\n\n撤销不删除历史，而是再提交一次，内容是把那一次的改动反过来。能不能撤销，看之后有没有人改过同样的地方：文字文件比到行，其他文件比整份。一次修改涉及几个文件，有一个不能恢复就都不动，并列出是被哪几次修改挡住的。",
+  "overview": "网页上的每个操作都是一次提交：先把要改的文件算出来，再一起交给仓库，要么全部生效，要么什么都没变。提交时附上操作的人看到的那一份的内容编号，仓库里已经换了就提示「文件已更新，请重试」，不覆盖别人的。\n\n上传分两步：文件先传到临时位置，全部传完再提交，中途取消不留痕迹。重命名和删除会牵连别的文件：别的 Markdown 里指向它的链接要跟着改，算作同一次提交，撤销时一起恢复。\n\n修改记录就是仓库的提交历史，Wiki 不另外记一本账。提交说明末尾有固定格式的几行，写着是哪个智能体改的、资料是什么、撤销的是哪一次，页面据此显示「通用助手 代 林晓」。\n\n撤销不删除历史，而是再提交一次，内容是把那一次的改动反过来。能不能撤销，看之后有没有人改过同样的地方：文字文件比到行，其他文件比整份。一次修改涉及几个文件，有一个不能恢复就都不动，并列出是被哪几次修改挡住的。",
   "elements": [
     {
       "id": "entry",
@@ -65,19 +65,19 @@
       "methods": [
         [
           "+",
-          "stage(files) -> [StagedFile]"
+          "stage(caller, name, 字节流) -> Staged"
         ],
         [
           "+",
-          "upload(project, staged, dir)"
+          "upload · replace(caller, project, …)"
         ],
         [
           "+",
-          "replace · rename · delete(path, expected)"
+          "rename · delete(…, path, expected)"
         ],
         [
           "+",
-          "history(project, path?, cursor)"
+          "history(project, head, path?, cursor?)"
         ],
         [
           "+",
@@ -85,7 +85,7 @@
         ],
         [
           "+",
-          "revert(project, commit)"
+          "revert(caller, project, tree, commit) -> Done"
         ]
       ]
     },
@@ -106,7 +106,11 @@
         ],
         [
           "+",
-          "edited_by? · source? · local: bool"
+          "edited_by? · source? · reverts?"
+        ],
+        [
+          "+",
+          "local: bool"
         ]
       ]
     },
@@ -115,7 +119,7 @@
       "kind": "class",
       "name": "CommitMessage",
       "stereotype": "值对象",
-      "responsibility": "提交说明的写法，写和读在同一处：第一行是要求或操作，末尾是 Edited-By、Source。",
+      "responsibility": "提交说明的写法，写和读在同一处：第一行是要求或操作，末尾是 Edited-By、Source、Reverts。Wiki 技能用的是同一份。",
       "at": [
         2.4,
         1.2
@@ -123,26 +127,27 @@
       "attributes": [
         [
           "+",
-          "title · edited_by? · source?"
+          "title · edited_by? · source? · reverts?"
         ]
       ],
       "methods": [
         [
           "+",
-          "render() -> str"
+          "render() · parse(text)"
         ],
         [
           "+",
-          "parse(text) -> CommitMessage"
+          "undoing(commit, …) -> CommitMessage"
         ]
-      ]
+      ],
+      "source": "infra-platform/libs/gitdoc 的 message.py"
     },
     {
       "id": "pol",
       "kind": "class",
       "name": "FilePolicy",
       "stereotype": "策略",
-      "responsibility": "上传、重命名、删除之前的检查：单个不超过上限、企业总容量够、新版本扩展名一致、首页不能改名和删除。",
+      "responsibility": "上传、重命名、删除之前的检查：文件名能不能用、单个不超过上限、看到的是不是最新的、新版本扩展名一致、首页不能改名和删除。企业总容量由代码仓库服务管。",
       "at": [
         -2.3,
         0.2
@@ -150,24 +155,40 @@
       "methods": [
         [
           "+",
-          "check(action, tree) -> [Problem]"
+          "name · folder · size · count"
+        ],
+        [
+          "+",
+          "current(path, expected)"
+        ],
+        [
+          "+",
+          "not_home · same_type"
         ]
       ]
     },
     {
       "id": "diff",
-      "kind": "interface",
+      "kind": "class",
       "name": "FileDiff",
-      "stereotype": "扩展点",
-      "responsibility": "两份内容哪里不同。按类型有四种比法：文字按行；CSV、Excel 按单元格；Word 按段落、PPT 按页；其他只比大小。",
+      "stereotype": "值对象",
+      "responsibility": "一个文件改了什么。按类型有四种比法：文字按行；CSV、Excel 按单元格；Word 按段落、PPT 按页；其他只比大小。比不出内容的说明「格式有调整」。",
       "at": [
         4.4,
         0.2
       ],
-      "methods": [
+      "attributes": [
         [
           "+",
-          "compare(old, new) -> [Hunk]"
+          "way: LINES · CELLS · SIZE"
+        ],
+        [
+          "+",
+          "added · removed · hunks · cells"
+        ],
+        [
+          "+",
+          "format_only · truncated"
         ]
       ]
     },
@@ -184,20 +205,21 @@
       "methods": [
         [
           "+",
-          "moved(files, old, new) -> [FileWrite]"
+          "moved(old, new) -> str"
         ],
         [
           "+",
-          "removed(files, path) -> [FileWrite]"
+          "removed(path) -> str"
         ]
-      ]
+      ],
+      "source": "infra-platform/libs/gitdoc 的 links.py"
     },
     {
       "id": "rev",
       "kind": "class",
       "name": "RevertPlanner",
       "stereotype": "领域服务",
-      "responsibility": "算出撤销一次提交要写哪些文件；全部能恢复才给出改动，否则给出被哪几次修改挡住。",
+      "responsibility": "算出撤销一次提交要写哪些文件；全部能恢复才给出改动，否则给出哪些文件被挡住。只管算，不读仓库。",
       "at": [
         0.0,
         2.9
@@ -205,9 +227,10 @@
       "methods": [
         [
           "+",
-          "plan(commit, 当时前后, 现在) -> RevertPlan"
+          "plan(changes, now, moved) -> RevertPlan"
         ]
-      ]
+      ],
+      "source": "infra-platform/libs/gitdoc 的 revert.py"
     },
     {
       "id": "pln",
@@ -222,13 +245,14 @@
       "attributes": [
         [
           "+",
-          "writes: [FileWrite]"
+          "edits: [FileEdit]"
         ],
         [
           "+",
-          "blocked_by: [commit_id]"
+          "blocked: [path]"
         ]
-      ]
+      ],
+      "source": "infra-platform/libs/gitdoc 的 revert.py"
     },
     {
       "id": "con",

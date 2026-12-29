@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Wiki - Wiki 技能",
-  "description": "还没有实现，先画后做。放进沙箱里的一份说明和三个脚本：打开、保存、撤销；不建表。领域总览见 code-domains.html，整体设计见 design-wiki.html，方案见 wiki-design.html",
+  "description": "放进沙箱里的一份说明和三个脚本：打开、保存、撤销；不建表。领域总览见 code-domains.html，整体设计见 design-wiki.html，方案见 wiki-design.html",
   "component": "Wiki 技能",
-  "package": "wiki-skill",
-  "overview": "智能体修改文件，不是用工具把整篇内容抄一遍，而是把仓库拉到沙箱里直接改文件，再推送回去。技能把固定的步骤包成三个脚本，模型只管改内容，不用自己敲 Git 命令。\n\n打开：把项目拉到这段对话自己的目录，已经有了就更新到最新。只取最新的样子，不取全部历史；大文件用到哪个下载哪个。\n\n保存：只收引用范围内的改动，范围外的和临时文件列出来但不提交；改名、删除时更新别的文件里的链接；检查文件大小，Word、Excel、PPT 和修改前比，工作表、图表、图片、批注有没有变少；然后提交、接上别人的新改动、推送。别人改了同一行，就换成别人的最新内容，请智能体重新改；连续 3 次没赶上就停下来告诉用户。\n\n撤销：和网页上的撤销同一套规则。\n\n访问令牌在创建用户时就分配好了，个人助手类型用使用者本人的，数字员工类型用数字员工自己的，由 Agent 平台取来，不放进沙箱。脚本照常用 Git 的 HTTPS 地址，请求经过沙箱出口时才加上令牌，而且只对拉取和推送的地址加。",
+  "package": "wiki/skill/package/scripts",
+  "overview": "智能体修改文件，不是用工具把整篇内容抄一遍，而是把仓库拉到沙箱里直接改文件，再推送回去。技能把固定的步骤包成三个脚本，模型只管改内容，不用自己敲 Git 命令。\n\n打开：把项目拉到这段对话自己的目录，已经有了就更新到最新。只取最新的样子，不取全部历史；大文件用到哪个下载哪个。\n\n保存：只收引用范围内的改动，范围外的和临时文件列出来但不提交；改名、删除时更新别的文件里的链接；Excel 用 LibreOffice 重新计算公式；检查文件大小，Word、Excel、PPT 和修改前比，工作表、图表、图片、批注有没有变少；然后提交、接上别人的新改动、推送。推送成功之前不动工作目录，断在哪一步都能再来一次。别人改了同一行，就换成别人的最新内容，请智能体重新改；连续 3 次没赶上就停下来告诉用户。\n\n撤销：和网页上的撤销同一套规则。\n\n访问令牌在创建用户时就分配好了，个人助手类型用使用者本人的，数字员工类型用数字员工自己的，由 Agent 平台取来，不放进沙箱。脚本照常用 Git 的 HTTPS 地址，请求经过沙箱出口时才加上令牌，而且只对拉取和推送的地址加。",
   "elements": [
     {
       "id": "agent",
@@ -57,7 +57,7 @@
       "kind": "function",
       "name": "open 打开",
       "stereotype": "对外接口",
-      "responsibility": "拉取或更新一个项目，打印文件在哪、最新是哪次提交。",
+      "responsibility": "拉取或更新一个项目，打印文件在哪、最新是哪次提交。署名用「准备修改」给的；--file 是要改的大文件，只下载这些。",
       "at": [
         -2.2,
         0.2
@@ -65,7 +65,11 @@
       "methods": [
         [
           "+",
-          "open <仓库地址> <分支>"
+          "open.py <仓库地址> <分支>"
+        ],
+        [
+          "+",
+          "--project --author --agent --file --discard"
         ]
       ]
     },
@@ -82,11 +86,11 @@
       "methods": [
         [
           "+",
-          "save --only <引用的文件…>"
+          "save.py --message --only --source"
         ],
         [
           "+",
-          "--message --source"
+          "--allow-loss 确认内容变少没关系"
         ]
       ]
     },
@@ -103,7 +107,7 @@
       "methods": [
         [
           "+",
-          "revert <提交号>"
+          "revert.py <提交号> --source"
         ]
       ]
     },
@@ -112,7 +116,7 @@
       "kind": "class",
       "name": "WorkCopy",
       "stereotype": "领域服务",
-      "responsibility": "一段对话、一个项目的工作目录。所有 Git 命令都在这里。",
+      "responsibility": "一段对话、一个项目的工作目录，默认 /repos/wiki/<会话编号>/<项目编号>。提交用 Git 的底层命令拼出来再推送，成功以后才更新工作目录。正在推送的那次提交记在 .git/atlas-wiki.json：网络断了再运行一次，先看仓库里有没有它。",
       "at": [
         -2.2,
         2.2
@@ -120,11 +124,15 @@
       "methods": [
         [
           "+",
-          "fetch · changed_files"
+          "open · fetch · published(commit)"
         ],
         [
           "+",
-          "commit · push -> PushResult"
+          "commit · push(commit) -> Pushed"
+        ],
+        [
+          "+",
+          "move(commit, was, to)"
         ]
       ]
     },
@@ -147,7 +155,7 @@
       "methods": [
         [
           "+",
-          "split(changed) -> 收的, 不收的"
+          "split(changed, present) -> 收的, 不收的"
         ]
       ]
     },
@@ -164,7 +172,7 @@
       "methods": [
         [
           "+",
-          "compare(before, after) -> [Loss]"
+          "compare(name, before, after) -> [Loss]"
         ]
       ]
     },
@@ -181,7 +189,7 @@
       "methods": [
         [
           "+",
-          "rebase(work, mine) -> MergeResult"
+          "rebase(base, mine, onto) -> MergeResult"
         ]
       ]
     },
@@ -190,7 +198,7 @@
       "kind": "class",
       "name": "SaveResult",
       "stereotype": "值对象",
-      "responsibility": "打印给智能体的结果：改了哪些、增减多少、查看改动的链接；没收的文件；要重新改的文件和别人改了什么。",
+      "responsibility": "打印给智能体的结果：改了哪些、增减多少、查看改动的链接；没收的文件；要重新改的文件和别人改了什么；要转告用户的提示。",
       "at": [
         1.1,
         4.0
@@ -198,7 +206,7 @@
       "attributes": [
         [
           "+",
-          "saved: [文件, 增减, 链接]"
+          "commit · merged · relinked"
         ],
         [
           "+",
@@ -206,7 +214,7 @@
         ],
         [
           "+",
-          "conflicts: [文件, 别人的改动]"
+          "clashes: [Clash] · notes"
         ]
       ]
     },
@@ -230,17 +238,38 @@
     {
       "id": "lib",
       "kind": "class",
-      "name": "LinkRewriter · RevertPlanner",
+      "name": "LinkRewriter · RevertPlanner · CommitMessage",
       "external": true,
       "source": "公共库（和网页共用）",
       "at": [
-        4.1,
+        7.2,
         0.2
       ],
       "methods": [
         [
           "+",
-          "moved · removed · plan"
+          "moved · removed · plan · render"
+        ]
+      ]
+    },
+    {
+      "id": "rec",
+      "kind": "class",
+      "name": "LinkUpdater · Recalc",
+      "stereotype": "领域服务",
+      "responsibility": "保存之前的两步：改名、删除时更新别的 Markdown 里的链接（规则在公共库）；用 LibreOffice 重新计算 Excel 的公式，打开就是新的结果，算不了就提示用户。",
+      "at": [
+        4.5,
+        2.2
+      ],
+      "methods": [
+        [
+          "+",
+          "after(tree, changes)"
+        ],
+        [
+          "+",
+          "run(path) -> Recalculated"
         ]
       ]
     }
@@ -315,6 +344,16 @@
       "to": "copy",
       "description": "提交、推送",
       "labelAt": 0.3
+    },
+    {
+      "from": "save",
+      "to": "rec",
+      "description": "改链接、重算公式"
+    },
+    {
+      "from": "rec",
+      "to": "lib",
+      "description": "改链接的规则"
     }
   ],
   "capabilities": [
@@ -353,6 +392,10 @@
     {
       "decision": "Office 文件不自动合并",
       "reason": "它是压缩包，程序没办法可靠地把两份合成一份，硬合会打不开。"
+    },
+    {
+      "decision": "推送成功才动工作目录",
+      "reason": "先提交在本地再推送，推送被拒绝就要回退；沙箱中途被收回，本地还会留下一次谁也没收到的提交。拼好提交直接推送，没成功就等于什么都没发生。"
     }
   ]
 }

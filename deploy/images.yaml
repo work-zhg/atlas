@@ -32,6 +32,7 @@ services:
     needs: promtool   # 发布前检查规则文件；版本要和 Prometheus 的一致
   logquery: {}
   message: {}
+  wiki: {}
   accounts: {}   # 账号任务，不是常驻服务
 
 # 前端：每个站点 docker/site/Dockerfile，合起来 docker/pages/Dockerfile；官网 website/ 不用构建，直接放进去。env 是构建时写死进页面的地址，都是同源相对路径，不绑定任何域名：
@@ -69,6 +70,9 @@ sites:
   message-web:
     path: message/web
     env: {NEXT_PUBLIC_BASE_PATH: /message-ui, NEXT_PUBLIC_API_BASE: /message}
+  wiki-web:
+    path: wiki/web
+    env: {NEXT_PUBLIC_BASE_PATH: /wiki-ui, NEXT_PUBLIC_API_BASE: /wiki}
   # 有自己运营页面的系统：代码归各产品，接口都经运营服务（/opscenter）。名字固定是 <系统编码>-ops-web、
   # 页面 /<系统编码>-ops-ui；菜单统一登记在 packages/ops-ui/src/nav.ts，地址按这个规则拼（links.ts）
   usercenter-ops-web:

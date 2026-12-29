@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "组件图：Wiki - Wiki 服务",
-  "description": "还没有实现，先画后做。组件按领域拆，前面是三个接口。所有请求先经身份与权限认人、进入企业；图上只画 Wiki 接口这一条。各领域读写自己的表，图中不画数据库和 Redis。依赖只往一个方向：入口 → 项目、修改与记录、搜索、预览 → 成员同步、内容 → 代码仓库客户端、身份与权限（类级依赖见 code-domains.html）。代码按领域分包：access/、projects/、members/、content/、preview/、changes/、search/、repo/。整体设计见 design-wiki.html，方案见 wiki-design.html",
+  "description": "组件按领域拆，前面是三个接口。所有请求先经身份与权限认人、进入企业；图上只画 Wiki 接口这一条。各领域读写自己的表，图中不画数据库和 Redis。依赖只往一个方向：入口 → 项目、修改与记录、搜索、预览 → 成员同步、内容 → 代码仓库客户端、身份与权限（类级依赖见 code-domains.html）。代码按领域分包：access/、projects/、members/、content/、preview/、changes/、search/、repo/。整体设计见 design-wiki.html，方案见 wiki-design.html",
   "system": "Wiki",
   "container": "Wiki 服务",
   "elements": [
@@ -97,7 +97,7 @@
       "kind": "component",
       "technology": "FastAPI Router",
       "name": "Wiki 接口",
-      "description": "/v1：项目、成员、文件、预览、修改、历史、搜索、准备修改。页面、输入框、MCP 工具用同一套，按功能分，不按谁来调分。",
+      "description": "/v1：项目、使用已有仓库、成员、文件、预览、修改、历史、搜索、准备修改。页面、输入框、MCP 工具用同一套，按功能分，不按谁来调分。",
       "at": [
         0.7,
         1.2
@@ -163,7 +163,7 @@
       "kind": "component",
       "technology": "SQLAlchemy 异步 + atlas_jobs",
       "name": "成员同步",
-      "description": "授权先写用户中心，再把名单换成 Git 角色：只推有变化的，失败重试；每 5 分钟比一次名单，每小时和 Git 核对。",
+      "description": "授权先写用户中心，再把名单换成 Git 角色：只推有变化的，失败重试；每 5 分钟比一次名单，每小时和 Git 核对。企业自己的代码仓库里，谁第一次拉取就给谁。",
       "at": [
         -0.6,
         3.8
@@ -185,7 +185,7 @@
       "kind": "component",
       "technology": "atlas_servicekit.internal_client",
       "name": "代码仓库客户端",
-      "description": "Wiki 对仓库的全部要求都在这一个接口上：建仓库、读、提交、成员、更新情况。看不出是哪一家 Git。",
+      "description": "Wiki 对仓库的全部要求都在这一个接口上：建或用已有的仓库、读、提交、成员、更新情况。看不出是哪一家 Git。",
       "at": [
         0.7,
         5.1
@@ -316,7 +316,7 @@
     {
       "from": "projects",
       "to": "members",
-      "description": "登记 Owner、导入成员",
+      "description": "登记、同步、开通账号",
       "labelAt": 0.5
     },
     {
@@ -357,7 +357,7 @@
     {
       "from": "search",
       "to": "content",
-      "description": "变了哪些；文字",
+      "description": "目录；文字",
       "labelAt": 0.5
     },
     {

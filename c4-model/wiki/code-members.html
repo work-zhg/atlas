@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Wiki - Wiki 服务 - 成员同步",
-  "description": "还没有实现，先画后做。授权先写用户中心，再把名单换成 Git 里的角色；用户中心是名册，Git 里的是抄件。领域总览见 code-domains.html，整体设计见 design-wiki.html，方案见 wiki-design.html",
+  "description": "授权先写用户中心，再把名单换成 Git 里的角色；用户中心是名册，Git 里的是抄件。领域总览见 code-domains.html，整体设计见 design-wiki.html，方案见 wiki-design.html",
   "component": "成员同步",
   "package": "atlas_wiki.members",
-  "overview": "网页和智能体判断权限只问用户中心。但本机的拉取、推送由 Git 自己判断，不经过 Wiki，所以 Git 里也要有角色。这个领域负责把名册抄过去，并且让抄件最终和名册一致。\n\n顺序固定：先写用户中心，再同步到 Git。写用户中心时由它确认操作的人是不是 Owner、至少还剩一个 Owner，并留审计。写成功，网页和对话马上生效；同步到 Git 断了，只是抄件还没换，接着同步就行。\n\n同步时先向用户中心要展开到人的名单（部门换成人，有「全部 Wiki 项目」授权的也在里面，同一个人取最高的级别），和上次写进 Git 的比，只把有变化的交给代码仓库服务。每个人一行，记着「应该是什么」和「已经写进去的是什么」；两边一样就是同步好了，不一样就是待同步或失败，不用另外记状态。\n\n有三个定时任务：每分钟重试失败的；每 5 分钟取一次全部项目的最新名单，接住在用户中心改的授权、换部门；每小时和 Git 核对一次，被人在 Git 里改过的按用户中心改回来，顺便更新仓库的推送规则。",
+  "overview": "网页和智能体判断权限只问用户中心。但本机的拉取、推送由 Git 自己判断，不经过 Wiki，所以 Git 里也要有角色。这个领域负责把名册抄过去，并且让抄件最终和名册一致。\n\n顺序固定：先写用户中心，再同步到 Git。写用户中心时由它确认操作的人是不是 Owner、至少还剩一个 Owner，并留审计。写成功，网页和对话马上生效；同步到 Git 断了，只是抄件还没换，接着同步就行。\n\n同步时先向用户中心要展开到人的名单（部门换成人，有「全部 Wiki 项目」授权的也在里面，同一个人取最高的级别），和上次写进 Git 的比，只把有变化的交给代码仓库服务。每个人一行，记着「应该是什么」和「已经写进去的是什么」；两边一样就是同步好了，不一样就是待同步或失败，不用另外记状态。\n\n企业自己接入的仓库没有「全体成员」团队，公开项目也只能逐个人给：谁第一次在本机拉取，先给他建账号，再给只读；项目改成私有时去掉。授过权、但还没有账号的人先等着，不算失败，等他第一次拉取时再写。\n\n有三个定时任务：每分钟重试失败的；每 5 分钟取一次全部项目的最新名单，接住在用户中心改的授权、换部门；每小时和 Git 核对一次，被人在 Git 里改过的按用户中心改回来，顺便更新仓库的推送规则。",
   "elements": [
     {
       "id": "entry",
@@ -65,7 +65,7 @@
       "methods": [
         [
           "+",
-          "登记 Owner、导入现有成员、改公开私有"
+          "登记、第一次拉取、改公开私有"
         ]
       ]
     },
@@ -74,7 +74,7 @@
       "kind": "class",
       "name": "MemberService",
       "stereotype": "应用服务",
-      "responsibility": "成员页的入口：先写用户中心，成功后马上同步这一个项目。列表把用户中心的授权和同步情况合在一起，没同步到 Git 的标出来。",
+      "responsibility": "成员页的入口：先写用户中心，成功后马上同步这一个项目。没同步到 Git 的、仓库里要 Owner 留意的，各自单独给。",
       "at": [
         0.0,
         0.2
@@ -86,26 +86,26 @@
         ],
         [
           "+",
+          "issues(project) -> [SyncIssue]"
+        ],
+        [
+          "+",
+          "in_git(project) -> GitMembers"
+        ],
+        [
+          "+",
           "add · change · remove(…, operator)"
         ],
         [
           "+",
-          "register_owner(project, uid)"
-        ],
-        [
-          "+",
-          "import_from(project, plan)"
-        ],
-        [
-          "+",
-          "sync(project)"
+          "track · sync · admit(project, …)"
         ]
       ]
     },
     {
       "id": "syn",
       "kind": "class",
-      "name": "RoleSync",
+      "name": "RoleSyncer",
       "stereotype": "领域服务",
       "responsibility": "取名单 → 和上次写进去的比 → 只推有变化的 → 逐人记结果。同一个项目同时只有一个在同步；一个人失败不影响别人。",
       "at": [
@@ -115,63 +115,65 @@
       "methods": [
         [
           "+",
-          "run(project_uuids)"
+          "run(project, roster?)"
         ],
         [
           "+",
           "check(project) 和 Git 核对"
+        ],
+        [
+          "+",
+          "admit(project, uid) 第一次拉取"
         ]
       ]
     },
     {
       "id": "job",
       "kind": "class",
-      "name": "SyncJobs",
+      "name": "RetryFailedJob · PollRostersJob · CheckGitJob",
       "stereotype": "领域服务",
-      "responsibility": "每分钟重试失败的；每 5 分钟比一次全部项目的名单；每小时和 Git 核对。多副本按行抢活。",
+      "responsibility": "每分钟重试失败的；每 5 分钟比一次全部项目的名单；每小时和 Git 核对，顺便更新推送规则。多副本按行抢活。",
       "at": [
-        5.0,
+        6.4,
         0.2
       ],
       "methods": [
         [
           "+",
-          "retry_failed() 每分钟"
+          "每分钟重试失败的"
         ],
         [
           "+",
-          "poll_rosters() 每 5 分钟"
+          "每 5 分钟比一次名单"
         ],
         [
           "+",
-          "check_git() 每小时"
+          "每小时和 Git 核对，再更新推送规则"
         ]
       ]
     },
     {
       "id": "ros",
       "kind": "class",
-      "name": "Roster",
-      "stereotype": "值对象",
-      "responsibility": "展开到人的名单：每个人的最高级别，和这个项目是不是对全体成员开放只读。",
+      "name": "RoleSync",
+      "stereotype": "实体",
+      "responsibility": "一个项目的同步进度：要不要对全体成员只读、写进去没有；one_by_one 是仓库在企业自己的代码仓库里，没有「全体成员」，只能逐个人给。",
       "at": [
-        1.4,
+        4.3,
         2.1
       ],
       "attributes": [
         [
           "+",
-          "levels: {uid: Level}"
+          "everyone_wanted · everyone_applied"
         ],
         [
           "+",
-          "everyone_read: bool"
-        ]
-      ],
-      "methods": [
+          "one_by_one: bool"
+        ],
         [
           "+",
-          "diff(synced) -> [(uid, Level?)]"
+          "compared_at? · checked_at?"
         ]
       ]
     },
@@ -180,9 +182,9 @@
       "kind": "class",
       "name": "SyncedMember",
       "stereotype": "实体",
-      "responsibility": "一个人在这个项目上：应该是什么级别、已经写进 Git 的是什么。应该为空表示要移除；移除没成功之前这一行一直留着，页面一直标出来。",
+      "responsibility": "一个人在这个项目上：应该是什么级别、已经写进 Git 的是什么。应该为空表示要移除；移除没成功之前这一行一直留着，页面一直标出来。visitor 是公开项目的非成员，拉取过就给只读；waiting 是还没有 Git 账号，等他第一次拉取。",
       "at": [
-        3.6,
+        6.3,
         2.1
       ],
       "attributes": [
@@ -196,51 +198,17 @@
         ],
         [
           "+",
+          "visitor · waiting"
+        ],
+        [
+          "+",
           "error? · retry_at?"
         ]
       ],
       "methods": [
         [
           "+",
-          "in_sync() -> bool"
-        ]
-      ]
-    },
-    {
-      "id": "imp",
-      "kind": "class",
-      "name": "MemberImport",
-      "stereotype": "领域服务",
-      "responsibility": "接入仓库时把现有成员换成级别：对照表反过来用，GitLab 的 Guest 不导入；对不上人的账号单独列出；标明继承自上级群组的。",
-      "at": [
-        -2.4,
-        0.2
-      ],
-      "methods": [
-        [
-          "+",
-          "plan(repo) -> ImportPlan"
-        ]
-      ]
-    },
-    {
-      "id": "pla",
-      "kind": "class",
-      "name": "ImportPlan",
-      "stereotype": "值对象",
-      "responsibility": "给接入的人确认的名单。确认后写进用户中心，以后不再看 Git 里的角色。",
-      "at": [
-        -2.4,
-        2.1
-      ],
-      "attributes": [
-        [
-          "+",
-          "members: [(uid, Level, inherited)]"
-        ],
-        [
-          "+",
-          "unlinked: [账号]"
+          "in_sync() · can_pull() -> bool"
         ]
       ]
     },
@@ -251,17 +219,17 @@
       "stereotype": "仓储",
       "responsibility": "读写 wk_role_sync、wk_synced_member；抢要重试、要比名单、要核对的项目。",
       "at": [
-        5.8,
+        8.3,
         2.1
       ],
       "methods": [
         [
           "+",
-          "claim(kind, limit)"
+          "claim · due(…, limit)"
         ],
         [
           "+",
-          "save(sync, members)"
+          "members · unsynced(project, …)"
         ]
       ]
     },
@@ -295,7 +263,57 @@
       "methods": [
         [
           "+",
-          "set_members · members · share_with_everyone"
+          "set_members · members"
+        ],
+        [
+          "+",
+          "share_with_everyone · open_account"
+        ]
+      ]
+    },
+    {
+      "id": "row",
+      "kind": "class",
+      "name": "MemberRow · SyncIssue",
+      "stereotype": "值对象",
+      "responsibility": "成员页的一行：用户中心的一条授权；还没同步到 Git 的人，是要加上还是要去掉、原因是什么。",
+      "at": [
+        -2.4,
+        0.2
+      ],
+      "attributes": [
+        [
+          "+",
+          "grant_id · subject · level"
+        ],
+        [
+          "+",
+          "uid · leaving: bool · error?"
+        ]
+      ]
+    },
+    {
+      "id": "git",
+      "kind": "class",
+      "name": "GitMembers",
+      "stereotype": "值对象",
+      "responsibility": "仓库里要 Owner 留意的，当场去仓库里看：对不上企业成员的账号；上级群组给的角色比用户中心里高的人，要到群组里改。",
+      "at": [
+        -2.4,
+        2.1
+      ],
+      "attributes": [
+        [
+          "+",
+          "unlinked: [RepoMember]"
+        ],
+        [
+          "+",
+          "inherited: [InheritedRole]"
+        ],
+        [
+          "+",
+          "rules_url 改推送规则的页面"
         ]
       ]
     }
@@ -309,7 +327,7 @@
     {
       "from": "prj",
       "to": "svc",
-      "description": "登记、导入、同步",
+      "description": "登记、同步、开通",
       "labelAt": 0.4
     },
     {
@@ -324,16 +342,6 @@
       "description": "再同步"
     },
     {
-      "from": "svc",
-      "to": "imp",
-      "description": "接入时"
-    },
-    {
-      "from": "imp",
-      "to": "pla",
-      "description": "creates"
-    },
-    {
       "from": "job",
       "to": "syn",
       "description": "到点触发"
@@ -341,7 +349,7 @@
     {
       "from": "syn",
       "to": "ros",
-      "description": "最新名单"
+      "description": "读写进度"
     },
     {
       "from": "syn",
@@ -366,7 +374,17 @@
       "description": "persists"
     },
     {
-      "from": "ros",
+      "from": "svc",
+      "to": "row",
+      "description": "creates"
+    },
+    {
+      "from": "svc",
+      "to": "git",
+      "description": "creates"
+    },
+    {
+      "from": "syn",
       "to": "gw",
       "description": "部门展开到人"
     }
@@ -380,21 +398,33 @@
     },
     {
       "name": "看成员和同步情况",
-      "entry": "members",
+      "entry": "members · issues",
       "callers": "Wiki 接口（Owner）",
       "description": "平时不显示状态，只有同步中、同步失败时标出来并写原因"
     },
     {
-      "name": "导入现有成员",
-      "entry": "import_from",
-      "callers": "项目（接入仓库）",
-      "description": "由接入的人确认；对不上的账号不导入也不删"
+      "name": "第一次对齐",
+      "entry": "track · compare_with_git",
+      "callers": "项目（新建、接入）",
+      "description": "授权已经由项目写进用户中心，这里只和仓库现在的角色对齐"
     },
     {
       "name": "最终一致",
-      "entry": "SyncJobs",
+      "entry": "三个定时任务",
       "callers": "定时",
       "description": "在用户中心改的，最迟 5 分钟到 Git；在 Git 里改的，最迟 1 小时被改回来"
+    },
+    {
+      "name": "看仓库里要留意的",
+      "entry": "in_git · drop_unlinked",
+      "callers": "Wiki 接口（Owner）",
+      "description": "未关联的账号可以在这里移除；继承自上级群组的只能到群组里改"
+    },
+    {
+      "name": "第一次拉取",
+      "entry": "admit",
+      "callers": "项目（给出仓库地址之前）",
+      "description": "只有企业自己接入的仓库需要：建账号、给角色，当场写进 Git；没成就说明原因"
     }
   ],
   "decisions": [
@@ -412,18 +442,22 @@
     },
     {
       "decision": "公开项目用一个「全体成员」团队，不逐人授权",
-      "reason": "几千人的企业改一次公开、私有只动一处。没有这个团队的（企业自己的 GitLab、GitHub），谁第一次拉取就给谁只读。"
+      "reason": "几千人的企业改一次公开、私有只动一处。没有这个团队的（企业自己接入的 Gitea、GitLab、GitHub），谁第一次拉取就给谁只读。"
     },
     {
       "decision": "移除失败的一直标着",
       "reason": "这个人在网页上已经不能用了，但本机还能推送，Owner 必须看得到。"
+    },
+    {
+      "decision": "没有账号的人先等着，不算失败",
+      "reason": "企业自己的代码仓库里，账号要等本人第一次用才建。按失败处理，给一个部门授权，成员页会挂满「同步失败」，每分钟还要重试一遍。"
     }
   ],
   "schemaNote": "主键约定：id 是自增主键，只在库内使用；xxx_uuid 是逻辑主键（Python 侧生成 uuid7），接口和表间引用都用它。表间不建外键约束，连线是逻辑引用，由代码维护；引用别的领域的表时只写列说明，不画连线。时间都是 timestamptz，存 UTC。",
   "tables": [
     {
       "name": "wk_role_sync",
-      "description": "一个项目的同步进度；没有对应的聚合根，由 RoleSync 使用。",
+      "description": "一个项目的同步进度（实体 RoleSync）。",
       "planned": true,
       "at": [
         0,
@@ -449,10 +483,21 @@
           "description": "所属企业；自动填、自动过滤"
         },
         {
+          "name": "everyone_wanted",
+          "type": "boolean",
+          "description": "该不该对全体成员只读：公开是，私有否"
+        },
+        {
           "name": "everyone_applied",
           "type": "boolean",
           "default": "false",
           "description": "「全体成员」的只读有没有写进 Git"
+        },
+        {
+          "name": "one_by_one",
+          "type": "boolean",
+          "default": "false",
+          "description": "仓库在企业自己接入的代码仓库里，没有「全体成员」，逐个人给"
         },
         {
           "name": "compared_at",
@@ -533,6 +578,18 @@
           "type": "varchar(8)",
           "nullable": true,
           "description": "已经写进 Git 的级别；空 = 还没写"
+        },
+        {
+          "name": "visitor",
+          "type": "boolean",
+          "default": "false",
+          "description": "公开项目的非成员，在本机拉取过：给只读，改成私有时去掉"
+        },
+        {
+          "name": "waiting",
+          "type": "boolean",
+          "default": "false",
+          "description": "还没有 Git 账号，等他第一次拉取；不重试，也不算失败"
         },
         {
           "name": "error",

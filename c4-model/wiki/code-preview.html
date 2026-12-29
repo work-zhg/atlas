@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Wiki - Wiki 服务 - 预览",
-  "description": "还没有实现，先画后做。按文件类型给出能看的样子，加一种类型只加一个类；不建表。领域总览见 code-domains.html，整体设计见 design-wiki.html，方案见 wiki-design.html",
+  "description": "按文件类型给出能看的样子，加一种类型只加一个类；不建表。领域总览见 code-domains.html，整体设计见 design-wiki.html，方案见 wiki-design.html",
   "component": "预览",
   "package": "atlas_wiki.preview",
   "overview": "每种文件怎么看，由类型决定，用户不用选。Markdown、CSV、文本给源文字，页面自己排版。Word、PPT 转成 PDF，版式固定，文字还能选中。Excel 读出每个工作表显示成表格，不转 PDF，因为宽表会被切成很多页。PDF、图片原样给。其他的只给名称、大小和下载。\n\n转好的结果按内容编号存进内容缓存，别人再打开不用等。转不出来的也存下「无法预览」和原因，避免每个人打开都再试一次；转换组件停了不算转不出来，不存。\n\n转换很占内存，所以同时最多转 2 个，几个副本共用这两个名额；一次超过 60 秒算失败。页面等转换时显示「正在生成预览」，过一会儿再问。有新的提交时，里面不超过 5 个 Office 文件就提前转好，更多的等有人打开再转。\n\n转换组件处理的是任何人上传的文件，所以单独运行，不能访问网络，没有任何凭据。网页、SVG 不在页面里运行脚本，下载一律按附件给。",
@@ -65,11 +65,15 @@
       "methods": [
         [
           "+",
-          "preview(project, entry) -> Preview"
+          "preview(project, commit, entry) -> Preview"
         ],
         [
           "+",
-          "warm(project, changes) 提前转"
+          "converted(entry) -> PDF"
+        ],
+        [
+          "+",
+          "warm(project, commit, entries) 提前转"
         ]
       ]
     },
@@ -90,7 +94,7 @@
         ],
         [
           "+",
-          "view: 文字 · PDF · 表格 · 图片 · 无"
+          "view: TEXT · PDF · SHEETS · IMAGE · NONE"
         ],
         [
           "+",
@@ -111,15 +115,11 @@
       "methods": [
         [
           "+",
-          "kinds: {FileKind}"
+          "kinds · view · slow"
         ],
         [
           "+",
-          "slow: bool"
-        ],
-        [
-          "+",
-          "make(原文件) -> 结果"
+          "make(source, limits) -> Preview"
         ]
       ]
     },
@@ -194,9 +194,9 @@
     {
       "id": "slot",
       "kind": "class",
-      "name": "ConversionSlots",
+      "name": "Converter",
       "stereotype": "防腐层",
-      "responsibility": "全部副本共用的 2 个名额；进程停了，名额到期自动放出来。用公共库 atlas_redis 现成的 SharedSlots。",
+      "responsibility": "和转换组件说话的唯一地方。先占一个名额再转：全部副本共用 2 个名额，进程停了到期自动放出来，用公共库 atlas_redis 现成的 SharedSlots。文件转不出来和组件连不上分开：前者存下来，后者不存。",
       "at": [
         4.4,
         2.8
@@ -204,14 +204,18 @@
       "methods": [
         [
           "+",
-          "acquire() -> 名额"
+          "to_pdf(path, data, limits) -> PDF"
+        ],
+        [
+          "+",
+          "up() -> bool"
         ]
       ]
     },
     {
       "id": "lim",
       "kind": "class",
-      "name": "PreviewLimits",
+      "name": "Limits",
       "stereotype": "值对象",
       "responsibility": "上限都是系统参数，运营中心里可以改。",
       "at": [
@@ -317,17 +321,17 @@
     {
       "from": "pdf",
       "to": "slot",
-      "description": "占名额"
-    },
-    {
-      "from": "pdf",
-      "to": "got",
-      "description": "转换"
+      "description": "占名额、转换"
     },
     {
       "from": "raw",
       "to": "con",
       "description": "原文件（四种都要）"
+    },
+    {
+      "from": "slot",
+      "to": "got",
+      "description": "Word、PPT → PDF"
     }
   ],
   "capabilities": [

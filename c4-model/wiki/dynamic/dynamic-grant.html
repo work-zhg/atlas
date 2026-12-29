@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：Wiki - 加成员并同步到 Git",
-  "description": "还没有实现，先画后做。Owner 把「客服部」（12 人）加为「客服话术」的读写成员：先写用户中心，网页和对话马上生效；再展开到人，同步成 Git 里的角色。失败的会重试，定时核对，最终和用户中心一致。参与者见 ../container.html，整体设计见 ../design-wiki.html，方案见 wiki-design.html",
+  "description": "Owner 把「客服部」（12 人）加为「客服话术」的读写成员：先写用户中心，网页和对话马上生效；再展开到人，同步成 Git 里的角色。失败的会重试，定时核对，最终和用户中心一致。参与者见 ../container.html，整体设计见 ../design-wiki.html，方案见 wiki-design.html",
   "boundaries": [
     {
       "id": "wiki",
@@ -135,7 +135,7 @@
       "description": "取展开到人的名单",
       "technology": "JSON/HTTP（开放接口）",
       "details": {
-        "note": "部门换成人；有「全部 Wiki 项目」授权的也在里面；一个人有几处授权取最高的。这个查询用户中心要补。"
+        "note": "部门换成人；有「全部 Wiki 项目」授权的也在里面；一个人有几处授权取最高的。一次可以查多个项目。"
       }
     },
     {
@@ -177,7 +177,10 @@
       "from": "cr",
       "to": "server",
       "description": "11 人成功，1 人「连接超时」",
-      "technology": "JSON/HTTP（内部接口）"
+      "technology": "JSON/HTTP（内部接口）",
+      "details": {
+        "note": "企业自己接入的仓库里，还没有账号的人不算失败：先等着，他第一次拉取时再开通。"
+      }
     },
     {
       "from": "server",
@@ -225,7 +228,10 @@
       "from": "server",
       "to": "cr",
       "description": "按用户中心的改回来",
-      "technology": "JSON/HTTP（内部接口）"
+      "technology": "JSON/HTTP（内部接口）",
+      "details": {
+        "note": "同时重读一次仓库的推送规则：不许直接推送默认分支了，网页和对话里也跟着不能改。"
+      }
     }
   ]
 }

@@ -1,0 +1,44 @@
+{
+  "name": "atlas-wiki-web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "node vendor.mjs && next dev -p 3800",
+    "build": "node vendor.mjs && next build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@ant-design/nextjs-registry": "^1.0.2",
+    "@ant-design/v5-patch-for-react-19": "^1.0.3",
+    "@atlas/api-types": "workspace:*",
+    "@atlas/shell-ui": "workspace:*",
+    "@atlas/site": "workspace:*",
+    "@atlas/ui": "workspace:*",
+    "@atlas/web-core": "workspace:*",
+    "@tanstack/react-query": "^5.62.0",
+    "antd": "^5.22.0",
+    "dayjs": "^1.11.13",
+    "katex": "^0.19.2",
+    "mermaid": "^11.12.0",
+    "next": "^15.5.31",
+    "pdfjs-dist": "^5.4.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-markdown": "^9.0.1",
+    "rehype-highlight": "^7.0.2",
+    "rehype-katex": "^7.0.1",
+    "rehype-raw": "^7.0.0",
+    "rehype-sanitize": "^6.0.0",
+    "rehype-slug": "^6.0.0",
+    "remark-gfm": "^4.0.0",
+    "remark-math": "^6.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.2.7"
+  }
+}

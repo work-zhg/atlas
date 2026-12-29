@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Wiki - Wiki 服务 - 搜索",
-  "description": "还没有实现，先画后做。先按人划定范围再查；文件一变就更新切好的词。领域总览见 code-domains.html，整体设计见 design-wiki.html，方案见 wiki-design.html",
+  "description": "先按人划定范围再查；文件一变就更新切好的词。领域总览见 code-domains.html，整体设计见 design-wiki.html，方案见 wiki-design.html",
   "component": "搜索",
   "package": "atlas_wiki.search",
-  "overview": "搜索分两半。事先做好的一半：文件一变，取出文字、切成词，每个文件存一行。查的时候的一半：先算出这个人能看到哪些项目，把输入也切成词，在这个范围里找词都出现的文件，文件名命中的排在前面。\n\n中文没有空格，所以要先切词。「导出上限」切成「导出 / 上限」，词的顺序不同、中间隔着别的字也能找到。两边用同一个切词办法，否则切出来的对不上。\n\n怎么知道该更新：网页上改完、收到推送通知、每 5 分钟问一次全部仓库的最新提交，三个来源都只做一件事，把项目的「要处理到哪次提交」往前推。后台任务看到它和「已处理到哪次」不一样就去做，只更新变了的文件，做完再记下。所以通知丢了、重复了、进程中途停了都不要紧，下一次从记着的地方接着做。\n\n旧的提交已经不在历史里（有人强制推送），就把这个项目重做一遍。归档的项目不更新，取消归档时补上。",
+  "overview": "搜索分两半。事先做好的一半：文件一变，取出文字、切成词，每个文件存一行。查的时候的一半：先算出这个人能看到哪些项目，把输入也切成词，在这个范围里找词都出现的文件，文件名命中的排在前面。\n\n中文没有空格，所以要先切词。「导出上限」切成「导出 / 上限」，词的顺序不同、中间隔着别的字也能找到。两边用同一个切词办法，否则切出来的对不上。\n\n怎么知道该更新：网页上改完、收到推送通知、每 5 分钟问一次全部仓库的最新提交，三个来源都只做一件事，把项目的「要处理到哪次提交」往前推。后台任务看到它和「已处理到哪次」不一样就去做，只更新变了的文件，做完再记下。所以通知丢了、重复了、进程中途停了都不要紧，下一次从记着的地方接着做。\n\n变了哪些，是拿最新的目录和库里记着的内容编号比出来的，不问「两次提交之间变了什么」：有人强制推送、旧的提交已经不在历史里，也照样算得对。归档的项目不更新，取消归档时补上。",
   "elements": [
     {
       "id": "entry",
@@ -78,7 +78,7 @@
       "kind": "class",
       "name": "SearchService",
       "stereotype": "应用服务",
-      "responsibility": "唯一入口。页面搜索、输入框里的引用列表、智能体的「查找」工具都走这里，规则一样；「查找」多返回一项：能不能改。",
+      "responsibility": "唯一入口。页面搜索、输入框里的引用列表、智能体的「查找」工具都走这里，规则一样。另外给项目列表报文件数和更新时间。",
       "at": [
         0.0,
         0.2
@@ -86,15 +86,19 @@
       "methods": [
         [
           "+",
-          "search(caller, q, cursor) -> [Hit]"
+          "search(caller, q, project?, agent_uid?) -> [Hit]"
         ],
         [
           "+",
-          "references(caller, agent, q) -> [Hit]"
+          "projects(caller, q, agent_uid?) -> [ProjectHit]"
         ],
         [
           "+",
           "want(project, commit)"
+        ],
+        [
+          "+",
+          "figures · indexed(project)"
         ]
       ]
     },
@@ -116,6 +120,10 @@
         [
           "+",
           "visible: VisibleProjects"
+        ],
+        [
+          "+",
+          "project: UUID?"
         ]
       ]
     },
@@ -124,7 +132,7 @@
       "kind": "class",
       "name": "Hit",
       "stereotype": "值对象",
-      "responsibility": "一条结果：哪个项目、哪个文件、命中的那一段、能不能改。",
+      "responsibility": "一条结果：哪个项目、哪个文件、什么类型、命中的那一段、是不是文件名命中。",
       "at": [
         -2.2,
         2.2
@@ -132,11 +140,11 @@
       "attributes": [
         [
           "+",
-          "project · path · snippet"
+          "project_uuid · project_name · path"
         ],
         [
           "+",
-          "in_name: bool · editable?"
+          "kind · snippet · in_name: bool"
         ]
       ]
     },
@@ -145,7 +153,7 @@
       "kind": "class",
       "name": "IndexUpdater",
       "stereotype": "领域服务",
-      "responsibility": "把一个项目从「已处理到」做到「要处理到」：取变了的文件 → 取文字 → 切词 → 一批写入 → 记下做到哪；变了的 Office 文件不多时，请预览领域提前转好。旧提交不在历史里就全部重做。",
+      "responsibility": "把一个项目从「已处理到」做到「要处理到」：取最新的目录 → 和库里的内容编号比 → 变了的取文字、切词 → 一批写入 → 记下做到哪；变了的 Office 文件不多时，请预览领域提前转好。",
       "at": [
         2.3,
         0.2
@@ -154,17 +162,13 @@
         [
           "+",
           "run(project)"
-        ],
-        [
-          "+",
-          "rebuild(project)"
         ]
       ]
     },
     {
       "id": "job",
       "kind": "class",
-      "name": "IndexJobs",
+      "name": "UpdateIndexJob · PollHeadsJob",
       "stereotype": "领域服务",
       "responsibility": "定时任务。抢还没做完的项目，多副本不重复；每 5 分钟一次问全部仓库的最新提交，补上漏掉的通知。",
       "at": [
@@ -174,11 +178,11 @@
       "methods": [
         [
           "+",
-          "work() 一直抢活"
+          "每 5 秒抢落后的项目"
         ],
         [
           "+",
-          "poll_heads() 每 5 分钟"
+          "每 5 分钟问全部仓库的最新提交"
         ]
       ]
     },
@@ -195,7 +199,11 @@
       "methods": [
         [
           "+",
-          "words(text) -> [str]"
+          "query(text) -> [str]"
+        ],
+        [
+          "+",
+          "document(text) -> [str]"
         ]
       ]
     },
@@ -212,11 +220,15 @@
       "methods": [
         [
           "+",
-          "find(query, cursor) -> [Hit]"
+          "find(query, offset, limit) -> [Hit]"
         ],
         [
           "+",
-          "apply(project, upserts, deletes, commit)"
+          "blobs(project) -> {path: blob_id}"
+        ],
+        [
+          "+",
+          "upsert · drop(project, …)"
         ]
       ]
     },
@@ -234,6 +246,10 @@
         [
           "+",
           "indexed_commit? · wanted_commit?"
+        ],
+        [
+          "+",
+          "moved_at 项目最近一次有变化"
         ],
         [
           "+",
@@ -277,7 +293,7 @@
       "methods": [
         [
           "+",
-          "changed · text"
+          "tree · text"
         ]
       ]
     }
@@ -357,7 +373,7 @@
     {
       "from": "upd",
       "to": "con",
-      "description": "变了哪些、文字",
+      "description": "目录、文字",
       "labelAt": 0.75
     }
   ],
@@ -370,9 +386,9 @@
     },
     {
       "name": "引用列表",
-      "entry": "references",
+      "entry": "search · projects",
       "callers": "Agent 平台的输入框（经 Wiki 接口）",
-      "description": "以数字员工为权限的智能体，只列本人和它都能看的"
+      "description": "项目和文件各查一次；以数字员工为权限的智能体，只列本人和它都能看的"
     },
     {
       "name": "更新",
@@ -439,6 +455,11 @@
           "type": "varchar(64)",
           "nullable": true,
           "description": "已经做到哪次提交；空 = 还没做过，页面提示「正在建立搜索」"
+        },
+        {
+          "name": "moved_at",
+          "type": "timestamptz",
+          "description": "项目最近一次有新提交的时间；项目列表显示「更新于」用"
         },
         {
           "name": "lease_until",
@@ -520,6 +541,11 @@
           "name": "body",
           "type": "text",
           "description": "提取出来的文字，前 20 万字；显示命中的那一段用"
+        },
+        {
+          "name": "whole",
+          "type": "boolean",
+          "description": "文字是不是全部收录了；没有收全的，「查找」提示要读原文件"
         },
         {
           "name": "name_terms",

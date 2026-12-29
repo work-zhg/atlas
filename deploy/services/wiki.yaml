@@ -1,0 +1,16 @@
+# Wiki（c4-model/wiki/design-wiki.html）：团队的项目文档。文件和历史在 Git，谁能看能改在用户中心。
+#
+# ★ 库里只存项目、成员同步的进度、搜索用的词；读过的文件、转好的 PDF 按内容编号缓存在对象存储，丢了能重做。
+# ★ 推送通知 /internal/v1/pushes 只给代码仓库在集群内调（X-Caller-App = coderepo），运营接口 /ops/v1 验运营中心的签名。
+service: wiki
+redis: true
+storage: true
+workloads:
+  wiki:
+    replicas: 2   # 后台任务每个实例都跑：更新索引、同步成员按项目抢，不会重复做
+    port: 8080
+    ingress: {host: wiki, paths: [/v1]}   # 只放页面用的接口：内部接口、运营接口经网关进不来
+    memory: {request: 256Mi, limit: 768Mi}   # 分词的词典约 100 MB；从 Word、PDF 提取文字时还要一截
+    tmp: 1Gi   # 上传的文件先落在这里检查
+secrets:
+  ops_api_key: {secret: atlas-ops-keys, key: wiki}
