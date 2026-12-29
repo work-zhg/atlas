@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+OWN_SETTINGS = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
 FLAGS = ["--index", "--recount", "--ignore-whitespace", "--whitespace=fix", "--binary", "-3"]
 
 
@@ -12,7 +14,13 @@ def git_apply(files: dict[str, bytes], patch: str) -> dict[str, bytes] | str:
         root = Path(home)
 
         def git(*args: str, given: bytes = b"") -> subprocess.CompletedProcess[bytes]:
-            return subprocess.run(["git", *args], cwd=root, input=given, capture_output=True)
+            return subprocess.run(
+                ["git", *args],
+                cwd=root,
+                input=given,
+                capture_output=True,
+                env=os.environ | OWN_SETTINGS,
+            )
 
         git("init", "-q")
         for name, raw in files.items():
