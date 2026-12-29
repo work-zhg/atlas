@@ -228,6 +228,7 @@ async def test_an_old_approval_never_expires(client: httpx.AsyncClient) -> None:
     from sqlalchemy import update
 
     run_id, approval_id = await _start_guarded_run(client)
+    await _wait_suspended(client, run_id)
     executor = client._transport.app.state.executor  # type: ignore[attr-defined]
 
     long_ago = datetime.now(UTC) - timedelta(days=30)
