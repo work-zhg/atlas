@@ -53,6 +53,7 @@ SAMPLES = {
 MOUNT = "/etc/atlas-config"
 MIGRATE_MOUNT = "/etc/atlas-migrate"
 METRICS_PORT = 9464
+LISTENS_ON = ("http_port", "gateway_port")
 ENV_ALLOWED = {"POD_IP", "TENANT_BACKFILL_UUID"}
 
 SERVICES = {
@@ -415,9 +416,21 @@ def _check_pod(
         checked = cls.model_validate(_by_alias(cls, settings))
     except ValueError as exc:
         return [*problems, f"{where}：{exc}"]
+    problems += _check_port(where, spec, checked)
     if not params:
         return problems
     return problems + _check_params(name, checked, json.loads(values["params"] or "{}"))
+
+
+def _check_port(where: str, spec: dict[str, Any], settings: AppSettings) -> list[str]:
+    opened = [p for c in spec["containers"] for p in c.get("ports", []) if p["name"] == "http"]
+    listens = {f: getattr(settings, f) for f in LISTENS_ON if hasattr(settings, f)}
+    return [
+        f"{where}：Pod 的端口是 {port['containerPort']}，配置里的 {field} 是 {value}"
+        for port in opened
+        for field, value in listens.items()
+        if value != port["containerPort"]
+    ]
 
 
 def _check_params(name: str, settings: AppSettings, seeds: dict[str, Any]) -> list[str]:

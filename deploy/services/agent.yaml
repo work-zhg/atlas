@@ -8,7 +8,8 @@ storage: true
 migrate: job   # 它是先停旧的再起新的：迁移单独先跑，失败时旧的还在服务
 workloads:
   server:
-    port: 8000
+    port: 8080
+    oldPort: 8000
     ingress: {host: atlas}
     cpu: 100m
     memory: {request: 256Mi, limit: 1536Mi}

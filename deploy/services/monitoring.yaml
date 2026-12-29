@@ -8,7 +8,8 @@
 service: monitoring
 workloads:
   monitoring:
-    port: 8150
+    port: 8080
+    oldPort: 8150
     memory: {request: 160Mi, limit: 384Mi}
     # 只能改业务规则这一份，碰不到基础规则
     access:

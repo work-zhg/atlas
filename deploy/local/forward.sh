@@ -26,5 +26,5 @@ _forward_stop() {
 }
 trap _forward_stop EXIT
 
-_forward atlas-server 18000 8000
-_forward atlas-knowledge 18050 8050
+_forward atlas-server 18000 8080
+_forward atlas-knowledge 18050 8080

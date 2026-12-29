@@ -82,7 +82,7 @@ uv run python -m atlas_coderepo serve      # http://localhost:8120
 **管理接口**（经 API 网关 `/coderepo/v1/…`，网关写 `X-Uid`、`X-Tenant-Id`）：实例、项目成员、成员账号、公钥、
 邮箱候选、对不上的账号、离职处理，见 `api/admin.py` 顶部。
 
-**内部接口**（只在集群内，网关不登记）：`http://atlas-coderepo.atlas-system.svc.cluster.local:8120`，
+**内部接口**（只在集群内，网关不登记）：`http://atlas-coderepo.atlas-system.svc.cluster.local:8080`，
 请求头 `X-Caller-App`、`X-Tenant-Id`；写操作还要 `X-Uid`（操作人）。前两个 Git 账号的接口不看操作人。
 
 | 接口 | 只收 | 请求 | 返回 |

@@ -7,7 +7,8 @@ service: teamflow
 redis: true
 workloads:
   teamflow:
-    port: 8040
+    port: 8080
+    oldPort: 8040
     ingress: {host: teamflow}
     memory: {request: 192Mi, limit: 384Mi}
 secrets:

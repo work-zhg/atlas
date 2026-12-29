@@ -2,12 +2,13 @@
 #
 # ★ 迁移（含内置应用同步）在新代码接请求之前做完：它会改约束、改唯一性。
 # ★ 它签访问 JWT、发公钥集（/api/v1/auth/jwks），API 网关本地验签。宿主上要直接调它的运维命令先
-#   kubectl -n atlas-system port-forward svc/atlas-usercenter 8030:8030。
+#   kubectl -n atlas-system port-forward svc/atlas-usercenter 8030:8080。
 service: usercenter
 workloads:
   usercenter:
     replicas: 2
-    port: 8030
+    port: 8080
+    oldPort: 8030
     ingress: {host: uc}
     memory: {request: 128Mi, limit: 384Mi}
 secrets:

@@ -1,9 +1,9 @@
 # 模型管理平台 + 模型网关（agent-platform/doc/design/model-gateway-design.html，c4-model/modelgateway）。
 # 同一个包、同一个镜像，两个进程：
 #
-#   管理端 ──登录后──▶ 管理平台 atlas-modelgateway（:8090）  账号、模型与线路、API Key、调用记录
+#   管理端 ──登录后──▶ 管理平台 atlas-modelgateway  账号、模型与线路、API Key、调用记录
 #   Atlas / 知识库 ──/internal（按客户端类型 + 编码取 Key 和可用模型）──▶ 管理平台
-#   Atlas / Pod 里的 CLI / 外部工具 ──Key──▶ 模型网关 atlas-llmgateway（:8091）──账号密钥──▶ 供应商
+#   Atlas / Pod 里的 CLI / 外部工具 ──Key──▶ 模型网关 atlas-llmgateway ──账号密钥──▶ 供应商
 #
 # ★ Redis：几个网关实例共用的线路冷却、账号异常、每分钟次数、当月花费、配置版本号。连不上时网关退回只记在进程里。
 # ★ 账号密钥、客户端 Key 原文交 KMS 加解密（c4-model/kms/design-kms.html 接入 4）。KMS 连不上时网关继续用
@@ -13,7 +13,8 @@ service: modelgateway
 redis: true
 workloads:
   modelgateway:
-    port: 8090
+    port: 8080
+    oldPort: 8090
     ingress: {host: model}
     cpu: 100m
     memory: {request: 160Mi, limit: 384Mi}
@@ -22,7 +23,8 @@ workloads:
   llmgateway:
     container: gateway
     args: [gateway]
-    port: 8091
+    port: 8080
+    oldPort: 8091
     ingress: {host: llm}
     cpu: 200m
     memory: {request: 256Mi, limit: 768Mi}

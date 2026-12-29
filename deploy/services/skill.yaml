@@ -6,7 +6,8 @@ service: skill
 storage: true
 workloads:
   skill:
-    port: 8020
+    port: 8080
+    oldPort: 8020
     ingress: {host: skill}
     memory: {request: 128Mi, limit: 384Mi}
     tmp: 512Mi   # 上传的技能包先落在这里扫描

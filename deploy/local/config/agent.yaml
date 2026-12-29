@@ -1,3 +1,4 @@
+http_port: 8080
 # 数据库（各服务一个库）
 database_url: "postgresql+asyncpg://__HOST_IP__:5433/atlas"
 # Redis。按用途拆到别的实例时加 redis_events_url（事件流、会话锁）、redis_notices_url（跨副本通知），

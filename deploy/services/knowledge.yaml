@@ -9,7 +9,8 @@ workloads:
   knowledge:
     container: api
     replicas: 2   # 单进程时检索吞吐卡在一个事件循环上（多知识集压测 2026-12-15）
-    port: 8050
+    port: 8080
+    oldPort: 8050
     ingress: {host: knowledge}
     cpu: 200m
     # 查询向量在这个进程里算：bge-small-zh 每个副本常驻约 300 MB。

@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - 模型接入",
-  "description": "Agent 服务对接自研模型平台（:8090/internal）与自研模型网关（:8091/universal）：管理智能体和租户系统功能的客户端 Key、可用模型、会话粘滞端点与错误解释（多租户隔离设计见 ../opscenter/design-tenant-isolation.html）。",
+  "description": "Agent 服务对接自研模型平台（/internal）与自研模型网关（/universal）：管理智能体和租户系统功能的客户端 Key、可用模型、会话粘滞端点与错误解释（多租户隔离设计见 ../opscenter/design-tenant-isolation.html）。",
   "component": "模型接入",
   "package": "atlas_agent.providers.llm · services.service_models",
   "overview": "模型接入回答「这一次模型调用连哪、带哪把客户端 Key、哪些模型能用、带什么请求头」。每个智能体在自研模型平台上有一把客户端 Key（client_type=Agent，client_code=智能体 id），管理员在模型平台分配模型后生效；原生智能体每段开始前、CLI 智能体开会话时，这里调模型平台的 API Key 功能接口取最新客户端 Key、核验本轮用到的主模型与压缩模型都在有效模型里，交出指向自研模型网关（/universal）的端点并附带 X-Session-Id 会话头（让网关按会话做一致性粘滞选路并关联调用记录）。\n\n会话标题、记忆补记、自动模式判断器等租户系统功能按用途绑定本租户的一把 Service 客户端 Key 与模型，没配或暂不可用时优雅降级。模型调用一律走 Anthropic Messages 协议发给自研模型网关，参数裁剪、思考档位改写与跨供应商协议转换全部由模型网关承担。",
@@ -202,7 +202,7 @@
       "kind": "class",
       "name": "RunModels · ModelEndpoint",
       "stereotype": "值对象",
-      "responsibility": "交给原生引擎的一轮模型配置：端点指向自研模型网关（model_gateway_url，如 http://atlas-llmgateway:8091/universal）+ 客户端 Key + X-Session-Id 头；统一用 Anthropic 格式发起调用，挂载 ModelSpanObserver 遥测回调。",
+      "responsibility": "交给原生引擎的一轮模型配置：端点指向自研模型网关（model_gateway_url，如 http://atlas-llmgateway:8080/universal）+ 客户端 Key + X-Session-Id 头；统一用 Anthropic 格式发起调用，挂载 ModelSpanObserver 遥测回调。",
       "attributes": [
         [
           "+",

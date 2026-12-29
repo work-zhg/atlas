@@ -261,6 +261,20 @@ def test_all_pages_come_from_one_container(objects: dict[str, list[dict[str, Any
     assert set(to) == {service_port["port"]}
 
 
+def test_every_service_answers_on_the_same_port(
+    objects: dict[str, list[dict[str, Any]]],
+) -> None:
+    made = [o for found in objects.values() for o in found]
+    services = {o["metadata"]["name"]: o["spec"]["ports"] for o in made if o["kind"] == "Service"}
+    assert services
+    for ports in services.values():
+        assert ports[0]["port"] == 8080
+        assert {p["targetPort"] for p in ports} == {"http"}
+    rules = [r for o in made if o["kind"] == "Ingress" for r in o["spec"]["rules"]]
+    to = [p["backend"]["service"]["port"]["number"] for r in rules for p in r["http"]["paths"]]
+    assert set(to) == {8080}
+
+
 def test_the_images_of_an_old_version_are_kept_too(
     helm: FakeHelm, deployment: Deployment, monkeypatch: pytest.MonkeyPatch
 ) -> None:

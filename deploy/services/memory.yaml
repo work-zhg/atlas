@@ -5,7 +5,8 @@
 service: memory
 workloads:
   memory:
-    port: 8060
+    port: 8080
+    oldPort: 8060
     memory: {request: 128Mi, limit: 384Mi}
     init:
       - migrate

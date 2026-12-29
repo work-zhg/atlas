@@ -133,7 +133,7 @@ ConfigMap，本机一般没有，看测试就行。
   （系统参数 `systems.monitoring.base_url`）留空就当没部署。没有 `lifecycle`：这里没有一张表按企业分。
 - KMS：密钥 `monitoring.bot-url`，调用方 `monitoring`（`deploy/local/kms-keys.json`）。只用来解密以前直接填的群机器人地址，新建的渠道不再存地址。
 - K8s：只能读、改 `atlas-business-rules` 这一个 ConfigMap，碰不到基础规则。
-- Alertmanager：标签 `origin="business"` 的转到 `http://atlas-monitoring.atlas-system.svc.cluster.local:8150/internal/alerts`，
+- Alertmanager：标签 `origin="business"` 的转到 `http://atlas-monitoring.atlas-system.svc.cluster.local:8080/internal/alerts`，
   带 Secret `atlas-monitoring` 里的 `alert_token`；不要再发给别的接收人，否则会收到两遍。
 - 镜像里的 `promtool` 要和部署的 Prometheus 同一个版本（`docker/service/Dockerfile` 的 `with-promtool`）。
 

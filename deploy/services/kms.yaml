@@ -12,7 +12,8 @@ service: kms
 workloads:
   kms:
     replicas: 2
-    port: 8110
+    port: 8080
+    oldPort: 8110
     memory: {request: 128Mi, limit: 384Mi}
     files:
       root-keys: {secret: atlas-kms-root, key: root_keys, dir: /var/run/kms}

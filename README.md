@@ -26,6 +26,8 @@ https://github.com/user-attachments/assets/5eb70f21-fed7-4550-ae41-092f46537028
 
 ## 系统组成
 
+表里的端口是本机开发用的。集群里后端服务都监听 8080，地址是 `http://atlas-<进程>.atlas-system.svc.cluster.local:8080`。
+
 ### Agent 平台（`agent-platform/`）
 
 | 服务 | 目录 · 包 | 端口 | 做什么 |

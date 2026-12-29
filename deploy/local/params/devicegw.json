@@ -1,4 +1,4 @@
 {
-  "agent.base_url": "http://atlas-server.atlas-system.svc.cluster.local:8000",
+  "agent.base_url": "http://atlas-server.atlas-system.svc.cluster.local:8080",
   "gateway.public_url": "__PUBLIC_ORIGIN__/device"
 }

@@ -315,14 +315,14 @@
     <svg width="1240" viewBox="0 0 1240 215" role="img" aria-label="两条 WebSocket 通道差异">
       <rect class="node-hot" x="20" y="28" width="580" height="162" rx="6"/>
       <text class="t-head" x="38" y="54" style="fill:#d9480f">通道 A：浏览器实时画面（noVNC）</text>
-      <text class="t-lab" x="38" y="80">路径：/atlas-api/v1/threads/{id}/browser/view → atlas-server:8000</text>
+      <text class="t-lab" x="38" y="80">路径：/atlas-api/v1/threads/{id}/browser/view → atlas-server:8080</text>
       <text class="t-lab" x="38" y="102">模式：AUTH（浏览器自动带 uc_access JWT Cookie，免拼 URL 参数）</text>
       <text class="t-lab" x="38" y="124">出站：本地离线验签后注入 X-Uid / X-Tenant-Id / X-Caller-App + Upgrade</text>
       <text class="t-sub" x="310" y="168">由 atlas-server 按 X-Uid 校验该会话归属权后再桥接沙箱/设备画面</text>
 
       <rect class="node" x="640" y="28" width="580" height="162" rx="6"/>
       <text class="t-head" x="658" y="54">通道 B：本机 CLI 设备控制隧道</text>
-      <text class="t-lab" x="658" y="80">路径：/device-api/connect → atlas-devicegw:8095</text>
+      <text class="t-lab" x="658" y="80">路径：/device-api/connect → atlas-devicegw:8080</text>
       <text class="t-lab" x="658" y="102">模式：SELF_AUTH（不验用户 JWT，防伪造洗净全部内网身份头）</text>
       <text class="t-lab" x="658" y="124">出站：无内网身份头 · 原样透传设备令牌与 Upgrade 握手头</text>
       <text class="t-sub" x="930" y="168">由 atlas-devicegw 自验设备令牌并维护 4 级优先级多路复用隧道</text>

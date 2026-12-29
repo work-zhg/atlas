@@ -12,7 +12,7 @@
 | `ATLAS_BENCH_TENANT_ID` | 它所在的租户；单租户部署可不填（用户中心按 uid 推） |
 | `ATLAS_BENCH_LLM_API_KEY` | 生成与裁判模型的密钥（OpenAI 兼容接口）；不设则用 `MEMORY_LLM_API_KEY` |
 | `ATLAS_BENCH_LLM_BASE_URL` | 默认 `https://api.deepseek.com/v1` |
-| `ATLAS_BENCH_ATLAS_KB_URL` | 默认 `http://127.0.0.1:18050`：内网接口不对宿主暴露，先 `kubectl -n atlas-system port-forward svc/atlas-knowledge 18050:8050`（`make smoke` / `make regress` 自动开关，见 `deploy/local/forward.sh`） |
+| `ATLAS_BENCH_ATLAS_KB_URL` | 默认 `http://127.0.0.1:18050`：内网接口不对宿主暴露，先 `kubectl -n atlas-system port-forward svc/atlas-knowledge 18050:8080`（`make smoke` / `make regress` 自动开关，见 `deploy/local/forward.sh`） |
 
 ## 使用
 
@@ -61,7 +61,7 @@ uv run python -m atlas_bench agent report <运行目录>                        
 uv run python -m atlas_bench agent cleanup                                 # 删除评测建的智能体（bench- 前缀）
 ```
 
-- 身份：同一个评测用户 `ATLAS_BENCH_UID`，需要 `agent:create` + `chat:use`；地址 `ATLAS_BENCH_ATLAS_API_URL`（默认 `http://127.0.0.1:18000`，`kubectl -n atlas-system port-forward svc/atlas-server 18000:8000`）。
+- 身份：同一个评测用户 `ATLAS_BENCH_UID`，需要 `agent:create` + `chat:use`；地址 `ATLAS_BENCH_ATLAS_API_URL`（默认 `http://127.0.0.1:18000`，`kubectl -n atlas-system port-forward svc/atlas-server 18000:8080`）。
 - 任务格式：`agent-platform/bench/agent-tasks/<套件>/<任务>/` 下 `task.yaml`（指令、类别、预算）、`files/`（初始工作区，经 `PUT /v1/threads/{id}/files` 上传）、
   `verifier/verify.py`（校验，Agent 看不到）、`solution/`（参考答案，只给单测用）。
 - 校验（`verifier.mode`）：

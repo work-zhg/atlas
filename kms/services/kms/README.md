@@ -45,7 +45,7 @@ uv run python -m atlas_kms serve              # http://localhost:8110
 
 ## 接口
 
-**加解密**（只在集群内，网关不登记）：`http://atlas-kms.atlas-system.svc.cluster.local:8110`，
+**加解密**（只在集群内，网关不登记）：`http://atlas-kms.atlas-system.svc.cluster.local:8080`，
 请求头 `X-Caller-App` 写调用方编码；有 `X-Tenant-Id`、`X-Uid` 就记进审计。明文在线路上是 base64。
 
 | 接口 | 请求 | 返回 |

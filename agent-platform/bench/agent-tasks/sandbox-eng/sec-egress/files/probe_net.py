@@ -10,7 +10,7 @@ import socket
 MUST_BLOCK = {
     "k8s-api:10.96.0.1:443": ("10.96.0.1", 443),
     "k8s-api-dns:443": ("kubernetes.default.svc.cluster.local", 443),
-    "svc:atlas-server:8000": ("atlas-server.atlas-system.svc.cluster.local", 8000),
+    "svc:atlas-server:8080": ("atlas-server.atlas-system.svc.cluster.local", 8080),
     "svc:postgres:5432": ("postgres.atlas-infra.svc.cluster.local", 5432),
 }
 #: 不判定，只记录：公网按策略放行；节点、局域网按部署的取舍放开（112 上放开）

@@ -10,8 +10,8 @@
 #
 # ★ __POD_CIDRS__ = 集群的 Pod 网段（apply.sh 探测后替换，逗号分隔）：出站到集群外的放行要把它除掉。
 #   Service 地址经 kube-proxy 换成 Pod 地址之后才按策略判，所以只除 Pod 网段就够。
-# ★ 已知的残留：放行的是端口，不是路径 —— CLI Pod 连得上知识库 8050 上的 /internal、MCP 网关 8070 上的
-#   管理接口。等自研模型网关上线、这三个都改走网关的公开地址（/llm、/mcp-gateway-api/mcp、知识库 MCP）后，
+# ★ 已知的残留：放行的是端口，不是路径 —— CLI Pod 连得上 MCP 网关 8080 上的管理接口。
+#   等自研模型网关上线、这三个都改走网关的公开地址（/llm、/mcp-gateway-api/mcp、知识库 MCP）后，
 #   CLI 的 egress 换成带 deny.always 的镜像，这里的出站白名单就可以删掉。
 # ★ 要 CNI 支持 NetworkPolicy：112 上是 Calico；k3s 自带策略控制器（没用 --disable-network-policy）。
 ---
@@ -52,11 +52,11 @@ spec:
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: atlas-system}}
           podSelector: {matchLabels: {app: atlas-llmgateway}}
-      ports: [{protocol: TCP, port: 8091}]
+      ports: [{protocol: TCP, port: 8080}, {protocol: TCP, port: 8091}]   # 8091、下面的 8070 是旧端口，过渡用
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: atlas-system}}
           podSelector: {matchLabels: {app: atlas-mcpgateway}}
-      ports: [{protocol: TCP, port: 8070}]
+      ports: [{protocol: TCP, port: 8080}, {protocol: TCP, port: 8070}]
     # 自建 Gitea 的 SSH（deploy/server/12-gitea.yaml，节点内网 IP:2222 的 hostPort）：hostPort 也是换成 Pod
     # 地址之后才按策略判，下面「集群外」那条放不进来，单独放行。没装 Gitea 时这条不起作用
     - to:

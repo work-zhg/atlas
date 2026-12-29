@@ -72,11 +72,11 @@ if __name__ == "__main__":
 class DemoSettings(ServiceSettings):
     config_name = "demo"
     model_config = SettingsConfigDict(env_prefix="ATLAS_DEMO_")
-    http_port: int = 8170
+    http_port: int = 8180
     database_url: str = "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_demo"
 ```
 
-`create_app` 在函数里 import，跑迁移就不用装载整个应用；`embedded` 是公共库自带的表；`config_name` 对应配置文件 `demo.yaml`。
+`create_app` 在函数里 import，跑迁移就不用装载整个应用；`embedded` 是公共库自带的表；`config_name` 对应配置文件 `demo.yaml`；`http_port` 是本机开发用的端口，挑一个没人用的（根 [README.md](../../README.md) 的服务表），集群里统一是 8080。
 
 `create_app()` 里的顺序有讲究，照 [report 的 app.py](../../report/services/report/src/atlas_report/api/app.py)：
 
@@ -94,10 +94,10 @@ class DemoSettings(ServiceSettings):
 | 2 | 同上 | import-linter：`root_packages`；加「不认识别的包」「别的包不认识它」两条规则（照 `atlas_report` 那两条） | 分层没人守 |
 | 3 | 同上 | mypy 的 `files`、`mypy_path`，coverage 的 `source`，pytest 的 `testpaths` | 类型、覆盖率、测试不检查它 |
 | 4 | [scripts/config_files.py](../../scripts/config_files.py) | `SERVICES` 加一行，跑 `make config` 生成 `config/demo.example.yaml` | 配置写错、迁移和模型对不上，都没人查 |
-| 5 | [deploy/local/config/](../../deploy/local/config/) | `demo.yaml`：集群里的库、Redis 地址 | 起不来 |
+| 5 | [deploy/local/config/](../../deploy/local/config/) | `demo.yaml`：`http_port: 8080`、集群里的库、Redis 地址 | 起不来 |
 | 6 | [deploy/local/params/](../../deploy/local/params/) | `demo.json`：和代码默认值不同的系统参数，多是别的服务的地址 | 连到本机地址 |
 | 7 | [accounts.yaml](../../deploy/local/config/accounts.yaml) | 库名、连接数，要用的 Redis 键（`atlas:demo:*`）、对象存储目录 | `make config-check` 不过 |
-| 8 | [deploy/services/](../../deploy/services/) | `demo.yaml`：进程、端口、副本、内存、`ingress`、机密；能填什么见 [values.yaml](../../deploy/charts/service/values.yaml) | 不会部署 |
+| 8 | [deploy/services/](../../deploy/services/) | `demo.yaml`：进程、端口（`port: 8080`）、副本、内存、`ingress`、机密；能填什么见 [values.yaml](../../deploy/charts/service/values.yaml) | 不会部署 |
 | 9 | [deploy/images.yaml](../../deploy/images.yaml) | `services` 加一行 `demo: {}` | 不构建镜像 |
 | 10 | [docker-compose.yml](../../docker-compose.yml) | 本机建库的那一段（照 `atlas-report-initdb`） | 本机没有库 |
 | 11 | [routes.yaml](../../infra-platform/gateway/routes.yaml) | 要经 API 网关对外的路径，一般只有 `/v1/`；`/ops/v1` 不登记 | 页面调不到 |

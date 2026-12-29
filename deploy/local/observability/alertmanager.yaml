@@ -54,7 +54,7 @@ templates: [/etc/alertmanager/message.tmpl]
 receivers:
   - name: platform
     webhook_configs:
-      - url: http://atlas-monitoring.atlas-system.svc.cluster.local:8150/internal/alerts
+      - url: http://atlas-monitoring.atlas-system.svc.cluster.local:8080/internal/alerts
         http_config: {authorization: {credentials_file: /etc/alertmanager/alert_token}}
   - name: ops
     # 没配运维群机器人（.env 的 ATLAS_OPS_BOT_URL）时，observability.sh 把下面整段去掉：只在平台的页面上看得到

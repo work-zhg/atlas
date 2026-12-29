@@ -8,13 +8,14 @@ service: dataplatform
 workloads:
   # 目录、调度、企业发布库、运维接口
   dataplatform:
-    port: 8140
+    port: 8080
+    oldPort: 8140
     memory: {request: 160Mi, limit: 384Mi}
   # 执行器：领任务、起同步 Pod、给分析库发加工 SQL。都可以多副本：靠任务租约，挂了由别的副本接手
   dataplatform-worker:
     container: worker
     args: [worker]
-    port: 8140
+    port: 8080
     listed: false   # 没人来连它，端口只给探针用
     memory: {request: 160Mi, limit: 384Mi}
     grace: 60

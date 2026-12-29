@@ -15,7 +15,7 @@ display_name: AI TeamFlow
 description: AI TeamFlow 的流程表单：数字员工读、改自己所在节点的表单字段
 pass_identity: true
 connection:
-  base_url: http://atlas-teamflow.atlas-system.svc.cluster.local:8040
+  base_url: http://atlas-teamflow.atlas-system.svc.cluster.local:8080
   spec_url: ""
 credential:
   type: none

@@ -14,7 +14,7 @@ display_name: 知识库
 description: 平台的知识库：按知识集查资料
 pass_identity: true
 connection:
-  base_url: http://atlas-knowledge.atlas-system.svc.cluster.local:8050
+  base_url: http://atlas-knowledge.atlas-system.svc.cluster.local:8080
   spec_url: ""
 credential:
   type: none

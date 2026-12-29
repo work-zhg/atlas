@@ -11,7 +11,8 @@ service: devicegw
 redis: true
 workloads:
   devicegw:
-    port: 8095
+    port: 8080
+    oldPort: 8095
     ingress: {host: device}
     memory: {request: 96Mi, limit: 384Mi}
     # 在线表（Redis）记着每台设备连在哪个实例上，atlas-server 直接连那个实例；实例之间不转发，所以要知道自己的地址

@@ -11,6 +11,8 @@
 
 - 一个服务**能配哪些、哪些必填、默认值是多少**：看仓库根的 `config/<服务>.example.yaml`（按代码生成）。
 - `__HOST_IP__`、`__PUBLIC_ORIGIN__` 这类占位由部署命令替换（值在 `apply.sh` 里算出来）；地址固定的环境直接写成真实地址。
+- 集群里每个服务都监听 8080（`http_port`），别的服务用 `http://atlas-<进程>.atlas-system.svc.cluster.local:8080` 连它。
+  代码里的默认端口各不相同，只给本机开发用：一台电脑上要同时起好几个。
 - 改完跑 `make config-check`：名字写错、漏了必填项、把机密写进来，都会报出来。
 - 部署命令建成 ConfigMap `atlas-config-<服务>`，挂到 Pod 的 `/etc/atlas-config`。内容变了会自动滚动重启。
 - 名字写错或漏了必填项，服务起不来，日志里写明是哪几项。

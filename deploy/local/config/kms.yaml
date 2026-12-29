@@ -1,3 +1,4 @@
+http_port: 8080
 # 数据库（各服务一个库）
 database_url: "postgresql+asyncpg://__HOST_IP__:5433/atlas_kms"
 # 根密钥文件：Secret atlas-kms-root 挂进来的

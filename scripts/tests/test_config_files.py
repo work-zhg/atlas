@@ -62,6 +62,9 @@ def test_what_we_deploy_is_right() -> None:
         (POD, "readOnlyRootFilesystem: true, ", "", "根目录只读"),
         (POD, "- name: POD_IP", "- name: UC_BASE_URL", "用了环境变量 UC_BASE_URL"),
         ("services/report.yaml", "    replicas: 2", "    replica: 2", "replica"),
+        ("services/report.yaml", "    port: 8080", "    port: 8130", "8080"),
+        ("local/config/report.yaml", "http_port: 8080\n", "", "配置里的 http_port 是 8130"),
+        ("local/config/modelgateway.yaml", "gateway_port: 8080\n", "", "gateway_port 是 8091"),
     ],
 )
 def test_a_mistake_is_reported(deploy: Path, file: str, old: str, new: str, says: str) -> None:

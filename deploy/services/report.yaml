@@ -10,7 +10,8 @@ redis: true
 workloads:
   report:
     replicas: 2   # 表结构核对任务每个实例都跑，按数据集抢（SKIP LOCKED），不会重复核对
-    port: 8130
+    port: 8080
+    oldPort: 8130
     ingress: {host: report, paths: [/v1]}   # 运营接口经网关进不来
     memory: {request: 160Mi, limit: 384Mi}
 secrets:
