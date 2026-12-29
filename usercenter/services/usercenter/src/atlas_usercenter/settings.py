@@ -85,6 +85,15 @@ class UCSettings(ServiceSettings):
         ),
     )
 
+    coderepo_url: str = param(
+        "",
+        name="coderepo.url",
+        description=(
+            "代码仓库的地址（只在集群内）：新建、停用、重新启用用户以后，在后台调它开通、停用、恢复"
+            "平台 Gitea 上的账号。空 = 不开通"
+        ),
+    )
+
     access_minutes: int = param(
         15,
         name="token.access_minutes",

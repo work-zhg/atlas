@@ -28,6 +28,9 @@ dependencies = [
   "atlas-appconfig",
   # 给数据平台的导出视图（exports.py）：迁移时建、测试时查
   "atlas-dataexport",
+  # 后台任务：给新用户开通 Git 账号（调代码仓库）
+  "atlas-jobs",
+  "httpx>=0.27",
 ]
 
 [build-system]

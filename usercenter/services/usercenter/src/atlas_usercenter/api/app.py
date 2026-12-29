@@ -5,13 +5,16 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from atlas_appconfig import ConfigRoutes, ConfigScope
+from atlas_jobs import JobScheduler
 from atlas_lifecycle import Drain
 from atlas_opsapi import OpsGuard
-from atlas_servicekit import ServiceParams, install
+from atlas_servicekit import ServiceParams, install, watch_jobs
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from ..db.session import get_sessionmaker
 from ..errors import CATALOG
+from ..gitaccounts import SYNC_EVERY_S, GitAccountJob, GitAccountSync
 from ..params import uc_config
 from ..settings import get_settings
 from . import apps, auth, open, ops, org, perm, users
@@ -30,10 +33,16 @@ def create_app(*, cors_origins: list[str] | None = None) -> FastAPI:
         await config.register()
         live = ServiceParams(get_settings(), config)
         await live.start()
+        jobs = JobScheduler()
+        sync = GitAccountSync(get_sessionmaker(), get_settings())
+        jobs.register(GitAccountJob(sync), scope="instance", every=SYNC_EVERY_S, jitter=1.0)
+        jobs.start()
+        watch_jobs(jobs)
         try:
             async with drain.running():
                 yield
         finally:
+            await jobs.stop()
             await live.stop()
 
     app = FastAPI(title="Atlas User Center", version="0.1.0", lifespan=lifespan)

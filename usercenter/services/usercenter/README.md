@@ -33,6 +33,7 @@ make uc-dev            # 后端 http://localhost:8030 和前端一起起
 | 所有系统一起 502、503，提示用户中心不可用 | 本服务的 Pod；它不可用时别的系统判不了权限，会一起报错 |
 | 某个人登录不了 | 人员详情的「登录记录」：密码错、被锁定、账号停用；企业停用或到期时全企业都登录不了 |
 | 刚授了权不生效 | 各系统缓存 30 秒 |
+| 新用户一直没有 Git 账号 | 表 `uc_git_account`：没有这个人的行，看系统参数 `coderepo.url` 填了没有；`status` 是 `failed` 的，原因在 `error`，到 `retry_at` 会自动重试 |
 | 某个系统说「编码不存在」 | 它的操作码、数据编码没录全，照那个服务 README 的「用户中心登记」补 |
 
 ## 接口
@@ -47,6 +48,15 @@ make uc-dev            # 后端 http://localhost:8030 和前端一起起
 - 一页数据、一批人用 `/batch` 结尾的接口一次问完，不要循环调单条的。
 - 租户停用或到期后，开放接口里的权限查询照常回答「无权限」，应用不用自己记租户状态。
 
+## Git 账号
+
+新建人和数字员工以后，后台调代码仓库服务，在平台的 Gitea 上给他开通账号、分配访问令牌；停用就停账号，重新启用就恢复。
+做法是每 5 秒拿用户表和开通记录（`uc_git_account`）对比一次，所以不管从哪个入口建的用户、以前就有的用户，都会开通，
+新建用户也不用等 Gitea。一次没成的，15 秒后重试，之后越隔越久，最长 10 分钟。系统租户的人不开通。
+
+系统参数 `coderepo.url` 空着就不启用。平台的 Gitea 怎么配，见
+[代码仓库的 README](../../../coderepo/services/coderepo/README.md#平台提供的-gitea)。
+
 ## 代码
 
 | 包 | 内容 |
@@ -58,13 +68,14 @@ make uc-dev            # 后端 http://localhost:8030 和前端一起起
 | `auth/` | 登录、令牌、会话、登录日志 |
 | `authz/` | 角色授权、岗位、超级管理员保护；一个人的有效权限只在 `effective.py` 一处算 |
 | `dataperm/` | 数据权限：单条和整类的授权、Owner 规则、有效级别 |
+| `gitaccounts/` | 用户的 Git 账号：对比出要开通、停用、恢复的，调代码仓库服务 |
 | `provisioning/` | 开通企业：建企业、首个管理员、补发临时密码、删企业 |
 | `access/` | 每个请求是谁发的、在哪个企业、能不能做 |
 | `assembly.py` | 把登录、授权接到人员与组织留的扩展点上 |
 | `api/` | 四组接口 |
 
 依赖只往一个方向，由根 pyproject 的 import-linter 契约「用户中心的领域分层」守着：
-api → access、provisioning → assembly → auth、authz、dataperm → catalog、directory → tenants → kernel。
+api → access、gitaccounts、provisioning → assembly → auth、authz、dataperm → catalog、directory → tenants → kernel。
 
 表与表之间建外键（引用 uuid）；除了 TeamFlow，别的服务都不建。
 

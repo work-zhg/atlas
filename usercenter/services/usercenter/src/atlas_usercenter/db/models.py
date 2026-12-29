@@ -188,6 +188,21 @@ class User(Keys, Audited, TenantOwned, Base):
         return self.user_type == UserType.DIGITAL
 
 
+class GitAccount(Keys, TenantOwned, Base):
+    __tablename__ = "uc_git_account"
+
+    user_uuid: Mapped[UUID] = mapped_column(
+        ForeignKey("uc_user.uuid", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    status: Mapped[str | None] = mapped_column(String(16))
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    retry_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    error: Mapped[str | None] = mapped_column(String(300))
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+
+    __table_args__ = (CheckConstraint(check_in("status", Status), name="status_enum"),)
+
+
 class Credential(Keys, Base):
     __tablename__ = "uc_user_credential"
 

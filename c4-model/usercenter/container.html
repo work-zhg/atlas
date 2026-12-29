@@ -72,7 +72,7 @@
       "shape": "server",
       "technology": "Python / FastAPI",
       "name": "用户中心服务",
-      "description": "登录接口（签发令牌、公钥集）、管理接口 /api/v1、开放接口 /open/v1、运营接口 /ops/v1；同一进程里投递变更通知。",
+      "description": "登录接口（签发令牌、公钥集）、管理接口 /api/v1、开放接口 /open/v1、运营接口 /ops/v1；同一进程里投递变更通知、给用户开通 Git 账号。",
       "at": [
         1,
         2.55
@@ -150,6 +150,17 @@
       "at": [
         2.6,
         3.95
+      ]
+    },
+    {
+      "id": "coderepo",
+      "kind": "system",
+      "name": "代码仓库（coderepo）",
+      "color": "#b8336a",
+      "description": "在平台 Git 服务上给每个用户、数字员工开通账号、分配令牌。",
+      "at": [
+        1.8,
+        5.0
       ]
     }
   ],
@@ -239,6 +250,13 @@
       "to": "db",
       "description": "每天读导出视图",
       "technology": "SQL/TCP（只读账号）"
+    },
+    {
+      "from": "server",
+      "to": "coderepo",
+      "description": "后台：开通、停用、恢复 Git 账号",
+      "technology": "JSON/HTTP（内部接口，集群内）",
+      "labelAt": 0.75
     }
   ]
 }

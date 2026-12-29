@@ -219,6 +219,28 @@
         -1.8,
         6.6
       ]
+    },
+    {
+      "id": "gitacc",
+      "kind": "component",
+      "name": "Git 账号开通",
+      "technology": "atlas_jobs + httpx",
+      "description": "每 5 秒对比人员和开通记录：没开通过的、停用或重新启用没通知到的，一批批调代码仓库；没成的隔一会儿再试。",
+      "at": [
+        0.5,
+        7.7
+      ]
+    },
+    {
+      "id": "coderepo",
+      "kind": "system",
+      "name": "代码仓库（coderepo）",
+      "color": "#b8336a",
+      "description": "在平台 Git 服务上开通、停用、恢复账号，分配并保管令牌。",
+      "at": [
+        -1.8,
+        7.7
+      ]
     }
   ],
   "relationships": [
@@ -381,6 +403,17 @@
       "to": "kms",
       "description": "加密、解密签名密钥",
       "technology": "JSON/HTTP（集群内）"
+    },
+    {
+      "from": "gitacc",
+      "to": "dir",
+      "description": "谁还没开通"
+    },
+    {
+      "from": "gitacc",
+      "to": "coderepo",
+      "description": "开通、停用、恢复",
+      "technology": "JSON/HTTP（内部接口，集群内）"
     }
   ]
 }

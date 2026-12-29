@@ -198,7 +198,7 @@ layers = ["api", "access | revision", "content", "instance", "db"]
 name = "用户中心的领域分层"
 type = "layers"
 containers = ["atlas_usercenter"]
-layers = ["api", "access | provisioning", "assembly", "auth | authz | dataperm", "catalog | directory", "tenants", "kernel : db"]
+layers = ["api", "access | gitaccounts | provisioning", "assembly", "auth | authz | dataperm", "catalog | directory", "tenants", "kernel : db"]
 
 [[tool.importlinter.contracts]]
 # 知识库的领域依赖（c4-model/knowledge/）：知识库只发事件，不认识订阅方。
