@@ -14,7 +14,7 @@ from .git import Git, refusal
 from .stop import Stop
 from .tree import EMPTY, Entry, Trees
 
-__all__ = ["Pending", "Pushed", "State", "WorkCopy"]
+__all__ = ["Pending", "Pushed", "State", "WorkCopy", "conversation"]
 
 _STATE = "atlas-wiki.json"
 _ROOT = "/repos/wiki"
@@ -25,6 +25,10 @@ _RACED = re.compile(
 )
 _REMOTE = re.compile(r"^remote:\s*(error:)?")
 _REFUSED = re.compile(r"^!\t.*\[remote rejected\]\s*(\((?P<why>.*)\))?$", re.M)
+
+
+def conversation() -> str | None:
+    return os.environ.get("ATLAS_THREAD_ID") or None
 
 
 class Pushed(Enum):
@@ -68,8 +72,7 @@ class WorkCopy:
     @staticmethod
     def place(project: str) -> Path:
         root = Path(os.environ.get("ATLAS_WIKI_DIR") or _ROOT)
-        talk = os.environ.get("ATLAS_THREAD_ID") or "shared"
-        return root / talk / project
+        return root / (conversation() or "shared") / project
 
     @classmethod
     def open(cls, state: State) -> WorkCopy:

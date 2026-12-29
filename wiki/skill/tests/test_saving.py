@@ -43,11 +43,11 @@ def test_saves_one_commit_signed_by_the_person_who_asked(world: World) -> None:
     (work.at / EXPORT).write_text(LIMITS.replace("5 万", "10 万"))
     said = world.save(EXPORT, message="将上限改为 10 万行", source="评审纪要.docx")
     assert "修改 产品/订单导出.md（增加 1 行，减少 1 行）" in said
-    assert f"/wiki-ui/projects/p1?commit={world.tip}" in said
+    assert f"提交号：{world.tip}" in said and "/wiki-ui/" not in said
     assert "10 万行" in world.read(EXPORT) and world.commits() == 2
     assert world.message() == (
         "林晓 <linxiao@example.com>\n将上限改为 10 万行\n\n"
-        "Edited-By: 通用助手\nSource: 评审纪要.docx"
+        "Edited-By: 通用助手\nSource: 评审纪要.docx\nConversation: talk-1"
     )
     assert "没有要提交的改动" in world.save()
 
@@ -63,6 +63,26 @@ def test_only_the_referenced_files_are_committed(world: World) -> None:
     assert (work.at / "README.md").read_text() == "# 顺手改的\n"
     assert "引用范围内没有改动" in world.save(EXPORT)
     assert "不在这个项目里" in world.save("../别处.md")
+
+
+def test_a_referenced_folder_takes_everything_inside_and_nothing_else(world: World) -> None:
+    work = world.open()
+    (work.at / EXPORT).write_text(LIMITS + "\n补充\n")
+    (work.at / "产品/新功能.md").write_text("# 新功能\n")
+    (work.at / "产品说明.md").write_text("# 别的\n")
+    said = world.save("产品/")
+    assert "- 新建 产品/新功能.md" in said and "产品说明.md" in said.split("没有提交")[1]
+    assert set(world.files()) == {"README.md", EXPORT, "产品/新功能.md"}
+
+
+def test_a_commit_outside_any_conversation_names_none(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("ATLAS_THREAD_ID")
+    work = world.open()
+    (work.at / EXPORT).write_text(LIMITS + "\n补充\n")
+    world.save()
+    assert "Conversation" not in world.message()
 
 
 def test_temporary_and_converted_files_never_go_in(world: World) -> None:

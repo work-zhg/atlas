@@ -14,7 +14,7 @@ def run() -> str:
     parser = argparse.ArgumentParser(description="提交并推送改动，在 open.py 打印的目录里运行")
     parser.add_argument("--message", required=True, help="改了什么，一句话")
     parser.add_argument(
-        "--only", nargs="+", default=[], help="用户引用的文件；引用的是整个项目就不写"
+        "--only", nargs="+", default=[], help="用户引用的文件或文件夹；引用的是整个项目就不写"
     )
     parser.add_argument("--source", help="依据的资料名称")
     parser.add_argument(

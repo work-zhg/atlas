@@ -8,7 +8,7 @@ from .report import BUSY, SaveResult, link_of
 from .saving import TRIES, UNSURE, Saving
 from .stop import Stop
 from .tree import Changed, Entry
-from .workcopy import Pending, Pushed, WorkCopy
+from .workcopy import Pending, Pushed, WorkCopy, conversation
 
 __all__ = ["Reverting"]
 
@@ -38,7 +38,10 @@ class Reverting:
             tree = self._plan(commit, tip)
             message = CommitMessage.parse(work.git.text("log", "-1", "--format=%B", commit))
             undoing = message.undoing(
-                commit, edited_by=work.state.agent or None, source=self._source
+                commit,
+                edited_by=work.state.agent or None,
+                source=self._source,
+                conversation=conversation(),
             )
             made = work.commit(tree, tip, undoing.render())
             work.save_state(pending=Pending(made, work.snapshot(), made))

@@ -60,8 +60,7 @@ class SaveResult:
         if self.merged:
             files = "、".join(self.merged)
             lines += ["", f"保存时别人也改了 {files} 的其他地方，两边的改动都保留了。"]
-        lines += ["", f"查看改动：{link_of(work.state.project, self.commit)}"]
-        lines.append(f"提交号：{self.commit}")
+        lines += ["", f"提交号：{self.commit}"]
         return lines
 
     def _clashed(self, work: WorkCopy, base: str, tip: str) -> list[str]:

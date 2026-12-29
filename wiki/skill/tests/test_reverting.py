@@ -13,7 +13,7 @@ def test_only_that_change_is_undone(world: World) -> None:
     assert "5 万" in world.read(EXPORT) and "示例" in world.read(EXPORT)
     title, _, trailers = world.message().split("\n", 3)[1:]
     assert title == "撤销：上限改为 10 万行"
-    assert trailers == f"Edited-By: 通用助手\nReverts: {second}"
+    assert trailers == f"Edited-By: 通用助手\nConversation: talk-1\nReverts: {second}"
     assert "已经恢复" in world.revert(second)
     world.revert(world.tip)
     assert "恢复：上限改为 10 万行" in world.message()

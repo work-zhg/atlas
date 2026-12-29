@@ -21,9 +21,11 @@ python -m atlas_skill market publish /tmp/wiki            # 发布到技能市�
 python -m atlas_skill market install --tenant <企业> wiki  # 给已有的企业装
 ```
 
-技能的名称必须是 `wiki`：对话输入框按这个名称判断要不要显示「引用 Wiki」（`packages/chat-ui/src/references/wiki.ts`）。
+技能的名称必须是 `wiki`：对话页按这个名称判断要不要显示「Wiki」目录和改动（`packages/chat-ui/src/references/wiki.ts`），
+启用了它的智能体也按这个名称自动带上三个工具（见下面）。
 
-让智能体用上，还要给它加上三个工具（平台服务 `wiki`，登记文件 `deploy/server/mcp-wiki.yaml`）：查找、读取、准备修改。
+三个工具（查找、读取、准备修改）是平台服务 `wiki`，登记文件 `deploy/server/mcp-wiki.yaml`。智能体启用这个技能就自动带上，不用另外勾选；
+哪个技能带哪个平台服务，是 Agent 服务的系统参数 `skill.platform_services`。
 新企业的通用助手默认带哪些技能和工具，在运营中心的「新企业初始化」里配。
 
 ## 沙箱里要有什么

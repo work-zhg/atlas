@@ -14,7 +14,7 @@ from .report import BUSY, SaveResult
 from .scope import ChangeScope
 from .stop import Stop
 from .tree import Changed
-from .workcopy import Pending, Pushed, WorkCopy
+from .workcopy import Pending, Pushed, WorkCopy, conversation
 
 __all__ = ["TRIES", "UNSURE", "Asked", "Saving"]
 
@@ -176,7 +176,12 @@ class Saving:
                 work.move(tip, snapshot, work.trees.build(tip, rest.entries))
                 return "没有保存：同样的改动仓库里已经有了，不用再提交。"
             asked = self._asked
-            message = CommitMessage(asked.message, work.state.agent or None, asked.source)
+            message = CommitMessage(
+                asked.message,
+                work.state.agent or None,
+                asked.source,
+                conversation=conversation(),
+            )
             commit = work.commit(tree, tip, message.render())
             after = work.trees.build(commit, rest.entries)
             work.save_state(pending=Pending(commit, snapshot, after))
