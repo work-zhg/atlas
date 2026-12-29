@@ -207,6 +207,15 @@ async def test_batch_acl_holders_operator_type_owner_rename() -> None:
         )
     ).json()
     assert "wang.ce" not in {x["user"]["account"] for x in holders}, "编码级授权不是这条数据的成员"
+    rosters = (
+        await c.http.post(
+            "/open/v1/data-permissions/rosters/batch",
+            json={"data_code": "Team", "data_ids": ["t1", "没登记过"]},
+            headers=h,
+        )
+    ).json()["rosters"]
+    assert set(rosters) == {"t1"}, "没登记过的不返回，和没有人分开"
+    assert rosters["t1"] == {x["user"]["id"]: x["permission"] for x in holders} | {wang: "OWNER"}
     r = await c.http.delete(
         f"/open/v1/data-permissions/acl/{he_acl['id']}", params={"operator_id": wang}, headers=h
     )

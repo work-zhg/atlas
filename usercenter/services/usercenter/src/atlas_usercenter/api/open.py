@@ -631,6 +631,24 @@ async def data_holders(
     )
 
 
+class RostersOut(TypedDict):
+    rosters: dict[str, dict[str, GrantLevel]]
+
+
+@router.post("/data-permissions/rosters/batch")
+async def data_rosters(body: AclBatch, caller: CallerDep, session: SessionDep) -> RostersOut:
+    """多条数据各有哪些人 → {rosters: {data_id: {用户 id: 级别}}}。
+
+    部门授权展开到人，对整类数据有权限的人也算在内，一个人有几处授权取最高的；停用的人不在里面。
+    ★ 没登记过的数据不在结果里，和「登记过但没有人」（空的）分开。
+    """
+    return {
+        "rosters": await DataPermissions(session).rosters(
+            caller.app, data_code=body.data_code, data_ids=body.data_ids
+        )
+    }
+
+
 @router.patch("/data-objects")
 async def data_rename(body: DataRename, caller: CallerDep, session: SessionDep) -> dict[str, bool]:
     await DataGrants(session, caller.actor()).rename(

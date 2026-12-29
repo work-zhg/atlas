@@ -495,6 +495,42 @@ class DataPermissions:
         out.sort(key=lambda h: (-Level[h["permission"]], h["user"]["account"]))
         return out
 
+    async def rosters(
+        self, app: App, *, data_code: str, data_ids: Sequence[str]
+    ) -> dict[str, dict[str, GrantLevel]]:
+        dt = await self.objects.type_of(app, data_code)
+        objects = await self.objects.many(dt, data_ids)
+        own = list(
+            await self.session.scalars(
+                select(DataAcl).where(
+                    DataAcl.data_object_uuid.in_([o.uuid for o in objects.values()])
+                )
+            )
+        )
+        whole = list(
+            await self.session.scalars(
+                select(DataTypeAcl).where(DataTypeAcl.data_type_uuid == dt.uuid)
+            )
+        )
+        granted = await self.subjects.expand([*own, *whole])
+        people = await self.session.scalars(
+            select(User).where(User.uuid.in_(list(granted)), User.status == Status.ACTIVE)
+        )
+        ids = {o.uuid: o.data_id for o in objects.values()}
+        out: dict[str, dict[str, GrantLevel]] = {i: {} for i in ids.values()}
+        for user in people:
+            every = highest(
+                a for a in granted[user.uuid] if isinstance(a, DataTypeAcl) and not user.is_digital
+            )
+            best = dict.fromkeys(ids, every)
+            for a in granted[user.uuid]:
+                if isinstance(a, DataAcl):
+                    best[a.data_object_uuid] = max(best[a.data_object_uuid], a.level)
+            for obj_uuid, level in best.items():
+                if level:
+                    out[ids[obj_uuid]][str(user.uuid)] = grant_level(level)
+        return out
+
     async def check(self, app: App, *, data_code: str, data_id: str, user: User) -> LevelOut:
         dt = await self.objects.type_of(app, data_code)
         obj = await self.objects.one(dt, data_id)

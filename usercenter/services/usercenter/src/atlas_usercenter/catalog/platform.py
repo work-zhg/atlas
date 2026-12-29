@@ -17,5 +17,6 @@ PLATFORM_APPS: frozenset[str] = frozenset(
         "report",
         "skill",
         "teamflow",
+        "wiki",
     }
 )

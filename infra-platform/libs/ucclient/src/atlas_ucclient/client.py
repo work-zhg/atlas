@@ -275,6 +275,17 @@ class UserCenterClient:
         rows = await self._call("GET", "/data-permissions/holders", missing=(), params=params)
         return list(rows or ())
 
+    async def rosters(self, data_code: str, data_ids: Collection[str]) -> dict[str, dict[str, str]]:
+        out: dict[str, dict[str, str]] = {}
+        for ids in _batches(dict.fromkeys(data_ids)):
+            body = await self._call(
+                "POST",
+                "/data-permissions/rosters/batch",
+                json={"data_code": data_code, "data_ids": ids},
+            )
+            out |= body["rosters"]
+        return out
+
     async def write(
         self,
         data_code: str,
