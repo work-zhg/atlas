@@ -216,7 +216,7 @@ const modal = (t, b, f) => `<div class="mask c"><div class="md" role="dialog" ar
 
 /* 示例数据：企业、人名、金额都是虚构的。告警列表、预览、通知都由这一份数据算出来 */
 const NOV = [104.42, 358.72, 365.07, 382.56, 358.5, 380.17, 83.04, 98.76, 382.67, 347.7, 377.63, 284.05, 326.33, 90.88, 101.58, 338.78, 272.16, 296.35, 303.8, 379.46, 109.57, 87.75, 365.3, 287.09, 343.95, 285.65, 270.81, 113.37, 89.54, 296.2];
-const DEC = [432.46, 449.47, 507.19, 434.56, 130.37, 134.09, 390.05, 441.89, 460.57, 486.41, 375.71, 120.8, 110.84, 489.05, 470.64, 367.43, 516.38, 513.62, 137.2, 135.41, 385.75, 363.18, 444.5, 370.23, 390.93, 117.92, 108.01, 434.29, 430.58];
+const DEC = [432.46, 449.47, 507.19, 434.56, 130.37, 134.09, 390.05, 441.89, 460.57, 486.41, 375.71, 120.8, 110.84, 489.05, 470.64, 367.43, 516.38, 513.62, 137.2, 135.41, 385.75, 363.18, 444.5, 370.23, 390.93, 117.92, 108.01, 434.29, 430.58, 218.46];
 const FAIL_DAY = 58;
 const DAYS = [...NOV.map((v, i) => ({ m: 11, d: i + 1, cost: v })), ...DEC.map((v, i) => ({ m: 12, d: i + 1, cost: v }))];
 const DIMS = {
@@ -239,7 +239,7 @@ const METRICS = {
   tokens: { t: 'Token 用量', u: '万', kind: '调用', dp: 0 },
 };
 const objectsOf = (dim) => dim === '全企业' ? ['全企业'] : R.data === 'big' && dim === '人员' ? Array.from({ length: 236 }, (_, i) => Object.keys(DIMS.人员)[i % 12] + (i < 12 ? '' : ` ${Math.floor(i / 12) + 1}`)) : Object.keys(DIMS[dim]);
-const last = () => R.data === 'late' ? DAYS.length - 2 : DAYS.length - 1;
+const last = () => DAYS.length - 1, upTo = (c) => c.range === '昨天' ? last() - 1 : last();
 const share = (dim, obj, i) => { if (dim === '全企业') return 1; const [n, k] = obj.split(' '); return (SHARE[dim][i][n] || 0) * (k ? 0.9 / +k : 1); };
 /* 一个对象某一天的原始数：费用、次数、失败、耗时 */
 function cell(c, obj, i) {
@@ -249,12 +249,12 @@ function cell(c, obj, i) {
   return { cost: R.data === 'free' ? 0 : x.cost * s, calls: x.calls * s, bad: x.calls * s * fr, sec: x.calls * s * x.sec * ({ 'claude-sonnet-5-6': 1.6, 'qwen4-35b': 0.8, 'minimax-m3': 1.2 }[obj] || 1) };
 }
 const num = (m, a) => m === 'cost' ? a.cost : m === 'calls' ? Math.round(a.calls) : m === 'fail' ? a.calls && a.bad / a.calls * 100 : m === 'sec' ? a.calls && a.sec / a.calls : a.calls * 0.27;
-/* 一个对象的逐日取值：「本月」是当月累计，「昨天」是当天 */
+/* 一个对象的逐日取值：「本月」是当月累计，「今天」「昨天」是当天；「昨天」不含还没过完的今天 */
 function series(c, obj) {
   const out = []; let a = null;
-  for (let i = 0; i <= last(); i++) {
+  for (let i = 0; i <= upTo(c); i++) {
     const x = cell(c, obj, i);
-    if (c.range === '昨天' || !a || DAYS[i].d === 1) a = x; else a = Object.fromEntries(Object.keys(x).map((k) => [k, a[k] + x[k]]));
+    if (c.range !== '本月' || !a || DAYS[i].d === 1) a = x; else a = Object.fromEntries(Object.keys(x).map((k) => [k, a[k] + x[k]]));
     out.push(num(c.metric, a));
   }
   return out;
@@ -265,7 +265,10 @@ const fmt = (m, v) => v.toLocaleString('zh-CN', { minimumFractionDigits: m === '
 const withU = (m, v) => METRICS[m].u === '%' ? fmt(m, v) + '%' : `${fmt(m, v)} ${METRICS[m].u}`;
 const condT = (m, l) => `${l.op} ${withU(m, +l.val || 0)}`;
 const dd = (i, plus = 0) => { const x = new Date(Date.UTC(2026, DAYS[i].m - 1, DAYS[i].d + plus)); return `${String(x.getUTCMonth() + 1).padStart(2, '0')}-${String(x.getUTCDate()).padStart(2, '0')}`; };
-const asOf = () => '2026-' + dd(last());
+const NOW = '14:27', asOf = () => `2026-${dd(last())} ${R.data === 'late' ? '13:52' : NOW}`;
+/* 触发时刻：「昨天」的在凌晨对完账以后；其余在当天白天，今天的不晚于现在 */
+const clock = (r, i) => { if (r.range === '昨天') return `${dd(i, 1)} 02:12`; const q = (i * 37 + r.name.length * 53) % (i === last() ? 240 : 420) + 600; return `${dd(i)} ${String(Math.floor(q / 60)).padStart(2, '0')}:${String(q % 60).padStart(2, '0')}`; };
+const overAt = (a) => a.r.range === '昨天' ? `${dd(a.end, 1)} 02:12` : a.why === '新的统计周期' ? `${dd(a.end)} 00:06` : clock(a.r, a.end);
 
 const CHANNELS = [
   { name: '财务群', type: '群机器人', bot: '财务群机器人（企业微信）', to: '财务群', last: '12-30 09:00', status: '正常' },
@@ -279,7 +282,7 @@ const base = { group: '全企业', fd: '', fv: [], repeat: '每天', hours: '9:0
 let RULES = [
   { ...base, id: 'r1', name: '本月模型费用超限', metric: 'cost', range: '本月', levels: [L('大于', 8000, '警告', ['财务群']), L('大于', 10000, '严重', ['财务群', '林溪'])], at: '2026-12-01' },
   { ...base, id: 'r2', name: '部门费用超限', metric: 'cost', range: '本月', group: '部门', levels: [L('大于', 4500, '警告', ['财务群'])], at: '2026-12-01' },
-  { ...base, id: 'r3', name: '智能体单日费用偏高', metric: 'cost', range: '昨天', group: '智能体', levels: [L('大于', 200, '警告', ['技术值班群'])], at: '2026-12-10', by: '顾然', since: 39 },
+  { ...base, id: 'r3', name: '智能体单日费用偏高', metric: 'cost', range: '今天', group: '智能体', levels: [L('大于', 200, '警告', ['技术值班群'])], at: '2026-12-10', by: '顾然', since: 39 },
   { ...base, id: 'r4', name: '模型调用失败率偏高', metric: 'fail', range: '昨天', group: '模型', levels: [L('大于', 5, '警告', ['技术值班群']), L('大于', 20, '严重', ['技术值班群'])], at: '2026-12-03', by: '顾然', since: 32 },
   { ...base, id: 'r5', name: '客服助手调用中断', metric: 'calls', range: '昨天', fd: '智能体', fv: ['客服助手'], levels: [L('小于', 10, '严重', ['技术值班群', '客服主管'])], at: '2026-12-08', by: '顾然', draft: 1 },
   { ...base, id: 'r6', name: '模型平均耗时偏高', metric: 'sec', range: '昨天', group: '模型', levels: [L('大于', 12, '警告', [])], at: '2026-11-20', by: '顾然' },
@@ -304,7 +307,7 @@ function alertsOf(r) {
     const vals = series(r, obj), out = []; let cur = null;
     vals.forEach((v, i) => {
       if (i < r.since) return;
-      const h = hit(r, v), fresh = r.range === '本月' && DAYS[i].d === 1;
+      const h = hit(r, v), fresh = r.range === '今天' || r.range === '本月' && DAYS[i].d === 1;
       if (cur && (h < 0 || fresh)) { cur.end = i; cur.why = fresh ? '新的统计周期' : '低于触发条件'; out.push(cur); cur = null; }
       if (h >= 0) { if (!cur) cur = { r, obj, from: i, steps: [] }; if (!cur.steps.length || cur.steps.at(-1).h !== h) cur.steps.push({ i, h }); cur.to = i; cur.val = v; cur.h = h; }
     });
@@ -313,27 +316,27 @@ function alertsOf(r) {
   });
 }
 function alerts() {
-  const a = [...new Map(seen().map((r) => [r.id, r])).values()].flatMap(alertsOf).map((x) => ({ ...x, id: `${x.r.id}|${x.obj}|${x.from}`, key: `${x.r.id}|${x.obj}`, rule: x.r.name, who: nameOf(x.r, x.obj), kind: kindOf(x.r), lv: x.r.levels[x.h].lv, grp: x.end !== undefined ? '已恢复' : '未恢复', at: `${dd(x.from, 1)} 03:12`, off: x.end !== undefined ? `${dd(x.end, 1)} 03:12` : '' })).map((x) => ({ ...x, status: x.off ? '已恢复' : SILENT[x.key] ? '已静默' : '触发中' }));
+  const a = [...new Map(seen().map((r) => [r.id, r])).values()].flatMap(alertsOf).map((x) => ({ ...x, id: `${x.r.id}|${x.obj}|${x.from}`, key: `${x.r.id}|${x.obj}`, rule: x.r.name, who: nameOf(x.r, x.obj), kind: kindOf(x.r), lv: x.r.levels[x.h].lv, grp: x.end !== undefined ? '已恢复' : '未恢复', at: clock(x.r, x.from), off: x.end !== undefined ? overAt(x) : '' })).map((x) => ({ ...x, status: x.off ? '已恢复' : SILENT[x.key] ? '已静默' : '触发中' }));
   a.sort((p, q) => (q.end ?? 99) - (p.end ?? 99) || (q.lv === '严重') - (p.lv === '严重') || q.from - p.from);
   return R.data === 'empty' ? [] : R.data === 'big' ? Array.from({ length: 12 }, (_, k) => a.map((x) => k ? { ...x, rule: `${x.rule} ${k + 1}` } : x)).flat() : a;
 }
-/* 通知：触发、升级当天发一次，之后每天提醒，最多 7 次 */
+/* 通知：触发、升级马上发一次（凌晨的等到 9 点），之后每天提醒，最多 7 次 */
 function sentOf(a) {
   const out = []; let again = 0;
   for (let i = a.from; i <= a.to; i++) {
     const s = a.steps.find((x) => x.i === i), h = [...a.steps].reverse().find((x) => x.i <= i).h;
     if (s) again = 0; else if (a.r.repeat === '不重复' || ++again > 7) continue;
     if (!s && SILENT[a.key] && i >= DAYS.length - 3) continue;
-    a.r.levels[h].to.forEach((to) => out.push({ t: `${dd(i, 1)} 09:00`, why: s ? (i === a.from ? '触发' : '级别变更') : '重复提醒', to, s: to === '林溪' ? '失败' : '成功', w: to === '林溪' ? '未匹配到钉钉账号' : '' }));
+    a.r.levels[h].to.forEach((to) => out.push({ t: a.r.range === '昨天' ? `${dd(i, 1)} 09:00` : s ? clock(a.r, i) : `${dd(i)} 09:00`, why: s ? (i === a.from ? '触发' : '级别变更') : '重复提醒', to, s: to === '林溪' ? '失败' : '成功', w: to === '林溪' ? '未匹配到钉钉账号' : '' }));
   }
-  if (a.off && a.r.back) a.r.levels[a.h].to.forEach((to) => out.push({ t: `${dd(a.end, 1)} 09:00`, why: '恢复', to, s: '成功' }));
+  if (a.off && a.r.back) a.r.levels[a.h].to.forEach((to) => out.push({ t: a.r.range !== '昨天' && a.why !== '新的统计周期' ? overAt(a) : `${dd(a.end, a.r.range === '昨天' ? 1 : 0)} 09:00`, why: '恢复', to, s: '成功' }));
   return out.reverse();
 }
 
 const AS = { 触发中: 'r', 已静默: '', 已恢复: 'g' }, lvTag = (l) => tag(l, l === '严重' ? 'r' : 'y');
 const field = (t, k, o = {}) => ({ t, r: (r) => `<span class="${o.g ? 'mu' : ''} nw">${esc(r[k])}</span>`, ...o });
 const fresh = () => `<span class="mu sm nw">数据截至 ${asOf()}</span>`;
-const late = () => R.data === 'late' ? `<div class="al y">${ic('alert')}<span>12-29 的数据尚未更新，告警状态保持不变</span></div>` : '';
+const late = () => R.data === 'late' ? `<div class="al y">${ic('alert')}<span>数据更新延迟，当前截至 13:52，告警状态保持不变</span></div>` : '';
 const what = (r) => `${METRICS[r.metric].t} · ${r.range}${r.group === '全企业' ? '' : ` · 按${r.group}`}${r.fd && r.fv.length ? ` · ${r.fd}：${r.fv.join('、')}` : ''}`;
 const kinds = () => me().see.length > 1 ? [{ k: 'kind', t: '全部类别', o: me().see }] : [];
 
@@ -341,14 +344,14 @@ const kinds = () => me().see.length > 1 ? [{ k: 'kind', t: '全部类别', o: me
 const CH = {};
 function chart(id, c, obj, h = 220) { CH[id] = { c, obj, h }; return `<div class="viz" data-chart="${id}" style="height:${h}px;padding:0"></div>`; }
 function legend(c, obj) {
-  const v = series(c, obj), n = last();
-  if (c.range === '昨天') return `<div class="lgd"><span><i></i>${METRICS[c.metric].t}（每日） <b>${withU(c.metric, v[n])}</b></span></div>`;
+  const v = series(c, obj), n = upTo(c);
+  if (c.range !== '本月') return `<div class="lgd"><span><i></i>${METRICS[c.metric].t}（每日） <b>${withU(c.metric, v[n])}</b></span></div>`;
   return `<div class="lgd"><span><i></i>本月 <b>${withU(c.metric, v[n])}</b></span><span><i class="p"></i>上月 <b>${withU(c.metric, v[29])}</b></span></div>`;
 }
 function drawCharts() {
   document.querySelectorAll('[data-chart]').forEach((el) => {
     const o = CH[el.dataset.chart]; if (!o) return;
-    const { c, obj, h: H } = o, W = Math.max(280, el.clientWidth), v = series(c, obj), n = last(), month = c.range === '本月';
+    const { c, obj, h: H } = o, W = Math.max(280, el.clientWidth), v = series(c, obj), n = upTo(c), month = c.range === '本月';
     const now = month ? v.slice(30) : v.slice(n - 29), old = month ? v.slice(0, 30) : [], cnt = month ? 31 : 30;
     const lim = c.levels.filter((l) => l.val !== '' && !Number.isNaN(+l.val));
     const max = Math.max(...now, ...old, ...lim.map((l) => +l.val), 0.001) * 1.08, mag = 10 ** Math.floor(Math.log10(max)), step = [0.2, 0.25, 0.5, 1, 2, 2.5].map((k) => k * mag).find((s) => max / s <= 5), top = Math.ceil(max / step) * step;
@@ -413,7 +416,7 @@ function form() {
   const m = METRICS[E.metric], free = E.metric === 'cost';
   return `<div class="card"><div class="ch"><h2>监控指标</h2></div><div class="cb fm">
       ${fi('规则名称', `<input class="input" data-e="name" value="${esc(E.name)}" placeholder="例如：本月模型费用超限" ${dis()}>`, { req: 1 })}
-      <div class="f2">${fi('指标', `<select class="input" data-e="metric" aria-label="指标" ${dis()}>${me().see.map((k) => `<optgroup label="${k}">${Object.entries(METRICS).filter(([, x]) => x.kind === k).map(([i, x]) => `<option value="${i}" ${i === E.metric ? 'selected' : ''}>${x.t}（${x.u}）</option>`).join('')}</optgroup>`).join('')}</select>`)}${fi('时间范围', sel('range', ['本月', '昨天'], E.range, '时间范围'))}</div>
+      <div class="f2">${fi('指标', `<select class="input" data-e="metric" aria-label="指标" ${dis()}>${me().see.map((k) => `<optgroup label="${k}">${Object.entries(METRICS).filter(([, x]) => x.kind === k).map(([i, x]) => `<option value="${i}" ${i === E.metric ? 'selected' : ''}>${x.t}（${x.u}）</option>`).join('')}</optgroup>`).join('')}</select>`)}${fi('时间范围', sel('range', ['本月', '今天', '昨天'], E.range, '时间范围'))}</div>
       ${free ? `<div class="al y" style="margin:0">${ic('alert')}<span>${R.data === 'free' ? '全部模型' : FREE + ' '}未设置单价，费用按 0 计算</span>${me().edit ? '<a data-do="toast|打开智能平台的模型设置">设置单价</a>' : ''}</div>` : ''}
       <div class="f2">${fi('分组', `<select class="input" data-e="group" aria-label="分组" ${dis()}><option value="全企业">不分组</option>${opts(Object.keys(DIMS), E.group)}</select>`)}${fi('筛选', `<select class="input" data-e="fd" aria-label="筛选" ${dis()}><option value="">不筛选</option>${opts(Object.keys(DIMS), E.fd)}</select>`)}</div>
       ${E.fd ? fi(E.fd, chips(E.fv, 'fv', `选择${E.fd}`), { req: 1 }) : ''}
@@ -425,8 +428,8 @@ const states = () => objectsOf(E.group).map((obj) => { const v = series(E, obj).
 /* 发布以后新触发的对象：已经在响的不算 */
 const rising = () => { const old = findRule(E.id), on = old ? alertsOf(old).filter((a) => a.end === undefined).map((a) => a.obj) : []; return states().filter((x) => x.h >= 0 && !on.includes(x.obj)); };
 function preview() {
-  if (R.data === 'empty') return `<div class="card"><div class="ch"><h2>预览</h2></div><div class="empty">${ic('chart')}<div>暂无数据，每天凌晨更新</div></div></div>`;
-  const all = states(), on = all.filter((x) => x.h >= 0), obj = all.some((x) => x.obj === OBJ) ? OBJ : all[0].obj, v = series(E, obj), n = last();
+  if (R.data === 'empty') return `<div class="card"><div class="ch"><h2>预览</h2></div><div class="empty">${ic('chart')}<div>暂无数据</div></div></div>`;
+  const all = states(), on = all.filter((x) => x.h >= 0), obj = all.some((x) => x.obj === OBJ) ? OBJ : all[0].obj, v = series(E, obj), n = upTo(E);
   const reach = (l, a) => a.findIndex((q) => l.op === '大于' ? q > +l.val : q < +l.val), days = (l) => v.slice(n - 29).filter((q) => l.op === '大于' ? q > +l.val : q < +l.val).length;
   const lim = E.levels.filter((l) => l.val !== '');
   const past = E.range === '本月'
@@ -453,6 +456,7 @@ function problem() {
   if (RULES.some((r) => r.id !== E.id && r.name === E.name.trim())) return '规则名称已存在';
   if (E.fd && !E.fv.length) return `请选择${E.fd}`;
   if (E.levels.some((l) => l.val === '' || Number.isNaN(+l.val))) return '请填写触发条件的数值';
+  if (E.range === '今天' && E.levels.some((l) => l.op === '小于')) return '时间范围为「今天」时不支持「小于」，请选择「昨天」';
   if (E.levels.length > 1 && E.levels[0].lv === E.levels[1].lv) return '两个条件的级别不能相同';
   if (E.levels.some((l) => !l.to.length)) return '请为每个条件选择通知对象';
   const n = objectsOf(E.group).length; if (n > 200) return `当前分组有 ${n} 个对象，上限为 200 个，请添加筛选`;
@@ -460,7 +464,7 @@ function problem() {
 }
 function save(status) {
   const r = { ...E, name: E.name.trim() || '未命名规则', at: '2026-12-30', by: '林溪', status: status === 'draft' ? (E.status === '草稿' ? '草稿' : E.status) : '启用', draft: status === 'draft' && E.status !== '草稿' ? 1 : 0 };
-  if (E.id) RULES = RULES.map((x) => x.id === E.id ? (r.draft ? { ...x, draft: 1 } : r) : x); else RULES = [{ ...r, id: 'n' + Date.now(), since: last() }, ...RULES];
+  if (E.id) RULES = RULES.map((x) => x.id === E.id ? (r.draft ? { ...x, draft: 1 } : r) : x); else RULES = [{ ...r, id: 'n' + Date.now(), since: upTo(r) }, ...RULES];
   EID = ''; layer.innerHTML = ''; location.hash = '#/rules'; toast(status === 'draft' ? '草稿已保存' : '已发布');
 }
 
@@ -468,7 +472,7 @@ function save(status) {
 let KIND = '';
 const findRule = (id) => RULES.find((r) => r.id === id);
 const OV = {
-  alert: (id) => { const a = alerts().find((x) => x.id === id), r = a.r, sent = sentOf(a); return drawer(a.rule, `<div class="fm">${kv([['对象', esc(a.who)], ['状态', tag(a.status, AS[a.status]) + (a.status === '已静默' ? ` <span class="mu sm">至 ${SILENT[a.key]}</span>` : '')], ['级别', lvTag(a.lv)], [a.off ? '最后触发值' : '当前值', `<b>${withU(r.metric, a.val)}</b>`], ['触发条件', `${METRICS[r.metric].t}（${r.range}）${condT(r.metric, r.levels[a.h])}`], ['触发时间', a.at], ...(a.off ? [['恢复时间', `${a.off} <span class="mu sm">${a.why}</span>`]] : []), ['数据截至', '2026-' + dd(a.off ? a.end : last())]])}
+  alert: (id) => { const a = alerts().find((x) => x.id === id), r = a.r, sent = sentOf(a); return drawer(a.rule, `<div class="fm">${kv([['对象', esc(a.who)], ['状态', tag(a.status, AS[a.status]) + (a.status === '已静默' ? ` <span class="mu sm">至 ${SILENT[a.key]}</span>` : '')], ['级别', lvTag(a.lv)], [a.off ? '最后触发值' : '当前值', `<b>${withU(r.metric, a.val)}</b>`], ['触发条件', `${METRICS[r.metric].t}（${r.range}）${condT(r.metric, r.levels[a.h])}`], ['触发时间', a.at], ...(a.off ? [['恢复时间', `${a.off} <span class="mu sm">${a.why}</span>`]] : []), ['数据截至', a.off ? `2026-${a.off}` : asOf()]])}
       ${a.off ? '' : `<div class="st">走势</div><div>${legend(r, a.obj)}${chart('alert', r, a.obj, 200)}</div>`}
       <div class="st">通知记录</div>${mini([{ t: '时间', r: (x) => `<span class="mu nw">${x.t}</span>` }, { t: '类型', r: (x) => x.why }, { t: '接收对象', r: (x) => esc(x.to) }, { t: '结果', r: (x) => `${tag(x.s, x.s === '成功' ? 'g' : 'r')} ${x.w ? `<span class="mu sm">${x.w}</span>` : ''}` }, { t: '', c: 'ac', r: (x) => x.s === '失败' && me().edit ? '<button class="lk pri" data-do="toast|已重新发送">重新发送</button>' : '' }], sent.slice(0, 8), sent.length > 8 ? `<div class="pg"><span>共 ${sent.length} 条</span></div>` : '')}</div>`,
     btn('查看规则', { do: 'go|#/rules/' + r.id }) + (a.status === '触发中' ? btn('静默', { k: 'p', do: 'open|silence|' + a.id, w: 1 }) : a.status === '已静默' ? btn('取消静默', { do: 'wake|' + a.key, w: 1 }) : '')); },
@@ -502,12 +506,12 @@ const guide = () => `<div class="gd"><h1>业务告警 页面原型</h1><p>企业
     ['告警管理员', '费用、调用', '新建、编辑、发布、停用、删除、静默', '管理'], ['费用告警管理员', '费用', '同上，只限费用', '只在规则里选用，没有菜单'], ['告警查看者', '费用、调用', '只能看，按钮置灰', '没有菜单'], ['无权限', '没有', '提示联系企业管理员', '没有'],
   ])}
   <h2>没有放进来的</h2>${gt(['内容', '原因'], [
-    ['查询语句输入框', '企业不写 SQL。自由取数用报表平台'], ['邮件渠道', '邮件从平台的邮箱发出，开放给自助注册的企业会被用来发垃圾邮件'], ['告警次数统计、趋势看板', '统计用报表平台做'], ['超限后自动停用模型', '告警只通知。要拦截，在智能平台给 Key 设每月预算'], ['今天的数据', '第一期的数据截至昨天；第二期接上实时同步，时间范围里多一项「今天」'],
+    ['查询语句输入框', '企业不写 SQL。自由取数用报表平台'], ['邮件渠道', '邮件从平台的邮箱发出，开放给自助注册的企业会被用来发垃圾邮件'], ['告警次数统计、趋势看板', '统计用报表平台做'], ['超限后自动停用模型', '告警只通知。要拦截，在智能平台给 Key 设每月预算'], ['在对话里配告警', '以后做'], ['智能体运行、流程、知识库几类', '以后做，等数据平台把对应的表发布出来'],
   ])}</div>`;
 const NOTES = {
-  alerts: ['一行一个对象，例如部门费用超限时每个部门一行', '数据每天更新一次，右上角写明截至哪一天；没有按时更新时顶部才出现提醒，告警保持原状，不误报恢复', '没有「类型」列：这里全是业务告警，平台告警在运营中心'],
+  alerts: ['一行一个对象，例如部门费用超限时每个部门一行', '数据约 3 分钟更新一次，右上角写明截至几点；晚了 10 分钟以上顶部才出现提醒，告警保持原状，不误报恢复', '没有「类型」列：这里全是业务告警，平台告警在运营中心'],
   rules: ['只列出有权限查看的类别。直接打开没有权限的规则地址，提示「不存在」', '渠道被删、规则没人可通知时，直接在通知对象列标红，不转给平台', '每家企业最多 50 条（系统参数），用满后「新建规则」置灰。数据情形切到「10 倍」可以看到'],
-  edit: ['条件和通知放在同一行，对应「超过多少，告诉谁」；最多两档，警告和严重', '右侧全部按本企业已有的数据算，改一个数字马上更新，不用试运行', '发布前如果已经超出，会先说明将立即触发几条、发给谁', '两个人同时编辑，后发布的人会看到提示，不覆盖前一个人的修改', '一条规则最多 200 个对象。「10 倍」数据下打开「个人费用超限」点发布可以看到'],
+  edit: ['条件和通知放在同一行，对应「超过多少，告诉谁」；最多两档，警告和严重', '右侧全部按本企业已有的数据算，改一个数字马上更新，不用试运行', '发布前如果已经超出，会先说明将立即触发几条、发给谁', '两个人同时编辑，后发布的人会看到提示，不覆盖前一个人的修改', '时间范围选「今天」时不能配「小于」：今天的数从零开始涨，零点一过就会响', '时间范围选「今天」时，调用满 20 次才判断失败率和平均耗时，避免早上头几次就误报', '一条规则最多 200 个对象。「10 倍」数据下打开「个人费用超限」点发布可以看到'],
   channels: ['机器人在消息服务里创建，所属应用选监控告警；这里只选用，不填凭据', '群机器人支持钉钉、企业微信、飞书；个人目前只有钉钉'],
 };
 
