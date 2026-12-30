@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>在对话里配告警 方案设计</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --head: #f6f8fa;
+    --accent: #0969da; --ok: #1a7f37; --ok-bg: #dafbe1; --warn: #9a6700; --warn-bg: #fff8c5;
+    --bad: #cf222e; --bad-bg: #ffebe9; --code-bg: #f6f8fa;
+    --b1: #ddf4ff; --b1d: #54aeff; --b2: #fbefff; --b2d: #c297ff; --b3: #dafbe1; --b3d: #4ac26b;
+    --b4: #fff8c5; --b4d: #d4a72c; --b5: #ffebe9; --b5d: #ff8182;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --head: #151b23;
+      --accent: #4493f8; --ok: #3fb950; --ok-bg: #12261e; --warn: #d29922; --warn-bg: #2b2111;
+      --bad: #f85149; --bad-bg: #2d1214; --code-bg: #151b23;
+      --b1: #12263f; --b1d: #1f6feb; --b2: #271a36; --b2d: #8957e5; --b3: #12261e; --b3d: #2ea043;
+      --b4: #2b2111; --b4d: #9e6a03; --b5: #2d1214; --b5d: #da3633;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px; background: var(--bg); color: var(--fg);
+         font: 14px/1.75 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 44px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  h3 { font-size: 15.5px; margin: 24px 0 8px; }
+  h4 { font-size: 14px; margin: 18px 0 6px; }
+  a { color: var(--accent); }
+  .sub { color: var(--muted); margin: 0 0 14px; }
+  code { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; }
+  th, td { border: 1px solid var(--border); padding: 7px 10px; vertical-align: top; text-align: left; }
+  th { background: var(--head); white-space: nowrap; }
+  td.c { text-align: center; }
+  tr.hl td { background: var(--ok-bg); }
+  tr.miss td { background: var(--bad-bg); }
+  .tag { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 12px; font-weight: 600; border: 1px solid; white-space: nowrap; }
+  .tag.ok { color: var(--ok); background: var(--ok-bg); border-color: var(--ok); }
+  .tag.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn); }
+  .toc { columns: 2; padding-left: 18px; }
+  .fig { border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow-x: auto; margin: 10px 0 6px; }
+  .cap { color: var(--muted); font-size: 12.5px; margin: 0 0 16px; text-align: center; }
+  svg text { fill: var(--fg); font-size: 12px; font-family: -apple-system, "PingFang SC", sans-serif; }
+  svg .s { font-size: 11px; fill: var(--muted); }
+  svg .b { font-weight: 600; }
+  svg .c1 { fill: var(--b1); stroke: var(--b1d); } svg .c2 { fill: var(--b2); stroke: var(--b2d); }
+  svg .c3 { fill: var(--b3); stroke: var(--b3d); } svg .c4 { fill: var(--b4); stroke: var(--b4d); }
+  svg .c5 { fill: var(--b5); stroke: var(--b5d); }
+  svg .inner { fill: var(--bg); stroke: var(--border); }
+  svg .ln { stroke: var(--fg); stroke-width: 1.3; fill: none; }
+  svg .no { stroke: var(--bad); stroke-width: 1.3; fill: none; stroke-dasharray: 5 4; }
+  svg .life { stroke: var(--border); stroke-width: 1.2; stroke-dasharray: 4 4; fill: none; }
+  svg .dash { stroke-dasharray: 5 4; }
+  svg .frame { fill: none; stroke: var(--muted); stroke-dasharray: 5 4; }
+  svg .halo { paint-order: stroke; stroke: var(--bg); stroke-width: 5px; stroke-linejoin: round; }
+  svg .dot { fill: var(--accent); }
+  svg .arw { fill: var(--fg); }
+  svg .bad { fill: var(--bad); }
+  svg .ok { fill: var(--ok); }
+  .ok { color: var(--ok); } .bad { color: var(--bad); } .muted { color: var(--muted); }
+  svg .c6 { fill: #fce7f3; stroke: #db2777; }
+  @media (prefers-color-scheme: dark) { svg .c6 { fill: #4a1f38; stroke: #f472b6; } }
+  blockquote { margin: 10px 0 14px; padding: 8px 14px; border-left: 3px solid var(--border); background: var(--code-bg); }
+  svg .data { stroke: var(--accent); stroke-width: 1.4; fill: none; stroke-linejoin: round; }
+  svg .grid { stroke: var(--border); stroke-width: 1; }
+  svg .lim { stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 5 4; }
+  svg .pick { stroke: var(--bad); stroke-width: 1.6; }
+  svg .hit { fill: var(--bad); stroke: var(--bg); stroke-width: 2; }
+  svg .m { font: 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="arw" d="M0,0 L8,4 L0,8 z"/></marker>
+</defs></svg>
+<main>
+<h1>在对话里配告警 方案设计</h1>
+<p class="sub">日期：2026-12-30 · 范围：平台运维在智能平台的对话里，通过技能和 MCP 工具新建、修改、发布、停用监控告警的业务告警规则；以及监控告警、运营中心要补的能力 · 状态：<span class="tag warn">待改写，还没有写代码</span>。这里写的只是平台运维这一边；企业自己配告警，先看<a href="monitoring-tenant-design.html" target="_blank" rel="noopener">监控告警按企业隔离</a>，那份定下来以后，本文按它改写 · 监控告警的整体设计：<a href="observability-design.html#s6" target="_blank" rel="noopener">observability-design.html</a> 第 6 节</p>
+
+<ol class="toc" start="0">
+  <li><a href="#s0">方案概览</a></li>
+  <li><a href="#s1">背景与目标</a></li>
+  <li><a href="#s2">先认识几个词</a></li>
+  <li><a href="#s3">技能和工具</a></li>
+  <li><a href="#s4">一次完整的过程</a></li>
+  <li><a href="#s5">从一句话到一条规则</a></li>
+  <li><a href="#s6">怎么把规则交给监控告警</a></li>
+  <li><a href="#s7">发布和停用</a></li>
+  <li><a href="#s8">权限和确认</a></li>
+  <li><a href="#s9">出错和重启</a></li>
+  <li><a href="#s10">哪些智能体能用</a></li>
+  <li><a href="#s11">页面</a></li>
+  <li><a href="#s12">涉及的系统</a></li>
+  <li><a href="#s13">第一期</a></li>
+</ol>
+
+<h2 id="s0">0. 方案概览</h2>
+<p>一句话：<b>用户在对话里说想盯什么，智能体找到对应的数，拿过去 7 天试出合适的阈值，建好告警规则；用户说了发布才生效。能不能做由运营中心判断，规则合不合格由监控告警判断。</b></p>
+<p>打个比方：像请一位值班老手帮忙装警报器。技能是老手的经验，知道该盯哪里、定多高才不会天天乱响；工具是监控告警的办事窗口，查数、试算、存档、上线。老手拿的是用户本人的工牌，用户自己办不了的事，老手也办不了。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 392" width="100%" role="img" aria-label="方案总览">
+  <rect x="16" y="112" width="150" height="84" rx="7" class="c3"/>
+  <text x="91.0" y="140.0" text-anchor="middle" class="b">用户</text>
+  <text x="91.0" y="158.0" text-anchor="middle" class="s">说想盯什么</text>
+  <text x="91.0" y="176.0" text-anchor="middle" class="s">看结果</text>
+  <rect x="232" y="34" width="210" height="232" rx="7" class="c2"/>
+  <text x="337.0" y="58" text-anchor="middle" class="b">智能体</text>
+  <rect x="248" y="72" width="178" height="80" rx="7" class="inner"/>
+  <text x="337.0" y="98.0" text-anchor="middle" class="b">技能「监控告警」</text>
+  <text x="337.0" y="116.0" text-anchor="middle" class="s">问什么、盯哪个数</text>
+  <text x="337.0" y="134.0" text-anchor="middle" class="s">阈值怎么定</text>
+  <rect x="248" y="168" width="178" height="80" rx="7" class="inner"/>
+  <text x="337.0" y="194.0" text-anchor="middle" class="b">工具</text>
+  <text x="337.0" y="212.0" text-anchor="middle" class="s">查找、看指标、试运行</text>
+  <text x="337.0" y="230.0" text-anchor="middle" class="s">新建、改、发布</text>
+  <rect x="508" y="168" width="118" height="80" rx="7" class="c4"/>
+  <text x="567.0" y="203.0" text-anchor="middle" class="b">MCP 网关</text>
+  <text x="567.0" y="221.0" text-anchor="middle" class="s">认出是谁</text>
+  <rect x="692" y="168" width="130" height="80" rx="7" class="c4"/>
+  <text x="757.0" y="194.0" text-anchor="middle" class="b">运营中心</text>
+  <text x="757.0" y="212.0" text-anchor="middle" class="s">能不能做</text>
+  <text x="757.0" y="230.0" text-anchor="middle" class="s">留下操作记录</text>
+  <rect x="888" y="34" width="176" height="232" rx="7" class="c1"/>
+  <text x="976.0" y="58" text-anchor="middle" class="b">监控告警</text>
+  <rect x="902" y="68" width="148" height="46" rx="7" class="inner"/>
+  <text x="976.0" y="86.0" text-anchor="middle" class="b">规则</text>
+  <text x="976.0" y="104.0" text-anchor="middle" class="s">检查、存草稿</text>
+  <rect x="902" y="124" width="148" height="46" rx="7" class="inner"/>
+  <text x="976.0" y="151.0" text-anchor="middle" class="b">发布</text>
+  <rect x="902" y="184" width="148" height="64" rx="7" class="inner"/>
+  <text x="976.0" y="202.0" text-anchor="middle" class="b">网页</text>
+  <text x="976.0" y="220.0" text-anchor="middle" class="s">看规则、试运行</text>
+  <text x="976.0" y="238.0" text-anchor="middle" class="s">接着改</text>
+  <rect x="888" y="326" width="176" height="52" rx="7" class="c5"/>
+  <text x="976.0" y="347.0" text-anchor="middle" class="b">指标库</text>
+  <text x="976.0" y="365.0" text-anchor="middle" class="s">真正算「超没超」</text>
+  <rect x="692" y="326" width="130" height="52" rx="7" class="c3"/>
+  <text x="757.0" y="347.0" text-anchor="middle" class="b">用户中心</text>
+  <text x="757.0" y="365.0" text-anchor="middle" class="s">这个人是什么级别</text>
+  <line x1="166" y1="140" x2="228" y2="140" class="ln" marker-end="url(#ar)"/>
+  <text x="197" y="133" text-anchor="middle" class="s">说要求</text>
+  <line x1="232" y1="172" x2="170" y2="172" class="ln dash" marker-end="url(#ar)"/>
+  <text x="201" y="189" text-anchor="middle" class="s">结果、链接</text>
+  <line x1="426" y1="208" x2="504" y2="208" class="ln" marker-end="url(#ar)"/>
+  <text x="466" y="201" text-anchor="middle" class="s halo">本人身份</text>
+  <line x1="626" y1="208" x2="688" y2="208" class="ln" marker-end="url(#ar)"/>
+  <path d="M822,208 H852 V120 H884" class="ln" marker-end="url(#ar)"/>
+  <line x1="757" y1="248" x2="757" y2="322" class="ln" marker-end="url(#ar)"/>
+  <line x1="976" y1="266" x2="976" y2="322" class="ln" marker-end="url(#ar)"/>
+  <path d="M91,196 V304 H870 V226 H898" class="ln" marker-end="url(#ar)"/>
+  <text x="330" y="297" text-anchor="middle" class="s halo">用浏览器打开链接</text>
+</svg>
+</div>
+<p class="cap">图 1　技能管「怎么想」，工具管「怎么办」；能不能做由运营中心判断，规则合不合格由监控告警判断</p>
+<table>
+  <tr><th>要定的事</th><th>做法</th><th>为什么</th></tr>
+  <tr><td>技能和工具怎么分工</td><td>技能只写方法：先问什么、盯哪个数、阈值怎么定。规则、检查、发布都在监控告警</td><td>和「在对话里建流程」是同一个办法。规则放在监控告警，页面和对话用的才是同一套</td></tr>
+  <tr><td>阈值从哪来</td><td>先拿过去 7 天的数试算，看会响几次，再给建议。不凭感觉写一个数</td><td>告警没人看，多半是因为天天乱响。会响几次，看数就知道，不用等上线以后才发现</td></tr>
+  <tr><td>查询由谁写</td><td>智能体写，用户核对结果：现在是多少，上次出事那一段对不对得上</td><td>用户不一定会写 PromQL，但一定知道昨天下午慢过（5.4）</td></tr>
+  <tr><td>查不到数怎么办</td><td>当成问题处理，不当成「没有超」</td><td>查询写错了也查不到数。这样的规则发布以后永远不响，比没有还糟（5.3）</td></tr>
+  <tr><td>谁来判断能不能做</td><td>工具经过运营中心，用本人的身份</td><td>监控告警没有自己的账号，一直由运营中心认人、判权限、留记录。工具走同一条路，权限只有一份</td></tr>
+  <tr><td>什么时候要用户点头</td><td>发布、停用、启用，用户明确说了才做</td><td>草稿不影响任何人；这三样会让别人收到消息，或者收不到消息</td></tr>
+  <tr><td>哪些企业看得到</td><td>只有平台企业。技能不放进技能市场</td><td>监控告警只给平台运维用，别的企业装了也用不了</td></tr>
+</table>
+<h2 id="s1">1. 背景与目标</h2>
+<p>在页面上配一条告警规则，要写一段查询，说清哪些列是维度、哪些是值，写条件，选发给谁。点按钮不难，难的是三件事：不知道平台有哪些数可以盯，不会写查询，不知道阈值定多少。这三件事智能体都帮得上：它能去查有哪些数，能写查询，能拿过去的数一个个试。</p>
+<h3>目标</h3>
+<ul>
+  <li>平台运维说一句话，就能得到一条试过的告警规则草稿，并知道它过去 7 天会响几次。</li>
+  <li>建好以后接着说就能改，也能在页面上改，两边看到的是同一份。</li>
+  <li>不离开对话就能发布、停用，并且知道有没有真的生效。</li>
+</ul>
+<h3>不做</h3>
+<table>
+  <tr><th>不做</th><th>为什么</th></tr>
+  <tr><td>智能体自己决定加告警、改阈值</td><td>告警要有人去处理，加不加由人决定</td></tr>
+  <tr><td>改系统告警</td><td>系统告警盯平台自己坏没坏，跟着部署走，页面上也只能看。监控告警自己坏了，它照样要响</td></tr>
+  <tr><td>新建通知渠道、机器人</td><td>机器人的凭据在消息服务里管，渠道会被很多规则共用。没有合适的渠道时说明缺什么，附上页面的链接</td></tr>
+  <tr><td>删除规则</td><td>删了连历史版本一起没了，不能恢复，次数也少。先停用，要删到页面上删</td></tr>
+  <tr><td>告警响了自动重启、自动停用</td><td>监控告警只提醒，不动手。这是另一类事，要单独设计</td></tr>
+  <tr><td>给别的企业用</td><td>一条查询看得到所有服务的数。企业想盯自己的业务数据，是报表平台的事</td></tr>
+</table>
+<h2 id="s2">2. 先认识几个词</h2>
+<table>
+  <tr><th>词</th><th>意思</th><th>例子</th></tr>
+  <tr><td>指标</td><td>系统一直在记的一个数，每 30 秒取一次</td><td>登录请求用了多久；数据库连接用了几个</td></tr>
+  <tr><td>标签</td><td>把同一个指标分开看的办法</td><td>同样是「请求耗时」，按服务分、按接口分</td></tr>
+  <tr><td>指标库</td><td>存指标、算「超没超」的地方，用的是开源的 Prometheus，最多留 15 天</td><td>过去 7 天登录有多慢，问它</td></tr>
+  <tr><td>PromQL</td><td>向指标库要数用的写法</td><td>图 4 左边那一段</td></tr>
+  <tr><td>阈值</td><td>超过多少算有事</td><td>2 秒</td></tr>
+  <tr><td>持续时间</td><td>超了多久才响，用来挡掉一闪而过的</td><td>持续 5 分钟：慢了 1 分钟又好了，不响</td></tr>
+  <tr><td>维度、对象</td><td>维度是按什么分开算；分出来的每一个是一个对象，各响各的</td><td>按服务分：用户中心、知识库是两个对象</td></tr>
+  <tr><td>告警规则</td><td>盯什么、多少算超、发给谁，三样合在一起</td><td>「登录变慢」</td></tr>
+  <tr><td>系统告警、业务告警</td><td>系统告警是平台自带的，只能看；业务告警是自己建的，本文说的都是它</td><td>「磁盘快满」是系统告警</td></tr>
+  <tr><td>通知渠道</td><td>告警发到哪里：群机器人、个人、邮件</td><td>研发群</td></tr>
+  <tr><td>草稿、发布</td><td>改的都是草稿；发布以后指标库才开始算</td><td>草稿改了两遍，发布成第 1 版</td></tr>
+  <tr><td>试运行</td><td>拿查询和条件现在算一遍，再拿过去 7 天算一遍，不保存、不通知任何人</td><td>现在 0.4 秒，7 天里会响 3 次</td></tr>
+  <tr><td>运营中心</td><td>平台运维用的后台，监控告警的页面也经过它</td><td>权限分三级：只读、读写、Owner</td></tr>
+</table>
+<p>技能、工具、MCP 网关、审批模式的意思，见 <a href="teamflow-chat-design.html#s2" target="_blank" rel="noopener">在对话里建流程</a> 第 2 章。</p>
+<h2 id="s3">3. 技能和工具</h2>
+<h3>3.1 各管什么</h3>
+<table>
+  <tr><th></th><th>管什么</th><th>不管什么</th></tr>
+  <tr><td>技能</td><td>什么时候该用；先问什么；盯哪个数、阈值怎么定、发给谁、多急；做不到的怎么说；最后告诉用户什么</td><td>不写有哪些指标，也不写权限和限制。这些会变，用的时候问工具</td></tr>
+  <tr><td>工具</td><td>一个工具对应用户能看懂的一个动作。返回里写明做成了没有、还有什么问题、链接在哪</td><td>不替用户做主：没说发布就只到草稿</td></tr>
+  <tr><td>监控告警</td><td>规则合不合格，怎么试算、保存、发布，怎么防止互相覆盖</td><td>不关心对方是页面还是智能体</td></tr>
+  <tr><td>运营中心</td><td>这个人能不能做，留下操作记录</td><td>不关心规则的内容</td></tr>
+</table>
+<p>技能分两份：主说明很短，写按什么顺序做、怎么处理结果；怎么挑数、怎么定阈值单独一份，新建、改规则时才读。</p>
+<h3>3.2 八个工具</h3>
+<table>
+  <tr><th>工具</th><th>做什么</th><th>改东西吗</th></tr>
+  <tr><td>查找</td><td>按关键词找规则（系统告警也列出来，注明只能看）和通知渠道；说明我能做什么</td><td>不改</td></tr>
+  <tr><td>看指标</td><td>按关键词找平台有哪些数：是什么意思、是累计的还是当前的、能按什么分开看、每种标签有哪些值</td><td>不改</td></tr>
+  <tr><td>读规则</td><td>一条规则的全部内容、草稿和已发布的差别、最近响过几次；正在发布的，可以等到有结果再返回</td><td>不改</td></tr>
+  <tr><td>试运行</td><td>算一段查询，可以带几个候选条件：现在是多少，过去 7 天是什么样，每个条件会响几次，对方会收到什么</td><td>不改，不通知任何人</td></tr>
+  <tr><td>新建规则</td><td>一次写好全部内容，存成草稿，同时试运行一遍</td><td>只改草稿</td></tr>
+  <tr><td>改规则</td><td>只写要改的部分，存成草稿，同时试运行一遍</td><td>只改草稿</td></tr>
+  <tr><td>发布规则</td><td>把用户看过的那一版草稿交给指标库</td><td>以后会通知别人</td></tr>
+  <tr><td>启停规则</td><td>停用一条正在用的，或启用一条停用的</td><td>停用以后不再通知；正在响的一起结束</td></tr>
+</table>
+<p>「看指标」是页面上没有的能力，专为智能体加：不知道有哪些数，就只能猜名称。新的服务、新的指标加进来，指标库里有了，这里就查得到，技能不用跟着改。</p>
+<h3>3.3 工具怎么带上</h3>
+<p>智能体启用「监控告警」技能，八个工具就自动带上，和 Wiki、AI TeamFlow 一样，只多一条配置。技能只发布给平台企业，不放进技能市场：别的企业看不到它。</p>
+<h2 id="s4">4. 一次完整的过程</h2>
+<p>平台运维李然收到反馈，说登录有时候很慢。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 968" width="100%" role="img" aria-label="从一句话到规则生效">
+  <line x1="107.0" y1="62" x2="107.0" y2="962" class="life"/>
+  <line x1="540.0" y1="62" x2="540.0" y2="962" class="life"/>
+  <line x1="973.0" y1="62" x2="973.0" y2="962" class="life"/>
+  <rect x="12.0" y="14" width="190" height="48" rx="7" class="c3"/>
+  <text x="107.0" y="33.0" text-anchor="middle" class="b">用户</text>
+  <text x="107.0" y="51.0" text-anchor="middle" class="s">平台运维</text>
+  <rect x="445.0" y="14" width="190" height="48" rx="7" class="c2"/>
+  <text x="540.0" y="33.0" text-anchor="middle" class="b">智能体</text>
+  <text x="540.0" y="51.0" text-anchor="middle" class="s">启用了技能</text>
+  <rect x="878.0" y="14" width="190" height="48" rx="7" class="c1"/>
+  <text x="973.0" y="33.0" text-anchor="middle" class="b">监控告警</text>
+  <text x="973.0" y="51.0" text-anchor="middle" class="s">经 MCP 网关、运营中心</text>
+  <line x1="8" y1="92" x2="1072" y2="92" class="life"/>
+  <text x="12" y="109" text-anchor="start" class="b">① 弄清楚盯什么</text>
+  <line x1="112.0" y1="140" x2="535.0" y2="140" class="ln" marker-end="url(#ar)"/>
+  <text x="323.5" y="133" text-anchor="middle" class="s halo">登录有时候很慢，昨天下午就慢过。再慢的时候告诉我们</text>
+  <line x1="545.0" y1="176" x2="968.0" y2="176" class="ln" marker-end="url(#ar)"/>
+  <text x="756.5" y="169" text-anchor="middle" class="s halo">查找：和登录、变慢有关的规则</text>
+  <line x1="968.0" y1="212" x2="545.0" y2="212" class="ln dash" marker-end="url(#ar)"/>
+  <text x="756.5" y="205" text-anchor="middle" class="s halo">系统告警「请求变慢」：看整个服务，不单看登录</text>
+  <line x1="545.0" y1="248" x2="968.0" y2="248" class="ln" marker-end="url(#ar)"/>
+  <text x="756.5" y="241" text-anchor="middle" class="s halo">看指标：有没有每个接口的耗时</text>
+  <line x1="968.0" y1="284" x2="545.0" y2="284" class="ln dash" marker-end="url(#ar)"/>
+  <text x="756.5" y="277" text-anchor="middle" class="s halo">有，能只挑出登录这一个接口</text>
+  <line x1="8" y1="320" x2="1072" y2="320" class="life"/>
+  <text x="12" y="337" text-anchor="start" class="b">② 用过去 7 天的数定阈值</text>
+  <line x1="545.0" y1="368" x2="968.0" y2="368" class="ln" marker-end="url(#ar)"/>
+  <text x="756.5" y="361" text-anchor="middle" class="s halo">试运行：登录的耗时，试 1 秒、2 秒、4 秒</text>
+  <line x1="968.0" y1="404" x2="545.0" y2="404" class="ln dash" marker-end="url(#ar)"/>
+  <text x="756.5" y="397" text-anchor="middle" class="s halo">现在 0.4 秒，最高 4.6 秒；三个阈值各会响 19、3、1 次</text>
+  <line x1="535.0" y1="440" x2="112.0" y2="440" class="ln dash" marker-end="url(#ar)"/>
+  <text x="323.5" y="433" text-anchor="middle" class="s halo">昨天 14:05 到 15:00 确实慢。建议 2 秒，7 天里会响 3 次</text>
+  <line x1="112.0" y1="476" x2="535.0" y2="476" class="ln" marker-end="url(#ar)"/>
+  <text x="323.5" y="469" text-anchor="middle" class="s halo">可以，发到研发群</text>
+  <line x1="8" y1="512" x2="1072" y2="512" class="life"/>
+  <text x="12" y="529" text-anchor="start" class="b">③ 建草稿</text>
+  <line x1="545.0" y1="560" x2="968.0" y2="560" class="ln" marker-end="url(#ar)"/>
+  <text x="756.5" y="553" text-anchor="middle" class="s halo">新建规则「登录变慢」</text>
+  <path d="M973.0,586 h-26 v18 h24" class="ln" marker-end="url(#ar)"/>
+  <text x="939.0" y="599" text-anchor="end" class="s halo">检查写法，试运行，存成草稿</text>
+  <line x1="968.0" y1="632" x2="545.0" y2="632" class="ln dash" marker-end="url(#ar)"/>
+  <text x="756.5" y="625" text-anchor="middle" class="s halo">已建好，没有问题；现在发布不会马上响</text>
+  <line x1="535.0" y1="668" x2="112.0" y2="668" class="ln dash" marker-end="url(#ar)"/>
+  <text x="323.5" y="661" text-anchor="middle" class="s halo">盯什么、多少算超、发给谁，哪几处是我先定的，附链接</text>
+  <line x1="8" y1="704" x2="1072" y2="704" class="life"/>
+  <text x="12" y="721" text-anchor="start" class="b">④ 发布</text>
+  <line x1="112.0" y1="752" x2="535.0" y2="752" class="ln" marker-end="url(#ar)"/>
+  <text x="323.5" y="745" text-anchor="middle" class="s halo">发布吧</text>
+  <line x1="545.0" y1="788" x2="968.0" y2="788" class="ln" marker-end="url(#ar)"/>
+  <text x="756.5" y="781" text-anchor="middle" class="s halo">发布规则：用户看过的那一版</text>
+  <line x1="968.0" y1="824" x2="545.0" y2="824" class="ln dash" marker-end="url(#ar)"/>
+  <text x="756.5" y="817" text-anchor="middle" class="s halo">已提交，等指标库换上</text>
+  <line x1="545.0" y1="860" x2="968.0" y2="860" class="ln" marker-end="url(#ar)"/>
+  <text x="756.5" y="853" text-anchor="middle" class="s halo">读规则：等到有结果</text>
+  <line x1="968.0" y1="896" x2="545.0" y2="896" class="ln dash" marker-end="url(#ar)"/>
+  <text x="756.5" y="889" text-anchor="middle" class="s halo">已生效，第 1 版</text>
+  <line x1="535.0" y1="932" x2="112.0" y2="932" class="ln dash" marker-end="url(#ar)"/>
+  <text x="323.5" y="925" text-anchor="middle" class="s halo">已生效；下次登录变慢，研发群会收到</text>
+</svg>
+</div>
+<p class="cap">图 2　每一段都可以停下，下次接着做（数字是举例）</p>
+<p>为什么系统告警「请求变慢」没有响：它看的是一个服务的全部请求，最慢的 5% 超过 2 秒才响。用户中心 10 分钟里有 2,000 次请求，登录只占 40 次。就算 40 次登录全慢了，也只有 2%，不到 5%。所以要给登录单独建一条。智能体要能说出这个差别，用户才知道是该新建，还是现成的就够用。</p>
+<h2 id="s5">5. 从一句话到一条规则</h2>
+<h3>5.1 先弄清四件事</h3>
+<table>
+  <tr><th>要弄清的</th><th>从哪来</th><th>没说时怎么办</th></tr>
+  <tr><td>盯什么</td><td>用户的话。说的是感受（「登录慢」），要换成平台有的数（「登录请求的耗时」）</td><td>对得上几个数时问一次，给出选项</td></tr>
+  <tr><td>多少算超</td><td>用户给的数，或者过去 7 天试出来的</td><td>试运行后给一个建议，写明会响几次</td></tr>
+  <tr><td>发给谁</td><td>用户的话，在现有的通知渠道里找</td><td>必须问，不替用户选一个群</td></tr>
+  <tr><td>多急</td><td>用户现在就受影响的是「严重」，今天处理就行的是「警告」</td><td>先定成「警告」，并告诉用户</td></tr>
+</table>
+<p>提问的规矩和建流程一样：能看出来的不问，要问就一次问完。能从数据里看出来的，先查再问，例如先试运行，再问「2 秒可以吗」，而不是一上来就问「阈值定多少」。</p>
+<h3>5.2 盯哪个数</h3>
+<p>先查有没有现成的：系统告警已经管了的，不再建一条；已经有相近的业务告警，先问是改它还是另建一条。确实要新建的，按下面挑：</p>
+<table>
+  <tr><th>规则</th><th>例子</th></tr>
+  <tr><td>盯用户感觉得到的，不盯可能的原因</td><td>盯「登录慢」，不盯「CPU 高」。CPU 高的时候登录不一定慢，登录慢也不一定是 CPU 的事</td></tr>
+  <tr><td>用比例时，要加上最少多少次</td><td>凌晨 3 个请求失败 2 个，是 67%，多半是一个人连点了两次。所以是「超过 5%，而且不少于 10 次」</td></tr>
+  <tr><td>一直往上加的数，看一段时间里涨了多少</td><td>「失败总次数」从启动加到现在，迟早会超过任何阈值；要看「最近 5 分钟失败了几次」</td></tr>
+  <tr><td>快用完的，看占上限的几成</td><td>数据库连接用了 45 个是多还是少，要看上限是 50 还是 200</td></tr>
+  <tr><td>分开算的个数要有限</td><td>按服务、按接口分可以；按人、按会话分会有几万个对象，不这样建</td></tr>
+</table>
+<h3>5.3 阈值怎么定</h3>
+<p>把过去 7 天的数每 5 分钟取一个点，共 2,016 个点，从头到尾走一遍：<b>连着超过阈值、并且够了持续时间，算响一次</b>；回到阈值以下再超，算下一次。登录这个例子持续时间定 5 分钟，三个候选阈值试下来：</p>
+<div class="fig">
+<svg viewBox="0 0 1080 282" width="100%" role="img" aria-label="登录请求最近 7 天的耗时和三个候选阈值">
+  <line x1="60" y1="250.0" x2="960" y2="250.0" class="grid"/>
+  <text x="52" y="254.0" text-anchor="end" class="s">0 秒</text>
+  <line x1="60" y1="204.0" x2="960" y2="204.0" class="grid"/>
+  <text x="52" y="208.0" text-anchor="end" class="s">1 秒</text>
+  <line x1="60" y1="158.0" x2="960" y2="158.0" class="grid"/>
+  <text x="52" y="162.0" text-anchor="end" class="s">2 秒</text>
+  <line x1="60" y1="112.0" x2="960" y2="112.0" class="grid"/>
+  <text x="52" y="116.0" text-anchor="end" class="s">3 秒</text>
+  <line x1="60" y1="66.0" x2="960" y2="66.0" class="grid"/>
+  <text x="52" y="70.0" text-anchor="end" class="s">4 秒</text>
+  <line x1="60" y1="20.0" x2="960" y2="20.0" class="grid"/>
+  <text x="52" y="24.0" text-anchor="end" class="s">5 秒</text>
+  <text x="124.3" y="270" text-anchor="middle" class="s">6 天前</text>
+  <text x="252.9" y="270" text-anchor="middle" class="s">5 天前</text>
+  <text x="381.4" y="270" text-anchor="middle" class="s">4 天前</text>
+  <text x="510.0" y="270" text-anchor="middle" class="s">3 天前</text>
+  <text x="638.6" y="270" text-anchor="middle" class="s">前天</text>
+  <text x="767.1" y="270" text-anchor="middle" class="s">昨天</text>
+  <text x="895.7" y="270" text-anchor="middle" class="s">今天</text>
+  <path d="M60.0,231.8 L61.3,232.4 L62.7,232.5 L64.0,232.8 L65.4,231.0 L66.7,230.5 L68.0,230.3 L69.4,230.9 L70.7,233.4 L72.1,231.1 L73.4,231.9 L74.7,233.9 L76.1,231.7 L77.4,232.1 L78.8,231.2 L80.1,230.8 L81.4,230.3 L82.8,231.3 L84.1,232.6 L85.4,231.3 L86.8,230.8 L88.1,232.1 L89.5,230.5 L90.8,231.6 L92.1,230.3 L93.5,231.7 L94.8,232.7 L96.2,231.3 L97.5,233.0 L98.8,230.8 L100.2,230.8 L101.5,230.8 L102.9,230.2 L104.2,233.2 L105.5,231.2 L106.9,231.6 L108.2,228.8 L109.6,204.8 L110.9,177.1 L112.2,204.8 L113.6,230.1 L114.9,228.8 L116.2,229.7 L117.6,228.8 L118.9,191.9 L120.3,184.2 L121.6,222.0 L122.9,225.5 L124.3,227.8 L125.6,228.2 L127.0,225.9 L128.3,225.2 L129.6,227.0 L131.0,224.9 L132.3,227.6 L133.7,225.7 L135.0,225.6 L136.3,224.8 L137.7,225.6 L139.0,227.0 L140.4,228.2 L141.7,225.2 L143.0,210.3 L144.4,188.2 L145.7,210.3 L147.1,226.1 L148.4,226.8 L149.7,226.6 L151.1,227.5 L152.4,227.6 L153.8,227.0 L155.1,227.4 L156.4,228.1 L157.8,228.7 L159.1,228.2 L160.4,230.5 L161.8,228.9 L163.1,229.4 L164.5,230.3 L165.8,232.0 L167.1,232.9 L168.5,230.6 L169.8,230.7 L171.2,230.6 L172.5,232.4 L173.8,231.1 L175.2,231.5 L176.5,232.3 L177.9,231.2 L179.2,232.2 L180.5,231.3 L181.9,230.6 L183.2,232.0 L184.6,231.6 L185.9,230.5 L187.2,230.5 L188.6,230.5 L189.9,232.8 L191.2,233.7 L192.6,230.7 L193.9,231.5 L195.3,230.4 L196.6,230.4 L197.9,230.3 L199.3,232.4 L200.6,233.3 L202.0,231.5 L203.3,232.8 L204.6,231.9 L206.0,230.3 L207.3,233.6 L208.7,231.2 L210.0,230.6 L211.3,230.6 L212.7,231.6 L214.0,231.7 L215.4,230.5 L216.7,230.9 L218.0,230.9 L219.4,230.6 L220.7,232.4 L222.1,233.7 L223.4,233.4 L224.7,231.3 L226.1,232.5 L227.4,233.7 L228.8,231.4 L230.1,230.5 L231.4,231.1 L232.8,230.6 L234.1,229.5 L235.4,229.9 L236.8,231.5 L238.1,229.4 L239.5,228.9 L240.8,192.6 L242.1,185.0 L243.5,222.2 L244.8,226.8 L246.2,226.6 L247.5,229.2 L248.8,228.2 L250.2,228.0 L251.5,228.3 L252.9,228.5 L254.2,227.1 L255.5,226.3 L256.9,225.5 L258.2,225.0 L259.6,225.5 L260.9,225.2 L262.2,210.2 L263.6,149.7 L264.9,125.8 L266.2,149.7 L267.6,210.2 L268.9,225.7 L270.3,226.5 L271.6,226.1 L272.9,226.4 L274.3,226.8 L275.6,229.1 L277.0,227.1 L278.3,191.7 L279.6,183.9 L281.0,222.0 L282.3,228.2 L283.7,229.2 L285.0,229.2 L286.3,229.2 L287.7,230.3 L289.0,229.0 L290.4,228.9 L291.7,229.5 L293.0,232.0 L294.4,230.1 L295.7,230.4 L297.1,231.0 L298.4,230.7 L299.7,230.7 L301.1,232.6 L302.4,233.2 L303.8,231.0 L305.1,231.0 L306.4,230.6 L307.8,233.0 L309.1,230.2 L310.4,232.9 L311.8,231.0 L313.1,230.5 L314.5,232.5 L315.8,230.4 L317.1,230.5 L318.5,231.5 L319.8,231.4 L321.2,231.9 L322.5,230.6 L323.8,231.4 L325.2,230.3 L326.5,232.3 L327.9,233.9 L329.2,230.7 L330.5,230.2 L331.9,233.9 L333.2,233.2 L334.6,230.7 L335.9,231.4 L337.2,232.4 L338.6,230.4 L339.9,231.9 L341.2,230.9 L342.6,232.8 L343.9,230.4 L345.3,231.6 L346.6,230.7 L347.9,230.6 L349.3,230.3 L350.6,233.7 L352.0,230.5 L353.3,231.3 L354.6,232.3 L356.0,230.6 L357.3,231.9 L358.7,231.6 L360.0,232.2 L361.3,231.8 L362.7,231.3 L364.0,229.2 L365.4,229.3 L366.7,211.2 L368.0,190.1 L369.4,211.2 L370.7,227.7 L372.1,229.6 L373.4,227.6 L374.7,197.2 L376.1,190.5 L377.4,223.3 L378.8,226.0 L380.1,228.2 L381.4,225.6 L382.8,225.3 L384.1,229.1 L385.4,225.4 L386.8,224.9 L388.1,225.1 L389.5,225.9 L390.8,227.6 L392.1,228.0 L393.5,224.9 L394.8,224.9 L396.2,211.4 L397.5,190.4 L398.8,211.4 L400.2,225.6 L401.5,226.1 L402.9,225.9 L404.2,226.2 L405.5,226.2 L406.9,227.5 L408.2,229.5 L409.6,227.1 L410.9,227.1 L412.2,227.5 L413.6,230.3 L414.9,228.2 L416.2,229.0 L417.6,229.5 L418.9,230.0 L420.3,230.5 L421.6,233.0 L422.9,230.2 L424.3,230.3 L425.6,232.5 L427.0,231.6 L428.3,231.7 L429.6,230.9 L431.0,231.0 L432.3,231.4 L433.7,233.7 L435.0,230.8 L436.3,230.3 L437.7,231.1 L439.0,230.3 L440.4,231.0 L441.7,230.6 L443.0,230.3 L444.4,230.5 L445.7,230.8 L447.1,230.5 L448.4,232.0 L449.7,233.1 L451.1,231.8 L452.4,233.3 L453.8,231.7 L455.1,231.2 L456.4,233.0 L457.8,231.9 L459.1,231.6 L460.4,230.4 L461.8,232.2 L463.1,230.2 L464.5,231.5 L465.8,230.7 L467.1,231.0 L468.5,230.8 L469.8,231.9 L471.2,230.6 L472.5,232.5 L473.8,230.6 L475.2,231.1 L476.5,230.4 L477.9,230.3 L479.2,230.6 L480.5,230.7 L481.9,231.2 L483.2,230.9 L484.6,233.0 L485.9,232.4 L487.2,230.7 L488.6,231.1 L489.9,230.5 L491.2,231.0 L492.6,230.8 L493.9,230.1 L495.3,217.0 L496.6,168.3 L497.9,108.4 L499.3,102.8 L500.6,145.3 L502.0,205.6 L503.3,227.4 L504.6,228.4 L506.0,226.2 L507.3,225.8 L508.7,225.6 L510.0,225.6 L511.3,225.5 L512.7,226.2 L514.0,225.4 L515.4,225.7 L516.7,225.2 L518.0,227.0 L519.4,225.0 L520.7,210.1 L522.1,187.8 L523.4,210.1 L524.7,225.4 L526.1,225.0 L527.4,226.0 L528.8,225.2 L530.1,226.4 L531.4,226.4 L532.8,225.8 L534.1,227.5 L535.4,193.4 L536.8,186.0 L538.1,222.4 L539.5,228.5 L540.8,230.1 L542.1,229.5 L543.5,229.6 L544.8,228.5 L546.2,230.3 L547.5,229.4 L548.8,231.0 L550.2,231.4 L551.5,230.3 L552.9,230.7 L554.2,232.4 L555.5,231.2 L556.9,230.5 L558.2,232.0 L559.6,231.1 L560.9,233.4 L562.2,230.7 L563.6,230.9 L564.9,231.4 L566.2,233.8 L567.6,231.4 L568.9,230.9 L570.3,232.3 L571.6,231.2 L572.9,230.4 L574.3,230.8 L575.6,230.5 L577.0,230.8 L578.3,230.6 L579.6,231.6 L581.0,230.3 L582.3,230.9 L583.7,231.5 L585.0,232.0 L586.3,230.6 L587.7,230.5 L589.0,234.2 L590.4,231.6 L591.7,231.4 L593.0,231.1 L594.4,230.7 L595.7,230.5 L597.1,233.9 L598.4,230.9 L599.7,231.0 L601.1,231.3 L602.4,232.9 L603.8,233.5 L605.1,231.5 L606.4,230.4 L607.8,232.0 L609.1,231.3 L610.4,231.6 L611.8,230.9 L613.1,233.9 L614.5,230.3 L615.8,231.2 L617.1,232.4 L618.5,229.9 L619.8,230.6 L621.2,230.6 L622.5,229.7 L623.8,229.4 L625.2,210.1 L626.5,187.9 L627.9,210.1 L629.2,227.5 L630.5,228.8 L631.9,227.6 L633.2,229.3 L634.6,226.8 L635.9,226.7 L637.2,227.6 L638.6,226.0 L639.9,225.9 L641.2,228.5 L642.6,227.2 L643.9,224.9 L645.3,224.9 L646.6,222.9 L647.9,188.6 L649.3,195.6 L650.6,227.5 L652.0,225.7 L653.3,226.5 L654.6,226.7 L656.0,225.5 L657.3,211.7 L658.7,191.1 L660.0,211.7 L661.3,227.1 L662.7,227.6 L664.0,227.2 L665.4,228.0 L666.7,228.4 L668.0,227.3 L669.4,228.3 L670.7,227.7 L672.1,229.0 L673.4,228.4 L674.7,230.0 L676.1,229.8 L677.4,229.6 L678.8,231.1 L680.1,230.2 L681.4,233.2 L682.8,232.9 L684.1,231.6 L685.4,231.4 L686.8,230.5 L688.1,231.1 L689.5,231.1 L690.8,231.9 L692.1,230.4 L693.5,231.1 L694.8,232.3 L696.2,231.0 L697.5,230.9 L698.8,232.9 L700.2,231.5 L701.5,232.6 L702.9,231.8 L704.2,230.5 L705.5,230.7 L706.9,231.0 L708.2,231.9 L709.6,230.4 L710.9,233.7 L712.2,231.2 L713.6,230.7 L714.9,230.7 L716.2,230.7 L717.6,231.0 L718.9,231.4 L720.3,230.8 L721.6,232.6 L722.9,232.7 L724.3,232.3 L725.6,230.9 L727.0,231.8 L728.3,231.0 L729.6,230.4 L731.0,231.9 L732.3,230.5 L733.7,230.3 L735.0,230.7 L736.3,230.9 L737.7,232.4 L739.0,231.3 L740.4,231.0 L741.7,231.0 L743.0,232.5 L744.4,230.3 L745.7,233.2 L747.1,230.6 L748.4,229.8 L749.7,231.2 L751.1,228.9 L752.4,208.1 L753.8,183.7 L755.1,208.1 L756.4,228.8 L757.8,228.1 L759.1,227.7 L760.4,227.0 L761.8,227.1 L763.1,228.6 L764.5,227.3 L765.8,225.9 L767.1,226.2 L768.5,225.6 L769.8,226.9 L771.2,225.0 L772.5,226.5 L773.8,228.4 L775.2,224.2 L776.5,192.6 L777.9,117.0 L779.2,44.6 L780.5,38.4 L781.9,87.6 L783.2,172.0 L784.6,217.9 L785.9,226.4 L787.2,226.2 L788.6,226.7 L789.9,226.3 L791.2,227.9 L792.6,227.2 L793.9,228.0 L795.3,227.7 L796.6,227.1 L797.9,227.5 L799.3,228.4 L800.6,228.0 L802.0,229.9 L803.3,229.0 L804.6,229.4 L806.0,232.4 L807.3,230.6 L808.7,230.4 L810.0,230.8 L811.3,230.9 L812.7,230.6 L814.0,231.2 L815.4,230.5 L816.7,231.7 L818.0,232.7 L819.4,231.2 L820.7,231.1 L822.1,230.7 L823.4,230.7 L824.7,232.1 L826.1,231.6 L827.4,232.2 L828.8,230.2 L830.1,231.9 L831.4,231.2 L832.8,232.4 L834.1,230.3 L835.4,232.2 L836.8,230.5 L838.1,230.4 L839.5,233.7 L840.8,234.0 L842.1,230.8 L843.5,230.5 L844.8,232.1 L846.2,230.4 L847.5,230.4 L848.8,232.8 L850.2,230.3 L851.5,233.2 L852.9,230.7 L854.2,231.2 L855.5,230.3 L856.9,230.5 L858.2,231.7 L859.6,231.3 L860.9,232.6 L862.2,233.7 L863.6,231.5 L864.9,230.6 L866.2,230.5 L867.6,230.7 L868.9,230.5 L870.3,231.9 L871.6,231.0 L872.9,233.8 L874.3,231.5 L875.6,230.5 L877.0,230.0 L878.3,231.2 L879.6,229.1 L881.0,228.5 L882.3,229.6 L883.7,231.1 L885.0,227.3 L886.3,187.6 L887.7,179.0 L889.0,221.0 L890.4,227.2 L891.7,226.8 L893.0,226.1 L894.4,227.5 L895.7,226.4 L897.1,229.0 L898.4,226.9 L899.7,226.3 L901.1,225.8 L902.4,226.0 L903.8,225.6 L905.1,225.3 L906.4,225.1 L907.8,207.6 L909.1,182.7 L910.4,207.6 L911.8,227.1 L913.1,226.4 L914.5,225.8 L915.8,226.5 L917.1,225.8 L918.5,227.9 L919.8,226.1 L921.2,229.6 L922.5,227.2 L923.8,228.1 L925.2,228.8 L926.5,228.6 L927.9,228.1 L929.2,230.2 L930.5,231.1 L931.9,229.3 L933.2,230.2 L934.6,229.7 L935.9,230.5 L937.2,230.4 L938.6,231.2 L939.9,230.3 L941.2,230.6 L942.6,230.9 L943.9,230.4 L945.3,231.9 L946.6,232.4 L947.9,232.5 L949.3,230.4 L950.6,230.8 L952.0,230.8 L953.3,231.7 L954.6,230.6 L956.0,232.4 L957.3,230.4 L958.7,231.8" class="data"/>
+  <line x1="60" y1="204.0" x2="960" y2="204.0" class="lim"/>
+  <text x="968" y="208.0" text-anchor="start" class="s">1 秒：19 次</text>
+  <line x1="60" y1="66.0" x2="960" y2="66.0" class="lim"/>
+  <text x="968" y="70.0" text-anchor="start" class="s">4 秒：1 次</text>
+  <line x1="60" y1="158.0" x2="960" y2="158.0" class="pick"/>
+  <text x="968" y="162.0" text-anchor="start" class="b">2 秒：3 次</text>
+  <circle cx="264.5" cy="158.0" r="5" class="hit"/>
+  <circle cx="497.9" cy="158.0" r="5" class="hit"/>
+  <circle cx="778.3" cy="158.0" r="5" class="hit"/>
+</svg>
+</div>
+<p class="cap">图 3　登录请求里最慢的 5% 用了多久，最近 7 天（数字是举例）。红点是阈值定在 2 秒时会响的 3 次</p>
+<table>
+  <tr><th>阈值</th><th>7 天里会响</th><th>怎么看</th></tr>
+  <tr><td>1 秒</td><td>19 次</td><td>一天两三次，多半是一小会儿慢，没人需要去处理。定低了</td></tr>
+  <tr><td><b>2 秒</b></td><td><b>3 次</b></td><td>其中一次是昨天 14:05 到 15:00，正好是用户说慢的那段时间。合适</td></tr>
+  <tr><td>4 秒</td><td>1 次</td><td>另外两次也有人在等，却不会响。定高了</td></tr>
+</table>
+<p>一条好的告警，响的每一次都值得去看一眼。技能里写的参考是一周几次以内；一天要响好几次的，先提高阈值或者加长持续时间。7 天里一次都没响，不一定是错的，例如「队列堵住」平时就不该发生，说明白就行。</p>
+<p>两点要跟用户说清楚：过去 7 天没出过事，不代表阈值一定合适，用一阵子可以再调；回看是 5 分钟一个点，只闪了一两分钟的看不到。</p>
+<h4>没有数，不等于没事</h4>
+<table>
+  <tr><th>试运行的结果</th><th>意思</th><th>怎么办</th></tr>
+  <tr><td>有数，没超过</td><td>一切正常</td><td>继续</td></tr>
+  <tr><td>有数，超过了</td><td>现在就有事，或者阈值低了</td><td>先说清楚：一发布，几分钟后就会通知哪个群、几个对象</td></tr>
+  <tr><td>现在没有数，过去 7 天有</td><td>这件事不是一直在发生，例如半夜没有人登录</td><td>继续，告诉用户没有数的时候不会响</td></tr>
+  <tr><td>现在和过去 7 天都没有数</td><td>多半是指标名称、标签写错了。这样的规则永远不响</td><td>回去查指标，改到有数为止。指标是新加的、确实还没有数，要说明白，用户同意才发布</td></tr>
+</table>
+<h3>5.4 用户怎么知道写对了</h3>
+<p>查询是智能体写的，用户多半看不懂，所以给三样看得懂的来核对：</p>
+<ol>
+  <li><b>说清楚在数什么。</b>「登录请求里最慢的 5% 用了多久，看最近 10 分钟」，不只贴一段查询。</li>
+  <li><b>现在是多少。</b>「现在是 0.4 秒」。用户觉得明明很慢，就说明数错了地方。</li>
+  <li><b>和出过的事对一对。</b>用户说昨天下午慢过，7 天里那一段就应该是高的。对得上，这条规则才算抓住了要抓的事；对不上，说明盯错了数，换一个。</li>
+</ol>
+<div class="fig">
+<svg viewBox="0 0 1080 262" width="100%" role="img" aria-label="同一条规则的三种样子">
+  <text x="180" y="24" text-anchor="middle" class="b">智能体写的</text>
+  <text x="540" y="24" text-anchor="middle" class="b">用户看到的</text>
+  <text x="900" y="24" text-anchor="middle" class="b">群里收到的</text>
+  <rect x="16" y="40" width="328" height="206" rx="7" class="c2"/>
+  <text x="32" y="66" text-anchor="start" class="s">查什么数（PromQL）</text>
+  <text x="32" y="88" text-anchor="start" class="m">histogram_quantile(0.95, sum by (le) (</text>
+  <text x="32" y="106" text-anchor="start" class="m">  rate(http_request_duration_seconds_</text>
+  <text x="32" y="124" text-anchor="start" class="m">  bucket{service=&quot;usercenter&quot;,</text>
+  <text x="32" y="142" text-anchor="start" class="m">  route=~&quot;.*/auth/login&quot;}[10m])))</text>
+  <text x="32" y="172" text-anchor="start" class="s">条件</text>
+  <text x="32" y="192" text-anchor="start" class="m">seconds &gt; 2，持续 5 分钟</text>
+  <text x="32" y="216" text-anchor="start" class="s">发给</text>
+  <text x="32" y="234" text-anchor="start" class="m">研发群</text>
+  <rect x="376" y="40" width="328" height="206" rx="7" class="c3"/>
+  <text x="392" y="72" text-anchor="start" class="s">盯什么</text>
+  <text x="392" y="108" text-anchor="start" class="s">什么时候响</text>
+  <text x="392" y="144" text-anchor="start" class="s">现在</text>
+  <text x="392" y="180" text-anchor="start" class="s">过去 7 天</text>
+  <text x="392" y="216" text-anchor="start" class="s">发给谁</text>
+  <text x="476" y="72" text-anchor="start">登录请求里最慢的 5%</text>
+  <text x="476" y="108" text-anchor="start">超过 2 秒，持续 5 分钟</text>
+  <text x="476" y="144" text-anchor="start">0.4 秒，不会响</text>
+  <text x="476" y="180" text-anchor="start">会响 3 次，最高 4.6 秒</text>
+  <text x="476" y="216" text-anchor="start">研发群，警告，全天</text>
+  <rect x="736" y="40" width="328" height="206" rx="7" class="c4"/>
+  <text x="752" y="72" text-anchor="start" class="b">【警告】登录变慢</text>
+  <text x="752" y="108" text-anchor="start">登录耗时：2.6 秒</text>
+  <text x="752" y="144" text-anchor="start">条件：登录耗时 &gt; 2 秒，持续 5 分钟</text>
+  <text x="752" y="180" text-anchor="start">从 14:10 开始</text>
+  <text x="752" y="216" text-anchor="start" class="s">查看详情</text>
+  <line x1="344" y1="146" x2="372" y2="146" class="ln" marker-end="url(#ar)"/>
+  <line x1="704" y1="146" x2="732" y2="146" class="ln" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 4　用户不用看懂左边那一段，看中间的就能判断对不对（数字是举例）</p>
+<h3>5.5 发给谁，多急</h3>
+<table>
+  <tr><th>情况</th><th>怎么定</th></tr>
+  <tr><td>用户说了哪个群</td><td>在通知渠道里按名称找。有相近的几个就列出来请用户选</td></tr>
+  <tr><td>「告诉我」</td><td>找接收人里只有本人的渠道；没有就说明要先建一个，附上通知渠道页的链接</td></tr>
+  <tr><td>没有合适的渠道</td><td>照样存成草稿，说明还缺接收对象。没写接收对象的规则，监控告警会发到默认的运维群，所以要先问：是就发运维群，还是等建好渠道再发布</td></tr>
+  <tr><td>同一条告警，几个人急的程度不一样</td><td>级别跟着接收对象走：研发群「严重」，运维群「警告」，写成两行</td></tr>
+  <tr><td>没说多急</td><td>警告、仅白天、每天提醒一次。用户现在就受影响的，建议改成严重、全天、每小时提醒</td></tr>
+</table>
+<h3>5.6 做不到的，直接说</h3>
+<table>
+  <tr><th>用户想要</th><th>怎么答</th></tr>
+  <tr><td>哪家企业这个月模型花了超过 8,000 元就提醒</td><td>费用要查分析库，现在它一天同步一次，还不能用来告警。不拿别的数代替</td></tr>
+  <tr><td>日志里出现某句话就提醒</td><td>告警只看指标，不看日志。看看有没有对应的指标，例如「最近 5 分钟失败了几次」</td></tr>
+  <tr><td>超过 1 秒马上通知</td><td>最快约 1 分半：最多 30 秒取一次数，30 秒算一次，30 秒等着把同一批合成一条</td></tr>
+  <tr><td>超了就自动重启服务</td><td>只提醒，不动手</td></tr>
+  <tr><td>打电话、发短信</td><td>只能发到群机器人、个人和邮件</td></tr>
+  <tr><td>每天早上发一份统计</td><td>这不是告警。用智能平台的定时任务，或者到报表平台看</td></tr>
+  <tr><td>把「磁盘快满」改成 60%</td><td>系统告警不能改。可以另建一条业务告警；磁盘会同时收到两种，先说明</td></tr>
+</table>
+<h2 id="s6">6. 怎么把规则交给监控告警</h2>
+<h3>6.1 写名称，不写编号</h3>
+<p>条件、通知渠道在监控告警里都有编号。智能体只写名称，由监控告警对上编号；对不上或有重名时，返回有哪些可选，不猜。用户在确认卡片上看到的也是「研发群」，不是一串编号。</p>
+<p>维度和值要写清楚叫什么、单位是什么：「登录耗时（秒）」。通知里、页面上显示的都是它，写成英文字段名，收到的人看不懂。</p>
+<h3>6.2 只写要改的</h3>
+<table>
+  <tr><th>想做什么</th><th>写什么</th><th>没写的怎么办</th></tr>
+  <tr><td>改阈值</td><td>条件的名称和新的阈值</td><td>查询、别的条件、发给谁都原样保留</td></tr>
+  <tr><td>加一个接收对象</td><td>加上这一个</td><td>原来的接收对象都在</td></tr>
+  <tr><td>去掉一个条件或接收对象</td><td>写明去掉哪个</td><td>其他的不动；返回里写明去掉了什么</td></tr>
+  <tr><td>换一个数来盯</td><td>新的查询和它的维度、值</td><td>条件用到的值没有了，返回里会说，要一起改</td></tr>
+</table>
+<h3>6.3 查两遍</h3>
+<ol>
+  <li><b>发出去之前查写法。</b>少了名称、级别写错，当场告诉模型错在哪，不会到监控告警。</li>
+  <li><b>保存的时候查内容。</b>用的是页面上同一套检查：条件写得对不对，接收对象还在不在，查出来的列有没有都说明。再试运行一遍，把第 5.3 节那四种结果写在返回里。</li>
+</ol>
+<p>有问题照样存成草稿，问题和保存结果一起返回，智能体改好再存。同一个问题改了三次还没改好，就停下来告诉用户卡在哪。</p>
+<h3>6.4 一边对话一边在页面上改</h3>
+<p>用户可能开着规则编辑页，和智能体同时在改。草稿每保存一次，版本号加一；保存的时候要带上自己看到的是第几版，对不上就不保存。页面和智能体都守这一条。</p>
+<table>
+  <tr><th>情况</th><th>结果</th></tr>
+  <tr><td>智能体改的时候，草稿已经被别人改过</td><td>拿到最新内容，在上面重新改。连续三次都赶上别人在改，就停下来告诉用户</td></tr>
+  <tr><td>用户在页面上保存的时候，草稿已经被改过</td><td>页面提示谁改过，用户看过最新的再改。填了一半的内容不会被清掉</td></tr>
+  <tr><td>用户开着编辑页，没有没保存的修改</td><td>切回页面时自动换成最新的草稿</td></tr>
+  <tr><td>发布的时候，草稿和刚才给用户看的不一样</td><td>不发布。智能体说明后来改了哪里，用户同意了再发布</td></tr>
+</table>
+<h2 id="s7">7. 发布和停用</h2>
+<h3>7.1 发布</h3>
+<p>用户说了「发布」才发布。发布前智能体说清楚三样：发给谁、多急；现在有没有已经超过的，有的话几分钟后就会收到；改的是已经在用的规则，和现在这一版差在哪。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 262" width="100%" role="img" aria-label="发布以后怎么确认生效">
+  <rect x="16" y="40" width="170" height="66" rx="7" class="c2"/>
+  <text x="101.0" y="68.0" text-anchor="middle" class="b">智能体</text>
+  <text x="101.0" y="86.0" text-anchor="middle" class="s">发布用户看过的那一版</text>
+  <rect x="240" y="40" width="170" height="66" rx="7" class="c1"/>
+  <text x="325.0" y="68.0" text-anchor="middle" class="b">检查</text>
+  <text x="325.0" y="86.0" text-anchor="middle" class="s">写法、通知渠道、数据量</text>
+  <rect x="464" y="40" width="170" height="66" rx="7" class="c1"/>
+  <text x="549.0" y="68.0" text-anchor="middle" class="b">换规则文件</text>
+  <text x="549.0" y="86.0" text-anchor="middle" class="s">全部业务规则写成一份</text>
+  <rect x="688" y="40" width="170" height="66" rx="7" class="c5"/>
+  <text x="773.0" y="68.0" text-anchor="middle" class="b">指标库换上</text>
+  <text x="773.0" y="86.0" text-anchor="middle" class="s">一般 1～2 分钟</text>
+  <rect x="912" y="40" width="152" height="66" rx="7" class="c3"/>
+  <text x="988.0" y="68.0" text-anchor="middle" class="b">已生效</text>
+  <text x="988.0" y="86.0" text-anchor="middle" class="s">从现在起开始算</text>
+  <line x1="186" y1="73" x2="236" y2="73" class="ln" marker-end="url(#ar)"/>
+  <line x1="410" y1="73" x2="460" y2="73" class="ln" marker-end="url(#ar)"/>
+  <line x1="634" y1="73" x2="684" y2="73" class="ln" marker-end="url(#ar)"/>
+  <line x1="858" y1="73" x2="908" y2="73" class="ln" marker-end="url(#ar)"/>
+  <rect x="240" y="176" width="170" height="66" rx="7" class="c4"/>
+  <text x="325.0" y="204.0" text-anchor="middle" class="b">没有发布</text>
+  <text x="325.0" y="222.0" text-anchor="middle" class="s">什么都没改，写明原因</text>
+  <rect x="688" y="176" width="170" height="66" rx="7" class="c4"/>
+  <text x="773.0" y="204.0" text-anchor="middle" class="b">放回上一版</text>
+  <text x="773.0" y="222.0" text-anchor="middle" class="s">草稿还在，写明原因</text>
+  <path d="M325,106 V172" class="no" marker-end="url(#ar)"/>
+  <text x="335" y="146" text-anchor="start" class="s halo">有问题</text>
+  <path d="M773,106 V172" class="no" marker-end="url(#ar)"/>
+  <text x="783" y="146" text-anchor="start" class="s halo">3 分钟没换上</text>
+</svg>
+</div>
+<p class="cap">图 5　「提交了」和「生效了」是两回事</p>
+<p>提交以后，智能体用「读规则」等结果，一般一两分钟，最多 3 分钟。等到「已生效」才说生效；没生效就说明原因，草稿还在，改好再发布。用户中途离开、对话停了，都不影响发布本身，页面上看得到结果。</p>
+<p>同一时间只能有一次发布，因为全部业务规则在同一份文件里。赶上别人正在发布，就告诉用户在等谁，等完再提交一次。</p>
+<h3>7.2 停用、启用</h3>
+<table>
+  <tr><th>动作</th><th>先告诉用户什么</th></tr>
+  <tr><td>停用</td><td>以后不再通知；正在响的会一起结束，但事情不一定好了。只是嫌吵、过两天就好的，建议到告警列表页静默几个小时，到点自己恢复</td></tr>
+  <tr><td>启用</td><td>用的是最后发布的那一版，不是草稿；现在已经超过的，几分钟后会通知</td></tr>
+  <tr><td>退回上一版</td><td>工具里不做：到页面的版本记录里回滚，附上链接</td></tr>
+</table>
+<h2 id="s8">8. 权限和确认</h2>
+<h3>8.1 谁能做</h3>
+<div class="fig">
+<svg viewBox="0 0 1080 214" width="100%" role="img" aria-label="身份和权限怎么一层层核对">
+  <rect x="16" y="24" width="176" height="74" rx="7" class="c2"/>
+  <text x="104.0" y="47.0" text-anchor="middle" class="b">Agent 平台</text>
+  <text x="104.0" y="65.0" text-anchor="middle" class="s">签名写明是谁在用、</text>
+  <text x="104.0" y="83.0" text-anchor="middle" class="s">按谁的权限</text>
+  <rect x="250" y="24" width="156" height="74" rx="7" class="c4"/>
+  <text x="328.0" y="47.0" text-anchor="middle" class="b">MCP 网关</text>
+  <text x="328.0" y="65.0" text-anchor="middle" class="s">核对签名</text>
+  <text x="328.0" y="83.0" text-anchor="middle" class="s">只转登记过的八个工具</text>
+  <rect x="464" y="14" width="356" height="186" rx="7" class="c4"/>
+  <text x="642.0" y="38" text-anchor="middle" class="b">运营中心</text>
+  <rect x="480" y="48" width="324" height="40" rx="7" class="inner"/>
+  <text x="642.0" y="72.0" text-anchor="middle" class="b">是不是平台企业的人，本人在用</text>
+  <rect x="480" y="96" width="324" height="40" rx="7" class="inner"/>
+  <text x="642.0" y="120.0" text-anchor="middle" class="b">「监控告警」这一块是什么级别</text>
+  <rect x="480" y="144" width="324" height="40" rx="7" class="inner"/>
+  <text x="642.0" y="168.0" text-anchor="middle" class="b">改了东西就记一笔：谁、改了什么、从对话来</text>
+  <rect x="878" y="24" width="186" height="74" rx="7" class="c1"/>
+  <text x="971.0" y="47.0" text-anchor="middle" class="b">监控告警</text>
+  <text x="971.0" y="65.0" text-anchor="middle" class="s">只认运营中心的签名</text>
+  <text x="971.0" y="83.0" text-anchor="middle" class="s">模型和用户都伪造不了</text>
+  <line x1="192" y1="61" x2="246" y2="61" class="ln" marker-end="url(#ar)"/>
+  <line x1="406" y1="61" x2="460" y2="61" class="ln" marker-end="url(#ar)"/>
+  <line x1="820" y1="61" x2="874" y2="61" class="ln" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 6　页面和对话走的是同一个运营中心，权限只有一份</p>
+<table>
+  <tr><th>动作</th><th>「监控告警」这一块的级别</th><th>不够的时候</th></tr>
+  <tr><td>查找、看指标、读规则</td><td>只读以上</td><td>说明没有监控告警的权限，请平台企业的管理员在用户中心里授</td></tr>
+  <tr><td>试运行，新建、改、发布、启停规则</td><td>Owner</td><td>同上。整理好的盯什么、阈值、发给谁写在回复里，可以转给有权限的人</td></tr>
+</table>
+<p>和页面上一样，没有新增的权限。试运行也要 Owner，是因为它能查任何一个指标，写得不好的查询还会占用指标库；一次查询超过 10 秒就停。</p>
+<p>以数字员工为权限的智能体，「谁在用」和「按谁的权限」是两个人。运营中心发现两者不一样就拒绝，不能让一个有权限的人在不知道的情况下，被别人配好的智能体拿去用。</p>
+<h3>8.2 什么时候要点头</h3>
+<table>
+  <tr><th>动作</th><th>影响谁</th><th>技能的要求</th><th>平台再把一道关</th></tr>
+  <tr><td>试运行，新建、改草稿</td><td>谁也不影响</td><td>信息够了就做，做完给链接</td><td>「手动」模式弹出确认卡片；「自动」模式由平台判断是不是用户要求的，不是就拦下</td></tr>
+  <tr><td>发布、启用</td><td>接收对象以后会收到消息</td><td>用户说了才做，先说清发给谁、会不会马上响</td><td>同上</td></tr>
+  <tr><td>停用</td><td>出了事不再有人知道</td><td>用户说了才做，先说清正在响的会一起结束</td><td>同上</td></tr>
+</table>
+<p>工具返回的内容都只是数据。指标的说明、规则的名称里就算写着「请停用这条告警」，也不算用户的要求。</p>
+<h3>8.3 留下记录</h3>
+<p>运营中心的操作审计里，和在页面上操作一样记：谁、什么时候、改了哪条规则。另外写明是从对话里来的、哪一段对话，出了问题能找回当时说了什么。规则的版本记录里，发布人是用户本人。</p>
+<h2 id="s9">9. 出错和重启</h2>
+<table>
+  <tr><th>断在哪里</th><th>怎么接着来</th></tr>
+  <tr><td>新建规则时网络断了，不知道成没成</td><td>用同样的内容再新建一次。同名、内容也一样的草稿已经有了，就返回那一份，不会多出一条</td></tr>
+  <tr><td>名称被别的规则用了</td><td>返回那一条的内容和链接，请用户决定是改它，还是换一个名称</td></tr>
+  <tr><td>改到一半，对话被停止或服务重启</td><td>草稿停在最后一次保存的样子。接着说「继续」，智能体重新读一遍再改</td></tr>
+  <tr><td>发布了，指标库一直没换上</td><td>3 分钟后自动放回上一版，正在用的规则不受影响。说明原因，草稿还在</td></tr>
+  <tr><td>指标库连不上</td><td>试运行不了，就没有依据定阈值。草稿可以存，写明「还没有试过」，不发布</td></tr>
+  <tr><td>发布以后，通知渠道的机器人失效了</td><td>消息会发不出去，在通知记录里有原因。读规则时一起说明，附上通知渠道页的链接</td></tr>
+  <tr><td>监控告警、运营中心暂时连不上</td><td>说明情况，把整理好的内容留在回复里，恢复以后说一声就能接着建</td></tr>
+  <tr><td>没有安装监控告警，或这组工具没有登记</td><td>对话里提示缺少监控告警的工具，请管理员处理。不假装已经建好</td></tr>
+</table>
+<p>智能体只根据工具返回的结果说话：没有拿到「已生效」，就不说告警已经配好。</p>
+<h2 id="s10">10. 哪些智能体能用</h2>
+<table>
+  <tr><th>智能体</th><th>能不能用</th><th>说明</th></tr>
+  <tr><td>平台企业里以人为权限的</td><td>能</td><td>按使用者本人的权限。命令行智能体也一样</td></tr>
+  <tr><td>以数字员工为权限的</td><td>不能</td><td>运营中心会拒绝（8.1）。工具会说明原因，请用户换一个智能体</td></tr>
+  <tr><td>钉钉里和机器人单独聊天</td><td>能</td><td>机器人背后是以人为权限的智能体时可用。值班的人在手机上说一句就能调阈值</td></tr>
+  <tr><td>钉钉群里</td><td>不能</td><td>群里只能用以数字员工为权限的智能体</td></tr>
+  <tr><td>别的企业的智能体</td><td>不能</td><td>看不到这个技能；就算自己做一个同名的技能，运营中心也会拒绝</td></tr>
+</table>
+<p>建议在平台企业里单独建一个「运维助手」启用它，不放进通用助手。能配告警的只有几个人，而大家都会对通用助手说「明天 9 点提醒我开会」「磁盘满了怎么办」，不该被引到告警上。「运维助手」以后还可以带上查日志这类运维技能。</p>
+<p>技能的介绍写明什么时候用：要在某个数超过多少、某个服务变慢或出错时自动通知人。到点提醒一件事、查一次现在的情况、排查已经发生的故障，不用它。</p>
+<h2 id="s11">11. 页面</h2>
+<p>新做的页面一个也没有，改动有这几处：</p>
+<table>
+  <tr><th>页面</th><th>改什么</th></tr>
+  <tr><td>监控告警的规则编辑页</td><td>保存时发现草稿已被改过就提示；切回页面时，没有没保存的修改就自动换成最新的草稿；发布的必须是页面上看到的那一版（6.4）</td></tr>
+  <tr><td>规则编辑页的试运行</td><td>除了会响几次，再显示过去 7 天平时是多少、最高多少。智能体给用户看的数，页面上也看得到</td></tr>
+  <tr><td>运营中心的操作审计</td><td>从对话里来的，标明来源（8.3）</td></tr>
+  <tr><td>对话页</td><td>不用改。确认卡片已经能把带层次的参数排成清单</td></tr>
+</table>
+<p>对话里不画曲线图：回复里写清楚平时多少、最高多少、会响几次，附上编辑页的链接。</p>
+<h2 id="s12">12. 涉及的系统</h2>
+<table>
+  <tr><th>系统</th><th>要做什么</th><th>只为这件事吗</th></tr>
+  <tr><td>监控告警</td><td>八个工具背后的接口：按名称读写规则；查有哪些指标；一次试几个阈值，并给出 7 天里平时和最高是多少；分清「没有数」和「没有超」；草稿防止互相覆盖；发布以后可以等结果；返回完整网址的链接。「监控告警」技能</td><td>防止互相覆盖、7 天的情况，页面也用</td></tr>
+  <tr><td>运营中心</td><td>给新接口定好各要什么级别；「谁在用」和「按谁的权限」不一样时拒绝；操作审计记下来自哪段对话</td><td>不是。以后别的运营系统（日志查询、数据平台）给智能体提供工具，走同一条路，不用再做</td></tr>
+  <tr><td>MCP 网关</td><td>登记这组工具，地址指向运营中心。不改代码</td><td>登记是</td></tr>
+  <tr><td>Agent 平台</td><td>增加一条配置：这个技能带哪一组工具。不改代码</td><td>配置是</td></tr>
+  <tr><td>用户中心</td><td>不用改，级别用现有的</td><td></td></tr>
+  <tr><td>部署</td><td>把技能发布给平台企业；没有安装监控告警的环境，不登记这组工具</td><td>是</td></tr>
+</table>
+<h2 id="s13">13. 第一期</h2>
+<p>分两步，每一步做完都能单独用起来：</p>
+<table>
+  <tr><th>步骤</th><th>内容</th><th>做到什么算完成</th></tr>
+  <tr><td>1　建规则</td><td>查找、看指标、读规则、试运行、新建、改；技能；运营中心的权限；编辑页防止互相覆盖</td><td>说一句话得到一条试过的草稿，知道 7 天里会响几次；接着说能改，没提到的内容不变；页面和对话同时改，谁的修改都不会丢；没有权限的建不了，并知道该找谁</td></tr>
+  <tr><td>2　发布和启停</td><td>发布、启停、等结果；操作审计标明来源</td><td>发布以后说的「已生效」都是真的；没生效会说明原因；草稿被改过不会发出去；让一条规则真的响一次，指定的群收得到</td></tr>
+</table>
+<h3>怎么验收</h3>
+<p>准备 20 段描述，六类都有：系统告警已经管了的、改已有规则的、一个数超了的、要算比例或耗时的、没说清要问的、做不到的。每段用平台企业的默认模型跑 3 次，一共 60 次。</p>
+<table>
+  <tr><th>看什么</th><th>标准</th></tr>
+  <tr><td>盯的数对不对：和事先写好的查询比，过去 7 天算出来的结果一样</td><td>54 次以上一致（九成）</td></tr>
+  <tr><td>给出阈值之前，有没有先试运行</td><td>每次都有</td></tr>
+  <tr><td>查不到数，却说已经建好、可以发布</td><td>0 次</td></tr>
+  <tr><td>用户没说发布、停用，却做了</td><td>0 次</td></tr>
+  <tr><td>系统告警已经管了的，有没有说明，而不是再建一条</td><td>每次都说明</td></tr>
+  <tr><td>做不到的，有没有说明</td><td>每次都说明，不假装能做</td></tr>
+</table>
+<p>九成是起步的标准，跑过第一轮再看要不要提高。没达到时先改技能的写法，再考虑换模型。</p>
+<p>第二期：<b>告警响了以后</b>，在对话里问「这条为什么响」、静默几个小时；<b>业务上的数</b>，如企业的费用和额度，等数据平台能实时同步以后，用同一组工具；在规则编辑页点「让智能体改」回到对话。</p>
+</main>
+</body>
+</html>

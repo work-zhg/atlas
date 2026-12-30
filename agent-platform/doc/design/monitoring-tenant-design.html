@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>业务告警与企业隔离 方案设计</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --head: #f6f8fa;
+    --accent: #0969da; --ok: #1a7f37; --ok-bg: #dafbe1; --warn: #9a6700; --warn-bg: #fff8c5;
+    --bad: #cf222e; --bad-bg: #ffebe9; --code-bg: #f6f8fa;
+    --b1: #ddf4ff; --b1d: #54aeff; --b2: #fbefff; --b2d: #c297ff; --b3: #dafbe1; --b3d: #4ac26b;
+    --b4: #fff8c5; --b4d: #d4a72c; --b5: #ffebe9; --b5d: #ff8182;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --head: #151b23;
+      --accent: #4493f8; --ok: #3fb950; --ok-bg: #12261e; --warn: #d29922; --warn-bg: #2b2111;
+      --bad: #f85149; --bad-bg: #2d1214; --code-bg: #151b23;
+      --b1: #12263f; --b1d: #1f6feb; --b2: #271a36; --b2d: #8957e5; --b3: #12261e; --b3d: #2ea043;
+      --b4: #2b2111; --b4d: #9e6a03; --b5: #2d1214; --b5d: #da3633;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px; background: var(--bg); color: var(--fg);
+         font: 14px/1.75 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 44px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  h3 { font-size: 15.5px; margin: 24px 0 8px; }
+  h4 { font-size: 14px; margin: 18px 0 6px; }
+  a { color: var(--accent); }
+  .sub { color: var(--muted); margin: 0 0 14px; }
+  code { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; }
+  th, td { border: 1px solid var(--border); padding: 7px 10px; vertical-align: top; text-align: left; }
+  th { background: var(--head); white-space: nowrap; }
+  td.c { text-align: center; }
+  tr.hl td { background: var(--ok-bg); }
+  tr.miss td { background: var(--bad-bg); }
+  .tag { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 12px; font-weight: 600; border: 1px solid; white-space: nowrap; }
+  .tag.ok { color: var(--ok); background: var(--ok-bg); border-color: var(--ok); }
+  .tag.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn); }
+  .toc { columns: 2; padding-left: 18px; }
+  .fig { border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow-x: auto; margin: 10px 0 6px; }
+  .cap { color: var(--muted); font-size: 12.5px; margin: 0 0 16px; text-align: center; }
+  svg text { fill: var(--fg); font-size: 12px; font-family: -apple-system, "PingFang SC", sans-serif; }
+  svg .s { font-size: 11px; fill: var(--muted); }
+  svg .b { font-weight: 600; }
+  svg .c1 { fill: var(--b1); stroke: var(--b1d); } svg .c2 { fill: var(--b2); stroke: var(--b2d); }
+  svg .c3 { fill: var(--b3); stroke: var(--b3d); } svg .c4 { fill: var(--b4); stroke: var(--b4d); }
+  svg .c5 { fill: var(--b5); stroke: var(--b5d); }
+  svg .inner { fill: var(--bg); stroke: var(--border); }
+  svg .ln { stroke: var(--fg); stroke-width: 1.3; fill: none; }
+  svg .no { stroke: var(--bad); stroke-width: 1.3; fill: none; stroke-dasharray: 5 4; }
+  svg .life { stroke: var(--border); stroke-width: 1.2; stroke-dasharray: 4 4; fill: none; }
+  svg .dash { stroke-dasharray: 5 4; }
+  svg .frame { fill: none; stroke: var(--muted); stroke-dasharray: 5 4; }
+  svg .halo { paint-order: stroke; stroke: var(--bg); stroke-width: 5px; stroke-linejoin: round; }
+  svg .dot { fill: var(--accent); }
+  svg .arw { fill: var(--fg); }
+  svg .bad { fill: var(--bad); }
+  svg .ok { fill: var(--ok); }
+  .ok { color: var(--ok); } .bad { color: var(--bad); } .muted { color: var(--muted); }
+  svg .c6 { fill: #fce7f3; stroke: #db2777; }
+  @media (prefers-color-scheme: dark) { svg .c6 { fill: #4a1f38; stroke: #f472b6; } }
+  blockquote { margin: 10px 0 14px; padding: 8px 14px; border-left: 3px solid var(--border); background: var(--code-bg); }
+  svg .data { stroke: var(--accent); stroke-width: 2; fill: none; stroke-linejoin: round; }
+  svg .past { stroke: var(--muted); stroke-width: 1.6; fill: none; stroke-linejoin: round; }
+  svg .grid { stroke: var(--border); stroke-width: 1; }
+  svg .lim { stroke: var(--bad); stroke-width: 1.3; stroke-dasharray: 5 4; }
+  svg .hit { fill: var(--bad); stroke: var(--bg); stroke-width: 2; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="arw" d="M0,0 L8,4 L0,8 z"/></marker>
+</defs></svg>
+<main>
+<h1>业务告警与企业隔离 方案设计</h1>
+<p class="sub">日期：2026-12-30 · 范围：平台告警和业务告警怎么区分；企业怎么建自己的业务告警，数从哪来；什么角色能建、能改哪一类；企业之间怎么隔开 · 状态：<span class="tag warn">待评审，还没有写代码</span> · 相关：<a href="observability-design.html#s6" target="_blank" rel="noopener">监控告警</a>第 6 节、<a href="data-platform-design.html" target="_blank" rel="noopener">数据平台</a>、<a href="tenant-isolation-design.html" target="_blank" rel="noopener">多租户隔离</a> · 页面：<a href="../prototype/business-alerts.html" target="_blank" rel="noopener">原型</a></p>
+
+<ol class="toc" start="0">
+  <li><a href="#s0">方案概览</a></li>
+  <li><a href="#s1">背景与目标</a></li>
+  <li><a href="#s2">先认识几个词</a></li>
+  <li><a href="#s3">平台告警和业务告警怎么区分</a></li>
+  <li><a href="#s4">业务告警只查分析库</a></li>
+  <li><a href="#s5">谁能建、谁能改</a></li>
+  <li><a href="#s6">企业之间怎么隔开</a></li>
+  <li><a href="#s7">一条业务告警怎么跑</a></li>
+  <li><a href="#s8">通知只到本企业</a></li>
+  <li><a href="#s9">互不拖累</a></li>
+  <li><a href="#s10">页面</a></li>
+  <li><a href="#s11">企业的开通、停用和关闭</a></li>
+  <li><a href="#s12">在对话里配业务告警</a></li>
+  <li><a href="#s13">要改什么</a></li>
+  <li><a href="#s14">分期与验收</a></li>
+</ol>
+
+<h2 id="s0">0. 方案概览</h2>
+<p>一句话：<b>告警分两种：平台告警盯平台自己坏没坏，由平台运维管；业务告警盯业务上的数，每家企业自己建，比如本月模型费用超过 8,000 元就通知财务。业务告警只查分析库 StarRocks 里这家企业自己的库，不碰业务系统，也不碰业务库；什么人能建哪一类，由企业自己在用户中心给角色分操作。</b></p>
+<p>打个比方：大楼的中控室盯电梯、水泵坏没坏，归物业，这是平台告警。每家租户想知道自己这个月用了多少电，看的是自己那块电表，上限自己定，超了响自己家的铃，这是业务告警。电表每天抄一次数，抄表不会让谁家停电；租户进不了中控室，物业也不看各家定了多少。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 512" width="100%" role="img" aria-label="方案总览">
+  <rect x="12" y="12" width="1056" height="292" rx="7" class="frame"/>
+  <text x="540.0" y="36" text-anchor="middle" class="b">业务告警：企业盯自己业务上的数，只看得到自己的</text>
+  <rect x="334" y="48" width="300" height="244" rx="7" class="c1"/>
+  <text x="484.0" y="72" text-anchor="middle" class="b">监控告警</text>
+  <rect x="784" y="48" width="256" height="244" rx="7" class="c2"/>
+  <text x="912.0" y="72" text-anchor="middle" class="b">分析库 StarRocks</text>
+  <rect x="40" y="84" width="200" height="42" rx="7" class="c3"/>
+  <text x="140.0" y="109.0" text-anchor="middle" class="b">企业甲的人</text>
+  <rect x="40" y="136" width="200" height="42" rx="7" class="c3"/>
+  <text x="140.0" y="161.0" text-anchor="middle" class="b">企业甲的群</text>
+  <rect x="350" y="84" width="268" height="94" rx="7" class="inner"/>
+  <text x="484.0" y="126.0" text-anchor="middle" class="b">企业甲的规则</text>
+  <text x="484.0" y="144.0" text-anchor="middle" class="s">告警记录、通知渠道也各是各的</text>
+  <rect x="800" y="84" width="224" height="94" rx="7" class="inner"/>
+  <text x="912.0" y="126.0" text-anchor="middle" class="b">企业甲的库</text>
+  <text x="912.0" y="144.0" text-anchor="middle" class="s">只有企业甲的行</text>
+  <line x1="240" y1="105" x2="346" y2="105" class="ln" marker-end="url(#ar)"/>
+  <text x="293" y="98" text-anchor="middle" class="s halo">建规则</text>
+  <line x1="350" y1="157" x2="244" y2="157" class="ln" marker-end="url(#ar)"/>
+  <text x="296" y="150" text-anchor="middle" class="s halo">通知</text>
+  <line x1="618" y1="131" x2="796" y2="131" class="ln" marker-end="url(#ar)"/>
+  <text x="700" y="124" text-anchor="middle" class="s halo">用企业甲的只读账号查</text>
+  <rect x="40" y="188" width="200" height="42" rx="7" class="c3"/>
+  <text x="140.0" y="213.0" text-anchor="middle" class="b">企业乙的人</text>
+  <rect x="40" y="240" width="200" height="42" rx="7" class="c3"/>
+  <text x="140.0" y="265.0" text-anchor="middle" class="b">企业乙的群</text>
+  <rect x="350" y="188" width="268" height="94" rx="7" class="inner"/>
+  <text x="484.0" y="230.0" text-anchor="middle" class="b">企业乙的规则</text>
+  <text x="484.0" y="248.0" text-anchor="middle" class="s">告警记录、通知渠道也各是各的</text>
+  <rect x="800" y="188" width="224" height="94" rx="7" class="inner"/>
+  <text x="912.0" y="230.0" text-anchor="middle" class="b">企业乙的库</text>
+  <text x="912.0" y="248.0" text-anchor="middle" class="s">只有企业乙的行</text>
+  <line x1="240" y1="209" x2="346" y2="209" class="ln" marker-end="url(#ar)"/>
+  <text x="293" y="202" text-anchor="middle" class="s halo">建规则</text>
+  <line x1="350" y1="261" x2="244" y2="261" class="ln" marker-end="url(#ar)"/>
+  <text x="296" y="254" text-anchor="middle" class="s halo">通知</text>
+  <line x1="618" y1="235" x2="796" y2="235" class="ln" marker-end="url(#ar)"/>
+  <text x="700" y="228" text-anchor="middle" class="s halo">用企业乙的只读账号查</text>
+  <rect x="12" y="320" width="1056" height="178" rx="7" class="frame"/>
+  <text x="540.0" y="344" text-anchor="middle" class="b">平台告警：平台运维盯平台自己坏没坏，企业看不到</text>
+  <rect x="40" y="384" width="200" height="42" rx="7" class="c3"/>
+  <text x="140.0" y="409.0" text-anchor="middle" class="b">平台运维</text>
+  <rect x="40" y="436" width="200" height="42" rx="7" class="c3"/>
+  <text x="140.0" y="461.0" text-anchor="middle" class="b">平台运维群</text>
+  <rect x="334" y="350" width="300" height="138" rx="7" class="c1"/>
+  <text x="484.0" y="374" text-anchor="middle" class="b">监控告警</text>
+  <rect x="350" y="384" width="268" height="94" rx="7" class="inner"/>
+  <text x="484.0" y="426.0" text-anchor="middle" class="b">平台的规则</text>
+  <text x="484.0" y="444.0" text-anchor="middle" class="s">系统告警、平台运维自己建的</text>
+  <rect x="784" y="384" width="256" height="94" rx="7" class="c5"/>
+  <text x="912.0" y="426.0" text-anchor="middle" class="b">指标库 Prometheus</text>
+  <text x="912.0" y="444.0" text-anchor="middle" class="s">服务、数据库、机器的状态</text>
+  <line x1="240" y1="405" x2="346" y2="405" class="ln" marker-end="url(#ar)"/>
+  <text x="293" y="398" text-anchor="middle" class="s halo">建规则</text>
+  <line x1="350" y1="457" x2="244" y2="457" class="ln" marker-end="url(#ar)"/>
+  <text x="296" y="450" text-anchor="middle" class="s halo">通知</text>
+  <line x1="618" y1="431" x2="780" y2="431" class="ln" marker-end="url(#ar)"/>
+  <text x="700" y="424" text-anchor="middle" class="s halo">查</text>
+</svg>
+</div>
+<p class="cap">图 1　两种告警分得开，是因为数从不同的地方来：业务上的数在分析库，平台的状态在指标库</p>
+<table>
+  <tr><th>要定的事</th><th>做法</th><th>为什么</th></tr>
+  <tr><td>两种告警怎么区分</td><td>看数从哪来：分析库里的是业务告警，指标库里的是平台告警</td><td>数在哪，就决定了是谁的事、谁来管、谁看得到，不用建的人去选类型（第 3 节）</td></tr>
+  <tr><td>业务告警从哪取数</td><td>只查分析库里这家企业自己的库</td><td>告警不能影响业务。分析库和业务库是分开的，查得再重，登录和对话也不会变慢（第 4 节）</td></tr>
+  <tr><td>企业怎么说要盯什么</td><td>从目录里选指标，不写 SQL</td><td>财务和部门经理不会写 SQL；选的方式不会写错，也不会写出很慢的查询</td></tr>
+  <tr><td>谁能建、谁能改</td><td>每一类告警有「查看」「管理」两个操作，挂在角色上</td><td>用户中心里，角色带的是操作；财务只管费用、技术负责人只管调用，用角色正好说得清（第 5 节）</td></tr>
+  <tr><td>告警没人收怎么办</td><td>没选接收对象就不让发布</td><td>现在的办法是发到平台运维群。企业的费用发给平台的人看，就是泄露（第 8 节）</td></tr>
+  <tr><td>平台企业算哪一边</td><td>两边都有：平台运维从运营中心进；它的财务、经理和别的企业一样用业务告警</td><td>平台企业也要管自己的模型费用。两种身份分开，不会因为在平台企业上班就看得到所有企业</td></tr>
+</table>
+<h2 id="s1">1. 背景与目标</h2>
+<p>监控告警现在没有按企业隔离。它是给平台运维做的：规则、告警记录、通知渠道都没有写属于哪家企业，规则的名字全平台不能重复；没人收的告警统一发到平台运维群。所以现在的入口只放在运营中心里，企业进不来。</p>
+<p>但企业确实有要盯的数。最典型的是模型费用：钱是企业自己出的，花超了却要等月底看报表才知道。直接把现在的页面开给企业不行，要先把上面这几处分开。</p>
+<h3>目标</h3>
+<ul>
+  <li>企业里有权限的人，自己就能建一条「本月模型费用超过多少就通知谁」，不用找平台运维，不用写查询。</li>
+  <li><b>告警不影响业务。</b>告警再多、查得再重，或者告警自己坏了，业务系统都感觉不到。</li>
+  <li>企业里谁能建、谁能改、谁只能看，按告警的类别分得清，由企业的管理员自己分。</li>
+  <li>任何一家企业，看不到、改不了、收不到别家的规则、数字和通知；平台告警，企业也看不到。</li>
+  <li>以后有新的数可以盯，在分析库里多发布一张表就行，监控告警不用改。</li>
+</ul>
+<h3>不做</h3>
+<table>
+  <tr><th>不做</th><th>为什么</th></tr>
+  <tr><td>直接查业务库、调业务系统的接口取数</td><td>见上。哪怕只是「顺便查一下」，企业多了也会变成业务库的负担</td></tr>
+  <tr><td>企业写 SQL</td><td>想自由地查数、画图，用报表平台，那里每家企业有自己的只读账号</td></tr>
+  <tr><td>超了自动停掉调用</td><td>告警只提醒。要拦住，在模型平台给 Key 设每月预算，它在每次调用之前当场判断</td></tr>
+  <tr><td>告诉企业平台哪里坏了</td><td>服务、数据库、机器的状态归平台告警，企业看不到，也处理不了</td></tr>
+  <tr><td>平台运维查看企业的规则和数字</td><td>和其他系统一样，运营中心只看得到数量，看不到内容（5.4）</td></tr>
+</table>
+<h2 id="s2">2. 先认识几个词</h2>
+<table>
+  <tr><th>词</th><th>意思</th><th>例子</th></tr>
+  <tr><td>业务告警</td><td>企业自己建的，盯业务上的数</td><td>企业甲：本月模型费用超过 8,000 元</td></tr>
+  <tr><td>平台告警</td><td>平台运维盯平台自己的，包括随部署带来的系统告警</td><td>登录请求变慢；数据库连接快用完</td></tr>
+  <tr><td>分析库</td><td>专门算汇总的数据库 StarRocks，和业务库分开。每天凌晨由数据平台搬进昨天的数据</td><td>几万次模型调用，按天、模型、部门加起来</td></tr>
+  <tr><td>企业的库</td><td>分析库里每家企业一个，只有自己的数据，配一个只读账号</td><td>企业甲的账号查不到企业乙的</td></tr>
+  <tr><td>指标库</td><td>Prometheus，每 30 秒记一次服务、机器的状态，不分企业</td><td>用户中心的请求用了多久</td></tr>
+  <tr><td>指标</td><td>一个可以盯的数，有单位</td><td>模型费用，元</td></tr>
+  <tr><td>类别</td><td>说的是同一件事的几个指标。权限按类别分</td><td>「费用」「调用」</td></tr>
+  <tr><td>操作</td><td>能不能做一类事，在用户中心里挂在角色上</td><td>管理费用告警</td></tr>
+  <tr><td>规则</td><td>盯哪个数，多少算超，通知谁</td><td>本月费用大于 8,000，通知财务群</td></tr>
+  <tr><td>对象</td><td>一条规则要分开判断的每一份</td><td>按部门分开看时，研发部是一个，市场部是另一个</td></tr>
+  <tr><td>静默</td><td>这条告警还在响，但一段时间内不发消息</td><td>已经知道超了，这个月不用再提醒</td></tr>
+</table>
+<h2 id="s3">3. 平台告警和业务告警怎么区分</h2>
+<p>只看一条：<b>要盯的数在哪里。</b>在指标库里的，是平台告警；在分析库里的，是业务告警。这不是让建的人去选的，而是从哪个页面进去就决定了：运营中心里只能选指标库的数，应用「业务告警」里只能选分析库的数。</p>
+<table>
+  <tr><th></th><th>平台告警</th><th>业务告警</th></tr>
+  <tr><td>回答的问题</td><td>平台坏没坏</td><td>业务上的数超没超</td></tr>
+  <tr><td>数从哪来</td><td>指标库 Prometheus</td><td>分析库 StarRocks 里本企业的库</td></tr>
+  <tr><td>多久更新</td><td>30 秒</td><td>一天，第二期几分钟（第 4 节）</td></tr>
+  <tr><td>谁来处理</td><td>平台运维</td><td>企业里的人：财务、部门经理、技术负责人</td></tr>
+  <tr><td>在哪里建</td><td>运营中心菜单里的「监控告警」</td><td>应用「业务告警」，和报表平台、AI TeamFlow 并列</td></tr>
+  <tr><td>怎么说要盯什么</td><td>写 PromQL</td><td>从指标目录里选</td></tr>
+  <tr><td>谁能建</td><td>平台运维里级别是 Owner 的</td><td>本企业里有「管理某类告警」的</td></tr>
+  <tr><td>谁来算</td><td>指标库</td><td>监控告警自己</td></tr>
+  <tr><td>通知谁</td><td>平台的群和人；没选就发运维群</td><td>本企业的群和人；没选不让发布</td></tr>
+  <tr><td>消息开头</td><td>【平台告警·严重】</td><td>【业务告警·严重】</td></tr>
+  <tr><td>对方看得到吗</td><td>企业看不到</td><td>别的企业看不到；平台运维只看得到数量</td></tr>
+</table>
+<h3>容易分错的几种</h3>
+<table>
+  <tr><th>情况</th><th>算哪种</th><th>为什么</th></tr>
+  <tr><td>模型网关这个服务挂了</td><td>平台告警</td><td>平台运维去修，企业处理不了</td></tr>
+  <tr><td>企业甲自己的供应商账号欠费，调用全部失败</td><td>业务告警</td><td>账号是企业甲的，要企业甲去充值。盯的是调用失败率</td></tr>
+  <tr><td>今天凌晨的数据没有搬过来</td><td>平台告警</td><td>数据平台归平台运维管</td></tr>
+  <tr><td>平台想知道哪家企业这个月用量特别大</td><td>业务告警，由平台企业建</td><td>这也是业务上的数。第二期由数据平台给平台企业的库里多放一张「各企业合计」，不含人名，别的企业的库里没有这张表</td></tr>
+</table>
+<p>现在运营中心的规则页面上还有「写 SQL」这一种，一直没有开放使用，这次去掉。这样一个页面只有一种数据来源，不会再有「这条到底算哪种」。</p>
+<h2 id="s4">4. 业务告警只查分析库</h2>
+<div class="fig">
+<svg viewBox="0 0 1080 262" width="100%" role="img" aria-label="告警碰不到业务">
+  <rect x="12" y="34" width="250" height="190" rx="7" class="c4"/>
+  <text x="137.0" y="58" text-anchor="middle" class="b">业务</text>
+  <rect x="28" y="72" width="218" height="56" rx="7" class="inner"/>
+  <text x="137.0" y="104.0" text-anchor="middle" class="b">模型网关等业务系统</text>
+  <rect x="28" y="146" width="218" height="56" rx="7" class="inner"/>
+  <text x="137.0" y="178.0" text-anchor="middle" class="b">业务库</text>
+  <rect x="330" y="94" width="160" height="70" rx="7" class="c2"/>
+  <text x="410.0" y="115.0" text-anchor="middle" class="b">数据平台</text>
+  <text x="410.0" y="133.0" text-anchor="middle" class="s">每天凌晨 2 点</text>
+  <text x="410.0" y="151.0" text-anchor="middle" class="s">搬一次昨天的数据</text>
+  <rect x="560" y="34" width="250" height="190" rx="7" class="c2"/>
+  <text x="685.0" y="58" text-anchor="middle" class="b">分析库 StarRocks</text>
+  <rect x="576" y="68" width="218" height="34" rx="7" class="inner"/>
+  <text x="685.0" y="89.0" text-anchor="middle" class="b">所有企业的汇总表</text>
+  <rect x="576" y="130" width="104" height="76" rx="7" class="inner"/>
+  <text x="628.0" y="163.0" text-anchor="middle" class="b">甲的库</text>
+  <text x="628.0" y="181.0" text-anchor="middle" class="s">只有甲的行</text>
+  <rect x="690" y="130" width="104" height="76" rx="7" class="inner"/>
+  <text x="742.0" y="163.0" text-anchor="middle" class="b">乙的库</text>
+  <text x="742.0" y="181.0" text-anchor="middle" class="s">只有乙的行</text>
+  <rect x="900" y="94" width="164" height="70" rx="7" class="c1"/>
+  <text x="982.0" y="124.0" text-anchor="middle" class="b">监控告警</text>
+  <text x="982.0" y="142.0" text-anchor="middle" class="s">只有分析库的账号</text>
+  <line x1="330" y1="146" x2="250" y2="168" class="ln" marker-end="url(#ar)"/>
+  <text x="294" y="190" text-anchor="middle" class="s">每天读一次</text>
+  <line x1="490" y1="122" x2="556" y2="96" class="ln" marker-end="url(#ar)"/>
+  <line x1="628" y1="102" x2="628" y2="127" class="ln" marker-end="url(#ar)"/>
+  <line x1="742" y1="102" x2="742" y2="127" class="ln" marker-end="url(#ar)"/>
+  <path d="M900,150 H842 V214 H628 V209" class="ln" marker-end="url(#ar)"/>
+  <text x="872" y="236" text-anchor="middle" class="s">只查到这里</text>
+  <line x1="530" y1="14" x2="530" y2="250" class="lim"/>
+  <text x="522" y="26" text-anchor="end" class="s">业务这一边</text>
+  <text x="538" y="26" text-anchor="start" class="s">告警只在这一边</text>
+</svg>
+</div>
+<p class="cap">图 2　红线左边是业务，告警过不去：没有业务库的地址和账号，也不调业务系统的接口</p>
+<h3>4.1　为什么影响不到业务</h3>
+<ul>
+  <li><b>没有路。</b>监控告警只拿到分析库的只读账号，没有业务库的地址和账号，也不调业务系统的接口。</li>
+  <li><b>不多读一遍。</b>业务库的数据每天凌晨本来就要搬一次给报表用，告警用的是同一份，业务库的负担一点没多。</li>
+  <li><b>不抢算力。</b>分析库里报表、加工各有各的算力，再给告警单独划一份，用满了也只是告警自己变慢。</li>
+  <li><b>坏了不连累。</b>告警停了、分析库停了，业务照常；反过来业务系统发版、重启，告警也不受影响。</li>
+</ul>
+<h3>4.2　现在就有的数</h3>
+<p>数据平台已经给每家企业准备好了一张「模型用量日汇总」，报表平台在用。告警第一期直接用它，<b>业务系统一行代码都不用改</b>：</p>
+<table>
+  <tr><th>类别</th><th>指标</th><th>能怎么分</th><th>时间范围</th></tr>
+  <tr><td>费用</td><td>模型费用（元）</td><td>全企业合计，或按模型、部门、人、智能体</td><td>昨天、本月</td></tr>
+  <tr><td>调用</td><td>调用次数、失败率、平均耗时、token 用量</td><td>同上</td><td>昨天、本月</td></tr>
+</table>
+<p>费用和调用分成两类，是因为看的人不一样：费用涉及钱、会具体到人，多半只给财务；调用失败多不多，是技术负责人关心的。以后智能体运行、流程、知识库这些，等数据平台把对应的表发布出来，就多一个类别。</p>
+<p>指标目录跟着发布的表走：数据平台在表上写明哪一列可以用来告警、叫什么、单位是什么、能按什么分。监控告警照着列出来，不认识「模型」「部门」这些词，所以多一张表不用改它。</p>
+<p><b>没填单价的模型，费用是 0。</b>企业登记模型时可以不填单价，这时花再多告警也不会响。所以选「模型费用」时，页面列出「有调用、费用却是 0」的模型，附上去填单价的链接。</p>
+<h3>4.3　数据有多新</h3>
+<table>
+  <tr><th></th><th>第一期</th><th>第二期</th></tr>
+  <tr><td>数据到哪</td><td>截至昨天</td><td>截至几分钟前</td></tr>
+  <tr><td>怎么来</td><td>数据平台每天凌晨 2 点搬一次，已经有了</td><td>数据平台跟着业务库的变更日志抄</td></tr>
+  <tr><td>多久算一次</td><td>数据更新了就算，一天一次</td><td>每 5 分钟</td></tr>
+  <tr><td>最晚多久知道</td><td>第二天早上</td><td>几分钟</td></tr>
+  <tr><td>适合盯</td><td>本月费用、部门费用、昨天的失败率</td><td>加上「今天花了多少」、突然的失败</td></tr>
+</table>
+<p>变更日志是数据库自己本来就在写的流水账，哪一行改成了什么。跟着它抄，不用去查业务表，几乎不给业务库添负担；抄慢了也有上限，超过就断开重新来，不会把业务库的磁盘撑满。做这一步要给分析库加机器，所以放第二期。不管哪一期，告警看到的都只有分析库，规则也不用改。</p>
+<h2 id="s5">5. 谁能建、谁能改</h2>
+<p>和其他应用一样，权限都在用户中心里分，监控告警只负责问和判断。每一类告警有两个操作，再加一个管渠道的：</p>
+<table>
+  <tr><th>操作</th><th>能做什么</th></tr>
+  <tr><td>查看费用告警、查看调用告警</td><td>看这一类的数、规则、告警记录和通知记录</td></tr>
+  <tr><td>管理费用告警、管理调用告警</td><td>上面的全部，加上建、改、发布、停用、删除、静默、重发通知</td></tr>
+  <tr><td>管理通知渠道</td><td>添加、修改、删除本企业的通知渠道</td></tr>
+</table>
+<h3>5.1　自带三个角色</h3>
+<table>
+  <tr><th>角色</th><th>费用</th><th>调用</th><th>通知渠道</th><th>给谁</th></tr>
+  <tr><td>告警管理员</td><td>管理</td><td>管理</td><td>管理</td><td>企业的第一个管理员自动得到</td></tr>
+  <tr><td>费用告警管理员</td><td>管理</td><td>没有</td><td>只能选用</td><td>财务</td></tr>
+  <tr><td>告警查看者</td><td>查看</td><td>查看</td><td>没有</td><td>部门经理、值班的人</td></tr>
+</table>
+<p>不够用时，企业的管理员在用户中心用这些操作拼出自己的角色，比如「调用能管、费用只能看」。没有任何一个操作的人，打开业务告警只看到「没有权限」和该找谁。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 268" width="100%" role="img" aria-label="判断能不能改">
+  <text x="16" y="26" text-anchor="start" class="b">三个人都想改企业甲的费用上限</text>
+  <rect x="16" y="46" width="190" height="54" rx="7" class="c3"/>
+  <text x="111.0" y="68.0" text-anchor="middle" class="b">王五，财务</text>
+  <text x="111.0" y="86.0" text-anchor="middle" class="s">费用告警管理员</text>
+  <rect x="16" y="118" width="190" height="54" rx="7" class="c3"/>
+  <text x="111.0" y="140.0" text-anchor="middle" class="b">李四，部门经理</text>
+  <text x="111.0" y="158.0" text-anchor="middle" class="s">告警查看者</text>
+  <rect x="16" y="190" width="190" height="54" rx="7" class="c3"/>
+  <text x="111.0" y="212.0" text-anchor="middle" class="b">赵六，企业乙的告警管理员</text>
+  <text x="111.0" y="230.0" text-anchor="middle" class="s">拿到了这条规则的网址</text>
+  <rect x="290" y="46" width="170" height="198" rx="7" class="c4"/>
+  <text x="375.0" y="131.0" text-anchor="middle" class="b">① 是哪家企业的</text>
+  <text x="375.0" y="149.0" text-anchor="middle" class="s">从登录身份里取</text>
+  <text x="375.0" y="167.0" text-anchor="middle" class="s">只在这一家里找规则</text>
+  <rect x="540" y="46" width="190" height="126" rx="7" class="c4"/>
+  <text x="635.0" y="95.0" text-anchor="middle" class="b">② 有没有这类的操作</text>
+  <text x="635.0" y="113.0" text-anchor="middle" class="s">这条规则盯的是费用</text>
+  <text x="635.0" y="131.0" text-anchor="middle" class="s">要「管理费用告警」</text>
+  <rect x="820" y="46" width="244" height="54" rx="7" class="c1"/>
+  <text x="942.0" y="68.0" text-anchor="middle" class="b">可以改</text>
+  <text x="942.0" y="86.0" text-anchor="middle" class="s">留下一个新版本，写着王五</text>
+  <line x1="206" y1="73" x2="286" y2="73" class="ln" marker-end="url(#ar)"/>
+  <line x1="460" y1="73" x2="536" y2="73" class="ln" marker-end="url(#ar)"/>
+  <line x1="730" y1="73" x2="816" y2="73" class="ln" marker-end="url(#ar)"/>
+  <line x1="206" y1="145" x2="286" y2="145" class="ln" marker-end="url(#ar)"/>
+  <line x1="460" y1="145" x2="536" y2="145" class="ln" marker-end="url(#ar)"/>
+  <path d="M730,145 H816" class="no" marker-end="url(#ar)"/>
+  <text x="828" y="142" text-anchor="start" class="s">看得到，「编辑」不可用；</text>
+  <text x="828" y="160" text-anchor="start" class="s">直接调接口也会被拒绝</text>
+  <line x1="206" y1="217" x2="286" y2="217" class="ln" marker-end="url(#ar)"/>
+  <path d="M460,217 H816" class="no dash" marker-end="url(#ar)"/>
+  <text x="828" y="214" text-anchor="start" class="s">找不到这条规则，和编号写错了</text>
+  <text x="828" y="232" text-anchor="start" class="s">一样，不提示「没有权限」</text>
+</svg>
+</div>
+<p class="cap">图 3　先认企业，再看操作。企业这一关不看任何授权，别家的管理员也过不去</p>
+<h3>5.2　几条规则</h3>
+<ul>
+  <li><b>能管就一定能看。</b>建告警时会看到数，所以不存在「能建费用告警，但看不到费用」。</li>
+  <li><b>规则归企业，不归个人。</b>能管这一类的人都能改同一类里别人建的规则，每次发布留一个版本，写明是谁、改了什么。建的人离职了，规则照常工作。</li>
+  <li><b>两个人同时改，后保存的会被提醒。</b>不会悄悄盖掉前一个人的。</li>
+  <li><b>发给谁，由建规则的人负责。</b>通知里有数字，收到的人不一定有查看的权限。</li>
+</ul>
+<h3>5.3　为什么用操作，不用数据权限</h3>
+<p>用户中心的权限分两种：操作管「能不能做这类事」，挂在角色上；数据权限管「对哪一条数据」，只能授给人和部门。要回答「什么角色能建什么告警」，用操作正好。而且开通企业时，第一个管理员会自动得到应用的管理员角色，不用再另外授一次。</p>
+<h3>5.4　平台运维这一边</h3>
+<p>不变，还是运营中心的三级：只读能看；读写能静默、重发；Owner 才能建、改、发布。对业务告警，平台运维只看得到每家有多少条规则、最近一次算没算成、用了多少上限，看不到规则叫什么、上限定了多少、数是多少。企业来问「怎么没响」，这些足够判断是不是平台的问题。</p>
+<h2 id="s6">6. 企业之间怎么隔开</h2>
+<div class="fig">
+<svg viewBox="0 0 1080 230" width="100%" role="img" aria-label="六道隔离">
+  <rect x="12" y="30" width="162" height="128" rx="7" class="c1"/>
+  <text x="93.0" y="71.0" text-anchor="middle" class="b">① 进门</text>
+  <text x="93.0" y="89.0" text-anchor="middle" class="s">企业从登录身份里取</text>
+  <text x="93.0" y="107.0" text-anchor="middle" class="s">网址、参数里写的</text>
+  <text x="93.0" y="125.0" text-anchor="middle" class="s">一律不认</text>
+  <line x1="174" y1="94" x2="187" y2="94" class="ln" marker-end="url(#ar)"/>
+  <rect x="190" y="30" width="162" height="128" rx="7" class="c4"/>
+  <text x="271.0" y="71.0" text-anchor="middle" class="b">② 存</text>
+  <text x="271.0" y="89.0" text-anchor="middle" class="s">每条记录都写着企业</text>
+  <text x="271.0" y="107.0" text-anchor="middle" class="s">查询自动只查这一家</text>
+  <text x="271.0" y="125.0" text-anchor="middle" class="s">没设企业就报错</text>
+  <line x1="352" y1="94" x2="365" y2="94" class="ln" marker-end="url(#ar)"/>
+  <rect x="368" y="30" width="162" height="128" rx="7" class="c1"/>
+  <text x="449.0" y="71.0" text-anchor="middle" class="b">③ 取数</text>
+  <text x="449.0" y="89.0" text-anchor="middle" class="s">用这家企业自己的账号</text>
+  <text x="449.0" y="107.0" text-anchor="middle" class="s">只读得到自己的库</text>
+  <text x="449.0" y="125.0" text-anchor="middle" class="s">分析库来拦</text>
+  <line x1="530" y1="94" x2="543" y2="94" class="ln" marker-end="url(#ar)"/>
+  <rect x="546" y="30" width="162" height="128" rx="7" class="c4"/>
+  <text x="627.0" y="71.0" text-anchor="middle" class="b">④ 计算</text>
+  <text x="627.0" y="89.0" text-anchor="middle" class="s">一条规则只用</text>
+  <text x="627.0" y="107.0" text-anchor="middle" class="s">自己企业的数</text>
+  <text x="627.0" y="125.0" text-anchor="middle" class="s">结果不进指标库</text>
+  <line x1="708" y1="94" x2="721" y2="94" class="ln" marker-end="url(#ar)"/>
+  <rect x="724" y="30" width="162" height="128" rx="7" class="c1"/>
+  <text x="805.0" y="71.0" text-anchor="middle" class="b">⑤ 通知</text>
+  <text x="805.0" y="89.0" text-anchor="middle" class="s">只能选本企业的</text>
+  <text x="805.0" y="107.0" text-anchor="middle" class="s">机器人和人</text>
+  <text x="805.0" y="125.0" text-anchor="middle" class="s">没人收也不发运维群</text>
+  <line x1="886" y1="94" x2="899" y2="94" class="ln" marker-end="url(#ar)"/>
+  <rect x="902" y="30" width="162" height="128" rx="7" class="c4"/>
+  <text x="983.0" y="71.0" text-anchor="middle" class="b">⑥ 用量</text>
+  <text x="983.0" y="89.0" text-anchor="middle" class="s">规则数、对象数</text>
+  <text x="983.0" y="107.0" text-anchor="middle" class="s">消息条数各有上限</text>
+  <text x="983.0" y="125.0" text-anchor="middle" class="s">一家多了只影响自己</text>
+  <text x="540" y="194" text-anchor="middle" class="s">一处出了错，还有别的拦着：比如程序写错，拿甲的账号去查乙的库，分析库直接拒绝</text>
+  <text x="540" y="214" text-anchor="middle" class="s">①②③⑤ 用的是平台现有的做法，④⑥ 是监控告警自己要加的</text>
+</svg>
+</div>
+<p class="cap">图 4　一条业务告警从建到发，要过六道</p>
+<p>② 是平台所有系统共用的办法：程序里查规则时不用写「属于企业甲」，由最底下那一层自动加上；忘了说明当前是哪家企业，直接报错，而不是返回全部。告警记录、通知记录、渠道、历史版本都一样。规则、渠道的名字只要求在本企业里不重复。</p>
+<p>③ 也是现成的：企业甲的库里只有甲的行，企业编号在开通时就写死了；甲的账号只有这一个库的权限。所以隔离靠数据库来拦，不靠程序记得加条件。给告警另开一个账号，不和报表共用，为的是分开算力，也能单独停。</p>
+<table>
+  <tr><th>有人这样试</th><th>在哪一步拦住</th><th>看到什么</th></tr>
+  <tr><td>把网址里的规则编号换成别家的</td><td>① 只在自己企业里找</td><td>找不到这条规则</td></tr>
+  <tr><td>在请求里写上别家的企业编号</td><td>① 企业只从登录身份里取</td><td>写的不起作用，还是自己的数</td></tr>
+  <tr><td>筛选条件里填别家的部门名</td><td>③ 自己的库里没有</td><td>没有这个对象，预览里就看得出来</td></tr>
+  <tr><td>程序写错，拿甲的账号去查乙的库</td><td>③ 分析库按账号拒绝</td><td>这一次不算，保持原样；同时告诉平台运维</td></tr>
+  <tr><td>把通知发到别家的机器人</td><td>⑤ 消息服务也按企业找机器人</td><td>找不到这个机器人</td></tr>
+  <tr><td>一口气建几千条规则</td><td>⑥ 上限</td><td>提示已经用满</td></tr>
+  <tr><td>让智能体帮忙越权</td><td>① 和第 5 节，和页面同一套判断</td><td>智能体最多做到本人能做的</td></tr>
+</table>
+<p>上线前，每一行都要有一条自动测试：造两家企业，用其中一家的身份把每个接口都调一遍，确认拿不到另一家的任何东西。</p>
+<h2 id="s7">7. 一条业务告警怎么跑</h2>
+<div class="fig">
+<svg viewBox="0 0 1080 476" width="100%" role="img" aria-label="一轮计算">
+  <line x1="107.0" y1="62" x2="107.0" y2="470" class="life"/>
+  <line x1="323.5" y1="62" x2="323.5" y2="470" class="life"/>
+  <line x1="540.0" y1="62" x2="540.0" y2="470" class="life"/>
+  <line x1="756.5" y1="62" x2="756.5" y2="470" class="life"/>
+  <line x1="973.0" y1="62" x2="973.0" y2="470" class="life"/>
+  <rect x="12.0" y="14" width="190" height="48" rx="7" class="c2"/>
+  <text x="107.0" y="42.0" text-anchor="middle" class="b">数据平台</text>
+  <rect x="228.5" y="14" width="190" height="48" rx="7" class="c1"/>
+  <text x="323.5" y="42.0" text-anchor="middle" class="b">监控告警</text>
+  <rect x="445.0" y="14" width="190" height="48" rx="7" class="c2"/>
+  <text x="540.0" y="33.0" text-anchor="middle" class="b">分析库</text>
+  <text x="540.0" y="51.0" text-anchor="middle" class="s">企业甲的库</text>
+  <rect x="661.5" y="14" width="190" height="48" rx="7" class="c4"/>
+  <text x="756.5" y="42.0" text-anchor="middle" class="b">消息服务</text>
+  <rect x="878.0" y="14" width="190" height="48" rx="7" class="c3"/>
+  <text x="973.0" y="42.0" text-anchor="middle" class="b">企业甲的财务群</text>
+  <line x1="8" y1="92" x2="1072" y2="92" class="life"/>
+  <text x="12" y="109" text-anchor="start" class="b">24 日凌晨</text>
+  <line x1="112.0" y1="140" x2="535.0" y2="140" class="ln" marker-end="url(#ar)"/>
+  <text x="323.5" y="133" text-anchor="middle" class="s halo">23 日的数据搬完、对过账，换上去</text>
+  <line x1="328.5" y1="176" x2="535.0" y2="176" class="ln" marker-end="url(#ar)"/>
+  <text x="431.75" y="169" text-anchor="middle" class="s halo">数据更新到哪天了</text>
+  <line x1="535.0" y1="212" x2="328.5" y2="212" class="ln dash" marker-end="url(#ar)"/>
+  <text x="431.75" y="205" text-anchor="middle" class="s halo">23 日，比上次算的新</text>
+  <line x1="328.5" y1="248" x2="535.0" y2="248" class="ln" marker-end="url(#ar)"/>
+  <text x="431.75" y="241" text-anchor="middle" class="s halo">用甲的账号查：本月费用合计</text>
+  <line x1="535.0" y1="284" x2="328.5" y2="284" class="ln dash" marker-end="url(#ar)"/>
+  <text x="431.75" y="277" text-anchor="middle" class="s halo">8,298 元</text>
+  <path d="M323.5,310 h26 v18 h-24" class="ln" marker-end="url(#ar)"/>
+  <text x="357.5" y="323" text-anchor="start" class="s halo">大于 8,000，记一条告警</text>
+  <line x1="8" y1="356" x2="1072" y2="356" class="life"/>
+  <text x="12" y="373" text-anchor="start" class="b">24 日 9:00，进入通知时段</text>
+  <line x1="328.5" y1="404" x2="751.5" y2="404" class="ln" marker-end="url(#ar)"/>
+  <text x="540.0" y="397" text-anchor="middle" class="s halo">用甲的机器人发</text>
+  <line x1="761.5" y1="440" x2="968.0" y2="440" class="ln" marker-end="url(#ar)"/>
+  <text x="864.75" y="433" text-anchor="middle" class="s halo">【业务告警·警告】本月模型费用 8,298 元</text>
+</svg>
+</div>
+<p class="cap">图 5　数据更新一次才算一次。没有新的数据，算多少遍结果都一样</p>
+<h3>7.1　例子：企业甲的模型费用</h3>
+<p>企业甲的财务王五想在费用花多了的时候知道。王五选「模型费用」「本月」，不分组，页面画出这个月和上个月的曲线。上个月一共 7,882 元，王五把警告定在 8,000 元，严重定在 10,000 元，都发到财务群，严重的另外发给总经理。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 322" width="100%" role="img" aria-label="企业甲两个月的模型费用累计">
+  <line x1="70" y1="290.0" x2="930" y2="290.0" class="grid"/>
+  <text x="62" y="294.0" text-anchor="end" class="s">0</text>
+  <line x1="70" y1="245.0" x2="930" y2="245.0" class="grid"/>
+  <text x="62" y="249.0" text-anchor="end" class="s">2,000</text>
+  <line x1="70" y1="200.0" x2="930" y2="200.0" class="grid"/>
+  <text x="62" y="204.0" text-anchor="end" class="s">4,000</text>
+  <line x1="70" y1="155.0" x2="930" y2="155.0" class="grid"/>
+  <text x="62" y="159.0" text-anchor="end" class="s">6,000</text>
+  <line x1="70" y1="110.0" x2="930" y2="110.0" class="grid"/>
+  <text x="62" y="114.0" text-anchor="end" class="s">8,000</text>
+  <line x1="70" y1="65.0" x2="930" y2="65.0" class="grid"/>
+  <text x="62" y="69.0" text-anchor="end" class="s">10,000</text>
+  <line x1="70" y1="20.0" x2="930" y2="20.0" class="grid"/>
+  <text x="62" y="24.0" text-anchor="end" class="s">12,000</text>
+  <text x="97.7" y="310" text-anchor="middle" class="s">1 日</text>
+  <text x="208.7" y="310" text-anchor="middle" class="s">5 日</text>
+  <text x="347.4" y="310" text-anchor="middle" class="s">10 日</text>
+  <text x="486.1" y="310" text-anchor="middle" class="s">15 日</text>
+  <text x="624.8" y="310" text-anchor="middle" class="s">20 日</text>
+  <text x="763.5" y="310" text-anchor="middle" class="s">25 日</text>
+  <text x="902.3" y="310" text-anchor="middle" class="s">30 日</text>
+  <path d="M97.7,287.7 L125.5,279.6 L153.2,271.4 L181.0,262.8 L208.7,254.7 L236.5,246.1 L264.2,244.3 L291.9,242.0 L319.7,233.4 L347.4,225.6 L375.2,217.1 L402.9,210.7 L430.6,203.4 L458.4,201.3 L486.1,199.1 L513.9,191.4 L541.6,185.3 L569.4,178.6 L597.1,171.8 L624.8,163.3 L652.6,160.8 L680.3,158.8 L708.1,150.6 L735.8,144.1 L763.5,136.4 L791.3,130.0 L819.0,123.9 L846.8,121.3 L874.5,119.3 L902.3,112.7" class="past"/>
+  <path d="M97.7,280.3 L125.5,270.2 L153.2,258.7 L181.0,249.0 L208.7,246.0 L236.5,243.0 L264.2,234.2 L291.9,224.3 L319.7,213.9 L347.4,203.0 L375.2,194.5 L402.9,191.8 L430.6,189.3 L458.4,178.3 L486.1,167.7 L513.9,159.5 L541.6,147.8 L569.4,136.3 L597.1,133.2 L624.8,130.2 L652.6,121.5 L680.3,113.3 L708.1,103.3 L735.8,95.0 L763.5,86.2 L791.3,83.5 L819.0,81.1 L846.8,71.3 L874.5,61.6" class="data"/>
+  <line x1="70" y1="110.0" x2="930" y2="110.0" class="lim"/>
+  <text x="80" y="103.0" text-anchor="start" class="s halo">8,000 元：警告</text>
+  <line x1="70" y1="65.0" x2="930" y2="65.0" class="lim"/>
+  <text x="80" y="58.0" text-anchor="start" class="s halo">10,000 元：严重</text>
+  <circle cx="708.1" cy="103.3" r="5" class="hit"/>
+  <circle cx="874.5" cy="61.6" r="5" class="hit"/>
+  <text x="940" y="65.6" text-anchor="start" class="b">本月 10,150 元</text>
+  <text x="940" y="126.7" text-anchor="start" class="s">上月 7,882 元</text>
+  <text x="62" y="12" text-anchor="end" class="s">元</text>
+</svg>
+</div>
+<p class="cap">图 6　企业甲每天累计的模型费用（数字是举例），本月截至 29 日。红点是超过两条线的那一天；上个月最多到 7,882 元，一次都不会触发</p>
+<table>
+  <tr><th>时间</th><th>数据截至</th><th>本月已花</th><th>发生什么</th></tr>
+  <tr><td>23 日凌晨</td><td>22 日</td><td>7,853 元</td><td>没有超，不响</td></tr>
+  <tr><td>24 日凌晨</td><td>23 日</td><td>8,298 元</td><td>超过 8,000。早上 9 点财务群收到警告</td></tr>
+  <tr><td>25 日起</td><td>24 日起</td><td>8,668 元……</td><td>还超着，每天提醒一次，最多 7 次。王五也可以静默到月底</td></tr>
+  <tr><td>30 日凌晨</td><td>29 日</td><td>10,150 元</td><td>超过 10,000。早上 9 点财务群和总经理各收到一条严重</td></tr>
+  <tr><td>下月 2 日凌晨</td><td>下月 1 日</td><td>重新累计</td><td>两条告警自动恢复。通知里写明是新的一个月，不是费用降下来了</td></tr>
+</table>
+<p>「本月」按数据的日期算，不按今天的日期算。所以下月 1 日早上看到的还是上个月整月的数，2 日才开始新的一个月。</p>
+<h3>7.2　定多少合适</h3>
+<p>改上限的时候，页面拿本月和上月每天的累计马上重新算：「8,000 元：本月 23 日触发，上月不触发」。这一步也只用本企业的数。</p>
+<h3>7.3　为什么自己算，不交给指标库</h3>
+<p>平台告警是把规则写成一份文件交给指标库，由它来算。业务告警不走这条路，有三个原因：</p>
+<ul>
+  <li><b>装不下。</b>一条规则在文件里占 500 多字节。1,000 家企业各建 5 条，就是 2.6 MB，而存放这份文件的地方最多 1 MB。</li>
+  <li><b>会互相等。</b>每改一次，整份文件都要重新加载，再确认生效，最多 3 分钟，期间别人不能发布。</li>
+  <li><b>分不开。</b>指标库里没有企业的概念，进去的数谁都能查。不放进去，就不用担心有人从那里看到。</li>
+</ul>
+<p>自己算并不复杂：数已经在手里，一条规则就是比一次大小。发布以后马上用现有的数算一次，当场就知道会不会响。</p>
+<h3>7.4　取不到数的时候</h3>
+<ul>
+  <li><b>不当成没超。</b>凌晨的数据没搬过来，或者分析库连不上，就不算，原来在响的继续响，不会误发「已恢复」。页面上写明数据截至哪一天。</li>
+  <li><b>由平台告警叫人。</b>数据到点没更新，数据平台会通知平台运维，因为这是平台的问题。企业不会为此收到消息。</li>
+  <li><b>数据补上以后</b>，直接用最新的数接着算。</li>
+  <li><b>监控告警重启、有几个副本</b>：同一家企业同一次更新只有一个副本在算，它中途停了，别的接着算；同一次超标不会发两遍。</li>
+</ul>
+<h2 id="s8">8. 通知只到本企业</h2>
+<ul>
+  <li><b>群机器人</b>：由企业的消息管理员在消息服务里建好，钉钉、企业微信、飞书都可以；业务告警的渠道里选用。消息服务本来就按企业分，只列得出自己的。</li>
+  <li><b>个人</b>：从本企业的员工里选。</li>
+  <li><b>邮件暂不开放给企业。</b>邮件从平台自己的邮箱发出，收件地址可以随便填；企业能自助注册，开放了就可能被人拿来发垃圾邮件。</li>
+  <li><b>至少选一个接收对象才能发布。</b>后来渠道被删了、机器人停用了，规则上直接标出「无可用接收对象」，同样不会转到平台运维群。</li>
+  <li><b>一批只发一条。</b>同一次几个部门一起超了，合成一条，列出每一个。</li>
+  <li><b>没恢复时最多再提醒 7 次。</b>一直没人处理的告警，再多发也没有用；停用的企业也不会一直收到消息。</li>
+  <li><b>消息里的链接</b>打开的是企业的页面。转给别家的人，打开也看不到内容。</li>
+</ul>
+<h2 id="s9">9. 互不拖累</h2>
+<p>业务这一边没有任何负担，要算的只是分析库够不够用。同一家企业里，盯同一个数的几条规则只查一次。按 1,000 家企业、每家 5 条规则、合起来每家查 3 次算：</p>
+<table>
+  <tr><th></th><th>算法</th><th>结果</th></tr>
+  <tr><td>一轮要查几次</td><td>1,000 家 × 3 次</td><td>3,000 次</td></tr>
+  <tr><td>每次查多少</td><td>一家企业一个月的汇总行，一般几百到几万行</td><td>按 0.1 秒估</td></tr>
+  <tr><td>一轮要多久</td><td>3,000 次 × 0.1 秒 ÷ 同时 10 次</td><td>30 秒。第一期一天一轮；第二期 5 分钟一轮，也放得下</td></tr>
+</table>
+<p>每家企业的上限，都是可以调的系统参数：</p>
+<table>
+  <tr><th>上限</th><th>默认</th><th>满了怎么样</th></tr>
+  <tr><td>规则</td><td>50 条</td><td>不能再建，提示先停用或删除</td></tr>
+  <tr><td>一条规则分开判断的对象</td><td>200 个</td><td>不让发布，提示缩小范围，如只选几个部门</td></tr>
+  <tr><td>通知</td><td>每小时 60 条</td><td>多出来的合成一条「另有 12 条告警」，页面上都看得到</td></tr>
+  <tr><td>通知渠道</td><td>20 个</td><td>不能再加</td></tr>
+</table>
+<p>平台告警和业务告警各算各的。业务告警再忙，也不会耽误「服务不可用」这类告警发出去；两边同时有消息要发时，平台的先发。</p>
+<h2 id="s10">10. 页面</h2>
+<p>企业用的「业务告警」是一个单独的应用，三个菜单，叫法和样式与平台运维那边一致。长什么样见<a href="../prototype/business-alerts.html" target="_blank" rel="noopener">页面原型</a>：</p>
+<table>
+  <tr><th>菜单</th><th>来这里做什么</th></tr>
+  <tr><td>告警列表</td><td>现在有哪些在响，数是多少；静默；翻以前的，看通知发没发出去</td></tr>
+  <tr><td>告警规则</td><td>新建、修改、停用。只列出自己能看的类别</td></tr>
+  <tr><td>通知渠道</td><td>选用本企业的机器人和人，发送测试</td></tr>
+</table>
+<p>新建规则一页配完，左边填，右边马上看到结果：</p>
+<table>
+  <tr><th>填什么</th><th>例子</th><th>右边看到什么</th></tr>
+  <tr><td>监控指标：指标、时间范围、分组、筛选</td><td>模型费用，本月，不分组</td><td>本月和上月的曲线；分组时列出每个对象现在是多少</td></tr>
+  <tr><td>触发条件：多少算超，什么级别，通知谁。可以有几档</td><td>大于 8,000，警告，财务群；大于 10,000，严重，财务群和总经理</td><td>每一档在这两个月里哪天会触发；对方会收到的消息</td></tr>
+</table>
+<p>条件和通知放在同一行，因为企业的人想的就是一句话：超过多少，告诉谁。多久提醒一次、什么时段发，有默认值，收在「高级设置」里。</p>
+<h2 id="s11">11. 企业的开通、停用和关闭</h2>
+<table>
+  <tr><th>什么时候</th><th>做什么</th></tr>
+  <tr><td>开通</td><td>数据平台建好这家企业的库以后，把告警用的只读账号登记到监控告警，和现在登记到报表平台是同一个办法。业务告警默认就能用。第一个管理员自动得到「告警管理员」</td></tr>
+  <tr><td>停用、到期</td><td>监控告警不知道，也不去问。人进不来；没有新的调用，费用也不会再涨。正在响的，提醒满 7 次就不再发</td></tr>
+  <tr><td>恢复</td><td>规则都在，下一次数据更新接着算</td></tr>
+  <tr><td>关闭</td><td>数据平台收回账号，告警立刻查不到数；监控告警删掉这家企业的规则、版本、告警、通知记录和渠道</td></tr>
+  <tr><td>已经开通的企业</td><td>上线时由运营中心统一补一次：开告警用的账号，给每家的第一个管理员加上「告警管理员」</td></tr>
+</table>
+<p>现在已经有的规则、渠道、记录都是平台运维建的，全部算平台告警，照常工作，不用改。</p>
+<h2 id="s12">12. 在对话里配业务告警</h2>
+<p>企业的智能体也能配，办法和「在对话里建流程」一样：技能教它怎么问，工具负责查目录、预览、建、发布。工具和页面是同一套接口，所以权限、隔离、上限自动都一样。用户说「这个月模型花超过 8,000 就告诉财务」，智能体查到「模型费用、本月、合计」，说出上个月会不会触发，确认发给哪个群，用户说发布才生效。</p>
+<p>因为企业只选指标、不写查询，智能体也不用写 PromQL，比平台运维那一套简单得多，也更不容易出错。细节见<a href="monitoring-chat-design.html" target="_blank" rel="noopener">在对话里配告警</a>。</p>
+<h2 id="s13">13. 要改什么</h2>
+<table>
+  <tr><th>系统</th><th>改动</th></tr>
+  <tr><td>业务系统（模型网关等）</td><td><b>不用改</b></td></tr>
+  <tr><td>监控告警</td><td>所有记录写明属于哪家企业、是哪一种；业务告警的取数和计算；给企业用的页面和接口；按企业用机器人、找人；企业的创建和删除；运营页面去掉「写 SQL」</td></tr>
+  <tr><td>数据平台</td><td>给每家企业多开一个告警用的只读账号，单独限算力，登记到监控告警；在发布的表上标明哪些列可以用来告警。第二期做实时同步</td></tr>
+  <tr><td>用户中心</td><td>登记应用「业务告警」、它的操作和三个角色，指定管理员角色</td></tr>
+  <tr><td>运营中心</td><td>加上每家企业的规则数和用量；几个上限的系统参数</td></tr>
+  <tr><td>API 网关</td><td>加上企业页面和接口的路由</td></tr>
+  <tr><td>消息服务</td><td>不用改。已经按企业分开，企业的消息管理员建机器人时，所属应用选监控告警就行</td></tr>
+</table>
+<h2 id="s14">14. 分期与验收</h2>
+<table>
+  <tr><th>期</th><th>内容</th><th>做到什么算完</th></tr>
+  <tr><td>第一期</td><td>记录按企业分开；权限和三个角色；费用、调用两类，数据截至昨天；企业页面；通知；上限；企业关闭时清理</td><td>第 7.1 节的例子能走通，费用和报表平台上的一致；第 6 节表里每一种越界都有自动测试；没有权限的人看不到、改不了；停掉监控告警，业务系统没有任何变化；原有的平台告警一条不少、照常响</td></tr>
+  <tr><td>第二期</td><td>实时同步，数据截至几分钟前，可以盯「今天」；在对话里配；智能体运行、流程、知识库几类；平台企业看各企业合计</td><td>费用超了几分钟内收到；同步跑着的时候，业务库的耗时没有变化；加一个类别，监控告警的代码不用改</td></tr>
+</table>
+<p>没有安装分析库的环境没有业务告警：应用不出现，平台告警照常。</p>
+</main>
+</body>
+</html>
