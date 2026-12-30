@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access import Caller, Visibility
 from ..naming import PRESETS
-from .model import Dataset
+from .model import Dataset, DatasetField, Metric
 
 __all__ = ["DatasetFilter", "DatasetRepository", "DatasetUsage"]
 
@@ -20,6 +20,7 @@ class DatasetFilter:
     visibility: Visibility | None = None
     q: str = ""
     readable_by: Caller | None = None
+    words: tuple[str, ...] = ()
 
     def where(self) -> list[ColumnElement[bool]]:
         out: list[ColumnElement[bool]] = []
@@ -36,6 +37,7 @@ class DatasetFilter:
                     Dataset.preset.is_not(None) & Dataset.name.in_(PRESETS.like(needle)),
                 )
             )
+        out += [_mentions(word) for word in self.words]
         if self.readable_by is not None and not self.readable_by.snapshot.all_datasets:
             out.append(
                 or_(
@@ -44,6 +46,33 @@ class DatasetFilter:
                 )
             )
         return out
+
+
+def _mentions(word: str) -> ColumnElement[bool]:
+    preset = PRESETS.like(word)
+    metrics = (
+        select(Metric.id)
+        .where(
+            Metric.dataset_uuid == Dataset.dataset_uuid,
+            or_(Metric.name.icontains(word, autoescape=True), Metric.name.in_(preset)),
+        )
+        .exists()
+    )
+    fields = (
+        select(DatasetField.id)
+        .where(
+            DatasetField.dataset_uuid == Dataset.dataset_uuid,
+            DatasetField.label.icontains(word, autoescape=True),
+        )
+        .exists()
+    )
+    return or_(
+        Dataset.name.icontains(word, autoescape=True),
+        Dataset.description.icontains(word, autoescape=True),
+        Dataset.preset.is_not(None) & Dataset.name.in_(preset),
+        metrics,
+        fields,
+    )
 
 
 class DatasetRepository:

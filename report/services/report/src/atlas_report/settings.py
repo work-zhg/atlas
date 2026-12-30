@@ -88,6 +88,7 @@ class ReportSettings(ServiceSettings):
         name="dashboard.timezone",
         description=t("param.timezone"),
     )
+    web_base_url: str = param("", name="web.base_url", description=t("param.webUrl"))
     schema_check_every_s: float = param(
         600.0,
         name="schema_check.interval_s",

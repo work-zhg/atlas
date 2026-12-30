@@ -2,7 +2,7 @@
 
 import { usePathParams } from "@atlas/site";
 import { ErrorBox, errorText, Icon, PageHead, PersonAvatar, RowActions } from "@atlas/ui";
-import { saveFile } from "@atlas/web-core";
+import { ApiError, saveFile } from "@atlas/web-core";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Dropdown, Modal, Result, Spin, Tooltip } from "antd";
 import Link from "next/link";
@@ -32,7 +32,7 @@ export default function DashboardPage() {
   const setValues = (v: FilterValues) => setPicked({ key: boardKey, values: v });
 
   if (isLoading) return <Spin style={{ display: "block", marginTop: 120 }} />;
-  if (error || !board) {
+  if (!board || (error instanceof ApiError && error.status === 404)) {
     return <Result status="404" title={t("dashboard.missing")} subTitle={error ? errorText(error) : undefined} />;
   }
   const gap = board.style.gap ?? 14;

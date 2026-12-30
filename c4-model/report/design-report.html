@@ -64,7 +64,7 @@
   
   <h1>报表平台设计：只读地从数据源取数，口径和权限只放在数据集上</h1>
   <p class="lead">一句话：<b>报表平台是一个只读的展示系统。平台自己的数据由平台登记好连接，企业直接用；企业自己的库按类型添加（PostgreSQL、Doris、StarRocks、Prometheus）。报表平台只登记连接、只读取数，不知道库里的数据是谁写的；管理员把一张表定义成数据集（字段含义、指标表达式、公开或私有），业务人员在数据集上选维度和指标拼图表、排看板。看板和图表不单独授权，每张图出不出数只看数据集：公开的本企业人人能看，私有的接用户中心的数据权限。报表平台按企业分开，每个企业的数据源、数据集、看板完全隔开。</b></p>
-  <p>这一页是 C4 图的总入口，讲各部分怎么配合：报表服务分成哪几块、怎么按企业分开、公开和私有怎么判、一次取数怎么走、指标表达式怎么变成 SQL、看板筛选怎么落到每张图、怎样不把企业的库压垮、表结构变了怎么办、指标库的曲线怎么来。业务上的规则（五个对象、12 种图、权限表、分期）见 <a href="../../agent-platform/doc/design/report-design.html" target="_blank" rel="noopener">概要设计 report-design.html</a>，界面见 <a href="../../agent-platform/doc/prototype/report.html" target="_blank" rel="noopener">原型 report.html</a>，菜单和列表页以<a href="../../agent-platform/doc/prototype/ops-console.html#/report/boards" target="_blank" rel="noopener">运营界面原型</a>为准。图上的都已经实现，类名、表名和代码里的一样。</p>
+  <p>这一页是 C4 图的总入口，讲各部分怎么配合：报表服务分成哪几块、怎么按企业分开、公开和私有怎么判、一次取数怎么走、指标表达式怎么变成 SQL、看板筛选怎么落到每张图、怎样不把企业的库压垮、表结构变了怎么办、指标库的曲线怎么来。业务上的规则（五个对象、12 种图、权限表、范围）见 <a href="../../agent-platform/doc/design/report-design.html" target="_blank" rel="noopener">概要设计 report-design.html</a>，界面见 <a href="../../agent-platform/doc/prototype/report.html" target="_blank" rel="noopener">原型 report.html</a>，菜单和列表页以<a href="../../agent-platform/doc/prototype/ops-console.html#/report/boards" target="_blank" rel="noopener">运营界面原型</a>为准。图上的都已经实现，类名、表名和代码里的一样。</p>
 
   <h2>先认识几个词</h2>
   <table>
@@ -87,15 +87,15 @@
   </table>
 
   <h2>原理 1　报表服务分成五块，依赖只往下走</h2>
-  <p>报表服务前面是三个按功能分的接口：管理接口（数据源、数据集、看板的增删改）、取数接口（每张图取一次数）、运营接口（企业开通和关闭、平台提供的连接、系统参数）。后面按领域分成五块：<b>看板</b>管排版和筛选，<b>取数</b>把结构化查询变成 SQL 去取数，<b>数据集</b>管口径和谁能看，<b>数据源</b>管连接和在库上只读执行，<b>身份与权限</b>回答「是谁、能做什么、能看哪些数」。</p>
+  <p>报表服务前面是四个按功能分的接口：管理接口（数据源、数据集、看板的增删改）、取数接口（每张图取一次数）、名称接口（给智能体用，在对话里建看板）、运营接口（企业开通和关闭、平台提供的连接、系统参数）。后面按领域分成五块：<b>看板</b>管排版和筛选，<b>取数</b>把结构化查询变成 SQL 去取数，<b>数据集</b>管口径和谁能看，<b>数据源</b>管连接和在库上只读执行，<b>身份与权限</b>回答「是谁、能做什么、能看哪些数」。</p>
   <p>依赖只往一个方向：看板 → 取数 → 数据集 → 数据源。每一层只认下一层给的东西：看板存结构化查询，不碰 SQL；取数只认数据集的定义，不认识看板；数据集只认数据源给的表结构。所以改口径只动数据集，加一种库只在数据源里加一个实现。反过来要问的两件事——「哪些图用到了这个字段」「这个库还有没有数据集在用」——一个由入口分别问数据集和看板再合起来，一个用扩展点让数据集实现，都不引入反向依赖。</p>
   <svg viewBox="0 0 1100 470" width="1100">
 <rect class="node" x="20" y="50" width="190" height="64" rx="8"/>
 <text class="t-name" x="115" y="76">浏览器（report-ui）</text>
 <text class="t-sub" x="115" y="98">看板、编辑器、数据集</text>
-<rect class="node" x="20" y="170" width="190" height="64" rx="8" style="stroke-dasharray:6 4"/>
+<rect class="node" x="20" y="170" width="190" height="64" rx="8"/>
 <text class="t-name" x="115" y="196">MCP 网关</text>
-<text class="t-sub" x="115" y="218">第二期：智能体问数</text>
+<text class="t-sub" x="115" y="218">智能体问数、建看板</text>
 <rect class="node" x="20" y="252" width="190" height="60" rx="8"/>
 <text class="t-name" x="115" y="277">数据平台</text>
 <text class="t-sub" x="115" y="298">登记、撤销企业的连接</text>
@@ -138,7 +138,7 @@
 <path class="e-dash" d="M210 362 L268 362" marker-end="url(#a)"/>
 <text class="t-key" x="20" y="416">经 /ops/v1，签名调用</text>
 </svg>
-  <p class="muted" style="color:#888;font-size:13px">图 1　报表服务按领域分五块；虚线是跨进程调用。元数据库由数据源、数据集、看板各写自己的表；数据源有平台登记的，也有企业自己的，报表服务都只读地连过去。第二期 MCP 网关调的是和浏览器同一套接口。</p>
+  <p class="muted" style="color:#888;font-size:13px">图 1　报表服务按领域分五块；虚线是跨进程调用。元数据库由数据源、数据集、看板各写自己的表；数据源有平台登记的，也有企业自己的，报表服务都只读地连过去。智能体经 MCP 网关调的是单独一组接口：只写名称，不写编号，后面用的还是同一套看板和取数（图上没有单独画）。</p>
 
   <h2>原理 2　按企业分开：每一层都只看得到本企业</h2>
   <p>报表平台的企业归用户中心管：浏览器带来的 X-Tenant-Id 只是声明，身份与权限拿它和授权快照里这个人所属的企业核对，一致才进入企业作用域。之后不靠每个查询自己记得加条件：八张表的模型都继承租户隔离库 atlas_tenancy 的 TenantOwned，查询自动加上企业条件、写入自动填企业，漏写也查不到别的企业，没进入企业就什么都查不到。</p>
@@ -184,7 +184,7 @@
   <p class="muted" style="color:#888;font-size:13px">图 3　私有、公开的来回切换，以及取数时各自怎么判。</p>
   <h2>原理 4　一次取数：先权限、再核对、再缓存，最后才碰库</h2>
   <p>看板上每张图各取一次数，浏览器并行发出。看板领域先把看板当前的筛选绑定成这张图的条件，再交给取数领域走五步。顺序是故意的：缓存是所有人共用的，只有判过「这个人能看」之后才能用；失效的字段在核对时就挡下，不为一张注定画错的图去压企业的库。</p>
-  <p>结果为什么能所有人共用？第一期没有行级权限，能看这个数据集的人，用同样的条件查出来的数一定一样。缓存键是「企业 + 数据集 + 数据集版本 + 定义 + 条件」，以企业打头：带上版本，是为了管理员改了口径之后，下一次取数马上换成新口径，而不是在 5 分钟里读到旧的数。光有缓存还挡不住同时到达的请求——大家同时没命中，会一起打到库上——所以同一个键同时只让一个人去查，其余的等他的结果。</p>
+  <p>结果为什么能所有人共用？现在没有行级权限，能看这个数据集的人，用同样的条件查出来的数一定一样。缓存键是「企业 + 数据集 + 数据集版本 + 定义 + 条件」，以企业打头：带上版本，是为了管理员改了口径之后，下一次取数马上换成新口径，而不是在 5 分钟里读到旧的数。光有缓存还挡不住同时到达的请求——大家同时没命中，会一起打到库上——所以同一个键同时只让一个人去查，其余的等他的结果。</p>
   <svg viewBox="0 0 1100 350" width="1100">
 <rect class="node" x="20" y="30" width="190" height="86" rx="8"/><text class="t-head" x="34" y="54">① 能看吗</text><text class="t-lab" x="34" y="76">公开的直接过；</text><text class="t-lab" x="34" y="94">私有的看授权快照（30 秒）</text>
 <rect class="node" x="240" y="30" width="190" height="86" rx="8"/><text class="t-head" x="254" y="54">② 核对字段</text><text class="t-lab" x="254" y="76">用到的字段、指标</text><text class="t-lab" x="254" y="94">在数据集里、没失效</text>
@@ -239,7 +239,7 @@
 
   <h2>原理 6　看板筛选怎么落到每张图</h2>
   <p>筛选器在看板最上面一排，默认按字段编码自动关联：哪张图的数据集有这个字段，就给它加条件；没有的不受影响，并在图的标题旁提示。时间筛选作用在每张图所用数据集的时间字段上，粒度对不上的图不受影响。两个数据集的字段编码不一样时，可以在筛选器属性里逐张改成别的字段，或者不关联。</p>
-  <p>绑定放在服务端（看板领域的 FilterBinding），因为浏览器取数、导出数据、第二期的定时推送都要按同一个规则把筛选落到每张图，只能有一份实现。</p>
+  <p>绑定放在服务端（看板领域的 FilterBinding），因为浏览器取数、导出数据、以后的定时推送都要按同一个规则把筛选落到每张图，只能有一份实现。</p>
   <svg viewBox="0 0 1100 350" width="1100">
 <rect class="band-a" x="20" y="20" width="1060" height="52" rx="8"/>
 <text class="t-head" x="36" y="51">看板筛选</text>
@@ -356,7 +356,7 @@
   <table>
     <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
     <tbody>
-      <tr><td><a href="system-context.html" target="_blank" rel="noopener">报表平台 · 系统上下文</a></td><td>报表管理员、业务人员；数据源、数据平台、用户中心、KMS、运营中心、MCP 网关（第二期）。</td></tr>
+      <tr><td><a href="system-context.html" target="_blank" rel="noopener">报表平台 · 系统上下文</a></td><td>报表管理员、业务人员；数据源、数据平台、用户中心、KMS、运营中心、MCP 网关。</td></tr>
       <tr><td><a href="container.html" target="_blank" rel="noopener">报表平台 · 容器</a></td><td>report-ui、报表服务（无状态、多副本）、元数据库 atlas_report、缓存 Redis；服务只读地连数据源；数据平台经运营接口登记连接。</td></tr>
       <tr><td><a href="component-server.html" target="_blank" rel="noopener">报表服务 · 组件</a></td><td>三个接口（管理、取数、运营）；五个领域：身份与权限、数据源、数据集、看板、取数。所有入口先核对企业。</td></tr>
     </tbody>
@@ -366,6 +366,7 @@
     <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
     <tbody>
       <tr><td><a href="dynamic/dynamic-query.html" target="_blank" rel="noopener">打开看板取一张图的数</a></td><td>原理 2、4、7：核对企业 → 绑定筛选 → 权限（私有数据集看授权快照）→ 核对 → SQL → 缓存与合并 → 槽位 → 只读执行。</td></tr>
+      <tr><td><a href="dynamic/dynamic-chat-build-dashboard.html" target="_blank" rel="noopener">在对话里建一张看板</a></td><td>找数据集 → 试取数 → 建草稿 → 人确认以后发布。规则见 <a href="../../agent-platform/doc/design/report-chat-design.html" target="_blank" rel="noopener">方案 report-chat-design.html</a>。</td></tr>
       <tr><td><a href="dynamic/dynamic-provided-connection.html" target="_blank" rel="noopener">平台登记一个连接</a></td><td>原理 2：开通企业时数据平台把「平台数据」交过来；企业能用、看不到地址和密码。</td></tr>
       <tr><td><a href="dynamic/dynamic-add-connection.html" target="_blank" rel="noopener">企业添加一个数据源</a></td><td>原理 7：地址检查、版本、表、账号能不能写；保存时再测一次；密码交 KMS。</td></tr>
       <tr><td><a href="dynamic/dynamic-dataset-metric.html" target="_blank" rel="noopener">建数据集并定一个指标</a></td><td>原理 3、5：按注释预填、默认私有所以登记用户中心；表达式解析成语法树、试算、推荐数据类型、版本 + 1。</td></tr>
@@ -384,13 +385,14 @@
       <tr><td><a href="code-dashboards.html" target="_blank" rel="noopener">看板</a></td><td>原理 6：Dashboard、Chart、ChartView、BoardFilter、FilterBinding、DataExport；表 rp_dashboard、rp_chart、rp_filter、rp_dashboard_star。</td></tr>
       <tr><td><a href="code-ops.html" target="_blank" rel="noopener">运营接口</a></td><td>原理 2：ReportTenantLifecycle（创建、删除）、PurgeOrder、ReportSettings（系统参数）；atlas_opsapi、atlas_tenancy、atlas_appconfig、atlas_jobs 怎么接。原理 9：PresetInstaller 装预置看板。</td></tr>
       <tr><td><a href="code-query.html" target="_blank" rel="noopener">取数</a></td><td>原理 4、9：QueryService 五步、StructuredQuery、Condition、SqlCompiler、PromCompiler、ResultCache、ComparePeriod；不建表。</td></tr>
+      <tr><td><a href="code-outline.html" target="_blank" rel="noopener">按名称读写</a></td><td>智能体在对话里建看板：DashboardOutlines（读、试取数、建、改、发布）、OutlineSearch、名称换编号、每种图形要几个维度和指标、存好以后每张图取一次数。</td></tr>
     </tbody>
   </table>
   <h3>方案与原型</h3>
   <table>
     <thead><tr><th style="width: 28%">页面</th><th>看什么</th></tr></thead>
     <tbody>
-      <tr><td><a href="../../agent-platform/doc/design/report-design.html" target="_blank" rel="noopener">报表平台概要设计</a></td><td>边界、五个对象、指标表达式、12 种图、看板、权限、多企业、安全、分期。</td></tr>
+      <tr><td><a href="../../agent-platform/doc/design/report-design.html" target="_blank" rel="noopener">报表平台概要设计</a></td><td>边界、五个对象、指标表达式、12 种图、看板、权限、多企业、安全、范围。</td></tr>
       <tr><td><a href="../../agent-platform/doc/prototype/report.html" target="_blank" rel="noopener">报表平台原型</a></td><td>看板、看板编辑、图表编辑器、数据集（指标表达式编辑器）、数据源（添加、测试）；可切李娜 / 王磊两个身份，「模拟取数」演示超时、排队、连不上。</td></tr>
     </tbody>
   </table>

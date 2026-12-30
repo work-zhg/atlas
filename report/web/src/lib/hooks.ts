@@ -7,6 +7,8 @@ export function useMe() {
   return useQuery({ queryKey: ["me"], queryFn: () => api.get("/me"), retry: false, staleTime: 30_000 });
 }
 
+const CHANGED_ELSEWHERE = { refetchOnWindowFocus: true } as const;
+
 export interface DashboardQuery {
   view?: DashboardView;
   group?: string;
@@ -23,11 +25,12 @@ export function useDashboards(query: DashboardQuery = {}, enabled = true) {
     queryFn: () => api.get("/dashboards", { ...query }),
     placeholderData: keepPreviousData,
     enabled,
+    ...CHANGED_ELSEWHERE,
   });
 }
 
 export function useDashboardSummary() {
-  return useQuery({ queryKey: ["dashboards", "summary"], queryFn: () => api.get("/dashboards/summary") });
+  return useQuery({ queryKey: ["dashboards", "summary"], queryFn: () => api.get("/dashboards/summary"), ...CHANGED_ELSEWHERE });
 }
 
 const FEED_SIZE = 50;
@@ -39,6 +42,7 @@ export function useDashboardFeed(q: string) {
     queryFn: ({ pageParam }) => api.get("/dashboards", { q, page: pageParam, size: FEED_SIZE }),
     getNextPageParam: (last, pages) => (pages.length * FEED_SIZE < last.total ? pages.length + 1 : undefined),
     placeholderData: keepPreviousData,
+    ...CHANGED_ELSEWHERE,
   });
 }
 
@@ -47,6 +51,7 @@ export function useDashboard(id: string | undefined) {
     queryKey: ["dashboard", id],
     queryFn: async () => asDashboard(await api.get(`/dashboards/${id}`)),
     enabled: !!id,
+    ...CHANGED_ELSEWHERE,
   });
 }
 
@@ -55,6 +60,7 @@ export function useDashboardToEdit(id: string | undefined) {
     queryKey: ["dashboard", id],
     queryFn: async () => asDashboard(await api.get(`/dashboards/${id}`)),
     enabled: !!id,
+    ...CHANGED_ELSEWHERE,
     refetchOnMount: "always",
   });
   return { board: query.isFetchedAfterMount ? query.data : undefined, error: query.error };

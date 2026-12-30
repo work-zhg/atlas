@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "组件图：报表平台 - 报表服务",
-  "description": "组件按领域拆：身份与权限、数据源、数据集、看板、取数；前面是按功能分的三个接口（管理、取数，运营接口由 atlas_opsapi 提供）。所有入口都先经身份与权限认人：请求头的企业和用户中心的授权快照核对后进入企业作用域，之后各领域的表由 atlas_tenancy 按企业自动过滤，图上只画管理接口这一条。元数据库 atlas_report 由数据源、数据集、看板三个领域各自读写自己的表（图中不画）；删企业时 atlas_opsapi 按顺序删本企业的行。依赖只往一个方向：入口 → 看板 → 取数 → 数据集 → 数据源；身份与权限不依赖别的领域（类级依赖见 code-domains.html）。整体设计见 design-report.html，方案见 report-design.html",
+  "description": "组件按领域拆：身份与权限、数据源、数据集、看板、取数；前面是按功能分的四个接口（管理、取数、给智能体用的名称接口，运营接口由 atlas_opsapi 提供）。所有入口都先经身份与权限认人：请求头的企业和用户中心的授权快照核对后进入企业作用域，之后各领域的表由 atlas_tenancy 按企业自动过滤，图上只画管理接口这一条。元数据库 atlas_report 由数据源、数据集、看板三个领域各自读写自己的表（图中不画）；删企业时 atlas_opsapi 按顺序删本企业的行。依赖只往一个方向：入口 → 看板 → 取数 → 数据集 → 数据源；身份与权限不依赖别的领域（类级依赖见 code-domains.html）。名称接口认人的办法和管理接口一样，另外只接以人为权限的调用。整体设计见 design-report.html，方案见 report-design.html，在对话里建看板的见 report-chat-design.html",
   "system": "报表平台",
   "container": "报表服务",
   "elements": [
@@ -42,10 +42,10 @@
       "kind": "system",
       "name": "MCP 网关",
       "color": "#5b6770",
-      "description": "第二期：智能体问数、存到看板，调和编辑器同一套接口；X-Auth-Uid 是提问的人。",
+      "description": "智能体用现成的数据集取数、建看板；调名称接口，X-Uid 是提问的人。",
       "at": [
         -3.0,
-        -0.6
+        1.2
       ]
     },
     {
@@ -60,6 +60,28 @@
       ]
     },
     {
+      "id": "nameapi",
+      "kind": "component",
+      "name": "名称接口",
+      "technology": "FastAPI Router",
+      "at": [
+        -1.4,
+        1.2
+      ],
+      "description": "/report/v1/outlines：给智能体用，全部写名称不写编号。找看板和数据集、看数据集、试取数，读、建、改、发布看板。以数字员工为权限的调用不接。"
+    },
+    {
+      "id": "outline",
+      "kind": "component",
+      "name": "按名称读写",
+      "technology": "Python",
+      "at": [
+        -1.4,
+        2.5
+      ],
+      "description": "名称换成编号，核对筛选值真的有；只改说到的部分，再交给看板保存；存完每张图取一次数，写明取没取到、为什么；还有问题、版本对不上时不发布，说明原因。"
+    },
+    {
       "id": "queryapi",
       "kind": "component",
       "name": "取数接口",
@@ -68,7 +90,7 @@
         0,
         1.2
       ],
-      "description": "POST /report/v1/query：看板上的一张图（带筛选值），或一份取数定义（编辑器预览、第二期智能体）；/query/trial 指标试算，/query/values 维度取值（筛选器的可选项），/query/preview 数据集前 50 行。回结果行、是否超上限、是否命中缓存，取不到时带原因。"
+      "description": "POST /report/v1/query：看板上的一张图（带筛选值），或一份取数定义（编辑器预览）；/query/trial 指标试算，/query/values 维度取值（筛选器的可选项），/query/preview 数据集前 50 行。回结果行、是否超上限、是否命中缓存，取不到时带原因。"
     },
     {
       "id": "adminapi",
@@ -219,17 +241,26 @@
     },
     {
       "from": "mcpgw",
-      "to": "queryapi",
-      "description": "第二期：取数",
-      "technology": "JSON/HTTP（集群内）",
-      "labelAt": 0.45
+      "to": "nameapi",
+      "description": "七个工具",
+      "technology": "JSON/HTTP（集群内）"
     },
     {
-      "from": "mcpgw",
-      "to": "adminapi",
-      "description": "第二期：列数据集、存到看板",
-      "technology": "JSON/HTTP（集群内）",
-      "labelAt": 0.3
+      "from": "nameapi",
+      "to": "outline",
+      "description": "读、建、改、发布"
+    },
+    {
+      "from": "outline",
+      "to": "dashboards",
+      "description": "存草稿、发布",
+      "labelAt": 0.5
+    },
+    {
+      "from": "outline",
+      "to": "query",
+      "description": "试取数、核对筛选值",
+      "labelAt": 0.45
     },
     {
       "from": "ops",

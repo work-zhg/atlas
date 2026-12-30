@@ -1,0 +1,269 @@
+# 在对话里建报表：把报表平台「按名称读写」看板的接口在 MCP 网关登记成平台服务（REST 转换）。
+#
+#   python -m atlas_mcpgateway service --platform add --file - < 本文件
+#
+# ★ 设计见 agent-platform/doc/design/report-chat-design.html：技能管「怎么问、怎么排」，工具管「怎么办」，
+#   图形、权限、取数只在报表平台里有一份，和页面用的是同一套。
+#   智能体启用「报表看板」技能（report/skill）就自动带上这七个工具，哪个技能带哪个平台服务是
+#   Agent 服务的系统参数 skill.platform_services。
+# ★ 只用已经建好的数据集。数据源、数据集、指标怎么算、授权给谁，都在页面上由报表管理员管，这里不开。
+# ★ 传递调用者身份：网关写 X-Uid（谁在用）、X-Auth-Uid（按谁的权限判）、X-Tenant-Id。只给以人为权限的
+#   智能体用，以数字员工为权限的调了会说明原因。
+# ★ 数据集、指标、维度、图、筛选器都写名称，编号由报表平台对上。
+# ★ 工具名和参数写在 report/skill/package 里，要改一起改；test_outline_tools.py 会比。
+# ★ 网关的参数最多写 5 层：charts 里 where 的 values 是第 6 层，items 只能留空，写什么放在说明里。
+kind: rest
+name: report-dashboards
+display_name: 报表看板
+description: 在对话里用现成的数据集取数、新建、修改、发布报表看板
+pass_identity: true
+connection:
+  base_url: http://atlas-report.atlas-system.svc.cluster.local:8080
+  spec_url: ""
+credential:
+  type: none
+tools:
+  - name: report_find
+    description: >-
+      查找看板和数据集，只返回本企业、用户能看的。q 写关键词，几个词用空格隔开，要同时出现，看板的名称、分组、说明、图的标题，数据集的名称、说明、指标、维度都会找；
+      不写就列出最近改过的，各最多 20 个，more_dashboards、more_datasets 为真表示没列全。
+      datasets 是能用来画图的数据，metrics 是能看的数，dims 是能按什么分开看，各列前 30 个。
+      can_manage_datasets 为真的用户能在 datasets_link 的页面上建数据集。只读。
+    effect: read
+    mapping:
+      method: GET
+      path: /v1/outlines/search
+      params:
+        - {name: q, in: query, type: string, required: false, description: 关键词，几个词用空格隔开}
+      limit_kb: 64
+  - name: report_read_dataset
+    description: >-
+      看一个数据集能画什么：metrics 是指标和它怎么算（formula），dims 是维度，time 是时间这一列，grains 能按什么看，ranges 是现成的时间范围，latest 是最新的数据到哪天。
+      画图、取数之前先读。写了 field，再返回 values：那个维度里有哪些值，最多 200 个，用 q 按文字找。只读。
+    effect: read
+    mapping:
+      method: GET
+      path: /v1/outlines/dataset
+      params:
+        - {name: dataset, in: query, type: string, required: true, description: 数据集的名称，从 report_find 的 datasets 里选}
+        - {name: field, in: query, type: string, required: false, description: 要看有哪些值的维度，例如 大区}
+        - {name: q, in: query, type: string, required: false, description: 在这个维度的值里找，要同时写 field}
+      limit_kb: 64
+  - name: report_try_chart
+    description: >-
+      试取数：不保存，照这样真的取一次数，最多返回 100 行。建图之前用它看看有没有数、好不好看；用户只是问一个数，也用它。
+      tried 为假是没取到，why_not 写原因，不等于没有数；rows 为 0 才是没有数。period 是取的哪段时间，没有就是全部。
+      cut 为真是还有更多行没取。写了 compare，before 是对比的那一期的数。只读。
+    effect: read
+    mapping:
+      method: POST
+      path: /v1/outlines/trial
+      params:
+        - &type {name: type, in: body, type: string, required: true, enum: [Line, Area, Column, Bar, Pie, Scatter, DualAxes, Funnel, Radar, Heatmap, Kpi, Table], description: "图形：Kpi 一个大数，Line 折线，Column 柱状，Bar 排行，Pie 占比，Table 表格，DualAxes 双轴"}
+        - &dataset {name: dataset, in: body, type: string, required: true, description: 数据集的名称}
+        - &metrics {name: metrics, in: body, type: array, required: true, description: 指标的名称，先后就是图上的先后, items: {type: string}}
+        - &dims {name: dims, in: body, type: array, required: false, description: 维度的名称。第一个是横轴或分类，第二个是分系列的颜色；Kpi 不写, items: {type: string}}
+        - &grain {name: grain, in: body, type: string, required: false, enum: [day, week, month, quarter, year], description: 时间按什么看，维度里有时间才写。默认按数据更新的粒度}
+        - &where
+          name: where
+          in: body
+          type: array
+          required: false
+          description: 固定只看哪几个，写进这张图里，看的人改不了
+          items:
+            type: object
+            required: [field, values]
+            properties:
+              field: {type: string, description: 维度的名称}
+              values: {type: array, description: 维度里有的值, items: {type: string}}
+              exclude: {type: boolean, description: true 是不看这几个。默认 false}
+        - &sort
+          name: sort
+          in: body
+          type: object
+          required: false
+          description: 按图里的哪个指标或维度排。排行和占比默认按指标从大到小
+          required_properties: [by]
+          properties: &sortKeys
+            by: {type: string, description: 指标或维度的名称}
+            desc: {type: boolean, description: true 从大到小。默认 true}
+        - &limit {name: limit, in: body, type: integer, required: false, description: 最多取几行，例如前 10 名写 10}
+        - &top {name: top, in: body, type: integer, required: false, description: 只用于按分钟更新的数据集：只看最高的几条线}
+        - &compare {name: compare, in: body, type: string, required: false, enum: [yoy, pop], description: "只用于 Kpi：yoy 和去年同期比，pop 和上一期比"}
+        - {name: range, in: body, type: string, required: false, description: 现成的时间范围，从 report_read_dataset 的 ranges 里选，例如 ytd。不写就是全部，按分钟更新的默认最近 1 小时}
+        - {name: start, in: body, type: string, required: false, description: "从哪天起，不写 range 时用：月 2026-01，日 2026-01-15"}
+        - {name: end, in: body, type: string, required: false, description: 到哪天，包含这一天或这个月}
+      limit_kb: 64
+  - name: report_read_dashboard
+    description: >-
+      读一个看板：有哪些图、筛选器，各用什么数据。改、发布之前都要先读，rev 改和发布时要带上。data 为真时每张图都真的取一次数。
+      state：draft 草稿，只有负责人能看；published 已发布，企业里能用报表平台的人都能看，改了他们马上看到。can_edit 为假的不能改。
+      problems 是发布之前要改好的。private_datasets 是用到的私有数据集，没有授权的人打开这几张图显示没有权限。
+      filters_off 是看板上对这张图不起作用的筛选器和原因。只读。
+    effect: read
+    mapping:
+      method: GET
+      path: /v1/outlines/dashboard
+      params:
+        - {name: dashboard, in: query, type: string, required: true, description: 看板的名称，或看板页面的链接}
+        - {name: data, in: query, type: boolean, required: false, description: true 是每张图都取一次数。默认 false}
+      limit_kb: 256
+  - name: report_create_dashboard
+    description: >-
+      新建一个看板，存成草稿，只有用户本人能看，同时每张图取一次数。返回的 problems 要用 report_update_dashboard 改好才能发布。
+      saved 为假、reason 是 name_taken 表示没有新建：用户自己已经有一个同名的看板，就是返回的这一个，请用户决定改它还是换个名称。
+      网络断了、不知道成没成，用同样的参数再调一次：已经建好的会原样返回，already 为真。
+    effect: write
+    mapping:
+      method: POST
+      path: /v1/outlines/dashboards
+      params:
+        - {name: name, in: body, type: string, required: true, description: 看板的名称，最多 100 字}
+        - {name: group, in: body, type: string, required: false, description: 放在左侧的哪个分组，最多 50 字，从 report_find 看已有的分组}
+        - {name: description, in: body, type: string, required: false, description: 一句话说明这个看板给谁看、看什么}
+        - &charts
+          name: charts
+          in: body
+          type: array
+          required: true
+          description: 看板上的图，从左到右、从上到下排，最多 20 张
+          items: &chart
+            type: object
+            required: [title, type, dataset, metrics]
+            properties: &chartKeys
+              title: {type: string, description: 图的标题，看板里不能重复}
+              type: {type: string, enum: [Line, Area, Column, Bar, Pie, Scatter, DualAxes, Funnel, Radar, Heatmap, Kpi, Table], description: 图形}
+              dataset: {type: string, description: 数据集的名称}
+              metrics: {type: array, description: 指标的名称, items: {type: string}}
+              dims: {type: array, description: 维度的名称。第一个是横轴或分类，第二个是分系列的颜色, items: {type: string}}
+              grain: {type: string, enum: [day, week, month, quarter, year], description: 时间按什么看}
+              where:
+                type: array
+                description: 固定只看哪几个，看的人改不了
+                items: &whereItem
+                  type: object
+                  required: [field, values]
+                  properties:
+                    field: {type: string, description: 维度的名称}
+                    values: {type: array, description: "维度里有的值，写成文字，例如 [\"华东\", \"华南\"]", items: {}}
+                    exclude: {type: boolean, description: true 是不看这几个。默认 false}
+              sort: &sortObject
+                type: object
+                required: [by]
+                description: 按图里的哪个指标或维度排
+                properties: *sortKeys
+              limit: {type: integer, description: 最多取几行}
+              top: {type: integer, description: 只用于按分钟更新的数据集：只看最高的几条线}
+              compare: {type: string, enum: [yoy, pop], description: "只用于 Kpi：yoy 和去年同期比，pop 和上一期比"}
+              up_is_bad: {type: boolean, description: 只用于 Kpi：涨了是坏事，例如成本，涨了显示红色}
+              spark: {type: boolean, description: 只用于 Kpi：数字下面带一条小折线}
+              stack: {type: boolean, description: 只用于 Area、Column：各系列叠起来}
+              width: {type: string, enum: [full, two_thirds, half, third, quarter], description: 占一行的多少。默认 Kpi 是 quarter，其他是 half}
+        - &filters
+          name: filters
+          in: body
+          type: array
+          required: false
+          description: 看板最上面的筛选器，看的人可以改
+          items:
+            type: object
+            required: [title, kind]
+            properties:
+              title: {type: string, description: 筛选器的标题，例如 时间}
+              kind: {type: string, enum: [time, dimension], description: "time 时间，dimension 维度"}
+              field: {type: string, description: 按哪个维度筛选，kind 是 dimension 时写。别的数据集里同名的维度一起筛}
+              grain: {type: string, enum: [minute, day, month], description: 看板上的数据集更新粒度不同时写：筛按哪种更新的}
+              range: {type: string, description: 打开看板时的时间范围，从 ranges 里选。月默认 ytd，日默认 l14，分钟默认 1h}
+              start: {type: string, description: 默认从哪天起，不写 range 时用}
+              end: {type: string, description: 默认到哪天}
+              values: {type: array, description: 打开看板时选着哪几个，不写是全部, items: {type: string}}
+              single: {type: boolean, description: true 只能选一个。默认可以选几个}
+              except_charts: {type: array, description: 不受它影响的图的标题, items: {type: string}}
+      limit_kb: 256
+  - name: report_update_dashboard
+    description: >-
+      改一个看板，只写要改的，没写的一个字都不变，格式和颜色也留着。改之前先读，带上读到的 rev。改了的图会取一次数。
+      saved 为假时没有保存：reason 是 changed 表示刚被改过，返回的是最新内容，在它上面重新改；
+      is_published 表示看板已经发布，改了大家马上看到，用户明确同意了再写 change_published。
+    effect: write
+    mapping:
+      method: PATCH
+      path: /v1/outlines/dashboard
+      params:
+        - &dashboard {name: dashboard, in: body, type: string, required: true, description: 看板的名称，或看板页面的链接}
+        - {name: rev, in: body, type: integer, required: true, description: 刚才读到的 rev}
+        - {name: change_published, in: body, type: boolean, required: false, description: 改已发布的看板时写 true，用户明确同意了才写}
+        - {name: name, in: body, type: string, required: false, description: 改名时写：新的名称}
+        - {name: group, in: body, type: string, required: false, description: 换分组时写，空的是不分组}
+        - {name: description, in: body, type: string, required: false, description: 改说明时写}
+        - name: add_charts
+          in: body
+          type: array
+          required: false
+          description: 要加的图，加在最后
+          items: *chart
+        - name: charts
+          in: body
+          type: array
+          required: false
+          description: 要改的图，按 title 找到它，只写要改的几项；metrics、dims、where 写了就整个换掉
+          items:
+            type: object
+            required: [title]
+            properties:
+              title: {type: string, description: 要改哪张图：现在的标题}
+              new_title: {type: string, description: 改标题时写}
+              type: {type: string, enum: [Line, Area, Column, Bar, Pie, Scatter, DualAxes, Funnel, Radar, Heatmap, Kpi, Table], description: 换图形时写}
+              dataset: {type: string, description: 换数据集时写，要同时写全 metrics 和 dims}
+              metrics: {type: array, description: 改好以后的全部指标, items: {type: string}}
+              dims: {type: array, description: 改好以后的全部维度, items: {type: string}}
+              grain: {type: string, enum: [day, week, month, quarter, year], description: 时间按什么看}
+              where:
+                type: array
+                description: 改好以后的全部固定筛选
+                items: *whereItem
+              sort: *sortObject
+              limit: {type: integer, description: 最多取几行}
+              top: {type: integer, description: 只看最高的几条线}
+              compare: {type: string, enum: [yoy, pop], description: "yoy 和去年同期比，pop 和上一期比"}
+              up_is_bad: {type: boolean, description: 涨了是坏事}
+              spark: {type: boolean, description: 带一条小折线}
+              stack: {type: boolean, description: 各系列叠起来}
+              width: {type: string, enum: [full, two_thirds, half, third, quarter], description: 占一行的多少}
+              clear: {type: array, description: 要去掉的几项, items: {type: string, enum: [where, sort, limit, top, compare]}}
+        - {name: remove_charts, in: body, type: array, required: false, description: 要删掉的图的标题, items: {type: string}}
+        - {name: order, in: body, type: array, required: false, description: 重新排先后时写：改好以后全部图的标题，每张一次, items: {type: string}}
+        - name: filters
+          in: body
+          type: array
+          required: false
+          description: 要加、要改的筛选器，按 title 找，没有这个标题的就新加；只写要改的几项
+          items:
+            type: object
+            required: [title, kind]
+            properties:
+              title: {type: string, description: 筛选器的标题}
+              kind: {type: string, enum: [time, dimension], description: "time 时间，dimension 维度"}
+              field: {type: string, description: 按哪个维度筛选}
+              grain: {type: string, enum: [minute, day, month], description: 筛按哪种粒度更新的数据集}
+              range: {type: string, description: 打开看板时的时间范围，从 ranges 里选}
+              start: {type: string, description: 默认从哪天起，不写 range 时用}
+              end: {type: string, description: 默认到哪天}
+              values: {type: array, description: 打开看板时选着哪几个，空的是全部, items: {type: string}}
+              single: {type: boolean, description: true 只能选一个}
+              except_charts: {type: array, description: 不受它影响的图的标题，写全, items: {type: string}}
+        - {name: remove_filters, in: body, type: array, required: false, description: 要删掉的筛选器的标题, items: {type: string}}
+      limit_kb: 256
+  - name: report_publish_dashboard
+    description: >-
+      发布看板的草稿，发布以后企业里能用报表平台的人都能看到。用户明确说了发布才调用。只发布 rev 那一版。
+      published 为假时没有发布，reason：changed 在用户看过以后又被改了，说明改了哪里、用户同意再发布；has_problems 先按 problems 改好。
+      already 为真是之前就发布了。取消发布在页面上做。
+    effect: write
+    mapping:
+      method: POST
+      path: /v1/outlines/dashboard/publish
+      params:
+        - *dashboard
+        - {name: rev, in: body, type: integer, required: true, description: 用户看过的那一版的 rev}
+      limit_kb: 256

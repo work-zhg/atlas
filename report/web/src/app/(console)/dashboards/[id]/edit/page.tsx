@@ -28,6 +28,7 @@ import { ChartCard, isLive } from "@/components/ChartCard";
 import { FilterBar, useFieldValues, valueSource, type FilterValues } from "@/components/FilterBar";
 import { BG_SWATCHES, CANVAS_SWATCHES, Seg, Swatches, TEXT_SWATCHES } from "@/components/StyleControls";
 import { api } from "@/lib/api";
+import { takesLatest } from "@/lib/fresh";
 import { useDashboardSummary, useDashboardToEdit, useTimePresets } from "@/lib/hooks";
 import {
   asDashboard,
@@ -86,8 +87,8 @@ export default function EditDashboardPage() {
   const allFields = useFieldsOf(board);
 
   useEffect(() => {
-    if (board && !error && !draft) setDraft(draftOf(board));
-  }, [board, draft, error]);
+    if (board && !error && takesLatest(draft?.version, board.version, dirty)) setDraft(draftOf(board));
+  }, [board, dirty, draft, error]);
 
   const edit = (fn: (d: Draft) => Draft) => {
     setDraft((d) => (d ? fn(d) : d));

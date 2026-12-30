@@ -6,8 +6,9 @@
 
 | 部分 | 位置 |
 |---|---|
-| 服务 `atlas_report`（领域：access / connections / datasets / query / dashboards / ops，系统预置的看板 presets/，入口 api/） | `report/services/report/` |
+| 服务 `atlas_report`（领域：access / connections / datasets / query / dashboards / outline / ops，系统预置的看板 presets/，入口 api/） | `report/services/report/` |
 | 界面 report-ui（Next.js，basePath `/report-ui`） | `report/web/` |
+| 智能体技能「报表看板」 | [report/skill/](../../skill/README.md) |
 | 部署 | `deploy/services/report.yaml`、页面在 `deploy/images.yaml` 的 `sites`；网关 `infra-platform/gateway/routes.yaml` |
 
 ## 在本机跑
@@ -55,6 +56,7 @@ uv run python -m atlas_report serve      # http://localhost:8130
 | `api/query.py` | 取数：`POST /v1/query`（每张图一次，取不到数回 200 和原因）、指标试算、维度取值、数据集预览 |
 | `api/dashboards.py` | 看板：草稿、排版整份保存、图表、发布、复制、收藏、导出 xlsx |
 | `api/me.py` | 当前的人、是不是报表管理员 |
+| `api/outline.py` | 用名称、不用编号读写看板，给 MCP 网关登记成工具，见下面的「在对话里建看板」 |
 
 失败统一 `{code, message, details}`。取数失败不是 HTTP 错误：`{ok: false, failure: {code, message}}`，code 有
 `NO_PERMISSION`（`details.ask` 是能找谁申请）、`FIELD_CHANGED`、`METRIC_DELETED`、`METRIC_BROKEN`、
@@ -67,6 +69,32 @@ uv run python -m atlas_report serve      # http://localhost:8130
 
 **运营接口**（`/ops/v1`，运营中心签名，网关不登记）：租户创建（什么都不用准备）、删除（按表删本租户的数据，
 再清 `atlas:report:t:{租户}:*` 的 Redis 键；数据源本身一样不动）、系统参数、系统任务。
+
+## 在对话里建看板
+
+智能平台的对话里，启用了「报表看板」技能的智能体用七个工具找数据、试取数、新建、修改、发布看板。
+只用现成的数据集；数据源、数据集、指标仍然在页面上建。
+方案见 [report-chat-design.html](../../../agent-platform/doc/design/report-chat-design.html)，类图见 [code-outline.html](../../../c4-model/report/code-outline.html)。
+
+| 工具 | 接口（前缀 `/v1/outlines`） | 要什么 |
+|---|---|---|
+| `report_find` | `GET /search` | 登录就行；只列出看得到的看板、能用的数据集 |
+| `report_read_dataset` | `GET /dataset` | 能看这个数据集 |
+| `report_try_chart` | `POST /trial` | 同上 |
+| `report_read_dashboard` | `GET /dashboard` | 能看这个看板 |
+| `report_create_dashboard` | `POST /dashboards` | 能看用到的数据集 |
+| `report_update_dashboard` | `PATCH /dashboard` | 看板的负责人，或者报表管理员 |
+| `report_publish_dashboard` | `POST /dashboard/publish` | 同上 |
+
+- 代码在 `outline/`：只管名称和编号互换、图形配不配、存好以后取一次数。存、发布、取数、权限都调页面用的那一套。
+- 登记：`deploy/server/mcp-report-dashboards.yaml`，平台服务名 `report-dashboards`；装了报表平台的环境由 `deploy/server/mcp-cutover.sh` 一起登记。
+- 技能要发布到技能市场，步骤见 [report/skill/README.md](../../skill/README.md)。启用技能就带上这组工具，对应关系是 Agent 服务的系统参数 `skill.platform_services`。
+- 只接以人为权限的调用（`X-Auth-Uid` 就是 `X-Uid`），数字员工调了返回 `PEOPLE_ONLY`。
+- 改和发布都要带读到的 `rev`。看板被别人改过，不保存、不发布，返回最新内容。
+- 已发布的看板改了大家马上看到，所以要写 `change_published`，没写就不保存。
+- 存好以后每张图取一次数，4 张同时取，最多等 20 秒。没等到的写明「没取到」，看板照样存好；那条查询不会取消，跑完进缓存。
+- 同一个人同时建两次一样的看板，只会有一个：建之前在库里按「人 + 看板名称」加锁（`db/locks.py`）。
+- 改了接口的参数，登记文件和技能要一起改，`tests/test_outline_tools.py` 会比。
 
 ## 指标库（Prometheus）
 
@@ -125,6 +153,7 @@ uv run python -m atlas_report serve      # http://localhost:8130
 | `query.slot_wait_s` | 3 | 同时查询满了等多久，等不到回「排队中」 |
 | `conn.denied_networks` | 本机、链路本地 | 数据源地址还不能落在这些网段 |
 | `conn.allowed_networks` | 空 | 例外：落在拒绝网段里、但可以作为数据源的地址（如集群里专门放的演示库） |
+| `web.base_url` | 空 | 报表平台页面的地址，对话里给用户的链接用它拼；空的就不给链接。首次部署写成 `<平台地址>/report-ui` |
 | `schema_check.due_minutes` | 60 | 一个数据集多久核对一次表结构 |
 
 ★ 平台自己的网段（集群 Pod / Service 网段、各节点和宿主地址）由部署写进启动配置

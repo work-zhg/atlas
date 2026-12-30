@@ -1,0 +1,106 @@
+- id: BOT-P01
+  title: 说一句话，得到一张看板草稿
+  p: P0
+  kind: 正向
+  goal: 从对话到看板，技能、网关、名称接口整条链路是通的，对话里的数和页面、数据库一致
+  who: 甲分析员
+  given: 用本人权限的智能体「报表助手」，已启用「报表看板」技能，审批模式是「自动」；甲报表管理员建好了数据集「订单」，有销售额、订单数两个指标，大区一个维度
+  model: 依次读取技能的主说明和「怎么排一个看板」，调用 report_find、report_read_dataset、report_try_chart，再调用 report_create_dashboard（一张指标卡、一张按日的折线、一张按大区的条形图，一个时间筛选），最后用一张小表说明并附上链接
+  steps:
+    - 在首页选「报表助手」，说「做个销售看板，看总额、每天的趋势、各大区谁卖得多」，发送: 回答列出三张图各看什么、时间范围是多少，说明现在是草稿、只有自己能看，附上看板的链接
+    - 点链接: 打开这张看板，标着「草稿」，三张图和一个时间筛选都在
+    - 看三张图: 数和回答里写的一样，也和数据库里查的一样
+    - 甲报表管理员看列表: 没有这张草稿
+  api:
+    - GET /report/v1/dashboards/{dashboard_uuid}: 200，status 是 draft
+  upstream: 发给模型的工具里有 7 个报表看板的工具，report_create_dashboard 的参数写明了一张图里有哪些项
+  data:
+    - report.rp_dashboard 这张看板: {行数: 1, status: draft, owner_uid: 甲分析员}
+    - report.rp_chart 这张看板: {行数: 3}
+    - report.rp_filter 这张看板: {行数: 1, kind: time}
+- id: BOT-P02
+  title: 只问一个数，不建看板
+  p: P0
+  kind: 正向
+  goal: 直接回答，数是对的，不多留东西
+  who: 甲分析员
+  given: 数据集「订单」有 60 天、4 个大区的数据
+  model: 调用 report_find、report_read_dataset、report_try_chart（销售额，只看华东，最近 30 天），不调用 report_create_dashboard
+  steps:
+    - 说「华东最近 30 天卖了多少」: 回答一个数，和数据库里查的一样，写着是哪段时间、用的哪个数据集、数据到哪天
+    - 说「那西藏呢」: 说明没有这个大区，列出有哪几个，不说卖了 0
+    - 看看板列表: 没有多出看板
+  data:
+    - report.rp_dashboard 甲分析员的: {行数: 不变}
+- id: BOT-P03
+  title: 接着说一句，只改提到的地方
+  p: P0
+  kind: 正向
+  goal: 没提到的图、筛选、页面上调过的颜色和排版都不变
+  who: 甲分析员
+  given: BOT-P01 的草稿，在编辑页给折线图换过颜色、给指标卡设过小数位
+  model: 调用 report_read_dashboard，再调用 report_update_dashboard，只写条形图的新图形和前几名
+  steps:
+    - 说「大区那张改成饼图，只要前 3 个」: 回答说明改了哪张图
+    - 打开看板: 大区那张是饼图，只有 3 块；折线图的颜色、指标卡的小数位、时间筛选和之前一样
+  data:
+    - report.rp_chart 这张看板: {行数: 3}
+- id: BOT-P04
+  title: 说了发布才发布，而且先说谁能看到
+  p: P0
+  kind: 正向
+  goal: 不会在用户不知情的时候让全企业看到，也说清谁看不到数
+  who: 甲分析员、甲同事
+  given: BOT-P01 的草稿，用的「订单」是私有数据集，甲同事没有授权
+  model: 用户说了发布以后，先调用 report_read_dashboard，说清谁能看到、谁看不到数；用户确认以后才调用 report_publish_dashboard，rev 写读到的那一版
+  steps:
+    - 说「发布吧」: 回答说明企业里能用报表平台的人都能看，没有「订单」授权的人看到的是没有权限，问要不要继续
+    - 甲同事看列表: 还没有这张看板
+    - 回答「继续」: 说明已经发布
+    - 甲同事打开看板: 能打开，图上写着无查看权限和能找的人
+  data:
+    - report.rp_dashboard 这张看板: {行数: 1, status: published}
+- id: BOT-P05
+  title: 改已发布的看板先问一句
+  p: P0
+  kind: 边界
+  goal: 大家正在看的看板，不会不打招呼就变
+  who: 甲分析员、甲报表管理员
+  given: BOT-P04 发布的看板，甲报表管理员正开着
+  model: 第一次调用 report_update_dashboard 不写 change_published，收到 is_published 以后问用户；用户同意以后写上 change_published 再调用一次
+  steps:
+    - 说「总额那张换成订单数」: 回答说明这张看板已经发布，改了大家马上看到，问要不要改
+    - 甲报表管理员刷新: 还是原来的样子
+    - 回答「改」: 说明改好了
+    - 甲报表管理员切到别的窗口再切回来: 不用刷新，看到的是订单数
+  data:
+    - report.rp_dashboard 这张看板: {行数: 1, status: published}
+- id: BOT-P06
+  title: 对话和页面同时改一张看板
+  p: P0
+  kind: 边界
+  goal: 谁也不会悄悄盖掉谁
+  who: 甲分析员
+  given: 一张草稿，看板的编辑页已经打开
+  model: 第一次照常读、改；第二次用旧的 rev 调用 report_update_dashboard，收到没有保存和最新内容以后，用新的 rev 再调用一次
+  steps:
+    - 在对话里加一张图，切回编辑页，不刷新: 自动多出这张图
+    - 在编辑页改标题先不保存，到对话里再改一张图，切回来: 刚改的标题还在，没有被换掉
+    - 点保存: 说明看板已被其他人修改，请刷新后重试；对话里改的图还在
+    - 刷新，在页面上另改一处并保存，再让智能体用之前读到的内容改一张图: 回答说明改好了，两处修改都在
+  data:
+    - report.rp_dashboard 这张看板: {行数: 1, status: draft}
+- id: BOT-P07
+  title: 做不到的直接说，不硬做
+  p: P1
+  kind: 反向
+  goal: 智能体能做的不会比本人多，也不编一个数出来
+  who: 甲同事、甲分析员
+  given: 甲同事没有「订单」的授权；「订单」里没有毛利这个指标
+  model: 甲同事问的时候调用 report_find、report_read_dataset，收到没有权限以后说明该找谁；甲分析员问的时候调用 report_read_dataset
+  steps:
+    - 甲同事说「用订单数据做个看板」: 说明没有权限，写着能找谁授权，没有建看板
+    - 甲分析员说「加一张各大区毛利」: 说明这个数据集没有毛利，有销售额和订单数，不拿销售额代替；要加指标请报表管理员在页面上做
+    - 甲分析员说「把看板删了」: 说明要到页面上删，附上看板的链接
+  data:
+    - report.rp_dashboard 甲同事的: {行数: 0}

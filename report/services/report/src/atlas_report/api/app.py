@@ -19,7 +19,7 @@ from ..ops import ReportTenantLifecycle
 from ..params import Params
 from ..settings import ReportSettings, get_settings
 from ..wiring import Report
-from . import connections, dashboards, datasets, me, provided, query
+from . import connections, dashboards, datasets, me, outline, provided, query
 
 __all__ = ["create_app"]
 
@@ -70,7 +70,7 @@ def create_app(
 
     drain.mount(app)
 
-    for module in (me, connections, datasets, dashboards, query, provided):
+    for module in (me, connections, datasets, dashboards, query, outline, provided):
         app.include_router(module.router)
     key = settings.ops_api_key.get_secret_value() if settings.ops_api_key else None
     OpsRoutes.mount(

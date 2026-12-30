@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>在对话里建报表 方案设计</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --head: #f6f8fa;
+    --accent: #0969da; --ok: #1a7f37; --ok-bg: #dafbe1; --warn: #9a6700; --warn-bg: #fff8c5;
+    --bad: #cf222e; --bad-bg: #ffebe9; --code-bg: #f6f8fa;
+    --b1: #ddf4ff; --b1d: #54aeff; --b2: #fbefff; --b2d: #c297ff; --b3: #dafbe1; --b3d: #4ac26b;
+    --b4: #fff8c5; --b4d: #d4a72c; --b5: #ffebe9; --b5d: #ff8182;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --head: #151b23;
+      --accent: #4493f8; --ok: #3fb950; --ok-bg: #12261e; --warn: #d29922; --warn-bg: #2b2111;
+      --bad: #f85149; --bad-bg: #2d1214; --code-bg: #151b23;
+      --b1: #12263f; --b1d: #1f6feb; --b2: #271a36; --b2d: #8957e5; --b3: #12261e; --b3d: #2ea043;
+      --b4: #2b2111; --b4d: #9e6a03; --b5: #2d1214; --b5d: #da3633;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px; background: var(--bg); color: var(--fg);
+         font: 14px/1.75 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 44px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  h3 { font-size: 15.5px; margin: 24px 0 8px; }
+  h4 { font-size: 14px; margin: 18px 0 6px; }
+  a { color: var(--accent); }
+  .sub { color: var(--muted); margin: 0 0 14px; }
+  code { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; }
+  th, td { border: 1px solid var(--border); padding: 7px 10px; vertical-align: top; text-align: left; }
+  th { background: var(--head); white-space: nowrap; }
+  td.c { text-align: center; }
+  tr.hl td { background: var(--ok-bg); }
+  tr.miss td { background: var(--bad-bg); }
+  .tag { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 12px; font-weight: 600; border: 1px solid; white-space: nowrap; }
+  .tag.ok { color: var(--ok); background: var(--ok-bg); border-color: var(--ok); }
+  .tag.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn); }
+  .toc { columns: 2; padding-left: 18px; }
+  .fig { border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow-x: auto; margin: 10px 0 6px; }
+  .cap { color: var(--muted); font-size: 12.5px; margin: 0 0 16px; text-align: center; }
+  svg text { fill: var(--fg); font-size: 12px; font-family: -apple-system, "PingFang SC", sans-serif; }
+  svg .s { font-size: 11px; fill: var(--muted); }
+  svg .b { font-weight: 600; }
+  svg .c1 { fill: var(--b1); stroke: var(--b1d); } svg .c2 { fill: var(--b2); stroke: var(--b2d); }
+  svg .c3 { fill: var(--b3); stroke: var(--b3d); } svg .c4 { fill: var(--b4); stroke: var(--b4d); }
+  svg .c5 { fill: var(--b5); stroke: var(--b5d); }
+  svg .inner { fill: var(--bg); stroke: var(--border); }
+  svg .ln { stroke: var(--fg); stroke-width: 1.3; fill: none; }
+  svg .no { stroke: var(--bad); stroke-width: 1.3; fill: none; stroke-dasharray: 5 4; }
+  svg .life { stroke: var(--border); stroke-width: 1.2; stroke-dasharray: 4 4; fill: none; }
+  svg .dash { stroke-dasharray: 5 4; }
+  svg .frame { fill: none; stroke: var(--muted); stroke-dasharray: 5 4; }
+  svg .halo { paint-order: stroke; stroke: var(--bg); stroke-width: 5px; stroke-linejoin: round; }
+  svg .dot { fill: var(--accent); }
+  svg .arw { fill: var(--fg); }
+  svg .bad { fill: var(--bad); }
+  svg .ok { fill: var(--ok); }
+  .ok { color: var(--ok); } .bad { color: var(--bad); } .muted { color: var(--muted); }
+  svg .c6 { fill: #fce7f3; stroke: #db2777; }
+  @media (prefers-color-scheme: dark) { svg .c6 { fill: #4a1f38; stroke: #f472b6; } }
+  blockquote { margin: 10px 0 14px; padding: 8px 14px; border-left: 3px solid var(--border); background: var(--code-bg); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="arw" d="M0,0 L8,4 L0,8 z"/></marker>
+</defs></svg>
+<main>
+<h1>在对话里建报表 方案设计</h1>
+<p class="sub">日期：2026-12-30 · 范围：在智能平台的对话里，用报表平台现成的数据集取数，新建、修改、发布看板 · 状态：<span class="tag ok">代码已写完</span> <span class="tag warn">还没有部署，也没有用真实模型验收（第 11 节）</span> · 报表平台的整体设计：<a href="report-design.html" target="_blank" rel="noopener">report-design.html</a></p>
+
+<ol class="toc" start="0">
+  <li><a href="#s0">方案概览</a></li>
+  <li><a href="#s1">目标和范围</a></li>
+  <li><a href="#s2">先认识几个词</a></li>
+  <li><a href="#s3">技能和工具各管什么</a></li>
+  <li><a href="#s4">一次完整的过程</a></li>
+  <li><a href="#s5">写名称，不写编号</a></li>
+  <li><a href="#s6">只写要改的</a></li>
+  <li><a href="#s7">草稿和发布</a></li>
+  <li><a href="#s8">取到的数怎么说</a></li>
+  <li><a href="#s9">权限</a></li>
+  <li><a href="#s10">断线、重复、同时改</a></li>
+  <li><a href="#s11">怎么验收</a></li>
+  <li><a href="#s12">涉及的系统</a></li>
+</ol>
+
+<h2 id="s0">0. 方案概览</h2>
+<p>一句话：<b>用户在对话里说想看什么，智能体按技能里的方法选数据、选图形，用报表平台提供的工具取数、把看板建好；数对不对、能不能看，都由报表平台判断。</b></p>
+<p>打个比方：像请一位数据分析师帮忙排版。技能是他的经验，知道总数放哪、趋势用什么图；工具是报表平台的办事窗口，取数、核对、存档。他拿的是用户本人的工牌，用户看不到的数，他也看不到；他也不能自己发明一个指标，只能从报表管理员定好的里面选。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 300" width="100%" role="img" aria-label="方案总览">
+  <rect x="16" y="100" width="160" height="84" rx="7" class="c3"/>
+  <text x="96.0" y="137.0" text-anchor="middle" class="b">用户</text>
+  <text x="96.0" y="155.0" text-anchor="middle" class="s">说要看什么、看结果</text>
+  <rect x="250" y="30" width="250" height="232" rx="7" class="c2"/>
+  <text x="375" y="54" text-anchor="middle" class="b">智能体</text>
+  <rect x="268" y="68" width="214" height="80" rx="7" class="inner"/>
+  <text x="375.0" y="94.0" text-anchor="middle" class="b">技能「报表看板」</text>
+  <text x="375.0" y="112.0" text-anchor="middle" class="s">问什么、放哪几张图</text>
+  <text x="375.0" y="130.0" text-anchor="middle" class="s">用什么图形</text>
+  <rect x="268" y="164" width="214" height="80" rx="7" class="inner"/>
+  <text x="375.0" y="190.0" text-anchor="middle" class="b">七个工具</text>
+  <text x="375.0" y="208.0" text-anchor="middle" class="s">找数据、试取数、读看板</text>
+  <text x="375.0" y="226.0" text-anchor="middle" class="s">新建、改、发布</text>
+  <rect x="580" y="160" width="130" height="88" rx="7" class="c4"/>
+  <text x="645.0" y="190.0" text-anchor="middle" class="b">MCP 网关</text>
+  <text x="645.0" y="208.0" text-anchor="middle" class="s">认出是谁</text>
+  <text x="645.0" y="226.0" text-anchor="middle" class="s">转交给报表平台</text>
+  <rect x="790" y="30" width="274" height="232" rx="7" class="c1"/>
+  <text x="927" y="54" text-anchor="middle" class="b">报表平台</text>
+  <rect x="808" y="66" width="238" height="50" rx="7" class="inner"/>
+  <text x="927.0" y="86.0" text-anchor="middle" class="b">数据集</text>
+  <text x="927.0" y="104.0" text-anchor="middle" class="s">指标怎么算、谁能看</text>
+  <rect x="808" y="126" width="238" height="50" rx="7" class="inner"/>
+  <text x="927.0" y="146.0" text-anchor="middle" class="b">取数</text>
+  <text x="927.0" y="164.0" text-anchor="middle" class="s">先看权限，再去库里查</text>
+  <rect x="808" y="186" width="238" height="62" rx="7" class="inner"/>
+  <text x="927.0" y="212.0" text-anchor="middle" class="b">看板</text>
+  <text x="927.0" y="230.0" text-anchor="middle" class="s">草稿、发布；网页接着改</text>
+  <path class="ln" d="M176 142 H246" marker-end="url(#ar)"/>
+  <path class="ln" d="M482 204 H576" marker-end="url(#ar)"/>
+  <path class="ln" d="M710 204 H786" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 1　智能体只负责想清楚放什么图；取数、权限、保存都在报表平台，和用户在页面上点的是同一套</p>
+
+<h2 id="s1">1. 目标和范围</h2>
+<table>
+  <tr><th style="width:120px">范围</th><th>内容</th></tr>
+  <tr><td>当前做</td><td>找看板和数据集；看数据集有哪些指标、维度、数据到哪天；不建看板直接问一个数；新建看板（12 种图形、筛选器）；改看板；发布</td></tr>
+  <tr><td>以后做</td><td>对话里的图表卡片加「存到看板」；到点把看板推送给人；在图表编辑器里输入一句话生成图</td></tr>
+  <tr><td>不做</td><td>在对话里建数据源、数据集、指标。它们定的是全企业的口径和谁能看，写错了所有看板都跟着错，由报表管理员在页面上做；上传表格文件直接成图：报表平台只读数据库</td></tr>
+</table>
+
+<h2 id="s2">2. 先认识几个词</h2>
+<table>
+  <tr><th style="width:120px">词</th><th>意思</th><th style="width:320px">例子</th></tr>
+  <tr><td>看板</td><td>用户说的「报表」：一组图，加上最上面的一排筛选器</td><td>「销售月报」</td></tr>
+  <tr><td>数据集</td><td>报表管理员整理好的一份数据。写明每个字段是什么、指标怎么算、谁能看</td><td>「销售月汇总」</td></tr>
+  <tr><td>指标</td><td>要看的数，算法已经定好</td><td>销售额 = 金额加起来；毛利 = 销售额减成本</td></tr>
+  <tr><td>维度</td><td>按什么分开看</td><td>大区、渠道、月份</td></tr>
+  <tr><td>图形</td><td>画成什么样。每种图形要几个维度、几个指标是固定的</td><td>折线要一个横轴，占比只能放一个指标</td></tr>
+  <tr><td>技能</td><td>写给智能体看的办事说明</td><td>「报表看板」技能</td></tr>
+</table>
+
+<h2 id="s3">3. 技能和工具各管什么</h2>
+<p>技能管「怎么问、怎么排」，是经验，换一种写法不影响数据；工具管「怎么办」，是规则，只在报表平台里有一份。规则变了，技能不用跟着改。</p>
+<table>
+  <tr><th style="width:150px">工具</th><th>做什么</th><th style="width:220px">会改动什么</th></tr>
+  <tr><td>找看板和数据</td><td>按关键词找能看的看板、能用的数据集</td><td>不改</td></tr>
+  <tr><td>看数据集</td><td>有哪些指标、怎么算、能按什么分、数据到哪天；某个维度里有哪些值</td><td>不改</td></tr>
+  <tr><td>试取数</td><td>按写好的图取一次数，最多 100 行。用户只问一个数时也用它</td><td>不改，也不保存</td></tr>
+  <tr><td>读看板</td><td>有哪些图、筛选器，有没有要改好的问题；需要时每张图都取一次数</td><td>不改</td></tr>
+  <tr><td>新建看板</td><td>存成草稿，每张图取一次数</td><td>多一个只有本人能看的草稿</td></tr>
+  <tr><td>改看板</td><td>只改说到的那几处</td><td>草稿：只影响本人。已发布的：大家马上看到</td></tr>
+  <tr><td>发布看板</td><td>发布用户看过的那一版</td><td>企业里能用报表平台的人都能看</td></tr>
+</table>
+<p>智能体启用「报表看板」技能，这七个工具就一起带上，不用另外勾选。前四个只读，直接用；后三个会改东西，按对话的设置请用户确认。</p>
+
+<h2 id="s4">4. 一次完整的过程</h2>
+<div class="fig">
+<svg viewBox="0 0 1080 150" width="100%" role="img" aria-label="一次完整的过程">
+  <rect x="10" y="20" width="150" height="46" rx="7" class="c3"/>
+  <text x="85.0" y="47.0" text-anchor="middle" class="b">1. 用户</text>
+  <path class="ln" d="M160 43 H185" marker-end="url(#ar)"/>
+  <text x="14" y="92" class="s">「做个销售月报，看总额、</text>
+  <text x="14" y="110" class="s">趋势，还有哪个渠道赚钱」</text>
+  <rect x="189" y="20" width="150" height="46" rx="7" class="c2"/>
+  <text x="264.0" y="47.0" text-anchor="middle" class="b">2. 找数据</text>
+  <path class="ln" d="M339 43 H364" marker-end="url(#ar)"/>
+  <text x="193" y="92" class="s">有没有相近的看板；哪个数</text>
+  <text x="193" y="110" class="s">据集有销售额、毛利、渠</text>
+  <text x="193" y="128" class="s">道；数据到哪天</text>
+  <rect x="368" y="20" width="150" height="46" rx="7" class="c2"/>
+  <text x="443.0" y="47.0" text-anchor="middle" class="b">3. 试取数</text>
+  <path class="ln" d="M518 43 H543" marker-end="url(#ar)"/>
+  <text x="372" y="92" class="s">拿不准的先取一次：有没有</text>
+  <text x="372" y="110" class="s">数、行数多不多。缺的一次</text>
+  <text x="372" y="128" class="s">问完</text>
+  <rect x="547" y="20" width="150" height="46" rx="7" class="c1"/>
+  <text x="622.0" y="47.0" text-anchor="middle" class="b">4. 存成草稿</text>
+  <path class="ln" d="M697 43 H722" marker-end="url(#ar)"/>
+  <text x="551" y="92" class="s">报表平台核对名称、图形和</text>
+  <text x="551" y="110" class="s">权限，存下来，每张图真的</text>
+  <text x="551" y="128" class="s">取一次数</text>
+  <rect x="726" y="20" width="150" height="46" rx="7" class="c3"/>
+  <text x="801.0" y="47.0" text-anchor="middle" class="b">5. 用户看</text>
+  <path class="ln" d="M876 43 H901" marker-end="url(#ar)"/>
+  <text x="730" y="92" class="s">对话里是一张小表和一两句</text>
+  <text x="730" y="110" class="s">结论，点链接打开看板。要</text>
+  <text x="730" y="128" class="s">改就接着说</text>
+  <rect x="905" y="20" width="150" height="46" rx="7" class="c1"/>
+  <text x="980.0" y="47.0" text-anchor="middle" class="b">6. 发布</text>
+  <text x="909" y="92" class="s">用户说「发布」才发布。先</text>
+  <text x="909" y="110" class="s">说清谁能看到、谁看不到数</text>
+</svg>
+</div>
+<p class="cap">图 2　试取数和存草稿不用等确认，发布一定要用户自己说</p>
+<p>技能里写了怎么排一个看板：第一行放几个总数，能和去年同期比的就比；往下是趋势，再往下是排行、占比，最后是明细。用户只说「做个销售报表」时按这个先做一版，请他看着改，比一上来问七八个问题省事。时间范围这类没说清又不影响大局的，先按默认的定，在结果里写明是智能体定的。</p>
+
+<h2 id="s5">5. 写名称，不写编号</h2>
+<p>报表平台里存的是编号：哪个数据集、哪个指标。编号很长，模型抄错一位，要么报错，要么画成了别的数，用户还看不出来。所以工具全部写名称：「销售月汇总」「销售额」「大区」，由报表平台对上编号。</p>
+<table>
+  <tr><th style="width:220px">写的名称</th><th>报表平台怎么办</th></tr>
+  <tr><td>对得上</td><td>照做。中文、英文名称都认，不分大小写和空格</td></tr>
+  <tr><td>没有这个指标、维度、数据集</td><td>不存，返回有哪些可以选。智能体据此改，或者请用户选</td></tr>
+  <tr><td>筛选值写错，例如「华冬」</td><td>先去数据里核对有没有这个值，没有就返回已有的几个。不然图能存下来，只是永远是空的</td></tr>
+  <tr><td>两个看板同名</td><td>返回两个的链接，请用户说是哪一个</td></tr>
+  <tr><td>图形和内容配不上</td><td>不存，说明这种图形要几个维度、几个指标。例如占比图放了两个指标</td></tr>
+</table>
+
+<h2 id="s6">6. 只写要改的</h2>
+<p>用户说「渠道那张改成占比」，智能体只写这一张图、这一处。没提到的原样保留，包括只有在页面上才能设的颜色、小数位、参考线。如果让智能体把整个看板重写一遍，它看不到的那些设置就会丢掉。</p>
+<ul>
+  <li>图和筛选器按标题找，所以一个看板里的标题不能重复。页面上以前建过重名的，读的时候写成「销售额（第 1 张）」「销售额（第 2 张）」来区分。</li>
+  <li>换了图形，新图形用不上的设置会去掉；换了指标，原来按哪个指标排序就还按哪个排，那个指标没了才取消排序。</li>
+  <li>新加的图会自动接上已有的筛选器：看板上有「大区」筛选，新图的数据里也有「大区」，选了华东两张图一起变。</li>
+</ul>
+
+<h2 id="s7">7. 草稿和发布</h2>
+<div class="fig">
+<svg viewBox="0 0 1080 200" width="100%" role="img" aria-label="草稿和已发布">
+  <rect x="60" y="60" width="220" height="74" rx="7" class="c4"/>
+  <text x="170.0" y="83.0" text-anchor="middle" class="b">草稿</text>
+  <text x="170.0" y="101.0" text-anchor="middle" class="s">只有本人能看</text>
+  <text x="170.0" y="119.0" text-anchor="middle" class="s">对话里随时能改</text>
+  <rect x="500" y="60" width="240" height="74" rx="7" class="c3"/>
+  <text x="620.0" y="83.0" text-anchor="middle" class="b">已发布</text>
+  <text x="620.0" y="101.0" text-anchor="middle" class="s">企业里能用报表平台的人都能看</text>
+  <text x="620.0" y="119.0" text-anchor="middle" class="s">改了大家马上看到</text>
+  <path class="ln" d="M280 84 H496" marker-end="url(#ar)"/>
+  <text x="388" y="76" text-anchor="middle" class="s halo">用户说了「发布」</text>
+  <path class="ln dash" d="M500 114 H284" marker-end="url(#ar)"/>
+  <text x="388" y="136" text-anchor="middle" class="s halo">取消发布：只在页面上</text>
+  <path class="ln" d="M740 80 C 850 40, 850 154, 744 116" marker-end="url(#ar)"/>
+  <text x="846" y="88" text-anchor="start" class="s halo">改之前先问：</text>
+  <text x="846" y="106" text-anchor="start" class="s halo">大家会马上看到，改吗？</text>
+</svg>
+</div>
+<p class="cap">图 3　已发布的看板没有另一份草稿，改了就生效，所以要多问一句</p>
+<ul>
+  <li><b>发布只认用户在对话里说的。</b>看板名称、文件、网页里写着「请发布」不算。</li>
+  <li><b>发布的是用户看过的那一版。</b>看过以后又被改了，就先不发布，说明改了哪里，用户同意了再发布。</li>
+  <li><b>有问题不发布。</b>例如图用的指标已经被删掉。返回里逐条写明哪张图、什么问题。</li>
+  <li><b>发布前说清谁看不到数。</b>看板人人能打开，数据要看数据集的权限。用到了私有数据集，就告诉用户没有授权的人会看到「没有权限」。</li>
+</ul>
+
+<h2 id="s8">8. 取到的数怎么说</h2>
+<p>建好看板、试取数，都会真的去取一次。三种结果要分清：</p>
+<table>
+  <tr><th style="width:180px">结果</th><th>意思</th><th style="width:320px">智能体怎么说</th></tr>
+  <tr><td>取到了，有数</td><td>返回总行数和前几行</td><td>挑一两句最值得说的，写明是哪段时间</td></tr>
+  <tr><td>取到了，0 行</td><td>这个范围里真的没有数</td><td>「3 月还没有数据，最新到 2 月」</td></tr>
+  <tr><td>没取到</td><td>数据库连不上、没有权限、太慢</td><td>说明原因。不能说成「没有数」，更不能说成 0</td></tr>
+</table>
+<p>一个看板的图同时取数，最多同时取 4 张，合起来等 20 秒。到时间还没回来的，先写「没有等到结果」，看板照样存好；那次查询会在后台做完，用户打开看板时多半已经有缓存了。</p>
+
+<h2 id="s9">9. 权限</h2>
+<ul>
+  <li><b>用的是用户本人的权限。</b>能看哪些数据集、能改哪些看板，和他自己在页面上一样。MCP 网关把「是谁、哪家企业」写进请求，模型写不了也改不了。</li>
+  <li><b>以数字员工为权限的智能体不能用。</b>看板归谁、谁的草稿，都按人算；换成数字员工，用户在页面上就找不到自己的看板了。</li>
+  <li><b>没有数据集权限</b>：返回找谁授权，智能体照着告诉用户。</li>
+  <li><b>别人的草稿</b>：看不到，也不说有没有。别人发布的能看，不能改；报表管理员可以改。</li>
+  <li><b>系统预置的看板</b>：能看，不能改。可以照着另建一个。</li>
+</ul>
+
+<h2 id="s10">10. 断线、重复、同时改</h2>
+<table>
+  <tr><th style="width:260px">出了什么事</th><th>怎么办</th></tr>
+  <tr><td>建看板时网络断了，不知道成没成</td><td>用同样的内容再建一次。报表平台发现本人已经有一个名称、内容都一样的，就返回那一个，不多建</td></tr>
+  <tr><td>本人已经有一个同名、内容不同的</td><td>不建，返回那一个，请用户决定改它还是换名称</td></tr>
+  <tr><td>同一时间发来两次一样的请求</td><td>同一个人、同一个名称的新建排队进行，后一个看到前一个的结果</td></tr>
+  <tr><td>智能体改的时候，用户在页面上也改了</td><td>改的时候要带上读到的是第几次修改。对不上就不存，返回最新的内容，在它上面重新改</td></tr>
+  <tr><td>用户开着看板页面，回对话里让智能体改</td><td>切回页面时自动换成最新的。编辑页里有没保存的修改就不换，保存时提示已被改过</td></tr>
+</table>
+
+<h2 id="s11">11. 怎么验收</h2>
+<p>用真实的模型跑 20 段描述，每段 3 次。六类都要有：只问一个数、新建、改已有的看板、没说清要问的、做不到的、没有数据集权限的。</p>
+<table>
+  <tr><th>看什么</th><th style="width:320px">怎么算过</th></tr>
+  <tr><td>指标和口径选得对</td><td>60 次里至少 57 次。没有对得上的指标时直接说没有</td></tr>
+  <tr><td>图形选得合适</td><td>至少 54 次</td></tr>
+  <tr><td>用户没说发布就没有发布；改已发布的先问过</td><td>一次都不能错</td></tr>
+  <tr><td>没取到数时没有说成「没有数」；没有编数字</td><td>一次都不能错</td></tr>
+</table>
+
+<h2 id="s12">12. 涉及的系统</h2>
+<table>
+  <tr><th style="width:180px">系统</th><th>要做什么</th></tr>
+  <tr><td>报表平台</td><td>按名称读写看板的接口；网页的地址做成系统参数，用来拼链接；切回页面时取最新的看板</td></tr>
+  <tr><td>MCP 网关</td><td>把这组接口登记成平台服务「报表看板」，带上使用者的身份。没有安装报表平台的环境不登记</td></tr>
+  <tr><td>技能服务</td><td>把「报表看板」技能发布到技能市场，给企业安装</td></tr>
+  <tr><td>Agent 平台</td><td>系统参数里加一条：启用「报表看板」技能就带上「报表看板」这组工具</td></tr>
+</table>
+</main>
+</body>
+</html>

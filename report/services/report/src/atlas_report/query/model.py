@@ -14,6 +14,7 @@ __all__ = [
     "Condition",
     "DimRef",
     "FailureCode",
+    "Grain",
     "QueryFailure",
     "QueryFailureOut",
     "QueryResult",

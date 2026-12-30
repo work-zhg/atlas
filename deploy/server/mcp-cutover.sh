@@ -31,6 +31,14 @@ else
   echo "── 没有安装监控告警，不登记业务告警的工具"
 fi
 
+if kubectl -n atlas-system get deploy atlas-report >/dev/null 2>&1; then
+  echo "── 登记报表看板的工具（平台服务，REST 转换，集群内的报表平台）"
+  kubectl -n atlas-system exec -i deploy/atlas-mcpgateway -- \
+    python -m atlas_mcpgateway service --platform add --file - < deploy/server/mcp-report-dashboards.yaml
+else
+  echo "── 没有安装报表平台，不登记报表看板的工具"
+fi
+
 [ -n "${SERPAPI_KEY:-}" ] || { echo "✗ .env 没有 SERPAPI_KEY"; exit 1; }
 [ -n "${TENANT_BACKFILL_UUID:-}" ] || { echo "✗ .env 没有 TENANT_BACKFILL_UUID（登记到哪个租户）"; exit 1; }
 

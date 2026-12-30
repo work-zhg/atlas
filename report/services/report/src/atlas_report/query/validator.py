@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from ..datasets import DatasetDef, DatasetSource, FieldKind, TimeGrain
 from ..i18n import t
-from .model import Condition, FailureCode, QueryFailure, StructuredQuery
+from .model import Condition, FailureCode, Grain, QueryFailure, StructuredQuery
 
 __all__ = ["QueryValidator"]
 
@@ -12,7 +12,7 @@ MAX_METRICS = 8
 
 class QueryValidator:
     @staticmethod
-    def allowed_grains(defn: DatasetDef, code: str) -> tuple[str, ...]:
+    def allowed_grains(defn: DatasetDef, code: str) -> tuple[Grain, ...]:
         if defn.source is DatasetSource.PROMQL:
             return ()
         if code == defn.time_field and defn.time_grain == TimeGrain.MONTH.value:

@@ -27,6 +27,7 @@ modules:
   - {code: MET, name: 指标, scope: 写表达式、试算、修改、删除}
   - {code: DSH, name: 看板, scope: 新建、排版、筛选、发布、复制、导出}
   - {code: CHT, name: 图表, scope: 图表编辑器，数对不对，取不到数怎么说}
+  - {code: BOT, name: 对话里建看板, scope: 在智能平台的对话里取数、新建、修改、发布看板}
   - {code: PRV, name: 数据权限, scope: 私有数据集谁能看}
   - {code: PRE, name: 系统预置看板, scope: 主机与容器}
   - {code: ISO, name: 企业之间隔离与安全, scope: 跨企业、探测内网、注入}

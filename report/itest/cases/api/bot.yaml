@@ -1,0 +1,62 @@
+- id: BOT-A01
+  title: 两个请求同时改同一版看板
+  p: P0
+  kind: 边界
+  goal: 只有一个能写进去，另一个拿到最新的内容
+  who: 甲分析员
+  given: 一张草稿，有两张图，rev 是读到的那一版
+  steps:
+    - PATCH /report/v1/outlines/dashboard 两个请求同时发，rev 一样，一个改第一张图的标题、一个改第二张: 都是 200，一个 saved 是 true，另一个 saved 是 false、reason 是 changed，返回里有先写进去的那处修改
+    - PATCH /report/v1/outlines/dashboard 没写进去的那个改用返回的 rev: 200，saved 是 true，两处修改都在
+  data:
+    - report.rp_chart 这张看板: {行数: 2, title: 两张都是新标题}
+- id: BOT-A02
+  title: 断网以后重建，两次撞在一起
+  p: P0
+  kind: 边界
+  goal: 不会多出一张一样的看板
+  who: 甲分析员
+  steps:
+    - POST /report/v1/outlines/dashboards 两个一样的请求同时发: 都是 200，saved 都是 true，一个 already 是 false，另一个是 true，link 相同
+    - POST /report/v1/outlines/dashboards 名称一样，图不同: 200，saved 是 false，reason 是 name_taken，返回的是原来那张的内容
+  data:
+    - report.rp_dashboard 这个名称的: {行数: 1, status: draft}
+- id: BOT-A03
+  title: 发布的不是用户看过的那一版
+  p: P0
+  kind: 反向
+  goal: 草稿被改过、还有问题，都不会发出去
+  who: 甲分析员
+  given: 一张没有问题的草稿，读到以后又被改过一次；另一张草稿有一张图用的字段已经从表里删掉
+  steps:
+    - POST /report/v1/outlines/dashboard/publish rev 写改之前的: 200，published 是 false，reason 是 changed
+    - POST /report/v1/outlines/dashboard/publish 发布缺字段的那张: 200，published 是 false，reason 是 has_problems，problems 写着是哪张图
+  data:
+    - report.rp_dashboard 这两张看板: {行数: 2, status: draft}
+- id: BOT-A04
+  title: 自己写上别人的身份
+  p: P0
+  kind: 反向
+  goal: 请求里写的身份和企业不算数，按登录的人判
+  who: 乙管理员、甲同事
+  given: 甲分析员发布的一张看板、一张草稿，用的都是私有的「订单」
+  steps:
+    - GET /report/v1/outlines/search 乙管理员加上甲企业的编号和甲报表管理员的用户编号: 200，没有甲企业的看板和数据集
+    - GET /report/v1/outlines/dashboard 乙管理员用甲企业那张看板的名称和页面链接各读一次: 都是 404 DASHBOARD_NOT_FOUND
+    - GET /report/v1/outlines/dashboard 甲同事读甲分析员的草稿: 404 DASHBOARD_NOT_FOUND
+    - PATCH /report/v1/outlines/dashboard 甲同事改已发布的那张: 403 DASHBOARD_FORBIDDEN
+    - POST /report/v1/outlines/trial 甲同事用「订单」试取数: 403 NO_DATA_PERMISSION，写着能找谁
+  data:
+    - report.rp_dashboard 这两张看板: {行数: 2, row_version: 不变}
+- id: BOT-A05
+  title: 有一张图取得很慢
+  p: P1
+  kind: 异常
+  goal: 看板照样存好，说清哪张没取到，不说成没有数
+  who: 甲分析员
+  given: 用要跑 60 秒的慢表建好了一个数据集
+  steps:
+    - POST /report/v1/outlines/dashboards 一张用「订单」、一张用慢表: 30 秒内返回 200，saved 是 true；用「订单」的 tried 是 true，用慢表的 tried 是 false，why_not 写着原因，没有 rows
+  data:
+    - report.rp_dashboard 这张看板: {行数: 1, status: draft}
+    - report.rp_chart 这张看板: {行数: 2}

@@ -1,0 +1,14 @@
+{
+  "Line": {"dims": [1, 2], "metrics": [1, 4]},
+  "Area": {"dims": [1, 2], "metrics": [1, 4]},
+  "Column": {"dims": [1, 2], "metrics": [1, 4]},
+  "Bar": {"dims": [1, 1], "metrics": [1, 1]},
+  "Pie": {"dims": [1, 1], "metrics": [1, 1]},
+  "Scatter": {"dims": [1, 1], "metrics": [2, 2]},
+  "DualAxes": {"dims": [1, 1], "metrics": [2, 2]},
+  "Funnel": {"dims": [1, 1], "metrics": [1, 1]},
+  "Radar": {"dims": [1, 2], "metrics": [1, 1]},
+  "Heatmap": {"dims": [2, 2], "metrics": [1, 1]},
+  "Kpi": {"dims": [0, 0], "metrics": [1, 1]},
+  "Table": {"dims": [0, 3], "metrics": [1, 6]}
+}

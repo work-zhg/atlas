@@ -26,6 +26,7 @@ from .connections.guard import Resolver
 from .dashboards import DashboardService
 from .datasets import DatasetService, DatasetUsage, SchemaCheckJob
 from .db.session import get_sessionmaker
+from .outline.samples import Samples
 from .params import CONFIG_KEYS, Params, ParamSource
 from .presets import PresetInstaller
 from .query import QueryService, ResultCache
@@ -112,7 +113,11 @@ class Report:
             jobs=JobScheduler(),
         )
 
+    def __post_init__(self) -> None:
+        self.samples = Samples(self.sessions, self.query)
+
     async def aclose(self) -> None:
+        await self.samples.aclose()
         await self.jobs.stop()
         await self.runner.aclose()
         await self.uc.aclose()

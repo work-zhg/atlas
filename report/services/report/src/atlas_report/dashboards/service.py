@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -112,7 +112,13 @@ class DashboardService:
         return d
 
     async def save(
-        self, caller: Caller, dashboard_uuid: UUID, doc: DashboardDoc, *, expected_version: int
+        self,
+        caller: Caller,
+        dashboard_uuid: UUID,
+        doc: DashboardDoc,
+        *,
+        expected_version: int,
+        minted: Collection[UUID] = (),
     ) -> Dashboard:
         d = await self._editable(caller, dashboard_uuid, expected_version)
         if not doc.name.strip():
@@ -122,9 +128,9 @@ class DashboardService:
         charts: list[Chart] = []
         for i, c in enumerate(doc.charts):
             chart = existing.get(c.chart_uuid) if c.chart_uuid else None
-            if c.chart_uuid and chart is None:
+            if c.chart_uuid and chart is None and c.chart_uuid not in minted:
                 raise NotFound("CHART_NOT_FOUND", t("chart.gone"))
-            charts.append(self._fill(chart or self._new_chart(d), c, i))
+            charts.append(self._fill(chart or self._new_chart(d, c.chart_uuid), c, i))
         d.charts = charts
         keep = {str(c.chart_uuid) for c in charts}
         d.filters = [
@@ -371,13 +377,17 @@ class DashboardService:
     async def charts_on(self, dataset_uuid: UUID) -> int:
         return await self.repo.count_charts_on(dataset_uuid)
 
+    @staticmethod
+    def must_edit(caller: Caller, d: Dashboard) -> None:
+        _own(d)
+        if not d.editable_by(caller):
+            raise Forbidden("DASHBOARD_FORBIDDEN", t("dashboard.whoCanEdit"))
+
     async def _editable(
         self, caller: Caller, dashboard_uuid: UUID, expected_version: int
     ) -> Dashboard:
         d = await self.get(caller, dashboard_uuid)
-        _own(d)
-        if not d.editable_by(caller):
-            raise Forbidden("DASHBOARD_FORBIDDEN", t("dashboard.whoCanEdit"))
+        self.must_edit(caller, d)
         if d.row_version != expected_version:
             raise Conflict("VERSION_CONFLICT", t("dashboard.changed"))
         return d
@@ -392,8 +402,8 @@ class DashboardService:
                 raise NotFound("DATASET_NOT_FOUND", t("chart.noDataset"))
             await self.access.can_read(caller, defn.ref())
 
-    def _new_chart(self, d: Dashboard) -> Chart:
-        return Chart(chart_uuid=uuid7(), dashboard_uuid=d.dashboard_uuid)
+    def _new_chart(self, d: Dashboard, chart_uuid: UUID | None = None) -> Chart:
+        return Chart(chart_uuid=chart_uuid or uuid7(), dashboard_uuid=d.dashboard_uuid)
 
     @staticmethod
     def _fill(chart: Chart, doc: ChartDoc, position: int) -> Chart:

@@ -37,6 +37,7 @@ class DashboardFilter:
     group: str | None = None
     q: str = ""
     editable: bool = False
+    words: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -74,6 +75,23 @@ class DashboardRepository:
             select(Dashboard).where(Dashboard.dashboard_uuid == dashboard_uuid)
         )
 
+    async def named(self, caller: Caller, name: str, *, limit: int = 10) -> list[Dashboard]:
+        rows = await self._session.scalars(
+            select(Dashboard)
+            .where(_visible_to(caller), Dashboard.name == name)
+            .order_by(Dashboard.updated_at.desc(), Dashboard.id.desc())
+            .limit(limit)
+        )
+        return list(rows)
+
+    async def owned(self, caller: Caller, name: str) -> list[Dashboard]:
+        rows = await self._session.scalars(
+            select(Dashboard)
+            .where(Dashboard.owner_uid == caller.operator_uid, Dashboard.name == name)
+            .order_by(Dashboard.id.desc())
+        )
+        return list(rows)
+
     async def add(self, dashboard: Dashboard) -> None:
         self._session.add(dashboard)
         await self._session.flush()
@@ -103,6 +121,7 @@ class DashboardRepository:
                     Dashboard.preset.is_not(None) & Dashboard.name.in_(PRESETS.like(needle)),
                 )
             )
+        where += [_mentions(word) for word in flt.words]
         if flt.editable:
             where.append(Dashboard.preset.is_(None))
             if not caller.manager:
@@ -217,6 +236,24 @@ def _visible_to(caller: Caller) -> ColumnElement[bool]:
     return or_(
         Dashboard.status == Status.PUBLISHED.value,
         Dashboard.owner_uid == caller.operator_uid,
+    )
+
+
+def _mentions(word: str) -> ColumnElement[bool]:
+    in_charts = (
+        select(Chart.id)
+        .where(
+            Chart.dashboard_uuid == Dashboard.dashboard_uuid,
+            Chart.title.icontains(word, autoescape=True),
+        )
+        .exists()
+    )
+    return or_(
+        Dashboard.name.icontains(word, autoescape=True),
+        Dashboard.description.icontains(word, autoescape=True),
+        Dashboard.group_name.icontains(word, autoescape=True),
+        Dashboard.preset.is_not(None) & Dashboard.name.in_(PRESETS.like(word)),
+        in_charts,
     )
 
 

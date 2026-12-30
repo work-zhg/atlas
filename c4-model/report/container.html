@@ -101,7 +101,7 @@
       "kind": "system",
       "name": "MCP 网关",
       "color": "#5b6770",
-      "description": "第二期：把报表平台的数据集列表、取数、存到看板几个接口登记成 MCP 工具，给 Agent 平台的智能体用；按提问的人鉴权。",
+      "description": "把报表平台按名称读写看板的接口登记成七个 MCP 工具：找看板和数据集、试取数、读、建、改、发布看板，给 Agent 平台的智能体用；按提问的人鉴权。",
       "at": [
         -0.95,
         0.45
@@ -185,7 +185,7 @@
     {
       "from": "mcpgw",
       "to": "server",
-      "description": "第二期：列能看的数据集、取数、存到看板；X-Auth-Uid 是提问的人",
+      "description": "按名称找数据集、取数，建、改、发布看板；X-Uid 是提问的人",
       "technology": "JSON/HTTP（集群内）"
     },
     {
