@@ -63,6 +63,31 @@ def test_repo_definitions_pass() -> None:
     assert [str(v) for f in topics.files for v in SqlInspector(f).check()] == []
 
 
+ALERTS = """alerts:
+  metrics:
+    total: {category: calls, add: [n]}
+  dimensions:
+    day: {id: biz_date, name: biz_date}
+columns:"""
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "why"),
+    [
+        ("add: [n]", "add: [m]", "告警用的列不在表里 .'m'."),
+        ("id: biz_date", "id: gone", "告警用的列不在表里 .'gone'."),
+        ("add: [n]", "add: [n], gap: {dimension: x, happened: [n]}", "分组 x 没有写"),
+        ("publish: true\n", "", "没有发布给企业"),
+    ],
+)
+def test_alert_marks_must_match_the_table(before: str, after: str, why: str) -> None:
+    head = HEAD.replace("layer: dwd\n", "layer: dwd\npublish: true\n").replace("columns:", ALERTS)
+    marks = parse("dwd_test", head + GOOD, topic=None).alerts
+    assert marks is not None and set(marks.metrics) == {"total"}
+    with pytest.raises(ValueError, match=why):
+        parse("dwd_test", head.replace(before, after) + GOOD, topic=None)
+
+
 def test_good_sql_and_upstreams() -> None:
     inspector = SqlInspector(_file(GOOD))
     assert inspector.check() == []

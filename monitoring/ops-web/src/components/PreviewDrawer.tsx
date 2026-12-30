@@ -1,6 +1,5 @@
 "use client";
 
-import { dateTime } from "@atlas/ops-ui";
 import { DataTable, ErrorBox, LOCAL_PAGING } from "@atlas/ui";
 import { clauses } from "@atlas/web-core";
 import { Alert, Descriptions, Drawer, Skeleton, Tag } from "antd";
@@ -54,8 +53,6 @@ function Result({ draft, result }: { draft: Draft; result: Preview }) {
           { key: "rows", label: t("preview.rows"), children: result.total_rows },
           { key: "cost", label: t("common.duration"), children: t("preview.milliseconds", { value: result.elapsed_ms }) },
           { key: "firing", label: t("preview.fires"), children: firing.size },
-          ...(result.data_at ? [{ key: "at", label: t("preview.dataTime"), children: dateTime(result.data_at) }] : []),
-          ...(result.series > 0 ? [{ key: "series", label: t("preview.series"), children: `${result.series_of_others + result.series} / ${result.max_series}` }] : []),
         ]}
       />
       <div className="ops-subhead">{t("preview.result")}</div>

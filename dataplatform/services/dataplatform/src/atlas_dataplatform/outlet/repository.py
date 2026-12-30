@@ -73,6 +73,14 @@ class OutletRepository:
             .values(views_version=version, updated_at=utcnow())
         )
 
+    async def alert_registered(self, tenant_uuid: UUID) -> None:
+        now = utcnow()
+        await self.session.execute(
+            update(Outlet)
+            .where(Outlet.tenant_uuid == tenant_uuid)
+            .values(alert_registered_at=now, updated_at=now)
+        )
+
     async def closing(self, tenant_uuid: UUID) -> None:
         await self.session.execute(
             update(Outlet)
@@ -80,13 +88,15 @@ class OutletRepository:
             .values(status=OutletStatus.CLOSING.value, updated_at=utcnow())
         )
 
-    async def stale(self, version: str, limit: int) -> list[tuple[UUID, OutletStatus]]:
+    async def stale(
+        self, version: str, limit: int, *, alerts: bool
+    ) -> list[tuple[UUID, OutletStatus]]:
+        behind = (Outlet.status == OutletStatus.OPENING.value) | (Outlet.views_version != version)
+        if alerts:
+            behind |= Outlet.alert_registered_at.is_(None)
         rows = await self.session.execute(
             select(Outlet.tenant_uuid, Outlet.status)
-            .where(
-                Outlet.status != OutletStatus.CLOSING.value,
-                (Outlet.status == OutletStatus.OPENING.value) | (Outlet.views_version != version),
-            )
+            .where(Outlet.status != OutletStatus.CLOSING.value, behind)
             .order_by(Outlet.updated_at)
             .limit(limit)
         )

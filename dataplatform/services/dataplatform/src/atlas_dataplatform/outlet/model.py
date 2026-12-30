@@ -12,7 +12,14 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Timestamps, pk
 
-__all__ = ["ClosedTenant", "Outlet", "OutletStatus", "account_name", "database_name"]
+__all__ = [
+    "ClosedTenant",
+    "Outlet",
+    "OutletStatus",
+    "account_name",
+    "alert_account_name",
+    "database_name",
+]
 
 
 class OutletStatus(StrEnum):
@@ -29,6 +36,10 @@ def account_name(tenant_uuid: UUID) -> str:
     return f"rpt_{tenant_uuid.hex}"
 
 
+def alert_account_name(tenant_uuid: UUID) -> str:
+    return f"alt_{tenant_uuid.hex}"
+
+
 class Outlet(TenantOwned, Timestamps, Base):
     __tablename__ = "dp_outlet"
     __table_args__ = (Index("ix_dp_outlet_status", "status"),)
@@ -42,6 +53,7 @@ class Outlet(TenantOwned, Timestamps, Base):
     views_version: Mapped[str] = mapped_column(Text, nullable=False, default="")
     connection_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
     registered_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    alert_registered_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
 
 class ClosedTenant(Timestamps, Base):

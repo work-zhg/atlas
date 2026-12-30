@@ -1,13 +1,10 @@
 from __future__ import annotations
 
-from uuid import UUID
-
 from ..i18n import t
-from ..metrics import Source, label_of, metric_name
 from ..rules import Node, ValueName, parse, to_promql, to_text
 from .definition import Definition, Rule
 
-__all__ = ["alert_expression", "alert_labels", "condition_text", "tree"]
+__all__ = ["alert_expression", "condition_text", "tree"]
 
 
 def tree(definition: Definition, rule: Rule) -> Node:
@@ -22,15 +19,9 @@ def condition_text(definition: Definition, rule: Rule) -> str:
     return t("condition.held", condition=text, count=rule.hold_minutes)
 
 
-def alert_labels(definition: Definition) -> dict[str, str]:
-    sql = definition.source is Source.SQL
-    return {label_of(d.column) if sql else d.column: d.column for d in definition.dimensions}
-
-
-def alert_expression(definition: Definition, rule: Rule, config_uuid: UUID) -> str:
-    def metric(column: str) -> str:
-        if definition.source is Source.PROMQL:
-            return definition.query
-        return f'{metric_name(column)}{{config="{config_uuid}"}}'
-
-    return to_promql(tree(definition, rule), labels=[*alert_labels(definition)], metric=metric)
+def alert_expression(definition: Definition, rule: Rule) -> str:
+    return to_promql(
+        tree(definition, rule),
+        labels=[d.column for d in definition.dimensions],
+        metric=lambda _: definition.query,
+    )

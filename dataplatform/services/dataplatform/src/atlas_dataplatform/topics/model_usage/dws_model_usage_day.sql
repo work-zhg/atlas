@@ -9,6 +9,18 @@ totals:
   cost: {table: ods_model_call, column: cost}
   input_tokens: {table: ods_model_call, column: input_tokens}
   output_tokens: {table: ods_model_call, column: output_tokens}
+alerts:
+  metrics:
+    model_cost: {category: cost, add: [cost], digits: 2, gap: {dimension: model, happened: [call_count], link: /atlas-ui/models}}
+    model_calls: {category: calls, add: [call_count]}
+    model_failures: {category: calls, add: [call_count], subtract: [success_count], per: [call_count], times: 100, digits: 1}
+    model_latency: {category: calls, add: [duration_ms], per: [call_count], times: 0.001, digits: 1}
+    model_tokens: {category: calls, add: [input_tokens, output_tokens], times: 0.0001, digits: 1}
+  dimensions:
+    model: {id: model, name: model}
+    dept: {id: dept_uuid, name: dept_name}
+    user: {id: user_uuid, name: user_name}
+    agent: {id: agent_uuid, name: agent_name}
 columns:
   - tenant_uuid        | VARCHAR(36)   | 企业编号
   - biz_date           | DATE          | 业务日期

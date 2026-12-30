@@ -7,12 +7,12 @@ from collections.abc import Mapping, Sequence
 from ..i18n import t
 from .accounts import FixedAccounts, WarehouseAccount
 from .client import WarehouseClient, literal
-from .model import WarehouseError, WarehouseErrorKind, WarehouseRole, Zone
+from .model import ReaderRole, WarehouseError, WarehouseErrorKind, WarehouseRole, Zone
 
-__all__ = ["READER_ROLE", "ResourceGroups", "bootstrap", "join_nodes", "new_password"]
+__all__ = ["ResourceGroups", "bootstrap", "join_nodes", "new_password"]
 
-READER_ROLE = "report_reader"
 REPORT_GROUP = "rg_report"
+ALERT_GROUP = "rg_alert"
 PIPELINE_GROUP = "rg_pipeline"
 FRESHNESS_TABLE = "data_freshness"
 
@@ -33,14 +33,24 @@ class ResourceGroups:
         self._db = client
 
     async def ensure(
-        self, *, report_cores: int, pipeline_percent: int, query_mem_mb: int, query_cpu_s: int
+        self,
+        *,
+        report_cores: int,
+        pipeline_percent: int,
+        alert_percent: int,
+        query_mem_mb: int,
+        query_cpu_s: int,
     ) -> None:
+        most = {
+            "big_query_mem_limit": query_mem_mb * 1024 * 1024,
+            "big_query_cpu_second_limit": query_cpu_s,
+        }
         report = _properties(
             cpu_weight_percent=0 if report_cores else 100,
             exclusive_cpu_cores=report_cores,
-            big_query_mem_limit=query_mem_mb * 1024 * 1024,
-            big_query_cpu_second_limit=query_cpu_s,
+            **most,
         )
+        alert = _properties(cpu_weight_percent=alert_percent, **most)
         pipeline = _properties(cpu_weight_percent=pipeline_percent)
         members = ", ".join(
             f"(user = '{ACCOUNT_NAMES[role]}')"
@@ -48,9 +58,13 @@ class ResourceGroups:
         )
         await self._db.execute(
             WarehouseRole.ADMIN,
-            f"CREATE RESOURCE GROUP IF NOT EXISTS `{REPORT_GROUP}` TO (role = '{READER_ROLE}') "
-            f"WITH ({report}, 'mem_limit' = '80%')",
+            *(f"CREATE ROLE IF NOT EXISTS `{role.value}`" for role in ReaderRole),
+            f"CREATE RESOURCE GROUP IF NOT EXISTS `{REPORT_GROUP}` "
+            f"TO (role = '{ReaderRole.REPORT.value}') WITH ({report}, 'mem_limit' = '80%')",
             f"ALTER RESOURCE GROUP `{REPORT_GROUP}` WITH ({report})",
+            f"CREATE RESOURCE GROUP IF NOT EXISTS `{ALERT_GROUP}` "
+            f"TO (role = '{ReaderRole.ALERT.value}') WITH ({alert}, 'mem_limit' = '20%')",
+            f"ALTER RESOURCE GROUP `{ALERT_GROUP}` WITH ({alert})",
             f"CREATE RESOURCE GROUP IF NOT EXISTS `{PIPELINE_GROUP}` TO {members} "
             f"WITH ({pipeline}, 'mem_limit' = '100%')",
             f"ALTER RESOURCE GROUP `{PIPELINE_GROUP}` WITH ({pipeline})",
@@ -124,7 +138,7 @@ async def bootstrap(
         statements = [
             f"CREATE DATABASE IF NOT EXISTS `{Zone.RAW.value}`",
             f"CREATE DATABASE IF NOT EXISTS `{Zone.MODELED.value}`",
-            f"CREATE ROLE IF NOT EXISTS `{READER_ROLE}`",
+            *(f"CREATE ROLE IF NOT EXISTS `{role.value}`" for role in ReaderRole),
         ]
         for role, who in accounts.items():
             pwd = literal(who.password)

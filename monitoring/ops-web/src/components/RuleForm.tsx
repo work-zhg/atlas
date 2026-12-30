@@ -50,7 +50,6 @@ function One({ rule, draft, problem, set, remove }: { rule: Rule; draft: Draft; 
   const said = rule.expression.trim() ? check.data : undefined;
   const wrong = said?.error || problem;
   const append = (word: string) => set({ expression: `${rule.expression.trimEnd()} ${word} `.trimStart() });
-  const late = draft.source === "sql" && rule.hold_minutes > 0 && rule.hold_minutes < draft.every_minutes;
   return (
     <div className={styles.card}>
       <div className={styles.rule}>
@@ -66,8 +65,8 @@ function One({ rule, draft, problem, set, remove }: { rule: Rule; draft: Draft; 
         label={t("condition.expression")}
         required
         className={styles.last}
-        validateStatus={wrong ? "error" : late ? "warning" : undefined}
-        help={wrong || (late ? t("condition.holdTooShort", { minutes: draft.every_minutes }) : said?.text)}
+        validateStatus={wrong ? "error" : undefined}
+        help={wrong || said?.text}
       >
         <Input
           className={styles.code}
@@ -75,7 +74,7 @@ function One({ rule, draft, problem, set, remove }: { rule: Rule; draft: Draft; 
           value={rule.expression}
           spellCheck={false}
           maxLength={1000}
-          placeholder={`${draft.values[0]?.column || "model_cost"} > 8000`}
+          placeholder={`${draft.values[0]?.column || "value"} > 5`}
           onChange={(e) => set({ expression: e.target.value })}
         />
         {own && (

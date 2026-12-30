@@ -54,6 +54,7 @@ class FakeWarehouse:
         self.killed: list[str] = []
         self.databases: dict[str, list[ViewSpec]] = {}
         self.readers: dict[str, tuple[str, str]] = {}
+        self.limits: dict[str, ReaderLimits] = {}
         self.small: dict[str, dict[str, tuple[object, ...]]] = {}
         self.ensured: set[str] = set()
         self.purged: list[tuple[str, UUID]] = []
@@ -169,6 +170,7 @@ class FakeWarehouse:
         self, account: str, password: str, database: str, limits: ReaderLimits
     ) -> None:
         self.readers[account] = (password, database)
+        self.limits[account] = limits
 
     async def drop_reader(self, account: str) -> None:
         self.readers.pop(account, None)
@@ -266,3 +268,26 @@ class FakeRegistry:
         if self.fail is not None:
             raise self.fail
         self.connections.pop(tenant_uuid, None)
+
+
+class FakeAlertRegistry:
+    def __init__(self, *, installed: bool = True) -> None:
+        self.installed = installed
+        self.sources: dict[UUID, ReaderConnection] = {}
+        self.catalog: dict[str, Any] = {}
+        self.fail: Exception | None = None
+
+    async def publish(self, catalog: dict[str, Any]) -> None:
+        if self.fail is not None:
+            raise self.fail
+        self.catalog = catalog
+
+    async def register(self, tenant_uuid: UUID, connection: ReaderConnection) -> None:
+        if self.fail is not None:
+            raise self.fail
+        self.sources[tenant_uuid] = connection
+
+    async def revoke(self, tenant_uuid: UUID) -> None:
+        if self.fail is not None:
+            raise self.fail
+        self.sources.pop(tenant_uuid, None)

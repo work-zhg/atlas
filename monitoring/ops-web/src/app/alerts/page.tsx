@@ -58,7 +58,7 @@ export default function AlertsPage() {
         empty={kw ? t("alert.noMatch") : t("alert.none")}
         columns={[
           { title: t("alert.alert"), minWidth: 220, render: (_, a) => <NameCell name={a.name} sub={a.object} /> },
-          { title: t("common.type"), width: 100, render: (_, a) => KIND[a.kind] },
+          { title: t("common.type"), width: 120, render: (_, a) => KIND[a.kind] },
           {
             title: past ? t("alert.valueBefore") : t("alert.value"),
             minWidth: 220,

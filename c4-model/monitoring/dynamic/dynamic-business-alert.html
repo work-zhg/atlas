@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>动态图：监控告警平台 - 费用超了，通知到人</title>
+<title>动态图：监控告警平台 - 本月费用超了，通知到企业的群</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -35,17 +35,12 @@
 -->
 <script type="application/json" id="c4-model">
 {
-  "title": "动态图：监控告警平台 - 费用超了，通知到人",
-  "description": "条件是「费用 > 8,000 元 且 次数 > 50,000 次」，每 5 分钟查一次，持续 0 分钟。企业甲用模型 A 刚好在这一次超了。数字是举例。整体设计见 ../design-monitoring.html，方案见 observability-design.html",
+  "title": "动态图：监控告警平台 - 本月费用超了，通知到企业的群",
+  "description": "北辰制造的财务配了「本月模型费用大于 8,000 元，警告，发到财务群」。12 月 23 日的数据发布以后刚好超过。数字是举例。整体设计见 ../design-monitoring.html，方案见 monitoring-tenant-design.html",
   "boundaries": [
     {
       "id": "mon",
       "name": "监控告警平台",
-      "type": "Software System"
-    },
-    {
-      "id": "obs",
-      "name": "可观测性平台",
       "type": "Software System"
     }
   ],
@@ -57,14 +52,6 @@
       "color": "#0b7285"
     },
     {
-      "id": "db",
-      "kind": "container",
-      "name": "监控告警库",
-      "technology": "PostgreSQL（独立库）",
-      "shape": "database",
-      "in": "mon"
-    },
-    {
       "id": "server",
       "kind": "container",
       "name": "监控告警服务",
@@ -73,144 +60,101 @@
       "in": "mon"
     },
     {
-      "id": "prom",
+      "id": "db",
       "kind": "container",
-      "name": "指标库",
-      "technology": "Prometheus",
+      "name": "监控告警库",
+      "technology": "PostgreSQL（独立库）",
       "shape": "database",
-      "in": "obs"
+      "in": "mon"
     },
     {
-      "id": "alert",
-      "kind": "container",
-      "name": "告警",
-      "technology": "Alertmanager",
-      "shape": "server",
-      "in": "obs"
-    },
-    {
-      "id": "chan",
+      "id": "kms",
       "kind": "system",
-      "name": "群机器人、邮件",
+      "name": "密钥管理服务（KMS）",
+      "color": "#8411bd"
+    },
+    {
+      "id": "msg",
+      "kind": "system",
+      "name": "消息服务",
       "color": "#ed8609"
     }
   ],
   "messages": [
     {
       "from": "server",
+      "to": "db",
+      "description": "24 日 03:10：找出该看一眼的企业，领走",
+      "technology": "SQL/TCP",
+      "details": {
+        "note": "行锁加 2 分钟租约：两个副本不会算同一家；算到一半停了，租约到了别的接着算。改过规则的马上算，没改的每分钟看一眼数据有没有更新。"
+      }
+    },
+    {
+      "from": "server",
+      "to": "kms",
+      "description": "解密这家企业的分析库密码",
+      "technology": "JSON/HTTP"
+    },
+    {
+      "from": "server",
       "to": "dp",
-      "description": "10:05：这几张表的数据到几点了",
+      "description": "你的数据到哪一天了",
+      "technology": "MySQL 协议（这家企业的只读账号）"
+    },
+    {
+      "from": "dp",
+      "to": "server",
+      "description": "模型用量：23 日，03:08 发布",
+      "technology": "MySQL 协议",
+      "details": {
+        "note": "和上次记下的不一样才往下算。没有变就到此为止，等下一次。"
+      }
+    },
+    {
+      "from": "server",
+      "to": "dp",
+      "description": "本月 1 日到 23 日，模型费用一共多少",
+      "technology": "MySQL 协议（这家企业的只读账号）",
+      "details": {
+        "note": "盯同一个数的几条规则只查这一次。库名来自登记的账号，列名来自平台的指标目录，没有一处是企业写的；筛选的取值作为参数传，不拼进语句。"
+      }
+    },
+    {
+      "from": "dp",
+      "to": "server",
+      "description": "8,298 元",
       "technology": "MySQL 协议"
     },
     {
-      "from": "dp",
-      "to": "server",
-      "description": "到 10:04:40，晚了 20 秒",
-      "technology": "MySQL 协议",
-      "details": {
-        "note": "晚了 5 分钟以上就算没跑成，不拿旧数判断。最多用上一次的数顶 3 次，再久就撤掉这些数，由「业务告警失灵」来叫人。"
-      }
-    },
-    {
-      "from": "server",
-      "to": "dp",
-      "description": "跑 SQL：本月每家企业、每个模型的费用和次数",
-      "technology": "MySQL 协议",
-      "details": {
-        "note": "10 秒封顶，1,000 行封顶；上一次还没跑完，这一次就跳过。查的是分析库，业务库感觉不到。"
-      }
-    },
-    {
-      "from": "dp",
-      "to": "server",
-      "description": "42 行",
-      "technology": "MySQL 协议",
-      "details": {
-        "items": [
-          [
-            "企业甲 / 模型 A",
-            "分析库",
-            "8,030 元，51,200 次"
-          ],
-          [
-            "企业乙 / 模型 A",
-            "分析库",
-            "8,420 元，21,300 次"
-          ]
-        ]
-      }
-    },
-    {
       "from": "server",
       "to": "server",
-      "description": "每个值放成一条线：42 行 × 2 个值 = 84 条"
-    },
-    {
-      "from": "prom",
-      "to": "server",
-      "description": "每 30 秒来取一次",
-      "technology": "HTTP（指标端口）"
-    },
-    {
-      "from": "server",
-      "to": "prom",
-      "description": "84 个数，带着企业和模型",
-      "technology": "HTTP"
-    },
-    {
-      "from": "prom",
-      "to": "prom",
-      "description": "按条件算：甲两个都超了，响；乙次数不够，不响",
+      "description": "和上限比，再和上一次比：新超的一条",
       "details": {
-        "note": "每 30 秒算一遍。同一家企业、同一个模型的费用和次数才放在一起比。"
-      }
-    },
-    {
-      "from": "prom",
-      "to": "alert",
-      "description": "甲超了",
-      "technology": "HTTP"
-    },
-    {
-      "from": "alert",
-      "to": "alert",
-      "description": "等 30 秒，把同时超的合成一批；静音的不发"
-    },
-    {
-      "from": "alert",
-      "to": "server",
-      "description": "转来这一批",
-      "technology": "HTTP（webhook）",
-      "details": {
-        "note": "监控告警服务这时停着，Alertmanager 会一直重试；恢复以后还超着的补发。"
+        "note": "要是没取到数，这一步不做：原来在响的继续响，不当成恢复。"
       }
     },
     {
       "from": "server",
       "to": "db",
-      "description": "记进历史；看这一次是不是已经发过",
-      "technology": "SQL/TCP"
-    },
-    {
-      "from": "server",
-      "to": "server",
-      "description": "对路由：对上两条",
+      "description": "记下这条告警、数据截至哪天，放开这家企业",
+      "technology": "SQL/TCP",
       "details": {
         "items": [
           [
-            "全部规则",
-            "路由一",
-            "财务组邮箱，马上处理，不再提醒"
+            "对象",
+            "规则",
+            "整个企业"
           ],
           [
-            "企业 = 企业甲",
-            "路由二",
-            "运维群，今天处理，每天一次"
+            "数",
+            "分析库",
+            "8,298 元"
           ],
           [
-            "都没对上",
-            "固定的",
-            "运维群，今天处理"
+            "几点通知",
+            "发送时段：白天",
+            "24 日 09:00"
           ]
         ]
       }
@@ -218,55 +162,54 @@
     {
       "from": "server",
       "to": "db",
-      "description": "先存下两条要发的",
+      "description": "09:00：取出到时候的，拼好消息，先存下来",
       "technology": "SQL/TCP",
       "details": {
-        "note": "先存再发。发到一半重启了，起来接着发，不漏。"
+        "note": "先存再发，中途重启也不漏、不重。同一条规则几个对象一起超了合成一条；这家企业一小时超过 60 条，多出来的合成一条。"
       }
     },
     {
       "from": "server",
-      "to": "chan",
-      "description": "给财务组发邮件",
-      "technology": "SMTP",
-      "details": {
-        "example": "【马上处理】企业本月模型费用偏高\n企业甲 / 模型 A：费用 8,030 元，次数 51,200 次\n条件：模型费用 > 8,000 元 且 调用次数 > 50,000 次"
-      }
-    },
-    {
-      "from": "server",
-      "to": "chan",
-      "description": "给运维群发消息",
-      "technology": "HTTPS",
-      "details": {
-        "note": "运维群的地址在部署配置里，直接发。选了消息服务机器人的渠道交给消息服务发，见 ../../message/dynamic/dynamic-notify.html。"
-      }
-    },
-    {
-      "from": "server",
-      "to": "db",
-      "description": "记下都发成功了",
-      "technology": "SQL/TCP"
-    },
-    {
-      "from": "prom",
-      "to": "alert",
-      "description": "下月 1 日：3 元，不满足了",
-      "technology": "HTTP"
-    },
-    {
-      "from": "alert",
       "to": "server",
-      "description": "甲恢复了",
-      "technology": "HTTP（webhook）"
+      "description": "平台自己有消息要发吗？有就等一轮"
+    },
+    {
+      "from": "server",
+      "to": "msg",
+      "description": "以北辰制造的身份，发到财务群",
+      "technology": "JSON/HTTP（集群内）",
+      "details": {
+        "example": "【业务告警·警告】本月模型费用\n模型费用（本月）：8,298 元\n触发条件：模型费用 > 8,000 元\n数据截至 2026-12-23"
+      }
+    },
+    {
+      "from": "msg",
+      "to": "server",
+      "description": "发成功了",
+      "technology": "JSON/HTTP"
     },
     {
       "from": "server",
       "to": "db",
-      "description": "核对数没断过，这一次才算完",
+      "description": "记下发成功了",
       "technology": "SQL/TCP",
       "details": {
-        "note": "数断了、平台自己停过，Alertmanager 也会说恢复。那不算，否则回来以后会再发一遍。"
+        "note": "没恢复，每次数据更新提醒一次，最多 7 次。"
+      }
+    },
+    {
+      "from": "dp",
+      "to": "server",
+      "description": "下月 2 日凌晨：数据到 1 日，本月 420 元",
+      "technology": "MySQL 协议"
+    },
+    {
+      "from": "server",
+      "to": "db",
+      "description": "恢复，原因是新的一个月",
+      "technology": "SQL/TCP",
+      "details": {
+        "note": "通知里写明是新的一个月重新累计，不是费用降下来了。"
       }
     }
   ]

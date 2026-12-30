@@ -16,6 +16,7 @@ from atlas_dataplatform.warehouse import (
     FixedAccounts,
     LoadState,
     ReaderLimits,
+    ReaderRole,
     Slice,
     Span,
     Staging,
@@ -300,6 +301,7 @@ async def test_reader_only_gets_its_own_views(
     await warehouse.upsert_reader("rpt_a", "p'w", "mart_a", ReaderLimits(5))
     assert db.statements("dp_admin") == [
         "CREATE DATABASE IF NOT EXISTS `mart_a`",
+        "CREATE ROLE IF NOT EXISTS `report_reader`",
         "CREATE USER IF NOT EXISTS 'rpt_a' IDENTIFIED BY 'p\\'w'",
         "ALTER USER 'rpt_a' IDENTIFIED BY 'p\\'w'",
         "GRANT SELECT ON ALL VIEWS IN DATABASE `mart_a` TO USER 'rpt_a'",
@@ -307,6 +309,12 @@ async def test_reader_only_gets_its_own_views(
         "SET DEFAULT ROLE `report_reader` TO 'rpt_a'",
         "ALTER USER 'rpt_a' SET PROPERTIES ('max_user_connections' = '5')",
     ]
+    db.sent.clear()
+    await warehouse.upsert_reader("alt_a", "pw", "mart_a", ReaderLimits(2, ReaderRole.ALERT))
+    said = db.statements("dp_admin")
+    assert "SET DEFAULT ROLE `alert_reader` TO 'alt_a'" in said
+    assert "GRANT SELECT ON ALL VIEWS IN DATABASE `mart_a` TO USER 'alt_a'" in said
+    assert not any("report_reader" in s for s in said)
 
 
 async def test_views_are_replaced_as_a_set(
@@ -408,7 +416,11 @@ async def test_report_queries_outweigh_the_pipeline(
     for cores, weight in ((0, 100), (1, 0)):
         db.sent.clear()
         await groups.ensure(
-            report_cores=cores, pipeline_percent=25, query_mem_mb=512, query_cpu_s=30
+            report_cores=cores,
+            pipeline_percent=25,
+            alert_percent=10,
+            query_mem_mb=512,
+            query_cpu_s=30,
         )
         report = next(
             s for s in db.statements() if s.startswith("ALTER RESOURCE GROUP `rg_report`")
@@ -418,6 +430,8 @@ async def test_report_queries_outweigh_the_pipeline(
         assert "'big_query_cpu_second_limit' = '30'" in report
         pipeline = "ALTER RESOURCE GROUP `rg_pipeline` WITH ('cpu_weight_percent' = '25')"
         assert pipeline in db.statements()
+        alert = next(s for s in db.statements() if s.startswith("ALTER RESOURCE GROUP `rg_alert`"))
+        assert "'cpu_weight_percent' = '10', 'big_query_mem_limit' = '536870912'" in alert
 
 
 @pytest.mark.parametrize(

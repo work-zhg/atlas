@@ -95,6 +95,7 @@ export const CONSOLES: OpsConsole[] = [
           { system: "monitoring", href: "/alerts", label: t("nav.alerts"), icon: "alert" },
           { system: "monitoring", href: "/configs", label: t("nav.alertRules"), icon: "gauge" },
           { system: "monitoring", href: "/channels", label: t("nav.channels"), icon: "send" },
+          { system: "monitoring", href: "/usage", label: t("nav.businessAlerts"), icon: "building" },
         ],
       },
       {

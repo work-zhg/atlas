@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>动态图：监控告警平台 - 一条告警从写好到生效</title>
+<title>动态图：监控告警平台 - 一条自定义告警从写好到生效</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -35,8 +35,8 @@
 -->
 <script type="application/json" id="c4-model">
 {
-  "title": "动态图：监控告警平台 - 一条告警从写好到生效",
-  "description": "平台运维在一页里填好指标、规则、路由，试跑，发布。发布以后一两分钟生效。页面的接口都经运营中心转发，图上不画。整体设计见 ../design-monitoring.html，方案见 observability-design.html",
+  "title": "动态图：监控告警平台 - 一条自定义告警从写好到生效",
+  "description": "平台运维在一页里填好指标、规则、路由，试跑，发布。发布以后一两分钟生效。页面的接口都经运营中心转发，图上不画。企业的业务告警不走这条路，见 dynamic-business-alert.html。整体设计见 ../design-monitoring.html，方案见 observability-design.html",
   "boundaries": [
     {
       "id": "mon",
@@ -81,12 +81,6 @@
       "in": "mon"
     },
     {
-      "id": "dp",
-      "kind": "system",
-      "name": "数据平台",
-      "color": "#0b7285"
-    },
-    {
       "id": "k8s",
       "kind": "system",
       "name": "K8s 集群",
@@ -105,7 +99,7 @@
     {
       "from": "ops",
       "to": "web",
-      "description": "写 SQL，点「试运行」"
+      "description": "写 PromQL，点「试运行」"
     },
     {
       "from": "web",
@@ -115,42 +109,42 @@
     },
     {
       "from": "server",
-      "to": "dp",
-      "description": "只读跑一次，10 秒封顶",
-      "technology": "MySQL 协议"
+      "to": "prom",
+      "description": "查一次",
+      "technology": "PromQL/HTTP"
     },
     {
-      "from": "dp",
+      "from": "prom",
       "to": "server",
-      "description": "42 行，4 列",
-      "technology": "MySQL 协议"
+      "description": "6 行，3 列",
+      "technology": "HTTP"
     },
     {
       "from": "server",
       "to": "web",
-      "description": "返回了哪些列、每一行、数据到几点",
+      "description": "返回了哪些标签、每一行的值",
       "technology": "JSON/HTTPS"
     },
     {
       "from": "ops",
       "to": "web",
-      "description": "选哪些列是维度、哪些是值；写条件；加路由",
+      "description": "选哪些标签是维度；给值起名字；写条件；加路由",
       "details": {
         "items": [
           [
             "维度",
-            "查出来的列",
-            "企业、模型"
+            "查出来的标签",
+            "供应商、模型"
           ],
           [
             "值",
-            "查出来的列",
-            "模型费用（元）、调用次数（次）"
+            "查出来的数",
+            "失败次数（次）"
           ],
           [
             "条件",
             "自己写",
-            "model_cost > 8000 and model_calls > 50000"
+            "failures > 100"
           ]
         ]
       }
@@ -167,7 +161,7 @@
       "description": "翻成的中文、现在会响 1 条、对方收到的样子",
       "technology": "JSON/HTTPS",
       "details": {
-        "note": "写错了说明错在哪。有一列没说是维度还是值，不让发布。"
+        "note": "写错了说明错在哪。有一个标签没说是维度，不让发布。"
       }
     },
     {
@@ -184,7 +178,7 @@
     {
       "from": "server",
       "to": "server",
-      "description": "全部业务规则翻成 PromQL，用同版本的检查工具过一遍"
+      "description": "全部自定义规则翻成 PromQL，用同版本的检查工具过一遍"
     },
     {
       "from": "server",
@@ -195,10 +189,10 @@
     {
       "from": "server",
       "to": "k8s",
-      "description": "写业务规则这一份配置",
+      "description": "写自定义规则这一份配置",
       "technology": "K8s API",
       "details": {
-        "note": "基础规则是另一份，平台没有权限碰。"
+        "note": "系统告警的规则是另一份，平台没有权限碰。"
       }
     },
     {

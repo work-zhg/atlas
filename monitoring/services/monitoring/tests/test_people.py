@@ -50,8 +50,8 @@ async def test_alert_reaches_the_people_on_duty(world: World, sender: ChannelSen
     [notice] = world.message.notices.values()
     assert notice["to"] == [LI, WANG]
     assert notice["bot_id"] in world.message.bots
-    assert notice["title"] == "【严重】企业本月模型费用偏高"
-    assert "企业甲" in notice["text"]
+    assert notice["title"] == "【平台告警·严重】模型调用失败偏多"
+    assert "供应商甲" in notice["text"]
     assert notice["button"] is None
 
 
@@ -64,16 +64,19 @@ async def test_everyone_reads_their_own_language(
     world.message.outcomes = {SMITH: ("failed", "no phone")}
     row = await _run(world)
     chinese, english = world.message.notices.values()
-    assert (chinese["to"], chinese["title"]) == ([LI, WANG], "【严重】企业本月模型费用偏高")
-    assert (english["to"], english["title"]) == ([SMITH], "[Critical] 企业本月模型费用偏高")
-    assert "触发条件（费用偏高）：模型费用 > 8,000 元" in chinese["text"]
-    assert "Condition (费用偏高): 模型费用 > 8,000 元" in english["text"]
+    assert (chinese["to"], chinese["title"]) == ([LI, WANG], "【平台告警·严重】模型调用失败偏多")
+    assert (english["to"], english["title"]) == (
+        [SMITH],
+        "[Platform alert · Critical] 模型调用失败偏多",
+    )
+    assert "触发条件（失败偏多）：失败次数 > 100 次" in chinese["text"]
+    assert "Condition (失败偏多): 失败次数 > 100 次" in english["text"]
     assert [n["button"]["text"] for n in (chinese, english)] == ["查看", "View"]
     assert (row.status, row.error) == (MessageStatus.PARTIAL, "Smith：no phone")
 
     ops.locale = "en-US"
     (record,) = (await ops("GET", "/messages"))["data"]
-    assert record["title"] == "[Critical] 企业本月模型费用偏高"
+    assert record["title"] == "[Platform alert · Critical] 模型调用失败偏多"
     assert record["error"] == "Smith: no phone"
 
 
@@ -221,9 +224,9 @@ async def test_not_connected_has_no_bots(ops: Ops, world: World) -> None:
 
 
 def test_the_link_becomes_a_button() -> None:
-    body = "企业甲：费用 9\n查看：https://atlas.example.com/ops/alerts"
-    assert split_link(body) == ("企业甲：费用 9", "https://atlas.example.com/ops/alerts")
-    english = "企业甲: cost 9\nView: https://atlas.example.com/ops/alerts"
-    assert split_link(english) == ("企业甲: cost 9", "https://atlas.example.com/ops/alerts")
-    assert split_link("企业甲：费用 9") == ("企业甲：费用 9", "")
+    body = "供应商甲：费用 9\n查看：https://atlas.example.com/ops/alerts"
+    assert split_link(body) == ("供应商甲：费用 9", "https://atlas.example.com/ops/alerts")
+    english = "供应商甲: cost 9\nView: https://atlas.example.com/ops/alerts"
+    assert split_link(english) == ("供应商甲: cost 9", "https://atlas.example.com/ops/alerts")
+    assert split_link("供应商甲：费用 9") == ("供应商甲：费用 9", "")
     assert split_link("查看：没有地址") == ("查看：没有地址", "")

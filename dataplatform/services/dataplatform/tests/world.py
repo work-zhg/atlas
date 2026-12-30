@@ -14,7 +14,7 @@ from atlas_dataplatform.wiring import DataPlatform
 from atlas_kmsclient import KmsClient, LocalKms
 from atlas_kube import KubeApi
 from business import Business
-from fakes import Clock, FakeKube, FakeRegistry, FakeWarehouse, beijing
+from fakes import Clock, FakeAlertRegistry, FakeKube, FakeRegistry, FakeWarehouse, beijing
 
 D = date(2026, 12, 22)
 
@@ -26,6 +26,7 @@ class World:
     warehouse: FakeWarehouse
     kube: FakeKube
     registry: FakeRegistry
+    alerts: FakeAlertRegistry
     clock: Clock
 
     @classmethod
@@ -33,6 +34,7 @@ class World:
         cls, sessions: Sessions, business: Business, *, registered: bool = True, **overrides: Any
     ) -> World:
         warehouse, registry = overrides.pop("warehouse", None) or FakeWarehouse(), FakeRegistry()
+        alerts = FakeAlertRegistry()
         clock = Clock(beijing("2026-12-23 02:00"))
         dp = DataPlatform.build(
             PlatformSettings(),
@@ -41,6 +43,7 @@ class World:
                 "kms": KmsClient(LocalKms()),
                 "warehouse": warehouse,
                 "registry": registry,
+                "alert_registry": alerts,
                 "clock": clock,
             }
             | overrides,
@@ -49,7 +52,7 @@ class World:
         await dp.catalog.load_repo()
         if registered:
             await dp.catalog.register_source(business.spec)
-        return cls(dp, business, warehouse, FakeKube(), registry, clock)
+        return cls(dp, business, warehouse, FakeKube(), registry, alerts, clock)
 
     async def aclose(self) -> None:
         await self.dp.aclose()

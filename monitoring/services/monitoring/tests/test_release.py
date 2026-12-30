@@ -6,7 +6,7 @@ from atlas_monitoring.configs import ConfigState
 from atlas_monitoring.errors import Conflict, Invalid, Unavailable
 from atlas_monitoring.release import ReleaseStatus
 from atlas_monitoring.release.store import Promtool
-from fakes import World, definition
+from fakes import QUERY, World, definition
 from sqlalchemy.exc import IntegrityError
 
 
@@ -14,9 +14,9 @@ async def status(world: World, config: object) -> str:
     return (await world.m.releases.latest([config]))[config].status  # type: ignore[list-item,index]
 
 
-def costlier(limit: int = 9000) -> object:
+def changed(limit: int = 9000) -> object:
     return definition(
-        rules=[{"id": "cost", "name": "费用偏高", "expression": f"model_cost > {limit}"}]
+        rules=[{"id": "failing", "name": "失败偏多", "expression": f"failures > {limit}"}]
     )
 
 
@@ -29,13 +29,13 @@ async def test_publish(world: World) -> None:
     assert await status(world, config) == ReleaseStatus.LIVE
     (group,) = [g for g in world.files.groups() if g["name"] == f"biz/{config}"]
     (rule,) = group["rules"]
-    assert rule["labels"] == {"origin": "business", "config": str(config), "rule": "cost"}
-    assert f'biz_model_cost{{config="{config}"}}' in rule["expr"]
+    assert rule["labels"] == {"origin": "business", "config": str(config), "rule": "failing"}
+    assert QUERY in rule["expr"]
     assert "for" not in rule
 
 
 async def test_hold_minutes(world: World) -> None:
-    rules = [{"id": "r", "name": "r", "expression": "model_cost > 1", "hold_minutes": 3}]
+    rules = [{"id": "r", "name": "r", "expression": "failures > 1", "hold_minutes": 3}]
     await world.publish(definition(rules=rules))
     assert world.files.groups()[1]["rules"][0]["for"] == "3m"
 
@@ -73,7 +73,7 @@ async def test_put_back_when_prometheus_never_loads_it(world: World) -> None:
     config = await world.publish(definition())
     before = world.files.text
     world.files.reloads = False
-    await world.m.configs.save(config, costlier(), "小李")
+    await world.m.configs.save(config, changed(), "小李")
     await world.m.releases.publish(config, [], "小李")
     world.clock.forward(seconds=100)
     await world.m.releases.watch()
@@ -84,19 +84,19 @@ async def test_put_back_when_prometheus_never_loads_it(world: World) -> None:
     assert world.files.text == before
     row = await world.m.configs.get(config)
     assert (row.state, row.live_version) == ("on", 1)
-    assert row.draft_definition == costlier(), "这次的修改留成草稿"
+    assert row.draft_definition == changed(), "这次的修改留成草稿"
     assert (await world.m.configs.versions(config, offset=0, limit=10))[1] == 1
 
 
 async def test_a_draft_saved_meanwhile_survives(world: World) -> None:
     config = await world.publish(definition())
     world.files.reloads = False
-    await world.m.configs.save(config, costlier(9000), "小李")
+    await world.m.configs.save(config, changed(9000), "小李")
     await world.m.releases.publish(config, [], "小李")
-    await world.m.configs.save(config, costlier(9999), "小王")
+    await world.m.configs.save(config, changed(9999), "小王")
     world.clock.forward(seconds=300)
     await world.m.releases.watch()
-    assert (await world.m.configs.get(config)).draft_definition == costlier(9999)
+    assert (await world.m.configs.get(config)).draft_definition == changed(9999)
 
 
 async def test_first_release_put_back_is_a_draft_again(world: World) -> None:
@@ -106,7 +106,6 @@ async def test_first_release_put_back_is_a_draft_again(world: World) -> None:
     await world.m.releases.watch()
     row = await world.m.configs.get(config)
     assert (row.state, row.live_version, row.draft is None) == ("draft", None, False)
-    assert await world.m.metrics.of([config]) == {}
 
 
 async def test_unwritable_rules_put_the_database_back(world: World) -> None:
@@ -124,7 +123,7 @@ async def test_disable_enable(world: World) -> None:
         await world.m.configs.delete(config)
     await world.m.releases.disable(config, "小李")
     await world.m.releases.watch()
-    assert (world.files.names(), await world.m.metrics.of([config])) == (set(), {})
+    assert world.files.names() == set()
     with pytest.raises(Conflict):
         await world.m.releases.disable(config, "小李")
     await world.m.releases.enable(config, [], "小李")
@@ -135,15 +134,15 @@ async def test_disable_enable(world: World) -> None:
 
 async def test_rollback_keeps_the_draft(world: World) -> None:
     config = await world.publish(definition())
-    await world.m.configs.save(config, costlier(), "小李")
+    await world.m.configs.save(config, changed(), "小李")
     await world.m.releases.publish(config, [], "小李")
     await world.m.releases.watch()
-    await world.m.configs.save(config, costlier(7000), "小李")
+    await world.m.configs.save(config, changed(7000), "小李")
     with pytest.raises(Conflict):
         await world.m.releases.rollback(config, 2, [], "小李")
     await world.m.releases.rollback(config, 1, [], "小李")
     row = await world.m.configs.get(config)
-    assert (row.live_version, row.draft_definition) == (3, costlier(7000))
+    assert (row.live_version, row.draft_definition) == (3, changed(7000))
     versions, _ = await world.m.configs.versions(config, offset=0, limit=10)
     assert versions[0].summary == "回滚到第 1 版"
     assert (await world.m.configs.live())[config] == definition()

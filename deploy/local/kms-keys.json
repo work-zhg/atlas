@@ -70,6 +70,11 @@
     "callers": {"monitoring": ["encrypt", "decrypt", "rewrap"]}
   },
   {
+    "code": "monitoring.analytics-password",
+    "purpose": "监控告警：每家企业告警专用的分析库只读账号的密码",
+    "callers": {"monitoring": ["encrypt", "decrypt", "rewrap"]}
+  },
+  {
     "code": "message.bot-credential",
     "purpose": "消息服务：各渠道机器人的凭据（钉钉应用的 Client Secret）",
     "callers": {"message": ["encrypt", "decrypt", "rewrap"]}

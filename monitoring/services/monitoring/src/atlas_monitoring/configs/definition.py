@@ -4,14 +4,13 @@ from collections import Counter
 from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Any
 from uuid import UUID
 
 from atlas_base import joined
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from ..i18n import t
-from ..metrics import Source
 from ..rules import ExpressionError, parse
 
 __all__ = [
@@ -30,6 +29,7 @@ __all__ = [
 ]
 
 RESERVED = frozenset({"alertname", "config", "origin", "rule"})
+RETIRED = frozenset({"source", "every_minutes"})
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)]
 Column = Annotated[str, StringConstraints(strip_whitespace=True, max_length=64)]
@@ -107,13 +107,18 @@ FALLBACK = Route()
 
 class Definition(_Part):
     name: Name
-    source: Source = Source.PROMQL
     query: Annotated[str, StringConstraints(strip_whitespace=True, max_length=20_000)] = ""
-    every_minutes: Literal[1, 5, 15, 60] = 5
     dimensions: Annotated[list[Dimension], Field(max_length=10)] = []
     values: Annotated[list[Value], Field(max_length=10)] = []
     rules: Annotated[list[Rule], Field(max_length=20)] = []
     routes: Annotated[list[Route], Field(max_length=20)] = []
+
+    @model_validator(mode="before")
+    @classmethod
+    def _without_retired(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        return {k: v for k, v in data.items() if k not in RETIRED}
 
     def rule(self, rule_id: str) -> Rule | None:
         return next((r for r in self.rules if r.id == rule_id), None)
@@ -143,15 +148,13 @@ def _basics(d: Definition) -> Iterator[Problem]:
     if not d.name:
         yield Problem("name", t("rule.enterName"))
     if not d.query:
-        yield Problem(
-            "query", t("rule.enterSql") if d.source is Source.SQL else t("rule.enterPromql")
-        )
+        yield Problem("query", t("rule.enterPromql"))
 
 
 def _columns(d: Definition) -> Iterator[Problem]:
     if not d.values:
         yield Problem("values", t("rule.addValue"))
-    if d.source is Source.PROMQL and len(d.values) > 1:
+    if len(d.values) > 1:
         yield Problem("values", t("rule.promqlOneValue"))
     kinds = {"dimensions": [x.column for x in d.dimensions], "values": [v.column for v in d.values]}
     seen = Counter(name for columns in kinds.values() for name in columns)
@@ -162,7 +165,7 @@ def _columns(d: Definition) -> Iterator[Problem]:
                 yield Problem(field, t("rule.badColumn"))
             elif seen[name] > 1:
                 yield Problem(field, t("rule.duplicate", name=name))
-            elif d.source is Source.PROMQL and kind == "dimensions" and name in RESERVED:
+            elif kind == "dimensions" and name in RESERVED:
                 yield Problem(field, t("rule.reservedLabel", name=name))
             elif name.lower() in ("and", "or"):
                 yield Problem(field, t("rule.reservedWord", name=name))
@@ -210,16 +213,8 @@ def changes(old: Definition | None, new: Definition) -> str:
     found: list[str] = []
     if old.name != new.name:
         found.append(t("change.renamed", before=old.name, after=new.name))
-    if (old.source, old.query) != (new.source, new.query):
+    if old.query != new.query:
         found.append(t("change.query"))
-    if old.every_minutes != new.every_minutes:
-        found.append(
-            t(
-                "change.interval",
-                before=old.every_minutes,
-                after=new.every_minutes,
-            )
-        )
     if old.dimensions != new.dimensions:
         found.append(t("change.dimensions"))
     if old.values != new.values:

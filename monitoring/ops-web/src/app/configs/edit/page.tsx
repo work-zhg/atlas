@@ -15,7 +15,7 @@ import { RuleForm } from "@/components/RuleForm";
 import { StateTags } from "@/components/tags";
 import { VersionsDrawer } from "@/components/VersionsDrawer";
 import { monitoring, useCan } from "@/lib/api";
-import { type AlertConfig, type Preview, type Problem, useAct, useConfig, useConfigs, useRefresh } from "@/lib/monitoring";
+import { type AlertConfig, type Preview, type Problem, useAct, useConfig, useRefresh } from "@/lib/monitoring";
 
 export default function Page() {
   return (
@@ -28,12 +28,9 @@ export default function Page() {
 function EditPage() {
   const id = useSearchParams().get("id");
   const config = useConfig(id);
-  const list = useConfigs("", 1, !id);
-  const q = id ? config : list;
-  if (q.isLoadingError) return <ErrorBox error={q.error} onRetry={() => void q.refetch()} />;
-  if (id ? !config.data : !list.data) return <Skeleton active />;
-  const sqlOpen = (id ? config.data?.sql_open : list.data?.sql_open) ?? false;
-  return <Editor key={id ?? "new"} id={id} config={id ? config.data : undefined} sqlOpen={sqlOpen} />;
+  if (id && config.isLoadingError) return <ErrorBox error={config.error} onRetry={() => void config.refetch()} />;
+  if (id && !config.data) return <Skeleton active />;
+  return <Editor key={id ?? "new"} id={id} config={id ? config.data : undefined} />;
 }
 
 function problemsOf(e: unknown): Problem[] {
@@ -41,7 +38,7 @@ function problemsOf(e: unknown): Problem[] {
   return Array.isArray(found) ? found : [];
 }
 
-function Editor({ id, config, sqlOpen }: { id: string | null; config: AlertConfig | undefined; sqlOpen: boolean }) {
+function Editor({ id, config }: { id: string | null; config: AlertConfig | undefined }) {
   const router = useRouter();
   const can = useCan();
   const { modal, message } = App.useApp();
@@ -49,7 +46,7 @@ function Editor({ id, config, sqlOpen }: { id: string | null; config: AlertConfi
   const refresh = useRefresh();
   const [draft, setDraft] = useState<Draft>(() => {
     const from = config?.draft ?? config?.live;
-    return from ? filled(from) : blank(sqlOpen ? "sql" : "promql");
+    return from ? filled(from) : blank();
   });
   const [touched, setTouched] = useState(false);
   const [problems, setProblems] = useState<Problem[]>([]);
@@ -62,7 +59,6 @@ function Editor({ id, config, sqlOpen }: { id: string | null; config: AlertConfi
   const change = (part: Partial<Draft>) => {
     setDraft((d) => ({ ...d, ...part }));
     setTouched(true);
-    if (part.source) setResult(null);
   };
 
   useEffect(() => {
@@ -77,7 +73,7 @@ function Editor({ id, config, sqlOpen }: { id: string | null; config: AlertConfi
     setBusy("preview");
     setFailed(null);
     try {
-      const found = await monitoring.post("/monitoring/preview", { definition: draft, backtest: draft.source === "promql" });
+      const found = await monitoring.post("/monitoring/preview", { definition: draft, backtest: true });
       setResult(found);
       setProblems(found.problems);
     } catch (e) {
@@ -177,7 +173,7 @@ function Editor({ id, config, sqlOpen }: { id: string | null; config: AlertConfi
             <Form.Item label={t("rule.name")} required validateStatus={nameProblem ? "error" : undefined} help={nameProblem || undefined}>
               <Input aria-label={t("rule.name")} value={draft.name} maxLength={60} placeholder={t("rule.nameExample")} onChange={(e) => change({ name: e.target.value })} />
             </Form.Item>
-            <MetricForm draft={draft} change={change} sqlOpen={sqlOpen} result={result} problems={problems} />
+            <MetricForm draft={draft} change={change} result={result} problems={problems} />
           </Card>
           <Card title={t("rule.conditions")} extra={<Add onClick={() => change({ rules: [...draft.rules, newRule()] })}>{t("rule.addCondition")}</Add>}>
             <RuleForm draft={draft} change={change} problems={problems} />

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from datetime import time
 from functools import lru_cache
 from typing import Annotated, Literal
@@ -9,7 +8,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from atlas_appconfig import code_default, param
 from atlas_base import LOCALES, SOURCE_LOCALE
 from atlas_servicekit import ServiceSettings
-from pydantic import AfterValidator, SecretStr
+from pydantic import AfterValidator, Field, SecretStr
 from pydantic_settings import SettingsConfigDict
 
 from .i18n import t
@@ -44,12 +43,6 @@ def _hours(value: str) -> str:
     return value
 
 
-def _table_name(value: str) -> str:
-    if not re.fullmatch(r"[A-Za-z_]\w*\.[A-Za-z_]\w*", value):
-        raise ValueError(t("settings.badTable"))
-    return value
-
-
 class MonitoringSettings(ServiceSettings):
     config_name = "monitoring"
     model_config = SettingsConfigDict(env_prefix="ATLAS_MONITORING_")
@@ -62,18 +55,19 @@ class MonitoringSettings(ServiceSettings):
     ops_api_key: SecretStr | None = None
     #: Alertmanager 转告警时带的令牌（它那边写在 webhook 的 authorization 里）。空 = 不收
     alert_token: SecretStr | None = None
-    #: 分析库的只读账号：只看得到开放给告警的表，算力单独一份
-    analytics_user: SecretStr | None = None
-    analytics_password: SecretStr | None = None
     #: 运维群机器人的地址：固定的那个渠道，没对上路由的都发到这里
     ops_bot_url: SecretStr | None = None
     #: 发邮件用的口令；不要口令的邮件服务器不配
     smtp_password: SecretStr | None = None
+    #: 按企业登记数据进来的系统：系统编码 → 它签名用的密钥。现在只有数据平台。空 = 没有业务告警
+    provider_keys: dict[str, SecretStr] = Field(default_factory=dict)
     #: promtool 在哪：检查规则文件用，版本要和 Prometheus 的一致（镜像里自带）
     promtool: str = "promtool"
 
     #: 调 KMS 时的调用方编码
     kms_caller: str = code_default("monitoring")
+    #: 分析库账号的口令用 KMS 的哪把密钥加密
+    kms_key: str = code_default("monitoring.analytics-password")
     #: 规则文件在 ConfigMap 里叫什么
     rules_file: str = code_default("business.yaml")
 
@@ -114,47 +108,8 @@ class MonitoringSettings(ServiceSettings):
         description=t("param.releaseTimeout"),
     )
 
-    analytics_host: str = param(
-        "",
-        name="analytics.host",
-        restart=True,
-        description=t("param.analyticsHost"),
-    )
-    analytics_port: int = param(
-        9030, name="analytics.query_port", restart=True, description=t("param.analyticsPort")
-    )
-    analytics_schemas: list[str] = param(
-        ["dw"], name="analytics.schemas", description=t("param.analyticsSchemas")
-    )
-    analytics_progress: Annotated[str, AfterValidator(_table_name)] = param(
-        "dw.realtime_progress",
-        name="analytics.progress_table",
-        description=t("param.analyticsProgress"),
-    )
     query_timeout_s: int = param(
         10, name="query.timeout_s", ge=1, le=60, description=t("param.queryTimeout")
-    )
-    query_max_rows: int = param(
-        1000, name="query.max_rows", ge=1, le=10_000, description=t("param.queryMaxRows")
-    )
-    query_max_lag_s: int = param(
-        300,
-        name="query.max_lag_s",
-        ge=30,
-        description=t("param.queryMaxLag"),
-    )
-    query_stale_runs: int = param(
-        3,
-        name="query.stale_runs",
-        ge=0,
-        le=12,
-        description=t("param.queryStaleRuns"),
-    )
-    max_series: int = param(
-        3000,
-        name="query.max_series",
-        ge=100,
-        description=t("param.maxSeries"),
     )
 
     timezone: Annotated[str, AfterValidator(_known_timezone)] = param(
@@ -194,6 +149,35 @@ class MonitoringSettings(ServiceSettings):
         restart=True,
         description=t("param.ucAppCode"),
     )
+    authz_ttl_s: int = param(60, name="authz.ttl_s", ge=0, le=3600, description=t("param.authzTtl"))
+    biz_page_url: str = param(
+        "",
+        name="biz.page_url",
+        description=t("param.bizPageUrl"),
+    )
+    biz_max_rules: int = param(
+        50, name="biz.max_rules", ge=1, le=1000, description=t("param.bizMaxRules")
+    )
+    biz_max_objects: int = param(
+        200, name="biz.max_objects", ge=1, le=2000, description=t("param.bizMaxObjects")
+    )
+    biz_max_channels: int = param(
+        20, name="biz.max_channels", ge=1, le=200, description=t("param.bizMaxChannels")
+    )
+    biz_notices_per_hour: int = param(
+        60, name="biz.notices_per_hour", ge=1, le=5000, description=t("param.bizNoticesPerHour")
+    )
+    biz_query_timeout_s: int = param(
+        10, name="biz.query_timeout_seconds", ge=1, le=60, description=t("param.bizQueryTimeout")
+    )
+    biz_query_parallel: int = param(
+        10,
+        name="biz.query_parallel",
+        ge=1,
+        le=100,
+        restart=True,
+        description=t("param.bizQueryParallel"),
+    )
     history_keep_days: int = param(
         180, name="history.keep_days", ge=30, description=t("param.historyKeepDays")
     )
@@ -204,10 +188,6 @@ class MonitoringSettings(ServiceSettings):
     )
     smtp_user: str = param("", name="smtp.user", description=t("param.smtpUser"))
     smtp_sender: str = param("", name="smtp.sender", description=t("param.smtpSender"))
-
-    @property
-    def sql_open(self) -> bool:
-        return bool(self.analytics_host)
 
 
 @lru_cache

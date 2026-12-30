@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 from atlas_monitoring.configs.definition import changes, problems, routes_for
 from atlas_monitoring.errors import Conflict, NotFound
-from fakes import World, definition, route
+from fakes import A, B, World, definition, route
 
 
 def fields(**changed: Any) -> list[str]:
@@ -14,7 +14,7 @@ def fields(**changed: Any) -> list[str]:
 
 
 def rule(**changed: Any) -> dict[str, Any]:
-    return {"id": "r", "name": "规则", "expression": "model_cost > 1", **changed}
+    return {"id": "r", "name": "规则", "expression": "failures > 1", **changed}
 
 
 def test_a_complete_one_has_no_problems() -> None:
@@ -30,7 +30,7 @@ def test_a_complete_one_has_no_problems() -> None:
         ({"rules": [rule(expression="x > 1")]}, ["rules.0"]),
         ({"rules": [rule(), rule(id="s")]}, ["rules.0", "rules.1"]),
         ({"dimensions": [{"column": "企业"}]}, ["dimensions.0"]),
-        ({"dimensions": [{"column": "model_cost"}]}, ["dimensions.0", "values.0"]),
+        ({"dimensions": [{"column": "failures"}]}, ["dimensions.0", "values.0"]),
         ({"routes": [{}]}, ["routes.0"]),
         ({"routes": [route(uuid4())]}, ["routes.0"]),
     ],
@@ -39,8 +39,9 @@ def test_problems_say_where(changed: dict[str, Any], where: list[str]) -> None:
     assert fields(**changed) == where
 
 
-def test_promql_has_one_value_and_no_reserved_labels() -> None:
-    found = fields(source="promql", dimensions=[{"column": "config"}])
+def test_one_value_and_no_reserved_labels() -> None:
+    two = [{"column": "failures"}, {"column": "calls"}]
+    found = fields(values=two, dimensions=[{"column": "config"}])
     assert found == ["values", "dimensions.0"]
 
 
@@ -50,17 +51,17 @@ def test_routes() -> None:
         routes=[
             route(finance),
             route(finance, repeat="once"),
-            route(tenant, dimension="tenant_name", equals="企业甲", level="warning"),
+            route(tenant, dimension="provider", equals="供应商甲", level="warning"),
             route(tenant, rules=["other"]),
         ]
     )
-    hit = routes_for(d, "cost", {"tenant_name": "企业甲"})
+    hit = routes_for(d, "failing", {"provider": "供应商甲"})
     assert [(r.channel_uuid, r.repeat.value) for r in hit] == [
         (finance, "hourly"),
         (tenant, "hourly"),
     ], "同一个人同一级别对上两条，只算前面那条"
-    assert len(routes_for(d, "cost", {"tenant_name": "企业乙"})) == 1
-    (only,) = routes_for(definition(), "cost", {})
+    assert len(routes_for(d, "failing", {"provider": "供应商乙"})) == 1
+    (only,) = routes_for(definition(), "failing", {})
     assert only.channel_uuid is None, "一条都没对上：固定的运维群"
 
 
@@ -69,14 +70,14 @@ def test_what_changed() -> None:
     assert changes(None, old) == "新建"
     assert changes(old, old) == "无变更"
     new = definition(
-        every_minutes=15,
+        query="up",
         rules=[
-            {**old.rules[0].model_dump(), "expression": "model_cost > 9000", "hold_minutes": 3},
+            {**old.rules[0].model_dump(), "expression": "failures > 9000", "hold_minutes": 3},
             rule(),
         ],
     )
     said = changes(old, new)
-    for part in ("5 分钟 → 15 分钟", "→ model_cost > 9000", "持续 0 分钟 → 3 分钟", "新增条件"):
+    for part in ("修改查询语句", "→ failures > 9000", "持续 0 分钟 → 3 分钟", "新增条件"):
         assert part in said
 
 
@@ -102,32 +103,31 @@ async def test_discarding_goes_back_to_what_is_live(world: World) -> None:
     await world.m.configs.save(config, definition(name="改了一半"), "小李")
     await world.m.configs.discard(config, "小李")
     row = await world.m.configs.get(config)
-    assert (row.name, row.draft) == ("企业本月模型费用偏高", None)
+    assert (row.name, row.draft) == ("模型调用失败偏多", None)
 
 
 async def test_preview_shows_who_would_get_what(world: World) -> None:
     channel = await world.channel()
-    world.analytics.rows.append(("企业乙", "模型 A", 10, 5))
+    world.counts((A, 120), (B, 5))
     found = await world.m.configs.preview(definition(routes=[route(channel)]), [channel])
     assert found.problems == []
-    assert (found.rules[0].firing, found.series) == ([0], 4)
-    assert found.rules[0].text == "模型费用 > 8,000 元 且 调用次数 > 50,000 次"
+    assert found.rules[0].firing == [0]
+    assert found.rules[0].text == "失败次数 > 100 次"
     (to,) = found.routes
     assert (to.channel_uuid, to.objects) == (channel, 1)
-    assert to.message.title == "【严重】企业本月模型费用偏高"
-    assert "企业甲 / 模型 A：模型费用 8,030 元，调用次数 51,200 次" in to.message.body
+    assert to.message.title == "【平台告警·严重】模型调用失败偏多"
+    assert "供应商甲 / 模型 A：失败次数 120 次" in to.message.body
 
 
 async def test_preview_works_before_everything_is_filled_in(world: World) -> None:
     found = await world.m.configs.preview(definition(dimensions=[], rules=[], values=[]), [])
-    assert [c.name for c in found.result.columns] == world.analytics.names
+    assert [c.name for c in found.result.columns] == ["model", "provider", "value"]
     assert "未设置为分组字段或数值字段" in found.problems[-1].message
 
 
-async def test_preview_of_promql(world: World) -> None:
+async def test_preview_counts_the_past_week(world: World) -> None:
     query = "sum by (model) (errors)"
     d = definition(
-        source="promql",
         query=query,
         dimensions=[{"column": "model"}],
         values=[{"column": "errors", "name": "失败"}],
@@ -139,4 +139,3 @@ async def test_preview_of_promql(world: World) -> None:
     world.prometheus.past = [600, 900, 1200, 1500, 86400]
     found = await world.m.configs.preview(d, [], backtest=True)
     assert (found.rules[0].firing, found.rules[0].past_week) == ([0, 1], 1)
-    assert found.series == 0

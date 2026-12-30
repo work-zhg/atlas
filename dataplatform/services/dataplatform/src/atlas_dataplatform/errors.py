@@ -55,12 +55,15 @@ def link_reason(exc: BaseException | None) -> str:
 
 CATALOG = ErrorCatalog(
     {
+        "ALERT_KEY_MISSING": (503, "未配置监控告警的登记密钥"),
         "BACKFILL_NOT_FOUND": (404, "补数记录不存在"),
         "BACKFILL_OVER": (409, "补数已结束"),
         "BATCH_NOT_FOUND": (404, "批次不存在"),
         "DATE_RANGE": (422, "补数日期范围错误或超出上限"),
         "KMS_UNAVAILABLE": (503, "密钥管理暂时不可用，请稍后重试"),
         "MANIFEST_EMPTY": (422, "导出清单为空"),
+        "MONITORING_REFUSED": (503, "监控告警拒绝了登记"),
+        "MONITORING_UNREACHABLE": (503, "监控告警连接失败"),
         "READER_KEY_MISSING": (503, "未配置报表平台的登记密钥"),
         "REPORT_REFUSED": (503, "报表平台拒绝了连接登记"),
         "REPORT_UNREACHABLE": (503, "报表平台连接失败"),

@@ -48,6 +48,8 @@ export const useConfig = (id: string | null) => useMonitoringQuery(["config", id
 export const useVersions = (id: string, page: number) =>
   useMonitoringQuery(["versions", id, page], () => monitoring.get(`/monitoring/configs/${id}/versions`, at(page)));
 export const useBaseRules = (enabled: boolean) => useMonitoringQuery(["base-rules"], () => monitoring.get("/monitoring/base-rules"), undefined, enabled);
+export const useUsage = (search: string, failing: boolean, page: number) =>
+  useMonitoringQuery(["usage", search, failing, page], () => monitoring.get("/monitoring/business/usage", { search, failing, ...at(page) }), () => LIVE_MS);
 export const useChannels = () => useMonitoringQuery(["channels"], () => monitoring.get("/monitoring/channels"));
 export const useBots = (kind: Channel["kind"], q: string) =>
   useMonitoringQuery(["bots", kind, q], () => monitoring.get("/monitoring/channels/bots", { kind, q }), undefined, kind !== "mail");

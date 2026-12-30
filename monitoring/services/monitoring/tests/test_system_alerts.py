@@ -46,8 +46,8 @@ async def test_nobody_asked_for_them(world: World) -> None:
 @pytest.mark.parametrize(
     ("accepts", "titles"),
     [
-        (SystemAlerts.CRITICAL, {"【严重】服务不可用"}),
-        (SystemAlerts.ALL, {"【严重】服务不可用", "【警告】请求变慢"}),
+        (SystemAlerts.CRITICAL, {"【平台告警·严重】服务不可用"}),
+        (SystemAlerts.ALL, {"【平台告警·严重】服务不可用", "【平台告警·警告】请求变慢"}),
     ],
 )
 async def test_each_channel_picks_its_levels(
@@ -90,7 +90,7 @@ async def test_reminders_match_the_group(world: World) -> None:
     await fire(world, DOWN, SLOW)
     assert len(await world.notify()) == 2
     world.clock.forward(hours=1)
-    assert await told(world) == [("值班", "【严重】服务不可用")]
+    assert await told(world) == [("值班", "【平台告警·严重】服务不可用")]
     world.clock.forward(days=1)
     assert len(await world.notify()) == 2
 
@@ -99,9 +99,9 @@ async def test_warnings_wait_for_the_day(world: World) -> None:
     world.clock.until(23)
     await person(world, SystemAlerts.ALL)
     await fire(world, DOWN, SLOW)
-    assert await told(world) == [("值班", "【严重】服务不可用")]
+    assert await told(world) == [("值班", "【平台告警·严重】服务不可用")]
     world.clock.until(10)
-    assert ("值班", "【警告】请求变慢") in await told(world)
+    assert ("值班", "【平台告警·警告】请求变慢") in await told(world)
 
 
 async def test_held_back_ones_are_not_sent(world: World) -> None:
@@ -129,7 +129,7 @@ async def test_recovery_is_told_once(world: World) -> None:
     await fire(world, DOWN, SLOW)
     await world.notify()
     await fire(world)
-    assert await told(world) == [("值班", "【已恢复】服务不可用")]
+    assert await told(world) == [("值班", "【平台告警·已恢复】服务不可用")]
     assert await world.notify() == []
 
 
@@ -146,7 +146,7 @@ async def test_reaches_people_and_shows_on_the_page(ops: Ops, world: World, send
     await fire(world, DOWN)
     await world.notify()
     [notice] = world.message.notices.values()
-    assert (notice["to"], notice["title"]) == ([LI, WANG], "【严重】服务不可用")
+    assert (notice["to"], notice["title"]) == ([LI, WANG], "【平台告警·严重】服务不可用")
     (alert,) = (await ops("GET", "/alerts"))["data"]
     assert [(t["channel"], t["status"]) for t in alert["told"]] == [("值班", MessageStatus.SENT)]
     (message,) = (await ops("GET", "/messages"))["data"]
@@ -175,8 +175,8 @@ async def test_rules_are_written_in_every_language(ops: Ops, world: World, sende
     await world.notify()
     chinese, english = world.message.notices.values()
     assert (chinese["title"], english["title"]) == (
-        "【严重】服务不可用",
-        "[Critical] Service unavailable",
+        "【平台告警·严重】服务不可用",
+        "[Platform alert · Critical] Service unavailable",
     )
     assert english["text"].startswith("report has no available replica (since ")
 
@@ -187,5 +187,5 @@ async def test_rules_are_written_in_every_language(ops: Ops, world: World, sende
         "report has no available replica",
     )
     found = (await ops("GET", "/messages?search=unavailable"))["data"]
-    assert [m["title"] for m in found] == ["[Critical] Service unavailable"]
+    assert [m["title"] for m in found] == ["[Platform alert · Critical] Service unavailable"]
     assert (await ops("GET", "/messages?search=nothing"))["data"] == []

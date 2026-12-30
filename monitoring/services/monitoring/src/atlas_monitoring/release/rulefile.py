@@ -42,7 +42,7 @@ def _rule(config_uuid: UUID, definition: Definition, index: int) -> dict[str, An
     rule = definition.rules[index]
     out: dict[str, Any] = {
         "alert": definition.name,
-        "expr": alert_expression(definition, rule, config_uuid),
+        "expr": alert_expression(definition, rule),
     }
     if rule.hold_minutes:
         out["for"] = f"{rule.hold_minutes}m"

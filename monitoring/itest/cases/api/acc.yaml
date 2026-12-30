@@ -2,7 +2,7 @@
   title: 绕开页面改规则和渠道
   p: P0
   kind: 反向
-  goal: 按钮是灰的不算数。试运行能查所有企业的数，也只有负责人能用
+  goal: 按钮是灰的不算数。试运行也只有负责人能用
   who: 监控值班员、监控运营员、甲管理员
   steps:
     - POST /opscenter/api/systems/{system}/proxy/{path} 监控运营员试运行一段查询: 403 MODULE_FORBIDDEN

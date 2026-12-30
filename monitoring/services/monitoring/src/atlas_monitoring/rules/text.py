@@ -19,10 +19,12 @@ class ValueName:
     unit: str = ""
 
 
-def amount(value: float, unit: str = "") -> str:
+def amount(value: float, unit: str = "", digits: int = 0) -> str:
     text = f"{value:,.4f}".rstrip("0").rstrip(".")
     text = "0" if text in ("-0", "") else text
-    return f"{text} {unit}" if unit else text
+    whole, dot, rest = text.partition(".")
+    text = f"{whole}.{rest:0<{digits}}" if dot else whole
+    return f"{text}{'' if unit == '%' else ' '}{unit}" if unit else text
 
 
 def to_text(node: Node, names: Mapping[str, ValueName]) -> str:

@@ -1,16 +1,18 @@
-# 监控告警平台（c4-model/monitoring/design-monitoring.html）：到点去分析库查数、把业务规则下发给 Prometheus、
-# 接收 Alertmanager 转来的告警、按路由发通知。
+# 监控告警平台（c4-model/monitoring/design-monitoring.html）：平台告警的规则下发给 Prometheus、接收 Alertmanager
+# 转来的告警、按路由发通知；企业的业务告警自己去分析库里那家企业的库查数、判断、发给企业自己的群和人。
 #
 # ★ ATLAS_ALERTING=on 时才部署：要先有 Prometheus、Alertmanager（70-observability.yaml 只建命名空间和规则文件）。
-# ★ 不经 API 网关：页面是 monitoring/ops-web，接口经运营中心签名转发。/internal/alerts 只给 Alertmanager，带令牌。
-# ★ 单台机器上只放一个副本：它停一会儿，业务告警先攒在 Alertmanager 里；基础告警不经过它。查数、发通知都按行
-#   抢活，多台机器时可以放两个。
+# ★ 网关上只有 /v1（企业用的业务告警，页面是 monitoring/web）。运营接口 /ops/v1 经运营中心签名转发，页面是
+#   monitoring/ops-web；/internal/alerts 只给 Alertmanager，带令牌。
+# ★ 单台机器上只放一个副本：它停一会儿，平台告警先攒在 Alertmanager 里，业务告警晚一会儿算；系统告警发到运维群
+#   不经过它。查数、发通知都按行抢活，多台机器时可以放两个。
 service: monitoring
 workloads:
   monitoring:
     port: 8080
+    ingress: {host: monitoring, paths: [/v1]}   # 运营接口、Alertmanager 的接口经网关进不来
     memory: {request: 160Mi, limit: 384Mi}
-    # 只能改业务规则这一份，碰不到基础规则
+    # 只能改自定义规则这一份，碰不到系统告警的规则
     access:
       - name: atlas-monitoring-rules
         namespace: atlas-observability
@@ -22,7 +24,6 @@ secrets:
   alert_token: {secret: atlas-monitoring, key: alert_token}
   # 固定的那个渠道（运维群）
   ops_bot_url: {secret: atlas-monitoring, key: ops_bot_url, optional: true}
-  # 分析库的只读账号：有了分析库才有
-  analytics_user: {secret: atlas-monitoring, key: analytics_user, optional: true}
-  analytics_password: {secret: atlas-monitoring, key: analytics_password, optional: true}
+  # 往这里登记企业分析库账号的平台系统，每个一把签名密钥
+  provider_keys: {secret: atlas-alert-providers, key: provider_keys}
   smtp_password: {secret: atlas-monitoring, key: smtp_password, optional: true}

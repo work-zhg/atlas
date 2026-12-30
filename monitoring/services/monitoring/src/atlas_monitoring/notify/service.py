@@ -1,16 +1,15 @@
 from __future__ import annotations
 
-import logging
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from atlas_base import dump_text, load_text, utcnow, uuid7
+from atlas_base import load_text, utcnow, uuid7
 from prometheus_client.core import GaugeMetricFamily, Metric
 from prometheus_client.registry import Collector
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..alerts import Alert, AlertKind
@@ -29,20 +28,14 @@ from ..configs import (
     routes_for,
 )
 from ..db.session import Sessions
-from ..i18n import t
 from ..settings import MonitoringSettings, day_hours
 from .model import Channel, Delivery, MessageStatus, Outgoing, SystemAlerts
-from .senders import Sender, SendFailed
+from .outbox import Outbox
+from .senders import Sender
 
 __all__ = ["FailureBoard", "NotifyService", "Told"]
 
-logger = logging.getLogger(__name__)
-
 _AGAIN = {Repeat.HOURLY: timedelta(hours=1), Repeat.DAILY: timedelta(days=1)}
-BACKOFF = [timedelta(minutes=m) for m in (0.5, 1, 2, 5, 10, 15, 30, 60, 60, 60, 60, 60, 60, 60, 60)]
-LEASE = timedelta(minutes=5)
-ASK_AGAIN = timedelta(seconds=30)
-BATCH = 20
 RECOVERED_BATCH = 500
 WAIT_NUMBERS = timedelta(seconds=60)
 WAIT_SYSTEM = timedelta(seconds=30)
@@ -107,6 +100,7 @@ class NotifyService:
         self._sender = sender
         self._settings = settings
         self._clock = clock
+        self._outbox = Outbox(sessions, Outgoing, Channel, self._send, clock=clock)
         self.board = FailureBoard()
 
     async def plan(self) -> None:
@@ -269,93 +263,12 @@ class NotifyService:
             recovered=recovered,
         )
 
+    async def _send(self, channel: Channel, message: Message, key: str) -> None:
+        await self._sender.send(channel, message, key)
+
     async def deliver(self) -> None:
-        now = self._clock()
-        async with self._sessions() as s, s.begin():
-            rows = await s.scalars(
-                select(Outgoing)
-                .where(Outgoing.status == MessageStatus.WAITING.value, Outgoing.next_try_at <= now)
-                .order_by(Outgoing.next_try_at, Outgoing.id)
-                .limit(BATCH)
-                .with_for_update(skip_locked=True)
-            )
-            claimed = [*rows]
-            for row in claimed:
-                row.next_try_at = now + LEASE
-            channels = {c.channel_uuid: c for c in await s.scalars(select(Channel))}
-        # 逐个：每条消息发给各自的群或邮箱，没有批量的接口
-        for message in claimed:
-            await self._send(message, channels.get(message.channel_uuid))
+        await self._outbox.deliver()
         await self._report()
-
-    async def _send(self, row: Outgoing, channel: Channel | None) -> None:
-        error: str | None = None
-        partial, final, refused = False, False, False
-        if channel is None:
-            error = t("delivery.channelGone")
-        else:
-            try:
-                key = f"{row.message_uuid}:{row.round}"
-                await self._sender.send(channel, Message(row.heading, row.words), key)
-            except SendFailed as exc:
-                if exc.pending:
-                    await self._ask_later(row, exc.reason)
-                    return
-                error, partial, final = exc.reason, exc.partial, exc.final
-                refused = exc.refused
-            except Exception:
-                logger.exception("通知「%s」没发出去", row.title)
-                error = t("system.internal")
-        now = self._clock()
-        attempts = row.attempts + 1
-        status, again = MessageStatus.SENT, now
-        if partial:
-            status = MessageStatus.PARTIAL
-        elif error is not None:
-            left = channel is not None and not final and attempts <= len(BACKOFF)
-            status = MessageStatus.WAITING if left else MessageStatus.FAILED
-            again = now + BACKOFF[attempts - 1] if left else now
-        out = status in (MessageStatus.SENT, MessageStatus.PARTIAL)
-        async with self._sessions() as s, s.begin():
-            await s.execute(
-                update(Outgoing)
-                .where(Outgoing.message_uuid == row.message_uuid)
-                .values(
-                    status=status.value,
-                    attempts=attempts,
-                    round=Outgoing.round + (1 if refused else 0),
-                    next_try_at=again,
-                    error=error,
-                    error_text=dump_text(error),
-                    sent_at=now if out else None,
-                    updated_at=now,
-                )
-            )
-            if channel is not None:
-                failed = {"last_error": error, "last_error_text": dump_text(error)}
-                told = {"failures": 0, "last_sent_at": now, **failed}
-                missed = {"failures": Channel.failures + 1, **failed}
-                await s.execute(
-                    update(Channel)
-                    .where(Channel.channel_uuid == channel.channel_uuid)
-                    .values(updated_at=now, **(told if out else missed))
-                )
-        if error is not None:
-            logger.warning("通知「%s」发给 %s：%s", row.title, row.channel_name, error)
-
-    async def _ask_later(self, row: Outgoing, reason: str) -> None:
-        now = self._clock()
-        async with self._sessions() as s, s.begin():
-            await s.execute(
-                update(Outgoing)
-                .where(Outgoing.message_uuid == row.message_uuid)
-                .values(
-                    next_try_at=now + ASK_AGAIN,
-                    error=reason,
-                    error_text=dump_text(reason),
-                    updated_at=now,
-                )
-            )
 
     async def _report(self) -> None:
         async with self._sessions() as s:
@@ -380,21 +293,7 @@ class NotifyService:
             return [*rows], total or 0
 
     async def retry(self, message_uuid: UUID) -> bool:
-        async with self._sessions() as s, s.begin():
-            row = await s.scalar(
-                select(Outgoing)
-                .where(
-                    Outgoing.message_uuid == message_uuid,
-                    Outgoing.status == MessageStatus.FAILED.value,
-                )
-                .with_for_update()
-            )
-            if row is None:
-                return False
-            row.status, row.attempts = MessageStatus.WAITING.value, 0
-            row.round += 1
-            row.next_try_at = self._clock()
-            return True
+        return await self._outbox.retry(message_uuid)
 
     async def told(self, alert_uuids: Sequence[UUID]) -> dict[UUID, list[Told]]:
         async with self._sessions() as s:

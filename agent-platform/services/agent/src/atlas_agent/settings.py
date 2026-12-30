@@ -617,7 +617,7 @@ class Settings(ServiceSettings):
         ge=100,
     )
     skill_platform_services: dict[str, str] = param(
-        {"teamflow": "teamflow-flows", "wiki": "wiki"},
+        {"business-alerts": "business-alerts", "teamflow": "teamflow-flows", "wiki": "wiki"},
         name="skill.platform_services",
         description=t("param.skillServices"),
     )

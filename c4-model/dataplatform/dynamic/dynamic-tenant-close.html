@@ -108,6 +108,12 @@
       "kind": "system",
       "name": "报表平台",
       "color": "#6d4c41"
+    },
+    {
+      "id": "mon",
+      "kind": "system",
+      "name": "监控告警平台",
+      "color": "#0b7285"
     }
   ],
   "messages": [
@@ -133,8 +139,17 @@
     },
     {
       "from": "out",
+      "to": "mon",
+      "description": "收回它的告警账号",
+      "technology": "JSON/HTTP（签名）",
+      "details": {
+        "note": "规则、告警记录由监控告警在自己的「关闭企业」里删。"
+      }
+    },
+    {
+      "from": "out",
       "to": "mart",
-      "description": "删只读账号，删发布库",
+      "description": "删两个只读账号，删发布库",
       "technology": "MySQL 协议（管理账号）",
       "details": {
         "note": "到这一步，谁也读不到它的数据了。"

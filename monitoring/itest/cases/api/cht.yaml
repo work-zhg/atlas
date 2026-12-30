@@ -1,0 +1,66 @@
+- id: CHT-A01
+  title: 两个请求同时改同一版草稿
+  p: P0
+  kind: 边界
+  goal: 只有一个能写进去，另一个拿到最新的内容
+  who: 甲财务
+  given: 一份草稿，rev 是 1，有警告、严重两个条件
+  steps:
+    - PATCH /monitoring/v1/outlines/rule 两个请求同时发，rev 都写 1，一个改警告、一个改严重: 都是 200，一个 saved 是 true，另一个 saved 是 false、reason 是 draft_changed，返回的 rev 是 2
+    - PATCH /monitoring/v1/outlines/rule 没写进去的那个改用 rev 2: 200，saved 是 true，两处修改都在
+  data:
+    - monitoring.mon_biz_rule 这条规则: {行数: 1, revision: 3, state: draft}
+- id: CHT-A02
+  title: 断网以后重建，两次撞在一起
+  p: P0
+  kind: 边界
+  goal: 不会多出一条一样的规则
+  who: 甲财务
+  steps:
+    - POST /monitoring/v1/outlines/rules 两个一样的请求同时发: 都是 200，saved 都是 true，一个 already 是 false，另一个是 true，link 相同
+    - POST /monitoring/v1/outlines/rules 名称一样，数值不同: 200，saved 是 false，reason 是 name_taken，返回的是原来那条的内容
+  data:
+    - monitoring.mon_biz_rule 这个名称的: {行数: 1, revision: 1, state: draft}
+- id: CHT-A03
+  title: 发布的不是用户看过的那一版
+  p: P0
+  kind: 反向
+  goal: 草稿被改过、还有问题，都不会发出去
+  who: 甲财务
+  given: 一份没有问题的草稿，rev 是 2；另一份没有选通知渠道的草稿
+  steps:
+    - POST /monitoring/v1/outlines/rule/publish rev 写 1: 200，published 是 false，reason 是 draft_changed
+    - POST /monitoring/v1/outlines/rule/publish 发布没选通知渠道的那份: 200，published 是 false，reason 是 has_problems，problems 写着缺通知渠道
+    - POST /monitoring/v1/outlines/rule/switch 启用没发布过的: 200，switched 是 false，reason 是 never_published
+  data:
+    - monitoring.mon_biz_rule 这两条规则: {行数: 2, state: draft, live_version: 空}
+- id: CHT-A04
+  title: 自己写上别人的身份
+  p: P0
+  kind: 反向
+  goal: 请求里写的身份和企业不算数，按登录的人判
+  who: 乙管理员、甲经理
+  given: 甲企业的一条费用规则
+  steps:
+    - GET /monitoring/v1/outlines/search 乙管理员加上甲企业的编号和甲管理员的用户编号: 200，没有甲企业的规则和渠道
+    - GET /monitoring/v1/outlines/rule 乙管理员用甲企业那条规则的名称和页面链接各读一次: 都是 404 RULE_NOT_FOUND
+    - PATCH /monitoring/v1/outlines/rule 甲经理改甲企业那条: 403 ALERT_READ_ONLY
+    - POST /monitoring/v1/outlines/rules 甲经理新建一条费用规则: 403 ALERT_READ_ONLY
+  data:
+    - monitoring.mon_biz_rule 甲企业那条: {行数: 1, revision: 不变}
+    - monitoring.mon_biz_rule 乙企业的: {行数: 0}
+- id: CHT-A05
+  title: 分析库连不上
+  p: P1
+  kind: 异常
+  round: 3
+  hold: 要断开监控告警和分析库的连接，所有企业的业务告警都会停下来，约好时间再做
+  goal: 说清楚没有算成，不说成没有超，也不发布
+  who: 甲财务
+  given: 一份没有问题的草稿，监控告警连不上分析库
+  steps:
+    - POST /monitoring/v1/outlines/trial: 200，tried 是 false，why_not 写着原因，没有 bars
+    - POST /monitoring/v1/outlines/rule/publish: 200，published 是 false，reason 是 cannot_try
+    - POST /monitoring/v1/outlines/rule/publish 恢复连接以后再发布: 200，published 是 true
+  data:
+    - monitoring.mon_biz_rule 这条规则: {行数: 1, state: on, live_version: 1}

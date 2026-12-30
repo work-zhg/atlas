@@ -9,9 +9,7 @@ import pytest
 from atlas_monitoring.api.app import create_app
 from atlas_opsapi import OperatorStamp, sign
 from conftest import ALERT_TOKEN, OPS_KEY
-from fakes import World, definition, route
-
-A = {"tenant_name": "企业甲", "model": "模型 A"}
+from fakes import QUERY, A, World, definition, route
 
 
 class Ops:
@@ -64,15 +62,14 @@ async def test_life_of_a_config(ops: Ops, world: World) -> None:
     release = await ops("POST", f"/configs/{uuid}/publish")
     assert (release["status"], release["author"]) == ("applying", "小李")
     await world.m.releases.watch()
-    await world.collect()
     (row,) = (await ops("GET", "/configs"))["data"]
     assert (row["state"], row["dirty"], row["channels"]) == ("on", False, ["财务群"])
-    assert row["rules"] == ["模型费用 > 8,000 元 且 调用次数 > 50,000 次"]
-    assert (row["collect"]["series"], row["release"]["status"]) == (2, "live")
+    assert row["rules"] == ["失败次数 > 100 次"]
+    assert row["release"]["status"] == "live"
 
-    await ops("PUT", f"/configs/{uuid}", {**body, "every_minutes": 15}, status=204)
+    await ops("PUT", f"/configs/{uuid}", {**body, "query": f"{QUERY} > 0"}, status=204)
     one = await ops("GET", f"/configs/{uuid}")
-    assert (one["live"]["every_minutes"], one["draft"]["every_minutes"]) == (5, 15)
+    assert (one["live"]["query"], one["draft"]["query"]) == (QUERY, f"{QUERY} > 0")
     await ops("DELETE", f"/configs/{uuid}/draft", status=204)
     await ops("POST", f"/configs/{uuid}/rollback", {"version": 9}, status=404)
     refused = await ops("DELETE", f"/configs/{uuid}", status=409)
@@ -105,14 +102,13 @@ async def test_check_while_typing(ops: Ops) -> None:
 
 async def test_infinite_numbers_can_be_shown(ops: Ops, world: World) -> None:
     world.prometheus.answers["x"] = [({}, float("inf")), ({"a": "1"}, float("nan"))]
-    body = {"name": "x", "source": "promql", "query": "x", "values": [{"column": "v"}]}
+    body = {"name": "x", "query": "x", "values": [{"column": "v"}]}
     found = await ops("POST", "/preview", {"definition": body})
     assert [r["v"] for r in found["rows"]] == ["inf", "nan"]
 
 
 async def test_alertmanager_hook(ops: Ops, world: World) -> None:
     config = await world.publish(definition(routes=[route(await world.channel())]))
-    await world.collect()
     now = world.clock().isoformat()
     body = {
         "receiver": "monitoring",
@@ -128,9 +124,9 @@ async def test_alertmanager_hook(ops: Ops, world: World) -> None:
     await world.m.alerts.settle()
     await world.notify()
     (one,) = (await ops("GET", "/alerts"))["data"]
-    assert (one["object"], one["rule"]) == ("企业甲 / 模型 A", "费用偏高")
-    assert "模型费用 > 8,000 元" in one["condition"]
-    assert one["values"] == ["模型费用 8,030 元", "调用次数 51,200 次"]
+    assert (one["object"], one["rule"]) == ("供应商甲 / 模型 A", "失败偏多")
+    assert "失败次数 > 100 次" in one["condition"]
+    assert one["values"] == ["失败次数 120 次"]
     assert [(t["channel"], t["status"]) for t in one["told"]] == [("财务群", "sent")]
 
     uuids = {"alert_uuids": [one["alert_uuid"]]}
@@ -143,7 +139,7 @@ async def test_alertmanager_hook(ops: Ops, world: World) -> None:
     await ops("POST", f"/configs/{config}/disable")
     await world.m.alerts.settle()
     (gone,) = (await ops("GET", "/alerts/history?days=7"))["data"]
-    assert (gone["name"], gone["ended_at"] is not None) == ("企业本月模型费用偏高", True)
+    assert (gone["name"], gone["ended_at"] is not None) == ("模型调用失败偏多", True)
 
 
 async def test_base_alert_is_named_by_its_labels(ops: Ops, world: World) -> None:

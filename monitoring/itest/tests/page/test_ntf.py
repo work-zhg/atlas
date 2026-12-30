@@ -13,7 +13,7 @@ from playwright.sync_api import Page, expect
 Ui = Callable[[str], Page]
 Watch = Callable[..., PageProblems]
 SYSTEM = "atlas-system"
-BROKEN = "业务告警失灵"
+BROKEN = "通知渠道发送失败"
 BROKEN_S = 660
 QUIET_S = 300
 TOLD = 3

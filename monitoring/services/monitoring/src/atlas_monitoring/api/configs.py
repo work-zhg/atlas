@@ -21,7 +21,7 @@ from ..configs import (
     condition_text,
 )
 from ..i18n import t
-from ..metrics import Cell, Metric, Row, Source
+from ..metrics import Cell, Row
 from ..release import Release, ReleaseAction, ReleaseStatus
 from ..rules import ExpressionError, ValueName, parse, to_text
 from ..wiring import Monitoring
@@ -60,40 +60,23 @@ class ReleaseOut(TypedDict):
     finished_at: str | None
 
 
-class CollectOut(TypedDict):
-    """SQL 最近跑得怎么样；PromQL 没有。"""
-
-    last_run_at: str | None
-    ok_at: str | None
-    data_at: str | None
-    elapsed_ms: int | None
-    failures: int
-    error: str | None
-    series: int
-
-
 class ConfigRow(TypedDict):
     config_uuid: UUID
     name: str
     state: ConfigState
     dirty: bool
-    source: Source
     dimensions: list[str]
     values: list[str]
     rules: list[str]
     channels: list[str]
     firing: int
     updated_at: str
-    collect: CollectOut | None
     release: ReleaseOut | None
 
 
 class ConfigsOut(TypedDict):
     data: list[ConfigRow]
     total: int
-    series: int
-    max_series: int
-    sql_open: bool
 
 
 class AlertConfigOut(TypedDict):
@@ -105,9 +88,7 @@ class AlertConfigOut(TypedDict):
     draft: Definition | None
     updated_by: str
     updated_at: str
-    collect: CollectOut | None
     release: ReleaseOut | None
-    sql_open: bool
 
 
 class ConfigCreatedOut(TypedDict):
@@ -158,13 +139,9 @@ class PreviewOut(TypedDict):
     rows: list[dict[str, Cell]]
     total_rows: int
     elapsed_ms: int
-    data_at: str | None
     problems: list[ProblemOut]
     rules: list[PreviewRule]
     routes: list[PreviewRoute]
-    series: int
-    series_of_others: int
-    max_series: int
 
 
 class BaseRuleOut(TypedDict):
@@ -209,7 +186,6 @@ class ConfigureRoutes:
         configs, total = await m.configs.page(search=search.strip(), offset=offset, limit=limit)
         uuids = [c.config_uuid for c in configs]
         live = await m.configs.live(uuids)
-        metrics = await m.metrics.of(uuids)
         releases = await m.releases.latest(uuids)
         firing = Counter(a.config_uuid for a in await m.alerts.current())
         names = {c.channel_uuid: c.name for c in await m.channels.all()}
@@ -226,24 +202,16 @@ class ConfigureRoutes:
                     "name": config.name,
                     "state": ConfigState(config.state),
                     "dirty": config.draft is not None,
-                    "source": definition.source,
                     "dimensions": [d.title for d in definition.dimensions],
                     "values": [v.title for v in definition.values],
                     "rules": [condition_of(definition, r) for r in definition.rules],
                     "channels": [*dict.fromkeys(c for c in channels if c)],
                     "firing": firing[uuid],
                     "updated_at": iso(config.updated_at),
-                    "collect": _collect(metrics.get(uuid)),
                     "release": _release_or_none(releases.get(uuid)),
                 }
             )
-        return {
-            "data": data,
-            "total": total,
-            "series": await m.metrics.series_of_others(None),
-            "max_series": m.settings.max_series,
-            "sql_open": m.settings.sql_open,
-        }
+        return {"data": data, "total": total}
 
     async def get(self, config_uuid: UUID) -> AlertConfigOut:
         m = self._m
@@ -257,9 +225,7 @@ class ConfigureRoutes:
             "draft": config.draft_definition,
             "updated_by": config.updated_by,
             "updated_at": iso(config.updated_at),
-            "collect": _collect((await m.metrics.of([config_uuid])).get(config_uuid)),
             "release": _release_or_none((await m.releases.latest([config_uuid])).get(config_uuid)),
-            "sql_open": m.settings.sql_open,
         }
 
     async def versions(
@@ -306,7 +272,6 @@ class ConfigureRoutes:
             "rows": [_printable(r) for r in result.rows[:PREVIEW_ROWS]],
             "total_rows": len(result.rows),
             "elapsed_ms": result.elapsed_ms,
-            "data_at": iso(result.data_at) if result.data_at else None,
             "problems": [{"field": p.field, "message": p.message} for p in found.problems],
             "rules": [
                 {
@@ -328,9 +293,6 @@ class ConfigureRoutes:
                 }
                 for r in found.routes
             ],
-            "series": found.series,
-            "series_of_others": found.series_of_others,
-            "max_series": m.settings.max_series,
         }
 
     async def create(self, body: Definition, who: Operator) -> ConfigCreatedOut:
@@ -372,20 +334,6 @@ def condition_of(definition: Definition, rule: Rule) -> str:
         return condition_text(definition, rule)
     except ExpressionError:
         return rule.expression or t("rule.unset")
-
-
-def _collect(metric: Metric | None) -> CollectOut | None:
-    if metric is None:
-        return None
-    return {
-        "last_run_at": iso(metric.last_run_at) if metric.last_run_at else None,
-        "ok_at": iso(metric.ok_at) if metric.ok_at else None,
-        "data_at": iso(metric.data_at) if metric.data_at else None,
-        "elapsed_ms": metric.elapsed_ms,
-        "failures": metric.failures,
-        "error": metric.problem,
-        "series": metric.series,
-    }
 
 
 def _release(release: Release) -> ReleaseOut:

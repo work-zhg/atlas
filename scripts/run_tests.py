@@ -53,6 +53,7 @@ USES: dict[str, tuple[str, ...]] = {
         "atlas-memory",
     ),
     "kms/services/kms/tests": ("atlas-kmsclient",),
+    "monitoring/services/monitoring/tests": ("atlas-mcpgateway", "atlas-skill"),
     "opscenter/services/opscenter/tests": ("atlas-usercenter",),
     "teamflow/services/teamflow/tests": ("atlas-mcpgateway", "atlas-skill"),
     "usercenter/services/usercenter/tests": ("atlas-knowledge",),
@@ -71,6 +72,10 @@ READS: dict[str, tuple[str, ...]] = {
     "agent-platform/services/agent/tests": (
         "deploy/local/config/accounts.yaml",
         "deploy/local/otel",
+    ),
+    "monitoring/services/monitoring/tests": (
+        "deploy/server/mcp-business-alerts.yaml",
+        "monitoring/skill/package",
     ),
     "report/services/report/tests": (
         "deploy/local/observability/base-rules.yaml",

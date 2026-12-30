@@ -13,18 +13,20 @@ from .compile import condition_text
 from .definition import Definition, Level
 
 __all__ = [
+    "LEVEL_TITLES",
     "Firing",
     "Message",
     "SystemFiring",
     "compose",
     "compose_system",
+    "link_line",
     "object_name",
     "split_link",
 ]
 
 MAX_OBJECTS = 15
 
-_LEVEL = {Level.CRITICAL: t("level.critical"), Level.WARNING: t("level.warning")}
+LEVEL_TITLES = {Level.CRITICAL: t("level.critical"), Level.WARNING: t("level.warning")}
 
 
 @dataclass(frozen=True)
@@ -110,19 +112,19 @@ def compose_system(
 
 def _finish(name: str, lines: list[str], level: Level, *, link: str, recovered: bool) -> Message:
     if link:
-        lines.append(_link(link))
-    tag = t("message.resolved") if recovered else _LEVEL[level]
+        lines.append(link_line(link))
+    tag = t("message.resolved") if recovered else LEVEL_TITLES[level]
     return Message(t("message.title", tag=tag, name=name), lined(lines))
 
 
-def _link(url: str) -> str:
+def link_line(url: str) -> str:
     return t("message.link", url=url)
 
 
 def split_link(body: str) -> tuple[str, str]:
     rest, _, last = body.rpartition("\n")
     for locale in LOCALES:
-        before = localize(_link(""), locale)
+        before = localize(link_line(""), locale)
         if rest and last.startswith((f"{before}http://", f"{before}https://")):
             return rest, last.removeprefix(before)
     return body, ""

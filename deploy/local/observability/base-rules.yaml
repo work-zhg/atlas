@@ -160,14 +160,21 @@ groups:
           description_en: "A background job failed 3 times in a row"
           summary: "{{ .Labels.service }} 的后台任务 {{ .Labels.job_name }} 连续失败 {{ .Value }} 次"
           summary_en: "Background job {{ .Labels.job_name }} of {{ .Labels.service }} failed {{ .Value }} times in a row"
+      - alert: 通知渠道发送失败
+        expr: max by (service, channel) (notify_consecutive_failures) >= 3
+        labels: {severity: warning}
+        annotations:
+          title_en: "Notification channel failing"
+          description: "一个平台告警的通知渠道连续 3 次发送失败"
+          description_en: "A notification channel for platform alerts failed 3 times in a row"
+          summary: "通知渠道「{{ .Labels.channel }}」已连续 {{ .Value }} 次发送失败，发往它的平台告警没有送达"
+          summary_en: 'Notification channel "{{ .Labels.channel }}" failed {{ .Value }} times in a row. Platform alerts sent to it were not delivered'
       - alert: 业务告警失灵
-        expr: |
-          max by (service, name) (sql_metric_consecutive_failures) >= 3
-            or max by (service, channel) (notify_consecutive_failures) >= 3
+        expr: max by (service) (business_alert_failing_companies) > 0
         labels: {severity: warning}
         annotations:
           title_en: "Business alerting broken"
-          description: "一个业务告警的查询或通知渠道连续 3 次失败，相关业务告警可能不会触发或无法发送"
-          description_en: "The query of a business alert or a notification channel failed 3 times in a row. Related business alerts may not fire or may not be sent"
-          summary: "{{ if .Labels.channel }}通知渠道{{ end }}「{{ or .Labels.channel .Labels.name }}」已连续 {{ .Value }} 次失败，相关业务告警可能不会触发或无法发送"
-          summary_en: '{{ if .Labels.channel }}Notification channel {{ end }}"{{ or .Labels.channel .Labels.name }}" failed {{ .Value }} times in a row. Related business alerts may not fire or may not be sent'
+          description: "有企业的业务告警连续 3 次没有算成，超过上限也不会触发"
+          description_en: "Business alerts of some organizations could not be checked 3 times in a row. They will not fire even when a limit is exceeded"
+          summary: "{{ .Value }} 家企业的业务告警连续 3 次没有算成，超过上限也不会触发"
+          summary_en: "Business alerts of {{ .Value }} organization(s) could not be checked 3 times in a row. They will not fire even when a limit is exceeded"

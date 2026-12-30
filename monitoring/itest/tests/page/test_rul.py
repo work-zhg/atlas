@@ -34,15 +34,7 @@ def test_rul_p04(rules: Rules, config: Config, ui: Ui, watch: Watch, screens: Sc
     page = ui("/configs/edit")
     page.on("dialog", lambda d: d.accept())
     watch(page, r"/monitoring/configs(/[0-9a-f-]+/publish)?\S* 返回 4\d\d")
-    sql = page.locator(".ant-segmented-item").filter(has_text="业务数据（SQL）")
-    sql_closed = "ant-segmented-item-disabled" in (sql.get_attribute("class") or "")
-    print("SQL 数据来源", "没配，不能选" if sql_closed else "已配置，可以选")
-    if sql_closed:
-        expect(
-            sql.locator("[title='未配置数据源']").or_(sql.get_by_title("未配置数据源"))
-        ).to_have_count(1)
-    page.locator(".ant-segmented-item").filter(has_text="系统指标（PromQL）").click()
-    query = page.get_by_label("查询语句", exact=True)
+    query = page.get_by_label("查询语句（PromQL）", exact=True)
     query.fill("vector(0)")
     button(page, "保存草稿").click()
     page.wait_for_timeout(1500)

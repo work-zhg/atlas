@@ -22,7 +22,6 @@ from .model import (
     Zone,
     identifier,
 )
-from .roles import READER_ROLE
 
 __all__ = ["StarRocksWarehouse"]
 
@@ -239,11 +238,12 @@ class StarRocksWarehouse:
         who, db, pwd = identifier(account), identifier(database), literal(password)
         await self._db.execute(
             WarehouseRole.ADMIN,
+            f"CREATE ROLE IF NOT EXISTS `{limits.role.value}`",
             f"CREATE USER IF NOT EXISTS '{who}' IDENTIFIED BY {pwd}",
             f"ALTER USER '{who}' IDENTIFIED BY {pwd}",
             f"GRANT SELECT ON ALL VIEWS IN DATABASE `{db}` TO USER '{who}'",
-            f"GRANT `{READER_ROLE}` TO USER '{who}'",
-            f"SET DEFAULT ROLE `{READER_ROLE}` TO '{who}'",
+            f"GRANT `{limits.role.value}` TO USER '{who}'",
+            f"SET DEFAULT ROLE `{limits.role.value}` TO '{who}'",
             f"ALTER USER '{who}' SET PROPERTIES "
             f"('max_user_connections' = '{int(limits.max_connections)}')",
         )

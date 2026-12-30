@@ -116,9 +116,15 @@ class ViewSpec:
     select: str
 
 
+class ReaderRole(StrEnum):
+    REPORT = "report_reader"
+    ALERT = "alert_reader"
+
+
 @dataclass(frozen=True)
 class ReaderLimits:
     max_connections: int
+    role: ReaderRole = ReaderRole.REPORT
 
 
 class LoadState(StrEnum):

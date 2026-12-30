@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from uuid import UUID
 
@@ -17,7 +18,7 @@ from .messenger import MessengerService
 from .model import OPS_CHANNEL, Channel, ChannelKind, SystemAlerts
 from .senders import Sender, SendFailed
 
-__all__ = ["ChannelIn", "ChannelService"]
+__all__ = ["ChannelIn", "ChannelService", "chosen_people"]
 
 MAX_ADDRESSES = 20
 MAX_PEOPLE = 100
@@ -128,16 +129,7 @@ class ChannelService:
 
     async def _fill_people(self, row: Channel, data: ChannelIn) -> None:
         await self._pick(row, data)
-        uids = list(dict.fromkeys(data.people))
-        if not uids:
-            raise Invalid("CHANNEL_INVALID", t("channel.choosePeople"))
-        if len(uids) > MAX_PEOPLE:
-            raise Invalid("CHANNEL_INVALID", t("channel.tooManyPeople", count=MAX_PEOPLE))
-        found = await self._messengers.people(uids)
-        held = {p["uid"]: p["name"] for p in row.people or ()}
-        if gone := [held.get(u, u) for u in uids if u not in found]:
-            raise Invalid("CHANNEL_INVALID", t("channel.peopleGone", gone=list(gone[:3])))
-        row.people = [{"uid": u, "name": found[u].name} for u in uids]
+        row.people = await chosen_people(self._messengers, data.people, row.people or ())
 
     async def _store(self, row: Channel) -> Channel:
         try:
@@ -145,6 +137,21 @@ class ChannelService:
                 return await s.merge(row)
         except IntegrityError as exc:
             raise Conflict("NAME_TAKEN", t("channel.nameTaken", channel=row.name)) from exc
+
+
+async def chosen_people(
+    messengers: MessengerService, chosen: Sequence[str], now: Sequence[Mapping[str, str]]
+) -> list[dict[str, str]]:
+    uids = list(dict.fromkeys(chosen))
+    if not uids:
+        raise Invalid("CHANNEL_INVALID", t("channel.choosePeople"))
+    if len(uids) > MAX_PEOPLE:
+        raise Invalid("CHANNEL_INVALID", t("channel.tooManyPeople", count=MAX_PEOPLE))
+    found = await messengers.people(uids)
+    held = {p["uid"]: p["name"] for p in now}
+    if gone := [held.get(u, u) for u in uids if u not in found]:
+        raise Invalid("CHANNEL_INVALID", t("channel.peopleGone", gone=list(gone[:3])))
+    return [{"uid": u, "name": found[u].name} for u in uids]
 
 
 def _addresses(given: list[str]) -> list[str]:

@@ -17,35 +17,31 @@ from atlas_monitoring.notify import (
     SendFailed,
 )
 from atlas_monitoring.ops import CleanupJob
-from fakes import World, definition, route
+from fakes import A, B, World, definition, route
 from sqlalchemy import delete, update
-
-A = {"tenant_name": "企业甲", "model": "模型 A"}
-B = {"tenant_name": "企业乙", "model": "模型 A"}
 
 
 async def firing(world: World, *routes: dict[str, Any], who: Any = (A,)) -> UUID:
     config = await world.publish(definition(routes=list(routes)))
-    world.analytics.rows = [(x["tenant_name"], x["model"], 9000, 60000) for x in who]
-    await world.collect()
+    world.counts(*((x, 900) for x in who))
     world.alertmanager.firing = [world.fires(config, **x) for x in who]
     await world.sync()
     return config
 
 
 async def recover(world: World) -> None:
-    world.alertmanager.firing, world.analytics.rows = [], []
+    world.alertmanager.firing = []
+    world.counts()
     world.clock.forward(minutes=5)
-    await world.collect()
     await world.sync()
 
 
 async def test_objects_of_one_round_share_a_message(world: World) -> None:
     await firing(world, route(await world.channel()), who=(A, B))
     ((to, message),) = await world.notify()
-    assert (to, message.title) == ("财务群", "【严重】企业本月模型费用偏高")
-    assert "企业甲 / 模型 A：模型费用 9,000 元" in message.body
-    assert "企业乙" in message.body
+    assert (to, message.title) == ("财务群", "【平台告警·严重】模型调用失败偏多")
+    assert "供应商甲 / 模型 A：失败次数 900 次" in message.body
+    assert "供应商乙" in message.body
     assert await world.notify() == [], "没到再提醒的时候"
 
 
@@ -76,7 +72,7 @@ async def test_daytime_only(world: World) -> None:
 
 async def test_unrouted_goes_to_the_fixed_channel(world: World) -> None:
     world.clock.until(10)
-    other = route(await world.channel(), dimension="tenant_name", equals="企业乙")
+    other = route(await world.channel(), dimension="provider", equals="供应商乙")
     await firing(world, other)
     assert [to for to, _ in await world.notify()] == ["运维群"]
 
@@ -106,7 +102,7 @@ async def test_recovery_is_told_to_those_who_got_critical(world: World) -> None:
     assert len(await world.notify()) == 2
     await recover(world)
     ((to, message),) = await world.notify()
-    assert (to, message.title) == ("财务群", "【已恢复】企业本月模型费用偏高")
+    assert (to, message.title) == ("财务群", "【平台告警·已恢复】模型调用失败偏多")
     assert await world.notify() == []
 
 

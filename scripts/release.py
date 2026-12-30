@@ -110,7 +110,7 @@ class Deployment:
     ) -> None:
         self.root = root
         self.replacements = replacements
-        self.without = without | {f"{name}-ops-web" for name in without}
+        self.without = without | {f"{n}-{site}" for n in without for site in ("web", "ops-web")}
         self.manifests = manifests or root / "deploy"
         self.images = Images(root)
 

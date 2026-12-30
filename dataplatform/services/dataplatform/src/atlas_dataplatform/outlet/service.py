@@ -3,18 +3,19 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 from uuid import UUID
 
 from atlas_tenancy import SystemReason, TenantScope
 
 from ..catalog import CatalogService
 from ..db.session import Sessions
-from ..errors import Conflict
+from ..errors import Conflict, PlatformError
 from ..i18n import t
 from ..warehouse import ReaderLimits, Warehouse
 from .credential import OutletCredential
-from .model import OutletStatus, account_name, database_name
-from .readers import ReaderConnection, ReaderRegistry
+from .model import OutletStatus, account_name, alert_account_name, database_name
+from .readers import AlertRegistry, ReaderConnection, ReaderRegistry
 from .repository import ClosedTenants, OutletRepository
 from .views import ViewTemplate
 
@@ -30,6 +31,7 @@ class ReaderAddress:
     host: str
     port: int
     limits: ReaderLimits
+    alert_limits: ReaderLimits
 
 
 class OutletService:
@@ -40,6 +42,8 @@ class OutletService:
         catalog: CatalogService,
         warehouse: Warehouse,
         registry: ReaderRegistry,
+        alerts: AlertRegistry,
+        alert_catalog: Callable[[], dict[str, Any]],
         closed: ClosedTenants,
         address: Callable[[], ReaderAddress],
     ) -> None:
@@ -47,6 +51,8 @@ class OutletService:
         self._catalog = catalog
         self._warehouse = warehouse
         self._registry = registry
+        self._alerts = alerts
+        self._alert_catalog = alert_catalog
         self.closed = closed
         self._address = address
 
@@ -64,28 +70,51 @@ class OutletService:
                     await OutletRepository(s).begin(tenant_uuid)
                 views = await self._views()
                 database = database_name(tenant_uuid)
-                reader = OutletCredential.generate(tenant_uuid)
                 await self._apply(views, tenant_uuid)
                 target = self._address()
-                await self._warehouse.upsert_reader(
-                    reader.account, reader.password, database, target.limits
+                connection = await self._reader(
+                    account_name(tenant_uuid), database, target, target.limits
                 )
-                connection_uuid = await self._registry.register(
-                    tenant_uuid,
-                    ReaderConnection(
-                        CONNECTION_NAME,
-                        target.host,
-                        target.port,
-                        database,
-                        reader.account,
-                        reader.password,
-                    ),
-                )
+                connection_uuid = await self._registry.register(tenant_uuid, connection)
                 async with self._sessions() as s, s.begin():
                     await OutletRepository(s).opened(
                         tenant_uuid, version=views.version(), connection_uuid=connection_uuid
                     )
+                await self._offer_alerts(tenant_uuid)
         logger.info("企业 %s 的发布库开好了", tenant_uuid)
+        return True
+
+    async def _reader(
+        self, account: str, database: str, target: ReaderAddress, limits: ReaderLimits
+    ) -> ReaderConnection:
+        reader = OutletCredential.generate(account)
+        await self._warehouse.upsert_reader(reader.account, reader.password, database, limits)
+        return ReaderConnection(
+            CONNECTION_NAME,
+            target.host,
+            target.port,
+            database,
+            reader.account,
+            reader.password,
+        )
+
+    async def _offer_alerts(self, tenant_uuid: UUID) -> bool:
+        if not self._alerts.installed:
+            return False
+        target = self._address()
+        try:
+            connection = await self._reader(
+                alert_account_name(tenant_uuid),
+                database_name(tenant_uuid),
+                target,
+                target.alert_limits,
+            )
+            await self._alerts.register(tenant_uuid, connection)
+        except Exception:
+            logger.exception("企业 %s 的告警账号没登记好，过一会儿再登记", tenant_uuid)
+            return False
+        async with self._sessions() as s, s.begin():
+            await OutletRepository(s).alert_registered(tenant_uuid)
         return True
 
     async def _apply(self, views: ViewTemplate, tenant_uuid: UUID) -> None:
@@ -100,7 +129,9 @@ class OutletService:
         version = views.version()
         async with self._sessions() as s:
             with TenantScope.system(SystemReason.SWEEP):
-                stale = await OutletRepository(s).stale(version, limit)
+                stale = await OutletRepository(s).stale(
+                    version, limit, alerts=self._alerts.installed
+                )
         done = 0
         # 逐个：视图是每个企业各一组，分析库没有「给所有库换视图」的语句；一轮最多 limit 个
         for tenant_uuid, status in stale:
@@ -108,24 +139,36 @@ class OutletService:
                 done += (
                     await self.open(tenant_uuid, wait=False)
                     if status is OutletStatus.OPENING
-                    else await self._refresh_views(tenant_uuid, views, version)
+                    else await self._catch_up(tenant_uuid, views, version)
                 )
             except Exception:
                 logger.exception("企业 %s 的发布库没对好", tenant_uuid)
         return done
 
-    async def _refresh_views(self, tenant_uuid: UUID, views: ViewTemplate, version: str) -> bool:
+    async def publish_alerts(self) -> None:
+        if not self._alerts.installed:
+            return
+        try:
+            await self._alerts.publish(self._alert_catalog())
+        except PlatformError as exc:
+            logger.warning("告警的指标目录没推过去，过一会儿再推：%s", exc.message)
+
+    async def _catch_up(self, tenant_uuid: UUID, views: ViewTemplate, version: str) -> bool:
         with TenantScope.enter(tenant_uuid):
-            async with self._sessions() as s, s.begin():
-                repo = OutletRepository(s)
+            async with self._sessions() as lock, lock.begin():
+                repo = OutletRepository(lock)
                 if not await repo.lock(tenant_uuid, wait=False):
                     return False
                 outlet = await repo.get(tenant_uuid)
                 if outlet is None or outlet.status != OutletStatus.OPEN.value:
                     return False
-                await self._apply(views, tenant_uuid)
-                await repo.views_applied(tenant_uuid, version)
-        return True
+                if outlet.views_version != version:
+                    await self._apply(views, tenant_uuid)
+                    async with self._sessions() as s, s.begin():
+                        await OutletRepository(s).views_applied(tenant_uuid, version)
+                if not self._alerts.installed or outlet.alert_registered_at is not None:
+                    return True
+                return await self._offer_alerts(tenant_uuid)
 
     async def close(self, tenant_uuid: UUID) -> None:
         if await self.closed.get(tenant_uuid) is not None:
@@ -136,7 +179,10 @@ class OutletService:
                 async with self._sessions() as s, s.begin():
                     await OutletRepository(s).closing(tenant_uuid)
                 await self._registry.revoke(tenant_uuid)
+                if self._alerts.installed:
+                    await self._alerts.revoke(tenant_uuid)
                 await self._warehouse.drop_reader(account_name(tenant_uuid))
+                await self._warehouse.drop_reader(alert_account_name(tenant_uuid))
                 await self._warehouse.drop_database(database_name(tenant_uuid))
                 await self.closed.add(tenant_uuid)
         logger.info("企业 %s 的发布库关了", tenant_uuid)

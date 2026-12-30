@@ -16,14 +16,14 @@ from atlas_monitoring.alerts.jobs import AlertSync
 from atlas_monitoring.configs import Definition, Message
 from atlas_monitoring.db.session import Sessions
 from atlas_monitoring.errors import Invalid, Unavailable
-from atlas_monitoring.metrics import CollectJob, PrometheusClient, QueryResult
-from atlas_monitoring.metrics.analytics import check_sql, to_result
+from atlas_monitoring.metrics import PrometheusClient
 from atlas_monitoring.notify import Channel, MessengerService, NotifyJob, SendFailed
 from atlas_monitoring.settings import MonitoringSettings
 from atlas_monitoring.wiring import Monitoring
 
-SQL = """SELECT tenant_name, model, sum(cost) model_cost, count(*) model_calls
-FROM dw.calls GROUP BY 1, 2"""
+QUERY = "sum by (provider, model) (increase(model_call_failures_total[10m]))"
+A = {"provider": "供应商甲", "model": "模型 A"}
+B = {"provider": "供应商乙", "model": "模型 A"}
 BEIJING = ZoneInfo("Asia/Shanghai")
 
 
@@ -41,21 +41,6 @@ class Clock:
         local = self.now.astimezone(BEIJING)
         then = local.replace(hour=hour, minute=0, second=0, microsecond=0)
         self.now = then if then > local else then + timedelta(days=1)
-
-
-class FakeAnalytics:
-    def __init__(self) -> None:
-        self.names = ["tenant_name", "model", "model_cost", "model_calls"]
-        self.rows: list[tuple[Any, ...]] = [("企业甲", "模型 A", 8030, 51200)]
-        self.error: Exception | None = None
-        self.ran: list[str] = []
-
-    async def run(self, sql: str) -> QueryResult:
-        check_sql(sql, ["dw"])
-        self.ran.append(sql)
-        if self.error:
-            raise self.error
-        return to_result(self.names, self.rows, 12, None)
 
 
 class RuleFiles:
@@ -289,7 +274,6 @@ def usercenter(request: httpx.Request) -> httpx.Response:
 class World:
     m: Monitoring
     clock: Clock
-    analytics: FakeAnalytics
     files: RuleFiles
     prometheus: FakePrometheus
     alertmanager: FakeAlertmanager
@@ -298,10 +282,10 @@ class World:
 
     @classmethod
     async def build(cls, sessions: Sessions) -> World:
-        clock, files, analytics, sender = Clock(), RuleFiles(), FakeAnalytics(), FakeSender()
-        prometheus, alertmanager = FakePrometheus(files), FakeAlertmanager(clock)
+        clock, files, sender = Clock(), RuleFiles(), FakeSender()
+        prometheus = FakePrometheus(files, {QUERY: [(A, 120)]})
+        alertmanager = FakeAlertmanager(clock)
         settings = MonitoringSettings()
-        settings.analytics_host = "analytics.invalid"
         settings.message_url = "http://message.invalid"
         message = FakeMessage()
         m = Monitoring.build(
@@ -314,7 +298,6 @@ class World:
             alertmanager=AlertmanagerClient(
                 "http://alertmanager.invalid", transport=httpx.MockTransport(alertmanager)
             ),
-            analytics=analytics,
             checker=files,
             store=files,
             sender=sender,
@@ -326,7 +309,7 @@ class World:
             clock=clock,
         )
         await m.channels.ensure_fixed()
-        return cls(m, clock, analytics, files, prometheus, alertmanager, sender, message)
+        return cls(m, clock, files, prometheus, alertmanager, sender, message)
 
     async def channel(self, name: str = "财务群") -> UUID:
         from atlas_monitoring.notify import ChannelIn, ChannelKind
@@ -342,10 +325,8 @@ class World:
             await self.m.releases.watch()
         return config.config_uuid
 
-    async def collect(self) -> None:
-        m = self.m
-        job = CollectJob(m.metrics, m.analytics, m.board, m.settings, self.clock)
-        await job.execute(None, NoParams())  # type: ignore[arg-type]
+    def counts(self, *rows: tuple[dict[str, str], float]) -> None:
+        self.prometheus.answers[QUERY] = [*rows]
 
     async def sync(self) -> None:
         job = AlertSync(self.m.alerts)
@@ -357,33 +338,28 @@ class World:
         await job.execute(None, NoParams())  # type: ignore[arg-type]
         return self.sender.sent[before:]
 
-    def fires(self, config_uuid: UUID, rule: str = "cost", **labels: str) -> dict[str, str]:
+    def fires(self, config_uuid: UUID, rule: str = "failing", **labels: str) -> dict[str, str]:
         return {
             "alertname": "x",
             "origin": "business",
             "config": str(config_uuid),
             "rule": rule,
-            **{f"d_{k}": v for k, v in labels.items()},
+            **labels,
         }
 
 
 def definition(**changes: Any) -> Definition:
     return Definition.model_validate(
         {
-            "name": "企业本月模型费用偏高",
-            "source": "sql",
-            "query": SQL,
-            "every_minutes": 5,
-            "dimensions": [{"column": "tenant_name", "name": "企业"}, {"column": "model"}],
-            "values": [
-                {"column": "model_cost", "name": "模型费用", "unit": "元"},
-                {"column": "model_calls", "name": "调用次数", "unit": "次"},
-            ],
+            "name": "模型调用失败偏多",
+            "query": QUERY,
+            "dimensions": [{"column": "provider", "name": "供应商"}, {"column": "model"}],
+            "values": [{"column": "failures", "name": "失败次数", "unit": "次"}],
             "rules": [
                 {
-                    "id": "cost",
-                    "name": "费用偏高",
-                    "expression": "model_cost > 8000 and model_calls > 50000",
+                    "id": "failing",
+                    "name": "失败偏多",
+                    "expression": "failures > 100",
                     "hold_minutes": 0,
                 }
             ],

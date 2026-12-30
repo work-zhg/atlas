@@ -12,11 +12,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..configs import Config, ConfigService, ConfigState, ConfigVersion, Definition
 from ..configs.definition import changes, problems
-from ..configs.service import spec_of
 from ..db.session import Sessions
 from ..errors import Conflict, Invalid, MonitoringError, NotFound
 from ..i18n import t
-from ..metrics import MetricStore, QueryRunner, Source
+from ..metrics import PrometheusClient
 from ..settings import MonitoringSettings
 from .model import IN_PROGRESS, Release, ReleaseAction, ReleaseStatus
 from .rulefile import REVISION_RULE, RuleFile, render
@@ -33,8 +32,7 @@ class ReleaseService:
         sessions: Sessions,
         *,
         configs: ConfigService,
-        metrics: MetricStore,
-        runner: QueryRunner,
+        prometheus: PrometheusClient,
         checker: RuleChecker,
         store: RuleStore,
         settings: MonitoringSettings,
@@ -42,8 +40,7 @@ class ReleaseService:
     ) -> None:
         self._sessions = sessions
         self._configs = configs
-        self._metrics = metrics
-        self._runner = runner
+        self._prometheus = prometheus
         self._checker = checker
         self._store = store
         self._settings = settings
@@ -95,22 +92,9 @@ class ReleaseService:
                 problems=[{"field": p.field, "message": p.message} for p in found],
             )
         value = definition.values[0].column
-        result = await self._runner.run(definition.source, definition.query, value_column=value)
-        if definition.source is Source.PROMQL and not result.rows:
-            return
-        rows = spec_of(definition).shape(result)
-        if definition.source is Source.SQL:
-            total = len(rows) * len(definition.values)
-            total += await self._metrics.series_of_others(config_uuid)
-            if total > self._settings.max_series:
-                raise Invalid(
-                    "TOO_MANY_SERIES",
-                    t(
-                        "release.tooManySeries",
-                        total=f"{total:,}",
-                        most=f"{self._settings.max_series:,}",
-                    ),
-                )
+        result = await self._prometheus.table(definition.query, value)
+        if result.rows:
+            result.shape([d.column for d in definition.dimensions], value)
 
     async def _apply(
         self,
@@ -192,7 +176,6 @@ class ReleaseService:
         row.updated_by = who
         if definition is None:
             row.state = ConfigState.OFF.value
-            await self._metrics.disable(s, config_uuid)
             return
         if summary is not None:
             row.live_version = await self._next_version(s, config_uuid)
@@ -211,7 +194,6 @@ class ReleaseService:
             if row.draft is None:
                 row.name = definition.name
         row.state = ConfigState.ON.value
-        await self._collect(s, config_uuid, definition, row.live_version or 0)
 
     @staticmethod
     async def _next_version(s: AsyncSession, config_uuid: UUID) -> int:
@@ -222,16 +204,6 @@ class ReleaseService:
             .limit(1)
         )
         return (last or 0) + 1
-
-    async def _collect(
-        self, s: AsyncSession, config_uuid: UUID, definition: Definition, version: int
-    ) -> None:
-        if definition.source is Source.SQL:
-            await self._metrics.enable(
-                s, config_uuid, name=definition.name, version=version, spec=spec_of(definition)
-            )
-        else:
-            await self._metrics.disable(s, config_uuid)
 
     async def watch(self) -> None:
         async with self._sessions() as s:
@@ -256,7 +228,7 @@ class ReleaseService:
             await self._revert(release, why)
 
     async def loaded_revision(self) -> str | None:
-        for group in await self._runner.prometheus.rule_groups():
+        for group in await self._prometheus.rule_groups():
             for rule in group.rules:
                 if rule.get("name") == REVISION_RULE:
                     return str(rule.get("labels", {}).get("revision", ""))
@@ -296,19 +268,8 @@ class ReleaseService:
                         await s.delete(failed)
                 if row.draft is None and not await _name_taken(s, before["name"], config_uuid):
                     row.name = before["name"]
-                await self._resume(s, row)
             release.status, release.why = ReleaseStatus.REVERTED.value, why
             release.lock, release.finished_at = None, utcnow()
-
-    async def _resume(self, s: AsyncSession, row: Config) -> None:
-        if row.state != ConfigState.ON.value or row.live_version is None:
-            await self._metrics.disable(s, row.config_uuid)
-            return
-        old = await s.scalar(
-            select(ConfigVersion).where(*_is_version(row.config_uuid, row.live_version))
-        )
-        if old is not None:
-            await self._collect(s, row.config_uuid, old.read(), row.live_version)
 
     async def _finish(self, release_uuid: UUID, status: ReleaseStatus, why: str | None) -> None:
         async with self._sessions() as s, s.begin():

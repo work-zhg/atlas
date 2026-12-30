@@ -303,6 +303,11 @@ const CHANNELS = [
   { name: '数据组', type: '钉钉群机器人', bot: '数据组群（钉钉群机器人）', to: '数据组群', last: '12-24 07:05', status: '异常', why: '机器人已停用' },
   { name: '值班人员', type: '钉钉个人', bot: '告警助手（钉钉）', to: '陈默、周远', last: '12-26 09:40', status: '正常' },
 ];
+const USAGE = [
+  { name: '海川物流', rules: '6 / 50', on: 5, now: 1, ch: '2 / 20', sent: '0 / 60', day: '2026-12-25', at: '12-26 03:12', fails: 3, why: '分析库连接超时' },
+  { name: '北辰制造', rules: '5 / 50', on: 3, now: 5, ch: '2 / 20', sent: '6 / 60', day: '2026-12-25', at: '12-26 03:10', fails: 0 },
+  { name: '云帆科技', rules: '0 / 50', on: 0, now: 0, ch: '0 / 20', sent: '0 / 60', day: '2026-12-25', at: '12-26 03:10', fails: 0 },
+];
 const LOGS = [
   ['10:21:43.120', 'error', 'modelgateway', 'upstream request failed model=claude-sonnet-5-6 status=401 cost_ms=312', '7f3a91c2'],
   ['10:21:43.098', 'info', 'agent', 'run segment started thread=9c1e… agent=通用助手', '7f3a91c2'],
@@ -376,7 +381,7 @@ const NAV = {
     { t: '系统', i: 'sliders', items: [['apps', '应用管理', 'grid'], ['keys', '密钥管理', 'key'], ['params', '系统参数', 'sliders'], ['jobs', '系统任务', 'timer']] },
   ] },
   mon: { name: '监控告警', icon: 'bell', menus: [
-    { t: '告警', i: 'bell', items: [['alerts', '告警列表', 'bell'], ['rules', '告警规则', 'gauge'], ['channels', '通知渠道', 'send']] },
+    { t: '告警', i: 'bell', items: [['alerts', '告警列表', 'bell'], ['rules', '告警规则', 'gauge'], ['channels', '通知渠道', 'send'], ['usage', '业务告警', 'building']] },
     { t: '日志', i: 'scroll', items: [['logs', '日志查询', 'scroll']] },
   ] },
   report: { name: '报表平台', icon: 'chart', menus: [
@@ -457,6 +462,11 @@ const PAGES = {
       { t: '操作', c: 'ac', r: (r) => r.kind === '系统告警' ? acts([{ t: '查看', do: 'go|#/mon/rules/' + r.i }]) : acts([{ t: '编辑', do: 'go|#/mon/rules/' + r.i, w: 1 }], [{ t: '版本记录', do: 'open|versions|' + r.name }, { t: '复制', do: 'go|#/mon/rules/new', w: 1 }, { t: '停用', do: 'ok|已停用', w: 1 }, ask('删除', r.name, '删除', '已删除', '删除后不能恢复。')]) }] }),
   'mon/channels': () => head('通知渠道', btn('新建渠道', { k: 'p', i: 'plus', do: 'open|channel', w: 1 }))
     + table({ rows: CHANNELS, empty: '暂无通知渠道', first: btn('新建渠道', { k: 'p', do: 'open|channel', w: 1 }), on: (r) => 'open|channel|' + r.name, cols: [{ t: '渠道', r: (r) => `<b>${r.name}</b> ${r.def ? tag('默认') : ''}` }, field('类型', 'type'), field('接收对象', 'to'), field('最近发送', 'last', { g: 1 }), { t: '状态', r: (r) => `${st(r.status)} ${r.why ? `<span class="mu sm">${r.why}</span>` : ''}` }, { t: '操作', c: 'ac', r: (r) => acts([{ t: '编辑', do: 'open|channel|' + r.name, w: 1 }, { t: '发送测试', do: 'ok|测试消息已发送', w: 1 }], r.def ? null : [ask('删除', r.name, '删除', '已删除', '使用该渠道的规则将不再发送通知。')]) }] }),
+  'mon/usage': () => head('业务告警')
+    + bar({ q: '搜索企业', seg: { k: 'fail', o: ['全部', '判断失败'] } })
+    + table({ rows: USAGE.filter((u) => S.f.fail !== '判断失败' || u.fails), empty: '暂无企业接入分析库', cols: [
+      { t: '企业', r: (r) => `<b>${r.name}</b>` }, { t: '状态', r: (r) => r.fails ? `${tag(`连续失败 ${r.fails} 次`, 'r')}<div class="mu sm">${r.why}</div>` : tag('正常', 'g') },
+      field('规则', 'rules'), field('启用', 'on'), field('触发中', 'now'), field('通知渠道', 'ch'), field('最近 1 小时通知', 'sent'), field('数据截至', 'day', { g: 1 }), field('最近判断', 'at', { g: 1 })] }),
   'mon/logs': () => head('日志查询')
     + `<div class="bar"><div class="search" style="flex:1;min-width:260px">${ic('search')}<input class="input" data-q placeholder="请求 ID 或关键词" aria-label="请求 ID 或关键词" value="${esc(S.q)}"></div><select class="input" data-f="svc" aria-label="服务"><option value="">全部服务</option>${[...new Set(LOGS.map((l) => l.svc))].map((s) => `<option ${S.f.svc === s ? 'selected' : ''}>${s}</option>`).join('')}</select><select class="input" data-f="level" aria-label="级别"><option value="">全部级别</option>${Object.entries(LV).map(([k, v]) => `<option value="${k}" ${S.f.level === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select><select class="input" aria-label="时间范围"><option>最近 15 分钟</option><option>最近 1 小时</option><option>最近 24 小时</option><option>自定义时间</option></select>${btn('查询', { k: 'p', do: 'ok|已更新' })}</div>`
     + (R.data === 'normal' || R.data === 'big' || R.data === 'readonly' ? `<div class="card" style="padding:12px 16px 8px;margin-bottom:14px"><div class="vol">${Array.from({ length: 60 }, (_, i) => { const h = 18 + ((i * 37) % 29) + (i > 46 && i < 52 ? 42 : 0); return `<i class="${i > 46 && i < 52 ? 'e' : ''}" style="height:${h}%" title="10:${String(6 + Math.floor(i / 4)).padStart(2, '0')}　${h * 3} 条"></i>`; }).join('')}</div><div class="voll"><span>10:06</span><span>10:11</span><span>10:16</span><span>10:21</span></div></div>` : '')
@@ -645,7 +655,7 @@ function guide() {
     ['', '系统', go('ops/apps', '应用管理'), '用户中心运营「应用目录」'],
     ['', '', go('ops/keys', '密钥管理'), '密钥管理应用并进来；根密钥改成右上角「…」+ 抽屉，参数在「系统参数」里改；审计、用量改成报表'],
     ['', '', `${go('ops/params', '系统参数')}、${go('ops/jobs', '系统任务')}`, '16 个系统参数页、9 个系统任务页，合成两页，页内选系统。只有这两页的 7 个运营应用（知识库、TeamFlow、代码仓库、报表、消息、MCP 网关、设备网关）取消'],
-    ['监控告警', '告警', `${go('mon/alerts', '告警列表')}、${go('mon/rules', '告警规则')}、${go('mon/channels', '通知渠道')}`, '告警三个页签里的「通知记录」进告警详情；机器人在消息服务创建，新建渠道时选择'],
+    ['监控告警', '告警', `${go('mon/alerts', '告警列表')}、${go('mon/rules', '告警规则')}、${go('mon/channels', '通知渠道')}、${go('mon/usage', '业务告警')}`, '告警三个页签里的「通知记录」进告警详情；机器人在消息服务创建，新建渠道时选择'],
     ['', '日志', go('mon/logs', '日志查询'), '日志查询应用并进来，打开就有最近 15 分钟的结果'],
     ['报表平台', '看板、数据', `${go('report/boards', '看板')}、${go('report/datasets', '数据集')}、${go('report/sources', '数据源')}`, '「分析库」改叫数据源（已经能接 Prometheus）；新增四张系统预置看板'],
     ['消息服务', '消息管理', `${go('msg/bots', '机器人')}、${go('msg/records', '消息记录')}、${go('msg/matches', '账号匹配')}`, '机器人统一在这里创建、编辑、删除，智能体和监控告警只选用'],
@@ -712,6 +722,7 @@ const NOTES = {
   'mon/alerts': ['这里只有平台告警：服务、数据库、机器有没有故障。企业的费用、调用这类业务告警由企业在「业务告警」应用里自己建，见 <a href="business-alerts.html" target="_blank" rel="noopener">业务告警原型</a>', '默认只显示未恢复的；一行一个对象，去掉卡片套表格', '级别按接收人配置（12-24 已定），所以列表里没有级别列'],
   'mon/rules': ['编辑页三段，和 Grafana、阿里云的叫法一致', '系统告警随部署发布，只能查看；自定义告警由平台运维新建', '数据只来自指标库 Prometheus，去掉「数据来源」选择和 SQL：业务上的数由业务告警查分析库'],
   'mon/channels': ['机器人在消息服务创建，这里新建渠道时只选择，不填凭据和 Webhook', '「群机器人」只列群机器人，「个人」只列能按人发消息的机器人；都只列所属应用是监控告警的', '已保存 Webhook 地址的老渠道照常发送，编辑时可以换成机器人'],
+  'mon/usage': ['企业来问「怎么没响」时看这里：有没有算成、数据到哪天、通知有没有到上限', '只有数量，没有规则名称、上限和数：那是企业自己的，平台运维不该看到', '不能点进去，也没有操作'],
   'mon/logs': ['打开就查最近 15 分钟，不用先点「查询」', '时间分布条是选时间段用的，不算统计，保留'],
   'ops/keys': ['常用的是新建、轮换、授权。根密钥几年换一次，放「…」；有异常时列表顶部才出现提醒', '更换根密钥的步骤写进 README，页面只给「重新加密」这一个操作', '接入代码放「接入示例」按钮里'],
   'report/boards': ['系统预置看板随版本更新，不能改，可以复制', '审计看板：上面看趋势和异常集中在哪，下面查单条记录'],

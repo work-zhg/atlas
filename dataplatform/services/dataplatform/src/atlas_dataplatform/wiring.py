@@ -20,14 +20,30 @@ from .execution import SweepJob, SyncExecutor, SyncPods, TransformExecutor, Work
 from .execution.kube import PodTemplate
 from .execution.spec import SinkAddress
 from .i18n import t
-from .outlet import ClosedTenants, OutletService, OutletSync, ReaderRegistry, ReportConnections
+from .outlet import (
+    AlertRegistry,
+    ClosedTenants,
+    MonitoringSources,
+    OutletService,
+    OutletSync,
+    ReaderRegistry,
+    ReportConnections,
+    alert_catalog,
+)
 from .outlet.service import ReaderAddress
 from .params import CONFIG_KEYS
 from .release import FreshnessBoard, ReleaseService, Retention
 from .runs import RunQueue
 from .schedule import DeadlineWatch, RecountJob, ScheduleService, ScheduleTick
 from .settings import PlatformSettings
-from .warehouse import AccountStore, ReaderLimits, StarRocksWarehouse, Warehouse, WarehouseRole
+from .warehouse import (
+    AccountStore,
+    ReaderLimits,
+    ReaderRole,
+    StarRocksWarehouse,
+    Warehouse,
+    WarehouseRole,
+)
 from .warehouse.client import WarehouseClient
 from .warehouse.roles import ResourceGroups
 
@@ -52,6 +68,7 @@ class WarehouseSettingsJob(Job):
         await self._groups.ensure(
             report_cores=s.report_cores,
             pipeline_percent=s.pipeline_cpu_percent,
+            alert_percent=s.alert_cpu_percent,
             query_mem_mb=s.report_query_mem_mb,
             query_cpu_s=s.report_query_cpu_s,
         )
@@ -66,6 +83,7 @@ class DataPlatform:
     client: WarehouseClient | None
     warehouse: Warehouse
     registry: ReaderRegistry
+    alert_registry: AlertRegistry
     calendar: BizCalendar
     clock: Callable[[], datetime]
     alerts: Alerts
@@ -89,6 +107,7 @@ class DataPlatform:
         kms: KmsClient | None = None,
         warehouse: Warehouse | None = None,
         registry: ReaderRegistry | None = None,
+        alert_registry: AlertRegistry | None = None,
         reader: SourceReader | None = None,
         clock: Callable[[], datetime] = utcnow,
     ) -> DataPlatform:
@@ -102,11 +121,13 @@ class DataPlatform:
         registry = registry or ReportConnections(
             settings.report_url, provider=settings.provider_code, key=settings.reader_key
         )
+        alert_registry = alert_registry or MonitoringSources(
+            settings.monitoring_url, provider=settings.provider_code, key=settings.alert_key
+        )
+        topics = load_topics()
         calendar = BizCalendar(ZoneInfo(settings.timezone), time.fromisoformat(settings.open_at))
         alerts = Alerts(sessions)
-        catalog = CatalogService(
-            sessions, kms, load_topics(), kms_key=settings.kms_key, reader=reader
-        )
+        catalog = CatalogService(sessions, kms, topics, kms_key=settings.kms_key, reader=reader)
         queue = RunQueue(sessions)
         releases = ReleaseService(sessions, warehouse)
         closed = ClosedTenants(sessions)
@@ -127,6 +148,7 @@ class DataPlatform:
             client=client,
             warehouse=warehouse,
             registry=registry,
+            alert_registry=alert_registry,
             calendar=calendar,
             clock=clock,
             alerts=alerts,
@@ -140,11 +162,14 @@ class DataPlatform:
                 catalog=catalog,
                 warehouse=warehouse,
                 registry=registry,
+                alerts=alert_registry,
+                alert_catalog=lambda: alert_catalog(topics, settings.timezone),
                 closed=closed,
                 address=lambda: ReaderAddress(
                     settings.warehouse_host,
                     settings.warehouse_port,
                     ReaderLimits(settings.reader_connections),
+                    ReaderLimits(settings.alert_connections, ReaderRole.ALERT),
                 ),
             ),
             schedule=schedule,
@@ -157,6 +182,8 @@ class DataPlatform:
         await self.jobs.stop()
         if isinstance(self.registry, ReportConnections):
             await self.registry.aclose()
+        if isinstance(self.alert_registry, MonitoringSources):
+            await self.alert_registry.aclose()
         await self.warehouse.aclose()
         await self.kms.aclose()
 

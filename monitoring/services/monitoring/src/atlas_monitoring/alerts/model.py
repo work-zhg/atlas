@@ -17,7 +17,7 @@ __all__ = ["Alert", "AlertKind"]
 
 class AlertKind(StrEnum):
     BASE = "base"
-    BUSINESS = "business"
+    CUSTOM = "business"
 
 
 class Alert(Timestamps, Base):

@@ -16,6 +16,7 @@ def test_tables_match_the_models() -> None:
             "a0004_channel_bot",
             "a0005_system_alerts",
             "a0006_languages",
+            "a0007_business_alerts",
         )
     )
     built = mock_alembic.run(first).metadata
@@ -29,5 +30,9 @@ def test_tables_match_the_models() -> None:
         for table in ran.metadata.tables.values():
             table.to_metadata(built)
     assert mock_alembic.differences(built, Base.metadata) == []
-    dropped = {args[0] for name, args, _ in mock_alembic.run(first, "downgrade").calls}
+    dropped = {
+        args[0]
+        for step in (first, *later)
+        for _, args, _ in mock_alembic.run(step, "downgrade").calls
+    }
     assert dropped >= set(built.tables) - {"mon_messenger"}

@@ -4,7 +4,7 @@ import { Tag } from "antd";
 import { t } from "@/i18n";
 import type { Alert } from "@/lib/monitoring";
 
-export const KIND: Record<Alert["kind"], string> = { business: t("rule.business"), base: t("channel.systemAlerts") };
+export const KIND: Record<Alert["kind"], string> = { business: t("rule.custom"), base: t("channel.systemAlerts") };
 
 export function AlertTag({ alert }: { alert: Alert }) {
   if (alert.ended_at) return <Tag color="success">{t("alert.resolved")}</Tag>;

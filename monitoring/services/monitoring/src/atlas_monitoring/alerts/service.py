@@ -13,19 +13,11 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from ..configs import ConfigService, Definition
-from ..configs.compile import alert_labels, tree
+from ..configs.compile import tree
 from ..db.session import Sessions
 from ..errors import Conflict, MonitoringError, NotFound
 from ..i18n import t
-from ..metrics import (
-    MetricStore,
-    PrometheusClient,
-    QueryRunner,
-    Row,
-    Snapshot,
-    Source,
-    object_key,
-)
+from ..metrics import PrometheusClient, Row, object_key
 from ..rules import ExpressionError, holds
 from .alertmanager import AlertmanagerClient, Incoming
 from .model import Alert, AlertKind
@@ -34,7 +26,7 @@ __all__ = ["AlertService"]
 
 logger = logging.getLogger(__name__)
 
-BUSINESS_ORIGIN = "business"
+CUSTOM_ORIGIN = "business"
 OPEN_BATCH = 500
 
 
@@ -50,16 +42,12 @@ class AlertService:
         sessions: Sessions,
         *,
         configs: ConfigService,
-        metrics: MetricStore,
-        runner: QueryRunner,
         alertmanager: AlertmanagerClient,
         prometheus: PrometheusClient,
         clock: Callable[[], datetime] = utcnow,
     ) -> None:
         self._sessions = sessions
         self._configs = configs
-        self._metrics = metrics
-        self._runner = runner
         self._alertmanager = alertmanager
         self._prometheus = prometheus
         self._clock = clock
@@ -136,18 +124,16 @@ class AlertService:
             if alert.config_uuid is not None:
                 by_config.setdefault(alert.config_uuid, []).append(alert)
         live = await self._configs.live()
-        metrics = await self._metrics.of([*by_config])
         fresh: dict[UUID, dict[str, float | None]] = {}
-        # 逐个：每条配置是各自的一句 PromQL（SQL 的不用查，结果就在库里）；只看有告警在响的那几条
+        # 逐个：每条配置是各自的一句 PromQL；只看有告警在响的那几条
         for config_uuid, group in by_config.items():
             definition = live.get(config_uuid)
-            metric = metrics.get(config_uuid)
             if definition is None:
                 ended += group
                 continue
-            if definition.source is Source.PROMQL and not warm:
+            if not warm:
                 continue
-            rows = await self._rows(definition, metric.snapshot() if metric else None, now)
+            rows = await self._rows(definition)
             if rows is None:
                 continue
             for alert in group:
@@ -180,18 +166,10 @@ class AlertService:
             return []
         return [a for a in resolved if a.labels not in active]
 
-    async def _rows(
-        self, definition: Definition, snapshot: Snapshot | None, now: datetime
-    ) -> dict[str, Row] | None:
+    async def _rows(self, definition: Definition) -> dict[str, Row] | None:
         dimensions = [d.column for d in definition.dimensions]
-        if definition.source is Source.SQL:
-            if snapshot is None or snapshot.failures or not snapshot.usable(now, 0):
-                return None
-            return {object_key(dimensions, r): r for r in snapshot.rows}
         try:
-            result = await self._runner.run(
-                definition.source, definition.query, value_column=definition.values[0].column
-            )
+            result = await self._prometheus.table(definition.query, definition.values[0].column)
         except MonitoringError as exc:
             logger.warning("「%s」查询失败：%s", definition.name, exc.message)
             return None
@@ -297,7 +275,7 @@ def _recognize(one: Incoming, live: dict[UUID, Definition]) -> _Seen | None:
         "suppressed": one.suppressed,
         "recovery_told": False,
     }
-    if one.labels.get("origin") != BUSINESS_ORIGIN:
+    if one.labels.get("origin") != CUSTOM_ORIGIN:
         key = "\x1f".join(f"{k}={v}" for k, v in sorted(one.labels.items()))
         kind = AlertKind.BASE.value
         blank = {"config_uuid": None, "rule_id": None}
@@ -319,15 +297,14 @@ def _recognize(one: Incoming, live: dict[UUID, Definition]) -> _Seen | None:
     definition, rule_id = live.get(config_uuid), one.labels.get("rule", "")
     if definition is None:
         return None
-    labels = {
-        column: one.labels.get(label, "") for label, column in alert_labels(definition).items()
-    }
-    which = object_key([d.column for d in definition.dimensions], labels)
+    dimensions = [d.column for d in definition.dimensions]
+    labels = {column: one.labels.get(column, "") for column in dimensions}
+    which = object_key(dimensions, labels)
     return _Seen(
-        f"{AlertKind.BUSINESS.value}:{config_uuid}:{rule_id}:{which}",
+        f"{AlertKind.CUSTOM.value}:{config_uuid}:{rule_id}:{which}",
         {
             **common,
-            "kind": AlertKind.BUSINESS.value,
+            "kind": AlertKind.CUSTOM.value,
             "name": definition.name,
             "name_text": None,
             "config_uuid": config_uuid,

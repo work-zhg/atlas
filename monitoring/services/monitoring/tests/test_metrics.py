@@ -1,162 +1,50 @@
 from __future__ import annotations
 
-import datetime as dt
-from decimal import Decimal
-from typing import Any
-
-import pymysql
 import pytest
-from atlas_monitoring.errors import Invalid, Unavailable
-from atlas_monitoring.metrics import MetricSpec
-from atlas_monitoring.metrics.analytics import _translate, check_sql, to_result
-from fakes import World, definition
-from prometheus_client import CollectorRegistry, generate_latest
+from atlas_monitoring.configs import Definition
+from atlas_monitoring.errors import Invalid
+from atlas_monitoring.metrics import QueryResult, ResultColumn, Row
+from fakes import QUERY, A, B, World, definition
 
-SPEC = MetricSpec("…", ("tenant", "model"), ("cost",), 5)
+
+def result(rows: list[Row], *labels: str) -> QueryResult:
+    return QueryResult(
+        [*(ResultColumn(n, False) for n in labels), ResultColumn("v", True)], rows, 1
+    )
+
+
+async def test_labels_become_columns(world: World) -> None:
+    world.counts((A, 120), ({"model": "模型 B"}, 3))
+    found = await world.m.prometheus.table(QUERY, "failures")
+    assert [(c.name, c.numeric) for c in found.columns] == [
+        ("model", False),
+        ("provider", False),
+        ("failures", True),
+    ]
+    assert found.rows[0] == {**A, "failures": 120.0}
+    assert found.rows[1] == {"model": "模型 B", "provider": "", "failures": 3.0}
 
 
 @pytest.mark.parametrize(
-    "sql",
+    ("found", "said"),
     [
-        "SELECT a FROM dw.x",
-        "WITH t AS (SELECT a FROM dw.x) SELECT a FROM t JOIN dw.y USING (a)",
-        "SELECT a FROM dw.x UNION ALL SELECT a FROM dw.y",
-        "SELECT a FROM (SELECT a FROM dw.x) s -- 注释",
+        (result([{"model": "A", "v": 1}], "model"), "缺少字段：provider"),
+        (
+            result([{**A, "node": "n1", "v": 1}], "provider", "model", "node"),
+            "未设置为分组字段或数值字段：node",
+        ),
+        (
+            result([{**A, "v": 1}, {**B, "v": 1}, {**A, "v": 2}], "provider", "model"),
+            "「供应商甲 / 模型 A」返回多行",
+        ),
     ],
 )
-def test_queries_that_may_run(sql: str) -> None:
-    assert set(check_sql(sql, ["dw"])) <= {"dw.x", "dw.y"}
-
-
-@pytest.mark.parametrize(
-    "sql",
-    [
-        "DELETE FROM dw.x",
-        "SELECT 1; SELECT 2",
-        "SELECT a FROM x",
-        "SELECT a FROM ods.x",
-        "SELECT a FROM other.dw.x",
-        "SELECT a FROM dw.x WHERE b IN (SELECT b FROM mysql.user)",
-        "WITH t AS (SELECT a FROM ods.x) SELECT a FROM t",
-        "SELECT 1",
-        "INSERT INTO dw.x SELECT * FROM dw.y",
-        "SELEC a",
-    ],
-)
-def test_queries_that_may_not(sql: str) -> None:
+def test_shape_must_match(found: QueryResult, said: str) -> None:
     with pytest.raises(Invalid) as caught:
-        check_sql(sql, ["dw"])
-    assert caught.value.code == "SQL_NOT_ALLOWED"
-
-
-def test_cells() -> None:
-    big = 2**60 + 1
-    row = (Decimal("1.5"), dt.date(2026, 12, 24), None, b"x", big)
-    result = to_result(["a", "b", "c", "d", "e"], [row], 1, None)
-    assert result.rows == [{"a": 1.5, "b": "2026-12-24", "c": None, "d": "x", "e": str(big)}]
-    assert [c.numeric for c in result.columns] == [True, False, True, False, False]
-    with pytest.raises(Invalid):
-        to_result(["a", "a"], [], 1, None)
-
-
-@pytest.mark.parametrize(
-    ("names", "rows", "said"),
-    [
-        (["tenant", "cost"], [("甲", 1)], "缺少字段：model"),
-        (["tenant", "model", "cost", "calls"], [("甲", "A", 1, 2)], "calls"),
-        (["tenant", "model", "cost"], [("甲", "A", "多")], "不是数字"),
-        (["tenant", "model", "cost"], [("甲", "A", 1), ("甲", "A", 2)], "「甲 / A」返回多行"),
-    ],
-)
-def test_shape_must_match(names: list[str], rows: list[Any], said: str) -> None:
-    with pytest.raises(Invalid) as caught:
-        SPEC.shape(to_result(names, rows, 1, None))
+        found.shape(["provider", "model"], "v")
     assert said in caught.value.message
 
 
-def test_whole_numbers_read_like_ids() -> None:
-    (row,) = SPEC.shape(to_result(["tenant", "model", "cost"], [(7, None, 1)], 1, None))
-    assert row == {"tenant": "7", "model": "", "cost": 1.0}
-
-
-def test_refused_or_unreachable() -> None:
-    assert isinstance(_translate(pymysql.err.OperationalError(2003, "no")), Unavailable)
-    assert isinstance(_translate(ConnectionResetError()), Unavailable)
-    assert isinstance(_translate(pymysql.err.ProgrammingError(1064, "syntax")), Invalid)
-
-
-def exported(world: World) -> str:
-    registry = CollectorRegistry()
-    registry.register(world.m.board)
-    return generate_latest(registry).decode()
-
-
-async def test_collected_numbers_reach_the_metrics_port(world: World) -> None:
-    config = await world.publish(definition())
-    await world.collect()
-    text = exported(world)
-    labels = f'config="{config}",d_model="模型 A",d_tenant_name="企业甲"'
-    assert f"biz_model_cost{{{labels}}} 8030.0" in text
-    assert 'sql_metric_consecutive_failures{name="企业本月模型费用偏高"} 0.0' in text
-
-
-async def test_runs_only_when_due(world: World) -> None:
-    await world.publish(definition())
-    world.analytics.ran.clear()
-    await world.collect()
-    await world.collect()
-    assert len(world.analytics.ran) == 1
-    world.clock.forward(minutes=5)
-    await world.collect()
-    assert len(world.analytics.ran) == 2
-
-
-async def test_failure_keeps_old_numbers_for_a_while(world: World) -> None:
-    config = await world.publish(definition())
-    await world.collect()
-    world.analytics.error = Unavailable("ANALYTICS_STALE", "dw.calls 的数据晚了 9 分钟")
-    world.clock.forward(minutes=5)
-    await world.collect()
-    assert "biz_model_cost{" in exported(world)
-    metric = (await world.m.metrics.of([config]))[config]
-    assert (metric.failures, metric.error) == (1, "dw.calls 的数据晚了 9 分钟")
-    world.clock.forward(minutes=15)
-    await world.collect()
-    assert "biz_model_cost{" not in exported(world)
-    assert "sql_metric_consecutive_failures" in exported(world)
-    world.analytics.error = None
-    world.clock.forward(minutes=5)
-    await world.collect()
-    assert "biz_model_cost{" in exported(world)
-
-
-async def test_unexpected_error_does_not_stop_the_others(world: World) -> None:
-    bad = await world.publish(definition(name="坏的"))
-    good = await world.publish(definition(name="好的"))
-    run = world.analytics.run
-    calls = 0
-
-    async def once(sql: str) -> Any:
-        nonlocal calls
-        calls += 1
-        if calls == 1:
-            raise RuntimeError("意外")
-        return await run(sql)
-
-    world.analytics.run = once  # type: ignore[method-assign]
-    await world.collect()
-    metrics = await world.m.metrics.of([bad, good])
-    assert (metrics[bad].failures, metrics[good].failures) == (1, 0)
-
-
-async def test_total_series_is_capped(world: World) -> None:
-    config = await world.publish(definition())
-    await world.collect()
-    world.m.settings.max_series = 100
-    world.analytics.rows = [(f"企业{i}", "A", i, i) for i in range(60)]
-    world.clock.forward(minutes=5)
-    await world.collect()
-    assert "总上限" in str((await world.m.metrics.of([config]))[config].error)
-    with pytest.raises(Invalid) as caught:
-        await world.publish(definition(name="另一条"))
-    assert caught.value.code == "TOO_MANY_SERIES"
+def test_definitions_saved_before_sql_was_removed_can_be_read() -> None:
+    saved = {**definition().model_dump(mode="json"), "source": "promql", "every_minutes": 5}
+    assert Definition.model_validate(saved) == definition()

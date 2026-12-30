@@ -1,4 +1,5 @@
 from ..alerts import model as _alerts  # noqa: F401
+from ..business import model as _business  # noqa: F401
 from ..configs import model as _configs  # noqa: F401
 from ..metrics import model as _metrics  # noqa: F401
 from ..notify import model as _notify  # noqa: F401

@@ -116,7 +116,6 @@ class Alarm:
         spec = f'{{namespace="{SPACE}", deployment="{TARGET}"}}'
         return {
             "name": self.name,
-            "source": "promql",
             "query": f"max by (deployment) (kube_deployment_spec_replicas{spec})",
             "dimensions": [{"column": "deployment", "name": "程序"}],
             "values": [{"column": "value", "name": "副本数"}],

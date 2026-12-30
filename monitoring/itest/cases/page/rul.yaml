@@ -59,7 +59,6 @@
     - 触发条件里用一个没有的字段: 输入框下面说明哪里不对
     - 接收对象不选渠道就发布: 说明请选择通知渠道
     - 名称和别的规则一样: 说明已存在，填的内容还在
-    - 没配分析库时看数据来源: 「业务数据（SQL）」不能选，写着未配置数据源
   data:
     - monitoring.mon_release 这段时间新增的: {行数: 0}
     - monitoring.mon_config 这条规则: {state: draft, live_version: 空}

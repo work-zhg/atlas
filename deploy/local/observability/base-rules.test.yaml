@@ -194,9 +194,9 @@ tests:
     input_series:
       - {series: 'job_consecutive_failures{job="services", service="agent", exported_job="run.reclaim"}', values: '3x5'}
       - {series: 'job_consecutive_failures{job="services", service="agent", exported_job="events.cleanup"}', values: '2x5'}
-      - {series: 'sql_metric_consecutive_failures{service="monitoring", name="模型费用"}', values: '3x5'}
-      - {series: 'sql_metric_consecutive_failures{service="monitoring", name="额度"}', values: '2x5'}
-      - {series: 'notify_consecutive_failures{service="monitoring", channel="财务组"}', values: '4x5'}
+      - {series: 'business_alert_failing_companies{service="monitoring"}', values: '2x5'}
+      - {series: 'notify_consecutive_failures{service="monitoring", channel="数据库组"}', values: '4x5'}
+      - {series: 'notify_consecutive_failures{service="monitoring", channel="值班"}', values: '2x5'}
     alert_rule_test:
       - alertname: 后台任务连续失败
         eval_time: 1m
@@ -206,16 +206,19 @@ tests:
               title_en: Background job keeps failing,
               summary_en: "Background job run.reclaim of agent failed 3 times in a row",
               description_en: "A background job failed 3 times in a row"}
+      - alertname: 通知渠道发送失败
+        eval_time: 1m
+        exp_alerts:
+          - exp_labels: {severity: warning, service: monitoring, channel: 数据库组}
+            exp_annotations: {summary: 通知渠道「数据库组」已连续 4 次发送失败，发往它的平台告警没有送达, description: "一个平台告警的通知渠道连续 3 次发送失败",
+              title_en: Notification channel failing,
+              summary_en: 'Notification channel "数据库组" failed 4 times in a row. Platform alerts sent to it were not delivered',
+              description_en: "A notification channel for platform alerts failed 3 times in a row"}
       - alertname: 业务告警失灵
         eval_time: 1m
         exp_alerts:
-          - exp_labels: {severity: warning, service: monitoring, name: 模型费用}
-            exp_annotations: {summary: 「模型费用」已连续 3 次失败，相关业务告警可能不会触发或无法发送, description: "一个业务告警的查询或通知渠道连续 3 次失败，相关业务告警可能不会触发或无法发送",
+          - exp_labels: {severity: warning, service: monitoring}
+            exp_annotations: {summary: 2 家企业的业务告警连续 3 次没有算成，超过上限也不会触发, description: "有企业的业务告警连续 3 次没有算成，超过上限也不会触发",
               title_en: Business alerting broken,
-              summary_en: '"模型费用" failed 3 times in a row. Related business alerts may not fire or may not be sent',
-              description_en: "The query of a business alert or a notification channel failed 3 times in a row. Related business alerts may not fire or may not be sent"}
-          - exp_labels: {severity: warning, service: monitoring, channel: 财务组}
-            exp_annotations: {summary: 通知渠道「财务组」已连续 4 次失败，相关业务告警可能不会触发或无法发送, description: "一个业务告警的查询或通知渠道连续 3 次失败，相关业务告警可能不会触发或无法发送",
-              title_en: Business alerting broken,
-              summary_en: 'Notification channel "财务组" failed 4 times in a row. Related business alerts may not fire or may not be sent',
-              description_en: "The query of a business alert or a notification channel failed 3 times in a row. Related business alerts may not fire or may not be sent"}
+              summary_en: "Business alerts of 2 organization(s) could not be checked 3 times in a row. They will not fire even when a limit is exceeded",
+              description_en: "Business alerts of some organizations could not be checked 3 times in a row. They will not fire even when a limit is exceeded"}

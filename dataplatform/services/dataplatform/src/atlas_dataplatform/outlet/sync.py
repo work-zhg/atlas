@@ -24,6 +24,7 @@ class OutletSync(Job):
         self._clock = clock
 
     async def execute(self, ctx: JobContext, params: NoParams) -> None:
+        await self._outlets.publish_alerts()
         await self._outlets.reconcile(PAGE)
         gone = await self._outlets.closed.to_sweep(self._clock() - SWEEP_AFTER, PAGE)
         # 逐个：刚关闭的企业，平时没有

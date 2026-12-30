@@ -12,17 +12,3 @@
   data:
     - monitoring.mon_config 这两条规则: {行数: 2, state: on}
     - monitoring.mon_release 这两条规则: {行数: 2, status: live}
-- id: RUL-A02
-  title: 用 SQL 读不该读的表
-  p: P0
-  round: 2
-  kind: 反向
-  goal: 只能查开放给告警的库，而且只能查
-  who: 监控负责人
-  given: 已经配好分析库。现在线上还没配，配好以后再跑；没配时下面每一步都是 409 SQL_CLOSED
-  steps:
-    - POST /opscenter/api/systems/{system}/proxy/{path} 试运行，查没开放的库: 422 SQL_NOT_ALLOWED，写着能查哪几个库
-    - POST /opscenter/api/systems/{system}/proxy/{path} 试运行，写一条 DELETE: 422 SQL_NOT_ALLOWED
-    - POST /opscenter/api/systems/{system}/proxy/{path} 试运行，两条查询连着写: 422 SQL_NOT_ALLOWED
-    - POST /opscenter/api/systems/{system}/proxy/{path} 试运行，从函数里读外部文件: 422 SQL_NOT_ALLOWED
-  data: 不写数据库

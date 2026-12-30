@@ -10,6 +10,7 @@
   "nav.alerts": "告警列表",
   "nav.apps": "应用管理",
   "nav.audit": "操作审计",
+  "nav.businessAlerts": "业务告警",
   "nav.channels": "通知渠道",
   "nav.dataRuns": "数据任务",
   "nav.jobs": "系统任务",

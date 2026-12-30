@@ -33,353 +33,185 @@
   "description": "组件图见 component-server.html，方案见 observability-design.html",
   "component": "指标",
   "package": "atlas_monitoring.metrics",
-  "overview": "把 SQL 查出来的数变成 Prometheus 能取的指标。每条启用的 SQL 配置在 mon_metric 里有一行，到点了哪个副本领到就由哪个副本查。\n\n结果存回库里，每个副本都从库里读出来放到自己的指标端口上，所以 Prometheus 问到哪个副本都一样。\n\nPromQL 的配置不经过这里：Prometheus 自己就有数，这里只替试运行去问一次。",
+  "overview": "平台告警的数只有一个来源：指标库 Prometheus。试运行、核对恢复、确认换上了哪一版规则，都从这里去问它。\n\n以前还能写 SQL 查分析库，由本服务查好放在指标端口上。这条路在业务告警按企业分开以后去掉了：一段 SQL 能查到所有企业的数，没法分给企业用。业务告警怎么取数见 code-business.html。",
   "elements": [
     {
-      "id": "jobs",
+      "id": "cfg",
       "kind": "class",
-      "name": "JobScheduler",
+      "name": "ConfigService",
       "at": [
-        -1.0,
-        -1.5
+        -1.7,
+        -1.2
       ],
-      "source": "atlas_jobs",
+      "source": "告警配置",
       "external": true,
       "methods": [
         [
           "+",
-          "按间隔叫醒"
+          "试运行"
         ]
       ]
     },
     {
-      "id": "job",
+      "id": "rel",
       "kind": "class",
-      "name": "CollectJob",
+      "name": "ReleaseService",
       "at": [
-        -1.0,
-        0.2
+        0,
+        -1.2
       ],
-      "stereotype": "应用服务",
+      "source": "下发",
+      "external": true,
       "methods": [
         [
           "+",
-          "execute()"
+          "现在是哪一版"
         ]
-      ],
-      "responsibility": "到点的领走、先看数据旧不旧、跑 SQL、记结果；再把全部结果摆到指标端口上。"
+      ]
     },
     {
-      "id": "store",
+      "id": "al",
       "kind": "class",
-      "name": "MetricStore",
+      "name": "AlertService",
       "at": [
-        -1.0,
-        2.2
+        1.7,
+        -1.2
       ],
-      "stereotype": "仓储",
+      "source": "告警",
+      "external": true,
       "methods": [
         [
           "+",
-          "enable(…) · disable(…)"
-        ],
-        [
-          "+",
-          "claim(now) -> list[Metric]"
-        ],
-        [
-          "+",
-          "succeed(metric, result, rows)"
-        ],
-        [
-          "+",
-          "fail(metric, error)"
-        ],
-        [
-          "+",
-          "snapshots() -> list[Snapshot]"
-        ],
-        [
-          "+",
-          "series_of_others(config_uuid)"
+          "核对恢复"
         ]
-      ],
-      "responsibility": "读写 mon_metric。领活用行锁跳过别人领走的，领走时写上最晚到几点算它死了。"
-    },
-    {
-      "id": "m",
-      "kind": "class",
-      "name": "Metric",
-      "at": [
-        -1.0,
-        4.1
-      ],
-      "stereotype": "聚合根",
-      "source": "metrics/model.py",
-      "attributes": [
-        [
-          "+",
-          "config_uuid · version"
-        ],
-        [
-          "+",
-          "next_run_at · running_until"
-        ],
-        [
-          "+",
-          "ok_at · failures · rows"
-        ]
-      ],
-      "methods": [
-        [
-          "+",
-          "snapshot() -> Snapshot"
-        ]
-      ],
-      "responsibility": "一条 SQL 指标：跑的是哪一版、下次什么时候、最近一次的结果、连着几次没成。"
-    },
-    {
-      "id": "board",
-      "kind": "class",
-      "name": "SnapshotBoard",
-      "at": [
-        -2.8,
-        0.2
-      ],
-      "stereotype": "对外接口",
-      "methods": [
-        [
-          "+",
-          "replace(snapshots)"
-        ],
-        [
-          "+",
-          "collect()"
-        ]
-      ],
-      "responsibility": "Prometheus 来取时，把每一行每一个值变成一条时间序列。"
-    },
-    {
-      "id": "snap",
-      "kind": "class",
-      "name": "Snapshot",
-      "at": [
-        -2.8,
-        2.2
-      ],
-      "stereotype": "值对象",
-      "attributes": [
-        [
-          "+",
-          "spec · ok_at"
-        ],
-        [
-          "+",
-          "failures · rows"
-        ]
-      ],
-      "methods": [
-        [
-          "+",
-          "usable(now, stale_runs) -> bool"
-        ]
-      ],
-      "responsibility": "一次跑成的结果。能不能接着用由它判断：断了最多顶 3 次。"
-    },
-    {
-      "id": "run",
-      "kind": "class",
-      "name": "QueryRunner",
-      "at": [
-        1.3,
-        0.2
-      ],
-      "stereotype": "应用服务",
-      "methods": [
-        [
-          "+",
-          "run(source, query, …) -> QueryResult"
-        ]
-      ],
-      "responsibility": "试运行、核对恢复时去查一次；SQL 和 PromQL 一个入口。"
-    },
-    {
-      "id": "db",
-      "kind": "interface",
-      "name": "AnalyticsDb",
-      "at": [
-        1.3,
-        2.0
-      ],
-      "stereotype": "防腐层",
-      "methods": [
-        [
-          "+",
-          "run(sql) -> QueryResult"
-        ]
-      ],
-      "responsibility": "只读查分析库。测试里换成假的。"
-    },
-    {
-      "id": "sr",
-      "kind": "class",
-      "name": "StarRocksDb",
-      "at": [
-        1.3,
-        3.4
-      ],
-      "stereotype": "防腐层",
-      "methods": [
-        [
-          "+",
-          "run(sql) -> QueryResult"
-        ]
-      ],
-      "responsibility": "连 StarRocks：限时间、限行数、只读账号。连不上和写错了分开报。"
-    },
-    {
-      "id": "chk",
-      "kind": "function",
-      "name": "check_sql",
-      "at": [
-        2.9,
-        3.4
-      ],
-      "stereotype": "领域服务",
-      "methods": [
-        [
-          "+",
-          "check_sql(sql, schemas) -> list[表]"
-        ]
-      ],
-      "responsibility": "只许一条 SELECT，只许查开放的库。返回用到了哪些表，好去看它们的数据到几点。"
+      ]
     },
     {
       "id": "prom",
       "kind": "class",
       "name": "PrometheusClient",
       "at": [
-        2.9,
-        2.0
+        0,
+        0.6
       ],
       "stereotype": "防腐层",
       "methods": [
         [
           "+",
-          "instant(query) · matrix(…)"
+          "table(query, value) -> QueryResult"
+        ],
+        [
+          "+",
+          "matrix(…)  # 过去 7 天"
         ],
         [
           "+",
           "rule_groups() -> list[RuleGroup]"
+        ],
+        [
+          "+",
+          "active_alerts() · warmed_up(now)"
         ]
       ],
-      "responsibility": "PromQL 查现在、查一段，问加载了哪些规则。"
+      "responsibility": "PromQL 查现在、查一段；问加载了哪些规则、正在触发哪些；刚重启不到 5 分钟的不信它说的「没有」。"
+    },
+    {
+      "id": "res",
+      "kind": "class",
+      "name": "QueryResult",
+      "at": [
+        -1.2,
+        2.4
+      ],
+      "stereotype": "值对象",
+      "attributes": [
+        [
+          "+",
+          "columns · rows · elapsed_ms"
+        ]
+      ],
+      "methods": [
+        [
+          "+",
+          "shape(dimensions, value) -> list[Row]"
+        ]
+      ],
+      "responsibility": "一次查询的结果。返回的列和配置里登记的对不上、同一个对象出现两行，都算不合格。"
+    },
+    {
+      "id": "grp",
+      "kind": "class",
+      "name": "RuleGroup",
+      "at": [
+        1.2,
+        2.4
+      ],
+      "stereotype": "值对象",
+      "attributes": [
+        [
+          "+",
+          "name · rules"
+        ]
+      ],
+      "responsibility": "Prometheus 现在加载着的一组规则。"
     }
   ],
   "relationships": [
     {
-      "from": "jobs",
-      "to": "job",
-      "description": "每 10 秒叫醒"
-    },
-    {
-      "from": "job",
-      "to": "store",
-      "description": "领活、记结果"
-    },
-    {
-      "from": "job",
-      "to": "board",
-      "description": "摆出最新的"
-    },
-    {
-      "from": "job",
-      "to": "db",
-      "description": "查数",
-      "labelAt": 0.4
-    },
-    {
-      "from": "store",
-      "to": "m",
-      "description": "存取"
-    },
-    {
-      "from": "m",
-      "to": "snap",
-      "description": "取出结果",
-      "labelAt": 0.5
-    },
-    {
-      "from": "board",
-      "to": "snap",
-      "type": "aggregation",
-      "description": "摆的是",
-      "multiplicity": "0..*"
-    },
-    {
-      "from": "run",
-      "to": "db",
-      "description": "SQL"
-    },
-    {
-      "from": "run",
+      "from": "cfg",
       "to": "prom",
-      "description": "PromQL"
+      "description": "查一次、重算 7 天"
     },
     {
-      "from": "sr",
-      "to": "db",
-      "type": "implements"
+      "from": "rel",
+      "to": "prom",
+      "description": "问加载的是哪一版"
     },
     {
-      "from": "sr",
-      "to": "chk",
-      "description": "先查写法"
+      "from": "al",
+      "to": "prom",
+      "description": "再查一次"
+    },
+    {
+      "from": "prom",
+      "to": "res",
+      "description": "返回"
+    },
+    {
+      "from": "prom",
+      "to": "grp",
+      "description": "返回"
     }
   ],
   "capabilities": [
     {
-      "name": "到点查数",
-      "entry": "CollectJob.execute",
-      "callers": "定时任务，每个副本都跑",
-      "description": "数据晚了太久算没跑成；行数、时间序列超了也算"
-    },
-    {
-      "name": "给 Prometheus 取",
-      "entry": "SnapshotBoard.collect",
-      "callers": "指标端口",
-      "description": "指标名 biz_<列>，标签有 config 和 d_<维度>"
-    },
-    {
       "name": "查一次",
-      "entry": "QueryRunner.run",
-      "callers": "试运行、下发、告警",
-      "description": "同步返回结果，不存"
+      "entry": "PrometheusClient.table",
+      "callers": "试运行、核对恢复",
+      "description": "同步返回，不存"
+    },
+    {
+      "name": "问换上了没有",
+      "entry": "PrometheusClient.rule_groups",
+      "callers": "下发",
+      "description": "规则组里有一条记着版本号"
     }
   ],
   "decisions": [
     {
-      "decision": "结果存在库里，不只放内存",
-      "reason": "两个副本各查各的，数会对不上；重启以后也要马上有数可取，不然规则会以为恢复了。"
+      "decision": "平台告警只认 PromQL",
+      "reason": "平台坏没坏的数都在指标库里；业务上的数归业务告警，查分析库时每家企业用自己的账号。"
     },
     {
-      "decision": "领活靠行锁加租约，不选主",
-      "reason": "哪个副本都能领，一条只有一个副本在查。查到一半死了，租约到了别的副本接着查。"
-    },
-    {
-      "decision": "查完要核对版本号",
-      "reason": "查到一半发布了新的一版，旧 SQL 的结果不能写进新版本里。"
-    },
-    {
-      "decision": "断了顶 3 次就撤掉",
-      "reason": "一直拿旧数，费用早超了这里还显示没超；一断就撤，又会误报恢复。"
+      "decision": "mon_metric 这一版先不删",
+      "reason": "部署时新旧两个版本会同时跑一会儿，旧的还在写它。下一版删。"
     }
   ],
   "schemaNote": "主键约定：id 是自增主键，只在库内用；xxx_uuid 是逻辑主键，接口和表间引用都用它。表间不建外键约束，连线是逻辑引用，由代码维护。",
   "tables": [
     {
       "name": "mon_metric",
-      "description": "一条启用的 SQL 指标（聚合根 Metric）。停用就删掉。",
+      "description": "以前 SQL 指标的结果。代码不再读写，下一版删。",
       "at": [
         0,
         0

@@ -25,3 +25,12 @@ async def world() -> AsyncIterator[Any]:
     yield w
     await w.m.aclose()
     await engine.dispose()
+
+
+@pytest.fixture
+async def city(world: Any) -> AsyncIterator[Any]:
+    from business_kit import City
+
+    c = await City.build(world)
+    yield c
+    await c.aclose()

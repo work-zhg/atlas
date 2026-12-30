@@ -12,35 +12,17 @@ from sqlalchemy.exc import IntegrityError
 from ..db.session import Sessions
 from ..errors import Conflict, Invalid, NotFound
 from ..i18n import t
-from ..metrics import (
-    MetricSpec,
-    MetricStore,
-    PrometheusClient,
-    QueryResult,
-    QueryRunner,
-    Row,
-    Source,
-)
+from ..metrics import PrometheusClient, QueryResult, Row
 from ..rules import ExpressionError, holds
-from ..settings import MonitoringSettings
 from .compile import alert_expression, condition_text, tree
 from .definition import Definition, Level, Problem, Rule, problems, routes_for
 from .message import Firing, Message, compose
 from .model import Config, ConfigState, ConfigVersion
 
-__all__ = ["ConfigService", "Preview", "RoutePreview", "RulePreview", "spec_of"]
+__all__ = ["ConfigService", "Preview", "RoutePreview", "RulePreview"]
 
 BACKTEST = timedelta(days=7)
 BACKTEST_STEP_S = 300
-
-
-def spec_of(definition: Definition) -> MetricSpec:
-    return MetricSpec(
-        definition.query,
-        tuple(d.column for d in definition.dimensions),
-        tuple(v.column for v in definition.values),
-        definition.every_minutes,
-    )
 
 
 @dataclass(frozen=True)
@@ -66,22 +48,12 @@ class Preview:
     problems: list[Problem]
     rules: list[RulePreview]
     routes: list[RoutePreview]
-    series: int
-    series_of_others: int
 
 
 class ConfigService:
-    def __init__(
-        self,
-        sessions: Sessions,
-        runner: QueryRunner,
-        metrics: MetricStore,
-        settings: MonitoringSettings,
-    ) -> None:
+    def __init__(self, sessions: Sessions, prometheus: PrometheusClient) -> None:
         self._sessions = sessions
-        self._runner = runner
-        self._metrics = metrics
-        self._settings = settings
+        self._prometheus = prometheus
 
     async def page(self, *, search: str, offset: int, limit: int) -> tuple[list[Config], int]:
         stmt = select(Config)
@@ -211,24 +183,21 @@ class ConfigService:
     ) -> Preview:
         found = problems(definition, channels)
         value = definition.values[0].column if definition.values else "value"
-        result = await self._runner.run(definition.source, definition.query, value_column=value)
+        result = await self._prometheus.table(definition.query, value)
         rows: list[Row] = []
-        if result.rows or definition.source is Source.SQL:
+        if result.rows:
             try:
-                rows = spec_of(definition).shape(result)
+                rows = result.shape([d.column for d in definition.dimensions], value)
             except Invalid as exc:
                 found.append(Problem("query", exc.message))
         rules = [self._try_rule(definition, rule, rows) for rule in definition.rules]
-        if backtest and definition.source is Source.PROMQL and not found:
+        if backtest and not found:
             rules = await self._backtest(definition, rules)
-        sql = definition.source is Source.SQL
         return Preview(
             result=result,
             problems=found,
             rules=rules,
             routes=self._deliveries(definition, rules, rows),
-            series=len(rows) * len(definition.values) if sql else 0,
-            series_of_others=await self._metrics.series_of_others(None) if sql else 0,
         )
 
     @staticmethod
@@ -244,13 +213,12 @@ class ConfigService:
     async def _backtest(
         self, definition: Definition, rules: list[RulePreview]
     ) -> list[RulePreview]:
-        prometheus: PrometheusClient = self._runner.prometheus
         end = utcnow()
         done: list[RulePreview] = []
         # 逐个：每条规则是各自的一句 PromQL；一条配置最多 20 条，多半一两条
         for rule, shown in zip(definition.rules, rules, strict=True):
-            series = await prometheus.matrix(
-                alert_expression(definition, rule, UUID(int=0)),
+            series = await self._prometheus.matrix(
+                alert_expression(definition, rule),
                 start=end - BACKTEST,
                 end=end,
                 step_s=BACKTEST_STEP_S,

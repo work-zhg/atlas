@@ -642,7 +642,8 @@ def test_data_platform_is_registered_after_report() -> None:
     settings.dataplatform_url = "http://dp:8140"
     codes = [e.code for e in registry.with_capability(Capability.LIFECYCLE)]
     assert codes.index("dataplatform") > codes.index("report")
-    assert entry.after == ("report",)
+    assert entry.after == ("report", "monitoring")
+    assert registry.order.for_create(["dataplatform", "report"]) == ["report", "dataplatform"]
     assert proxy_rule(entry, "GET", "/pipeline/overview")
     assert proxy_rule(entry, "POST", "/pipeline/runs/x/rerun")
     assert not proxy_rule(entry, "DELETE", "/pipeline/batches/x")
@@ -661,13 +662,17 @@ def test_monitoring_is_optional_and_only_owners_change_what_it_queries() -> None
     settings = OpsSettings(database_url=mock_pg.URL)
     registry = system_registry(settings)
     entry = registry.get("monitoring")
-    assert entry is not None and not entry.has(Capability.LIFECYCLE)
+    assert entry is not None and entry.has(Capability.LIFECYCLE)
     assert not registry.with_capability(Capability.ALERTING)
+    assert "monitoring" not in [e.code for e in registry.with_capability(Capability.LIFECYCLE)]
     settings.monitoring_url = "http://monitoring:8150"
+    opened = registry.order.for_create(["dataplatform", "monitoring", "report"])
+    assert opened == ["report", "monitoring", "dataplatform"], "数据平台要往它们两个那里登记账号"
     assert [e.code for e in registry.with_capability(Capability.ALERTING)] == ["monitoring"]
 
     on_duty = [
         ("GET", "/monitoring/configs"),
+        ("GET", "/monitoring/business/usage"),
         ("POST", "/monitoring/alerts/silence"),
         ("POST", "/monitoring/messages/x/retry"),
     ]
@@ -676,7 +681,6 @@ def test_monitoring_is_optional_and_only_owners_change_what_it_queries() -> None
         ("PUT", "/monitoring/configs/x"),
         ("POST", "/monitoring/configs/x/publish"),
         ("DELETE", "/monitoring/channels/x"),
-        ("PUT", "/monitoring/messengers/dingtalk"),
         ("POST", "/monitoring/preview"),
         ("POST", "/monitoring/check"),
     ]

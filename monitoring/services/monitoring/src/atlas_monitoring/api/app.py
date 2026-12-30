@@ -3,17 +3,17 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from atlas_appconfig import ConfigRoutes, ConfigScope
-from atlas_jobs import JobRoutes
 from atlas_lifecycle import Drain
-from atlas_opsapi import PREFIX, OpsGuard
-from atlas_opsapi.job_board import DatabaseJobBoard
+from atlas_opsapi import PREFIX, OpsGuard, OpsRoutes
 from atlas_servicekit import ServiceParams, install, watch_jobs
+from atlas_tenancy import TenantIsolation
 from fastapi import APIRouter, FastAPI
 
 from ..errors import CATALOG
+from ..ops import MonitoringTenantLifecycle
 from ..settings import MonitoringSettings, get_settings
 from ..wiring import Monitoring
+from . import business
 from .alerts import AlertRoutes
 from .channels import ChannelRoutes
 from .configs import ConfigureRoutes
@@ -51,18 +51,26 @@ def create_app(
     drain.mount(app)
 
     guard = OpsGuard(settings.ops_api_key.get_secret_value() if settings.ops_api_key else None)
-    ops = APIRouter(prefix=PREFIX, tags=["ops"])
-    ops.include_router(
-        ConfigRoutes(m.config, guard, scope=ConfigScope.SYSTEM, prefix="/configs").router
-    )
-    m.jobs.share(DatabaseJobBoard(m.sessions))
-    ops.include_router(JobRoutes(m.jobs, guard, prefix="/jobs").router)
     app.state.ops_guard = guard
+    app.state.business = m.business
+    OpsRoutes.mount(app, guard, MonitoringTenantLifecycle(m.sessions), config=m.config, jobs=m.jobs)
+    ops = APIRouter(prefix=PREFIX, tags=["ops"])
     ops.include_router(ConfigureRoutes(m).router)
     ops.include_router(AlertRoutes(m).router)
     ops.include_router(ChannelRoutes(m).router)
+    ops.include_router(business.UsageRoutes(m.business).router)
     app.include_router(ops)
     app.include_router(AlertHook(m.alerts, settings.alert_token).router)
+    app.include_router(business.ProvidedRoutes(m.business).router)
+    for routes in (
+        business.CatalogRoutes,
+        business.RuleRoutes,
+        business.AlertRoutes,
+        business.ChannelRoutes,
+        business.OutlineRoutes,
+    ):
+        app.include_router(routes(m.business).router)
 
     install(app, catalog=CATALOG)
+    app.add_middleware(TenantIsolation)
     return app

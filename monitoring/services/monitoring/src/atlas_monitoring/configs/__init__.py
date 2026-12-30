@@ -11,11 +11,20 @@ from .definition import (
     Value,
     routes_for,
 )
-from .message import Firing, Message, SystemFiring, compose, compose_system, split_link
+from .message import (
+    LEVEL_TITLES,
+    Firing,
+    Message,
+    SystemFiring,
+    compose,
+    compose_system,
+    split_link,
+)
 from .model import Config, ConfigState, ConfigVersion
 from .service import ConfigService, Preview, RulePreview
 
 __all__ = [
+    "LEVEL_TITLES",
     "Config",
     "ConfigService",
     "ConfigState",

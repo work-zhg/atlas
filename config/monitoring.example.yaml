@@ -41,13 +41,11 @@ database_url: "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_monitoring"
 # Alertmanager 转告警时带的令牌（它那边写在 webhook 的 authorization 里）。空 = 不收
 # alert_token:
 
-# 分析库的只读账号：只看得到开放给告警的表，算力单独一份
-# analytics_user:
-
-# analytics_password:
-
 # 运维群机器人的地址：固定的那个渠道，没对上路由的都发到这里
 # ops_bot_url:
 
 # 发邮件用的口令；不要口令的邮件服务器不配
 # smtp_password:
+
+# 按企业登记数据进来的系统：系统编码 → 它签名用的密钥。现在只有数据平台。空 = 没有业务告警
+# provider_keys: {}

@@ -37,3 +37,6 @@ database_url: "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_dataplatfor
 
 # 往报表平台登记连接的签名密钥：只能登记、撤销，和运营接口的不是同一把
 # reader_key:
+
+# 往监控告警登记告警账号、推指标目录的签名密钥，和上面那把不是同一把
+# alert_key:

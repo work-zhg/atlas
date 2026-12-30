@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import time
 from pathlib import Path
@@ -14,7 +14,15 @@ from atlas_dataexport import split_comment
 from ..warehouse import Span
 from .model import Column, Layer
 
-__all__ = ["TopicDef", "Topics", "TotalRule", "TransformFile", "load_topics", "parse"]
+__all__ = [
+    "AlertMarks",
+    "TopicDef",
+    "Topics",
+    "TotalRule",
+    "TransformFile",
+    "load_topics",
+    "parse",
+]
 
 TOPICS_DIR = Path(__file__).resolve().parent.parent / "topics"
 
@@ -27,6 +35,12 @@ class TotalRule:
     column: str
     upstream: str
     upstream_column: str | None
+
+
+@dataclass(frozen=True)
+class AlertMarks:
+    metrics: Mapping[str, dict[str, Any]]
+    dimensions: Mapping[str, dict[str, str]]
 
 
 @dataclass(frozen=True)
@@ -44,6 +58,7 @@ class TransformFile:
     totals: tuple[TotalRule, ...]
     retention_months: int | None
     thin_after_days: int | None
+    alerts: AlertMarks | None
     sql: str
 
     @property
@@ -76,6 +91,25 @@ def _total(column: str, rule: dict[str, str]) -> TotalRule:
     return TotalRule(column, rule["table"], rule.get("column"))
 
 
+def _alerts(code: str, head: dict[str, Any], names: Iterable[str]) -> AlertMarks | None:
+    marks = head.get("alerts")
+    if not marks:
+        return None
+    if not head.get("publish"):
+        raise ValueError(f"{code}：没有发布给企业的表不能用来告警")
+    metrics, dimensions = marks["metrics"], marks["dimensions"]
+    used = {c for d in dimensions.values() for c in (d["id"], d["name"])}
+    for metric in metrics.values():
+        gap = metric.get("gap") or {}
+        used |= {*metric["add"], *metric.get("subtract", ()), *metric.get("per", ())}
+        used |= {*gap.get("happened", ())}
+        if gap and gap["dimension"] not in dimensions:
+            raise ValueError(f"{code}：告警用的分组 {gap['dimension']} 没有写")
+    if lost := used - {*names}:
+        raise ValueError(f"{code}：告警用的列不在表里 {sorted(lost)}")
+    return AlertMarks(metrics, dimensions)
+
+
 def parse(code: str, text: str, *, topic: str | None) -> TransformFile:
     m = _FILE.match(text)
     if m is None:
@@ -83,7 +117,7 @@ def parse(code: str, text: str, *, topic: str | None) -> TransformFile:
     head: dict[str, Any] = yaml.safe_load(m["head"]) or {}
     known = {
         "title", "description", "layer", "publish", "whole_table_by", "primary_key", "columns",
-        "totals", "retention_months", "snapshot",
+        "totals", "retention_months", "snapshot", "alerts",
     }  # fmt: skip
     unknown = set(head) - known
     if unknown:
@@ -111,6 +145,7 @@ def parse(code: str, text: str, *, topic: str | None) -> TransformFile:
         totals=tuple(_total(c, r) for c, r in (head.get("totals") or {}).items()),
         retention_months=head.get("retention_months"),
         thin_after_days=SNAPSHOT_THIN_AFTER_DAYS if head.get("snapshot") else None,
+        alerts=_alerts(code, head, names),
         sql=m["sql"].strip().rstrip(";").strip(),
     )
 

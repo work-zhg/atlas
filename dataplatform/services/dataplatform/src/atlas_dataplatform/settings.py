@@ -40,12 +40,14 @@ class PlatformSettings(ServiceSettings):
     ops_api_key: SecretStr | None = None
     #: 往报表平台登记连接的签名密钥：只能登记、撤销，和运营接口的不是同一把
     reader_key: SecretStr | None = None
+    #: 往监控告警登记告警账号、推指标目录的签名密钥，和上面那把不是同一把
+    alert_key: SecretStr | None = None
 
     #: 调 KMS 时的调用方编码
     kms_caller: str = code_default("dataplatform")
     #: 业务库只读账号、分析库平台账号的密码（deploy/local/kms-keys.json 建）
     kms_key: str = code_default("dataplatform.account-password")
-    #: 本平台在报表平台里的提供方编码
+    #: 本平台在报表平台、监控告警里的提供方编码
     provider_code: str = code_default("dataplatform")
 
     kms_url: str = param(
@@ -59,6 +61,12 @@ class PlatformSettings(ServiceSettings):
         name="report.base_url",
         restart=True,
         description=t("params.reportUrl"),
+    )
+    monitoring_url: str = param(
+        "",
+        name="monitoring.base_url",
+        restart=True,
+        description=t("params.monitoringUrl"),
     )
 
     warehouse_host: str = param(
@@ -86,6 +94,13 @@ class PlatformSettings(ServiceSettings):
         le=100,
         description=t("params.transformWeight"),
     )
+    alert_cpu_percent: int = param(
+        10,
+        name="warehouse.alert_cpu_percent",
+        ge=1,
+        le=100,
+        description=t("params.alertWeight"),
+    )
     report_query_mem_mb: int = param(
         1024,
         name="warehouse.report_query_mem_mb",
@@ -103,6 +118,12 @@ class PlatformSettings(ServiceSettings):
         name="outlet.max_connections",
         ge=1,
         description=t("params.readerConnections"),
+    )
+    alert_connections: int = param(
+        5,
+        name="outlet.alert_max_connections",
+        ge=1,
+        description=t("params.alertConnections"),
     )
 
     timezone: Annotated[str, AfterValidator(_known_timezone)] = param(

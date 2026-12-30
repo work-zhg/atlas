@@ -33,7 +33,7 @@
   "description": "组件图见 component-server.html，方案见 observability-design.html",
   "component": "告警",
   "package": "atlas_monitoring.alerts",
-  "overview": "记下每一次触发：从超了开始，到亲眼看到数回来才算结束。\n\nAlertmanager 转来的只当线索。它说「恢复了」，可能是真的回来了，也可能是数断了、服务停过；所以先记着，核对过最新的数再结束。\n\n基础告警也抄一份：留着以后翻，也给选了接收系统告警的渠道发通知。",
+  "overview": "记下每一次触发：从超了开始，到亲眼看到数回来才算结束。\n\nAlertmanager 转来的只当线索。它说「恢复了」，可能是真的回来了，也可能是数断了、服务停过；所以先记着，核对过最新的数再结束。\n\n系统告警也抄一份：留着以后翻，也给选了接收系统告警的渠道发通知。",
   "elements": [
     {
       "id": "hook",
@@ -197,7 +197,7 @@
           "silence(…) · unsilence(…)"
         ]
       ],
-      "responsibility": "问正在触发的；基础告警的静默放在 Alertmanager 上。"
+      "responsibility": "问正在触发的；系统告警的静默放在 Alertmanager 上。"
     },
     {
       "id": "cfg",
@@ -219,7 +219,7 @@
     {
       "id": "m",
       "kind": "class",
-      "name": "MetricStore · QueryRunner",
+      "name": "PrometheusClient",
       "at": [
         2.4,
         4.3
@@ -229,11 +229,11 @@
       "methods": [
         [
           "+",
-          "of(config_uuids)  # 最近的结果"
+          "table(query, value)  # 再查一次"
         ],
         [
           "+",
-          "run(…)  # PromQL 再查一次"
+          "warmed_up(now)  # 刚起来的不信"
         ]
       ]
     }
@@ -328,8 +328,8 @@
       "reason": "服务停着的时候会漏；静默着的恢复了，Alertmanager 也不会转来。"
     },
     {
-      "decision": "业务告警的静默记在自己库里",
-      "reason": "业务告警由本服务通知，不发就行，不用去 Alertmanager 上绕一圈；基础告警由它发，只能放在它那里。"
+      "decision": "自定义告警的静默记在自己库里",
+      "reason": "自定义告警由本服务通知，不发就行，不用去 Alertmanager 上绕一圈；系统告警由它发，只能放在它那里。"
     }
   ],
   "schemaNote": "主键约定：id 是自增主键，只在库内用；xxx_uuid 是逻辑主键，接口和表间引用都用它。表间不建外键约束，连线是逻辑引用，由代码维护。",
@@ -375,18 +375,18 @@
           "name": "config_uuid",
           "type": "uuid",
           "nullable": true,
-          "description": "业务告警：哪条配置；基础告警没有"
+          "description": "自定义告警：哪条配置；系统告警没有"
         },
         {
           "name": "rule_id",
           "type": "text",
           "nullable": true,
-          "description": "业务告警：哪条规则"
+          "description": "自定义告警：哪条规则"
         },
         {
           "name": "labels",
           "type": "jsonb",
-          "description": "对象：业务告警是维度的列名 → 取值，基础告警是 Alertmanager 给的全部标签"
+          "description": "对象：自定义告警是维度的列名 → 取值，系统告警是 Alertmanager 给的全部标签"
         },
         {
           "name": "values",
@@ -396,7 +396,7 @@
         {
           "name": "summary",
           "type": "text",
-          "description": "基础告警自带的说明"
+          "description": "系统告警自带的说明"
         },
         {
           "name": "summary_text",
@@ -450,12 +450,12 @@
           "name": "silence_id",
           "type": "text",
           "nullable": true,
-          "description": "基础告警的静默在 Alertmanager 上，这是它的编号"
+          "description": "系统告警的静默在 Alertmanager 上，这是它的编号"
         },
         {
           "name": "suppressed",
           "type": "boolean",
-          "description": "Alertmanager 正压着它（起因已经在响，或静默了）：基础告警压着时不通知"
+          "description": "Alertmanager 正压着它（起因已经在响，或静默了）：系统告警压着时不通知"
         },
         {
           "name": "recovery_told",

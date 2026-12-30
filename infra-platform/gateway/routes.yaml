@@ -128,6 +128,14 @@ services:
       - {subpath: /v1/}
   - {name: report-ui, kind: ui}
 
+  # ── 监控告警（c4-model/monitoring/container.html）：企业的业务告警只有 /v1/。平台告警在运营中心里（/ops/v1），
+  #    Alertmanager 的 /internal/ 只在集群内，都不在网关上
+  - name: monitoring
+    kind: api
+    routes:
+      - {subpath: /v1/}
+  - {name: monitoring-ui, kind: ui}
+
   # ── 消息服务（c4-model/message/container.html）：页面用的只有 /v1/。接入系统在集群内直接调它，不走网关
   - name: message
     kind: api

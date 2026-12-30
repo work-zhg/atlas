@@ -1,0 +1,197 @@
+# 在对话里配业务告警：把监控告警「按名称读写」的接口在 MCP 网关登记成平台服务（REST 转换）。
+#
+#   python -m atlas_mcpgateway service --platform add --file - < 本文件
+#
+# ★ 设计见 agent-platform/doc/design/monitoring-tenant-design.html 第 12 节：技能管「怎么问、怎么定」，
+#   工具管「怎么办」，规则、权限、上限只在监控告警里有一份，和页面用的是同一套。
+#   智能体启用「业务告警」技能（monitoring/skill）就自动带上这八个工具，哪个技能带哪个平台服务是
+#   Agent 服务的系统参数 skill.platform_services。
+# ★ 这一组给每家企业盯自己的业务数据，只看得到本企业的数；平台运维盯系统的那一套（PromQL）不在这里。
+# ★ 传递调用者身份：网关写 X-Uid（谁在用）、X-Auth-Uid（按谁的权限判）、X-Tenant-Id。只给以人为权限的
+#   智能体用，以数字员工为权限的调了会说明原因。
+# ★ 指标、分组、对象、通知渠道都写名称，编号由监控告警对上。
+# ★ 工具名和参数写在 monitoring/skill/package 里，要改一起改；test_outline_tools.py 会比。
+kind: rest
+name: business-alerts
+display_name: 业务告警
+description: 在对话里查看、新建、修改、发布业务告警规则，盯本企业的模型费用和调用情况
+pass_identity: true
+connection:
+  base_url: http://atlas-monitoring.atlas-system.svc.cluster.local:8080
+  spec_url: ""
+credential:
+  type: none
+tools:
+  - name: alert_find
+    description: >-
+      查找业务告警规则和通知渠道，只返回本企业、用户能看的。q 写关键词，几个词用空格隔开，要同时出现，规则名称、指标、通知渠道都会找；
+      不写就全部列出，最多 20 条，more 为真表示没列全。categories 是用户能看哪几类，can_edit 为真才能建、改、发布这一类。
+      channels 是全部通知渠道，写规则时用它的 name；only_me 为真是只发给用户本人，usable 为假是机器人停用了、发不出去。
+      can_manage_channels 为真的用户能在 channels_link 的页面上建通知渠道。只读。
+    effect: read
+    mapping:
+      method: GET
+      path: /v1/outlines/search
+      params:
+        - {name: q, in: query, type: string, required: false, description: 关键词，几个词用空格隔开}
+      limit_kb: 64
+  - name: alert_metrics
+    description: >-
+      看能盯哪些数：metrics 是指标的名称、单位（unit），能按什么分开看或筛选（splits）。阈值按 unit 写，例如单位是「万」，120 万写 120。
+      data_until 是数据截至哪天，late 是到点了还没更新的那一天。写了 metric 和 by，再返回 objects：最近两个月有数的对象名称，最多 50 个，用 q 按名称找。只读。
+    effect: read
+    mapping:
+      method: GET
+      path: /v1/outlines/metrics
+      params:
+        - {name: metric, in: query, type: string, required: false, description: 指标的名称，例如 模型费用}
+        - {name: by, in: query, type: string, required: false, description: 列出哪一种对象：splits 里的名称，例如 部门}
+        - {name: q, in: query, type: string, required: false, description: 按名称找对象}
+      limit_kb: 64
+  - name: alert_read_rule
+    description: >-
+      读一条规则接着改的那一份，同时用现有的数算一遍（trial）。改规则、发布、启停之前都要先读。rev 改和发布时要带上。
+      state：draft 还没发布过，on 正在用，off 停用了。unpublished 是草稿和正在用的那一版差在哪，没有就是没有未发布的修改。
+      problems 是发布之前要改好的；trouble 是正在用的那一版算的时候出的问题。ringing 是正在触发的，rang_in_30_days 是近 30 天触发了几次。
+      trial.tried 为假是没有算成，why_not 写原因，不等于没有超。trial.would_ring 是照这样发布马上会触发几个、通知哪些渠道，tell_at 是要等到什么时候才发，没有就是马上发。只读。
+    effect: read
+    mapping:
+      method: GET
+      path: /v1/outlines/rule
+      params:
+        - {name: rule, in: query, type: string, required: true, description: 规则的名称，或规则页面的链接}
+      limit_kb: 64
+  - name: alert_try
+    description: >-
+      试算：不保存、不通知任何人，用本企业现有的数算一遍。定阈值之前先用它，tries 一次写几个候选的数。
+      figures 是现在多少、过去多少：盯本月时 last_month 是上月整月；盯昨天时 usual 是近 30 天平时多少，highest 是最高多少；分组时 top 是排在最前的几个。
+      bars 逐个说明每个阈值：now 是现在有几个达到；this_month_on、last_month_on 是本月、上月哪天达到，null 是没达到；
+      days_in_30 是近 30 天有几天达到；分组时 last_month 是上月整月有几个达到，其余几项说的是 history.of 那一个。只读。
+    effect: read
+    mapping:
+      method: POST
+      path: /v1/outlines/trial
+      params:
+        - &metric {name: metric, in: body, type: string, required: true, description: 指标的名称，从 alert_metrics 里选}
+        - &span {name: span, in: body, type: string, required: false, enum: [day, month], description: "day 盯昨天一天的数，month 盯本月 1 日到现在的累计。默认 month"}
+        - &group {name: group, in: body, type: string, required: false, description: 按什么分开看，每一个单独判断：splits 里的名称，例如 部门。不分开就不写}
+        - &within {name: within, in: body, type: string, required: false, description: 只看其中几个时写：按什么筛选，splits 里的名称，例如 模型}
+        - {name: only, in: body, type: array, required: false, description: 只看哪几个：对象的名称。写了 within 才要写, items: {type: string}}
+        - name: tries
+          in: body
+          type: array
+          required: false
+          description: 要试的阈值，最多 5 个
+          items:
+            type: object
+            required: [value]
+            properties:
+              op: {type: string, enum: [above, below], description: "above 大于，below 小于。默认 above"}
+              value: {type: number, description: 阈值，按指标的单位写}
+      limit_kb: 64
+  - name: alert_create_rule
+    description: >-
+      新建一条规则，存成草稿，不通知任何人，同时用现有的数算一遍。返回的 problems 要用 alert_update_rule 改好才能发布。
+      saved 为假、reason 是 name_taken 表示没有新建：这个名称已经被返回的那一条用了，请用户决定改那一条还是换个名称。
+      网络断了、不知道成没成，用同样的参数再调一次：已经建好的会原样返回，already 为真。
+    effect: write
+    mapping:
+      method: POST
+      path: /v1/outlines/rules
+      params:
+        - {name: name, in: body, type: string, required: true, description: 规则的名称，本企业内不能重复，最多 60 字。会写在通知的标题里}
+        - *metric
+        - *span
+        - *group
+        - *within
+        - {name: only, in: body, type: array, required: false, description: 只看哪几个：对象的名称。写了 within 才要写, items: {type: string}}
+        - name: levels
+          in: body
+          type: array
+          required: true
+          description: 触发条件，一条警告、一条严重，最多各一条
+          items:
+            type: object
+            required: [value]
+            properties:
+              level: {type: string, enum: [critical, warning], description: "critical 严重，warning 警告。默认 warning"}
+              op: {type: string, enum: [above, below], description: "above 大于，below 小于。默认 above"}
+              value: {type: number, description: 阈值，按指标的单位写}
+              channels:
+                type: array
+                description: 通知谁：通知渠道的名称，从 alert_find 的 channels 里选。发布之前每一条都要有
+                items: {type: string}
+        - &remind {name: remind, in: body, type: string, required: false, enum: [daily, never], description: "一直没有恢复时：daily 每天提醒一次，最多 7 次，never 只通知一次。新建时默认 daily"}
+        - &window {name: window, in: body, type: string, required: false, enum: [daytime, anytime], description: "daytime 只在通知时段里发，夜里的等到第二天；anytime 随时发。新建时默认 daytime"}
+        - &recovery {name: tell_recovery, in: body, type: boolean, required: false, description: 恢复时要不要通知。新建时默认要}
+      limit_kb: 64
+  - name: alert_update_rule
+    description: >-
+      改一条规则的草稿，只写要改的，没写的一个字都不变。改之前先读，带上读到的 rev。正在用的那一版不受影响，发布以后才换。
+      saved 为假时没有保存：reason 是 draft_changed 表示刚被别人改过，返回的是最新内容，在它上面重新改；name_taken 表示新名称被别的规则用了。
+      changed 是这次改了什么，要告诉用户。
+    effect: write
+    mapping:
+      method: PATCH
+      path: /v1/outlines/rule
+      params:
+        - &rule {name: rule, in: body, type: string, required: true, description: 规则的名称，或规则页面的链接}
+        - {name: rev, in: body, type: integer, required: true, description: 刚才读到的 rev}
+        - {name: name, in: body, type: string, required: false, description: 改名时写：新的名称}
+        - {name: metric, in: body, type: string, required: false, description: 换一个指标时写}
+        - {name: span, in: body, type: string, required: false, enum: [day, month], description: "day 盯昨天，month 盯本月累计"}
+        - {name: group, in: body, type: string, required: false, description: 改成按什么分开看时写}
+        - {name: within, in: body, type: string, required: false, description: 改成按什么筛选时写，要同时写 only}
+        - {name: only, in: body, type: array, required: false, description: 改好以后只看哪几个，写全部的名称, items: {type: string}}
+        - {name: clear, in: body, type: array, required: false, description: "要去掉的：group 不再分开看，only 不再筛选", items: {type: string, enum: [group, only]}}
+        - name: levels
+          in: body
+          type: array
+          required: false
+          description: 要改的触发条件，按 level 找到它，只写要改的几项；没有这一级就新加一条
+          items:
+            type: object
+            required: [level]
+            properties:
+              level: {type: string, enum: [critical, warning], description: "critical 严重，warning 警告"}
+              op: {type: string, enum: [above, below], description: "above 大于，below 小于"}
+              value: {type: number, description: 阈值，按指标的单位写}
+              add_channels:
+                type: array
+                description: 加上哪几个通知渠道，原来的都留着
+                items: {type: string}
+              remove_channels:
+                type: array
+                description: 去掉哪几个通知渠道
+                items: {type: string}
+        - {name: remove_levels, in: body, type: array, required: false, description: 要删掉的触发条件, items: {type: string, enum: [critical, warning]}}
+        - *remind
+        - *window
+        - *recovery
+      limit_kb: 64
+  - name: alert_publish_rule
+    description: >-
+      发布规则的草稿，马上生效并用现有的数算一次，已经超了的会通知别人。用户明确说了发布才调用。
+      只发布 rev 那一版。published 为假时没有发布，reason：draft_changed 草稿在用户看过以后又被改了，说明改了哪里、用户同意再发布；
+      has_problems 先按 problems 改好；cannot_try 现在取不到数，不知道会不会马上触发；switched_off 没有新的草稿而且规则停用了，要用 alert_switch_rule 启用。
+      发布以后 ringing 是真的触发了的。
+    effect: write
+    mapping:
+      method: POST
+      path: /v1/outlines/rule/publish
+      params:
+        - *rule
+        - {name: rev, in: body, type: integer, required: true, description: 用户看过的那一版的 rev}
+      limit_kb: 64
+  - name: alert_switch_rule
+    description: >-
+      停用或启用一条规则。用户明确说了才调用。停用以后不再判断，正在触发的一起关闭，不发恢复通知；启用的是最后发布的那一版，不是草稿，已经超了的会通知别人。
+      switched 为假时没有改，reason：never_published 还没发布过，has_problems 先按 problems 改好再发布。
+    effect: write
+    mapping:
+      method: POST
+      path: /v1/outlines/rule/switch
+      params:
+        - *rule
+        - {name: enabled, in: body, type: boolean, required: true, description: true 启用，false 停用}
+      limit_kb: 64

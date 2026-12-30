@@ -68,6 +68,7 @@ export function ConsoleFrame({ app, title, icon, home, menus, user, extraApps, b
   const isCurrent = (p: ConsolePage) => p.current ?? (!p.outside && (path === p.href || path.startsWith(`${p.href}/`)));
   const active = menus.find((m) => m.pages.some(isCurrent));
   const hasSider = !!active && active.pages.length > 1;
+  const tabs = menus.filter((m) => m.label !== title);
 
   async function logout() {
     qc.clear();
@@ -85,7 +86,7 @@ export function ConsoleFrame({ app, title, icon, home, menus, user, extraApps, b
           <span className={styles.brandName}>{title}</span>
         </Go>
         <nav className={styles.menus} aria-label={t("menu.top")}>
-          {menus.map((m) => (
+          {tabs.map((m) => (
             <Go key={m.label} to={m.pages[0]!} className={styles.menu} aria-current={m === active ? "page" : undefined}>
               <Icon name={m.icon} />
               {m.label}

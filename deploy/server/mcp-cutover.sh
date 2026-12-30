@@ -23,6 +23,14 @@ echo "── 登记 Wiki 的工具（平台服务，REST 转换，集群内的 W
 kubectl -n atlas-system exec -i deploy/atlas-mcpgateway -- \
   python -m atlas_mcpgateway service --platform add --file - < deploy/server/mcp-wiki.yaml
 
+if kubectl -n atlas-system get deploy atlas-monitoring >/dev/null 2>&1; then
+  echo "── 登记业务告警的工具（平台服务，REST 转换，集群内的监控告警）"
+  kubectl -n atlas-system exec -i deploy/atlas-mcpgateway -- \
+    python -m atlas_mcpgateway service --platform add --file - < deploy/server/mcp-business-alerts.yaml
+else
+  echo "── 没有安装监控告警，不登记业务告警的工具"
+fi
+
 [ -n "${SERPAPI_KEY:-}" ] || { echo "✗ .env 没有 SERPAPI_KEY"; exit 1; }
 [ -n "${TENANT_BACKFILL_UUID:-}" ] || { echo "✗ .env 没有 TENANT_BACKFILL_UUID（登记到哪个租户）"; exit 1; }
 

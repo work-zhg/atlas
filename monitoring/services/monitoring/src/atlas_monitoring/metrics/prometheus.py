@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -11,6 +12,7 @@ from atlas_servicekit import internal_client
 
 from ..errors import Invalid, Unavailable
 from ..i18n import t
+from .model import QueryResult, ResultColumn, Row
 
 __all__ = ["PrometheusClient", "RuleGroup", "Sample"]
 
@@ -49,6 +51,17 @@ class PrometheusClient:
         if data["resultType"] != "vector":
             raise Invalid("PROMQL_REFUSED", t("promql.instantOnly"))
         return [Sample(_labels(r["metric"]), float(r["value"][1])) for r in data["result"]]
+
+    async def table(self, query: str, value: str) -> QueryResult:
+        started = time.perf_counter()
+        samples = await self.instant(query)
+        elapsed = round((time.perf_counter() - started) * 1000)
+        labels = sorted({name for s in samples for name in s.labels})
+        rows: list[Row] = [
+            {**{n: s.labels.get(n, "") for n in labels}, value: s.value} for s in samples
+        ]
+        columns = [*(ResultColumn(n, False) for n in labels), ResultColumn(value, True)]
+        return QueryResult(columns, rows, elapsed)
 
     async def matrix(
         self, query: str, *, start: datetime, end: datetime, step_s: int

@@ -14,19 +14,17 @@ export const newValue = (column = ""): Value => ({ column, name: "", unit: "" })
 export const newRule = (): Rule => ({ id: ruleId(), name: "", expression: "", hold_minutes: 0 });
 export const newRoute = (): Route => ({ rules: [], dimension: "", equals: "", channel_uuid: null, level: "warning", repeat: "daily", hours: "day" });
 
-export const blank = (source: Draft["source"]): Draft => ({
+export const blank = (): Draft => ({
   name: "",
-  source,
   query: "",
-  every_minutes: 5,
   dimensions: [],
-  values: source === "promql" ? [newValue("value")] : [],
+  values: [newValue("value")],
   rules: [newRule()],
   routes: [newRoute()],
 });
 
 export const filled = (d: Definition): Draft => ({
-  ...blank(d.source ?? "promql"),
+  ...blank(),
   ...d,
   dimensions: (d.dimensions ?? []).map((x) => ({ ...newDimension(), ...x })),
   values: (d.values ?? []).map((x) => ({ ...newValue(), ...x })),

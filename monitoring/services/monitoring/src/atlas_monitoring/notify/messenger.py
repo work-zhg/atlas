@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import copy
 import logging
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Self
 from urllib.parse import urlencode
 from uuid import UUID
 
@@ -90,6 +91,11 @@ class MessengerService:
     async def aclose(self) -> None:
         await self._http.aclose()
         await self._uc.aclose()
+
+    def acting(self, tenant: UUID) -> Self:
+        other = copy.copy(self)
+        other._tenant = tenant
+        return other
 
     @property
     def open(self) -> bool:

@@ -32,32 +32,49 @@
 <main>
 <svg width="0" height="0" style="position:absolute"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#555"/></marker></defs></svg>
 <h1>监控告警设计：判断的归判断，配置的归配置，日志另外放</h1>
-<p class="lead">一句话：<b>可观测性平台收指标、收日志、判断超没超；监控告警平台让人配「查什么数、多少算超、通知谁」；日志查询只管搜日志。三个系统各跑各的，坏一个，另外两个照用。</b></p>
-<p>这一页是 C4 图的总入口，讲三个系统怎么配合。规则、数字、分期见 <a href="../../agent-platform/doc/design/observability-design.html" target="_blank" rel="noopener">监控告警方案设计</a>，页面见原型 <a href="../../agent-platform/doc/prototype/ops-console.html#/mon/alerts" target="_blank" rel="noopener">监控告警</a>、<a href="../../agent-platform/doc/prototype/ops-console.html#/mon/logs" target="_blank" rel="noopener">日志查询</a>。<b>监控告警平台、日志查询的代码已经写完，还没部署；可观测性平台、实时同步还没有实现。</b></p>
+<p class="lead">一句话：<b>可观测性平台收指标、收日志、判断平台坏没坏；监控告警平台让平台运维配平台告警，也让每家企业配自己的业务告警；日志查询只管搜日志。三个系统各跑各的，坏一个，另外两个照用。</b></p>
+<p>这一页是 C4 图的总入口，讲三个系统怎么配合。规则、数字、分期见 <a href="../../agent-platform/doc/design/observability-design.html" target="_blank" rel="noopener">监控告警方案设计</a>、<a href="../../agent-platform/doc/design/monitoring-tenant-design.html" target="_blank" rel="noopener">业务告警与企业隔离</a>，页面见原型 <a href="../../agent-platform/doc/prototype/ops-console.html#/mon/alerts" target="_blank" rel="noopener">监控告警</a>、<a href="../../agent-platform/doc/prototype/business-alerts.html" target="_blank" rel="noopener">业务告警</a>、<a href="../../agent-platform/doc/prototype/ops-console.html#/mon/logs" target="_blank" rel="noopener">日志查询</a>。<b>监控告警平台（包括企业的业务告警）、日志查询的代码已经写完，还没部署；可观测性平台、实时同步还没有实现。</b></p>
 
-<h2>原理 1　基础告警走近路，业务告警多走一站</h2>
-<p>平台自己坏没坏，是基础告警；费用、积压这类业务上的数，是业务告警。监控告警平台自己也要用数据库和用户中心，要是基础告警也经过它，数据库一坏，「数据库坏了」这一条就发不出来。所以基础告警由 Alertmanager 直接发到群里，只抄一份给监控告警平台，留着以后翻。要发给个人（如钉钉）的，由监控告警平台拿抄来的这一份经消息服务再发；它或消息服务停了，个人收不到，群里照样有。</p>
+<h2>原理 1　三种告警，三条路</h2>
+<table>
+  <tr><th></th><th>系统告警</th><th>自定义告警</th><th>业务告警</th></tr>
+  <tr><td>盯什么</td><td>平台自己坏没坏</td><td>平台运维另外想盯的</td><td>一家企业的费用、调用</td></tr>
+  <tr><td>谁配</td><td>跟着部署走，页面上只能看</td><td>平台运维，在运营中心</td><td>企业自己，在「业务告警」应用里</td></tr>
+  <tr><td>数从哪来、谁判断</td><td>指标库</td><td>指标库</td><td>分析库里这家企业的库，监控告警平台判断</td></tr>
+  <tr><td>发给谁</td><td>Alertmanager 直接发到运维群，抄一份给监控告警平台</td><td>监控告警平台按路由发</td><td>监控告警平台发给这家企业选的群和人</td></tr>
+</table>
+<p>前两种合起来叫平台告警。监控告警平台自己也要用数据库和用户中心，要是系统告警也经过它，数据库一坏，「数据库坏了」这一条就发不出来，所以系统告警走近路。要发给个人（如钉钉）的，由监控告警平台拿抄来的这一份经消息服务再发；它或消息服务停了，个人收不到，群里照样有。</p>
 <div class="fig">
-<svg viewBox="0 0 1180 230" width="100%" role="img" aria-label="两类告警走两条路">
-<rect x="20" y="80" width="200" height="64" rx="8" class="g"/><text x="120.0" y="107" text-anchor="middle" class="b">指标库 Prometheus</text><text x="120.0" y="127" text-anchor="middle" class="s">每 30 秒取数、算规则</text>
-<rect x="320" y="80" width="200" height="64" rx="8" class="g"/><text x="420.0" y="107" text-anchor="middle" class="b">Alertmanager</text><text x="420.0" y="127" text-anchor="middle" class="s">合并、压住、静音</text>
-<rect x="640" y="140" width="220" height="64" rx="8" class="k"/><text x="750.0" y="167" text-anchor="middle" class="b">监控告警平台</text><text x="750.0" y="187" text-anchor="middle" class="s">对路由：谁收、什么级别</text>
-<rect x="960" y="20" width="200" height="64" rx="8" class="y"/><text x="1060.0" y="47" text-anchor="middle" class="b">运维群</text><text x="1060.0" y="67" text-anchor="middle" class="s">不经过平台</text>
-<rect x="960" y="140" width="200" height="64" rx="8" class="y"/><text x="1060.0" y="167" text-anchor="middle" class="b">财务组邮箱、运维群</text><text x="1060.0" y="187" text-anchor="middle" class="s">按路由</text>
-<path class="ln" d="M220 112H314" marker-end="url(#ar)"/>
-<path class="ln" d="M420 80V52H954" marker-end="url(#ar)"/><text x="690" y="44" text-anchor="middle" class="s">基础告警：直接发</text>
-<path class="ln" d="M520 124H580V172H634" marker-end="url(#ar)"/><text x="588" y="136" class="s">业务告警</text>
-<path class="ln" d="M860 172H954" marker-end="url(#ar)"/>
-<path class="ln" d="M640 190H120V150" marker-end="url(#ar)"/><text x="380" y="208" text-anchor="middle" class="s">写好的业务规则；SQL 查出来的数，等它来取</text>
+<svg viewBox="0 0 1180 330" width="100%" role="img" aria-label="三种告警走三条路">
+<rect x="20" y="70" width="200" height="64" rx="8" class="g"/><text x="120.0" y="97" text-anchor="middle" class="b">指标库 Prometheus</text><text x="120.0" y="117" text-anchor="middle" class="s">每 30 秒取数、算规则</text>
+<rect x="320" y="70" width="200" height="64" rx="8" class="g"/><text x="420.0" y="97" text-anchor="middle" class="b">Alertmanager</text><text x="420.0" y="117" text-anchor="middle" class="s">合并、压住、静默</text>
+<rect x="640" y="130" width="220" height="64" rx="8" class="k"/><text x="750.0" y="157" text-anchor="middle" class="b">监控告警平台</text><text x="750.0" y="177" text-anchor="middle" class="s">平台告警：对路由</text>
+<rect x="960" y="20" width="200" height="64" rx="8" class="y"/><text x="1060.0" y="47" text-anchor="middle" class="b">运维群</text><text x="1060.0" y="67" text-anchor="middle" class="s">不经过监控告警平台</text>
+<rect x="960" y="130" width="200" height="64" rx="8" class="y"/><text x="1060.0" y="157" text-anchor="middle" class="b">运维群、个人、邮箱</text><text x="1060.0" y="177" text-anchor="middle" class="s">按路由</text>
+<rect x="20" y="244" width="200" height="64" rx="8" class="o"/><text x="120.0" y="271" text-anchor="middle" class="b">分析库 StarRocks</text><text x="120.0" y="291" text-anchor="middle" class="s">每家企业一个库、一个账号</text>
+<rect x="640" y="244" width="220" height="64" rx="8" class="k"/><text x="750.0" y="271" text-anchor="middle" class="b">监控告警平台</text><text x="750.0" y="291" text-anchor="middle" class="s">业务告警：查数、判断</text>
+<rect x="960" y="244" width="200" height="64" rx="8" class="y"/><text x="1060.0" y="271" text-anchor="middle" class="b">这家企业的群和人</text><text x="1060.0" y="291" text-anchor="middle" class="s">别家看不到</text>
+<path class="ln" d="M220 102H314" marker-end="url(#ar)"/>
+<path class="ln" d="M420 70V46H954" marker-end="url(#ar)"/><text x="690" y="38" text-anchor="middle" class="s">系统告警：直接发</text>
+<path class="ln" d="M520 114H580V162H634" marker-end="url(#ar)"/><text x="588" y="126" class="s">自定义告警</text>
+<path class="ln" d="M860 162H954" marker-end="url(#ar)"/>
+<path class="ln" d="M640 180H120V140" marker-end="url(#ar)"/><text x="380" y="198" text-anchor="middle" class="s">写好的自定义规则</text>
+<path class="ln" d="M640 276H226" marker-end="url(#ar)"/><text x="432" y="268" text-anchor="middle" class="s">数据更新了就查一次，用这家企业的账号</text>
+<path class="ln" d="M860 276H954" marker-end="url(#ar)"/>
 </svg>
 </div>
-<p class="cap">图 1　监控告警平台停了，上面那条路不受影响</p>
+<p class="cap">图 1　监控告警平台停了，最上面那条路不受影响；下面那条和上面两条不共用规则、渠道和表</p>
 
-<h2>原理 2　平台不判断，只翻译</h2>
-<p>人写的是「费用 &gt; 8,000 且 次数 &gt; 50,000」，指标库认的是 PromQL。监控告警平台负责翻译、写成文件、确认指标库换上了新的一版；真正比大小的只有指标库一处。只有一套判断，就不会出现「页面说超了、通知说没超」。</p>
+<h2>原理 2　平台告警：不判断，只翻译</h2>
+<p>人写的是「失败次数 &gt; 100」，指标库认的是 PromQL。监控告警平台负责翻译、写成文件、确认指标库换上了新的一版；真正比大小的只有指标库一处。只有一套判断，就不会出现「页面说超了、通知说没超」。</p>
+<h2>原理 3　业务告警：企业之间靠账号隔开，不靠程序自觉</h2>
+<p>每家企业在分析库里有自己的库，数据平台给它单独开一个告警用的只读账号。监控告警平台查哪家，就用哪家的账号，查别家时 StarRocks 直接拒绝。企业只能从目录里选指标，没有地方写 SQL。自己库里的 <code>mon_biz_*</code> 每一行都写明是哪家企业，和平台告警的表分开，运营中心只看得到每家的数量。</p>
+<h2>原理 4　没取到数，不当成没超</h2>
+<p>分析库连不上、昨天的数据还没搬过来，就不算，原来在响的继续响，不会误发「已恢复」。数据没更新由数据平台通知平台运维；连着 3 次没算成，由系统告警「业务告警失灵」来叫人。企业不会为平台的问题收到消息。</p>
 
-<h2>原理 3　告警的查询碰不到业务库</h2>
-<p>SQL 由人在页面上写，写得多差都可能。所以它只查数据平台的分析库，和业务库隔着一层实时同步。数据晚了 5 分钟以上就算没跑成，不拿旧数当没事：旧数最多顶 3 次，再久由「业务告警失灵」来叫人。</p>
+<h2>原理 5　在对话里配业务告警：换一种写法，不多一套规则</h2>
+<p>企业的人在智能平台的对话里说「这个月模型花超过 8,000 就告诉财务」，智能体就能配好。该问什么、数怎么定写在技能里；工具是监控告警平台自己的接口，在 MCP 网关登记了一遍，用的是本人的权限，和页面调的是同一套保存、发布。</p>
+<p>多出来的只有一层翻译：智能体写「模型费用」「财务群」，编号由平台对上，对不上就列出有哪些，不猜。智能体先试算，说清上个月会不会响，再存成草稿。用户说了发布才发布，而且只发布他看过的那一版。现在取不到数，就不知道会不会马上通知一群人，这时对话里不发布，请用户到页面上决定。</p>
 
 <h2>全部的图</h2>
 <h3>监控告警平台</h3>
@@ -65,14 +82,18 @@
   <tr><th>图</th><th>看什么</th></tr>
   <tr><td><a href="system-context.html" target="_blank" rel="noopener">系统上下文</a></td><td>它和哪些人、系统打交道</td></tr>
   <tr><td><a href="container.html" target="_blank" rel="noopener">容器</a></td><td>页面、服务、库各一个；和外面用什么协议连</td></tr>
-  <tr><td><a href="component-server.html" target="_blank" rel="noopener">组件：监控告警服务</a></td><td>左半边怎么把配置变成规则，右半边响了以后怎么通知</td></tr>
+  <tr><td><a href="component-server.html" target="_blank" rel="noopener">组件：监控告警服务</a></td><td>上半部分平台告警，下半部分业务告警</td></tr>
   <tr><td><a href="code-config.html" target="_blank" rel="noopener">代码：告警配置</a></td><td>草稿、版本、试运行；mon_config 等两张表</td></tr>
-  <tr><td><a href="code-metrics.html" target="_blank" rel="noopener">代码：指标</a></td><td>到点查 SQL，结果怎么给 Prometheus</td></tr>
+  <tr><td><a href="code-metrics.html" target="_blank" rel="noopener">代码：指标</a></td><td>怎么问指标库</td></tr>
   <tr><td><a href="code-release.html" target="_blank" rel="noopener">代码：下发</a></td><td>发布、核对、放回上一版</td></tr>
   <tr><td><a href="code-alerts.html" target="_blank" rel="noopener">代码：告警</a></td><td>怎么判断「这一次」真的完了</td></tr>
   <tr><td><a href="code-notify.html" target="_blank" rel="noopener">代码：通知</a></td><td>对路由，先存再发，渠道</td></tr>
-  <tr><td><a href="dynamic/dynamic-publish.html" target="_blank" rel="noopener">时序：一条告警从写好到生效</a></td><td>试跑、发布、核对版本，没换上就退回</td></tr>
-  <tr><td><a href="dynamic/dynamic-business-alert.html" target="_blank" rel="noopener">时序：费用超了，通知到人</a></td><td>从查分析库到两个地方各收到一条，再到恢复</td></tr>
+  <tr><td><a href="code-business.html" target="_blank" rel="noopener">代码：业务告警（规则和判断）</a></td><td>企业的规则、指标目录、每家一个账号、数据更新了怎么算；mon_biz_rule 等五张表</td></tr>
+  <tr><td><a href="code-business-notify.html" target="_blank" rel="noopener">代码：业务告警（通知）</a></td><td>什么时候说、说给谁、静默、合并；mon_biz_channel 等三张表</td></tr>
+  <tr><td><a href="code-outline.html" target="_blank" rel="noopener">代码：业务告警（按名称读写）</a></td><td>对话里用的八个工具：名称怎么换成编号，什么时候不存、不发布</td></tr>
+  <tr><td><a href="dynamic/dynamic-publish.html" target="_blank" rel="noopener">时序：一条自定义告警从写好到生效</a></td><td>试跑、发布、核对版本，没换上就退回</td></tr>
+  <tr><td><a href="dynamic/dynamic-business-alert.html" target="_blank" rel="noopener">时序：本月费用超了，通知到企业的群</a></td><td>从发现数据更新，到财务群收到，再到下个月恢复</td></tr>
+  <tr><td><a href="dynamic/dynamic-chat-alert.html" target="_blank" rel="noopener">时序：在对话里配一条费用告警</a></td><td>先试算，再存草稿，用户说了才发布</td></tr>
 </table>
 <h3>日志查询</h3>
 <table>
@@ -89,11 +110,12 @@
   <tr><td><a href="../infra-platform/deployment-server.html" target="_blank" rel="noopener">单台服务器（目标）</a></td><td>各放在哪个命名空间；分析库要另一台机器</td></tr>
   <tr><td><a href="../infra-platform/dynamic/dynamic-release.html" target="_blank" rel="noopener">时序：一次改动从合并到上线</a></td><td>发布时静音、盯 10 分钟</td></tr>
 </table>
-<h3>要跟着改的</h3>
+<h3>别的系统里和它有关的</h3>
 <table>
   <tr><th>图</th><th>看什么</th></tr>
-  <tr><td><a href="../dataplatform/container.html" target="_blank" rel="noopener">数据平台 · 容器</a></td><td>新增「实时同步」和给告警的查询入口</td></tr>
-  <tr><td><a href="../dataplatform/system-context.html" target="_blank" rel="noopener">数据平台 · 系统上下文</a></td><td>多了监控告警平台这个读者</td></tr>
+  <tr><td><a href="../dataplatform/code-outlet.html" target="_blank" rel="noopener">数据平台 · 代码：企业发布库</a></td><td>告警账号怎么开、怎么登记过来，指标目录从哪来</td></tr>
+  <tr><td><a href="../dataplatform/dynamic/dynamic-tenant-open.html" target="_blank" rel="noopener">数据平台 · 时序：开通企业</a></td><td>告警账号登记失败不挡开通</td></tr>
+  <tr><td><a href="../dataplatform/container.html" target="_blank" rel="noopener">数据平台 · 容器</a></td><td>监控告警平台读的是企业发布库；实时同步是第二期</td></tr>
 </table>
 </main>
 </body>

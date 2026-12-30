@@ -30,7 +30,13 @@ def suite() -> run_tests.Suite:
         ("docs/guides/backend.md", set()),
         (
             f"{MCP}/tests/gateway_testkit.py",
-            {MCP, AGENT, "teamflow/services/teamflow", "wiki/services/wiki"},
+            {
+                MCP,
+                AGENT,
+                "monitoring/services/monitoring",
+                "teamflow/services/teamflow",
+                "wiki/services/wiki",
+            },
         ),
         ("deploy/local/config/accounts.yaml", {AGENT}),
         ("deploy/local/config/report.yaml", set()),
@@ -52,6 +58,7 @@ def suite() -> run_tests.Suite:
                 AGENT,
                 "agent-platform/services/knowledge",
                 "agent-platform/services/skill",
+                "monitoring/services/monitoring",
                 "teamflow/services/teamflow",
                 "usercenter/services/usercenter",
                 "wiki/services/wiki",

@@ -47,6 +47,12 @@ put atlas-report-providers \
   --from-literal=dataplatform="${READER_KEY}" \
   --from-literal=provider_keys="{\"dataplatform\":\"${READER_KEY}\"}"
 
+ALERT_KEY="$(secret_value atlas-alert-providers dataplatform)"
+[ -n "$ALERT_KEY" ] || ALERT_KEY="$(openssl rand -hex 32)"
+put atlas-alert-providers \
+  --from-literal=dataplatform="${ALERT_KEY}" \
+  --from-literal=provider_keys="{\"dataplatform\":\"${ALERT_KEY}\"}"
+
 MODELGW_KEYS="${ATLAS_MODELGW_SECRET_KEYS:-$(secret_value atlas-modelgw-creds secret_keys)}"
 [ -n "$MODELGW_KEYS" ] || MODELGW_KEYS="$(openssl rand -base64 32 | tr '+/' '-_')"
 MODELGW_PROXY="${ATLAS_MODELGW_EGRESS_PROXY:-$(secret_value atlas-modelgw-creds egress_proxy)}"
@@ -84,10 +90,6 @@ ALERT_TOKEN="$(secret_value atlas-monitoring alert_token)"
 MONITORING_ARGS=(--from-literal=alert_token="${ALERT_TOKEN}")
 [ -z "${ATLAS_OPS_BOT_URL:-}" ] || MONITORING_ARGS+=(--from-literal=ops_bot_url="${ATLAS_OPS_BOT_URL}")
 [ -z "${ATLAS_SMTP_PASSWORD:-}" ] || MONITORING_ARGS+=(--from-literal=smtp_password="${ATLAS_SMTP_PASSWORD}")
-if [ -n "${ATLAS_ALERT_SQL_USER:-}" ]; then
-  MONITORING_ARGS+=(--from-literal=analytics_user="${ATLAS_ALERT_SQL_USER}"
-    --from-literal=analytics_password="${ATLAS_ALERT_SQL_PASSWORD:?写了 ATLAS_ALERT_SQL_USER 就要写它的密码}")
-fi
 put atlas-monitoring "${MONITORING_ARGS[@]}"
 
 BROWSER_KEYS="$(secret_value atlas-browser state_keys)"

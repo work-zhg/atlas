@@ -33,7 +33,7 @@
   "description": "组件图见 component-server.html，方案见 observability-design.html",
   "component": "告警配置",
   "package": "atlas_monitoring.configs",
-  "overview": "一条告警配置是一份 Definition：查什么数、多少算超、通知谁，三块一起存、一起发布、一起留版本。\n\n改的是草稿，正在用的那一版不动。试运行真的查一次，用查到的数算出现在会触发哪些、对方会收到什么，不发通知。\n\n发布不在这里：见「下发」。",
+  "overview": "一条自定义告警（平台告警的一种）是一份 Definition：查什么数、多少算超、通知谁，三块一起存、一起发布、一起留版本。\n\n改的是草稿，正在用的那一版不动。试运行真的查一次，用查到的数算出现在会触发哪些、对方会收到什么，不发通知。\n\n发布不在这里：见「下发」。",
   "elements": [
     {
       "id": "api",
@@ -109,11 +109,7 @@
         ],
         [
           "+",
-          "source: sql · promql"
-        ],
-        [
-          "+",
-          "query · every_minutes"
+          "query"
         ],
         [
           "+",
@@ -288,7 +284,7 @@
     {
       "id": "run",
       "kind": "class",
-      "name": "QueryRunner",
+      "name": "PrometheusClient",
       "at": [
         2.5,
         -1.5
@@ -298,7 +294,7 @@
       "methods": [
         [
           "+",
-          "run(source, query, …) -> QueryResult"
+          "table(query, value) -> QueryResult"
         ]
       ]
     },
@@ -425,7 +421,7 @@
     },
     {
       "decision": "草稿和正在用的分开放",
-      "reason": "改到一半的 SQL 不能影响正在跑的告警；发布失败时，这次的修改也有地方留。"
+      "reason": "改到一半的查询 不能影响正在跑的告警；发布失败时，这次的修改也有地方留。"
     },
     {
       "decision": "试运行和真发用同一段拼消息的代码",

@@ -67,6 +67,9 @@ sites:
   report-web:
     path: report/web
     env: {NEXT_PUBLIC_BASE_PATH: /report-ui, NEXT_PUBLIC_API_BASE: /report}
+  monitoring-web:
+    path: monitoring/web
+    env: {NEXT_PUBLIC_BASE_PATH: /monitoring-ui, NEXT_PUBLIC_API_BASE: /monitoring}
   message-web:
     path: message/web
     env: {NEXT_PUBLIC_BASE_PATH: /message-ui, NEXT_PUBLIC_API_BASE: /message}

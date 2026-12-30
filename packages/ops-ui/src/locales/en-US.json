@@ -10,6 +10,7 @@
   "nav.alerts": "Alert list",
   "nav.apps": "Apps",
   "nav.audit": "Audit log",
+  "nav.businessAlerts": "Business alerts",
   "nav.channels": "Notification channels",
   "nav.dataRuns": "Data jobs",
   "nav.jobs": "System jobs",

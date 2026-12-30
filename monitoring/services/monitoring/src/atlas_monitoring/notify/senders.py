@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import smtplib
+from collections.abc import Mapping
+from dataclasses import dataclass
 from email.message import EmailMessage
 from typing import Any, Protocol
 from uuid import UUID
@@ -19,7 +21,7 @@ from ..settings import MonitoringSettings
 from .messenger import MessengerService, NoticeResult
 from .model import BotFormat, Channel, ChannelKind
 
-__all__ = ["ChannelSender", "SendFailed", "Sender"]
+__all__ = ["BotSender", "ChannelSender", "Recipients", "SendFailed", "Sender"]
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +55,41 @@ class Sender(Protocol):
     async def aclose(self) -> None: ...
 
 
+@dataclass(frozen=True)
+class Recipients:
+    bot: UUID
+    names: Mapping[str, str]
+    locale: str
+
+
+class BotSender:
+    def __init__(self, ask_every_s: float = ASK_EVERY_S) -> None:
+        self._ask_every_s = ask_every_s
+
+    async def send(
+        self, messengers: MessengerService, to: Recipients, message: Message, key: str
+    ) -> None:
+        try:
+            groups = await messengers.by_language([*to.names], to.locale)
+            notices = {
+                f"{key}:{locale}": (uids, message.to(locale), locale)
+                for locale, uids in groups.items()
+            }
+            await messengers.notify(to.bot, notices)
+            result = await messengers.result([*notices])
+            # 逐个：隔一会儿问一次同一条通知发完没有，最多问几次
+            for _ in range(ASK_TIMES):
+                if result is None or not _unfinished(result):
+                    break
+                await asyncio.sleep(self._ask_every_s)
+                result = await messengers.result([*notices])
+        except Unavailable as exc:
+            raise SendFailed(exc.message) from exc
+        except MonitoringError as exc:
+            raise SendFailed(exc.message, final=True) from exc
+        _conclude(result, to.names)
+
+
 class ChannelSender:
     def __init__(
         self,
@@ -66,7 +103,7 @@ class ChannelSender:
         self._settings = settings
         self._kms = kms
         self._messengers = messengers
-        self._ask_every_s = ask_every_s
+        self._bots = BotSender(ask_every_s)
         self._http = httpx.AsyncClient(
             timeout=TIMEOUT_S, transport=observed_transport("bot", transport)
         )
@@ -80,7 +117,9 @@ class ChannelSender:
                 self._mail, channel.addresses, message.to(self._locale(channel))
             )
         elif channel.bot_uuid is not None:
-            await self._message(channel.bot_uuid, channel, message, key)
+            names = {p["uid"]: p["name"] for p in channel.people}
+            to = Recipients(channel.bot_uuid, names, channel.locale)
+            await self._bots.send(self._messengers, to, message, key)
         elif channel.kind == ChannelKind.PERSON.value:
             raise SendFailed(t("delivery.noBot"), final=True)
         else:
@@ -88,28 +127,6 @@ class ChannelSender:
 
     def _locale(self, channel: Channel) -> str:
         return self._settings.ops_locale if channel.fixed else channel.locale
-
-    async def _message(self, bot: UUID, channel: Channel, message: Message, key: str) -> None:
-        names = {p["uid"]: p["name"] for p in channel.people}
-        try:
-            groups = await self._messengers.by_language([*names], channel.locale)
-            notices = {
-                f"{key}:{locale}": (uids, message.to(locale), locale)
-                for locale, uids in groups.items()
-            }
-            await self._messengers.notify(bot, notices)
-            result = await self._messengers.result([*notices])
-            # 逐个：隔一会儿问一次同一条通知发完没有，最多问几次
-            for _ in range(ASK_TIMES):
-                if result is None or not _unfinished(result):
-                    break
-                await asyncio.sleep(self._ask_every_s)
-                result = await self._messengers.result([*notices])
-        except Unavailable as exc:
-            raise SendFailed(exc.message) from exc
-        except MonitoringError as exc:
-            raise SendFailed(exc.message, final=True) from exc
-        _conclude(result, names)
 
     async def _url(self, channel: Channel) -> str:
         if channel.fixed:
@@ -187,7 +204,7 @@ def _unfinished(result: NoticeResult) -> bool:
     return any(r.status in _UNFINISHED for r in result.people)
 
 
-def _conclude(result: NoticeResult | None, names: dict[str, str]) -> None:
+def _conclude(result: NoticeResult | None, names: Mapping[str, str]) -> None:
     if result is None:
         raise SendFailed(t("delivery.waiting"), pending=True)
     if not names:

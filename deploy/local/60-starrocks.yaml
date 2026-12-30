@@ -211,7 +211,7 @@ spec:
         accessModes: [ReadWriteOnce]
         resources: {requests: {storage: 30Gi}}
 ---
-# 进：同命名空间里互通；数据平台、报表平台连入口节点；同步 Pod 还要连计算节点（写数据时入口节点让它直接写过去）
+# 进：同命名空间里互通；数据平台、报表平台、监控告警连入口节点；同步 Pod 还要连计算节点（写数据时入口节点让它直接写过去）
 # 出：只到对象存储和 DNS
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -225,7 +225,7 @@ spec:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: atlas-system}}
           podSelector:
             matchExpressions:
-              - {key: app, operator: In, values: [atlas-dataplatform, atlas-dataplatform-worker, atlas-report]}
+              - {key: app, operator: In, values: [atlas-dataplatform, atlas-dataplatform-worker, atlas-report, atlas-monitoring]}
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: atlas-sync}}
       ports:
         - {protocol: TCP, port: 9030}

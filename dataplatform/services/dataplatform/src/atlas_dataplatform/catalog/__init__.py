@@ -1,4 +1,4 @@
-from .definitions import TotalRule, TransformFile, load_topics
+from .definitions import Topics, TotalRule, TransformFile, load_topics
 from .graph import CatalogProblem, TaskDef, TaskGraph
 from .inspector import SqlInspector, Violation
 from .model import Column, Layer, ReadMode, SourceStatus, TableInfo, TaskKind
@@ -24,6 +24,7 @@ __all__ = [
     "TaskDef",
     "TaskGraph",
     "TaskKind",
+    "Topics",
     "TotalRule",
     "TransformFile",
     "Violation",

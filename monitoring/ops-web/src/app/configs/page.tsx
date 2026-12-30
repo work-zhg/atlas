@@ -2,7 +2,7 @@
 
 import { dateTime } from "@atlas/ops-ui";
 import { DataTable, Icon, ListToolbar, LOCAL_PAGING, NameCell, PageHead, RowActions, SearchInput, useDebounced, usePaging } from "@atlas/ui";
-import { Alert, App, Button, Descriptions, Drawer, Segmented, Tag } from "antd";
+import { App, Button, Descriptions, Drawer, Segmented, Tag } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -32,20 +32,18 @@ export default function RulesPage() {
           value={system}
           onChange={setSystem}
           options={[
-            { value: false, label: t("rule.business") },
+            { value: false, label: t("rule.custom") },
             { value: true, label: t("channel.systemAlerts") },
           ]}
         />
         <SearchInput value={search} onChange={setSearch} placeholder={t("rule.search")} />
       </ListToolbar>
-      {system ? <SystemRules search={search.trim().toLowerCase()} /> : <BusinessRules search={search} />}
+      {system ? <SystemRules search={search.trim().toLowerCase()} /> : <CustomRules search={search} />}
     </>
   );
 }
 
-const NEAR_LIMIT = 0.8;
-
-function BusinessRules({ search }: { search: string }) {
+function CustomRules({ search }: { search: string }) {
   const router = useRouter();
   const can = useCan();
   const { modal } = App.useApp();
@@ -75,9 +73,6 @@ function BusinessRules({ search }: { search: string }) {
 
   return (
     <>
-      {q.data && q.data.series > q.data.max_series * NEAR_LIMIT && (
-        <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={t("rule.seriesNearLimit", { used: q.data.series, max: q.data.max_series })} />
-      )}
       <DataTable<ConfigRow>
         rowKey="config_uuid"
         loading={q.isLoading}
@@ -95,10 +90,7 @@ function BusinessRules({ search }: { search: string }) {
             title: t("common.status"),
             minWidth: 170,
             render: (_, c) => (
-              <>
-                <StateTags row={c}>{c.firing > 0 && <Tag color="error">{t("rule.firingCount", { count: c.firing })}</Tag>}</StateTags>
-                {c.state === "on" && !!c.collect?.failures && <div className="ops-sub ops-bad">{t("rule.runError", { error: c.collect.error })}</div>}
-              </>
+              <StateTags row={c}>{c.firing > 0 && <Tag color="error">{t("rule.firingCount", { count: c.firing })}</Tag>}</StateTags>
             ),
           },
           { title: t("common.updatedAt"), width: 180, render: (_, c) => dateTime(c.updated_at) },
