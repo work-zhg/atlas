@@ -22,7 +22,7 @@
 | 改数据库、Redis、对象存储的账号和权限 | [infra-platform/accounts/README.md](infra-platform/accounts/README.md) |
 | 给数据平台加导出视图、加工表 | [dataplatform/services/dataplatform/README.md](dataplatform/services/dataplatform/README.md) |
 | 跑评测 | [agent-platform/bench/README.md](agent-platform/bench/README.md) |
-| 起本机环境 | [README.md](README.md) 的「本机开发」 |
+| 起本机环境 | [README.md](README.md) 的「Local development」 |
 
 ## 产品在哪
 

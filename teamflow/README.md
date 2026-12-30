@@ -36,4 +36,4 @@ make web-install
 make tf-dev        # 后端 :8040 + 前端 :3200（/api 由 Next 转发到后端）
 ```
 
-登录和身份请求头要经 API 网关才有，要走完整流程时在本机 K8s 里跑全套，见[根 README](../README.md#2-在本机-k8s-里跑全套)。
+登录和身份请求头要经 API 网关才有，本机没有网关，要走完整流程得部署到服务器，见[根 README](../README.md#deployment)。
