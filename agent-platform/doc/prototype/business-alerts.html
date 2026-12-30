@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>业务告警 页面原型</title>
+<title>监控告警 页面原型</title>
 <style>
 /* 设计 token、表格、按钮与智能平台（packages/ui）一致 */
 :root {
@@ -137,7 +137,7 @@ pre.code, textarea.code { font-family: var(--mono); font-size: 12.5px; line-heig
 .gd { max-width: 1120px; margin: 0 auto; padding: 32px 32px 90px; } .gd h2 { margin: 30px 0 10px; } .gd td { vertical-align: top; } .gd p { color: var(--ink-2); }
 @media (max-width: 900px) { .gr, .f2, .f3 { grid-template-columns: 1fr; } .page { padding: 16px; } .pnav a svg { display: none; } .pnav a { padding: 0 9px; } .pnav { overflow-x: auto; } .sider { width: 60px; } .sider span { display: none; } }
 .al.b { background: #f5f7fb; color: #475569; border-color: #e5e9f2; }
-/* 业务告警自己的 */
+/* 告警页面自己的 */
 .ed { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .stick { position: sticky; top: 16px; }
 .lvs { display: flex; flex-direction: column; gap: 10px; }
@@ -152,10 +152,27 @@ pre.code, textarea.code { font-family: var(--mono); font-size: 12.5px; line-heig
 .viz .halo { paint-order: stroke; stroke: #fff; stroke-width: 4px; fill: var(--ink-2); font-weight: 550; } .tt { line-height: 1.6; }
 .msg { background: var(--side); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 13.5px; } .msg b { display: block; margin-bottom: 4px; }
 .toast.bad svg { color: var(--danger); } .md p + p { margin-top: 6px; } .md .mini { margin-top: 12px; }
+.bad-t { color: var(--danger); }
+.lv.x { grid-template-columns: minmax(0, 1fr) 80px 28px; } .lv.x > .input.mono, .lv.x > .he { grid-column: 1 / 4; } .lv.x > .he { color: var(--ink-3); font-size: 12.5px; margin: -3px 0 0; } .lv.x + .lv.x { border-top: 1px solid var(--line-2); padding-top: 12px; margin-top: 2px; }
+.insc { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 8px; } .insc button { border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 1px 7px; font: 12.5px var(--mono); color: var(--ink-2); } .insc button:hover { border-color: var(--primary-2); color: var(--primary-ink); }
+.wb { display: grid; grid-template-columns: 236px minmax(0, 1fr); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.sch { border-right: 1px solid var(--line); background: var(--side); padding: 10px; position: relative; min-height: 320px; } .sch .input { width: 100%; } .sch .vn { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ink-3); padding: 6px 4px; }
+.sch .fl { position: absolute; inset: 78px 0 0 0; overflow-y: auto; padding: 0 6px 8px; } .sch .fl button, .sch .fl .lkd { display: flex; justify-content: space-between; gap: 8px; width: 100%; border: 0; background: transparent; border-radius: 6px; padding: 4px 8px; font-size: 12.5px; color: var(--ink-3); text-align: left; white-space: nowrap; } .sch .fl button:hover:not([disabled]) { background: var(--hover); } .sch .fl .mono { color: var(--ink); overflow: hidden; text-overflow: ellipsis; } .sch .fl .lkd .mono { color: var(--ink-3); } .sch .fl .lkd svg { width: 13px; height: 13px; align-self: center; }
+.wm { min-width: 0; } .sq { position: relative; border-bottom: 1px solid var(--line); overflow: hidden; } .sq .ln { position: absolute; left: 0; top: 0; bottom: 0; width: 38px; padding: 11px 8px 0 0; text-align: right; font: 12.5px/21px var(--mono); color: var(--ink-4); background: var(--side); border-right: 1px solid var(--line-2); } .sq .ln span { display: block; } .sq .ln .e { color: var(--danger); font-weight: 700; }
+.sq pre, .sq textarea { position: absolute; inset: 0 0 0 38px; margin: 0; padding: 11px 14px; font: 13px/21px var(--mono); tab-size: 2; white-space: pre; border: 0; overflow: auto; } .sq pre { pointer-events: none; overflow: hidden; color: var(--ink); } .sq textarea { width: calc(100% - 38px); height: 100%; background: transparent; color: transparent; caret-color: var(--ink); resize: none; outline: 0; } .sq textarea::selection { background: rgba(79, 70, 229, .18); }
+.sq i { font-style: normal; } .sq .k { color: #4338ca; font-weight: 600; } .sq .s { color: #15803d; } .sq .f { color: #0369a1; } .sq .n { color: #b45309; } .sq .c { color: var(--ink-3); }
+.rh { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--line-2); flex-wrap: wrap; } .rs .sc { overflow-x: auto; } .rs th { background: var(--surface); } .rs .pg button[disabled] { opacity: .4; }
+table.raw th { padding: 7px 12px; line-height: 1.35; font-size: 12.5px; } table.raw th .mono { font-weight: 400; font-size: 11.5px; color: var(--ink-3); } table.raw td { padding: 7px 12px; font-size: 13px; }
+pre.sent { border: 0; border-radius: 0; white-space: pre-wrap; } pre.sent mark { background: var(--weak); color: var(--primary-ink); border-radius: 4px; padding: 1px 3px; }
+.wh { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; } .wh .kw { font: 600 12.5px var(--mono); color: #4338ca; } .wh .input { width: auto; } .lk0 { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 8px; background: var(--weak); color: var(--primary-ink); font: 12.5px var(--mono); } .lk0 svg { width: 13px; height: 13px; }
+.mini td .input { height: 28px; font-size: 13px; }
+@media (max-width: 900px) { .wb { grid-template-columns: minmax(0, 1fr); } .sch { border-right: 0; border-bottom: 1px solid var(--line); height: 220px; min-height: 0; } }
 .gd p + .tw { margin-top: 10px; }
 .rv select + select { border-left: 1px solid #f3e3a6; }
 @media (max-width: 1100px) { .ed { grid-template-columns: minmax(0, 1fr); } .stick { position: static; } }
 @media (max-width: 700px) { .ph { flex-wrap: wrap; } .ph h1 { white-space: nowrap; } .lv { grid-template-columns: 76px minmax(0, 1fr) 76px 28px; } .lv .sel { grid-column: 1 / 4; } .lv.hd { display: none; } }
+.lv.h { grid-template-columns: minmax(0, 1fr) 80px 112px 28px; } .lv.h > .input.mono, .lv.h > .he { grid-column: 1 / 5; }
+.sch.m .fl { inset: 50px 0 0 0; } .sch.m .fl button { flex-direction: column; gap: 0; align-items: flex-start; } .sch.m .fl button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 </style>
 </head>
 <body>
@@ -171,15 +188,16 @@ const ICONS = {
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.300 21a1.900 1.900 0 0 0 3.400 0"/>', gauge: '<path d="M4 19a9 9 0 1 1 16 0"/><path d="m12 14 4-5"/>', send: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>', scroll: '<path d="M4 6h16M4 12h16M4 18h10"/>', key: '<circle cx="7.500" cy="15.500" r="4.500"/><path d="m10.700 12.300 9.800-9.800M17 6l3 3M14 9l2 2"/>',
   chart: '<path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/>', table: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16"/>', alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>', copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>', refresh: '<path d="M21 12a9 9 0 1 1-3-6.700L21 8"/><path d="M21 3v5h-5"/>', ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>', inbox: '<path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1.500 3h5L16 13h5"/>', download: '<path d="M12 4v11M7 11l5 5 5-5M4 20h16"/>', chat: '<path d="M4 5h16v11H9l-5 4z"/>', git: '<circle cx="6" cy="6" r="2.500"/><circle cx="6" cy="18" r="2.500"/><circle cx="18" cy="9" r="2.500"/><path d="M6 8.500v7M18 11.500c0 4-6 3-10 5"/>', flow: '<rect x="3" y="4" width="7" height="6" rx="1.500"/><rect x="14" y="14" width="7" height="6" rx="1.500"/><path d="M10 7h4a3 3 0 0 1 3 3v4"/>', star: '<path d="m12 3 2.700 5.600 6.100.9-4.400 4.300 1 6.100L12 17l-5.400 2.900 1-6.100L3.200 9.500l6.100-.9z"/>',
 };
+ICONS.play = '<path d="M7 4.500v15l12-7.500z"/>';
 ICONS.lock = '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>';
 const FILL = new Set(['more', 'waffle']);
 const ic = (n) => `<svg class="i ${FILL.has(n) ? 'f' : ''}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 /* 状态：review = 评审工具条选的数据情形；其余是页面自己的 */
-const R = { data: 'normal', role: 'admin', note: false };
+const R = { data: 'normal', role: ['admin', 'owner', 'nodata', 'none', 'plat', 'ops', 'fin'].find((x) => location.search === '?as=' + x) || 'admin', note: false };
 const S = { q: '', f: {}, page: 1, fold: false, op: 1, adv: false };
-const ro = () => R.role === 'viewer';
+const ro = () => !me().edit;
 
 /* 组件 */
 const tag = (t, c = '') => `<span class="tag ${c}">${esc(t)}</span>`;
@@ -188,7 +206,7 @@ const btn = (label, o = {}) => { const off = o.off || (o.w && ro()); return `<bu
 const ib = (i, label, act, cls = '') => `<button class="ib ${cls}" aria-label="${label}" title="${label}" data-do="${esc(act)}">${ic(i)}</button>`;
 const nm = (a, b, mono) => `<div class="nm"><b>${esc(a)}</b>${b ? `<div class="${mono ? 'mono' : ''}">${esc(b)}</div>` : ''}</div>`;
 /* 行操作：最多两个文字按钮，其余进「…」，危险操作只在「…」里 */
-const acts = (main, more) => main.map((a) => `<button class="lk pri" ${a.w && ro() ? 'disabled title="无编辑权限"' : `data-do="${esc(a.do)}"`}>${esc(a.t)}</button>`).join('') + (more?.length ? `<button class="ib" aria-label="更多操作" data-do="${esc('menu|' + JSON.stringify(more))}">${ic('more')}</button>` : '');
+const acts = (main, more) => main.map((a) => `<button class="lk pri" ${a.off || a.w && ro() ? `disabled title="${a.off || '无编辑权限'}"` : `data-do="${esc(a.do)}"`}>${esc(a.t)}</button>`).join('') + (more?.length ? `<button class="ib" aria-label="更多操作" data-do="${esc('menu|' + JSON.stringify(more))}">${ic('more')}</button>` : '');
 const moreBtn = (items) => `<button class="ib bd" aria-label="更多操作" data-do="${esc('menu|' + JSON.stringify(items))}">${ic('more')}</button>`;
 const head = (t, extra = '', o = {}) => `<div class="ph">${o.back ? `<button class="ib back" aria-label="返回" data-do="go|${o.back}">${ic('left')}</button>` : ''}<h1>${esc(t)}</h1>${o.tag || ''}<span class="sp"></span>${extra}</div>`;
 const bar = (o) => `<div class="bar">${o.q ? `<div class="search">${ic('search')}<input class="input" data-q placeholder="${o.q}" value="${esc(S.q)}" aria-label="${o.q}"></div>` : ''}${o.seg ? seg(o.seg.k, o.seg.o) : ''}${(o.sel || []).map((s) => `<select class="input" data-f="${s.k}" aria-label="${s.t}"><option value="">${s.t}</option>${s.o.map((v) => `<option ${S.f[s.k] === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`).join('')}${o.more || ''}<span class="sp"></span>${o.extra || ''}</div>`;
@@ -200,7 +218,7 @@ function table(o) {
     if (R.data === 'error') return `<div class="tw"><div class="empty">${ic('alert')}<div>加载失败，请重试</div>${btn('重试', { do: 'ok|已重新加载' })}</div></div>`;
     let rows = o.rows;
     const has = S.q || Object.entries(S.f).some(([k, v]) => v && k !== 'grp'), q = S.q.trim().toLowerCase();
-    rows = rows.filter((r) => (!q || (o.find ? o.find(r) : JSON.stringify(r)).toLowerCase().includes(q)) && Object.entries(S.f).every(([k, v]) => !v || !(k in r) || r[k] === v));
+    rows = rows.filter((r) => (!q || (o.find ? o.find(r) : JSON.stringify(r)).toLowerCase().includes(q)) && Object.entries(S.f).every(([k, v]) => !v || !(k in r) || [].concat(r[k]).includes(v)));
     const size = o.size || 10, pages = Math.max(1, Math.ceil(rows.length / size)), pg = Math.min(S.page, pages), cut = rows.slice((pg - 1) * size, pg * size);
     if (!rows.length) return `<div class="tw"><div class="empty">${ic('inbox')}<div>${has ? '没有符合条件的结果' : o.empty}</div>${!has && o.first ? o.first : ''}</div></div>`;
     return `<div class="tw"><div class="sc"><table class="${o.cls || ''}"><thead><tr>${o.cols.map((c) => `<th class="${c.c || ''}" ${c.w ? `style="width:${c.w}px"` : ''}>${c.t}</th>`).join('')}</tr></thead><tbody>${cut.map((r) => `<tr class="${o.on ? 'ck' : ''}" ${o.on ? `data-do="${esc(o.on(r))}"` : ''}>${o.cols.map((c) => `<td class="${c.c || ''}">${c.r(r)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${rows.length > size ? `<div class="pg">共 ${rows.length} 条 <button data-pg="${pg - 1}" aria-label="上一页">‹</button>${Array.from({ length: Math.min(pages, 6) }, (_, i) => `<button class="${i + 1 === pg ? 'on' : ''}" data-pg="${i + 1}">${i + 1}</button>`).join('')}<button data-pg="${Math.min(pages, pg + 1)}" aria-label="下一页">›</button></div>` : ''}</div>`;
@@ -231,240 +249,661 @@ const seeded = (a) => () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a
 const SHARE = Object.fromEntries(Object.entries(DIMS).map(([k, o], n) => { const r = seeded(31 + n); return [k, DAYS.map(() => { const w = Object.values(o).map((v) => v * (0.72 + 0.56 * r())), s = w.reduce((a, b) => a + b); return Object.fromEntries(Object.keys(o).map((x, i) => [x, w[i] / s])); })]; }));
 const noise = seeded(97);
 DAYS.forEach((x, i) => { x.calls = Math.round(x.cost * 4.1 * (0.94 + 0.12 * noise())); x.fr = 0.008 + 0.012 * noise(); x.sec = 3.1 + 1.3 * noise(); x.i = i; });
-const METRICS = {
-  cost: { t: '模型费用', u: '元', kind: '费用', dp: 2 },
-  calls: { t: '调用次数', u: '次', kind: '调用', dp: 0 },
-  fail: { t: '失败率', u: '%', kind: '调用', dp: 1 },
-  sec: { t: '平均耗时', u: '秒', kind: '调用', dp: 1 },
-  tokens: { t: 'Token 用量', u: '万', kind: '调用', dp: 0 },
+/* ---------------- 数据视图：企业视图所有企业共用、每行带企业编号；平台视图只给平台 ---------------- */
+/* 字段｜类型｜名称｜单位｜哪几张视图有：d 明细，s 日汇总，p 各企业用量日汇总 */
+const COLS = `tenant_uuid|文本|企业编号||sdp
+tenant_name|文本|企业||p
+biz_date|日期|业务日期||sdp
+started_at|时间|开始时间||d
+model|文本|模型||sdp
+dept_name|文本|部门||sd
+user_name|文本|姓名||sd
+agent_name|文本|智能体||sd
+status|文本|结果||d
+error_name|文本|失败原因||d
+call_count|数字|调用次数|次|sdp
+success_count|数字|成功次数|次|sdp
+input_tokens|数字|输入 token|个|sdp
+cache_hit_tokens|数字|命中缓存的 token|个|sdp
+output_tokens|数字|输出 token|个|sdp
+first_content_ms|数字|首字耗时|毫秒|d
+duration_ms|数字|总耗时|毫秒|sdp
+cost|数字|费用|元|sdp
+dept_uuid|文本|部门编号||sd
+user_uuid|文本|人员编号||sd
+agent_uuid|文本|智能体编号||sd
+thread_uuid|文本|会话编号||d
+call_uuid|文本|调用编号||d`.split('\n').map((x) => { const [n, ty, t, u, v] = x.split('|'); return { n, ty, t, u, v }; });
+const VIEWS = {
+  dws_tenant_usage_day: { t: '各企业用量日汇总', d: '每天按企业、模型合计', kind: '平台视图', cols: COLS.filter((c) => c.v.includes('p')) },
+  dws_model_usage_day: { t: '模型用量日汇总', d: '每天按模型、部门、人员、智能体合计', kind: '企业视图', cols: COLS.filter((c) => c.v.includes('s')) },
+  dwd_model_call: { t: '模型调用明细', d: '每次模型调用一行', kind: '企业视图', cols: COLS.filter((c) => c.v.includes('d')) },
 };
-const objectsOf = (dim) => dim === '全企业' ? ['全企业'] : R.data === 'big' && dim === '人员' ? Array.from({ length: 236 }, (_, i) => Object.keys(DIMS.人员)[i % 12] + (i < 12 ? '' : ` ${Math.floor(i / 12) + 1}`)) : Object.keys(DIMS[dim]);
-const last = () => DAYS.length - 1, upTo = (c) => c.range === '昨天' ? last() - 1 : last();
-const share = (dim, obj, i) => { if (dim === '全企业') return 1; const [n, k] = obj.split(' '); return (SHARE[dim][i][n] || 0) * (k ? 0.9 / +k : 1); };
-/* 一个对象某一天的原始数：费用、次数、失败、耗时 */
-function cell(c, obj, i) {
-  const x = DAYS[i], f = c.fd && c.fv.length ? c.fv.reduce((a, v) => a + share(c.fd, v, i), 0) : 1, s = share(c.group, obj, i) * f;
-  const bad = c.group === '模型' ? obj === 'deepseek-v4' : c.group === '全企业' && !c.fd;
-  const fr = i === FAIL_DAY && bad ? (obj === 'deepseek-v4' ? 0.236 : 0.112) : i === 45 && obj === 'claude-sonnet-5-6' ? 0.083 : x.fr;
-  return { cost: R.data === 'free' ? 0 : x.cost * s, calls: x.calls * s, bad: x.calls * s * fr, sec: x.calls * s * x.sec * ({ 'claude-sonnet-5-6': 1.6, 'qwen4-35b': 0.8, 'minimax-m3': 1.2 }[obj] || 1) };
+const hex = (s) => { let a = 2166136261; for (const c of String(s)) a = Math.imul(a ^ c.charCodeAt(0), 16777619) >>> 0; const p = (k) => (Math.imul(a ^ k, 2654435761) >>> 0).toString(16).padStart(8, '0'); return `${p(1)}-${p(2).slice(0, 4)}-4${p(3).slice(0, 3)}-9${p(4).slice(0, 3)}-${p(5)}${p(6).slice(0, 4)}`; };
+const IDS = {}, idOf = (s) => IDS[s] || (IDS[s] = hex(s));
+const p2 = (n) => String(n).padStart(2, '0');
+DAYS.forEach((x) => { x.iso = `2026-${p2(x.m)}-${p2(x.d)}`; });
+const TODAY_I = DAYS.length - 1;
+const DEPT = { 沈安: '研发部', 顾然: '研发部', 周远: '研发部', 宋词: '研发部', 陆青: '研发部', 许言: '市场部', 程野: '市场部', 方晓: '市场部', 江禾: '客服部', 白露: '客服部', 秦川: '财务部', 叶舟: '人事部' };
+const HOME = '北辰制造', PLAT = '平台企业';
+const COMPANIES = [
+  { name: HOME, w: 1, staff: DEPT, share: 1 },
+  { name: '云岭科技', w: 0.3, staff: { 韩一: '产品部', 孟二: '产品部', 罗三: '运营部' }, f: (i) => i === TODAY_I ? 3.4 : 1 },
+  { name: '海棠零售', w: 0.2, staff: { 白茶: '门店运营', 文竹: '商品部' } },
+  { name: '澄江教育', w: 0.12, staff: { 夏至: '教研部', 立秋: '教务部' } },
+  { name: '远山物流', w: 0.1, staff: { 方远: '调度中心', 高山: '客服部' }, f: (i) => i >= TODAY_I - 1 ? 0.03 : 1 },
+  { name: PLAT, w: 0.08, staff: { 陈默: '平台组', 何川: '运维组', 苏禾: '财务部' } },
+];
+const NAMES = Object.fromEntries(COMPANIES.map((c) => [idOf(c.name), c.name]));
+const RAW = { dwd_model_call: [], dws_model_usage_day: [], dws_tenant_usage_day: [] };
+{
+  const r = seeded(11), pick = (o) => { let q = r(), k; for (k in o) { q -= o[k]; if (q < 0) return k; } return k; };
+  const price = { 'deepseek-v4': 1, 'qwen4-35b': 0.9, 'claude-sonnet-5-6': 1.25, 'minimax-m3': 1 }, slow = { 'claude-sonnet-5-6': 1.6, 'qwen4-35b': 0.8, 'minimax-m3': 1.2 }, whys = ['上游限流', '上游超时', '内容被拦截', '余额不足'];
+  const add = ['call_count', 'success_count', 'input_tokens', 'cache_hit_tokens', 'output_tokens', 'duration_ms', 'cost'];
+  const fold = (rows, view, keyOf) => { const m = new Map(); rows.forEach((c) => { const key = keyOf(c); let s = m.get(key); if (!s) m.set(key, s = Object.fromEntries(VIEWS[view].cols.map((q) => [q.n, q.ty === '数字' ? 0 : q.n === 'tenant_name' ? NAMES[c.tenant_uuid] : c[q.n]]))); add.forEach((q) => { s[q] += c[q]; }); }); RAW[view].push(...m.values()); };
+  DAYS.forEach((x, i) => {
+    const today = i === TODAY_I, day = [];
+    COMPANIES.forEach((co) => {
+      const k = co.w * (co.f ? co.f(i) : 1), n = Math.max(1, Math.round(x.calls * k)), who = Object.keys(co.staff), one = []; let sum = 0;
+      for (let q = 0; q < n; q++) {
+        const model = pick(SHARE.模型[i]), user = co.share ? pick(SHARE.人员[i]) : who[Math.floor(who.length * r() ** 1.4)], agent = pick(SHARE.智能体[i]), dept = co.staff[user];
+        const fp = i === FAIL_DAY && model === 'deepseek-v4' ? 0.236 : co.share && i === 45 && model === 'claude-sonnet-5-6' ? 0.083 : x.fr, bad = r() < fp, ms = Math.round(x.sec * (slow[model] || 1) * 1000 * (0.35 - 0.65 * Math.log(1 - r()))), inn = Math.round(2100 * (0.4 + 1.2 * r())), out = bad ? 0 : Math.round(600 * (0.4 + 1.2 * r()));
+        const min = 480 + Math.floor(r() * (today ? 386 : 840)), cost = (inn + 4 * out) * price[model]; sum += cost;
+        one.push({ tenant_uuid: idOf(co.name), biz_date: x.iso, started_at: `${x.iso} ${p2(Math.floor(min / 60))}:${p2(min % 60)}:${p2(Math.floor(r() * 60))}`, model, dept_name: dept, user_name: user, agent_name: agent, status: bad ? 'failed' : 'ok', error_name: bad ? whys[Math.floor(r() * (i === FAIL_DAY ? 1.3 : 4))] : null, call_count: 1, success_count: bad ? 0 : 1, input_tokens: inn, cache_hit_tokens: Math.round(inn * 0.6 * r()), output_tokens: out, first_content_ms: bad ? null : Math.round(ms * (0.15 + 0.2 * r())), duration_ms: ms, cost, dept_uuid: idOf(co.name + dept), user_uuid: idOf(user), agent_uuid: idOf(co.name + agent), thread_uuid: idOf(`${user}${x.iso}${Math.floor(r() * 5)}`), call_uuid: idOf(`${co.name}${i}-${q}`) });
+      }
+      const all = x.cost * k; one.forEach((c) => { c.cost = +(c.cost / sum * all).toFixed(6); }); day.push(...one);
+    });
+    day.sort((a, b) => a.started_at < b.started_at ? -1 : 1); RAW.dwd_model_call.push(...day);
+    fold(day, 'dws_model_usage_day', (c) => `${c.tenant_uuid}${c.model}${c.user_name}${c.agent_name}`); fold(day, 'dws_tenant_usage_day', (c) => `${c.tenant_uuid}${c.model}`);
+  });
 }
-const num = (m, a) => m === 'cost' ? a.cost : m === 'calls' ? Math.round(a.calls) : m === 'fail' ? a.calls && a.bad / a.calls * 100 : m === 'sec' ? a.calls && a.sec / a.calls : a.calls * 0.27;
-/* 一个对象的逐日取值：「本月」是当月累计，「今天」「昨天」是当天；「昨天」不含还没过完的今天 */
-function series(c, obj) {
-  const out = []; let a = null;
-  for (let i = 0; i <= upTo(c); i++) {
-    const x = cell(c, obj, i);
-    if (c.range !== '本月' || !a || DAYS[i].d === 1) a = x; else a = Object.fromEntries(Object.keys(x).map((k) => [k, a[k] + x[k]]));
-    out.push(num(c.metric, a));
+/* 「10 倍数据」：平台视图里企业变成 10 倍，企业视图里人员变成 20 倍 */
+const more = (x, i) => { const k = i % 10; if (!k) return x; const name = `${NAMES[x.tenant_uuid]} ${k + 1}`, id = idOf(name); NAMES[id] = name; return { ...x, tenant_uuid: id, ...(x.tenant_name ? { tenant_name: name } : {}) }; };
+const co = () => me().co, isPlat = (v) => VIEWS[v].kind === '平台视图';
+/* 企业视图只取本企业的行；平台视图是各企业的合计，不过滤 */
+const OWN = {}, ownRows = (v) => { if (R.data === 'empty') return []; const p = isPlat(v), k = [v, p ? '' : co(), ['free', 'big'].includes(R.data) ? R.data : ''].join(); if (OWN[k]) return OWN[k]; const t = idOf(co()), a = p ? RAW[v] : RAW[v].filter((x) => x.tenant_uuid === t); return (OWN[k] = R.data === 'free' ? a.map((x) => ({ ...x, cost: 0 })) : R.data !== 'big' ? a : p ? a.map(more) : a.map((x, i) => i % 20 ? { ...x, user_name: `${x.user_name} ${i % 20 + 1}`, user_uuid: idOf(x.user_name + i % 20) } : x)); };
+/* 回算以前某一天时，只看得到那天为止的数据 */
+const CUT = {}, until = (v, day) => { const a = ownRows(v), k = v + R.data + (isPlat(v) ? '' : co()); if (!CUT[k]) { CUT[k] = []; let j = 0; DAYS.forEach((x, i) => { while (j < a.length && a[j].biz_date <= x.iso) j++; CUT[k][i] = j; }); } return a.slice(0, CUT[k][day]); };
+
+/* ---------------- 数据权限：在用户中心按视图授权，给人或部门 ---------------- */
+const G = (who, lv, o = {}) => ({ who, lv, by: '林溪', at: '2026-12-30 10:20', ...o });
+const G0 = (who) => G(who, 'Owner', { by: '' }), G1 = (by, who) => G(who, '只读', { dept: 1, by });
+/* 每家企业各管各的；平台视图只有平台企业有 */
+const GRANTS = {
+  [HOME]: { dws_model_usage_day: [G0('林溪'), G1('林溪', '研发部')], dwd_model_call: [G0('林溪')] },
+  [PLAT]: { dws_tenant_usage_day: [G0('陈默')], dws_model_usage_day: [G0('陈默'), G1('陈默', '财务部')], dwd_model_call: [G0('陈默')] },
+};
+const RANK = ['只读', '读写', 'Owner'], STAFFS = { [HOME]: { 林溪: '总经办', ...DEPT }, [PLAT]: { 陈默: '平台组', 何川: '运维组', 苏禾: '财务部' } }, staff = () => STAFFS[co()];
+const org = () => [...new Set(Object.values(staff()))], grants = (v) => GRANTS[co()][v] || [];
+/* 平台视图要有「平台告警配置」角色才看得到 */
+const listed = (v) => me().plat || !isPlat(v);
+const levelOf = (v, name = me().name) => grants(v).filter((g) => g.who === name || g.dept && g.who === staff()[name]).map((g) => g.lv).sort((a, b) => RANK.indexOf(b) - RANK.indexOf(a))[0] || '';
+const canView = (v) => listed(v) && !!levelOf(v), readable = () => Object.keys(VIEWS).filter(canView);
+const ownersOf = (v) => grants(v).filter((g) => g.lv === 'Owner').map((g) => g.who).join('、');
+const denied = (v) => `没有「${VIEWS[v].t}」的数据权限，请联系 ${ownersOf(v)} 授权`;
+const noData = () => !readable().length, NO_DATA = () => `没有数据视图的权限，请联系 ${ownersOf(USE)} 授权`;
+
+/* ---------------- 执行 SQL：只认 SELECT 和数据视图，每张视图先按企业过滤 ---------------- */
+const bust = (m, at) => { const e = new Error(m); e.at = at; throw e; };
+const RES = new Set('SELECT FROM WHERE GROUP BY HAVING ORDER LIMIT AS AND OR NOT IN IS NULL LIKE BETWEEN CASE WHEN THEN ELSE END JOIN LEFT INNER ON UNION WITH DISTINCT ASC DESC INTERVAL'.split(' '));
+const AGG = new Set(['SUM', 'COUNT', 'AVG', 'MIN', 'MAX', 'PERCENTILE_APPROX']), FN = ['ROUND', 'IF', 'COALESCE', 'IFNULL', 'NULLIF', 'ABS', 'CONCAT', 'CURDATE', 'CURRENT_DATE', 'NOW', 'DATE_SUB', 'DATE_ADD', 'DATE_TRUNC', 'DATE', 'HOUR'];
+function lex(s) {
+  const T = [], re = /\s+|--[^\n]*|\/\*[\s\S]*?\*\/|('(?:[^']|'')*')|`([^`]*)`|(\d+(?:\.\d+)?)|([A-Za-z_][A-Za-z0-9_]*)|(<>|!=|>=|<=|[-+*/%(),.=<>;])|([\s\S])/g; let m;
+  while ((m = re.exec(s))) {
+    const o = { at: m.index, end: re.lastIndex };
+    if (m[1] !== undefined) T.push({ ...o, k: 's', v: m[1].slice(1, -1).replace(/''/g, "'") }); else if (m[2] !== undefined) T.push({ ...o, k: 'q', v: m[2] }); else if (m[3]) T.push({ ...o, k: 'n', v: +m[3] });
+    else if (m[4]) T.push({ ...o, k: 'w', v: m[4], up: m[4].toUpperCase() }); else if (m[5]) T.push({ ...o, k: 'o', v: m[5] }); else if (m[6]) bust(`不能识别「${m[6]}」`, o.at);
   }
-  return out;
+  return T;
 }
-const nameOf = (c, obj) => obj === '全企业' && c.fd && c.fv.length ? c.fv.join('、') : obj;
-const hit = (c, v) => c.levels.reduce((best, l, i) => l.val !== '' && (l.op === '大于' ? v > +l.val : v < +l.val) && (best < 0 || l.lv === '严重') ? i : best, -1);
-const fmt = (m, v) => v.toLocaleString('zh-CN', { minimumFractionDigits: m === 'cost' && !Number.isInteger(+v.toFixed(2)) ? 2 : 0, maximumFractionDigits: METRICS[m].dp });
-const withU = (m, v) => METRICS[m].u === '%' ? fmt(m, v) + '%' : `${fmt(m, v)} ${METRICS[m].u}`;
-const condT = (m, l) => `${l.op} ${withU(m, +l.val || 0)}`;
+function parseSQL(src) {
+  const T = lex(src); let i = 0;
+  const at = () => T[i] ? T[i].at : src.trimEnd().length, W = (w) => T[i]?.k === 'w' && T[i].up === w, O = (v) => T[i]?.k === 'o' && T[i].v === v, free = () => T[i] && (T[i].k === 'q' || T[i].k === 'w' && !RES.has(T[i].up));
+  const near = () => T[i] ? `「${src.slice(T[i].at, T[i].end)}」附近` : '结尾', word = (w) => W(w) ? T[i++] : bust(`${near()}缺少 ${w}`, at()), op = (v) => O(v) ? T[i++] : bust(`${near()}缺少「${v}」`, at()), name = (t) => free() ? T[i++].v : bust(`${near()}缺少${t}`, at());
+  const list = (f) => { const a = [f()]; while (O(',')) { i++; a.push(f()); } return a; };
+  function query() {
+    const w = W('WITH') ? (i++, list(() => { const n = name('名称'); word('AS'); op('('); const q = query(); op(')'); return [n, q]; })) : [];
+    if (!W('SELECT')) bust('只支持 SELECT 查询', at());
+    const q = select(); q.with = w; if (W('UNION')) bust('原型不执行 UNION', at()); return q;
+  }
+  function source() {
+    const s = { at: at() };
+    if (O('(')) { i++; s.q = query(); op(')'); } else { s.name = name('数据视图'); if (O('.')) { i++; s.db = s.name; s.name = name('数据视图'); } s.end = T[i - 1].end; }
+    if (W('AS')) { i++; s.alias = name('别名'); } else if (free()) s.alias = T[i++].v; else if (s.q) bust('子查询要用 AS 命名', at());
+    return s;
+  }
+  function select() {
+    i++; const q = { at: at() }; if (W('DISTINCT')) { i++; q.distinct = 1; }
+    q.items = list(() => { const a = at(); if (O('*')) { i++; return { star: 1, at: a }; } const e = or(), raw = src.slice(a, T[i - 1].end); let n; if (W('AS')) { i++; n = name('列名'); } else if (free()) n = T[i++].v; return { e, n, raw, at: a }; });
+    word('FROM'); q.from = [source()];
+    while (W('JOIN') || W('LEFT') || W('INNER')) { const left = W('LEFT'); if (!W('JOIN')) i++; word('JOIN'); const s = source(); word('ON'); s.left = left; s.on = or(); q.from.push(s); }
+    if (O(',')) bust('多张视图请用 JOIN 关联', at());
+    if (W('WHERE')) { i++; q.whereAt = at(); q.where = or(); }
+    if (W('GROUP')) { i++; word('BY'); q.group = list(or); }
+    if (W('HAVING')) { i++; q.having = or(); }
+    if (W('ORDER')) { i++; word('BY'); q.order = list(() => { const e = or(); let desc = false; if (W('DESC')) { i++; desc = true; } else if (W('ASC')) i++; return { e, desc }; }); }
+    if (W('LIMIT')) { i++; T[i]?.k === 'n' || bust('LIMIT 后面要写数字', at()); q.limit = T[i++].v; }
+    return q;
+  }
+  const bin = (next, test) => () => { let a = next(), o; while ((o = test())) { i++; a = { t: 'bin', o, a, b: next() }; } return a; };
+  const opIn = (...v) => () => T[i]?.k === 'o' && v.includes(T[i].v) ? T[i].v : 0;
+  const mul = bin(() => unary(), opIn('*', '/', '%')), sum = bin(mul, opIn('+', '-'));
+  const unary = () => O('-') ? (i++, { t: 'bin', o: '-', a: { t: 'num', v: 0 }, b: unary() }) : prim();
+  function cmp() {
+    const a = sum(); if (T[i]?.k === 'o' && ['=', '<>', '!=', '>', '>=', '<', '<='].includes(T[i].v)) { const o = T[i++].v; return { t: 'bin', o: o === '!=' ? '<>' : o, a, b: sum() }; }
+    if (W('IS')) { i++; const no = W('NOT') && !!T[i++]; word('NULL'); return { t: 'isnull', a, no }; }
+    const no = W('NOT') && T[i + 1]?.k === 'w' && ['IN', 'LIKE', 'BETWEEN'].includes(T[i + 1].up) && !!T[i++];
+    if (W('IN')) { i++; op('('); if (W('SELECT')) bust('原型不执行 IN 子查询', at()); const l = list(sum); op(')'); return { t: 'in', a, l, no }; }
+    if (W('LIKE')) { i++; return { t: 'like', a, b: sum(), no }; }
+    if (W('BETWEEN')) { i++; const x = sum(); word('AND'); const e = { t: 'bin', o: 'AND', a: { t: 'bin', o: '>=', a, b: x }, b: { t: 'bin', o: '<=', a, b: sum() } }; return no ? { t: 'not', a: e } : e; }
+    return a;
+  }
+  const not = () => W('NOT') ? (i++, { t: 'not', a: not() }) : cmp(), kw = (w) => () => W(w) ? w : 0, and = bin(not, kw('AND')), or = bin(and, kw('OR'));
+  function prim() {
+    const t = T[i] || bust('语句不完整', at());
+    if (t.k === 'n') { i++; return { t: 'num', v: t.v }; } if (t.k === 's') { i++; return { t: 'str', v: t.v }; }
+    if (O('(')) { i++; if (W('SELECT')) bust('原型不执行标量子查询', at()); const e = or(); op(')'); return e; }
+    if (W('NULL')) { i++; return { t: 'null' }; }
+    if (W('INTERVAL')) { i++; const n = sum(); return { t: 'iv', n, u: name('时间单位').toUpperCase() }; }
+    if (W('CASE')) { i++; const w = []; while (W('WHEN')) { i++; const c = or(); word('THEN'); w.push([c, or()]); } let e = { t: 'null' }; if (W('ELSE')) { i++; e = or(); } word('END'); return { t: 'case', w, e }; }
+    if ((t.k === 'w' && (!RES.has(t.up) || ['LEFT'].includes(t.up))) || t.k === 'q') {
+      i++;
+      if (O('(') && t.k === 'w') { i++; const f = { t: 'fn', f: t.up, at: t.at, a: [] }; if (W('DISTINCT')) { i++; f.d = 1; } if (O('*')) { i++; f.star = 1; } else if (!O(')')) f.a = list(or); op(')'); AGG.has(f.f) || FN.includes(f.f) || bust(`不支持函数 ${f.f}`, t.at); return f; }
+      if (O('.')) { i++; if (O('*')) bust('请写明字段', at()); return { t: 'col', q: t.v, n: name('字段'), at: t.at }; }
+      return { t: 'col', n: t.v, at: t.at };
+    }
+    return bust(`${near()}写法有误`, t.at);
+  }
+  if (!T.length) bust('请填写 SQL', 0);
+  const q = query(); if (O(';')) i++; if (T[i]) bust(T[i - 1].v === ';' ? '只能写一条查询' : `${near()}写法有误`, at());
+  return q;
+}
+const far = (a, b) => { let p = [...b].map((_, i) => i + 1); p.unshift(0); for (let i = 1; i <= a.length; i++) { const q = [i]; for (let j = 1; j <= b.length; j++) q[j] = Math.min(p[j] + 1, q[j - 1] + 1, p[j - 1] + (a[i - 1] !== b[j - 1])); p = q; } return p[b.length]; };
+const kids = (e) => !e || typeof e !== 'object' ? [] : Object.values(e).flatMap((x) => Array.isArray(x) ? x.flat() : [x]).filter((x) => x && typeof x === 'object' && x.t);
+const hasAgg = (e) => !!e && (e.t === 'fn' && AGG.has(e.f) || kids(e).some(hasAgg));
+const bare = (e) => JSON.stringify(e, (k, v) => k === 'at' ? undefined : v);
+const shift = (d, n, u) => { const [y, m, q] = d.slice(0, 10).split('-').map(Number), x = new Date(Date.UTC(y, m - 1 + (u === 'MONTH' ? n : 0), q + (u === 'MONTH' ? 0 : n * (u === 'WEEK' ? 7 : 1)))); return x.toISOString().slice(0, 10); };
+const BIN = { '+': (a, b) => a + b, '-': (a, b) => a - b, '*': (a, b) => a * b, '/': (a, b) => b ? a / b : null, '%': (a, b) => b ? a % b : null, '=': (a, b) => a === b, '<>': (a, b) => a !== b, '>': (a, b) => a > b, '>=': (a, b) => a >= b, '<': (a, b) => a < b, '<=': (a, b) => a <= b };
+function exec(q, up, ctx) {
+  const env = { ...up }; q.with.forEach(([n, x]) => { env[n.toLowerCase()] = exec(x, env, ctx); });
+  const src = q.from.map((s) => ({ ...(s.q ? exec(s.q, env, ctx) : !s.db && env[s.name.toLowerCase()] || ctx.view(s)), as: (s.alias || s.name).toLowerCase(), on: s.on, left: s.left })), one = src.length === 1;
+  const find = (c) => {
+    const n = c.n.toLowerCase(), hit = src.flatMap((d, j) => { const x = (!c.q || c.q.toLowerCase() === d.as) && d.cols.find((y) => y.n.toLowerCase() === n); return x ? [{ j, x }] : []; });
+    if (!hit.length) { const like = src.flatMap((d) => d.cols).find((x) => x.n.startsWith(n) || n.startsWith(x.n) || x.n.includes(n) || x.t === c.n || far(x.n, n) < 3); bust(`没有字段 ${c.n}${like ? `，是否为 ${like.n}` : ''}`, c.at); }
+    if (hit.length > 1) bust(`${c.n} 在多张视图中都有，请写成 ${src[hit[0].j].as}.${c.n}`, c.at);
+    if (hit[0].x.n === 'cost') ctx.cost = 1; return hit[0];
+  };
+  const comp = (e) => {
+    if (e.t === 'num') return { f: () => e.v, ty: '数字' }; if (e.t === 'str') return { f: () => e.v, ty: '文本' }; if (e.t === 'null') return { f: () => null, ty: '数字' };
+    if (e.t === 'col') { const { j, x } = find(e), n = x.n; return { f: one ? (r) => r[n] : (r) => r[j] ? r[j][n] : null, ty: x.ty, t: x.t, u: x.u }; }
+    if (e.t === 'not') { const a = comp(e.a).f; return { f: (r, g) => { const x = a(r, g); return x == null ? null : !x; }, ty: '数字' }; }
+    if (e.t === 'isnull') { const a = comp(e.a).f; return { f: (r, g) => (a(r, g) == null) !== e.no, ty: '数字' }; }
+    if (e.t === 'in') { const a = comp(e.a).f, l = e.l.map((x) => comp(x).f); return { f: (r, g) => { const x = a(r, g); return x == null ? null : l.some((y) => y(r, g) === x) !== !!e.no; }, ty: '数字' }; }
+    if (e.t === 'like') { const a = comp(e.a).f, b = comp(e.b).f; return { f: (r, g) => { const x = a(r, g); return x == null ? null : new RegExp('^' + b(r, g).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.') + '$', 'i').test(x) !== !!e.no; }, ty: '数字' }; }
+    if (e.t === 'case') { const w = e.w.map(([c, v]) => [comp(c).f, comp(v)]), z = comp(e.e); return { f: (r, g) => { for (const [c, v] of w) if (c(r, g)) return v.f(r, g); return z.f(r, g); }, ty: w[0][1].ty }; }
+    if (e.t === 'iv') return bust('INTERVAL 只能写在 DATE_SUB、DATE_ADD 里');
+    if (e.t === 'bin') {
+      const a = comp(e.a), b = comp(e.b), o = e.o;
+      if (o === 'AND') return { f: (r, g) => { const x = a.f(r, g); return x === false ? false : x && b.f(r, g); }, ty: '数字' }; if (o === 'OR') return { f: (r, g) => a.f(r, g) || b.f(r, g), ty: '数字' };
+      const f = BIN[o]; return { f: (r, g) => { const x = a.f(r, g), y = b.f(r, g); return x == null || y == null ? null : f(x, y); }, ty: '数字', u: '+-'.includes(o) && a.u === b.u ? a.u : '' };
+    }
+    const n = e.f, A = e.a.map((x) => x.t === 'iv' ? { f: x, iv: 1 } : comp(x)), a = A[0]?.f;
+    if (AGG.has(n)) {
+      if (e.star || !A.length) { n === 'COUNT' || bust(`${n} 里要写字段`, e.at); return { f: (r, g) => g.length, ty: '数字' }; }
+      if (n !== 'COUNT' && n !== 'MIN' && n !== 'MAX' && A[0].ty !== '数字') bust(`${n} 只能用于数字字段`, e.at);
+      const vals = (g) => { const o = []; for (const r of g) { const v = a(r, g); if (v != null) o.push(v === true ? 1 : v === false ? 0 : v); } return o; }, keep = { SUM: '', AVG: '平均', MIN: '最小', MAX: '最大' }[n], meta = keep === undefined ? {} : { t: A[0].t && keep + A[0].t, u: A[0].u };
+      if (n === 'COUNT') return { f: (r, g) => e.d ? new Set(vals(g)).size : vals(g).length, ty: '数字' };
+      if (n === 'SUM') return { f: (r, g) => { let s = 0; for (const q of g) s += a(q, g) || 0; return g.length ? s : null; }, ty: '数字', ...meta };
+      if (n === 'AVG') return { f: (r, g) => { const v = vals(g); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : null; }, ty: '数字', ...meta };
+      if (n === 'PERCENTILE_APPROX') { const p = A[1] ? A[1].f() : bust('PERCENTILE_APPROX 要写分位，例如 0.95', e.at); return { f: (r, g) => { const v = vals(g).sort((x, y) => x - y); return v.length ? v[Math.min(v.length - 1, Math.floor(p * v.length))] : null; }, ty: '数字' }; }
+      return { f: (r, g) => vals(g).reduce((x, y) => x == null || (n === 'MIN' ? y < x : y > x) ? y : x, null), ty: A[0].ty, ...meta };
+    }
+    const day = ctx.day, need = (k) => A.length >= k || bust(`${n} 缺少参数`, e.at);
+    if (n === 'CURDATE' || n === 'CURRENT_DATE') return { f: () => day, ty: '日期' }; if (n === 'NOW') return { f: () => `${day} 14:27:00`, ty: '时间' };
+    if (n === 'DATE_SUB' || n === 'DATE_ADD') { need(2); A[1].iv || bust(`${n} 的第二个参数写成 INTERVAL 1 DAY`, e.at); const iv = A[1].f, k = comp(iv.n).f() * (n === 'DATE_SUB' ? -1 : 1); return { f: (r, g) => shift(a(r, g), k, iv.u), ty: '日期' }; }
+    if (n === 'DATE_TRUNC') { need(2); const b = A[1].f, u = a(); return { f: (r, g) => { const d = b(r, g).slice(0, 10); return u === 'month' ? d.slice(0, 8) + '01' : u === 'week' ? shift(d, -((new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7), 'DAY') : d; }, ty: '日期' }; }
+    if (n === 'DATE') { need(1); return { f: (r, g) => a(r, g).slice(0, 10), ty: '日期' }; } if (n === 'HOUR') { need(1); return { f: (r, g) => +a(r, g).slice(11, 13), ty: '数字' }; }
+    if (n === 'ROUND') { need(1); return { ...A[0], f: (r, g) => { const x = a(r, g), k = 10 ** (A[1] ? A[1].f() : 0); return x == null ? null : Math.round(x * k) / k; } }; } if (n === 'ABS') { need(1); return { ...A[0], f: (r, g) => Math.abs(a(r, g)) }; }
+    if (n === 'IF') { need(3); return { f: (r, g) => a(r, g) ? A[1].f(r, g) : A[2].f(r, g), ty: A[1].ty }; } if (n === 'NULLIF') { need(2); return { ...A[0], f: (r, g) => { const x = a(r, g); return x === A[1].f(r, g) ? null : x; } }; }
+    if (n === 'CONCAT') return { f: (r, g) => A.map((x) => x.f(r, g)).join(''), ty: '文本' };
+    need(1); return { ...A[0], f: (r, g) => { for (const x of A) { const v = x.f(r, g); if (v != null) return v; } return null; } };
+  };
+  let rows = src[0].rows;
+  if (!one) { rows = rows.map((r) => [r]); src.slice(1).forEach((d, k) => { if (rows.length * d.rows.length > 4e6) bust('关联的数据过多，请先各自汇总再关联', q.at); const on = comp(d.on).f; rows = rows.flatMap((l) => { const m = d.rows.map((r) => [...l, r]).filter((r) => on(r)); return m.length || !d.left ? m : [[...l, null]]; }); }); }
+  if (q.where) { if (hasAgg(q.where)) bust('WHERE 里不能用汇总函数，请写在 HAVING 里', q.whereAt); const w = comp(q.where).f; rows = rows.filter((r) => w(r)); }
+  const items = q.items.flatMap((x) => x.star ? src.flatMap((d) => d.cols.map((c) => ({ e: { t: 'col', n: c.n, q: one ? undefined : d.as, at: x.at }, n: c.n, at: x.at }))) : [{ ...x, n: x.n || (x.e.t === 'col' ? x.e.n : bust(`请用 AS 给 ${x.raw} 命名`, x.at)) }]).map((x) => ({ ...x, c: comp(x.e) }));
+  items.forEach((x, k) => { if (items.findIndex((y) => y.n.toLowerCase() === x.n.toLowerCase()) !== k) bust(`列名 ${x.n} 重复`, x.at); });
+  const named = (e) => e.t === 'num' ? items[e.v - 1]?.e || bust('列的序号超出范围', q.at) : e.t === 'col' && !e.q && !src.some((d) => d.cols.some((c) => c.n === e.n)) ? items.find((x) => x.n === e.n)?.e || e : e;
+  const agg = q.group || q.having || items.some((x) => hasAgg(x.e)); let out;
+  if (agg) {
+    const by = (q.group || []).map(named), keys = by.map(bare), f = by.map((e) => comp(e).f), m = new Map();
+    const ok = (e) => { if (e.t === 'fn' && AGG.has(e.f) || keys.includes(bare(e))) return; if (e.t === 'col') bust(`${e.n} 需要写进 GROUP BY，或使用汇总函数`, e.at); kids(e).forEach(ok); };
+    items.forEach((x) => ok(x.e)); const hv = q.having && named(q.having); const deep = (e) => { if (e.t === 'col') { const x = named(e); return x; } const c = { ...e }; Object.keys(c).forEach((k) => { if (c[k]?.t) c[k] = deep(c[k]); else if (Array.isArray(c[k])) c[k] = c[k].map((y) => y?.t ? deep(y) : y); }); return c; };
+    for (const r of rows) { const k = f.map((g) => g(r)).join('\u0001'); let g = m.get(k); if (!g) m.set(k, g = []); g.push(r); } if (!by.length && !m.size) m.set('', []);
+    let gs = [...m.values()]; if (hv) { const h = deep(hv); ok(h); const c = comp(h).f; gs = gs.filter((g) => c(g[0], g)); }
+    out = gs.map((g) => ({ r: g[0], g }));
+  } else out = rows.map((r) => ({ r, g: null }));
+  if (!agg && !q.order && !q.distinct && q.limit) out = out.slice(0, q.limit);
+  out = out.map((x) => ({ ...x, o: Object.fromEntries(items.map((y) => { const v = y.c.f(x.r, x.g); return [y.n, v === true ? 1 : v === false ? 0 : v === undefined ? null : v]; })) }));
+  if (q.distinct) out = [...new Map(out.map((x) => [JSON.stringify(x.o), x])).values()];
+  if (q.order) { const f = q.order.map(({ e, desc }) => { const x = e.t === 'num' ? items[e.v - 1] : e.t === 'col' && items.find((y) => y.n === e.n), g = x ? (y) => y.o[x.n] : ((c) => (y) => c(y.r, y.g))(comp(e).f); return (a, b) => { const p = g(a), s = g(b); return p === s ? 0 : p == null ? 1 : s == null ? -1 : (p < s ? -1 : 1) * (desc ? -1 : 1); }; }); out.sort((a, b) => { for (const g of f) { const v = g(a, b); if (v) return v; } return 0; }); }
+  if (q.limit !== undefined) out = out.slice(0, q.limit);
+  return { cols: items.map((x) => ({ n: x.n, ty: x.c.ty, t: x.c.t || '', u: x.c.u || '' })), rows: out.map((x) => x.o) };
+}
+/* 跑一条 SQL：day 是「今天」对应哪一天；full 是后台计算，不看当前是谁 */
+const DONE = {};
+function runSQL(sql, day = DAYS.length - 1, full) {
+  const key = [sql, day, full ? '' : R.role + readable().join(), co(), R.data].join('\u0001'); if (DONE[key]) return DONE[key];
+  const refs = [], ctx = { day: DAYS[day].iso, cost: 0 }, t0 = performance.now(); let out;
+  const view = (s) => { const n = s.name.toLowerCase(), v = !s.db && VIEWS[n]; if (!v || !full && !listed(n)) bust(`没有数据视图 ${s.db ? s.db + '.' : ''}${s.name}`, s.at); if (!full && !canView(n)) bust(denied(n), s.at); refs.push({ ...s, view: n }); return { view: n, cols: v.cols, rows: day < last() ? until(n, day) : ownRows(n) }; };
+  try { out = exec(parseSQL(sql), {}, Object.assign(ctx, { view })); } catch (e) { if (e.at === undefined && !(e instanceof Error && /[\u4e00-\u9fa5]/.test(e.message))) throw e; out = { err: e.message, line: e.at === undefined ? 0 : sql.slice(0, e.at).split('\n').length, cols: [], rows: [] }; }
+  return (DONE[key] = { ...out, refs: [...new Map(refs.map((r) => [r.at, r])).values()].sort((a, b) => a.at - b.at), cost: ctx.cost, ms: Math.max(20, Math.round(performance.now() - t0)) });
+}
+/* 实际发给分析库的语句：企业视图换成「只有本企业的行」，平台视图不变 */
+const sentSQL = (sql, refs) => { let h = '', i = 0; refs.filter((r) => !isPlat(r.view)).forEach((r) => { h += esc(sql.slice(i, r.at)) + `<mark>(SELECT * FROM ${r.view} WHERE tenant_uuid = '${idOf(co())}')${r.alias ? '' : ` AS ${r.view}`}</mark>`; i = r.end; }); return h + esc(sql.slice(i)); };
+
+/* ---------------- 监控指标：最近 48 小时，半小时一个点；只执行示例和单个指标 ---------------- */
+const PN = 97, when = (i) => { const x = new Date(Date.UTC(2026, 11, 30, 14, 27) - (PN - 1 - i) * 18e5); return `${p2(x.getUTCMonth() + 1)}-${p2(x.getUTCDate())} ${p2(x.getUTCHours())}:${p2(x.getUTCMinutes())}`; };
+const wob = (n, i) => { const x = Math.sin(n * 12.9898 + i * 78.233) * 43758.5453; return x - Math.floor(x); };
+const SERVICES = ['agent', 'modelgateway', 'knowledge', 'usercenter', 'teamflow', 'message'];
+const SV = (f) => (i) => SERVICES.map((service, k) => ({ service, value: f(k, i, service) }));
+const METRICS = [
+  ['http_requests_total', '收到的请求数', SV((k, i) => Math.round(9e4 / (k + 1) + i * 700 / (k + 1)))], ['http_requests_in_progress', '正在处理的请求数', SV((k, i) => Math.round((i > 58 && i < 63 && !k ? 230 : 36) / (k + 1) + 9 * wob(k, i)))], ['http_request_duration_seconds_bucket', '接口耗时分布'],
+  ['http_client_requests_total', '调用其他服务和上游的次数'], ['db_pool_connections_in_use', '数据库连接池已用', SV((k, i) => Math.round(9 + 8 * wob(k + 9, i)))], ['db_pool_connections_limit', '数据库连接池上限', SV(() => 30)],
+  ['job_consecutive_failures', '后台任务连续失败次数', (i) => [{ service: 'modelgateway', job_name: 'upstream_probe', value: Math.max(0, i - 90) }, { service: 'agent', job_name: 'run_reclaim', value: 0 }]],
+  ['node_filesystem_avail_bytes', '机器磁盘可用空间', (i) => [{ node: 'node-1', value: Math.round(24e9 - i * 6e6) }]], ['node_memory_MemAvailable_bytes', '机器可用内存', (i) => [{ node: 'node-1', value: Math.round(6.2e9 + 4e8 * wob(3, i)) }]],
+  ['container_memory_working_set_bytes', '容器内存用量', SV((k, i) => Math.round(3.1e8 + 9e7 * wob(k, i)))], ['kube_deployment_status_replicas_available', '可用副本数', SV(() => 1)], ['business_alert_failing_companies', '业务告警判断失败的企业数', (i) => [{ service: 'monitoring', value: i > 20 && i < 29 ? 1 : 0 }]],
+];
+const CALLS_Q = `100 * sum by (service, target) (increase(http_client_requests_total{outcome=~"server_error|unreachable"}[5m]))\n  / sum by (service, target) (increase(http_client_requests_total[5m]))`;
+const PROM = [
+  { t: '对外调用失败率', q: CALLS_Q, x: 'value > 5', u: '%', n: '失败率', f: (i) => [['modelgateway', 'deepseek', i > 89 ? 6.4 + 2.4 * wob(1, i) : i > 30 && i < 36 ? 23 : 0.9], ['modelgateway', 'dashscope', 0.6], ['agent', 'modelgateway', 1.1], ['knowledge', 'modelgateway', 0.4]].map(([service, target, v], k) => ({ service, target, value: +(v + 0.4 * wob(k, i)).toFixed(2) })) },
+  { t: '接口错误率', q: `100 * sum by (service) (increase(http_requests_total{status=~"5.."}[5m]))\n  / sum by (service) (increase(http_requests_total[5m]))`, x: 'value > 5', u: '%', n: '错误率', f: SV((k, i) => +(0.2 + 0.6 * wob(k, i)).toFixed(2)) },
+  { t: '接口 P95 耗时', q: `histogram_quantile(0.95,\n  sum by (service, le) (rate(http_request_duration_seconds_bucket[10m])))`, x: 'value > 2', u: '秒', n: 'P95 耗时', f: SV((k, i) => +(0.3 + 0.12 * k + 0.3 * wob(k, i)).toFixed(2)) },
+  { t: '同时处理的请求数', q: 'sum by (service) (http_requests_in_progress)', x: 'value > 200', u: '个', n: '请求数', f: METRICS[1][2] },
+  { t: '磁盘使用率', q: `100 * max by (node) (1 - node_filesystem_avail_bytes{mountpoint="/"}\n  / node_filesystem_size_bytes{mountpoint="/"})`, x: 'value > 80', u: '%', n: '使用率', f: (i) => [{ node: 'node-1', value: +(72.4 + i * 0.045).toFixed(1) }] },
+];
+const flat = (q) => q.replace(/\s+/g, ' ').trim();
+const RATE5 = 'sum by (service) (increase(http_requests_total{status=~"5.."}[5m]))';
+/* 内置规则：部署时写进数据库，之后在页面上改。[名称, 查询, 显示名称, 单位, 条件, 数据] */
+const PRESET = [
+  ['服务不可用', 'min by (service) (kube_deployment_status_replicas_available)', '可用副本', '个', [['value == 0', '严重', 2]], SV(() => 1)],
+  ['依赖服务不可用', 'min by (service) (kube_statefulset_status_replicas_ready)', '可用副本', '个', [['value == 0', '严重', 1]], () => ['postgres', 'redis', 'minio', 'qdrant'].map((service) => ({ service, value: 1 }))],
+  ['容器反复重启', 'sum by (service) (increase(kube_pod_container_status_restarts_total[15m]))', '重启次数', '次', [['value >= 3', '严重', 0]], SV(() => 0)],
+  ['指标取不到', 'min by (service) (up)', '能否取到', '', [['value == 0', '警告', 5]], SV(() => 1)],
+  ['请求出错多', `100 * ${RATE5}\n  / sum by (service) (increase(http_requests_total[5m]))\n  and ${RATE5} >= 10`, '错误率', '%', [['value > 5', '严重', 3]], (i) => i === 40 ? [{ service: 'knowledge', value: 7.2 }] : []],
+  ['请求变慢', PROM[2].q, 'P95 耗时', '秒', [['value > 2', '警告', 10]], PROM[2].f],
+  ['磁盘使用率偏高', PROM[4].q, '使用率', '%', [['value >= 75', '警告', 0], ['value >= 80', '严重', 0]], PROM[4].f],
+  ['内存快满', '100 * max by (service) (container_memory_working_set_bytes\n  / container_spec_memory_limit_bytes)', '使用率', '%', [['value >= 90', '警告', 10]], SV((k, i) => +(48 + 5 * k + 4 * wob(k, i)).toFixed(1))],
+  ['数据库连接快用完', '100 * max by (service) (db_pool_connections_in_use\n  / db_pool_connections_limit)', '使用率', '%', [['value >= 90', '警告', 5]], SV((k, i) => +(30 + 26 * wob(k + 9, i)).toFixed(1))],
+  ['后台任务连续失败', 'max by (service, job_name) (job_consecutive_failures)', '连续失败', '次', [['value >= 3', '警告', 0]], METRICS[6][2]],
+  ['通知渠道发送失败', 'max by (channel) (notify_consecutive_failures)', '连续失败', '次', [['value >= 3', '警告', 0]], (i) => ['平台运维群', '值班人员', '客户成功群'].map((channel) => ({ channel, value: channel === '客户成功群' ? Math.max(0, i - 92) : 0 }))],
+  ['业务告警失灵', 'max by (service) (business_alert_failing_companies)', '企业数', '家', [['value > 0', '警告', 0]], METRICS[11][2]],
+];
+const FX = Object.fromEntries([...PROM.map((p) => [flat(p.q), p.f]), ...PRESET.map((x) => [flat(x[1]), x[5]])]);
+function runProm(q, i = PN - 1) {
+  const out = (o) => ({ cols: [], rows: [], refs: [], ms: 40, line: 0, ...o }), t = flat(q); if (!t) return out({ err: '请填写 PromQL' });
+  for (const [a, b] of ['()', '{}', '[]']) if (t.split(a).length !== t.split(b).length) return out({ err: `「${a}${b}」没有成对` });
+  const name = /^([a-z_:]+)(\{[^}]*\})?$/i.exec(t)?.[1], m = name && METRICS.find((x) => x[0] === name), f = FX[t] || m?.[2];
+  if (name && !m) return out({ err: `没有监控指标 ${name}` }); if (!f) return out({ err: '原型只执行「示例」里的查询和单个指标' });
+  const rows = R.data === 'empty' ? [] : f(i), keys = Object.keys(f(i)[0] || {}); return out({ rows: R.data === 'big' ? Array.from({ length: 10 }, (_, k) => rows.map((x) => k ? { ...x, [keys[0]]: `${x[keys[0]]}-${k + 1}` } : x)).flat() : rows, cols: keys.map((n) => ({ n, ty: n === 'value' ? '数字' : '文本', t: '', u: '' })) });
+}
+const prom = (r) => r.src === 'prom', ask = (r, i, full = 1) => prom(r) ? runProm(r.sql, i) : runSQL(r.sql, i, full);
+
+/* ---------------- 触发条件表达式：用查询结果的列来写 ---------------- */
+function condX(src, cols, look) {
+  const use = [], T = [...String(src || '').matchAll(/(\d+(?:\.\d+)?)|(>=|<=|==|!=|[><+\-*/()])|([A-Za-z_][A-Za-z0-9_]*)|'([^']*)'|"([^"]*)"|(\S)/g)].map((m) => m[4] !== undefined || m[5] !== undefined ? { k: 's', v: m[4] ?? m[5] } : m[1] ? { k: 'n', v: +m[1] } : m[2] ? { k: 'o', v: m[2] } : m[3] ? { k: 'w', v: m[3] } : { k: 'x', v: m[6] }); let i = 0;
+  const O = (...v) => T[i]?.k === 'o' && v.includes(T[i].v) ? T[i].v : 0, W = (w) => T[i]?.k === 'w' && T[i].v.toLowerCase() === w, num = (e) => e.b ? bust('比较的结果不能再计算，多个条件用 and、or 连接') : e.str ? bust(`${e.s} 是文本，只能用 == 或 != 判断`) : e, bool = (e) => e.b ? e : bust('and、or 两边都要是完整的条件');
+  const prim = () => {
+    const t = T[i++] || bust('条件不完整'); if (t.k === 'n') return { f: () => t.v, c: t.v, s: t.v.toLocaleString('zh-CN', { maximumFractionDigits: 6 }) }; if (t.k === 's') return { f: () => t.v, s: `「${t.v}」`, str: 1 };
+    if (t.k === 'o' && t.v === '(') { const e = or(); O(')') || bust('缺少「)」'); i++; return { ...e, s: `（${e.s}）` }; } if (t.k === 'o' && t.v === '-') { const e = num(prim()); return { f: (r) => -e.f(r), s: '-' + e.s, c: e.c === undefined ? undefined : -e.c }; }
+    if (t.k === 'w' && !['and', 'or'].includes(t.v.toLowerCase())) { const c = cols.find((x) => x.n === t.v) || bust(`查询结果没有列 ${t.v}`); if (c.ty !== '数字') return { f: (r) => r[c.n], s: look(c).t, str: 1 }; if (!use.includes(c.n)) use.push(c.n); return { f: (r) => r[c.n], n: c.n, s: look(c).t }; }
+    return bust(t.v === '=' ? '判断相等请用 ==' : `「${t.v}」的位置不对`);
+  };
+  const math = (next, ...ops) => () => { let a = next(), o; while ((o = O(...ops))) { i++; const p = num(a), q = num(next()), g = BIN[o]; a = { f: (r) => { const x = p.f(r), y = q.f(r); return x == null || y == null ? null : g(x, y); }, s: `${p.s} ${{ '*': '×', '/': '÷' }[o] || o} ${q.s}` }; } return a; };
+  const mul = math(prim, '*', '/'), sum = math(mul, '+', '-'), unit = (e, by) => e.c !== undefined && by.n ? withUnit(e.c, look({ n: by.n }).u, 6) : e.s;
+  const cmp = () => { const a = sum(), o = O('>', '>=', '<', '<=', '==', '!='); if (!o) return a; i++; const b = sum(), g = BIN[{ '==': '=', '!=': '<>' }[o] || o]; if (a.str && b.str) o === '==' || o === '!=' || bust('文本只能用 == 或 != 判断'); else { num(a); num(b); } if (O('>', '>=', '<', '<=', '==', '!=')) bust('不能连续比较，请用 and 连接'); return { b: 1, one: a.n && b.c !== undefined ? { n: a.n, op: o, v: b.c } : null, f: (r) => { const x = a.f(r), y = b.f(r); return x == null || y == null ? null : g(x, y); }, s: `${unit(a, b)} ${{ '>=': '≥', '<=': '≤', '==': '=', '!=': '≠' }[o] || o} ${unit(b, a)}` }; };
+  const logic = (next, w, t) => () => { let a = next(); while (W(w)) { i++; const p = bool(a), q = bool(next()); a = { b: 1, f: (r) => w === 'and' ? p.f(r) && q.f(r) : p.f(r) || q.f(r), s: `${p.s} ${t} ${q.s}` }; } return a; };
+  const and = logic(cmp, 'and', '且'), or = logic(and, 'or', '或');
+  try { if (!T.length) bust('请填写条件'); const e = or(); if (T[i]) bust(T[i].v === '=' ? '判断相等请用 ==' : O(')') ? '多了一个「)」' : `「${T[i].v}」附近写法有误`); if (!e.b) bust('缺少比较，例如 > 100'); return { ...e, use }; } catch (e) { return { err: e.message, use, f: () => null }; }
+}
+const withUnit = (v, u, dp = 2) => v == null ? '—' : v.toLocaleString('zh-CN', { maximumFractionDigits: dp }) + (u ? (u === '%' ? '%' : ' ' + u) : '');
+const last = () => DAYS.length - 1;
+const rangeOf = (q) => /DATE_TRUNC\(\s*'month'/i.test(q) ? '本月' : /= CURDATE\(\)/i.test(q) ? '今天' : /DATE_SUB\(\s*CURDATE/i.test(q) ? '昨天' : '今天';
 const dd = (i, plus = 0) => { const x = new Date(Date.UTC(2026, DAYS[i].m - 1, DAYS[i].d + plus)); return `${String(x.getUTCMonth() + 1).padStart(2, '0')}-${String(x.getUTCDate()).padStart(2, '0')}`; };
 const NOW = '14:27', asOf = () => `2026-${dd(last())} ${R.data === 'late' ? '13:52' : NOW}`;
 /* 触发时刻：「昨天」的在凌晨对完账以后；其余在当天白天，今天的不晚于现在 */
-const clock = (r, i) => { if (r.range === '昨天') return `${dd(i, 1)} 02:12`; const q = (i * 37 + r.name.length * 53) % (i === last() ? 240 : 420) + 600; return `${dd(i)} ${String(Math.floor(q / 60)).padStart(2, '0')}:${String(q % 60).padStart(2, '0')}`; };
-const overAt = (a) => a.r.range === '昨天' ? `${dd(a.end, 1)} 02:12` : a.why === '新的统计周期' ? `${dd(a.end)} 00:06` : clock(a.r, a.end);
+const clock = (r, i) => { if (prom(r)) return when(i); if (r.id[0] === 'n' && i === last()) return `${dd(i)} ${NOW}`; if (r.range === '昨天') return `${dd(i)} 02:12`; const q = (i * 37 + r.name.length * 53) % (i === last() ? 240 : 420) + 600; return `${dd(i)} ${String(Math.floor(q / 60)).padStart(2, '0')}:${String(q % 60).padStart(2, '0')}`; };
+const overAt = (a) => prom(a.r) ? when(a.end) : a.r.range === '昨天' ? `${dd(a.end)} 02:12` : a.why === '新的统计周期' ? `${dd(a.end)} 00:06` : clock(a.r, a.end);
 
-const CHANNELS = [
-  { name: '财务群', type: '群机器人', bot: '财务群机器人（企业微信）', to: '财务群', last: '12-30 09:00', status: '正常' },
-  { name: '技术值班群', type: '群机器人', bot: '技术值班机器人（钉钉）', to: '技术值班群', last: '12-30 09:00', status: '正常' },
-  { name: '林溪', type: '个人', bot: '北辰通知（钉钉）', to: '林溪', last: '12-30 09:00', status: '异常', why: '未匹配到钉钉账号' },
-  { name: '客服主管', type: '个人', bot: '北辰通知（钉钉）', to: '江禾、白露', last: '—', status: '正常' },
-];
-const GROUP_BOTS = ['财务群机器人（企业微信）', '技术值班机器人（钉钉）'], APP_BOTS = ['北辰通知（钉钉）'];
+const DEF = '平台运维群';
+const CH_OF = {
+  [HOME]: [
+    { name: '财务群', type: '群机器人', bot: '财务群机器人（企业微信）', to: '财务群', last: '12-30 09:00', status: '正常' },
+    { name: '技术值班群', type: '群机器人', bot: '技术值班机器人（钉钉）', to: '技术值班群', last: '12-30 09:00', status: '正常' },
+    { name: '林溪', type: '个人', bot: '北辰通知（钉钉）', to: '林溪', last: '12-30 09:00', status: '异常', why: '未匹配到钉钉账号' },
+    { name: '客服主管', type: '个人', bot: '北辰通知（钉钉）', to: '江禾、白露', last: '—', status: '正常' },
+  ],
+  [PLAT]: [
+    { name: DEF, type: '群机器人', bot: '部署时配置', to: '平台运维群', last: '12-30 14:27', status: '正常' },
+    { name: '值班人员', type: '个人', bot: '告警助手（钉钉）', to: '陈默、何川', last: '12-30 09:57', status: '正常' },
+    { name: '值班邮箱', type: '邮件', bot: '—', to: 'oncall@example.com', last: '12-28 21:03', status: '正常' },
+    { name: '客户成功群', type: '群机器人', bot: '客户成功群机器人（企业微信）', to: '客户成功群', last: '12-30 09:00', status: '异常', why: '机器人已停用' },
+    { name: '财务', type: '个人', bot: '告警助手（钉钉）', to: '苏禾', last: '12-29 09:00', status: '正常' },
+  ],
+};
+const chans = () => CH_OF[co()], owned = (r) => r.name === DEF ? '群机器人地址在部署时配置，不能在页面修改' : '';
+const BOTS = { [HOME]: [['财务群机器人（企业微信）', '技术值班机器人（钉钉）'], ['北辰通知（钉钉）']], [PLAT]: [['客户成功群机器人（企业微信）', '产品群机器人（钉钉）'], ['告警助手（钉钉）']] };
 const L = (op, val, lv, to) => ({ op, val, lv, to });
-const base = { group: '全企业', fd: '', fv: [], repeat: '每天', hours: '9:00–21:00', back: true, status: '启用', since: 30, by: '林溪' };
+const base = { repeat: '每天', hours: '9:00–21:00', back: true, status: '启用', since: 30, by: '陈默', src: 'sql' };
+const V = (x, lv, to) => ({ x, lv, to }), MONTH = "biz_date >= DATE_TRUNC('month', CURDATE())", TODAY = 'biz_date = CURDATE()', YDAY = 'biz_date = DATE_SUB(CURDATE(), INTERVAL 1 DAY)';
+const Q = (cols, view, where, group) => `SELECT ${cols.join(',\n       ')}\nFROM ${view}\nWHERE ${where}${group ? `\nGROUP BY ${group}` : ''}`, DAY = 'dws_tenant_usage_day', USE = 'dws_model_usage_day', CALL = 'dwd_model_call', WEEK = 'biz_date >= DATE_SUB(CURDATE(), INTERVAL 7 DAY)';
+const C = { cost: { t: '模型费用', u: '元' }, calls: { t: '调用次数', u: '次' }, users: { t: '使用人数', u: '人' }, failure_rate: { t: '失败率', u: '%' }, seconds: { t: '平均耗时', u: '秒' }, p95: { t: 'P95 耗时', u: '秒' }, tokens: { t: 'Token 用量', u: '万' }, failures: { t: '失败次数', u: '次' }, people: { t: '影响人数', u: '人' }, companies: { t: '涉及企业', u: '家' }, tenant_name: { t: '企业' }, tenant_uuid: { t: '企业' }, today: { t: '今天费用', u: '元' }, avg7: { t: '前 7 天日均', u: '元' }, yesterday: { t: '昨天调用', u: '次' }, before: { t: '此前日均调用', u: '次' }, per_user: { t: '人均费用', u: '元' } };
+const FAILED = '(SUM(call_count) - SUM(success_count)) / SUM(call_count) * 100 AS failure_rate', SECS = 'SUM(duration_ms) / SUM(call_count) / 1000 AS seconds', P95 = 'PERCENTILE_APPROX(duration_ms, 0.95) / 1000 AS p95';
+const SURGE = Q(['tenant_name', 'SUM(IF(biz_date = CURDATE(), cost, 0)) AS today', 'SUM(IF(biz_date < CURDATE(), cost, 0)) / 7 AS avg7'], DAY, WEEK, 'tenant_name');
+const STOPPED = Q(['tenant_name', 'SUM(IF(biz_date = DATE_SUB(CURDATE(), INTERVAL 1 DAY), call_count, 0)) AS yesterday', 'SUM(IF(biz_date < DATE_SUB(CURDATE(), INTERVAL 1 DAY), call_count, 0)) / 6 AS before'], DAY, WEEK, 'tenant_name');
+const VAL = (t, u) => ({ value: { t, u }, service: { t: '服务' }, target: { t: '调用对象' }, node: { t: '机器' }, job_name: { t: '任务' }, channel: { t: '通知渠道' } });
 let RULES = [
-  { ...base, id: 'r1', name: '本月模型费用超限', metric: 'cost', range: '本月', levels: [L('大于', 8000, '警告', ['财务群']), L('大于', 10000, '严重', ['财务群', '林溪'])], at: '2026-12-01' },
-  { ...base, id: 'r2', name: '部门费用超限', metric: 'cost', range: '本月', group: '部门', levels: [L('大于', 4500, '警告', ['财务群'])], at: '2026-12-01' },
-  { ...base, id: 'r3', name: '智能体单日费用偏高', metric: 'cost', range: '今天', group: '智能体', levels: [L('大于', 200, '警告', ['技术值班群'])], at: '2026-12-10', by: '顾然', since: 39 },
-  { ...base, id: 'r4', name: '模型调用失败率偏高', metric: 'fail', range: '昨天', group: '模型', levels: [L('大于', 5, '警告', ['技术值班群']), L('大于', 20, '严重', ['技术值班群'])], at: '2026-12-03', by: '顾然', since: 32 },
-  { ...base, id: 'r5', name: '客服助手调用中断', metric: 'calls', range: '昨天', fd: '智能体', fv: ['客服助手'], levels: [L('小于', 10, '严重', ['技术值班群', '客服主管'])], at: '2026-12-08', by: '顾然', draft: 1 },
-  { ...base, id: 'r6', name: '模型平均耗时偏高', metric: 'sec', range: '昨天', group: '模型', levels: [L('大于', 12, '警告', [])], at: '2026-11-20', by: '顾然' },
-  { ...base, id: 'r7', name: '每日调用次数偏高', metric: 'calls', range: '昨天', levels: [L('大于', 3000, '警告', ['技术值班群'])], at: '2026-11-12', by: '顾然', status: '停用' },
-  { ...base, id: 'r8', name: '个人费用超限', metric: 'cost', range: '本月', group: '人员', levels: [L('大于', 1500, '警告', ['财务群'])], at: '2026-12-29', status: '草稿' },
-];
+  { co: HOME, id: 'r1', name: '本月模型费用超限', sql: Q(['SUM(cost) AS cost'], USE, MONTH), levels: [V('cost > 8000', '警告', ['财务群']), V('cost > 10000', '严重', ['财务群', '林溪'])], at: '2026-12-01' },
+  { co: HOME, id: 'r2', name: '部门费用超限', sql: Q(['dept_name', 'SUM(cost) AS cost'], USE, MONTH, 'dept_name'), levels: [V('cost > 4500', '警告', ['财务群'])], at: '2026-12-01' },
+  { co: HOME, id: 's1', name: '部门费用集中', sql: Q(['dept_name', 'SUM(cost) AS cost', 'COUNT(DISTINCT user_uuid) AS users'], USE, YDAY, 'dept_name'), levels: [V('cost > 50 and users < 3', '警告', ['财务群'])], at: '2026-12-24', since: 54 },
+  { co: HOME, id: 'r3', name: '智能体单日费用偏高', sql: Q(['agent_name', 'SUM(cost) AS cost'], USE, TODAY, 'agent_name'), levels: [V('cost > 200', '警告', ['技术值班群'])], at: '2026-12-10', by: '顾然', since: 39 },
+  { co: HOME, id: 'r4', name: '模型调用失败率偏高', sql: Q(['model', FAILED, 'SUM(call_count) AS calls'], USE, YDAY, 'model'), levels: [V('failure_rate > 5 and calls >= 20', '警告', ['技术值班群']), V('failure_rate > 20 and calls >= 20', '严重', ['技术值班群'])], at: '2026-12-03', by: '顾然', since: 32 },
+  { co: HOME, id: 's2', name: '模型 P95 耗时偏高', sql: Q(['model', P95, 'COUNT(*) AS calls'], CALL, TODAY, 'model'), levels: [V('p95 > 11 and calls >= 50', '警告', ['技术值班群']), V('p95 > 15 and calls >= 50', '严重', ['技术值班群'])], at: '2026-12-26', since: 56 },
+  { co: HOME, id: 'r5', name: '客服助手调用中断', sql: Q(['COALESCE(SUM(call_count), 0) AS calls'], USE, YDAY + "\n  AND agent_name = '客服助手'"), levels: [V('calls < 10', '严重', ['技术值班群', '客服主管'])], at: '2026-12-08', by: '顾然', draft: 1 },
+  { co: HOME, id: 'r6', name: '模型平均耗时偏高', sql: Q(['model', SECS], USE, YDAY, 'model'), levels: [V('seconds > 12', '警告', [])], at: '2026-11-20', by: '顾然' },
+  { co: HOME, id: 'r7', name: '每日调用次数偏高', sql: Q(['SUM(call_count) AS calls'], USE, YDAY), levels: [V('calls > 3000', '警告', ['技术值班群'])], at: '2026-11-12', by: '顾然', status: '停用' },
+  { co: HOME, id: 'r8', name: '个人费用超限', sql: Q(['user_name', 'SUM(cost) AS cost'], USE, MONTH, 'user_name'), levels: [V('cost > 1500', '警告', ['财务群'])], at: '2026-12-29', status: '草稿' },
+  { id: 'p1', src: 'prom', name: '对外调用失败率偏高', sql: CALLS_Q, cols: VAL('失败率', '%'), levels: [{ ...V('value > 5', '警告', [DEF]), hold: 5 }, { ...V('value > 20', '严重', [DEF, '值班人员']), hold: 0 }], at: '2026-12-24' },
+  { id: 't1', name: '企业单日费用突增', sql: SURGE, levels: [V('today > avg7 * 2 and today > 100', '警告', [DEF, '客户成功群'])], at: '2026-12-26', since: 46 },
+  { id: 't2', name: '企业调用中断', sql: STOPPED, levels: [V('yesterday < before * 0.2 and before > 20', '严重', ['客户成功群'])], at: '2026-12-20', since: 46, range: '昨天' },
+  { id: 't3', name: '模型失败率偏高', sql: Q(['model', FAILED, 'SUM(call_count) AS calls', 'COUNT(DISTINCT tenant_uuid) AS companies'], DAY, YDAY, 'model'), levels: [V('failure_rate > 5 and calls >= 50', '警告', [DEF]), V('failure_rate > 20 and companies >= 3', '严重', [DEF, '值班人员'])], at: '2026-12-18', by: '何川', since: 40 },
+  { id: 't4', name: '平台本月模型费用超限', sql: Q(['SUM(cost) AS cost'], DAY, MONTH), levels: [V('cost > 18000', '警告', [DEF])], at: '2026-12-01', since: 40 },
+  { id: 't6', name: '企业单日费用偏高', sql: Q(['tenant_name', 'SUM(cost) AS cost'], DAY, TODAY, 'tenant_name'), levels: [V('cost > 500', '警告', ['客户成功群'])], at: '2026-12-30', status: '草稿' },
+  { id: 'f1', name: '本企业月度费用超限', sql: Q(['SUM(cost) AS cost'], USE, MONTH), levels: [V('cost > 800', '警告', ['财务'])], at: '2026-12-05', by: '苏禾', since: 30 },
+  { id: 'p2', src: 'prom', name: '同时处理的请求过多', sql: PROM[3].q, cols: VAL('请求数', '个'), levels: [{ ...V('value > 200', '警告', [DEF]), hold: 5 }, { ...V("value > 100 and service == 'modelgateway'", '警告', ['值班人员']), hold: 5 }], at: '2026-12-22', by: '何川', draft: 1 },
+  ...PRESET.map(([name, q, t, u, on], i) => ({ id: 'y' + (i + 1), preset: 1, src: 'prom', name, sql: q, cols: VAL(t, u), levels: on.map(([x, lv, hold]) => ({ ...V(x, lv, lv === '严重' ? [DEF, '值班人员', '值班邮箱'] : [DEF]), hold })), at: '2026-12-23', by: '系统' })),
+].map((r) => ({ ...base, ...(r.co ? { by: '林溪' } : { co: PLAT }), ...r, hours: prom(r) ? '全天' : base.hours, cols: r.cols || JSON.parse(JSON.stringify(C)), range: r.range || rangeOf(r.sql) }));
+/* 内置规则的初始值，「恢复默认」用；平台运维群固定接收内置规则，不能去掉 */
+const FIRST = Object.fromEntries(RULES.filter((r) => r.preset).map((r) => [r.id, JSON.stringify(r)])), stuck = (r, n) => r.preset && n === DEF;
 const ROLES = {
-  admin: { t: '告警管理员', who: '林', see: ['费用', '调用'], edit: true, ch: true },
-  finance: { t: '费用告警管理员', who: '许', see: ['费用'], edit: true, ch: false },
-  viewer: { t: '告警查看者', who: '周', see: ['费用', '调用'], edit: false, ch: false },
-  none: { t: '无权限', who: '宋', see: [], edit: false, ch: false },
+  admin: { t: '告警配置', co: HOME, name: '顾然', edit: true },
+  owner: { t: '告警配置，视图 Owner', co: HOME, name: '林溪', edit: true },
+  nodata: { t: '告警配置，没有数据权限', co: HOME, name: '秦川', edit: true },
+  none: { t: '没有角色', co: HOME, name: '宋词', none: 1 },
+  plat: { t: '平台告警配置，视图 Owner', co: PLAT, name: '陈默', edit: true, plat: true },
+  ops: { t: '平台告警配置，没有数据权限', co: PLAT, name: '何川', edit: true, plat: true },
+  fin: { t: '告警配置', co: PLAT, name: '苏禾', edit: true },
 };
 const me = () => ROLES[R.role];
-const kindOf = (r) => METRICS[r.metric].kind;
-const LIMIT = 50;
-const seen = () => { const a = RULES.filter((r) => me().see.includes(kindOf(r))); return R.data === 'empty' ? [] : R.data === 'big' ? Array.from({ length: LIMIT }, (_, i) => i < a.length ? a[i] : { ...a[i % a.length], name: `${a[i % a.length].name} ${Math.floor(i / a.length) + 1}` }) : a; };
-const SILENT = { 'r2|研发部': '12-31' };
-/* 把一条规则在这两个月里逐日算一遍，得到触发过的告警 */
+/* ---------------- 规则：查询结果一行一个对象 ---------------- */
+/* 本企业的规则，用到的视图都有数据权限才看得到；监控指标要有「平台告警配置」角色 */
+const viewIds = (r) => prom(r) ? [] : [...new Set(ask(r).refs.map((x) => x.view))], seeRule = (r) => r.co === co() && (!prom(r) || me().plat) && viewIds(r).every(canView);
+const lookOf = (r) => (c) => { const x = r.cols?.[c.n] || {}, d = c.t !== undefined ? c : ask(r).cols.find((y) => y.n === c.n) || {}; return { t: x.t || d.t || c.n, u: x.u ?? d.u ?? '' }; };
+const shown = (c, v) => c.n === 'tenant_uuid' ? NAMES[v] || v : v;
+const objOf = (cols, row) => cols.filter((c) => c.ty !== '数字').map((c) => shown(c, row[c.n]) ?? '（空）').join(' · ');
+const condOf = (r, l, cols) => condX(l.x, cols || ask(r).cols, lookOf(r));
+/* 一行可以同时达到几个条件：级别取最高的，每个条件的通知对象都通知 */
+const hitsOf = (r, row, cols) => r.levels.flatMap((l, i) => (l.x || '').trim() && condOf(r, l, cols).f(row) === true ? [i] : []);
+const topOf = (r, hits) => hits.length ? hits.find((i) => r.levels[i].lv === '严重') ?? hits[0] : -1;
+const hitRow = (r, row, cols) => topOf(r, hitsOf(r, row, cols));
+const sendTo = (r, hits) => { return [...new Set(hits.flatMap((i) => r.levels[i].to))]; };
+const stateOf = (r, cols) => { const fs = r.levels.map((l) => (l.x || '').trim() ? condOf(r, l, cols).f : () => null); return (row) => { const hits = fs.flatMap((f, i) => f(row) === true ? [i] : []); return { obj: objOf(cols, row), row, v: row, h: topOf(r, hits), to: sendTo(r, hits) }; }; };
+const sqlStates = (r, i) => { const x = ask(r, i); return x.err ? [] : x.rows.map(stateOf(r, x.cols)); };
+const useOf = (r) => { const u = [...new Set(r.levels.flatMap((l) => (l.x || '').trim() ? condOf(r, l).use : []))]; return u.length ? u : ask(r).cols.filter((c) => c.ty === '数字').slice(0, 1).map((c) => c.n); };
+const viewsOf = (r) => prom(r) ? '监控指标' : viewIds(r).map((v) => VIEWS[v].t).join('、');
+const valT = (r, v) => useOf(r).map((n) => { const k = lookOf(r)({ n }); return `${k.t} ${withUnit(v[n], k.u)}`; }).join('，');
+const holdT = (l) => l.hold ? `，持续 ${l.hold} 分钟` : '';
+const limT = (r, l) => (condOf(r, l).s || '条件有误') + holdT(l);
+
+/* ---------------- 数据视图 ---------------- */
+const cellT = (c, v, row) => v == null ? '<span class="mu">—</span>' : c.ty === '数字' ? v.toLocaleString('zh-CN', { maximumFractionDigits: 4 }) : c.n === 'tenant_uuid' && me().plat ? `<span class="nw"><span class="mono" title="${v}">${v.slice(0, 8)}…</span>${row?.tenant_name ? '' : ` <span class="mu">${esc(NAMES[v] || '')}</span>`}</span>` : /_uuid$/.test(c.n) ? `<span class="mono" title="${v}">${v.slice(0, 8)}…</span>` : `<span class="nw">${esc(v)}</span>`;
+const lvT = (l) => l ? tag(l, l === 'Owner' ? 'b' : 'g') : tag('无权限');
+const viewList = () => { const a = Object.entries(VIEWS).map(([id, v]) => ({ ...v, id })).filter((v) => listed(v.id)); return R.data === 'big' ? Array.from({ length: 20 }, (_, i) => i < a.length ? a[i] : { ...a[i % a.length], t: `${a[i % a.length].t} ${Math.floor(i / a.length) + 1}` }) : a; };
+const useBtn = (v) => ({ do: 'from|' + v, w: 1, off: me().edit && !canView(v) ? '没有数据权限' : '' });
+const manage = (v) => levelOf(v) === 'Owner' ? btn('管理授权', { do: 'go|#/uc/' + v }) : '';
+function viewPage(id) {
+  if (!VIEWS[id] || !listed(id)) return head('数据视图', '', { back: '#/views' }) + `<div class="tw"><div class="empty">${ic('inbox')}<div>数据视图不存在</div></div></div>`;
+  const v = VIEWS[id], p = isPlat(id), one = p && S.co || '', tab = S.vt || '数据', day = S.day ?? last(), cols = v.cols, ok = canView(id);
+  const days = Array.from({ length: 14 }, (_, k) => last() - k), rows = tab === '数据' && ok ? ownRows(id).filter((r) => r.biz_date === DAYS[day].iso && (!one || r.tenant_uuid === one)).slice(-100).reverse() : [];
+  return head(v.t, manage(id) + btn('新建规则', { k: 'p', ...useBtn(id) }), { back: '#/views', tag: `<span class="mono mu">${id}</span> ${me().plat ? tag(v.kind) : ''}` })
+    + `<div class="tabs">${['数据', '字段'].map((t) => `<a class="${t === tab ? 'on' : ''}" data-do="vt|${t}">${t}</a>`).join('')}</div>`
+    + (tab === '数据' && !ok ? `<div class="tw"><div class="empty">${ic('lock')}<div style="color:var(--ink);font-weight:600">没有数据权限</div><div>请联系 ${ownersOf(id)} 授权</div></div></div>`
+      : tab === '数据'
+      ? `<div class="wh"><span class="kw">WHERE</span>${p ? `<span class="mono">tenant_uuid =</span><select class="input" data-co aria-label="企业"><option value="">全部企业</option>${Object.entries(NAMES).slice(0, R.data === 'big' ? 50 : COMPANIES.length).map(([k, t]) => `<option value="${k}" ${k === one ? 'selected' : ''}>${t}</option>`).join('')}</select>` : `<span class="lk0" title="系统自动添加，不能移除">${ic('lock')}tenant_uuid = 当前企业</span>`}<span class="kw">AND</span><span class="mono">biz_date =</span><select class="input" data-day aria-label="业务日期">${days.map((i) => `<option value="${i}" ${i === day ? 'selected' : ''}>${DAYS[i].iso}</option>`).join('')}</select><span class="sp"></span><span class="mu sm">最多显示 100 行</span></div>`
+        + table({ rows, size: 20, cls: 'raw', empty: '暂无数据', cols: cols.map((c) => ({ t: `${c.t}<div class="mono">${c.n}</div>`, c: c.ty === '数字' ? 'n' : '', r: (r) => cellT(c, r[c.n], r) })) })
+      : table({ rows: cols, size: 30, empty: '暂无字段', cols: [{ t: '字段', r: (c) => `<span class="mono">${c.n}</span>${!p && c.n === 'tenant_uuid' ? ' ' + tag('自动过滤', 'b') : ''}` }, field('名称', 't'), field('类型', 'ty', { g: 1 }), { t: '单位', r: (c) => `<span class="mu">${c.u || '—'}</span>` }] }));
+}
+
+/* ---------------- 规则编辑：写 SQL ---------------- */
+const STARTS = { [DAY]: Q(['tenant_name', 'SUM(cost) AS cost'], DAY, TODAY, 'tenant_name'), [USE]: Q(['dept_name', 'SUM(cost) AS cost'], USE, TODAY, 'dept_name'), [CALL]: Q(['user_name', 'SUM(cost) AS cost'], CALL, TODAY, 'user_name') };
+const SAMPLES = [
+  ['企业单日费用突增', SURGE, 'today > avg7 * 2 and today > 100'],
+  ['企业调用中断', STOPPED, 'yesterday < before * 0.2 and before > 20'],
+  ['各企业今天费用', Q(['tenant_name', 'SUM(cost) AS cost'], DAY, TODAY, 'tenant_name'), 'cost > 500'],
+  ['全部企业的模型失败率', Q(['model', FAILED, 'SUM(call_count) AS calls', 'COUNT(DISTINCT tenant_uuid) AS companies'], DAY, YDAY, 'model'), 'failure_rate > 5 and calls >= 50'],
+  ['全部企业本月费用', Q(['SUM(cost) AS cost'], DAY, MONTH), 'cost > 18000'],
+  ['本月各部门费用', Q(['dept_name', 'SUM(cost) AS cost'], USE, MONTH, 'dept_name'), 'cost > 5000'],
+  ['单人单日费用', Q(['user_name', 'SUM(cost) AS cost'], USE, TODAY, 'user_name'), 'cost > 50'],
+  ['每日调用次数', Q(['SUM(call_count) AS calls'], USE, YDAY), 'calls > 3000'],
+  ['各模型失败率', Q(['model', FAILED, 'SUM(call_count) AS calls'], USE, YDAY, 'model'), 'failure_rate > 5 and calls >= 20'],
+  ['各模型平均耗时', Q(['model', SECS], USE, YDAY, 'model'), 'seconds > 12'],
+  ['各模型 P95 耗时', Q(['model', P95, 'COUNT(*) AS calls'], CALL, TODAY, 'model'), 'p95 > 15 and calls >= 50'],
+  ['各智能体 Token 用量', Q(['agent_name', '(SUM(input_tokens) + SUM(output_tokens)) / 10000 AS tokens'], USE, TODAY, 'agent_name'), 'tokens > 200'],
+  ['失败原因', Q(['error_name', 'COUNT(*) AS failures', 'COUNT(DISTINCT user_uuid) AS people'], CALL, YDAY + "\n  AND status <> 'ok'", 'error_name'), 'failures > 50 and people > 5'],
+];
+const samples = () => prom(E) ? PROM.map((p) => [p.t, p.q, p.x, p]) : SAMPLES.filter((x) => !runSQL(x[1]).err);
+let RAN = null, LASTX = 0;
+const exec1 = () => { RAN = { sql: E.sql, ...ask(E, undefined, 0) }; };
+const KW = /(--[^\n]*)|('(?:[^']|'')*'?)|\b(SELECT|FROM|WHERE|GROUP|BY|HAVING|ORDER|LIMIT|AS|AND|OR|NOT|IN|IS|NULL|LIKE|BETWEEN|CASE|WHEN|THEN|ELSE|END|JOIN|LEFT|INNER|ON|WITH|DISTINCT|ASC|DESC|INTERVAL|DAY|MONTH|WEEK)\b|\b([A-Za-z_]+)(?=\()|(\b\d+(?:\.\d+)?\b)/gi;
+const KP = /(#[^\n]*)|("[^"]*"?)|\b(by|without|on|ignoring|group_left|group_right|and|or|unless|bool|offset)\b|\b([a-z_]+)(?=\s*\((?!\s*service|\s*node))|(\b\d+(?:\.\d+)?[smhdw]?\b)/gi;
+const paint = (s) => { let h = '', i = 0; for (const m of s.matchAll(prom(E) ? KP : KW)) { h += esc(s.slice(i, m.index)) + `<i class="${m[1] ? 'c' : m[2] ? 's' : m[3] ? 'k' : m[4] ? 'f' : 'n'}">${esc(m[0])}</i>`; i = m.index + m[0].length; } return h + esc(s.slice(i)) + '\n'; };
+const curView = () => VIEWS[S.sv] ? S.sv : runSQL(E.sql).refs[0]?.view || readable()[0];
+const metrics = () => { const q = (S.mq || '').toLowerCase(); return METRICS.filter((m) => (m[0] + m[1]).toLowerCase().includes(q)).map((m) => `<button ${dis() || `data-do="put|${m[0]}"`} title="${m[1]}"><span class="mono">${m[0]}</span><span>${m[1]}</span></button>`).join('') || '<div class="mu sm" style="padding:8px">没有符合条件的指标</div>'; };
+function schema() {
+  if (prom(E)) return `<input class="input" data-mq value="${esc(S.mq || '')}" placeholder="搜索指标" aria-label="搜索指标"><div class="fl" id="ml">${metrics()}</div>`;
+  const v = curView();
+  return `<select class="input" data-sv aria-label="数据视图">${!me().plat ? readable().map((k) => `<option value="${k}" ${k === v ? 'selected' : ''}>${VIEWS[k].t}</option>`).join('') : ['平台视图', '企业视图'].map((g) => [g, readable().filter((k) => VIEWS[k].kind === g)]).filter(([, a]) => a.length).map(([g, a]) => `<optgroup label="${g}">${a.map((k) => `<option value="${k}" ${k === v ? 'selected' : ''}>${VIEWS[k].t}</option>`).join('')}</optgroup>`).join('')}</select><div class="vn"><span class="mono">${v}</span><a href="#/views/${v}" target="_blank" rel="noopener">预览数据</a></div>
+    <div class="fl">${VIEWS[v].cols.map((c) => c.n === 'tenant_uuid' && !isPlat(v) ? `<div class="lkd" title="系统自动过滤"><span class="mono">${c.n}</span>${ic('lock')}</div>` : `<button ${dis() || `data-do="put|${c.n}"`} title="${c.t}${c.u ? `（${c.u}）` : ''} · ${c.ty}"><span class="mono">${c.n}</span><span>${c.t}</span></button>`).join('')}</div>`;
+}
+function sqlForm() {
+  const off = dis() ? 'readonly' : '';
+  return `<div class="card"><div class="ch"><h2>查询</h2><span class="sp"></span>${me().edit ? btn('示例', { do: 'samples' }) + btn('运行', { i: 'play', do: 'runSql' }) : ''}</div><div class="cb fm">
+      <div class="row" style="gap:24px;align-items:flex-start;flex-wrap:wrap"><div style="flex:1;min-width:240px;max-width:420px">${fi('规则名称', `<input class="input" data-e="name" value="${esc(E.name)}" placeholder="例如：${me().plat ? '企业单日费用突增' : '部门费用集中'}" ${dis()}>`, { req: 1 })}</div>
+      ${!me().plat ? '' : fi('数据来源', `<div class="seg bx">${[['sql', '数据视图（SQL）'], ['prom', '监控指标（PromQL）']].map(([k, t]) => `<button class="${E.src === k ? 'on' : ''}" ${E.id || dis() ? 'disabled' : k === 'sql' && noData() ? 'disabled title="没有数据视图的权限"' : `data-do="src|${k}"`}>${t}</button>`).join('')}</div>`)}</div>
+      <div class="wb"><div class="sch ${prom(E) ? 'm' : ''}" id="sch">${schema()}</div><div class="wm"><div class="sq" id="sq" style="height:${Math.max(9, E.sql.split('\n').length + 2) * 21 + 22}px"><div class="ln" id="ln"></div><pre id="hl" aria-hidden="true"></pre><textarea id="sql" data-sql spellcheck="false" aria-label="查询语句" ${off}>${esc(E.sql)}</textarea></div><div id="res">${result()}</div></div></div>
+    </div></div>
+    <div class="ed" style="margin-top:14px"><div id="below">${below()}</div><div class="stick" id="nt">${noteCard()}</div></div>`;
+}
+const stale = () => !RAN || RAN.sql !== E.sql;
+function result() {
+  if (!RAN) return '<div class="rs"><div class="empty" style="padding:28px">运行后显示结果</div></div>';
+  if (RAN.err) return `<div class="rs"><div class="al r" style="margin:12px">${ic('alert')}<span>${RAN.line ? `第 ${RAN.line} 行：` : ''}${esc(RAN.err)}</span></div></div>`;
+  const tabs = !prom(E) && RAN.refs.some((x) => !isPlat(x.view)), tab = tabs && S.rt || '结果', cols = RAN.cols, st = RAN.rows.map((row) => ({ row, obj: objOf(cols, row), h: hitRow(E, row, cols) })), any = E.levels.some((l) => (l.x || '').trim() && !condOf(E, l, cols).err), pg = 8, pages = Math.max(1, Math.ceil(st.length / pg)), p = Math.min(S.op || 1, pages), on = st.filter((x) => x.h >= 0).length;
+  if (any) st.sort((a, b) => (b.h >= 0) - (a.h >= 0));
+  return `<div class="rs"><div class="rh">${tabs ? `<div class="seg">${['结果', '执行语句'].map((t) => `<button class="${t === tab ? 'on' : ''}" data-do="rt|${t}">${t}</button>`).join('')}</div>` : '<b>查询结果</b>'}${stale() ? tag('语句已修改，请重新运行', 'y') : ''}${any && !stale() ? on ? tag(`${on} 行达到触发条件`, 'r') : tag('当前未达到触发条件') : ''}<span class="sp"></span><span class="mu sm nw">${RAN.rows.length.toLocaleString()} 行 · ${(RAN.ms / 1000).toFixed(2)} 秒 · ${prom(E) ? `查询时间 ${NOW}` : `数据截至 ${asOf().slice(5)}`}</span></div>
+    ${RAN.cost && R.data === 'free' ? `<div class="al y" style="margin:10px 12px">${ic('alert')}<span>模型未设置单价，费用按 0 计算</span><a data-do="toast|打开智能平台的模型设置">设置单价</a></div>` : ''}
+    ${tab === '执行语句' ? `<pre class="code sent">${sentSQL(RAN.sql, RAN.refs)}</pre>` : !st.length ? '<div class="empty" style="padding:28px">查询结果为空</div>'
+      : `<div class="sc"><table class="raw"><thead><tr>${cols.map((c) => { const k = lookOf(E)(c); return `<th class="${c.ty === '数字' ? 'n' : ''}">${k.t !== c.n ? `${esc(k.t)}${k.u ? `（${esc(k.u)}）` : ''}<div class="mono">${esc(c.n)}</div>` : `<span class="mono">${esc(c.n)}</span>`}</th>`; }).join('')}${any ? '<th>级别</th>' : ''}</tr></thead><tbody>${st.slice((p - 1) * pg, p * pg).map((x) => `<tr>${cols.map((c) => `<td class="${c.ty === '数字' ? 'n' : ''}">${c.ty === '数字' && x.row[c.n] != null ? withUnit(x.row[c.n], '') : cellT(c, x.row[c.n])}</td>`).join('')}${any ? `<td>${x.h < 0 ? '<span class="mu">—</span>' : lvTag(E.levels[x.h].lv)}</td>` : ''}</tr>`).join('')}</tbody></table></div>${pages > 1 ? `<div class="pg"><button data-do="op|${p - 1}" aria-label="上一页" ${p === 1 ? 'disabled' : ''}>‹</button><span>${p} / ${pages}</span><button data-do="op|${p + 1}" aria-label="下一页" ${p === pages ? 'disabled' : ''}>›</button></div>` : ''}`}</div>`;
+}
+const RC = () => RAN && !RAN.err ? RAN.cols : [];
+function xh(l) { const cols = RC(); if (!cols.length) return '运行查询后填写'; const c = condOf(E, l, cols); return !(l.x || '').trim() ? `可用 &gt; &gt;= &lt; &lt;= == != 、加减乘除、and、or 和括号，文本加引号` : c.err ? `<span class="bad-t">${esc(c.err)}</span>` : esc(c.s + holdT(l)); }
+function below() {
+  const cols = RC(), P = prom(E), nums = cols.filter((c) => c.ty === '数字'), txt = cols.filter((c) => c.ty !== '数字');
+  return `<div class="card"><div class="ch"><h2>结果列</h2></div><div class="cb">${cols.length ? `<div class="tw mini"><table><thead><tr><th>列</th><th>用途</th><th>显示名称</th><th style="width:96px">单位</th></tr></thead><tbody>${[...txt, ...nums].map((c) => { const n = c.ty === '数字', k = lookOf(E)(c); return `<tr><td class="mono">${esc(c.n)}</td><td>${tag(n ? '数值' : '对象', n ? 'b' : '')}</td><td><input class="input" data-c="${esc(c.n)}|t" value="${esc(k.t === c.n ? '' : k.t)}" placeholder="${esc(c.n)}" aria-label="${esc(c.n)} 显示名称" ${dis()}></td><td>${n ? `<input class="input" data-c="${esc(c.n)}|u" value="${esc(k.u)}" aria-label="${esc(c.n)} 单位" ${dis()}>` : '<span class="mu">—</span>'}</td></tr>`; }).join('')}</tbody></table></div>` : '<span class="mu">运行查询后显示</span>'}</div></div>
+    <div class="card"><div class="ch"><h2>触发条件</h2><span class="sp"></span>${me().edit && E.levels.length < 10 ? btn('添加条件', { i: 'plus', do: 'lvAdd' }) : ''}</div><div class="cb">${nums.length && me().edit ? `<div class="insc"><span class="mu sm">插入</span>${cols.map((c) => `<button data-do="putx|${esc(c.n)}" title="${esc(lookOf(E)(c).t)}">${esc(c.n)}</button>`).join('')}</div>` : ''}<div class="lvs">${E.levels.map((l, i) => `<div class="lv x ${P ? 'h' : ''}"><input class="input mono" data-e="lv.${i}.x" value="${esc(l.x || '')}" placeholder="例如：${P ? 'value &gt; 5' : 'cost &gt; 80 and users &lt; 3'}" aria-label="触发条件" ${dis()}><div class="he" id="xh${i}">${xh(l)}</div>${chips(l.to, `to.${i}`, '选择通知对象')}${sel(`lv.${i}.lv`, ['警告', '严重'], l.lv, '级别')}${P ? `<select class="input" data-e="lv.${i}.hold" aria-label="持续时间" ${dis()}>${[0, 1, 2, 3, 5, 10, 15, 30].map((m) => `<option value="${m}" ${+(l.hold || 0) === m ? 'selected' : ''}>${m ? `持续 ${m} 分钟` : '立即触发'}</option>`).join('')}</select>` : ''}${me().edit && E.levels.length > 1 ? ib('x', '删除条件', 'lvDel|' + i) : '<span></span>'}</div>`).join('')}</div></div></div>
+    ${advCard()}`;
+}
+const curStates = () => RC().length ? RAN.rows.map(stateOf(E, RAN.cols)) : [];
+const noteCard = () => { const all = curStates(); return `<div class="card"><div class="ch"><h2>通知预览</h2></div><div class="cb">${all.length ? note(all.filter((x) => x.h >= 0), all) : '<span class="mu">填写触发条件后显示</span>'}</div></div>`; };
+const paintSql = () => { const h = document.getElementById('hl'); if (!h) return; h.innerHTML = paint(E.sql); document.getElementById('ln').innerHTML = E.sql.split('\n').map((_, i) => `<span class="${RAN?.err && !stale() && RAN.line === i + 1 ? 'e' : ''}">${i + 1}</span>`).join(''); };
+const redrawSql = (whole) => { document.getElementById('res').innerHTML = result(); if (whole) document.getElementById('below').innerHTML = below(); else E.levels.forEach((l, i) => { const x = document.getElementById('xh' + i); if (x) x.innerHTML = xh(l); }); document.getElementById('nt').innerHTML = noteCard(); paintSql(); };
+function sqlProblem() {
+  if (stale()) { exec1(); redrawSql(1); }
+  if (RAN.err) return RAN.line ? `第 ${RAN.line} 行：${RAN.err}` : RAN.err;
+  const cols = RAN.cols, n = RAN.rows.length; if (!cols.some((c) => c.ty === '数字')) return '查询结果至少要有一列数值';
+  if (n > 200) return `查询返回 ${n.toLocaleString()} 行，上限为 200 行`;
+  if (n > 1 && !cols.some((c) => c.ty !== '数字')) return '返回多行时，需要有一列文本用来区分对象';
+  const o = RAN.rows.map((r) => objOf(cols, r)), two = o.find((x, i) => o.indexOf(x) !== i); if (two) return `对象「${two}」出现多行，请检查 ${prom(E) ? 'by' : 'GROUP BY'}`;
+  const bad = E.levels.map((l) => condOf(E, l, cols)).find((c) => c.err); if (bad) return `触发条件：${bad.err}`; return E.levels.some((l) => !l.to.length) ? '请为每个条件选择通知对象' : '';
+}
+const LIMIT = 50, seen = () => { const all = RULES.filter(seeRule), a = all.filter((r) => !r.preset), y = all.filter((r) => r.preset); return R.data === 'empty' ? y : R.data === 'big' && a.length ? [...Array.from({ length: LIMIT }, (_, i) => i < a.length ? a[i] : { ...a[i % a.length], name: `${a[i % a.length].name} ${Math.floor(i / a.length) + 1}` }), ...y] : all; };
+const SILENT = { 'r2|研发部': '12-31', 'y7|node-1': '12-31' };
+/* 把一条规则逐个时间点算一遍，得到触发过的告警：数据视图按天，监控指标按半小时 */
+const spanOf = (r) => prom(r) ? PN : DAYS.length, sinceOf = (r) => prom(r) ? (r.id[0] === 'n' ? PN - 1 : 0) : r.since;
+const MEMO = {};
 function alertsOf(r) {
   if (r.status !== '启用') return [];
-  return objectsOf(r.group).flatMap((obj) => {
-    const vals = series(r, obj), out = []; let cur = null;
-    vals.forEach((v, i) => {
-      if (i < r.since) return;
-      const h = hit(r, v), fresh = r.range === '今天' || r.range === '本月' && DAYS[i].d === 1;
-      if (cur && (h < 0 || fresh)) { cur.end = i; cur.why = fresh ? '新的统计周期' : '低于触发条件'; out.push(cur); cur = null; }
-      if (h >= 0) { if (!cur) cur = { r, obj, from: i, steps: [] }; if (!cur.steps.length || cur.steps.at(-1).h !== h) cur.steps.push({ i, h }); cur.to = i; cur.val = v; cur.h = h; }
+  const key = JSON.stringify([r.id, r.sql, r.levels, R.data, chans().length]); if (MEMO[key]) return MEMO[key].map((x) => ({ ...x, r }));
+  const n = spanOf(r), from = sinceOf(r), all = Array.from({ length: n }, (_, i) => i < from ? [] : sqlStates(r, i));
+  const maps = all.map((d) => new Map(d.map((x) => [x.obj, x])));
+  return MEMO[key] = [...new Set(all.flat().filter((x) => x.h >= 0).map((x) => x.obj))].flatMap((obj) => {
+    const got = maps.map((d) => d.get(obj)), out = []; let cur = null;
+    got.forEach((x, i) => {
+      if (i < from) return;
+      const h = x?.h ?? -1, fresh = !prom(r) && (r.range === '今天' || r.range === '本月' && DAYS[i].d === 1);
+      if (cur && (h < 0 || fresh)) { cur.end = i; cur.why = fresh ? '新的统计周期' : '不再满足触发条件'; out.push(cur); cur = null; }
+      if (h >= 0) { if (!cur) cur = { r, obj, from: i, steps: [] }; if (!cur.steps.length || cur.steps.at(-1).h !== h) cur.steps.push({ i, h, to: x.to }); cur.last = i; cur.val = x.row; cur.h = h; cur.to = x.to; }
     });
     if (cur) out.push(cur);
     return out;
   });
 }
 function alerts() {
-  const a = [...new Map(seen().map((r) => [r.id, r])).values()].flatMap(alertsOf).map((x) => ({ ...x, id: `${x.r.id}|${x.obj}|${x.from}`, key: `${x.r.id}|${x.obj}`, rule: x.r.name, who: nameOf(x.r, x.obj), kind: kindOf(x.r), lv: x.r.levels[x.h].lv, grp: x.end !== undefined ? '已恢复' : '未恢复', at: clock(x.r, x.from), off: x.end !== undefined ? overAt(x) : '' })).map((x) => ({ ...x, status: x.off ? '已恢复' : SILENT[x.key] ? '已静默' : '触发中' }));
-  a.sort((p, q) => (q.end ?? 99) - (p.end ?? 99) || (q.lv === '严重') - (p.lv === '严重') || q.from - p.from);
-  return R.data === 'empty' ? [] : R.data === 'big' ? Array.from({ length: 12 }, (_, k) => a.map((x) => k ? { ...x, rule: `${x.rule} ${k + 1}` } : x)).flat() : a;
+  const a = [...new Map(seen().map((r) => [r.id, r])).values()].flatMap(alertsOf).map((x) => ({ ...x, id: `${x.r.id}|${x.obj}|${x.from}`, key: `${x.r.id}|${x.obj}`, rule: x.r.name, who: x.obj, lv: x.r.levels[x.h].lv, grp: x.end !== undefined ? '已恢复' : '未恢复', at: clock(x.r, x.from), off: x.end !== undefined ? overAt(x) : '' })).map((x) => ({ ...x, status: x.off ? '已恢复' : SILENT[x.key] ? '已静默' : '触发中' }));
+  a.sort((p, q) => !!p.off - !!q.off || (p.off ? q.off.localeCompare(p.off) : (q.lv === '严重') - (p.lv === '严重') || q.at.localeCompare(p.at)));
+  return R.data === 'big' ? Array.from({ length: 12 }, (_, k) => a.map((x) => k ? { ...x, rule: `${x.rule} ${k + 1}` } : x)).flat() : a;
 }
-/* 通知：触发、升级马上发一次（凌晨的等到 9 点），之后每天提醒，最多 7 次 */
+/* 通知：触发、级别变更马上发一次，之后每天提醒，最多 7 次 */
 function sentOf(a) {
-  const out = []; let again = 0;
-  for (let i = a.from; i <= a.to; i++) {
-    const s = a.steps.find((x) => x.i === i), h = [...a.steps].reverse().find((x) => x.i <= i).h;
-    if (s) again = 0; else if (a.r.repeat === '不重复' || ++again > 7) continue;
-    if (!s && SILENT[a.key] && i >= DAYS.length - 3) continue;
-    a.r.levels[h].to.forEach((to) => out.push({ t: a.r.range === '昨天' ? `${dd(i, 1)} 09:00` : s ? clock(a.r, i) : `${dd(i)} 09:00`, why: s ? (i === a.from ? '触发' : '级别变更') : '重复提醒', to, s: to === '林溪' ? '失败' : '成功', w: to === '林溪' ? '未匹配到钉钉账号' : '' }));
+  const out = [], P = prom(a.r); let again = 0;
+  for (let i = a.from; i <= a.last; i++) {
+    const s = a.steps.find((x) => x.i === i), to = [...a.steps].reverse().find((x) => x.i <= i).to;
+    if (s) again = 0; else if (a.r.repeat === '不重复' || P && (i - a.from) % 48 || ++again > 7) continue;
+    if (!s && SILENT[a.key] && i >= spanOf(a.r) - 3) continue;
+    to.forEach((x) => { const bad = chans().find((c) => c.name === x)?.why; out.push({ t: P ? when(i) : a.r.range === '昨天' ? `${dd(i)} 09:00` : s ? clock(a.r, i) : `${dd(i)} 09:00`, why: s ? (i === a.from ? '触发' : '级别变更') : '重复提醒', to: x, s: bad ? '失败' : '成功', w: bad || '' }); });
   }
-  if (a.off && a.r.back) a.r.levels[a.h].to.forEach((to) => out.push({ t: a.r.range !== '昨天' && a.why !== '新的统计周期' ? overAt(a) : `${dd(a.end, a.r.range === '昨天' ? 1 : 0)} 09:00`, why: '恢复', to, s: '成功' }));
+  if (a.off && a.r.back) a.to.forEach((to) => out.push({ t: P || a.r.range !== '昨天' && a.why !== '新的统计周期' ? overAt(a) : `${dd(a.end)} 09:00`, why: '恢复', to, s: '成功' }));
   return out.reverse();
 }
 
 const AS = { 触发中: 'r', 已静默: '', 已恢复: 'g' }, lvTag = (l) => tag(l, l === '严重' ? 'r' : 'y');
 const field = (t, k, o = {}) => ({ t, r: (r) => `<span class="${o.g ? 'mu' : ''} nw">${esc(r[k])}</span>`, ...o });
-const fresh = () => `<span class="mu sm nw">数据截至 ${asOf()}</span>`;
-const late = () => R.data === 'late' ? `<div class="al y">${ic('alert')}<span>数据更新延迟，当前截至 13:52，告警状态保持不变</span></div>` : '';
-const what = (r) => `${METRICS[r.metric].t} · ${r.range}${r.group === '全企业' ? '' : ` · 按${r.group}`}${r.fd && r.fv.length ? ` · ${r.fd}：${r.fv.join('、')}` : ''}`;
-const kinds = () => me().see.length > 1 ? [{ k: 'kind', t: '全部类别', o: me().see }] : [];
+const late = () => R.data === 'late' ? `<div class="al y">${ic('alert')}<span>数据视图更新延迟，当前截至 13:52，相关告警状态保持不变</span></div>` : '';
+const what = (r) => viewsOf(r);
 
 /* ---------------- 折线图：一条纵轴，虚线是触发条件 ---------------- */
 const CH = {};
 function chart(id, c, obj, h = 220) { CH[id] = { c, obj, h }; return `<div class="viz" data-chart="${id}" style="height:${h}px;padding:0"></div>`; }
-function legend(c, obj) {
-  const v = series(c, obj), n = upTo(c);
-  if (c.range !== '本月') return `<div class="lgd"><span><i></i>${METRICS[c.metric].t}（每日） <b>${withU(c.metric, v[n])}</b></span></div>`;
-  return `<div class="lgd"><span><i></i>本月 <b>${withU(c.metric, v[n])}</b></span><span><i class="p"></i>上月 <b>${withU(c.metric, v[29])}</b></span></div>`;
-}
+const mainCol = (c) => useOf(c)[0], hist = (c, obj) => { const k = mainCol(c); return Array.from({ length: spanOf(c) - sinceOf(c) }, (_, i) => sqlStates(c, i + sinceOf(c)).find((x) => x.obj === obj)?.row[k] ?? 0); };
+const titleT = (c) => lookOf(c)({ n: mainCol(c) }).t, unitT = (c, v) => withUnit(v, lookOf(c)({ n: mainCol(c) }).u);
+const legend = (c, obj) => `<div class="lgd"><span><i></i>${esc(titleT(c))} <b>${unitT(c, hist(c, obj).at(-1))}</b></span></div>`;
 function drawCharts() {
   document.querySelectorAll('[data-chart]').forEach((el) => {
     const o = CH[el.dataset.chart]; if (!o) return;
-    const { c, obj, h: H } = o, W = Math.max(280, el.clientWidth), v = series(c, obj), n = upTo(c), month = c.range === '本月';
-    const now = month ? v.slice(30) : v.slice(n - 29), old = month ? v.slice(0, 30) : [], cnt = month ? 31 : 30;
-    const lim = c.levels.filter((l) => l.val !== '' && !Number.isNaN(+l.val));
-    const max = Math.max(...now, ...old, ...lim.map((l) => +l.val), 0.001) * 1.08, mag = 10 ** Math.floor(Math.log10(max)), step = [0.2, 0.25, 0.5, 1, 2, 2.5].map((k) => k * mag).find((s) => max / s <= 5), top = Math.ceil(max / step) * step;
+    const { c, obj, h: H } = o, W = Math.max(280, el.clientWidth), now = hist(c, obj), cnt = now.length;
+    const lim = c.levels.map((l) => { const c0 = condOf(c, l).one; return c0 && c0.n === mainCol(c) && { ...l, val: c0.v, op: c0.op[0] === '>' ? '大于' : '小于' }; }).filter(Boolean);
+    const max = Math.max(...now, ...lim.map((l) => +l.val), 0.001) * 1.08, mag = 10 ** Math.floor(Math.log10(max)), step = [0.2, 0.25, 0.5, 1, 2, 2.5].map((k) => k * mag).find((s) => max / s <= 5), top = Math.ceil(max / step) * step;
     const wide = Math.max(...Array.from({ length: Math.round(top / step) + 1 }, (_, i) => (i * step).toLocaleString().length)), X0 = 12 + wide * 6.6, X1 = W - 10, Y0 = H - 24, Y1 = 10;
-    const x = (i) => X0 + 6 + i * (X1 - X0 - 12) / (cnt - 1), y = (q) => Y0 - (Y0 - Y1) * q / top, lab = (i) => month ? `${i + 1} 日` : dd(n - 29 + i);
-    const p = (a) => 'M' + a.map((q, i) => `${x(i).toFixed(1)},${y(q).toFixed(1)}`).join('L'), every = W < 420 ? 10 : 5;
+    const x = (i) => X0 + 6 + i * (X1 - X0 - 12) / Math.max(1, cnt - 1), y = (q) => Y0 - (Y0 - Y1) * q / top, lab = (i) => prom(c) ? when(i + sinceOf(c)) : dd(c.since + i);
+    const p = (a) => 'M' + a.map((q, i) => `${x(i).toFixed(1)},${y(q).toFixed(1)}`).join('L'), every = prom(c) ? 24 : cnt < 12 ? 1 : W < 420 ? 10 : 5;
     const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step);
     const marks = lim.map((l) => ({ l, i: now.findIndex((q) => l.op === '大于' ? q > +l.val : q < +l.val) })).filter((m) => m.i >= 0);
     const col = (l) => l.lv === '严重' ? '#dc2626' : '#b45309';
-    el.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="${esc(obj)} ${METRICS[c.metric].t}走势">
+    el.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="${esc(obj)} ${titleT(c)}走势">
       ${ticks.map((q) => `<line x1="${X0}" x2="${X1}" y1="${y(q)}" y2="${y(q)}" stroke="${q ? '#eef0f4' : '#d5d9e2'}"/><text x="${X0 - 6}" y="${y(q) + 4}" text-anchor="end">${(+q.toFixed(2)).toLocaleString()}</text>`).join('')}
-      ${Array.from({ length: cnt }, (_, i) => i).filter((i) => month ? i === 0 || (i + 1) % every === 0 : i % every === 0 || i === cnt - 1 && (cnt - 1) % every > 2).map((i) => `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${lab(i)}</text>`).join('')}
-      ${old.length ? `<path d="${p(old)}" fill="none" stroke="#a3adbd" stroke-width="2" stroke-linejoin="round"/>` : ''}
+      ${Array.from({ length: cnt }, (_, i) => i).filter((i) => i % every === 0 || !prom(c) && i === cnt - 1 && (cnt - 1) % every > 2).map((i) => `<text x="${x(i)}" y="${H - 6}" text-anchor="${i === cnt - 1 && prom(c) ? 'end' : i || !prom(c) ? 'middle' : 'start'}">${lab(i)}</text>`).join('')}
       <path d="${p(now)}" fill="none" stroke="#4f46e5" stroke-width="2" stroke-linejoin="round"/>
-      ${lim.map((l) => `<line x1="${X0}" x2="${X1}" y1="${y(+l.val)}" y2="${y(+l.val)}" stroke="${col(l)}" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${X0 + 6}" y="${y(+l.val) - 6}" class="halo">${l.lv} ${withU(c.metric, +l.val)}</text>`).join('')}
+      ${lim.map((l) => `<line x1="${X0}" x2="${X1}" y1="${y(+l.val)}" y2="${y(+l.val)}" stroke="${col(l)}" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${X0 + 6}" y="${y(+l.val) - 6}" class="halo">${l.lv} ${unitT(c, +l.val)}</text>`).join('')}
       ${marks.map((m) => `<circle cx="${x(m.i)}" cy="${y(now[m.i])}" r="4.5" fill="${col(m.l)}" stroke="#fff" stroke-width="2"/>`).join('')}
       <line class="ch-x" y1="${Y1}" y2="${Y0}" stroke="#94a3b8" style="display:none"/><circle class="ch-d" r="4.5" fill="#4f46e5" stroke="#fff" stroke-width="2" style="display:none"/>
-      ${Array.from({ length: cnt }, (_, i) => { const a = now[i], b = old[i], s = (X1 - X0) / cnt; return `<rect data-i="${i}" data-x="${x(i)}" data-y="${a === undefined ? '' : y(a)}" data-t="${esc(month ? `${i + 1} 日${a === undefined ? '' : `<br>本月 <b>${withU(c.metric, a)}</b>`}${b === undefined ? '' : `<br>上月 <b>${withU(c.metric, b)}</b>`}` : `${lab(i)}<br><b>${withU(c.metric, a)}</b>`)}" x="${x(i) - s / 2}" y="0" width="${s}" height="${H}" fill="transparent"/>`; }).join('')}</svg><div class="tt"></div>`;
+      ${now.map((a, i) => { const w = (X1 - X0) / cnt; return `<rect data-i="${i}" data-x="${x(i)}" data-y="${y(a)}" data-t="${esc(`${lab(i)}<br><b>${unitT(c, a)}</b>`)}" x="${x(i) - w / 2}" y="0" width="${w}" height="${H}" fill="transparent"/>`; }).join('')}</svg><div class="tt"></div>`;
   });
 }
 
 /* ---------------- 页面 ---------------- */
-const newBtn = (o = {}) => btn('新建规则', { k: 'p', i: o.i, do: 'go|#/rules/new', w: 1, off: me().edit && seen().length >= LIMIT ? `规则已达上限 ${LIMIT} 条` : '' });
+const newBtn = (o = {}) => btn('新建规则', { k: 'p', i: o.i, do: 'go|#/rules/new', w: 1, off: noData() && !me().plat ? '没有数据视图的权限' : seen().filter((r) => !r.preset).length >= LIMIT ? `规则已达上限 ${LIMIT} 条` : '' });
+/* 只有「平台告警配置」才需要区分的列和筛选 */
+const only = (...x) => me().plat ? x : [];
+const openRule = (r) => 'go|#/rules/' + r.id;
+const ruleMenu = (r) => [{ t: '版本记录', do: 'open|versions|' + r.id }, { t: '复制', do: 'copy|' + r.id }, ...(r.status === '草稿' ? [] : [{ t: r.status === '启用' ? '停用' : '启用', do: (r.preset && r.status === '启用' ? 'open|offPreset|' : 'flip|') + r.id }]), ...(r.preset ? r.changed ? [{ t: '恢复默认', do: 'open|reset|' + r.id }] : [] : [{ t: '删除', red: 1, do: 'open|delRule|' + r.id }])];
 const PAGES = {
-  alerts: () => { const done = S.f.grp === '已恢复'; return head('告警列表', fresh()) + late()
-    + bar({ q: '搜索告警、对象', seg: { k: 'grp', o: ['未恢复', '已恢复'] }, sel: [...kinds(), { k: 'lv', t: '全部级别', o: ['严重', '警告'] }] })
-    + table({ rows: alerts().filter((a) => a.grp === (S.f.grp || '未恢复')), find: (r) => r.rule + r.who, empty: '暂无告警', on: (r) => 'open|alert|' + r.id, cols: [
+  alerts: () => { const done = S.f.grp === '已恢复'; return head('告警列表') + late()
+    + bar({ q: '搜索告警、对象', seg: { k: 'grp', o: ['未恢复', '已恢复'] }, sel: [{ k: 'lv', t: '全部级别', o: ['严重', '警告'] }] })
+    + table({ rows: alerts().filter((a) => a.grp === (S.f.grp || '未恢复')), find: (r) => r.rule + r.who, empty: noData() && !me().plat ? NO_DATA() : '暂无告警', on: (r) => 'open|alert|' + r.id, cols: [
       { t: '告警', r: (r) => nm(r.rule, r.who) }, { t: '级别', r: (r) => lvTag(r.lv) },
-      { t: done ? '最后触发值' : '当前值', r: (r) => `<b class="nw">${withU(r.r.metric, r.val)}</b> <span class="mu sm nw">${condT(r.r.metric, r.r.levels[r.h])}</span>` },
-      field('类别', 'kind'), { t: '状态', r: (r) => tag(r.status, AS[r.status]) }, field('触发时间', 'at', { g: 1 }),
+      { t: done ? '最后触发值' : '当前值', r: (r) => `<b class="nw">${esc(valT(r.r, r.val))}</b><br><span class="mu sm">${esc(limT(r.r, r.r.levels[r.h]))}</span>` },
+      { t: '状态', r: (r) => tag(r.status, AS[r.status]) }, field('触发时间', 'at', { g: 1 }),
       done ? field('恢复时间', 'off', { g: 1 }) : { t: '操作', c: 'ac', r: (r) => acts([r.status === '已静默' ? { t: '取消静默', do: 'wake|' + r.key, w: 1 } : { t: '静默', do: 'open|silence|' + r.id, w: 1 }]) }] }); },
   rules: (id) => id ? editor(id) : head('告警规则', newBtn({ i: 'plus' }))
-    + bar({ q: '搜索规则', sel: [...kinds(), { k: 'status', t: '全部状态', o: ['启用', '停用', '草稿'] }] })
-    + table({ rows: seen().map((r) => ({ ...r, kind: kindOf(r), now: alertsOf(r).filter((a) => a.end === undefined).length })), find: (r) => r.name + what(r), empty: '暂无规则', first: newBtn(), on: (r) => 'go|#/rules/' + r.id, cols: [
-      { t: '规则', r: (r) => nm(r.name, what(r)) }, field('类别', 'kind'),
-      { t: '触发条件', r: (r) => r.levels.map((l) => `<div class="cl">${lvTag(l.lv)}<span class="nw">${condT(r.metric, l)}</span></div>`).join('') },
+    + bar({ q: '搜索规则', sel: [...only({ k: 'from', t: '全部数据来源', o: ['数据视图', '监控指标'] }), { k: 'status', t: '全部状态', o: ['启用', '停用', '草稿'] }] })
+    + table({ rows: seen().map((r) => ({ ...r, from: prom(r) ? '监控指标' : '数据视图', now: alertsOf(r).filter((a) => a.end === undefined).length })), find: (r) => r.name + viewsOf(r), empty: noData() && !me().plat ? NO_DATA() : '暂无规则', first: noData() && !me().plat ? '' : newBtn(), on: openRule, cols: [
+      { t: '规则', r: (r) => `<div class="nm"><b>${esc(r.name)}</b>${r.preset ? ` ${tag('内置')}` : ''}<div>${esc(viewsOf(r))}</div></div>` },
+      { t: '触发条件', r: (r) => r.levels.map((l) => `<div class="cl">${lvTag(l.lv)}<span>${esc(limT(r, l))}</span></div>`).join('') },
       { t: '通知对象', r: (r) => { const t = [...new Set(r.levels.flatMap((l) => l.to))]; return t.length ? tags(t) : tag('无可用接收对象', 'r'); } },
-      { t: '状态', r: (r) => `<div class="tags">${tag(r.status, r.status === '启用' ? 'g' : '')}${r.draft ? tag('有未发布的修改', 'y') : ''}${r.now ? tag('触发中', 'r') : ''}</div>` }, field('更新日期', 'at', { g: 1 }),
-      { t: '操作', c: 'ac', r: (r) => me().edit ? acts([{ t: '编辑', do: 'go|#/rules/' + r.id }], [{ t: '版本记录', do: 'open|versions|' + r.id }, { t: '复制', do: 'copy|' + r.id }, ...(r.status === '草稿' ? [] : [{ t: r.status === '启用' ? '停用' : '启用', do: 'flip|' + r.id }]), { t: '删除', red: 1, do: 'open|delRule|' + r.id }]) : acts([{ t: '查看', do: 'go|#/rules/' + r.id }]) }] }),
-  channels: () => head('通知渠道', btn('新建渠道', { k: 'p', i: 'plus', do: 'open|channel' }))
-    + table({ rows: R.data === 'empty' ? [] : CHANNELS, empty: '暂无通知渠道', first: btn('新建渠道', { k: 'p', do: 'open|channel' }), on: (r) => 'open|channel|' + r.name, cols: [
+      { t: '状态', r: (r) => `<div class="tags">${tag(r.status, r.status === '启用' ? 'g' : '')}${r.draft ? tag('有未发布的修改', 'y') : ''}${r.now ? tag('触发中', 'r') : ''}</div>` },
+      { t: '操作', c: 'ac', r: (r) => acts([{ t: '编辑', do: openRule(r) }], ruleMenu(r)) }] }),
+  views: (id) => id ? viewPage(id) : head('数据视图') + bar({ q: '搜索数据视图、字段', sel: only({ k: 'kind', t: '全部类型', o: ['企业视图', '平台视图'] }) })
+    + table({ rows: viewList(), find: (r) => r.t + r.id + r.cols.map((c) => c.n + c.t).join(' '), empty: '暂无数据视图', on: (r) => 'go|#/views/' + r.id, cols: [
+      { t: '数据视图', r: (r) => nm(r.t, r.id, 1) }, ...only(field('类型', 'kind')), field('内容', 'd'), { t: '数据权限', r: (r) => lvT(levelOf(r.id)) }, { t: '数据截至', r: () => `<span class="mu nw">${asOf()}</span>` },
+      { t: '操作', c: 'ac', r: (r) => acts([{ t: '预览', do: 'go|#/views/' + r.id, off: canView(r.id) ? '' : '没有数据权限' }, { t: '新建规则', ...useBtn(r.id) }]) }] }),
+  channels: () => head('通知渠道', btn('新建渠道', { k: 'p', i: 'plus', do: 'open|channel', w: 1 }))
+    + table({ rows: R.data === 'empty' ? [] : chans(), empty: '暂无通知渠道', first: btn('新建渠道', { k: 'p', do: 'open|channel', w: 1 }), on: (r) => owned(r) ? '' : 'open|channel|' + r.name, cols: [
       { t: '渠道', r: (r) => `<b>${esc(r.name)}</b>` }, field('类型', 'type'), field('接收对象', 'to'), field('机器人', 'bot', { g: 1 }), field('最近发送', 'last', { g: 1 }),
       { t: '状态', r: (r) => `${tag(r.status, r.status === '正常' ? 'g' : 'r')} ${r.why ? `<span class="mu sm">${r.why}</span>` : ''}` },
-      { t: '操作', c: 'ac', r: (r) => acts([{ t: '编辑', do: 'open|channel|' + r.name }, { t: '发送测试', do: r.why ? `toast|发送失败：${r.why}` : 'ok|测试消息已发送' }], [{ t: '删除', red: 1, do: 'open|delChannel|' + r.name }]) }] }),
+      { t: '操作', c: 'ac', r: (r) => acts([{ t: '编辑', do: 'open|channel|' + r.name, off: owned(r) }, { t: '发送测试', do: r.why ? `toast|发送失败：${r.why}` : 'ok|测试消息已发送', w: 1 }], owned(r) ? null : [{ t: '删除', red: 1, do: 'open|delChannel|' + r.name }]) }] }),
 };
 
+/* ---------------- 用户中心里已有的授权页面，这里只照样画出来 ---------------- */
+const ucPage = () => head('数据') + bar({ q: '搜索数据名称或 Id', sel: [{ k: 'type', t: '全部数据类型', o: ['数据视图'] }] })
+  + table({ rows: Object.keys(GRANTS[co()]).map((id) => ({ id, t: VIEWS[id].t, type: '数据视图' })), empty: '没有匹配的数据', on: (r) => 'open|acl|' + r.id, cols: [{ t: '数据', r: (r) => nm(r.t, r.id, 1) }, { t: '类型', r: (r) => `<span class="nw">${r.type}</span> <span class="mu sm nw">数据平台</span>` }, { t: 'Owner', r: (r) => ownersOf(r.id) }, { t: '授权', r: (r) => { const g = grants(r.id), d = g.filter((x) => x.dept).length; return `<span class="mu nw">${g.length - d} 个人 · ${d} 个组织</span>`; } }] });
+function aclView(v) {
+  const g = grants(v), own = levelOf(v) === 'Owner', all = Object.keys(staff()).filter((n) => levelOf(v, n));
+  return drawer(VIEWS[v].t, `<div class="fm">${kv([['数据', `<span class="mono">${v}</span>`], ['类型', '数据视图 · 数据平台'], ['我的权限', lvT(levelOf(v))]])}
+    ${own ? '' : `<div class="al b" style="margin:0">${ic('alert')}<span>只有 Owner 可以修改这条数据的授权</span></div>`}
+    <div class="row"><b>授权</b><span class="mu sm">${g.length} 条</span><span class="sp"></span>${own ? btn('添加授权', { k: 'p', i: 'plus', do: 'open|grant|' + v }) : ''}</div>
+    ${mini([{ t: '对象', r: (x) => `<span class="row">${ic(x.dept ? 'building' : 'user')}<b>${x.who}</b>${x.dept ? '<span class="mu sm">含下级</span>' : ''}</span>` }, { t: '权限', r: (x) => lvT(x.lv) }, { t: '来源', r: (x) => `<span class="mu sm">${x.by ? `${x.by} · ${x.at}` : '接口写入 · 数据平台'}</span>` }, { t: '', c: 'ac', r: (x) => own && !(x.lv === 'Owner' && ownersOf(v) === x.who) ? `<button class="lk pri" data-do="ungrant|${v}|${x.who}">移除</button>` : '' }], g)}
+    <div class="row"><b>实际可访问的人</b><span class="mu sm">${all.length} 人</span></div>
+    ${mini([{ t: '人', r: (n) => nm(n, staff()[n]) }, { t: '权限', r: (n) => lvT(levelOf(v, n)) }, { t: '来源', r: (n) => `<span class="mu sm">${g.filter((x) => x.who === n || x.dept && x.who === staff()[n]).map((x) => x.dept ? `部门：${x.who}` : '直接授权').join('、')}</span>` }], all)}</div>`, btn('关闭', { do: 'close' }));
+}
+
 /* ---------------- 规则编辑：左侧填写，右侧实时预览 ---------------- */
-let E = null, EID = '', OBJ = '';
-const blank = () => ({ ...base, id: '', name: '', metric: 'cost', range: '本月', levels: [L('大于', '', '警告', [])], status: '草稿', by: '林溪' });
+let E = null, EID = '';
+let FROM = '';
+const blank = () => ({ ...base, id: '', name: '', co: co(), src: noData() ? 'prom' : 'sql', hours: noData() ? '全天' : base.hours, sql: noData() ? PROM[0].q : STARTS[FROM || (canView(DAY) ? DAY : canView(USE) ? USE : readable()[0])], cols: JSON.parse(JSON.stringify(C)), levels: [V('', '警告', [])], status: '草稿', since: last() });
 const opts = (a, v) => a.map((x) => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('');
 const dis = () => me().edit ? '' : 'disabled';
 const sel = (k, a, v, label) => `<select class="input" data-e="${k}" aria-label="${label}" ${dis()}>${opts(a, v)}</select>`;
-const chips = (list, k, ph) => `<div class="sel ${dis() ? 'off' : ''}">${list.map((t) => `<span class="tag">${esc(t)}${dis() ? '' : `<button aria-label="移除${esc(t)}" data-do="drop|${k}|${esc(t)}">×</button>`}</span>`).join('')}${dis() ? '' : `<button class="add" data-do="pick|${k}" aria-label="${ph}">${list.length ? '＋' : ph}</button>`}</div>`;
+const chips = (list, k, ph) => `<div class="sel ${dis() ? 'off' : ''}">${list.map((t) => `<span class="tag">${esc(t)}${dis() || k.startsWith('to.') && stuck(E, t) ? '' : `<button aria-label="移除${esc(t)}" data-do="drop|${k}|${esc(t)}">×</button>`}</span>`).join('')}${dis() ? '' : `<button class="add" data-do="pick|${k}" aria-label="${ph}">${list.length ? '＋' : ph}</button>`}</div>`;
 function editor(id) {
-  if (EID !== id + R.role) { EID = id + R.role; OBJ = ''; const r = RULES.find((x) => x.id === id); E = r ? JSON.parse(JSON.stringify(r)) : blank(); }
-  if (id !== 'new' && !me().see.includes(kindOf(E))) return head('告警规则', '', { back: '#/rules' }) + `<div class="tw"><div class="empty">${ic('inbox')}<div>规则不存在或已删除</div></div></div>`;
-  const more = E.id ? moreBtn([{ t: '版本记录', do: 'open|versions|' + E.id }, ...(E.status === '草稿' ? [] : [{ t: E.status === '启用' ? '停用' : '启用', do: 'flip|' + E.id }]), { t: '删除', red: 1, do: 'open|delRule|' + E.id }]) : '';
-  return head(E.id ? E.name : '新建规则', me().edit ? btn('保存草稿', { do: 'draft' }) + btn('发布', { k: 'p', do: 'publish' }) + more : '', { back: '#/rules', tag: E.id ? tag(E.status, E.status === '启用' ? 'g' : '') : '' })
-    + `<div class="ed"><div id="form">${form()}</div><div id="prev" class="stick">${preview()}</div></div>`;
+  const stop = id === 'new' && noData() && !me().plat;
+  if (stop) return head('新建规则', '', { back: '#/rules' }) + `<div class="tw"><div class="empty">${ic('lock')}<div>${NO_DATA()}</div></div></div>`;
+  if (EID !== id + R.role) { EID = id + R.role; const r = RULES.find((x) => x.id === id); E = r ? JSON.parse(JSON.stringify(r)) : blank(); if (!r) FROM = ''; RAN = null; S.sv = ''; exec1(); }
+  if (id !== 'new' && !seeRule(E)) return head('告警规则', '', { back: '#/rules' }) + `<div class="tw"><div class="empty">${ic('inbox')}<div>规则不存在或已删除</div></div></div>`;
+  const more = E.id ? moreBtn(ruleMenu(E)) : '';
+  return head(E.id ? E.name : '新建规则', me().edit ? btn('保存草稿', { do: 'draft' }) + btn('发布', { k: 'p', do: 'publish' }) + more : '', { back: '#/rules', tag: E.id ? `${tag(E.status, E.status === '启用' ? 'g' : '')} ${E.preset ? tag('内置') : ''}` : '' })
+    + `<div id="form">${sqlForm()}</div>`;
 }
-function form() {
-  const m = METRICS[E.metric], free = E.metric === 'cost';
-  return `<div class="card"><div class="ch"><h2>监控指标</h2></div><div class="cb fm">
-      ${fi('规则名称', `<input class="input" data-e="name" value="${esc(E.name)}" placeholder="例如：本月模型费用超限" ${dis()}>`, { req: 1 })}
-      <div class="f2">${fi('指标', `<select class="input" data-e="metric" aria-label="指标" ${dis()}>${me().see.map((k) => `<optgroup label="${k}">${Object.entries(METRICS).filter(([, x]) => x.kind === k).map(([i, x]) => `<option value="${i}" ${i === E.metric ? 'selected' : ''}>${x.t}（${x.u}）</option>`).join('')}</optgroup>`).join('')}</select>`)}${fi('时间范围', sel('range', ['本月', '今天', '昨天'], E.range, '时间范围'))}</div>
-      ${free ? `<div class="al y" style="margin:0">${ic('alert')}<span>${R.data === 'free' ? '全部模型' : FREE + ' '}未设置单价，费用按 0 计算</span>${me().edit ? '<a data-do="toast|打开智能平台的模型设置">设置单价</a>' : ''}</div>` : ''}
-      <div class="f2">${fi('分组', `<select class="input" data-e="group" aria-label="分组" ${dis()}><option value="全企业">不分组</option>${opts(Object.keys(DIMS), E.group)}</select>`)}${fi('筛选', `<select class="input" data-e="fd" aria-label="筛选" ${dis()}><option value="">不筛选</option>${opts(Object.keys(DIMS), E.fd)}</select>`)}</div>
-      ${E.fd ? fi(E.fd, chips(E.fv, 'fv', `选择${E.fd}`), { req: 1 }) : ''}
-    </div></div>
-    <div class="card"><div class="ch"><h2>触发条件</h2><span class="sp"></span>${me().edit && E.levels.length < 2 ? btn('添加条件', { i: 'plus', do: 'lvAdd' }) : ''}</div><div class="cb"><div class="lvs"><div class="lv hd"><span>条件</span><span>数值（${m.u}）</span><span>级别</span><span>通知对象</span><span></span></div>${E.levels.map((l, i) => `<div class="lv">${sel(`lv.${i}.op`, ['大于', '小于'], l.op, '条件')}<input class="input" type="number" min="0" data-e="lv.${i}.val" value="${l.val}" aria-label="数值" ${dis()}>${sel(`lv.${i}.lv`, ['警告', '严重'], l.lv, '级别')}${chips(l.to, `to.${i}`, '选择通知对象')}${me().edit && E.levels.length > 1 ? ib('x', '删除条件', 'lvDel|' + i) : '<span></span>'}</div>`).join('')}</div></div></div>
-    <div class="card" style="border:0;background:transparent"><details class="adv" style="background:var(--surface)" ${S.adv ? 'open' : ''}><summary>高级设置</summary><div class="fm"><div class="f2">${fi('重复提醒', sel('repeat', ['每天', '不重复'], E.repeat, '重复提醒'), { he: '告警未恢复时提醒，最多 7 次' })}${fi('通知时段', sel('hours', ['9:00–21:00', '全天'], E.hours, '通知时段'))}</div><div class="cks"><label><input type="checkbox" data-e="back" ${E.back ? 'checked' : ''} ${dis()}>恢复后发送通知</label></div></div></details></div>`;
-}
-const states = () => objectsOf(E.group).map((obj) => { const v = series(E, obj).at(-1); return { obj, v, h: hit(E, v) }; }).sort((a, b) => (b.h >= 0) - (a.h >= 0) || (E.levels[0].op === '小于' ? a.v - b.v : b.v - a.v));
+const advCard = () => `<div class="card" style="border:0;background:transparent"><details class="adv" style="background:var(--surface)" ${S.adv ? 'open' : ''}><summary>高级设置</summary><div class="fm"><div class="f2">${fi('重复提醒', sel('repeat', ['每天', '不重复'], E.repeat, '重复提醒'), { he: '告警未恢复时提醒，最多 7 次' })}${fi('通知时段', sel('hours', ['全天', '9:00–21:00'], E.hours, '通知时段'))}</div><div class="cks"><label><input type="checkbox" data-e="back" ${E.back ? 'checked' : ''} ${dis()}>恢复后发送通知</label></div></div></details></div>`;
 /* 发布以后新触发的对象：已经在响的不算 */
-const rising = () => { const old = findRule(E.id), on = old ? alertsOf(old).filter((a) => a.end === undefined).map((a) => a.obj) : []; return states().filter((x) => x.h >= 0 && !on.includes(x.obj)); };
-function preview() {
-  if (R.data === 'empty') return `<div class="card"><div class="ch"><h2>预览</h2></div><div class="empty">${ic('chart')}<div>暂无数据</div></div></div>`;
-  const all = states(), on = all.filter((x) => x.h >= 0), obj = all.some((x) => x.obj === OBJ) ? OBJ : all[0].obj, v = series(E, obj), n = upTo(E);
-  const reach = (l, a) => a.findIndex((q) => l.op === '大于' ? q > +l.val : q < +l.val), days = (l) => v.slice(n - 29).filter((q) => l.op === '大于' ? q > +l.val : q < +l.val).length;
-  const lim = E.levels.filter((l) => l.val !== '');
-  const past = E.range === '本月'
-    ? [{ t: '条件', r: (l) => `<span class="cl">${lvTag(l.lv)}<span class="nw">${condT(E.metric, l)}</span></span>` }, { t: '本月达到日期', r: (l) => { const i = reach(l, v.slice(30)); return i < 0 ? '<span class="mu">未达到</span>' : `<b>${dd(30 + i)}</b>`; } }, { t: '上月达到日期', r: (l) => { const i = reach(l, v.slice(0, 30)); return i < 0 ? '<span class="mu">未达到</span>' : `<b>${dd(i)}</b>`; } }]
-    : [{ t: '条件', r: (l) => `<span class="cl">${lvTag(l.lv)}<span class="nw">${condT(E.metric, l)}</span></span>` }, { t: '近 30 天达到天数', r: (l) => days(l) ? `<b>${days(l)} 天</b>` : '<span class="mu">未达到</span>' }];
-  const pg = 6, pages = Math.ceil(all.length / pg), p = Math.min(S.op || 1, pages);
-  return `<div class="card"><div class="ch"><h2>预览</h2>${lim.length ? (on.length ? tag(E.group === '全企业' ? '当前达到触发条件' : `${on.length} 个对象达到触发条件`, 'r') : tag('当前未达到触发条件')) : ''}<span class="sp"></span>${fresh()}</div><div class="cb">
-      <div class="row" style="flex-wrap:wrap;margin-bottom:6px">${E.group === '全企业' ? '' : `<b>${esc(obj)}</b>`}${legend(E, obj)}</div>${chart('prev', E, obj)}
-      ${lim.length ? `<div style="margin-top:12px">${mini(past, lim)}</div>` : ''}
-      ${E.group === '全企业' ? '' : `<div style="margin-top:12px">${mini([{ t: E.group, r: (x) => `<a data-do="obj|${esc(x.obj)}" class="${x.obj === obj ? 'cur' : ''}">${esc(x.obj)}</a>` }, { t: '当前值', c: 'n', r: (x) => withU(E.metric, x.v) }, { t: '级别', r: (x) => x.h < 0 ? '<span class="mu">—</span>' : lvTag(E.levels[x.h].lv) }], all.slice((p - 1) * pg, p * pg), pages > 1 ? `<div class="pg"><span>共 ${all.length} 个</span><span class="sp"></span><button data-do="op|${p - 1}" aria-label="上一页" ${p === 1 ? 'disabled' : ''}>‹</button><span>${p} / ${pages}</span><button data-do="op|${p + 1}" aria-label="下一页" ${p === pages ? 'disabled' : ''}>›</button></div>` : '')}</div>`}
-    </div></div>
-    <div class="card"><div class="ch"><h2>通知预览</h2></div><div class="cb">${note(on, all)}</div></div>`;
-}
+const rising = () => { const old = findRule(E.id), on = old ? alertsOf(old).filter((a) => a.end === undefined).map((a) => a.obj) : []; return curStates().filter((x) => x.h >= 0 && !on.includes(x.obj)); };
 const mini = (cols, rows, foot = '') => `<div class="tw mini"><table><thead><tr>${cols.map((c) => `<th class="${c.c || ''}">${c.t}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${cols.map((c) => `<td class="${c.c || ''}">${c.r(r)}</td>`).join('')}</tr>`).join('')}</tbody></table>${foot}</div>`;
 function note(on, all) {
-  const l0 = E.levels.findIndex((l) => l.val !== ''); if (l0 < 0) return '<span class="mu">填写触发条件后显示</span>';
-  const top = on.length ? on.reduce((a, b) => E.levels[b.h].lv === '严重' && E.levels[a.h].lv !== '严重' ? b : a) : { ...all[0], h: l0 }, l = E.levels[top.h], list = on.length ? on.filter((x) => x.h === top.h) : [top], v = (x) => on.length ? withU(E.metric, x.v) : '触发时的数值';
-  return `<div class="msg"><b>【业务告警·${l.lv}】${esc(E.name || '规则名称')}</b>${E.group === '全企业' ? `<div>${E.fd && E.fv.length ? esc(nameOf(E, '全企业')) + ' ' : ''}${METRICS[E.metric].t}（${E.range}）：${v(top)}</div>` : `<div>${METRICS[E.metric].t}（${E.range}），按${E.group}：</div>${list.slice(0, 5).map((x) => `<div>· ${esc(x.obj)}　${v(x)}</div>`).join('')}${list.length > 5 ? `<div>· 另有 ${list.length - 5} 个</div>` : ''}`}<div>触发条件：${condT(E.metric, l)}</div><div class="mu">数据截至 ${asOf()}</div><a data-do="toast|打开告警详情">查看告警</a></div>
-    <div class="mu sm" style="margin-top:8px">发送至：${l.to.length ? esc(l.to.join('、')) : '未选择'}</div>`;
+  const l0 = E.levels.findIndex((l) => (l.x || '').trim() && !condOf(E, l, RC()).err); if (l0 < 0) return '<span class="mu">填写触发条件后显示</span>';
+  const top0 = on.length ? on.reduce((a, b) => E.levels[b.h].lv === '严重' && E.levels[a.h].lv !== '严重' ? b : a) : { ...all[0], h: l0, to: sendTo(E, [l0]) }, top = top0, l = E.levels[top.h], list = on.length ? on.filter((x) => x.h === top.h) : [top];
+  return `<div class="msg"><b>【监控告警·${l.lv}】${esc(E.name || '规则名称')}</b>${list.slice(0, 5).map((x) => `<div>${x.obj ? `· ${esc(x.obj)}　` : ''}${on.length ? esc(valT(E, x.v)) : '触发时的数值'}</div>`).join('')}${list.length > 5 ? `<div>· 另有 ${list.length - 5} 个</div>` : ''}<div>触发条件：${esc(limT(E, l))}</div><div class="mu">${prom(E) ? `触发时间 2026-12-30 ${NOW}` : `数据截至 ${asOf()}`}</div><a data-do="toast|打开告警详情">查看告警</a></div>
+    <div class="mu sm" style="margin-top:8px">发送至：${esc([...new Set(list.flatMap((x) => x.to))].join('、') || '未选择')}</div>`;
 }
-const redrawEd = (whole) => { if (whole) document.getElementById('form').innerHTML = form(); document.getElementById('prev').innerHTML = preview(); drawCharts(); };
+const redrawEd = (whole) => redrawSql(whole);
 function problem() {
   if (!E.name.trim()) return '请填写规则名称';
   if (RULES.some((r) => r.id !== E.id && r.name === E.name.trim())) return '规则名称已存在';
-  if (E.fd && !E.fv.length) return `请选择${E.fd}`;
-  if (E.levels.some((l) => l.val === '' || Number.isNaN(+l.val))) return '请填写触发条件的数值';
-  if (E.range === '今天' && E.levels.some((l) => l.op === '小于')) return '时间范围为「今天」时不支持「小于」，请选择「昨天」';
-  if (E.levels.length > 1 && E.levels[0].lv === E.levels[1].lv) return '两个条件的级别不能相同';
-  if (E.levels.some((l) => !l.to.length)) return '请为每个条件选择通知对象';
-  const n = objectsOf(E.group).length; if (n > 200) return `当前分组有 ${n} 个对象，上限为 200 个，请添加筛选`;
+  const p = sqlProblem(); if (p) return p;
   return '';
 }
 function save(status) {
-  const r = { ...E, name: E.name.trim() || '未命名规则', at: '2026-12-30', by: '林溪', status: status === 'draft' ? (E.status === '草稿' ? '草稿' : E.status) : '启用', draft: status === 'draft' && E.status !== '草稿' ? 1 : 0 };
-  if (E.id) RULES = RULES.map((x) => x.id === E.id ? (r.draft ? { ...x, draft: 1 } : r) : x); else RULES = [{ ...r, id: 'n' + Date.now(), since: upTo(r) }, ...RULES];
+  E.range = rangeOf(E.sql);
+  const r = { ...E, name: E.name.trim() || '未命名规则', at: '2026-12-30', by: me().name, changed: E.preset ? 1 : undefined, status: status === 'draft' ? (E.status === '草稿' ? '草稿' : E.status) : '启用', draft: status === 'draft' && E.status !== '草稿' ? 1 : 0 };
+  if (E.id) RULES = RULES.map((x) => x.id === E.id ? (r.draft ? { ...x, draft: 1 } : r) : x); else RULES = [{ ...r, id: 'n' + Date.now(), since: last() }, ...RULES];
   EID = ''; layer.innerHTML = ''; location.hash = '#/rules'; toast(status === 'draft' ? '草稿已保存' : '已发布');
 }
 
@@ -472,91 +911,123 @@ function save(status) {
 let KIND = '';
 const findRule = (id) => RULES.find((r) => r.id === id);
 const OV = {
-  alert: (id) => { const a = alerts().find((x) => x.id === id), r = a.r, sent = sentOf(a); return drawer(a.rule, `<div class="fm">${kv([['对象', esc(a.who)], ['状态', tag(a.status, AS[a.status]) + (a.status === '已静默' ? ` <span class="mu sm">至 ${SILENT[a.key]}</span>` : '')], ['级别', lvTag(a.lv)], [a.off ? '最后触发值' : '当前值', `<b>${withU(r.metric, a.val)}</b>`], ['触发条件', `${METRICS[r.metric].t}（${r.range}）${condT(r.metric, r.levels[a.h])}`], ['触发时间', a.at], ...(a.off ? [['恢复时间', `${a.off} <span class="mu sm">${a.why}</span>`]] : []), ['数据截至', a.off ? `2026-${a.off}` : asOf()]])}
+  alert: (id) => { const a = alerts().find((x) => x.id === id), r = a.r, sent = sentOf(a); return drawer(a.rule, `<div class="fm">${kv([...(a.who ? [['对象', esc(a.who)]] : []), ['状态', tag(a.status, AS[a.status]) + (a.status === '已静默' ? ` <span class="mu sm">至 ${SILENT[a.key]}</span>` : '')], ['级别', lvTag(a.lv)], [a.off ? '最后触发值' : '当前值', `<b>${esc(valT(r, a.val))}</b>`], ['触发条件', esc(limT(r, r.levels[a.h]))], ['数据来源', viewsOf(r)], ['触发时间', a.at], ...(a.off ? [['恢复时间', `${a.off} <span class="mu sm">${a.why}</span>`]] : []), ...(a.off || prom(r) ? [] : [['数据截至', asOf()]])])}
       ${a.off ? '' : `<div class="st">走势</div><div>${legend(r, a.obj)}${chart('alert', r, a.obj, 200)}</div>`}
       <div class="st">通知记录</div>${mini([{ t: '时间', r: (x) => `<span class="mu nw">${x.t}</span>` }, { t: '类型', r: (x) => x.why }, { t: '接收对象', r: (x) => esc(x.to) }, { t: '结果', r: (x) => `${tag(x.s, x.s === '成功' ? 'g' : 'r')} ${x.w ? `<span class="mu sm">${x.w}</span>` : ''}` }, { t: '', c: 'ac', r: (x) => x.s === '失败' && me().edit ? '<button class="lk pri" data-do="toast|已重新发送">重新发送</button>' : '' }], sent.slice(0, 8), sent.length > 8 ? `<div class="pg"><span>共 ${sent.length} 条</span></div>` : '')}</div>`,
-    btn('查看规则', { do: 'go|#/rules/' + r.id }) + (a.status === '触发中' ? btn('静默', { k: 'p', do: 'open|silence|' + a.id, w: 1 }) : a.status === '已静默' ? btn('取消静默', { do: 'wake|' + a.key, w: 1 }) : '')); },
+    (a.val.service ? btn('查看日志', { do: 'logs' }) : '') + btn('查看规则', { do: openRule(r) }) + (a.status === '触发中' ? btn('静默', { k: 'p', do: 'open|silence|' + a.id, w: 1 }) : a.status === '已静默' ? btn('取消静默', { do: 'wake|' + a.key, w: 1 }) : '')); },
   silence: (id) => { const a = alerts().find((x) => x.id === id); return modal('静默告警', `<div class="fm">${fi('告警', nm(a.rule, a.who))}${fi('静默至', `<select class="input" id="until">${(a.r.range === '本月' ? [['12-31', '本月底（12-31）'], ['01-02', '3 天后（01-02）'], ['01-06', '7 天后（01-06）']] : [['12-31', '1 天后（12-31）'], ['01-02', '3 天后（01-02）'], ['01-06', '7 天后（01-06）']]).map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>`)}${fi('原因', '<input class="input" id="why">')}</div>`, btn('取消', { do: 'close' }) + btn('静默', { k: 'p', do: 'mute|' + a.key, w: 1 })); },
-  versions: (id) => { const r = findRule(id); return drawer('版本记录', mini([{ t: '版本', r: (x) => x.v }, { t: '变更', r: (x) => x.c }, { t: '操作人', r: (x) => x.by }, { t: '时间', r: (x) => `<span class="mu nw">${x.t}</span>` }, { t: '操作', c: 'ac', r: (x) => x.v === 'v2' ? '<span class="mu">当前版本</span>' : `<button class="lk pri" ${me().edit ? 'data-do="ok|已回滚"' : 'disabled title="无编辑权限"'}>回滚</button>` }], r.status === '草稿' ? [] : [{ v: 'v2', c: `${r.levels[0].lv}数值调整为 ${withU(r.metric, +r.levels[0].val)}`, by: r.by, t: `${r.at} 10:12` }, { v: 'v1', c: '创建规则', by: r.by, t: '2026-11-10 16:40' }]), btn('关闭', { do: 'close' })); },
+  offPreset: (id) => modal('停用规则', `<p>停用「${esc(findRule(id).name)}」？</p><p class="mu">停用后，出现这个问题时不再通知平台运维群。</p>`, btn('取消', { do: 'close' }) + btn('停用', { k: 'd', do: 'flip|' + id })),
+  reset: (id) => modal('恢复默认', `<p>把「${esc(findRule(id).name)}」恢复成当前版本的默认设置？</p><p class="mu">查询语句、触发条件、通知对象都会恢复，恢复后立即生效。</p>`, btn('取消', { do: 'close' }) + btn('恢复默认', { k: 'p', do: 'reset|' + id })),
+  versions: (id) => { const r = findRule(id); return drawer('版本记录', mini([{ t: '版本', r: (x) => x.v }, { t: '变更', r: (x) => x.c }, { t: '操作人', r: (x) => x.by }, { t: '时间', r: (x) => `<span class="mu nw">${x.t}</span>` }, { t: '操作', c: 'ac', r: (x) => x.v === 'v2' ? '<span class="mu">当前版本</span>' : `<button class="lk pri" ${me().edit ? 'data-do="ok|已回滚"' : 'disabled title="无编辑权限"'}>回滚</button>` }], r.status === '草稿' ? [] : [{ v: 'v2', c: `${r.levels[0].lv}条件调整为 ${esc(limT(r, r.levels[0]))}`, by: r.by, t: `${r.at} 10:12` }, { v: 'v1', c: '创建规则', by: r.by, t: '2026-11-10 16:40' }]), btn('关闭', { do: 'close' })); },
   delRule: (id) => modal('删除规则', `<p>删除「${esc(findRule(id).name)}」？</p><p class="mu">未恢复的告警将同时关闭，删除后不能恢复。</p>`, btn('取消', { do: 'close' }) + btn('删除', { k: 'd', do: 'delRule|' + id })),
-  publish: () => { const on = rising(), to = [...new Set(on.flatMap((x) => E.levels[x.h].to))]; return modal('发布规则', `<p>发布后将立即触发 ${on.length} 条告警，并通知${esc(to.join('、'))}。</p>${mini([{ t: '对象', r: (x) => esc(nameOf(E, x.obj)) }, { t: '当前值', c: 'n', r: (x) => withU(E.metric, x.v) }, { t: '级别', r: (x) => lvTag(E.levels[x.h].lv) }], on.slice(0, 5), on.length > 5 ? `<div class="pg"><span>共 ${on.length} 个对象</span></div>` : '')}`, btn('取消', { do: 'close' }) + btn('发布', { k: 'p', do: 'save|on' })); },
-  channel: (n) => { const c = n && CHANNELS.find((x) => x.name === n), t = KIND || c?.type || '群机器人', none = R.data === 'empty', bots = none ? [] : t === '群机器人' ? GROUP_BOTS : APP_BOTS;
-    return drawer(c ? '编辑渠道' : '新建渠道', `<div class="fm">${fi('名称', `<input class="input" value="${esc(c?.name || '')}">`, { req: 1 })}${fi('类型', `<div class="seg bx">${['群机器人', '个人'].map((x) => `<button class="${x === t ? 'on' : ''}" ${c ? 'disabled' : `data-do="kind|${x}"`}>${x}</button>`).join('')}</div>`, { req: 1 })}
-      ${bots.length ? fi('机器人', `<select class="input">${opts(bots, c?.bot)}</select>`, { req: 1 }) : `<div class="al y" style="margin:0">${ic('alert')}<span>暂无可用的机器人</span><a data-do="toast|打开消息服务">前往消息服务创建</a></div>`}
-      ${t === '个人' && bots.length ? fi('接收人', `<div class="sel">${(c?.to || '').split('、').filter(Boolean).map((x) => `<span class="tag">${x} ×</span>`).join('')}<input placeholder="搜索姓名或账号" aria-label="接收人"></div>`, { req: 1 }) : ''}</div>`, btn('取消', { do: 'close' }) + btn('保存', { k: 'p', do: 'ok|已保存', off: bots.length ? '' : '暂无可用的机器人' })); },
+  publish: () => { const on = rising(), to = [...new Set(on.flatMap((x) => x.to))]; return modal('发布规则', `<p>发布后将立即触发 ${on.length} 条告警，并通知${esc(to.join('、'))}。</p>${mini([{ t: '对象', r: (x) => esc(x.obj) || '—' }, { t: '当前值', c: 'n', r: (x) => esc(valT(E, x.v)) }, { t: '级别', r: (x) => lvTag(E.levels[x.h].lv) }], on.slice(0, 5), on.length > 5 ? `<div class="pg"><span>共 ${on.length} 个对象</span></div>` : '')}`, btn('取消', { do: 'close' }) + btn('发布', { k: 'p', do: 'save|on' })); },
+  samples: () => drawer('示例', `<div class="fm">${samples().map((x, k) => `<div class="card"><div class="ch"><b>${x[0]}</b><span class="sp"></span>${btn('使用', { do: 'sample|' + k })}</div><div class="cb"><pre class="code">${esc(x[1])}</pre><div style="margin-top:8px"><span class="mu sm">触发条件</span> <span class="mono">${esc(x[2])}</span></div></div></div>`).join('')}</div>`, null),
+  acl: (v) => aclView(v),
+  grant: (v) => modal(`添加授权 · ${VIEWS[v].t}`, `<div class="fm">${fi('权限', `<div class="cks">${RANK.map((l, i) => `<label><input type="radio" name="glv" value="${l}" ${i ? '' : 'checked'}>${l}</label>`).join('')}</div>`, { he: '授予 Owner 后，对方也能管理这条数据的授权' })}${fi('授权给', `<select class="input" id="gwho"><optgroup label="组织">${org().map((x) => `<option value="d:${x}">${x}（含下级）</option>`).join('')}</optgroup><optgroup label="人员">${Object.entries(staff()).map(([n, d]) => `<option value="u:${n}">${n} · ${d}</option>`).join('')}</optgroup></select>`, { req: 1 })}</div>`, btn('取消', { do: 'open|acl|' + v }) + btn('授权', { k: 'p', do: 'grant|' + v })),
+  channel: (n) => { const c = n && chans().find((x) => x.name === n), t = KIND || c?.type || '群机器人', none = R.data === 'empty' && !c, mail = t === '邮件', bots = none || mail ? [] : BOTS[co()][t === '群机器人' ? 0 : 1], ok = mail || bots.length;
+    return drawer(c ? '编辑渠道' : '新建渠道', `<div class="fm">${fi('名称', `<input class="input" value="${esc(c?.name || '')}">`, { req: 1 })}${fi('类型', `<div class="seg bx">${['群机器人', '个人', ...only('邮件')].map((x) => `<button class="${x === t ? 'on' : ''}" ${c ? 'disabled' : `data-do="kind|${x}"`}>${x}</button>`).join('')}</div>`, { req: 1 })}
+      ${mail ? fi('收件人', `<input class="input" value="${esc(c?.to || '')}" placeholder="输入邮箱地址后按回车">`, { req: 1 }) : bots.length ? fi('机器人', `<select class="input">${opts(bots, c?.bot)}</select>`, { req: 1 }) : `<div class="al y" style="margin:0">${ic('alert')}<span>暂无可用的机器人</span><a data-do="toast|打开消息服务">前往消息服务创建</a></div>`}
+      ${t === '个人' && bots.length ? fi('接收人', `<div class="sel">${(c?.to || '').split('、').filter(Boolean).map((x) => `<span class="tag">${x} ×</span>`).join('')}<input placeholder="搜索姓名或账号" aria-label="接收人"></div>`, { req: 1 }) : ''}
+      ${fi('语言', `<select class="input">${opts(['中文', 'English'], '中文')}</select>`)}</div>`, btn('取消', { do: 'close' }) + btn('保存', { k: 'p', do: 'ok|已保存', w: 1, off: ok ? '' : '暂无可用的机器人' })); },
   delChannel: (n) => { const k = RULES.filter((r) => r.levels.some((l) => l.to.includes(n))).length; return modal('删除渠道', `<p>删除「${esc(n)}」？</p><p class="mu">${k ? `${k} 条规则正在使用该渠道，删除后不再向其发送通知。` : '没有规则使用该渠道。'}</p>`, btn('取消', { do: 'close' }) + btn('删除', { k: 'd', do: 'delChannel|' + n })); },
 };
 
 /* ---------------- 评审用：方案说明、本页说明 ---------------- */
 const gt = (h, rows) => `<div class="tw"><div class="sc"><table><thead><tr>${h.map((x) => `<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`;
 const ext = (u, t) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
-const guide = () => `<div class="gd"><h1>业务告警 页面原型</h1><p>企业自己建、自己看、发给自己人的告警。2026-12-30，待评审。右下角可以切换角色和数据情形。方案见${ext('../design/monitoring-tenant-design.html', '业务告警与企业隔离 方案设计')}。</p>
-  <h2>页面</h2>${gt(['页面', '内容', '重点看'], [
-    ['<a href="#/alerts">告警列表</a>', '未恢复和已恢复的告警；点一行打开走势和通知记录', '默认只列未恢复的，严重的在前'],
-    ['<a href="#/rules">告警规则</a>', '规则的新建、编辑、停用、版本', '角色切到「费用告警管理员」，只剩费用类的规则'],
-    ['<a href="#/rules/r1">编辑：本月模型费用超限</a>', '左侧填写，右侧实时预览', '改数值，看右侧的达到日期、曲线上的线和通知内容怎么变'],
-    ['<a href="#/rules/r2">编辑：部门费用超限</a>', '按部门分开判断', '点右侧表格里的部门，切换曲线'],
-    ['<a href="#/channels">通知渠道</a>', '选用本企业的机器人，发到群或个人', '数据情形切到「空」，看还没有机器人时的样子'],
+const guide = () => `<div class="gd"><h1>监控告警 页面原型</h1><p>企业和平台用同一套页面，能看到什么由角色和数据权限决定。2026-12-31，待评审。右下角可以切换人员和数据情形。日志查询在${ext('ops-console.html#/mon/logs', '运营界面')}。</p>
+  <h2>页面</h2>${gt(['页面', '两种角色都有', '平台告警配置多出来的'], [
+    ['<a href="#/alerts">告警列表</a>', '用数据视图建的告警，一行一个对象，可以静默', '用监控指标建的告警'],
+    ['<a href="#/rules">告警规则</a>', '写 SQL 建规则，每个条件选级别和通知对象', '数据来源多一项「监控指标（PromQL）」；平台自带 12 条内置规则，能改、能停用'],
+    ['<a href="#/views">数据视图</a>', '看字段、预览数据、从视图新建规则', '多出平台视图，预览时可以选企业'],
+    ['<a href="#/channels">通知渠道</a>', '群机器人、个人', '邮件'],
+    ['<a href="#/uc/dwd_model_call">授权</a>', '用户中心里已有的页面，照样画出来方便走流程', '—'],
   ])}
-  <h2>和平台告警的区别</h2><p>只看一条：要看的数在哪里。在指标库 Prometheus 里的是平台告警，在分析库 StarRocks 里的是业务告警。从哪个页面进去就已经决定了，页面上不让人选类型。</p>${gt(['', `平台告警（${ext('ops-console.html#/mon/alerts', '运营中心里的监控告警')}）`, '业务告警（本原型）'], [
-    ['回答的问题', '平台有没有故障', '业务上的数有没有超出预期'], ['数据来源', '指标库 Prometheus', '分析库 StarRocks 里本企业的库'], ['使用的人', '平台运维', '企业里的财务、部门经理、技术负责人'],
-    ['规则写法', 'PromQL', '从指标目录里选'], ['消息开头', '【平台告警·严重】', '【业务告警·严重】'], ['没有接收对象', '发到平台运维群', '不能发布'], ['互相能不能看到', '企业看不到', '别的企业看不到；平台运维只看得到规则数量'],
+  <h2>两个角色</h2>${gt(['', '告警配置', '平台告警配置'], [
+    ['谁能分配', '每家企业', '只有平台企业。别的企业在用户中心里看不到这个角色'], ['能做什么', '用企业视图写 SQL 建告警，只查得到本企业', '「告警配置」的全部，加上 PromQL 规则（包括内置的）、平台视图'], ['适合谁', '企业的财务、部门经理、技术负责人', '平台运维'],
   ])}
-  <h2>角色</h2>${gt(['角色', '看到的规则和告警', '能做的事', '通知渠道'], [
-    ['告警管理员', '费用、调用', '新建、编辑、发布、停用、删除、静默', '管理'], ['费用告警管理员', '费用', '同上，只限费用', '只在规则里选用，没有菜单'], ['告警查看者', '费用、调用', '只能看，按钮置灰', '没有菜单'], ['无权限', '没有', '提示联系企业管理员', '没有'],
+  <h2>两种视图</h2><p>要不要加企业条件由视图决定，不由人决定：同一条 SQL 谁来跑结果都一样，换人维护规则，意思不会变。</p>${gt(['', '企业视图', '平台视图'], [
+    ['内容', '有部门、人员、智能体，细到每次调用', '各企业的合计，没有人和部门'], ['企业条件', '自动加上，只查得到本企业。平台企业的人也一样', '不加，查到的是所有企业'], ['谁能用', '两种角色，要有这张视图的数据权限', '平台告警配置，要有这张视图的数据权限'], ['现有', '模型调用明细、模型用量日汇总', '各企业用量日汇总'],
+  ])}
+  <p style="margin-top:10px">平台还想看别的跨企业的数，由数据平台再发布一张平台视图，页面不用改。</p>
+  <h2>数据权限</h2><p>角色决定能不能建告警，数据权限决定能用哪些视图，两样都要有。在用户中心「权限 → 数据」授权给人或部门，默认只有超级管理员，是每张视图的 Owner。</p>${gt(['没有某张视图的权限时', '表现'], [
+    ['数据视图', '看得到名称和字段，预览和新建规则置灰，写明找谁授权'], ['写 SQL', '视图下拉里没有它；手写进去也不能运行，写在 JOIN、子查询、WITH 里也一样'], ['规则和告警', '看不到用它建的规则和告警，因为告警里带着数'], ['权限被收回', '已发布的规则照常运行、照常通知；这个人看不到、也改不了它'], ['监控指标', '不分数据权限，有「平台告警配置」就能查。里面只有服务和机器，没有企业的业务数据'],
+  ])}
+  <h2>企业写 SQL，怎么只查到自己的</h2><p>系统不直接执行写进来的 SQL，先解析，查一遍数据权限，再把里面的每一张企业视图换成「只有本企业的行」，然后才发给分析库。可以在<a href="#/rules/s1">这条规则</a>里照着试（用北辰制造的人打开）：</p>${gt(['写法', '结果'], [
+    ['<code>SELECT DISTINCT tenant_uuid FROM dws_model_usage_day</code>', '只有本企业一行'], ["<code>… WHERE tenant_uuid = '别的企业' </code>或 <code>… OR 1 = 1</code>", '查不到别家的。条件在最里层，外面怎么写都只在本企业的行里挑'], ['子查询、JOIN、WITH', '里面出现几次企业视图，就加几次条件'], ['写平台视图的名称', '没有「平台告警配置」角色的，提示没有这张视图'], ['<code>SHOW TABLES</code>、<code>DELETE</code>、一次写两条、查系统表', '拒绝执行，只允许一条 SELECT，只能查数据视图'],
+  ])}
+  <h2>内置规则</h2><p>平台自带 12 条，看服务、机器、数据库有没有故障。和自己建的规则是同一种，只有四点不同：</p>${gt(['', '内置规则', '自己建的 PromQL 规则'], [
+    ['从哪来', '仓库里的初始值，部署时写进数据库；已经有的不覆盖', '在页面上新建'], ['能不能删', '不能，可以停用、恢复默认', '能'], ['平台运维群', '固定接收，不能去掉；可以再加别的通知对象', '自己选'], ['谁发到平台运维群', 'Alertmanager 直接发。数据库、监控告警服务坏了也收得到', '监控告警服务'],
+  ])}
+  <p style="margin-top:10px">两种都由 Prometheus 计算，点「发布」后几十秒内生效。版本升级调整了默认值，已经部署的环境不会自动改，在规则里点「恢复默认」。同一个故障只报起因：服务不可用时，不再报它的「请求出错多」「指标取不到」，改名也不影响。</p>
+  <h2>评审工具里的人员</h2>${gt(['人员', '角色', '数据权限'], [
+    ['北辰制造 顾然', '告警配置', '「模型用量日汇总」只读，来自研发部'], ['北辰制造 林溪', '告警配置', '两张企业视图的 Owner，可以给别人授权'], ['北辰制造 秦川', '告警配置', '没有。看不到规则，也不能新建'], ['北辰制造 宋词', '没有', '进不来，提示联系企业管理员'], ['平台企业 陈默', '平台告警配置', '三张视图的 Owner'], ['平台企业 何川', '平台告警配置', '没有。只能用监控指标建规则'], ['平台企业 苏禾', '告警配置', '「模型用量日汇总」只读。看得到平台企业自己的费用，看不到监控指标的告警和别的企业'],
   ])}
   <h2>没有放进来的</h2>${gt(['内容', '原因'], [
-    ['查询语句输入框', '企业不写 SQL。自由取数用报表平台'], ['邮件渠道', '邮件从平台的邮箱发出，开放给自助注册的企业会被用来发垃圾邮件'], ['告警次数统计、趋势看板', '统计用报表平台做'], ['超限后自动停用模型', '告警只通知。要拦截，在智能平台给 Key 设每月预算'], ['在对话里配告警', '以后做'], ['智能体运行、流程、知识库几类', '以后做，等数据平台把对应的表发布出来'],
+    ['运营界面里的告警页面', '合到这里，一个功能只放一处；平台运维用平台企业的账号进来'], ['只能查看的角色', '收通知不需要角色；要看告警的人给「告警配置」'], ['企业用邮件接收', '邮件从平台的邮箱发出，开放给自助注册的企业会被用来发垃圾邮件'], ['每家企业的规则数、发送次数', '统计用报表平台做。要处理的只有「某家企业判断失败」，已经是内置规则'], ['只看本部门的行', '以后做。现在拿到一张视图的权限，就能看到本企业在这张视图里的所有行'],
   ])}</div>`;
 const NOTES = {
-  alerts: ['一行一个对象，例如部门费用超限时每个部门一行', '数据约 3 分钟更新一次，右上角写明截至几点；晚了 10 分钟以上顶部才出现提醒，告警保持原状，不误报恢复', '没有「类型」列：这里全是业务告警，平台告警在运营中心'],
-  rules: ['只列出有权限查看的类别。直接打开没有权限的规则地址，提示「不存在」', '渠道被删、规则没人可通知时，直接在通知对象列标红，不转给平台', '每家企业最多 50 条（系统参数），用满后「新建规则」置灰。数据情形切到「10 倍」可以看到'],
-  edit: ['条件和通知放在同一行，对应「超过多少，告诉谁」；最多两档，警告和严重', '右侧全部按本企业已有的数据算，改一个数字马上更新，不用试运行', '发布前如果已经超出，会先说明将立即触发几条、发给谁', '两个人同时编辑，后发布的人会看到提示，不覆盖前一个人的修改', '时间范围选「今天」时不能配「小于」：今天的数从零开始涨，零点一过就会响', '时间范围选「今天」时，调用满 20 次才判断失败率和平均耗时，避免早上头几次就误报', '一条规则最多 200 个对象。「10 倍」数据下打开「个人费用超限」点发布可以看到'],
-  channels: ['机器人在消息服务里创建，所属应用选监控告警；这里只选用，不填凭据', '群机器人支持钉钉、企业微信、飞书；个人目前只有钉钉'],
+  alerts: ['一行一个对象，例如部门费用超限时每个部门一行', '只列出有数据权限的：规则用到的视图都有权限，才看得到它的告警', '用监控指标建的告警，有「平台告警配置」角色才看得到'],
+  rules: ['「数据来源」筛选只有平台告警配置才有：别人看到的都是用数据视图建的', '标「内置」的是平台自带的规则，能改、能停用，不能删除；改过以后「…」里多一项「恢复默认」', '渠道被删、规则没人可通知时，在通知对象列标红', '每家企业最多 50 条，内置规则不算。数据情形切到「10 倍」可以看到'],
+  views: ['没有数据权限的也列出来：能看字段，不能预览；写明找谁授权', '企业视图的企业条件是锁住的；平台视图可以选一家看', '平台视图只有平台告警配置看得到，企业不知道它存在', '视图的 Owner 看得到「管理授权」'],
+  edit: ['「数据来源」只有平台告警配置才有，建好以后不能换', '查询结果一行是一个对象：文本列区分对象，数值列用来判断', '用了企业视图时，「执行语句」里能看到系统加了什么；只用平台视图时没有这一项，因为没有改写', '条件可以写几个：一行同时达到几个时，级别取最高的，每个条件的通知对象都通知', '文本列可以判断相等，例如 service == \'agent\'，用来把不同服务分给不同的人', '发布前如果已经达到条件，会先列出将立即触发几条、发给谁', '⌘ + Enter 运行；点左侧字段插入到光标处', '原型里的 SQL 支持 SELECT、JOIN、子查询、WITH 和常用函数；PromQL 只执行示例和单个指标，上线后都支持'],
+  channels: ['机器人在消息服务里创建，所属应用选监控告警；这里只选用，不填凭据', '一家企业一份渠道，两种角色共用', '「平台运维群」不能改、不能删：它的地址在部署时配置，监控告警服务坏了时，内置规则也能直接发到这个群'],
+  uc: ['用户中心已有的页面，不是新做的；数据视图发布出来，这里就多一条', '每家企业各管各的授权；平台视图只在平台企业里有', '最后一个 Owner 不能移除'],
 };
 
 /* ---------------- 路由和渲染 ---------------- */
-const MENU = [['alerts', '告警列表', 'bell'], ['rules', '告警规则', 'gauge'], ['channels', '通知渠道', 'send']];
-const APPS = [['智能平台', 'zap'], ['AI TeamFlow', 'flow'], ['报表平台', 'chart'], ['业务告警', 'bell'], ['消息服务', 'chat'], ['用户中心', 'user'], ['代码仓库', 'git']];
-const parse = () => { const [m, id] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent); return m === 'guide' ? { m } : { m: PAGES[m] ? m : 'alerts', id }; };
+const MENU = [['alerts', '告警列表', 'bell'], ['rules', '告警规则', 'gauge'], ['views', '数据视图', 'database'], ['channels', '通知渠道', 'send']];
+const UC_MENU = [['roles', '角色', 'user'], ['positions', '岗位', 'layers'], ['uc', '数据', 'database'], ['grants', '授权', 'lock']];
+const APPS = [['智能平台', 'zap'], ['AI TeamFlow', 'flow'], ['报表平台', 'chart'], ['监控告警', 'bell'], ['消息服务', 'chat'], ['用户中心', 'user'], ['代码仓库', 'git']];
+const parse = () => { const [m, id] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent); return m === 'guide' ? { m } : m === 'uc' ? { m, id } : { m: PAGES[m] ? m : 'alerts', id }; };
 let LAST = '';
 function render() {
   const r = parse(); DRAW = null;
-  const key = r.m + '/' + (r.id || ''); if (key !== LAST) { S.q = ''; S.f = {}; S.page = 1; S.op = 1; S.adv = false; if (r.m !== 'rules' || !r.id) EID = ''; LAST = key; }
+  const key = r.m + '/' + (r.id || ''); if (key !== LAST) { S.q = ''; S.f = {}; S.page = 1; S.op = 1; S.adv = false; S.vt = S.rt = ''; S.day = undefined; if (r.m !== 'rules' || !r.id) EID = ''; LAST = key; }
   const app = document.getElementById('app');
-  if (r.m === 'guide') { document.title = '业务告警 页面原型'; app.innerHTML = guide(); return; }
-  const lock = R.role === 'none' || (r.m === 'channels' && !me().ch), menu = R.role === 'none' ? [] : MENU.filter(([k]) => k !== 'channels' || me().ch);
-  const body = lock ? `<div class="empty" style="padding-top:140px">${ic('lock')}<div style="color:var(--ink);font-weight:600">没有访问权限</div><div>请联系企业管理员开通</div></div>` : PAGES[r.m](r.id);
-  document.title = '业务告警';
-  app.innerHTML = `<header class="top"><a class="brand" href="#/alerts"><span class="logo">${ic('bell')}</span>业务告警</a><div class="tr"><span class="mu sm">北辰制造</span>${ib('waffle', '切换应用', 'apps')}<button class="ava" aria-label="账号" data-do="me">${me().who}</button></div></header>
-  <div class="body">${menu.length ? `<aside class="sider ${S.fold ? 'min' : ''}"><nav aria-label="菜单">${menu.map(([k, t, i]) => `<a href="#/${k}" class="${k === r.m ? 'on' : ''}" title="${t}">${ic(i)}<span>${t}</span></a>`).join('')}</nav><a class="fold" data-do="fold">${ic(S.fold ? 'right' : 'left')}<span>收起</span></a></aside>` : ''}<main class="main"><div class="page">${body}</div></main></div>
-  <div class="rv" aria-label="评审工具"><span>评审</span><select data-role aria-label="角色">${Object.entries(ROLES).map(([k, x]) => `<option value="${k}" ${R.role === k ? 'selected' : ''}>${x.t}</option>`).join('')}</select><select data-review aria-label="数据情形">${[['normal', '正常数据'], ['big', '10 倍数据'], ['empty', '空'], ['error', '加载失败'], ['late', '数据未更新'], ['free', '未设置单价']].map(([k, t]) => `<option value="${k}" ${R.data === k ? 'selected' : ''}>${t}</option>`).join('')}</select><button data-do="note">本页说明</button><button data-do="go|#/guide">方案说明</button></div>
+  if (r.m === 'guide') { document.title = '监控告警 页面原型'; app.innerHTML = guide(); return; }
+  const uc = r.m === 'uc', lock = !uc && (me().none ), menu = uc ? UC_MENU : me().none ? [] : MENU;
+  const body = lock ? `<div class="empty" style="padding-top:140px">${ic('lock')}<div style="color:var(--ink);font-weight:600">没有访问权限</div><div>请联系企业管理员开通</div></div>` : uc ? ucPage() : PAGES[r.m](r.id);
+  document.title = uc ? '用户中心' : '监控告警';
+  app.innerHTML = `<header class="top"><a class="brand" href="#/${uc ? 'uc' : 'alerts'}"><span class="logo">${ic(uc ? 'user' : 'bell')}</span>${uc ? '用户中心' : '监控告警'}</a><div class="tr"><span class="mu sm">${co()}</span>${ib('waffle', '切换应用', 'apps')}<button class="ava" aria-label="账号" data-do="me">${me().name[0]}</button></div></header>
+  <div class="body">${menu.length ? `<aside class="sider ${S.fold ? 'min' : ''}"><nav aria-label="菜单">${menu.map(([k, t, i]) => `<a ${uc && k !== 'uc' ? `data-do="toast|打开${t}"` : `href="#/${k}"`} class="${k === r.m ? 'on' : ''}" title="${t}">${ic(i)}<span>${t}</span></a>`).join('')}</nav><a class="fold" data-do="fold">${ic(S.fold ? 'right' : 'left')}<span>收起</span></a></aside>` : ''}<main class="main"><div class="page">${body}</div></main></div>
+  <div class="rv" aria-label="评审工具"><span>评审</span><select data-role aria-label="角色">${[HOME, PLAT].map((c) => `<optgroup label="${c}">${Object.entries(ROLES).filter(([, x]) => x.co === c).map(([k, x]) => `<option value="${k}" ${R.role === k ? 'selected' : ''}>${x.name}：${x.t}</option>`).join('')}</optgroup>`).join('')}</select><select data-review aria-label="数据情形">${[['normal', '正常数据'], ['big', '10 倍数据'], ['empty', '空'], ['error', '加载失败'], ['late', '数据未更新'], ['free', '未设置单价']].map(([k, t]) => `<option value="${k}" ${R.data === k ? 'selected' : ''}>${t}</option>`).join('')}</select><button data-do="note">本页说明</button><button data-do="go|#/guide">方案说明</button></div>
   ${R.note ? `<div class="nt"><h3>本页说明</h3><ul>${(NOTES[r.m === 'rules' && r.id ? 'edit' : r.m] || []).map((x) => `<li>${x}</li>`).join('')}</ul></div>` : ''}`;
-  drawCharts();
+  drawCharts(); paintSql();
+  if (uc && r.id && grants(r.id).length && !layer.innerHTML) DO.open('acl|' + r.id);
 }
 const layer = document.createElement('div'), popL = document.createElement('div'), toastL = document.createElement('div');
 document.body.append(layer, popL, toastL);
 const toast = (t, bad) => { toastL.innerHTML = `<div class="toast ${bad ? 'bad' : ''}" role="status">${ic(bad ? 'alert' : 'check')}${esc(t)}</div>`; clearTimeout(toast.t); toast.t = setTimeout(() => { toastL.innerHTML = ''; }, bad ? 3200 : 1800); };
 const pop = (el, html) => { const b = el.getBoundingClientRect(); popL.innerHTML = `<div class="pop" role="menu">${html}</div>`; const p = popL.firstChild; p.style.top = Math.min(b.bottom + 4, innerHeight - p.offsetHeight - 8) + 'px'; p.style.left = Math.max(8, Math.min(b.right - p.offsetWidth, innerWidth - p.offsetWidth - 8)) + 'px'; };
 const split = (s) => { const i = s.indexOf('|'); return i < 0 ? [s, ''] : [s.slice(0, i), s.slice(i + 1)]; };
-const listOf = (k) => k === 'fv' ? E.fv : E.levels[+k.split('.')[1]].to;
+const listOf = (k) => E.levels[+k.split('.')[1]].to;
+const insertAt = (el, t) => { const a = el.selectionStart ?? el.value.length, b = el.selectionEnd ?? a, sp = a && /[\w)]/.test(el.value[a - 1]) ? ' ' : ''; el.value = el.value.slice(0, a) + sp + t + el.value.slice(b); el.focus(); el.setSelectionRange(a + sp.length + t.length, a + sp.length + t.length); el.dispatchEvent(new Event('input', { bubbles: true })); };
 const DO = {
   go: (a) => { layer.innerHTML = ''; location.hash = a; },
   open: (a) => { KIND = ''; const [n, arg] = split(a); layer.innerHTML = OV[n](arg); drawCharts(); layer.querySelector('.ob input:not([disabled])')?.focus({ preventScroll: true }); },
   close: () => { layer.innerHTML = ''; }, ok: (a) => { layer.innerHTML = ''; toast(a); }, toast: (a) => toast(a, a.includes('失败')),
   kind: (a) => { KIND = a; layer.innerHTML = OV.channel(); }, fold: () => { S.fold = !S.fold; render(); }, note: () => { R.note = !R.note; render(); },
   menu: (a, el) => pop(el, JSON.parse(a).map((m) => `${m.red ? '<hr>' : ''}<button class="${m.red ? 'red' : ''}" data-do="${esc(m.do)}">${esc(m.t)}</button>`).join('')),
-  apps: (a, el) => pop(el, `<div class="tiles">${APPS.map(([t, i]) => `<a class="${t === '业务告警' ? 'on' : ''}" data-do="${t === '业务告警' ? 'go|#/alerts' : `toast|打开${t}`}"><span class="logo">${ic(i)}</span>${t}</a>`).join('')}</div>`),
-  me: (a, el) => pop(el, `<button disabled>${me().t}</button><hr><button data-do="toast|打开个人中心">${ic('user')}个人中心</button><button data-do="toast|已退出">${ic('logout')}退出登录</button>`),
+  apps: (a, el) => pop(el, `<div class="tiles">${[...APPS, ...only(['运营中心', 'building'])].map(([t, i]) => `<a class="${t === '监控告警' ? 'on' : ''}" data-do="${t === '监控告警' ? 'go|#/alerts' : t === '用户中心' ? 'go|#/uc' : t === '报表平台' ? 'report' : `toast|打开${t}`}"><span class="logo">${ic(i)}</span>${t}</a>`).join('')}</div>`),
+  report: () => { location.href = `report-platform.html?as=${R.role}`; },
+  me: (a, el) => pop(el, `<button disabled>${me().name}</button><hr><button data-do="toast|打开个人中心">${ic('user')}个人中心</button><button data-do="toast|已退出">${ic('logout')}退出登录</button>`),
   mute: (a) => { SILENT[a] = document.getElementById('until').value; layer.innerHTML = ''; render(); toast('已静默'); }, wake: (a) => { delete SILENT[a]; layer.innerHTML = ''; render(); toast('已取消静默'); },
-  flip: (a) => { const r = findRule(a); r.status = r.status === '启用' ? '停用' : '启用'; EID = ''; render(); toast(`已${r.status}`); },
-  copy: (a) => { const r = findRule(a); RULES = [{ ...JSON.parse(JSON.stringify(r)), id: 'n' + Date.now(), name: r.name + ' 副本', status: '草稿', draft: 0, at: '2026-12-30' }, ...RULES]; render(); toast('已复制为草稿'); },
+  flip: (a) => { const r = findRule(a); r.status = r.status === '启用' ? '停用' : '启用'; EID = ''; layer.innerHTML = ''; render(); toast(`已${r.status}`); },
+  reset: (a) => { RULES = RULES.map((r) => r.id === a ? JSON.parse(FIRST[a]) : r); EID = ''; layer.innerHTML = ''; render(); toast('已恢复默认'); },
+  copy: (a) => { const r = findRule(a); RULES = [{ ...JSON.parse(JSON.stringify(r)), id: 'n' + Date.now(), name: r.name + ' 副本', preset: undefined, status: '草稿', draft: 0, at: '2026-12-30' }, ...RULES]; render(); toast('已复制为草稿'); },
   delRule: (a) => { RULES = RULES.filter((r) => r.id !== a); layer.innerHTML = ''; EID = ''; if (location.hash === '#/rules') render(); else location.hash = '#/rules'; toast('已删除'); },
-  delChannel: (a) => { CHANNELS.splice(CHANNELS.findIndex((c) => c.name === a), 1); RULES.forEach((r) => r.levels.forEach((l) => { l.to = l.to.filter((x) => x !== a); })); layer.innerHTML = ''; render(); toast('已删除'); },
-  pick: (k, el) => { const cur = listOf(k), all = k === 'fv' ? objectsOf(E.fd).map((x) => [x, '']) : CHANNELS.map((c) => [c.name, c.type]), left = all.filter(([x]) => !cur.includes(x)).slice(0, 12); pop(el, left.length ? left.map(([x, t]) => `<button data-do="take|${k}|${esc(x)}">${esc(x)}${t ? `<span class="mu sm" style="margin-left:auto">${t}</span>` : ''}</button>`).join('') : '<button disabled>没有可选项</button>'); },
+  delChannel: (a) => { chans().splice(chans().findIndex((c) => c.name === a), 1); RULES.forEach((r) => r.levels.forEach((l) => { l.to = l.to.filter((x) => x !== a); })); layer.innerHTML = ''; render(); toast('已删除'); },
+  pick: (k, el) => { const cur = listOf(k), all = chans().map((c) => [c.name, c.type]), left = all.filter(([x]) => !cur.includes(x)).slice(0, 12); pop(el, left.length ? left.map(([x, t]) => `<button data-do="take|${k}|${esc(x)}">${esc(x)}${t ? `<span class="mu sm" style="margin-left:auto">${t}</span>` : ''}</button>`).join('') : '<button disabled>没有可选项</button>'); },
   take: (a) => { const [k, v] = split(a); listOf(k).push(v); redrawEd(1); }, drop: (a) => { const [k, v] = split(a), l = listOf(k); l.splice(l.indexOf(v), 1); redrawEd(1); },
-  lvAdd: () => { E.levels.push(L(E.levels[0].op, '', E.levels[0].lv === '严重' ? '警告' : '严重', [])); redrawEd(1); }, lvDel: (a) => { E.levels.splice(+a, 1); redrawEd(1); },
-  obj: (a) => { OBJ = a; redrawEd(); }, op: (a) => { S.op = +a; redrawEd(); },
+  grant: (v) => { const [k, who] = document.getElementById('gwho').value.split(':'), lv = document.querySelector('[name=glv]:checked').value, g = grants(v), old = g.find((x) => x.who === who), one = G(who, lv, { by: me().name, at: '2026-12-30 14:27', ...(k === 'd' ? { dept: 1 } : {}) }); if (old) Object.assign(old, one); else g.push(one); EID = ''; render(); DO.open('acl|' + v); toast('已授权'); },
+  ungrant: (a) => { const [v, who] = split(a); GRANTS[co()][v] = grants(v).filter((x) => x.who !== who); EID = ''; render(); DO.open('acl|' + v); toast('已移除'); },
+  from: (v) => { FROM = v; EID = ''; layer.innerHTML = ''; location.hash = '#/rules/new'; }, vt: (t) => { S.vt = t; S.page = 1; render(); }, samples: () => DO.open('samples'),
+  runSql: () => { exec1(); S.op = 1; redrawSql(1); }, put: (n) => insertAt(document.getElementById('sql'), n), putx: (n) => insertAt(document.querySelector(`[data-e="lv.${Math.min(LASTX, E.levels.length - 1)}.x"]`), n),
+  sample: (i) => { const [t, sql, x, p] = samples()[+i]; if (p) E.cols = VAL(p.n, p.u); Object.assign(E, { sql, name: E.name || t }); E.levels = [{ ...E.levels[0], x }]; S.sv = ''; layer.innerHTML = ''; exec1(); render(); },
+  lvAdd: () => { E.levels.push(V('', E.levels.some((l) => l.lv === '严重') ? '警告' : '严重', E.preset ? [DEF] : [])); redrawEd(1); }, logs: () => open('ops-console.html#/mon/logs', '_blank', 'noopener'),
+  src: (k) => { Object.assign(E, { src: k, sql: k === 'prom' ? PROM[0].q : STARTS[canView(DAY) ? DAY : readable()[0]], cols: k === 'prom' ? VAL('数值', '') : JSON.parse(JSON.stringify(C)), hours: k === 'prom' ? '全天' : base.hours, levels: [V('', '警告', [])] }); S.sv = ''; exec1(); render(); }, lvDel: (a) => { E.levels.splice(+a, 1); redrawEd(1); },
+  op: (a) => { S.op = +a; redrawEd(); }, rt: (t) => { S.rt = t; redrawEd(); },
   draft: () => save('draft'), save: () => save('on'),
   publish: () => { const p = problem(); if (p) return toast(p, 1); if (rising().length) DO.open('publish'); else save('on'); },
 };
@@ -572,18 +1043,23 @@ document.addEventListener('click', (e) => {
 });
 const redraw = () => { const t = document.getElementById('tbl'); if (t && DRAW) t.innerHTML = DRAW(); };
 function setE(k, v) {
-  if (k.startsWith('lv.')) { const [, i, f] = k.split('.'); E.levels[+i][f] = f === 'val' ? (v === '' ? '' : +v) : v; } else E[k] = v;
-  if (k === 'fd') E.fv = []; if (['metric', 'group', 'range'].includes(k)) { OBJ = ''; S.op = 1; } if (k === 'metric') E.levels.forEach((l) => { l.val = ''; });
+  if (k.startsWith('lv.')) { const [, i, f] = k.split('.'); E.levels[+i][f] = f === 'hold' ? +v : v; } else E[k] = v;
 }
-document.addEventListener('input', (e) => { const t = e.target; if (t.dataset.q !== undefined) { S.q = t.value; S.page = 1; redraw(); } else if (t.dataset.e && t.tagName === 'INPUT' && t.type !== 'checkbox') { setE(t.dataset.e, t.value); redrawEd(); } });
+const sizeSql = () => { document.getElementById('sq').style.height = Math.max(9, E.sql.split('\n').length + 2) * 21 + 22 + 'px'; };
+document.addEventListener('scroll', (e) => { if (e.target.id === 'sql') { const h = document.getElementById('hl'); h.scrollLeft = e.target.scrollLeft; h.scrollTop = e.target.scrollTop; } }, true);
+document.addEventListener('focusin', (e) => { const m = /^lv\.(\d+)\.x$/.exec(e.target.dataset?.e || ''); if (m) LASTX = +m[1]; });
+document.addEventListener('input', (e) => { const t = e.target; if (t.dataset.sql !== undefined) { E.sql = t.value; sizeSql(); paintSql(); document.getElementById('res').innerHTML = result(); return; } if (t.dataset.c) { const [n, k] = t.dataset.c.split('|'); E.cols = { ...E.cols, [n]: { ...E.cols?.[n], [k]: t.value } }; redrawSql(); return; } if (t.dataset.mq !== undefined) { S.mq = t.value; document.getElementById('ml').innerHTML = metrics(); return; } if (t.dataset.q !== undefined) { S.q = t.value; S.page = 1; redraw(); } else if (t.dataset.e && t.tagName === 'INPUT' && t.type !== 'checkbox') { setE(t.dataset.e, t.value); redrawEd(); } });
 document.addEventListener('change', (e) => {
   const t = e.target, d = t.dataset;
+  if (d.sv !== undefined) { S.sv = t.value; document.getElementById('sch').innerHTML = schema(); }
+  if (d.co !== undefined) { S.co = t.value; S.page = 1; render(); }
+  if (d.day !== undefined) { S.day = +t.value; S.page = 1; render(); }
   if (d.f) { S.f[d.f] = t.value; S.page = 1; redraw(); }
   if (d.e && t.type === 'checkbox') setE(d.e, t.checked); else if (d.e && t.tagName === 'SELECT') { setE(d.e, t.value); redrawEd(1); }
   if (d.review !== undefined) { R.data = t.value; S.page = 1; layer.innerHTML = ''; render(); }
-  if (d.role !== undefined) { R.role = t.value; S.page = 1; S.f = {}; layer.innerHTML = ''; render(); }
+  if (d.role !== undefined) { R.role = t.value; S.page = 1; S.f = {}; S.co = S.sv = S.rt = ''; layer.innerHTML = ''; render(); }
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (popL.innerHTML) popL.innerHTML = ''; else layer.innerHTML = ''; } });
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && e.target.id === 'sql' && me().edit) { e.preventDefault(); DO.runSql(); } if (e.key === 'Escape') { if (popL.innerHTML) popL.innerHTML = ''; else layer.innerHTML = ''; } });
 document.addEventListener('mouseover', (e) => {
   const v = e.target.closest('.viz'); document.querySelectorAll('.viz').forEach((x) => { if (x !== v || e.target.dataset.i === undefined) x.querySelectorAll('.tt,.ch-x,.ch-d').forEach((q) => { q.style.display = 'none'; }); });
   if (!v || e.target.dataset.i === undefined) return;

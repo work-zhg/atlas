@@ -1,0 +1,1012 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>报表平台 页面原型</title>
+<style>
+/* 设计 token、表格、按钮与智能平台（packages/ui）一致 */
+:root {
+  --bg: #f6f7f9; --surface: #fff; --side: #fbfbfd; --hover: #f2f4f8;
+  --ink: #0f172a; --ink-2: #475569; --ink-3: #64748b; --ink-4: #94a3b8;
+  --line: #e6e8ee; --line-2: #eef0f4; --ctl: #d5d9e2;
+  --primary: #4f46e5; --primary-2: #6366f1; --weak: #eef0ff; --primary-ink: #4338ca;
+  --success: #16a34a; --success-w: #e7f6ec; --warning: #b45309; --warning-w: #fef3e2; --danger: #dc2626; --danger-w: #fdeaea; --info: #0369a1; --info-w: #e6f6fe;
+  --shadow: 0 20px 48px rgba(16,24,40,.16); --shadow-m: 0 6px 18px rgba(16,24,40,.08), 0 2px 6px rgba(16,24,40,.05);
+  --font: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font: 14px/1.55 var(--font); background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased; }
+a { color: var(--primary); text-decoration: none; cursor: pointer; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:focus-visible, a:focus-visible, .input:focus-visible { outline: 2px solid var(--primary-2); outline-offset: 1px; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: 20px; font-weight: 650; } h2 { font-size: 16px; font-weight: 650; } h3 { font-size: 14px; font-weight: 650; }
+.mono { font-family: var(--mono); font-size: 12.5px; }
+svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+svg.i.f { fill: currentColor; stroke: none; }
+.mu { color: var(--ink-3); } .fa { color: var(--ink-4); } .sm { font-size: 12.5px; } .nw { white-space: nowrap; }
+.row { display: flex; align-items: center; gap: 8px; } .sp { flex: 1; } .grow { flex: 1; min-width: 0; }
+
+.top { height: 52px; background: var(--surface); border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 16px 0 14px; gap: 20px; position: relative; z-index: 20; }
+.brand { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 15px; color: var(--ink); white-space: nowrap; }
+.logo { width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg, #6366f1, #0ea5e9); color: #fff; display: grid; place-items: center; flex: none; }
+.pnav { display: flex; gap: 2px; height: 100%; }
+.pnav a { display: flex; align-items: center; gap: 7px; padding: 0 14px; color: var(--ink-2); font-weight: 550; position: relative; white-space: nowrap; }
+.pnav a:hover { background: var(--hover); color: var(--ink); }
+.pnav a.on { color: var(--primary-ink); }
+.pnav a.on::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; background: var(--primary); border-radius: 2px; }
+.tr { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.ava { width: 30px; height: 30px; border-radius: 50%; border: 0; background: var(--primary); color: #fff; font-size: 12.5px; font-weight: 650; display: grid; place-items: center; }
+.body { display: flex; height: calc(100vh - 52px); }
+.sider { width: 208px; flex: none; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; transition: width .18s; overflow: hidden; }
+.sider nav { padding: 12px 10px; display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.sider a { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; border-radius: 8px; color: var(--ink-2); font-weight: 550; white-space: nowrap; }
+.sider a:hover { background: var(--hover); color: var(--ink); }
+.sider a.on { background: var(--weak); color: var(--primary-ink); }
+.sider .fold { border-top: 1px solid var(--line); margin: 0; border-radius: 0; height: 44px; padding: 0 22px; font-weight: 400; }
+.sider.min { width: 60px; } .sider.min span { display: none; }
+.main { flex: 1; min-width: 0; overflow-y: auto; }
+.page { padding: 24px 32px 72px; max-width: 1280px; margin: 0 auto; }
+.ph { display: flex; align-items: center; gap: 10px; min-height: 36px; margin-bottom: 16px; }
+.ph .back { margin-left: -8px; }
+
+.btn { height: 32px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--ctl); background: var(--surface); display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-weight: 550; white-space: nowrap; color: var(--ink); }
+.btn:hover { border-color: var(--primary-2); color: var(--primary); }
+.btn.p { background: var(--primary); border-color: var(--primary); color: #fff; } .btn.p:hover { background: var(--primary-2); }
+.btn.d { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn[disabled], .ib[disabled], .lk[disabled] { opacity: .45; cursor: not-allowed; pointer-events: auto; }
+.btn[disabled]:hover { border-color: var(--ctl); color: inherit; } .btn.p[disabled]:hover { color: #fff; background: var(--primary); }
+.ib { width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; display: inline-grid; place-items: center; color: var(--ink-3); flex: none; }
+.ib:hover { background: var(--hover); color: var(--ink); }
+.ib.bd { border: 1px solid var(--ctl); background: var(--surface); }
+.lk { border: 0; background: transparent; padding: 3px 7px; border-radius: 6px; color: var(--ink); font-weight: 500; }
+.lk:hover { background: var(--hover); } .lk.pri { color: var(--primary); }
+.input { height: 32px; border: 1px solid var(--ctl); border-radius: 8px; padding: 0 11px; background: var(--surface); width: 100%; }
+.input::placeholder { color: var(--ink-4); }
+.input:focus { outline: none; border-color: var(--primary-2); box-shadow: 0 0 0 3px var(--weak); }
+.input[disabled] { background: var(--hover); color: var(--ink-3); }
+textarea.input { height: auto; padding: 8px 11px; resize: vertical; }
+select.input { padding-right: 4px; }
+.search { position: relative; width: 240px; } .search svg { position: absolute; left: 10px; top: 8px; color: var(--ink-4); } .search .input { padding-left: 32px; }
+.bar { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+.bar select.input { width: auto; min-width: 132px; }
+.seg { display: inline-flex; gap: 2px; }
+.seg button { border: 0; background: transparent; padding: 5px 12px; border-radius: 8px; color: var(--ink-2); }
+.seg button:hover { background: var(--hover); } .seg button.on { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 3px rgba(16,24,40,.12); }
+
+.tw { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.tw .sc { overflow-x: auto; }
+table { width: 100%; border-collapse: separate; border-spacing: 0; }
+th { text-align: left; font-weight: 600; font-size: 13px; color: var(--ink-3); background: var(--side); padding: 11px 16px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+td { padding: 11px 16px; border-bottom: 1px solid var(--line-2); vertical-align: middle; }
+tbody tr:last-child td { border-bottom: 0; }
+tr.ck { cursor: pointer; } tr.ck:hover td { background: #f9fafc; }
+td.ac, th.ac { text-align: right; white-space: nowrap; width: 1%; }
+td.ac > * { vertical-align: middle; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+.pg { display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding: 10px 14px; border-top: 1px solid var(--line-2); font-size: 13px; color: var(--ink-3); }
+.pg button { min-width: 28px; height: 28px; border: 0; background: transparent; border-radius: 6px; } .pg button:hover { background: var(--hover); } .pg button.on { background: var(--weak); color: var(--primary-ink); font-weight: 600; }
+.nm b { font-weight: 600; } .nm div { color: var(--ink-3); font-size: 12.5px; }
+.empty { text-align: center; padding: 52px 20px; color: var(--ink-3); } .empty svg { width: 28px; height: 28px; color: var(--ink-4); margin-bottom: 8px; } .empty .btn { margin-top: 12px; }
+.tag { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 550; background: var(--line-2); color: var(--ink-2); white-space: nowrap; }
+.tag.g { background: var(--success-w); color: #15803d; } .tag.y { background: var(--warning-w); color: var(--warning); } .tag.r { background: var(--danger-w); color: #b91c1c; } .tag.b { background: var(--weak); color: var(--primary-ink); }
+.tags { display: flex; gap: 4px; flex-wrap: wrap; }
+.al { display: flex; gap: 8px; align-items: center; padding: 9px 14px; border-radius: 8px; font-size: 13.5px; margin-bottom: 14px; }
+.al.y { background: var(--warning-w); color: #92400e; } .al.r { background: var(--danger-w); color: #b91c1c; } .al a { font-weight: 600; margin-left: 4px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.card + .card { margin-top: 14px; }
+.ch { display: flex; align-items: center; gap: 8px; padding: 12px 18px; border-bottom: 1px solid var(--line-2); min-height: 50px; } .cb { padding: 16px 18px; }
+.kv { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 12px 16px; margin: 0; } .kv dt { color: var(--ink-3); } .kv dd { margin: 0; overflow-wrap: anywhere; }
+.tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--line); margin-bottom: 16px; } .tabs a { padding: 9px 0; color: var(--ink-3); font-weight: 550; position: relative; } .tabs a.on { color: var(--primary-ink); } .tabs a.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--primary); }
+
+.fm { display: flex; flex-direction: column; gap: 16px; } .f2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } .f3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+.fi label { display: block; font-weight: 550; margin-bottom: 6px; } .fi .he { color: var(--ink-3); font-size: 12.5px; margin-top: 5px; }
+.fi.req label::after { content: " *"; color: var(--danger); }
+.st { font-weight: 650; padding-bottom: 8px; border-bottom: 1px solid var(--line-2); }
+details.adv { border: 1px solid var(--line); border-radius: 10px; } details.adv summary { padding: 10px 14px; cursor: pointer; font-weight: 550; list-style: none; display: flex; align-items: center; gap: 8px; } details.adv summary::before { content: "›"; color: var(--ink-3); display: inline-block; transition: transform .15s; } details.adv[open] summary::before { transform: rotate(90deg); } details.adv > div { padding: 4px 14px 16px; }
+.cks { display: flex; flex-wrap: wrap; gap: 8px 18px; } .cks label { font-weight: 400; display: inline-flex; align-items: center; gap: 7px; margin: 0; } input[type=checkbox], input[type=radio] { accent-color: var(--primary); width: 15px; height: 15px; margin: 0; }
+.sw { width: 36px; height: 20px; border-radius: 10px; border: 0; background: #c5cad6; position: relative; flex: none; padding: 0; } .sw::after { content: ""; position: absolute; width: 16px; height: 16px; border-radius: 50%; background: #fff; top: 2px; left: 2px; transition: left .15s; } .sw.on { background: var(--primary); } .sw.on::after { left: 18px; } .sw[disabled] { opacity: .5; cursor: not-allowed; }
+.sel { display: flex; flex-wrap: wrap; gap: 4px; min-height: 32px; padding: 4px 6px; border: 1px solid var(--ctl); border-radius: 8px; background: var(--surface); } .sel .tag { gap: 5px; } .sel input { border: 0; outline: 0; flex: 1; min-width: 90px; background: transparent; }
+pre.code, textarea.code { font-family: var(--mono); font-size: 12.5px; line-height: 1.65; background: var(--side); } pre.code { margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; overflow: auto; }
+
+.mask { position: fixed; inset: 0; background: rgba(15,23,42,.36); z-index: 70; } .mask.c { display: grid; place-items: center; }
+.dw { position: fixed; top: 0; right: 0; bottom: 0; width: 640px; max-width: 94vw; background: var(--surface); z-index: 71; box-shadow: var(--shadow); display: flex; flex-direction: column; } .dw.w { width: 880px; }
+.oh { display: flex; align-items: center; gap: 8px; padding: 14px 20px; border-bottom: 1px solid var(--line); } .ob { flex: 1; overflow-y: auto; padding: 18px 20px; } .of { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); }
+.md { background: var(--surface); border-radius: 12px; width: 460px; max-width: 94vw; max-height: 90vh; display: flex; flex-direction: column; box-shadow: var(--shadow); } .md .oh, .md .of { border: 0; }
+.pop { position: fixed; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 5px; z-index: 90; min-width: 150px; } .pop button, .pop > a { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 11px; border: 0; background: transparent; border-radius: 7px; color: var(--ink); text-align: left; } .pop button:hover, .pop > a:hover { background: var(--hover); } .pop .red { color: var(--danger); } .pop button[disabled] { opacity: .45; cursor: not-allowed; } .pop hr { border: 0; border-top: 1px solid var(--line-2); margin: 4px; }
+.tiles { display: grid; grid-template-columns: repeat(3, 92px); gap: 2px; } .tiles a { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 4px 10px; border-radius: 10px; font-size: 12.5px; color: var(--ink-2); } .tiles a:hover { background: var(--hover); } .tiles a.on { background: var(--weak); color: var(--primary-ink); font-weight: 600; } .tiles .logo { width: 34px; height: 34px; border-radius: 10px; }
+.toast { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); background: var(--surface); padding: 9px 16px; border-radius: 8px; z-index: 100; box-shadow: var(--shadow); display: flex; gap: 8px; align-items: center; } .toast svg { color: var(--success); }
+
+.steps { list-style: none; margin: 0; padding: 0; } .steps li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line-2); } .steps li:last-child { border: 0; }
+.vol { display: flex; align-items: flex-end; gap: 2px; height: 56px; padding: 0 2px; border-bottom: 1px solid var(--line); } .vol i { flex: 1; background: #c7cbf6; border-radius: 3px 3px 0 0; min-height: 1px; } .vol i.e { background: #f0a5a5; } .vol i:hover { background: var(--primary); }
+.voll { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--ink-3); padding: 4px 2px 0; }
+.lg td { font-family: var(--mono); font-size: 12.5px; padding: 7px 16px; vertical-align: top; } .lg td.msg { word-break: break-all; white-space: normal; }
+
+.dash { max-width: 1440px; } .gr { display: grid; grid-template-columns: 1.6fr 1fr; gap: 14px; margin-bottom: 14px; } .viz { position: relative; padding: 4px 18px 16px; } .viz svg { display: block; width: 100%; overflow: visible; } .viz text { font-size: 11.5px; fill: var(--ink-3); font-family: var(--font); }
+.tt { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow-m); padding: 6px 10px; font-size: 12.5px; white-space: nowrap; z-index: 5; display: none; }
+.hb { display: grid; grid-template-columns: 104px 1fr 56px; align-items: center; gap: 10px; height: 34px; font-size: 13px; border-radius: 6px; padding: 0 6px; } .hb:hover { background: var(--hover); } .hb i { display: block; height: 12px; background: var(--primary); border-radius: 0 4px 4px 0; } .hb b { text-align: right; font-weight: 550; font-variant-numeric: tabular-nums; }
+
+/* 评审工具条：不是产品界面 */
+.rv { position: fixed; right: 16px; bottom: 14px; z-index: 65; display: flex; align-items: center; gap: 2px; background: #fffbeb; border: 1px solid #f3e3a6; border-radius: 10px; padding: 4px 6px 4px 10px; font-size: 12.5px; color: #78350f; box-shadow: var(--shadow-m); }
+.rv select { border: 0; background: transparent; color: #78350f; font-size: 12.5px; padding: 3px; } .rv button { border: 0; background: transparent; color: #78350f; padding: 4px 8px; border-radius: 6px; font-weight: 600; } .rv button:hover { background: #fef3c7; }
+.nt { position: fixed; right: 16px; bottom: 58px; width: 360px; max-height: 66vh; overflow: auto; z-index: 65; background: #fffdf3; border: 1px solid #f3e3a6; border-radius: 12px; padding: 14px 16px; font-size: 13px; box-shadow: var(--shadow-m); color: #57534e; } .nt h3 { color: #92400e; margin: 10px 0 4px; } .nt h3:first-child { margin-top: 0; } .nt ul { margin: 0; padding-left: 18px; } .nt li { margin: 3px 0; }
+.gd { max-width: 1120px; margin: 0 auto; padding: 32px 32px 90px; } .gd h2 { margin: 30px 0 10px; } .gd td { vertical-align: top; } .gd p { color: var(--ink-2); }
+@media (max-width: 900px) { .gr, .f2, .f3 { grid-template-columns: 1fr; } .page { padding: 16px; } .pnav a svg { display: none; } .pnav a { padding: 0 9px; } .pnav { overflow-x: auto; } .sider { width: 60px; } .sider span { display: none; } }
+.al.b { background: #f5f7fb; color: #475569; border-color: #e5e9f2; }
+/* 查询、数据页面 */
+.ed { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.stick { position: sticky; top: 16px; }
+.lvs { display: flex; flex-direction: column; gap: 10px; }
+.lv { display: grid; grid-template-columns: 80px 104px 80px minmax(0, 1fr) 28px; gap: 8px; align-items: start; }
+.lv.hd { color: var(--ink-3); font-size: 12.5px; font-weight: 550; } .lv .ib { width: 28px; }
+.sel button { border: 0; background: transparent; padding: 0 2px; color: var(--ink-3); line-height: 1; } .sel button:hover { color: var(--primary); }
+.sel .add { font-size: 13px; padding: 0 6px; height: 22px; } .sel.off { background: var(--hover); }
+.seg.bx { background: var(--hover); border-radius: 9px; padding: 2px; } .seg.bx button[disabled] { cursor: not-allowed; opacity: .7; }
+.cl { display: flex; align-items: center; gap: 6px; } .cl + .cl { margin-top: 4px; }
+.mini { border-radius: 10px; } .mini th { padding: 8px 12px; font-size: 12.5px; } .mini td { padding: 8px 12px; font-size: 13px; } .mini a.cur { font-weight: 650; } .mini .pg { padding: 6px 12px; }
+.lgd { display: flex; gap: 16px; font-size: 12.5px; color: var(--ink-3); flex-wrap: wrap; } .lgd b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; } .lgd i { display: inline-block; width: 14px; height: 2px; background: var(--primary); vertical-align: middle; margin-right: 6px; } .lgd i.p { background: #a3adbd; }
+.viz .halo { paint-order: stroke; stroke: #fff; stroke-width: 4px; fill: var(--ink-2); font-weight: 550; } .tt { line-height: 1.6; }
+.msg { background: var(--side); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 13.5px; } .msg b { display: block; margin-bottom: 4px; }
+.toast.bad svg { color: var(--danger); } .md p + p { margin-top: 6px; } .md .mini { margin-top: 12px; }
+.bad-t { color: var(--danger); }
+.lv.x { grid-template-columns: minmax(0, 1fr) 80px 28px; } .lv.x > .input.mono, .lv.x > .he { grid-column: 1 / 4; } .lv.x > .he { color: var(--ink-3); font-size: 12.5px; margin: -3px 0 0; } .lv.x + .lv.x { border-top: 1px solid var(--line-2); padding-top: 12px; margin-top: 2px; }
+.insc { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 8px; } .insc button { border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 1px 7px; font: 12.5px var(--mono); color: var(--ink-2); } .insc button:hover { border-color: var(--primary-2); color: var(--primary-ink); }
+.wb { display: grid; grid-template-columns: 236px minmax(0, 1fr); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.sch { border-right: 1px solid var(--line); background: var(--side); padding: 10px; position: relative; min-height: 320px; } .sch .input { width: 100%; } .sch .vn { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ink-3); padding: 6px 4px; }
+.sch .fl { position: absolute; inset: 78px 0 0 0; overflow-y: auto; padding: 0 6px 8px; } .sch .fl button, .sch .fl .lkd { display: flex; justify-content: space-between; gap: 8px; width: 100%; border: 0; background: transparent; border-radius: 6px; padding: 4px 8px; font-size: 12.5px; color: var(--ink-3); text-align: left; white-space: nowrap; } .sch .fl button:hover:not([disabled]) { background: var(--hover); } .sch .fl .mono { color: var(--ink); overflow: hidden; text-overflow: ellipsis; } .sch .fl .lkd .mono { color: var(--ink-3); } .sch .fl .lkd svg { width: 13px; height: 13px; align-self: center; }
+.wm { min-width: 0; } .sq { position: relative; border-bottom: 1px solid var(--line); overflow: hidden; } .sq .ln { position: absolute; left: 0; top: 0; bottom: 0; width: 38px; padding: 11px 8px 0 0; text-align: right; font: 12.5px/21px var(--mono); color: var(--ink-4); background: var(--side); border-right: 1px solid var(--line-2); } .sq .ln span { display: block; } .sq .ln .e { color: var(--danger); font-weight: 700; }
+.sq pre, .sq textarea { position: absolute; inset: 0 0 0 38px; margin: 0; padding: 11px 14px; font: 13px/21px var(--mono); tab-size: 2; white-space: pre; border: 0; overflow: auto; } .sq pre { pointer-events: none; overflow: hidden; color: var(--ink); } .sq textarea { width: calc(100% - 38px); height: 100%; background: transparent; color: transparent; caret-color: var(--ink); resize: none; outline: 0; } .sq textarea::selection { background: rgba(79, 70, 229, .18); }
+.sq i { font-style: normal; } .sq .k { color: #4338ca; font-weight: 600; } .sq .s { color: #15803d; } .sq .f { color: #0369a1; } .sq .n { color: #b45309; } .sq .c { color: var(--ink-3); }
+.rh { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--line-2); flex-wrap: wrap; } .rs .sc { overflow-x: auto; } .rs th { background: var(--surface); } .rs .pg button[disabled] { opacity: .4; }
+table.raw th { padding: 7px 12px; line-height: 1.35; font-size: 12.5px; } table.raw th .mono { font-weight: 400; font-size: 11.5px; color: var(--ink-3); } table.raw td { padding: 7px 12px; font-size: 13px; }
+pre.sent { border: 0; border-radius: 0; white-space: pre-wrap; } pre.sent mark { background: var(--weak); color: var(--primary-ink); border-radius: 4px; padding: 1px 3px; }
+.wh { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; } .wh .kw { font: 600 12.5px var(--mono); color: #4338ca; } .wh .input { width: auto; } .lk0 { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 8px; background: var(--weak); color: var(--primary-ink); font: 12.5px var(--mono); } .lk0 svg { width: 13px; height: 13px; }
+.mini td .input { height: 28px; font-size: 13px; }
+@media (max-width: 900px) { .wb { grid-template-columns: minmax(0, 1fr); } .sch { border-right: 0; border-bottom: 1px solid var(--line); height: 220px; min-height: 0; } }
+.gd p + .tw { margin-top: 10px; }
+.rv select + select { border-left: 1px solid #f3e3a6; }
+@media (max-width: 1100px) { .ed { grid-template-columns: minmax(0, 1fr); } .stick { position: static; } }
+@media (max-width: 700px) { .ph { flex-wrap: wrap; } .ph h1 { white-space: nowrap; } .lv { grid-template-columns: 76px minmax(0, 1fr) 76px 28px; } .lv .sel { grid-column: 1 / 4; } .lv.hd { display: none; } }
+.lv.h { grid-template-columns: minmax(0, 1fr) 80px 112px 28px; } .lv.h > .input.mono, .lv.h > .he { grid-column: 1 / 5; }
+.sch.m .fl { inset: 50px 0 0 0; } .sch.m .fl button { flex-direction: column; gap: 0; align-items: flex-start; } .sch.m .fl button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; } .grid > .card { margin: 0; grid-column: span var(--w); min-width: 0; } .grid .ch { border: 0; padding-bottom: 0; } .grid .cb { padding-top: 8px; }
+.hb { grid-template-columns: minmax(72px, 30%) minmax(0, 1fr) auto; } .hb b { min-width: 64px; } .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lgd i { width: 12px; } .gd pre.code { font-size: 13px; } .gd pre.code i { font-style: normal; color: var(--ink-3); } .gd pre.code mark { background: var(--weak); color: var(--primary-ink); border-radius: 4px; padding: 1px 3px; } .mini td .ib { width: 28px; height: 28px; vertical-align: middle; } .tag svg { width: 12px; height: 12px; }
+@media (max-width: 900px) { .grid > .card { grid-column: span 6; } }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+const ICONS = {
+  plus: '<path d="M12 5v14M5 12h14"/>', search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>', left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 18 6-6-6-6"/>',
+  more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>', check: '<circle cx="12" cy="12" r="9"/><path d="m8.500 12 2.500 2.500 4.500-5"/>',
+  waffle: '<circle cx="5" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="12" cy="19" r="2"/><circle cx="19" cy="19" r="2"/>',
+  building: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h.01M15 7h.01M9 11h.01M15 11h.01M10 21v-5h4v5"/>', userPlus: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6"/>', template: '<rect x="3" y="3" width="18" height="6" rx="1.500"/><rect x="3" y="13" width="8" height="8" rx="1.500"/><rect x="15" y="13" width="6" height="8" rx="1.500"/>',
+  zap: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>', layers: '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>', spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2 2M16 16l2 2M18 6l-2 2M8 16l-2 2"/>', box: '<path d="m12 2 9 5v10l-9 5-9-5V7z"/><path d="m3 7 9 5 9-5M12 12v10"/>', memory: '<circle cx="12" cy="12" r="9"/><path d="M12 3v18M7 8h.01M7 14h.01M17 8h.01M17 14h.01"/>',
+  database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.700 4 3 9 3s9-1.300 9-3V5M3 12c0 1.700 4 3 9 3s9-1.300 9-3"/>', sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>', grid: '<rect x="3" y="3" width="7" height="7" rx="1.500"/><rect x="14" y="3" width="7" height="7" rx="1.500"/><rect x="3" y="14" width="7" height="7" rx="1.500"/><rect x="14" y="14" width="7" height="7" rx="1.500"/>', timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.300 21a1.900 1.900 0 0 0 3.400 0"/>', gauge: '<path d="M4 19a9 9 0 1 1 16 0"/><path d="m12 14 4-5"/>', send: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>', scroll: '<path d="M4 6h16M4 12h16M4 18h10"/>', key: '<circle cx="7.500" cy="15.500" r="4.500"/><path d="m10.700 12.300 9.800-9.800M17 6l3 3M14 9l2 2"/>',
+  chart: '<path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/>', table: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16"/>', alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>', copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>', refresh: '<path d="M21 12a9 9 0 1 1-3-6.700L21 8"/><path d="M21 3v5h-5"/>', ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>', inbox: '<path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1.500 3h5L16 13h5"/>', download: '<path d="M12 4v11M7 11l5 5 5-5M4 20h16"/>', chat: '<path d="M4 5h16v11H9l-5 4z"/>', git: '<circle cx="6" cy="6" r="2.500"/><circle cx="6" cy="18" r="2.500"/><circle cx="18" cy="9" r="2.500"/><path d="M6 8.500v7M18 11.500c0 4-6 3-10 5"/>', flow: '<rect x="3" y="4" width="7" height="6" rx="1.500"/><rect x="14" y="14" width="7" height="6" rx="1.500"/><path d="M10 7h4a3 3 0 0 1 3 3v4"/>', star: '<path d="m12 3 2.700 5.600 6.100.9-4.400 4.300 1 6.100L12 17l-5.400 2.900 1-6.100L3.200 9.500l6.100-.9z"/>',
+};
+ICONS.play = '<path d="M7 4.500v15l12-7.500z"/>';
+ICONS.lock = '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>';
+const FILL = new Set(['more', 'waffle']);
+const ic = (n) => `<svg class="i ${FILL.has(n) ? 'f' : ''}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* 状态：review = 评审工具条选的数据情形；其余是页面自己的 */
+const R = { data: 'normal', role: ['admin', 'owner', 'nodata', 'none', 'plat', 'ops', 'fin'].find((x) => location.search === '?as=' + x) || 'admin', note: false };
+const S = { q: '', f: {}, page: 1, fold: false, op: 1, adv: false };
+const ro = () => !me().edit;
+
+/* 组件 */
+const tag = (t, c = '') => `<span class="tag ${c}">${esc(t)}</span>`;
+const tags = (a, c = '') => `<div class="tags">${a.map((t) => tag(t, c)).join('')}</div>`;
+const btn = (label, o = {}) => { const off = o.off || (o.w && ro()); return `<button class="btn ${o.k || ''}" ${off ? `disabled title="${o.off || '无编辑权限'}"` : `data-do="${esc(o.do || '')}"`}>${o.i ? ic(o.i) : ''}${esc(label)}</button>`; };
+const ib = (i, label, act, cls = '') => `<button class="ib ${cls}" aria-label="${label}" title="${label}" data-do="${esc(act)}">${ic(i)}</button>`;
+const nm = (a, b, mono) => `<div class="nm"><b>${esc(a)}</b>${b ? `<div class="${mono ? 'mono' : ''}">${esc(b)}</div>` : ''}</div>`;
+/* 行操作：最多两个文字按钮，其余进「…」，危险操作只在「…」里 */
+const acts = (main, more) => main.map((a) => `<button class="lk pri" ${a.off || a.w && ro() ? `disabled title="${a.off || '无编辑权限'}"` : `data-do="${esc(a.do)}"`}>${esc(a.t)}</button>`).join('') + (more?.length ? `<button class="ib" aria-label="更多操作" data-do="${esc('menu|' + JSON.stringify(more))}">${ic('more')}</button>` : '');
+const moreBtn = (items) => `<button class="ib bd" aria-label="更多操作" data-do="${esc('menu|' + JSON.stringify(items))}">${ic('more')}</button>`;
+const head = (t, extra = '', o = {}) => `<div class="ph">${o.back ? `<button class="ib back" aria-label="返回" data-do="go|${o.back}">${ic('left')}</button>` : ''}<h1>${esc(t)}</h1>${o.tag || ''}<span class="sp"></span>${extra}</div>`;
+const bar = (o) => `<div class="bar">${o.q ? `<div class="search">${ic('search')}<input class="input" data-q placeholder="${o.q}" value="${esc(S.q)}" aria-label="${o.q}"></div>` : ''}${o.seg ? seg(o.seg.k, o.seg.o) : ''}${(o.sel || []).map((s) => `<select class="input" data-f="${s.k}" aria-label="${s.t}"><option value="">${s.t}</option>${s.o.map((v) => `<option ${S.f[s.k] === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`).join('')}${o.more || ''}<span class="sp"></span>${o.extra || ''}</div>`;
+const seg = (k, opts) => `<div class="seg">${opts.map((v, i) => `<button class="${(S.f[k] || (i ? null : v)) === v || (!i && !S.f[k]) ? 'on' : ''}" data-seg="${k}" data-v="${i ? esc(v) : ''}">${esc(v)}</button>`).join('')}</div>`;
+let DRAW = null;
+/* 表格：搜索、筛选、分页、空、出错都在这一处 */
+function table(o) {
+  const draw = () => {
+    if (R.data === 'error') return `<div class="tw"><div class="empty">${ic('alert')}<div>加载失败，请重试</div>${btn('重试', { do: 'ok|已重新加载' })}</div></div>`;
+    let rows = o.rows;
+    const has = S.q || Object.entries(S.f).some(([k, v]) => v && k !== 'grp'), q = S.q.trim().toLowerCase();
+    rows = rows.filter((r) => (!q || (o.find ? o.find(r) : JSON.stringify(r)).toLowerCase().includes(q)) && Object.entries(S.f).every(([k, v]) => !v || !(k in r) || [].concat(r[k]).includes(v)));
+    const size = o.size || 10, pages = Math.max(1, Math.ceil(rows.length / size)), pg = Math.min(S.page, pages), cut = rows.slice((pg - 1) * size, pg * size);
+    if (!rows.length) return `<div class="tw"><div class="empty">${ic('inbox')}<div>${has ? '没有符合条件的结果' : o.empty}</div>${!has && o.first ? o.first : ''}</div></div>`;
+    return `<div class="tw"><div class="sc"><table class="${o.cls || ''}"><thead><tr>${o.cols.map((c) => `<th class="${c.c || ''}" ${c.w ? `style="width:${c.w}px"` : ''}>${c.t}</th>`).join('')}</tr></thead><tbody>${cut.map((r) => `<tr class="${o.on ? 'ck' : ''}" ${o.on ? `data-do="${esc(o.on(r))}"` : ''}>${o.cols.map((c) => `<td class="${c.c || ''}">${c.r(r)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${rows.length > size ? `<div class="pg">共 ${rows.length} 条 <button data-pg="${pg - 1}" aria-label="上一页">‹</button>${Array.from({ length: Math.min(pages, 6) }, (_, i) => `<button class="${i + 1 === pg ? 'on' : ''}" data-pg="${i + 1}">${i + 1}</button>`).join('')}<button data-pg="${Math.min(pages, pg + 1)}" aria-label="下一页">›</button></div>` : ''}</div>`;
+  };
+  if (!o.inner) DRAW = draw;
+  return o.inner ? draw() : `<div id="tbl">${draw()}</div>`;
+}
+/* 表单 */
+const fi = (label, ctl, o = {}) => `<div class="fi ${o.req ? 'req' : ''}"><label>${label}</label>${ctl}${o.he ? `<div class="he">${o.he}</div>` : ''}</div>`;
+const kv = (a) => `<dl class="kv">${a.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+const drawer = (t, b, f, w) => `<div class="mask" data-do="close"></div><aside class="dw ${w || ''}" role="dialog" aria-label="${esc(t)}"><div class="oh"><h2>${esc(t)}</h2><span class="sp"></span>${ib('x', '关闭', 'close')}</div><div class="ob">${b}</div>${f === null ? '' : `<div class="of">${f || btn('取消', { do: 'close' }) + btn('保存', { k: 'p', do: 'ok|已保存', w: 1 })}</div>`}</aside>`;
+const modal = (t, b, f) => `<div class="mask c"><div class="md" role="dialog" aria-label="${esc(t)}"><div class="oh"><h2>${esc(t)}</h2><span class="sp"></span>${ib('x', '关闭', 'close')}</div><div class="ob" style="padding-top:4px">${b}</div><div class="of">${f}</div></div></div>`;
+
+/* 示例数据：企业、人名、金额都是虚构的。看板和预览都由这一份数据算出来 */
+const NOV = [104.42, 358.72, 365.07, 382.56, 358.5, 380.17, 83.04, 98.76, 382.67, 347.7, 377.63, 284.05, 326.33, 90.88, 101.58, 338.78, 272.16, 296.35, 303.8, 379.46, 109.57, 87.75, 365.3, 287.09, 343.95, 285.65, 270.81, 113.37, 89.54, 296.2];
+const DEC = [432.46, 449.47, 507.19, 434.56, 130.37, 134.09, 390.05, 441.89, 460.57, 486.41, 375.71, 120.8, 110.84, 489.05, 470.64, 367.43, 516.38, 513.62, 137.2, 135.41, 385.75, 363.18, 444.5, 370.23, 390.93, 117.92, 108.01, 434.29, 430.58, 218.46];
+const FAIL_DAY = 58;
+const DAYS = [...NOV.map((v, i) => ({ m: 11, d: i + 1, cost: v })), ...DEC.map((v, i) => ({ m: 12, d: i + 1, cost: v }))];
+const DIMS = {
+  模型: { 'deepseek-v4': 44, 'qwen4-35b': 31, 'claude-sonnet-5-6': 20, 'minimax-m3': 5 },
+  部门: { 研发部: 47, 市场部: 23, 客服部: 18, 财务部: 7, 人事部: 5 },
+  人员: { 沈安: 13, 许言: 11, 顾然: 10, 周远: 9, 宋词: 8, 江禾: 8, 陆青: 7, 程野: 7, 白露: 7, 方晓: 7, 秦川: 7, 叶舟: 6 },
+  智能体: { 代码助手: 38, 通用助手: 24, 客服助手: 17, 合同审查: 12, 周报助手: 9 },
+};
+const FREE = 'qwen3-embedding-4b';
+const seeded = (a) => () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+/* 每天每个维度的份额，合起来等于当天总数 */
+const SHARE = Object.fromEntries(Object.entries(DIMS).map(([k, o], n) => { const r = seeded(31 + n); return [k, DAYS.map(() => { const w = Object.values(o).map((v) => v * (0.72 + 0.56 * r())), s = w.reduce((a, b) => a + b); return Object.fromEntries(Object.keys(o).map((x, i) => [x, w[i] / s])); })]; }));
+const noise = seeded(97);
+DAYS.forEach((x, i) => { x.calls = Math.round(x.cost * 4.1 * (0.94 + 0.12 * noise())); x.fr = 0.008 + 0.012 * noise(); x.sec = 3.1 + 1.3 * noise(); x.i = i; });
+/* ---------------- 数据视图：企业视图所有企业共用、每行带企业编号；平台视图只给平台 ---------------- */
+/* 字段｜类型｜名称｜单位｜哪几张视图有：d 明细，s 日汇总，p 各企业用量日汇总 */
+const COLS = `tenant_uuid|文本|企业编号||sdp
+tenant_name|文本|企业||p
+biz_date|日期|业务日期||sdp
+started_at|时间|开始时间||d
+model|文本|模型||sdp
+dept_name|文本|部门||sd
+user_name|文本|姓名||sd
+agent_name|文本|智能体||sd
+status|文本|结果||d
+error_name|文本|失败原因||d
+call_count|数字|调用次数|次|sdp
+success_count|数字|成功次数|次|sdp
+input_tokens|数字|输入 token|个|sdp
+cache_hit_tokens|数字|命中缓存的 token|个|sdp
+output_tokens|数字|输出 token|个|sdp
+first_content_ms|数字|首字耗时|毫秒|d
+duration_ms|数字|总耗时|毫秒|sdp
+cost|数字|费用|元|sdp
+dept_uuid|文本|部门编号||sd
+user_uuid|文本|人员编号||sd
+agent_uuid|文本|智能体编号||sd
+thread_uuid|文本|会话编号||d
+call_uuid|文本|调用编号||d`.split('\n').map((x) => { const [n, ty, t, u, v] = x.split('|'); return { n, ty, t, u, v }; });
+const VIEWS = {
+  dws_tenant_usage_day: { t: '各企业用量日汇总', d: '每天按企业、模型合计', kind: '平台视图', cols: COLS.filter((c) => c.v.includes('p')) },
+  dws_model_usage_day: { t: '模型用量日汇总', d: '每天按模型、部门、人员、智能体合计', kind: '企业视图', cols: COLS.filter((c) => c.v.includes('s')) },
+  dwd_model_call: { t: '模型调用明细', d: '每次模型调用一行', kind: '企业视图', cols: COLS.filter((c) => c.v.includes('d')) },
+};
+const hex = (s) => { let a = 2166136261; for (const c of String(s)) a = Math.imul(a ^ c.charCodeAt(0), 16777619) >>> 0; const p = (k) => (Math.imul(a ^ k, 2654435761) >>> 0).toString(16).padStart(8, '0'); return `${p(1)}-${p(2).slice(0, 4)}-4${p(3).slice(0, 3)}-9${p(4).slice(0, 3)}-${p(5)}${p(6).slice(0, 4)}`; };
+const IDS = {}, idOf = (s) => IDS[s] || (IDS[s] = hex(s));
+const p2 = (n) => String(n).padStart(2, '0');
+DAYS.forEach((x) => { x.iso = `2026-${p2(x.m)}-${p2(x.d)}`; });
+const TODAY_I = DAYS.length - 1;
+const DEPT = { 沈安: '研发部', 顾然: '研发部', 周远: '研发部', 宋词: '研发部', 陆青: '研发部', 许言: '市场部', 程野: '市场部', 方晓: '市场部', 江禾: '客服部', 白露: '客服部', 秦川: '财务部', 叶舟: '人事部' };
+const HOME = '北辰制造', PLAT = '平台企业';
+const COMPANIES = [
+  { name: HOME, w: 1, staff: DEPT, share: 1 },
+  { name: '云岭科技', w: 0.3, staff: { 韩一: '产品部', 孟二: '产品部', 罗三: '运营部' }, f: (i) => i === TODAY_I ? 3.4 : 1 },
+  { name: '海棠零售', w: 0.2, staff: { 白茶: '门店运营', 文竹: '商品部' } },
+  { name: '澄江教育', w: 0.12, staff: { 夏至: '教研部', 立秋: '教务部' } },
+  { name: '远山物流', w: 0.1, staff: { 方远: '调度中心', 高山: '客服部' }, f: (i) => i >= TODAY_I - 1 ? 0.03 : 1 },
+  { name: PLAT, w: 0.08, staff: { 陈默: '平台组', 何川: '运维组', 苏禾: '财务部' } },
+];
+const NAMES = Object.fromEntries(COMPANIES.map((c) => [idOf(c.name), c.name]));
+const RAW = { dwd_model_call: [], dws_model_usage_day: [], dws_tenant_usage_day: [] };
+{
+  const r = seeded(11), pick = (o) => { let q = r(), k; for (k in o) { q -= o[k]; if (q < 0) return k; } return k; };
+  const price = { 'deepseek-v4': 1, 'qwen4-35b': 0.9, 'claude-sonnet-5-6': 1.25, 'minimax-m3': 1 }, slow = { 'claude-sonnet-5-6': 1.6, 'qwen4-35b': 0.8, 'minimax-m3': 1.2 }, whys = ['上游限流', '上游超时', '内容被拦截', '余额不足'];
+  const add = ['call_count', 'success_count', 'input_tokens', 'cache_hit_tokens', 'output_tokens', 'duration_ms', 'cost'];
+  const fold = (rows, view, keyOf) => { const m = new Map(); rows.forEach((c) => { const key = keyOf(c); let s = m.get(key); if (!s) m.set(key, s = Object.fromEntries(VIEWS[view].cols.map((q) => [q.n, q.ty === '数字' ? 0 : q.n === 'tenant_name' ? NAMES[c.tenant_uuid] : c[q.n]]))); add.forEach((q) => { s[q] += c[q]; }); }); RAW[view].push(...m.values()); };
+  DAYS.forEach((x, i) => {
+    const today = i === TODAY_I, day = [];
+    COMPANIES.forEach((co) => {
+      const k = co.w * (co.f ? co.f(i) : 1), n = Math.max(1, Math.round(x.calls * k)), who = Object.keys(co.staff), one = []; let sum = 0;
+      for (let q = 0; q < n; q++) {
+        const model = pick(SHARE.模型[i]), user = co.share ? pick(SHARE.人员[i]) : who[Math.floor(who.length * r() ** 1.4)], agent = pick(SHARE.智能体[i]), dept = co.staff[user];
+        const fp = i === FAIL_DAY && model === 'deepseek-v4' ? 0.236 : co.share && i === 45 && model === 'claude-sonnet-5-6' ? 0.083 : x.fr, bad = r() < fp, ms = Math.round(x.sec * (slow[model] || 1) * 1000 * (0.35 - 0.65 * Math.log(1 - r()))), inn = Math.round(2100 * (0.4 + 1.2 * r())), out = bad ? 0 : Math.round(600 * (0.4 + 1.2 * r()));
+        const min = 480 + Math.floor(r() * (today ? 386 : 840)), cost = (inn + 4 * out) * price[model]; sum += cost;
+        one.push({ tenant_uuid: idOf(co.name), biz_date: x.iso, started_at: `${x.iso} ${p2(Math.floor(min / 60))}:${p2(min % 60)}:${p2(Math.floor(r() * 60))}`, model, dept_name: dept, user_name: user, agent_name: agent, status: bad ? 'failed' : 'ok', error_name: bad ? whys[Math.floor(r() * (i === FAIL_DAY ? 1.3 : 4))] : null, call_count: 1, success_count: bad ? 0 : 1, input_tokens: inn, cache_hit_tokens: Math.round(inn * 0.6 * r()), output_tokens: out, first_content_ms: bad ? null : Math.round(ms * (0.15 + 0.2 * r())), duration_ms: ms, cost, dept_uuid: idOf(co.name + dept), user_uuid: idOf(user), agent_uuid: idOf(co.name + agent), thread_uuid: idOf(`${user}${x.iso}${Math.floor(r() * 5)}`), call_uuid: idOf(`${co.name}${i}-${q}`) });
+      }
+      const all = x.cost * k; one.forEach((c) => { c.cost = +(c.cost / sum * all).toFixed(6); }); day.push(...one);
+    });
+    day.sort((a, b) => a.started_at < b.started_at ? -1 : 1); RAW.dwd_model_call.push(...day);
+    fold(day, 'dws_model_usage_day', (c) => `${c.tenant_uuid}${c.model}${c.user_name}${c.agent_name}`); fold(day, 'dws_tenant_usage_day', (c) => `${c.tenant_uuid}${c.model}`);
+  });
+}
+/* 「10 倍数据」：平台视图里企业变成 10 倍，企业视图里人员变成 20 倍 */
+const more = (x, i) => { const k = i % 10; if (!k) return x; const name = `${NAMES[x.tenant_uuid]} ${k + 1}`, id = idOf(name); NAMES[id] = name; return { ...x, tenant_uuid: id, ...(x.tenant_name ? { tenant_name: name } : {}) }; };
+const co = () => me().co, isPlat = (v) => VIEWS[v].kind === '平台视图';
+/* 企业视图只取本企业的行；平台视图是各企业的合计，不过滤 */
+const OWN = {}, ownRows = (v) => { if (R.data === 'empty') return []; const p = isPlat(v), k = [v, p ? '' : co(), ['free', 'big'].includes(R.data) ? R.data : ''].join(); if (OWN[k]) return OWN[k]; const t = idOf(co()), a = p ? RAW[v] : RAW[v].filter((x) => x.tenant_uuid === t); return (OWN[k] = R.data === 'free' ? a.map((x) => ({ ...x, cost: 0 })) : R.data !== 'big' ? a : p ? a.map(more) : a.map((x, i) => i % 20 ? { ...x, user_name: `${x.user_name} ${i % 20 + 1}`, user_uuid: idOf(x.user_name + i % 20) } : x)); };
+/* 回算以前某一天时，只看得到那天为止的数据 */
+const CUT = {}, until = (v, day) => { const a = ownRows(v), k = v + R.data + (isPlat(v) ? '' : co()); if (!CUT[k]) { CUT[k] = []; let j = 0; DAYS.forEach((x, i) => { while (j < a.length && a[j].biz_date <= x.iso) j++; CUT[k][i] = j; }); } return a.slice(0, CUT[k][day]); };
+
+/* ---------------- 数据权限：在用户中心按视图授权，给人或部门 ---------------- */
+const G = (who, lv, o = {}) => ({ who, lv, by: '林溪', at: '2026-12-30 10:20', ...o });
+const G0 = (who) => G(who, 'Owner', { by: '' }), G1 = (by, who) => G(who, '只读', { dept: 1, by });
+/* 每家企业各管各的；平台视图只有平台企业有 */
+const GRANTS = {
+  [HOME]: { dws_model_usage_day: [G0('林溪'), G1('林溪', '研发部')], dwd_model_call: [G0('林溪')] },
+  [PLAT]: { dws_tenant_usage_day: [G0('陈默')], dws_model_usage_day: [G0('陈默'), G1('陈默', '财务部')], dwd_model_call: [G0('陈默')] },
+};
+const RANK = ['只读', '读写', 'Owner'], STAFFS = { [HOME]: { 林溪: '总经办', ...DEPT }, [PLAT]: { 陈默: '平台组', 何川: '运维组', 苏禾: '财务部' } }, staff = () => STAFFS[co()];
+const org = () => [...new Set(Object.values(staff()))], grants = (v) => GRANTS[co()][v] || [];
+/* 平台视图要有「平台报表配置」角色才看得到 */
+const listed = (v) => me().plat || !isPlat(v);
+const levelOf = (v, name = me().name) => grants(v).filter((g) => g.who === name || g.dept && g.who === staff()[name]).map((g) => g.lv).sort((a, b) => RANK.indexOf(b) - RANK.indexOf(a))[0] || '';
+const canView = (v) => listed(v) && !!levelOf(v), readable = () => Object.keys(VIEWS).filter(canView);
+const ownersOf = (v) => grants(v).filter((g) => g.lv === 'Owner').map((g) => g.who).join('、');
+const denied = (v) => `没有「${VIEWS[v].t}」的数据权限，请联系 ${ownersOf(v)} 授权`;
+const noData = () => !readable().length, NO_DATA = () => `没有数据视图的权限，请联系 ${ownersOf(USE)} 授权`;
+
+/* ---------------- 执行 SQL：只认 SELECT 和数据视图，每张视图先按企业过滤 ---------------- */
+const bust = (m, at) => { const e = new Error(m); e.at = at; throw e; };
+const RES = new Set('SELECT FROM WHERE GROUP BY HAVING ORDER LIMIT AS AND OR NOT IN IS NULL LIKE BETWEEN CASE WHEN THEN ELSE END JOIN LEFT INNER ON UNION WITH DISTINCT ASC DESC INTERVAL'.split(' '));
+const AGG = new Set(['SUM', 'COUNT', 'AVG', 'MIN', 'MAX', 'PERCENTILE_APPROX']), FN = ['ROUND', 'IF', 'COALESCE', 'IFNULL', 'NULLIF', 'ABS', 'CONCAT', 'CURDATE', 'CURRENT_DATE', 'NOW', 'DATE_SUB', 'DATE_ADD', 'DATE_TRUNC', 'DATE', 'HOUR'];
+function lex(s) {
+  const T = [], re = /\s+|--[^\n]*|\/\*[\s\S]*?\*\/|('(?:[^']|'')*')|`([^`]*)`|(\d+(?:\.\d+)?)|([A-Za-z_][A-Za-z0-9_]*)|(<>|!=|>=|<=|[-+*/%(),.=<>;])|([\s\S])/g; let m;
+  while ((m = re.exec(s))) {
+    const o = { at: m.index, end: re.lastIndex };
+    if (m[1] !== undefined) T.push({ ...o, k: 's', v: m[1].slice(1, -1).replace(/''/g, "'") }); else if (m[2] !== undefined) T.push({ ...o, k: 'q', v: m[2] }); else if (m[3]) T.push({ ...o, k: 'n', v: +m[3] });
+    else if (m[4]) T.push({ ...o, k: 'w', v: m[4], up: m[4].toUpperCase() }); else if (m[5]) T.push({ ...o, k: 'o', v: m[5] }); else if (m[6]) bust(`不能识别「${m[6]}」`, o.at);
+  }
+  return T;
+}
+function parseSQL(src) {
+  const T = lex(src); let i = 0;
+  const at = () => T[i] ? T[i].at : src.trimEnd().length, W = (w) => T[i]?.k === 'w' && T[i].up === w, O = (v) => T[i]?.k === 'o' && T[i].v === v, free = () => T[i] && (T[i].k === 'q' || T[i].k === 'w' && !RES.has(T[i].up));
+  const near = () => T[i] ? `「${src.slice(T[i].at, T[i].end)}」附近` : '结尾', word = (w) => W(w) ? T[i++] : bust(`${near()}缺少 ${w}`, at()), op = (v) => O(v) ? T[i++] : bust(`${near()}缺少「${v}」`, at()), name = (t) => free() ? T[i++].v : bust(`${near()}缺少${t}`, at());
+  const list = (f) => { const a = [f()]; while (O(',')) { i++; a.push(f()); } return a; };
+  function query() {
+    const w = W('WITH') ? (i++, list(() => { const n = name('名称'); word('AS'); op('('); const q = query(); op(')'); return [n, q]; })) : [];
+    if (!W('SELECT')) bust('只支持 SELECT 查询', at());
+    const q = select(); q.with = w; if (W('UNION')) bust('原型不执行 UNION', at()); return q;
+  }
+  function source() {
+    const s = { at: at() };
+    if (O('(')) { i++; s.q = query(); op(')'); } else { s.name = name('数据视图'); if (O('.')) { i++; s.db = s.name; s.name = name('数据视图'); } s.end = T[i - 1].end; }
+    if (W('AS')) { i++; s.alias = name('别名'); } else if (free()) s.alias = T[i++].v; else if (s.q) bust('子查询要用 AS 命名', at());
+    return s;
+  }
+  function select() {
+    i++; const q = { at: at() }; if (W('DISTINCT')) { i++; q.distinct = 1; }
+    q.items = list(() => { const a = at(); if (O('*')) { i++; return { star: 1, at: a }; } const e = or(), raw = src.slice(a, T[i - 1].end); let n; if (W('AS')) { i++; n = name('列名'); } else if (free()) n = T[i++].v; return { e, n, raw, at: a }; });
+    word('FROM'); q.from = [source()];
+    while (W('JOIN') || W('LEFT') || W('INNER')) { const left = W('LEFT'); if (!W('JOIN')) i++; word('JOIN'); const s = source(); word('ON'); s.left = left; s.on = or(); q.from.push(s); }
+    if (O(',')) bust('多张视图请用 JOIN 关联', at());
+    if (W('WHERE')) { i++; q.whereAt = at(); q.where = or(); }
+    if (W('GROUP')) { i++; word('BY'); q.group = list(or); }
+    if (W('HAVING')) { i++; q.having = or(); }
+    if (W('ORDER')) { i++; word('BY'); q.order = list(() => { const e = or(); let desc = false; if (W('DESC')) { i++; desc = true; } else if (W('ASC')) i++; return { e, desc }; }); }
+    if (W('LIMIT')) { i++; T[i]?.k === 'n' || bust('LIMIT 后面要写数字', at()); q.limit = T[i++].v; }
+    return q;
+  }
+  const bin = (next, test) => () => { let a = next(), o; while ((o = test())) { i++; a = { t: 'bin', o, a, b: next() }; } return a; };
+  const opIn = (...v) => () => T[i]?.k === 'o' && v.includes(T[i].v) ? T[i].v : 0;
+  const mul = bin(() => unary(), opIn('*', '/', '%')), sum = bin(mul, opIn('+', '-'));
+  const unary = () => O('-') ? (i++, { t: 'bin', o: '-', a: { t: 'num', v: 0 }, b: unary() }) : prim();
+  function cmp() {
+    const a = sum(); if (T[i]?.k === 'o' && ['=', '<>', '!=', '>', '>=', '<', '<='].includes(T[i].v)) { const o = T[i++].v; return { t: 'bin', o: o === '!=' ? '<>' : o, a, b: sum() }; }
+    if (W('IS')) { i++; const no = W('NOT') && !!T[i++]; word('NULL'); return { t: 'isnull', a, no }; }
+    const no = W('NOT') && T[i + 1]?.k === 'w' && ['IN', 'LIKE', 'BETWEEN'].includes(T[i + 1].up) && !!T[i++];
+    if (W('IN')) { i++; op('('); if (W('SELECT')) bust('原型不执行 IN 子查询', at()); const l = list(sum); op(')'); return { t: 'in', a, l, no }; }
+    if (W('LIKE')) { i++; return { t: 'like', a, b: sum(), no }; }
+    if (W('BETWEEN')) { i++; const x = sum(); word('AND'); const e = { t: 'bin', o: 'AND', a: { t: 'bin', o: '>=', a, b: x }, b: { t: 'bin', o: '<=', a, b: sum() } }; return no ? { t: 'not', a: e } : e; }
+    return a;
+  }
+  const not = () => W('NOT') ? (i++, { t: 'not', a: not() }) : cmp(), kw = (w) => () => W(w) ? w : 0, and = bin(not, kw('AND')), or = bin(and, kw('OR'));
+  function prim() {
+    const t = T[i] || bust('语句不完整', at());
+    if (t.k === 'n') { i++; return { t: 'num', v: t.v }; } if (t.k === 's') { i++; return { t: 'str', v: t.v }; }
+    if (O('(')) { i++; if (W('SELECT')) bust('原型不执行标量子查询', at()); const e = or(); op(')'); return e; }
+    if (W('NULL')) { i++; return { t: 'null' }; }
+    if (W('INTERVAL')) { i++; const n = sum(); return { t: 'iv', n, u: name('时间单位').toUpperCase() }; }
+    if (W('CASE')) { i++; const w = []; while (W('WHEN')) { i++; const c = or(); word('THEN'); w.push([c, or()]); } let e = { t: 'null' }; if (W('ELSE')) { i++; e = or(); } word('END'); return { t: 'case', w, e }; }
+    if ((t.k === 'w' && (!RES.has(t.up) || ['LEFT'].includes(t.up))) || t.k === 'q') {
+      i++;
+      if (O('(') && t.k === 'w') { i++; const f = { t: 'fn', f: t.up, at: t.at, a: [] }; if (W('DISTINCT')) { i++; f.d = 1; } if (O('*')) { i++; f.star = 1; } else if (!O(')')) f.a = list(or); op(')'); AGG.has(f.f) || FN.includes(f.f) || bust(`不支持函数 ${f.f}`, t.at); return f; }
+      if (O('.')) { i++; if (O('*')) bust('请写明字段', at()); return { t: 'col', q: t.v, n: name('字段'), at: t.at }; }
+      return { t: 'col', n: t.v, at: t.at };
+    }
+    return bust(`${near()}写法有误`, t.at);
+  }
+  if (!T.length) bust('请填写 SQL', 0);
+  const q = query(); if (O(';')) i++; if (T[i]) bust(T[i - 1].v === ';' ? '只能写一条查询' : `${near()}写法有误`, at());
+  return q;
+}
+const far = (a, b) => { let p = [...b].map((_, i) => i + 1); p.unshift(0); for (let i = 1; i <= a.length; i++) { const q = [i]; for (let j = 1; j <= b.length; j++) q[j] = Math.min(p[j] + 1, q[j - 1] + 1, p[j - 1] + (a[i - 1] !== b[j - 1])); p = q; } return p[b.length]; };
+const kids = (e) => !e || typeof e !== 'object' ? [] : Object.values(e).flatMap((x) => Array.isArray(x) ? x.flat() : [x]).filter((x) => x && typeof x === 'object' && x.t);
+const hasAgg = (e) => !!e && (e.t === 'fn' && AGG.has(e.f) || kids(e).some(hasAgg));
+const bare = (e) => JSON.stringify(e, (k, v) => k === 'at' ? undefined : v);
+const shift = (d, n, u) => { const [y, m, q] = d.slice(0, 10).split('-').map(Number), x = new Date(Date.UTC(y, m - 1 + (u === 'MONTH' ? n : 0), q + (u === 'MONTH' ? 0 : n * (u === 'WEEK' ? 7 : 1)))); return x.toISOString().slice(0, 10); };
+const BIN = { '+': (a, b) => a + b, '-': (a, b) => a - b, '*': (a, b) => a * b, '/': (a, b) => b ? a / b : null, '%': (a, b) => b ? a % b : null, '=': (a, b) => a === b, '<>': (a, b) => a !== b, '>': (a, b) => a > b, '>=': (a, b) => a >= b, '<': (a, b) => a < b, '<=': (a, b) => a <= b };
+function exec(q, up, ctx) {
+  const env = { ...up }; q.with.forEach(([n, x]) => { env[n.toLowerCase()] = exec(x, env, ctx); });
+  const src = q.from.map((s) => ({ ...(s.q ? exec(s.q, env, ctx) : !s.db && env[s.name.toLowerCase()] || ctx.view(s)), as: (s.alias || s.name).toLowerCase(), on: s.on, left: s.left })), one = src.length === 1;
+  const find = (c) => {
+    const n = c.n.toLowerCase(), hit = src.flatMap((d, j) => { const x = (!c.q || c.q.toLowerCase() === d.as) && d.cols.find((y) => y.n.toLowerCase() === n); return x ? [{ j, x }] : []; });
+    if (!hit.length) { const like = src.flatMap((d) => d.cols).find((x) => x.n.startsWith(n) || n.startsWith(x.n) || x.n.includes(n) || x.t === c.n || far(x.n, n) < 3); bust(`没有字段 ${c.n}${like ? `，是否为 ${like.n}` : ''}`, c.at); }
+    if (hit.length > 1) bust(`${c.n} 在多张视图中都有，请写成 ${src[hit[0].j].as}.${c.n}`, c.at);
+    if (hit[0].x.n === 'cost') ctx.cost = 1; return hit[0];
+  };
+  const comp = (e) => {
+    if (e.t === 'num') return { f: () => e.v, ty: '数字' }; if (e.t === 'str') return { f: () => e.v, ty: '文本' }; if (e.t === 'null') return { f: () => null, ty: '数字' };
+    if (e.t === 'col') { const { j, x } = find(e), n = x.n; return { f: one ? (r) => r[n] : (r) => r[j] ? r[j][n] : null, ty: x.ty, t: x.t, u: x.u }; }
+    if (e.t === 'not') { const a = comp(e.a).f; return { f: (r, g) => { const x = a(r, g); return x == null ? null : !x; }, ty: '数字' }; }
+    if (e.t === 'isnull') { const a = comp(e.a).f; return { f: (r, g) => (a(r, g) == null) !== e.no, ty: '数字' }; }
+    if (e.t === 'in') { const a = comp(e.a).f, l = e.l.map((x) => comp(x).f); return { f: (r, g) => { const x = a(r, g); return x == null ? null : l.some((y) => y(r, g) === x) !== !!e.no; }, ty: '数字' }; }
+    if (e.t === 'like') { const a = comp(e.a).f, b = comp(e.b).f; return { f: (r, g) => { const x = a(r, g); return x == null ? null : new RegExp('^' + b(r, g).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.') + '$', 'i').test(x) !== !!e.no; }, ty: '数字' }; }
+    if (e.t === 'case') { const w = e.w.map(([c, v]) => [comp(c).f, comp(v)]), z = comp(e.e); return { f: (r, g) => { for (const [c, v] of w) if (c(r, g)) return v.f(r, g); return z.f(r, g); }, ty: w[0][1].ty }; }
+    if (e.t === 'iv') return bust('INTERVAL 只能写在 DATE_SUB、DATE_ADD 里');
+    if (e.t === 'bin') {
+      const a = comp(e.a), b = comp(e.b), o = e.o;
+      if (o === 'AND') return { f: (r, g) => { const x = a.f(r, g); return x === false ? false : x && b.f(r, g); }, ty: '数字' }; if (o === 'OR') return { f: (r, g) => a.f(r, g) || b.f(r, g), ty: '数字' };
+      const f = BIN[o]; return { f: (r, g) => { const x = a.f(r, g), y = b.f(r, g); return x == null || y == null ? null : f(x, y); }, ty: '数字', u: '+-'.includes(o) && a.u === b.u ? a.u : '' };
+    }
+    const n = e.f, A = e.a.map((x) => x.t === 'iv' ? { f: x, iv: 1 } : comp(x)), a = A[0]?.f;
+    if (AGG.has(n)) {
+      if (e.star || !A.length) { n === 'COUNT' || bust(`${n} 里要写字段`, e.at); return { f: (r, g) => g.length, ty: '数字' }; }
+      if (n !== 'COUNT' && n !== 'MIN' && n !== 'MAX' && A[0].ty !== '数字') bust(`${n} 只能用于数字字段`, e.at);
+      const vals = (g) => { const o = []; for (const r of g) { const v = a(r, g); if (v != null) o.push(v === true ? 1 : v === false ? 0 : v); } return o; }, keep = { SUM: '', AVG: '平均', MIN: '最小', MAX: '最大' }[n], meta = keep === undefined ? {} : { t: A[0].t && keep + A[0].t, u: A[0].u };
+      if (n === 'COUNT') return { f: (r, g) => e.d ? new Set(vals(g)).size : vals(g).length, ty: '数字' };
+      if (n === 'SUM') return { f: (r, g) => { let s = 0; for (const q of g) s += a(q, g) || 0; return g.length ? s : null; }, ty: '数字', ...meta };
+      if (n === 'AVG') return { f: (r, g) => { const v = vals(g); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : null; }, ty: '数字', ...meta };
+      if (n === 'PERCENTILE_APPROX') { const p = A[1] ? A[1].f() : bust('PERCENTILE_APPROX 要写分位，例如 0.95', e.at); return { f: (r, g) => { const v = vals(g).sort((x, y) => x - y); return v.length ? v[Math.min(v.length - 1, Math.floor(p * v.length))] : null; }, ty: '数字' }; }
+      return { f: (r, g) => vals(g).reduce((x, y) => x == null || (n === 'MIN' ? y < x : y > x) ? y : x, null), ty: A[0].ty, ...meta };
+    }
+    const day = ctx.day, need = (k) => A.length >= k || bust(`${n} 缺少参数`, e.at);
+    if (n === 'CURDATE' || n === 'CURRENT_DATE') return { f: () => day, ty: '日期' }; if (n === 'NOW') return { f: () => `${day} 14:27:00`, ty: '时间' };
+    if (n === 'DATE_SUB' || n === 'DATE_ADD') { need(2); A[1].iv || bust(`${n} 的第二个参数写成 INTERVAL 1 DAY`, e.at); const iv = A[1].f, k = comp(iv.n).f() * (n === 'DATE_SUB' ? -1 : 1); return { f: (r, g) => shift(a(r, g), k, iv.u), ty: '日期' }; }
+    if (n === 'DATE_TRUNC') { need(2); const b = A[1].f, u = a(); return { f: (r, g) => { const d = b(r, g).slice(0, 10); return u === 'month' ? d.slice(0, 8) + '01' : u === 'week' ? shift(d, -((new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7), 'DAY') : d; }, ty: '日期' }; }
+    if (n === 'DATE') { need(1); return { f: (r, g) => a(r, g).slice(0, 10), ty: '日期' }; } if (n === 'HOUR') { need(1); return { f: (r, g) => +a(r, g).slice(11, 13), ty: '数字' }; }
+    if (n === 'ROUND') { need(1); return { ...A[0], f: (r, g) => { const x = a(r, g), k = 10 ** (A[1] ? A[1].f() : 0); return x == null ? null : Math.round(x * k) / k; } }; } if (n === 'ABS') { need(1); return { ...A[0], f: (r, g) => Math.abs(a(r, g)) }; }
+    if (n === 'IF') { need(3); return { f: (r, g) => a(r, g) ? A[1].f(r, g) : A[2].f(r, g), ty: A[1].ty }; } if (n === 'NULLIF') { need(2); return { ...A[0], f: (r, g) => { const x = a(r, g); return x === A[1].f(r, g) ? null : x; } }; }
+    if (n === 'CONCAT') return { f: (r, g) => A.map((x) => x.f(r, g)).join(''), ty: '文本' };
+    need(1); return { ...A[0], f: (r, g) => { for (const x of A) { const v = x.f(r, g); if (v != null) return v; } return null; } };
+  };
+  let rows = src[0].rows;
+  if (!one) { rows = rows.map((r) => [r]); src.slice(1).forEach((d, k) => { if (rows.length * d.rows.length > 4e6) bust('关联的数据过多，请先各自汇总再关联', q.at); const on = comp(d.on).f; rows = rows.flatMap((l) => { const m = d.rows.map((r) => [...l, r]).filter((r) => on(r)); return m.length || !d.left ? m : [[...l, null]]; }); }); }
+  if (q.where) { if (hasAgg(q.where)) bust('WHERE 里不能用汇总函数，请写在 HAVING 里', q.whereAt); const w = comp(q.where).f; rows = rows.filter((r) => w(r)); }
+  const items = q.items.flatMap((x) => x.star ? src.flatMap((d) => d.cols.map((c) => ({ e: { t: 'col', n: c.n, q: one ? undefined : d.as, at: x.at }, n: c.n, at: x.at }))) : [{ ...x, n: x.n || (x.e.t === 'col' ? x.e.n : bust(`请用 AS 给 ${x.raw} 命名`, x.at)) }]).map((x) => ({ ...x, c: comp(x.e) }));
+  items.forEach((x, k) => { if (items.findIndex((y) => y.n.toLowerCase() === x.n.toLowerCase()) !== k) bust(`列名 ${x.n} 重复`, x.at); });
+  const named = (e) => e.t === 'num' ? items[e.v - 1]?.e || bust('列的序号超出范围', q.at) : e.t === 'col' && !e.q && !src.some((d) => d.cols.some((c) => c.n === e.n)) ? items.find((x) => x.n === e.n)?.e || e : e;
+  const agg = q.group || q.having || items.some((x) => hasAgg(x.e)); let out;
+  if (agg) {
+    const by = (q.group || []).map(named), keys = by.map(bare), f = by.map((e) => comp(e).f), m = new Map();
+    const ok = (e) => { if (e.t === 'fn' && AGG.has(e.f) || keys.includes(bare(e))) return; if (e.t === 'col') bust(`${e.n} 需要写进 GROUP BY，或使用汇总函数`, e.at); kids(e).forEach(ok); };
+    items.forEach((x) => ok(x.e)); const hv = q.having && named(q.having); const deep = (e) => { if (e.t === 'col') { const x = named(e); return x; } const c = { ...e }; Object.keys(c).forEach((k) => { if (c[k]?.t) c[k] = deep(c[k]); else if (Array.isArray(c[k])) c[k] = c[k].map((y) => y?.t ? deep(y) : y); }); return c; };
+    for (const r of rows) { const k = f.map((g) => g(r)).join('\u0001'); let g = m.get(k); if (!g) m.set(k, g = []); g.push(r); } if (!by.length && !m.size) m.set('', []);
+    let gs = [...m.values()]; if (hv) { const h = deep(hv); ok(h); const c = comp(h).f; gs = gs.filter((g) => c(g[0], g)); }
+    out = gs.map((g) => ({ r: g[0], g }));
+  } else out = rows.map((r) => ({ r, g: null }));
+  if (!agg && !q.order && !q.distinct && q.limit) out = out.slice(0, q.limit);
+  out = out.map((x) => ({ ...x, o: Object.fromEntries(items.map((y) => { const v = y.c.f(x.r, x.g); return [y.n, v === true ? 1 : v === false ? 0 : v === undefined ? null : v]; })) }));
+  if (q.distinct) out = [...new Map(out.map((x) => [JSON.stringify(x.o), x])).values()];
+  if (q.order) { const f = q.order.map(({ e, desc }) => { const x = e.t === 'num' ? items[e.v - 1] : e.t === 'col' && items.find((y) => y.n === e.n), g = x ? (y) => y.o[x.n] : ((c) => (y) => c(y.r, y.g))(comp(e).f); return (a, b) => { const p = g(a), s = g(b); return p === s ? 0 : p == null ? 1 : s == null ? -1 : (p < s ? -1 : 1) * (desc ? -1 : 1); }; }); out.sort((a, b) => { for (const g of f) { const v = g(a, b); if (v) return v; } return 0; }); }
+  if (q.limit !== undefined) out = out.slice(0, q.limit);
+  return { cols: items.map((x) => ({ n: x.n, ty: x.c.ty, t: x.c.t || '', u: x.c.u || '' })), rows: out.map((x) => x.o) };
+}
+/* 跑一条 SQL：day 是「今天」对应哪一天；full 是后台计算，不看当前是谁 */
+const DONE = {};
+function runSQL(sql, day = DAYS.length - 1, full, db = '') {
+  const key = [sql, db, day, full ? '' : R.role + readable().join(), co(), R.data].join('\u0001'); if (DONE[key]) return DONE[key];
+  const refs = [], ctx = { day: DAYS[day].iso, cost: 0 }, t0 = performance.now(); let out;
+  const view = (s) => { if (db) { const t = TABLES[s.name.toLowerCase()]; if (s.db || t?.src !== db) bust(`${db}里没有表 ${s.db ? s.db + '.' : ''}${s.name}`, s.at); refs.push({ ...s, view: s.name }); return { view: s.name, cols: t.cols, rows: R.data === 'empty' ? [] : t.rows }; } const n = s.name.toLowerCase(), v = !s.db && VIEWS[n]; if (!v || !full && !listed(n)) bust(`没有数据视图 ${s.db ? s.db + '.' : ''}${s.name}`, s.at); if (!full && !canView(n)) bust(denied(n), s.at); refs.push({ ...s, view: n }); return { view: n, cols: v.cols, rows: day < last() ? until(n, day) : ownRows(n) }; };
+  try { out = exec(parseSQL(sql), {}, Object.assign(ctx, { view })); } catch (e) { if (e.at === undefined && !(e instanceof Error && /[\u4e00-\u9fa5]/.test(e.message))) throw e; out = { err: e.message, line: e.at === undefined ? 0 : sql.slice(0, e.at).split('\n').length, cols: [], rows: [] }; }
+  return (DONE[key] = { ...out, refs: [...new Map(refs.map((r) => [r.at, r])).values()].sort((a, b) => a.at - b.at), cost: ctx.cost, ms: Math.max(20, Math.round(performance.now() - t0)) });
+}
+/* 实际发给分析库的语句：企业视图换成「只有本企业的行」，平台视图不变 */
+const sentSQL = (sql, refs) => { let h = '', i = 0; refs.filter((r) => !isPlat(r.view)).forEach((r) => { h += esc(sql.slice(i, r.at)) + `<mark>(SELECT * FROM ${r.view} WHERE tenant_uuid = '${idOf(co())}')${r.alias ? '' : ` AS ${r.view}`}</mark>`; i = r.end; }); return h + esc(sql.slice(i)); };
+
+/* ---------------- 监控指标：最近 48 小时，半小时一个点；只执行示例和单个指标 ---------------- */
+const PN = 97, when = (i) => { const x = new Date(Date.UTC(2026, 11, 30, 14, 27) - (PN - 1 - i) * 18e5); return `${p2(x.getUTCMonth() + 1)}-${p2(x.getUTCDate())} ${p2(x.getUTCHours())}:${p2(x.getUTCMinutes())}`; };
+const wob = (n, i) => { const x = Math.sin(n * 12.9898 + i * 78.233) * 43758.5453; return x - Math.floor(x); };
+const SERVICES = ['agent', 'modelgateway', 'knowledge', 'usercenter', 'teamflow', 'message'];
+const SV = (f) => (i) => SERVICES.map((service, k) => ({ service, value: f(k, i, service) }));
+const METRICS = [
+  ['http_requests_total', '收到的请求数', SV((k, i) => Math.round(9e4 / (k + 1) + i * 700 / (k + 1)))], ['http_requests_in_progress', '正在处理的请求数', SV((k, i) => Math.round((i > 58 && i < 63 && !k ? 230 : 36) / (k + 1) + 9 * wob(k, i)))], ['http_request_duration_seconds_bucket', '接口耗时分布'],
+  ['http_client_requests_total', '调用其他服务和上游的次数'], ['db_pool_connections_in_use', '数据库连接池已用', SV((k, i) => Math.round(9 + 8 * wob(k + 9, i)))], ['db_pool_connections_limit', '数据库连接池上限', SV(() => 30)],
+  ['job_consecutive_failures', '后台任务连续失败次数', (i) => [{ service: 'modelgateway', job_name: 'upstream_probe', value: Math.max(0, i - 90) }, { service: 'agent', job_name: 'run_reclaim', value: 0 }]],
+  ['node_filesystem_avail_bytes', '机器磁盘可用空间', (i) => [{ node: 'node-1', value: Math.round(24e9 - i * 6e6) }]], ['node_memory_MemAvailable_bytes', '机器可用内存', (i) => [{ node: 'node-1', value: Math.round(6.2e9 + 4e8 * wob(3, i)) }]],
+  ['container_memory_working_set_bytes', '容器内存用量', SV((k, i) => Math.round(3.1e8 + 9e7 * wob(k, i)))], ['kube_deployment_status_replicas_available', '可用副本数', SV(() => 1)], ['business_alert_failing_companies', '业务告警判断失败的企业数', (i) => [{ service: 'monitoring', value: i > 20 && i < 29 ? 1 : 0 }]],
+];
+const CALLS_Q = `100 * sum by (service, target) (increase(http_client_requests_total{outcome=~"server_error|unreachable"}[5m]))\n  / sum by (service, target) (increase(http_client_requests_total[5m]))`;
+const PROM = [
+  { t: '对外调用失败率', q: CALLS_Q, x: 'value > 5', u: '%', n: '失败率', f: (i) => [['modelgateway', 'deepseek', i > 89 ? 6.4 + 2.4 * wob(1, i) : i > 30 && i < 36 ? 23 : 0.9], ['modelgateway', 'dashscope', 0.6], ['agent', 'modelgateway', 1.1], ['knowledge', 'modelgateway', 0.4]].map(([service, target, v], k) => ({ service, target, value: +(v + 0.4 * wob(k, i)).toFixed(2) })) },
+  { t: '接口错误率', q: `100 * sum by (service) (increase(http_requests_total{status=~"5.."}[5m]))\n  / sum by (service) (increase(http_requests_total[5m]))`, x: 'value > 5', u: '%', n: '错误率', f: SV((k, i) => +(0.2 + 0.6 * wob(k, i)).toFixed(2)) },
+  { t: '接口 P95 耗时', q: `histogram_quantile(0.95,\n  sum by (service, le) (rate(http_request_duration_seconds_bucket[10m])))`, x: 'value > 2', u: '秒', n: 'P95 耗时', f: SV((k, i) => +(0.3 + 0.12 * k + 0.3 * wob(k, i)).toFixed(2)) },
+  { t: '同时处理的请求数', q: 'sum by (service) (http_requests_in_progress)', x: 'value > 200', u: '个', n: '请求数', f: METRICS[1][2] },
+  { t: '磁盘使用率', q: `100 * max by (node) (1 - node_filesystem_avail_bytes{mountpoint="/"}\n  / node_filesystem_size_bytes{mountpoint="/"})`, x: 'value > 80', u: '%', n: '使用率', f: (i) => [{ node: 'node-1', value: +(72.4 + i * 0.045).toFixed(1) }] },
+];
+const flat = (q) => q.replace(/\s+/g, ' ').trim();
+const MEM_Q = 'node_memory_MemAvailable_bytes / 1024 ^ 3', RAM_Q = 'sum by (service) (container_memory_working_set_bytes) / 1024 ^ 2';
+const FX = Object.fromEntries([...PROM.map((p) => [flat(p.q), p.f]), [flat(MEM_Q), (i) => [{ node: 'node-1', value: +(5.8 + 0.4 * wob(3, i)).toFixed(2) }]], [flat(RAM_Q), SV((k, i) => Math.round(520 - 70 * k + 60 * wob(k, i)))]]);
+function runProm(q, i = PN - 1) {
+  const out = (o) => ({ cols: [], rows: [], refs: [], ms: 40, line: 0, ...o }), t = flat(q); if (!t) return out({ err: '请填写 PromQL' });
+  for (const [a, b] of ['()', '{}', '[]']) if (t.split(a).length !== t.split(b).length) return out({ err: `「${a}${b}」没有成对` });
+  const name = /^([a-z_:]+)(\{[^}]*\})?$/i.exec(t)?.[1], m = name && METRICS.find((x) => x[0] === name), f = FX[t] || m?.[2];
+  if (name && !m) return out({ err: `没有监控指标 ${name}` }); if (!f) return out({ err: '原型只执行自带的查询和单个指标' });
+  const rows = R.data === 'empty' ? [] : f(i), keys = Object.keys(f(i)[0] || {}); return out({ rows: R.data === 'big' ? Array.from({ length: 10 }, (_, k) => rows.map((x) => k ? { ...x, [keys[0]]: `${x[keys[0]]}-${k + 1}` } : x)).flat() : rows, cols: keys.map((n) => ({ n, ty: n === 'value' ? '数字' : '文本', t: '', u: '' })) });
+}
+
+const withUnit = (v, u, dp = 2) => v == null ? '—' : v.toLocaleString('zh-CN', { maximumFractionDigits: dp }) + (u ? (u === '%' ? '%' : ' ' + u) : '');
+const last = () => DAYS.length - 1;
+const dd = (i, plus = 0) => { const x = new Date(Date.UTC(2026, DAYS[i].m - 1, DAYS[i].d + plus)); return `${String(x.getUTCMonth() + 1).padStart(2, '0')}-${String(x.getUTCDate()).padStart(2, '0')}`; };
+const NOW = '14:27', asOf = () => `2026-${dd(last())} ${R.data === 'late' ? '13:52' : NOW}`;
+const DAY = 'dws_tenant_usage_day', USE = 'dws_model_usage_day', CALL = 'dwd_model_call';
+/* ---------------- 企业自己的数据源：连的是企业自己的库，不加企业条件 ---------------- */
+const SOURCES = { [HOME]: [{ name: '订单库', type: 'PostgreSQL', host: 'db.example.com', db: 'shop', status: '正常', at: '2026-12-18', by: '顾然' }], [PLAT]: [] };
+const sources = () => R.data === 'empty' ? [] : SOURCES[co()];
+const TABLES = { orders: { t: '订单', src: '订单库', cols: [['order_date', '日期', '下单日期'], ['region', '文本', '地区'], ['channel', '文本', '渠道'], ['order_count', '数字', '订单数', '单'], ['amount', '数字', '订单金额', '元']].map(([n, ty, t, u]) => ({ n, ty, t, u: u || '' })), rows: [] } };
+{ const r = seeded(53); DAYS.forEach((x) => [['华东', 1], ['华南', 0.72], ['华北', 0.6], ['西南', 0.34]].forEach(([region, w]) => [['直销', 1], ['代理', 0.55]].forEach(([channel, k]) => { const n = Math.round(9 * w * k * (0.6 + 0.8 * r())); if (n) TABLES.orders.rows.push({ order_date: x.iso, region, channel, order_count: n, amount: Math.round(n * (820 + 900 * r())) }); }))); }
+const tablesOf = (db) => Object.entries(TABLES).filter(([, t]) => t.src === db);
+
+/* ---------------- 角色 ---------------- */
+const ROLES = {
+  admin: { t: '报表配置', co: HOME, name: '顾然', edit: true },
+  owner: { t: '报表配置，视图 Owner', co: HOME, name: '林溪', edit: true },
+  nodata: { t: '报表配置，没有视图权限', co: HOME, name: '秦川', edit: true },
+  none: { t: '没有角色', co: HOME, name: '宋词' },
+  plat: { t: '平台报表配置，视图 Owner', co: PLAT, name: '陈默', edit: true, plat: true },
+  ops: { t: '平台报表配置，没有视图权限', co: PLAT, name: '何川', edit: true, plat: true },
+  fin: { t: '报表配置', co: PLAT, name: '苏禾', edit: true },
+};
+const me = () => ROLES[R.role], only = (...x) => me().plat ? x : [];
+
+/* ---------------- 数据集：一条查询 + 指标口径 + 谁能看 ---------------- */
+const pick = (cols, from, where) => `SELECT ${cols.join(',\n       ')}\nFROM ${from}${where ? `\nWHERE ${where}` : ''}`;
+const FAIL = '100 * (SUM(call_count) - SUM(success_count)) / SUM(call_count)', COST = { id: 'cost', t: '模型费用', u: '元', x: 'SUM(cost)' }, CALLS = { id: 'calls', t: '调用次数', u: '次', x: 'SUM(call_count)' };
+const START = {
+  [DAY]: { sql: pick(['biz_date', 'tenant_name', 'model', 'call_count', 'success_count', 'cost'], DAY), ms: [COST, CALLS] },
+  [USE]: { sql: pick(['biz_date', 'model', 'dept_name', 'agent_name', 'call_count', 'success_count', 'cost'], USE), ms: [COST, CALLS] },
+  [CALL]: { sql: pick(['biz_date', 'model', 'user_name', 'agent_name', 'status', 'duration_ms', 'cost'], CALL), ms: [COST, { id: 'n', t: '调用次数', u: '次', x: 'COUNT(*)' }] },
+  orders: { sql: pick(['order_date', 'region', 'channel', 'order_count', 'amount'], 'orders'), ms: [{ id: 'amount', t: '订单金额', u: '元', x: 'SUM(amount)' }] },
+};
+let DATASETS = [
+  { co: HOME, id: 'd1', name: '模型用量', src: 'view', vis: '公开', by: '林溪', at: '2026-12-20', sql: pick(['biz_date', 'model', 'dept_name', 'agent_name', 'call_count', 'success_count', 'duration_ms', 'cost'], USE), metrics: [COST, CALLS, { id: 'fail', t: '失败率', u: '%', x: FAIL }, { id: 'sec', t: '平均耗时', u: '秒', x: 'SUM(duration_ms) / SUM(call_count) / 1000' }] },
+  { co: HOME, id: 'd2', name: '人员费用', src: 'view', vis: '私有', by: '林溪', at: '2026-12-22', sql: pick(['biz_date', 'user_name', 'dept_name', 'call_count', 'cost'], USE), metrics: [COST, CALLS] },
+  { co: HOME, id: 'd3', name: '失败的调用', src: 'view', vis: '私有', by: '林溪', at: '2026-12-26', sql: pick(['biz_date', 'started_at', 'model', 'user_name', 'error_name'], CALL, "status <> 'ok'"), metrics: [{ id: 'n', t: '失败次数', u: '次', x: 'COUNT(*)' }, { id: 'p', t: '影响人数', u: '人', x: 'COUNT(DISTINCT user_name)' }] },
+  { co: HOME, id: 'd4', name: '订单', src: 'own', db: '订单库', vis: '公开', by: '顾然', at: '2026-12-18', sql: START.orders.sql, metrics: [{ id: 'amount', t: '订单金额', u: '元', x: 'SUM(amount)' }, { id: 'n', t: '订单数', u: '单', x: 'SUM(order_count)' }] },
+  { co: PLAT, id: 'e1', name: '各企业用量', src: 'view', vis: '私有', by: '陈默', at: '2026-12-28', sql: pick(['biz_date', 'tenant_name', 'model', 'call_count', 'success_count', 'cost'], DAY), metrics: [COST, CALLS, { id: 'fail', t: '失败率', u: '%', x: FAIL }] },
+  { co: PLAT, id: 'e2', name: '本企业模型用量', src: 'view', vis: '公开', by: '苏禾', at: '2026-12-24', sql: START[USE].sql, metrics: [COST, CALLS] },
+  { co: PLAT, id: 'e3', name: '机器', src: 'prom', vis: '公开', preset: 1, by: '系统', at: '2026-12-25', sql: '', metrics: [{ id: 'disk', t: '磁盘使用率', u: '%', x: PROM[4].q }, { id: 'mem', t: '可用内存', u: 'GB', x: MEM_Q }] },
+  { co: PLAT, id: 'e4', name: '服务', src: 'prom', vis: '公开', preset: 1, by: '系统', at: '2026-12-25', sql: '', metrics: [{ id: 'p95', t: 'P95 耗时', u: '秒', x: PROM[2].q }, { id: 'err', t: '错误率', u: '%', x: PROM[1].q }, { id: 'ram', t: '容器内存', u: 'MB', x: RAM_Q }] },
+].map((d) => ({ cols: {}, ...d, metrics: d.metrics.map((m) => ({ ...m })) }));
+/* 私有数据集登记到用户中心；公开的不登记，本企业所有人都能看 */
+Object.assign(GRANTS[HOME], { d2: [G0('林溪'), G1('林溪', '财务部')], d3: [G0('林溪'), G('顾然', '只读')] }); Object.assign(GRANTS[PLAT], { e1: [G0('陈默'), G1('陈默', '财务部')] });
+let BOARDS = [
+  { co: HOME, id: 'b1', name: '模型费用', by: '林溪', at: '2026-12-22', charts: [
+    { t: '每日费用', type: '折线图', ds: 'd1', dim: 'biz_date', ms: ['cost'], w: 4 }, { t: '部门费用', type: '条形图', ds: 'd1', dim: 'dept_name', ms: ['cost'], w: 2 },
+    { t: '模型用量', type: '表格', ds: 'd1', dim: 'model', ms: ['cost', 'calls', 'fail'], w: 3 }, { t: '人员费用', type: '条形图', ds: 'd2', dim: 'user_name', ms: ['cost'], w: 3 }] },
+  { co: HOME, id: 'b2', name: '调用质量', by: '顾然', at: '2026-12-26', charts: [
+    { t: '每日失败率', type: '折线图', ds: 'd1', dim: 'biz_date', ms: ['fail'], w: 4 }, { t: '模型平均耗时', type: '条形图', ds: 'd1', dim: 'model', ms: ['sec'], w: 2 },
+    { t: '失败原因', type: '表格', ds: 'd3', dim: 'error_name', ms: ['n', 'p'], w: 6 }] },
+  { co: HOME, id: 'b3', name: '订单概览', by: '顾然', at: '2026-12-18', charts: [
+    { t: '每日订单金额', type: '折线图', ds: 'd4', dim: 'order_date', ms: ['amount'], w: 4 }, { t: '各地区金额', type: '条形图', ds: 'd4', dim: 'region', ms: ['amount'], w: 2 }] },
+  { co: HOME, id: 'b4', name: '智能体费用', by: '宋词', at: '2026-12-29', draft: 1, charts: [{ t: '智能体费用', type: '条形图', ds: 'd1', dim: 'agent_name', ms: ['cost'], w: 3 }] },
+  { co: PLAT, id: 'c1', name: '主机与容器', by: '系统', at: '2026-12-25', preset: 1, charts: [
+    { t: '磁盘使用率', type: '折线图', ds: 'e3', dim: '时间', ms: ['disk'], w: 3 }, { t: '可用内存', type: '折线图', ds: 'e3', dim: '时间', ms: ['mem'], w: 3 },
+    { t: '接口 P95 耗时', type: '折线图', ds: 'e4', dim: '时间', ms: ['p95'], w: 4 }, { t: '容器内存', type: '条形图', ds: 'e4', dim: 'service', ms: ['ram'], w: 2 }] },
+  { co: PLAT, id: 'c2', name: '各企业用量', by: '陈默', at: '2026-12-28', charts: [
+    { t: '每日费用', type: '折线图', ds: 'e1', dim: 'biz_date', ms: ['cost'], w: 4 }, { t: '各企业费用', type: '条形图', ds: 'e1', dim: 'tenant_name', ms: ['cost'], w: 2 },
+    { t: '企业明细', type: '表格', ds: 'e1', dim: 'tenant_name', ms: ['cost', 'calls', 'fail'], w: 6 }] },
+  { co: PLAT, id: 'c3', name: '本企业费用', by: '苏禾', at: '2026-12-24', charts: [
+    { t: '每日费用', type: '折线图', ds: 'e2', dim: 'biz_date', ms: ['cost'], w: 4 }, { t: '部门费用', type: '条形图', ds: 'e2', dim: 'dept_name', ms: ['cost'], w: 2 }] },
+].map((b) => ({ ...b, charts: b.charts.map((c, i) => ({ ...c, id: 'c' + i })) }));
+
+/* ---------------- 谁能看、谁能改 ---------------- */
+const dsOf = (id) => DATASETS.find((d) => d.id === id && d.co === co()), isProm = (d) => d.src === 'prom', dbOf = (d) => d.src === 'own' ? d.db : '';
+/* 看图、看数据只认数据集：公开的本企业都能看，私有的看授权 */
+const dsRead = (d) => d.vis === '公开' || !!levelOf(d.id);
+const dsNo = (d) => `没有数据权限，请联系 ${ownersOf(d.id)} 授权`;
+const probe = (d) => isProm(d) ? runProm(d.metrics[0].x) : runSQL(d.sql, undefined, 1, dbOf(d));
+const dsViews = (d) => d.src === 'view' ? [...new Set(probe(d).refs.map((x) => x.view))] : [];
+const fromT = (d) => isProm(d) ? '监控指标' : d.src === 'own' ? d.db : dsViews(d).map((v) => VIEWS[v].t).join('、');
+/* 改数据集：角色 + 看得到它 + 用到的每张视图的数据权限 */
+const dsWhy = (d) => !me().edit ? '没有「报表配置」角色' : d.preset ? '内置数据集不能修改' : !dsRead(d) ? dsNo(d) : isProm(d) && !me().plat ? '没有「平台报表配置」角色' : dsViews(d).filter((v) => !canView(v)).map((v) => listed(v) ? denied(v) : '没有「平台报表配置」角色')[0] || '';
+const myBoards = () => { const a = BOARDS.filter((b) => b.co === co() && (!b.draft || b.by === me().name)); return R.data === 'empty' ? a.filter((b) => b.preset) : R.data === 'big' ? Array.from({ length: 60 }, (_, i) => i < a.length ? a[i] : { ...a[i % a.length], name: `${a[i % a.length].name} ${Math.floor(i / a.length) + 1}` }) : a; };
+const myData = () => { const a = DATASETS.filter((d) => d.co === co()); return R.data === 'empty' ? a.filter((b) => b.preset) : R.data === 'big' ? Array.from({ length: 60 }, (_, i) => i < a.length ? a[i] : { ...a[i % a.length], name: `${a[i % a.length].name} ${Math.floor(i / a.length) + 1}` }) : a; };
+const boardEdit = (b) => !b.preset && (b.by === me().name || !!me().edit);
+
+/* ---------------- 取数：把图表变成一条查询，套在数据集外面 ---------------- */
+const RANGES = { '近 7 天': 7, '近 30 天': 30, 本月: 0 }, HOURS = { '近 6 小时': 13, '近 24 小时': 49, '近 48 小时': PN };
+const rangeT = () => S.rg || '近 30 天', hourT = () => S.hr || '近 24 小时';
+const fromDay = () => { const n = RANGES[rangeT()]; return n ? DAYS[last() - n + 1].iso : DAYS[last()].iso.slice(0, 8) + '01'; };
+const bodyOf = (d) => d.sql.trim().replace(/;\s*$/, ''), msOf = (c, d) => c.ms.map((id) => d.metrics.find((m) => m.id === id)).filter(Boolean);
+const dimsOf = (d) => { const p = probe(d); return isProm(d) ? [{ n: '时间', t: '时间' }, ...p.cols.filter((c) => c.ty !== '数字').map((c) => ({ n: c.n, t: LABEL[c.n] || c.n }))] : p.cols.filter((c) => c.ty !== '数字').map((c) => ({ ...c, t: d.cols[c.n]?.t || c.t || c.n })); };
+const LABEL = { service: '服务', node: '机器', target: '调用对象', job_name: '任务' };
+function calc(c, d) {
+  const ms = msOf(c, d); if (!ms.length) return { err: '指标已删除' };
+  if (isProm(d)) {
+    const now = runProm(ms[0].x); if (now.err) return { err: now.err }; const key = now.cols.find((x) => x.ty !== '数字')?.n, n = HOURS[hourT()];
+    if (c.dim !== '时间') return { ms, rows: now.rows.map((r) => ({ k: r[c.dim], v0: r.value })).sort((a, b) => b.v0 - a.v0) };
+    const at = Array.from({ length: n }, (_, i) => PN - n + i), got = at.map((i) => new Map(runProm(ms[0].x, i).rows.map((r) => [r[key], r.value])));
+    return { ms, labels: at.map(when), series: now.rows.map((r) => ({ n: r[key], v: got.map((g) => g.get(r[key]) ?? null) })) };
+  }
+  const p = probe(d); if (p.err) return { err: p.err }; if (!p.cols.some((x) => x.n === c.dim)) return { err: `数据集里没有字段 ${c.dim}` };
+  const day = p.cols.find((x) => x.ty === '日期')?.n, line = c.type === '折线图';
+  const q = runSQL(`SELECT ${c.dim} AS k, ${ms.map((m, i) => `${m.x} AS v${i}`).join(', ')} FROM (${bodyOf(d)}) t${day ? ` WHERE ${day} >= '${fromDay()}'` : ''} GROUP BY ${c.dim} ORDER BY ${line ? 'k' : 'v0 DESC'}`, undefined, 1, dbOf(d));
+  if (q.err) return { err: q.err };
+  return line ? { ms, cost: p.cost, labels: q.rows.map((r) => String(r.k ?? '（空）').replace(/^2026-/, '')), series: [{ n: ms[0].t, v: q.rows.map((r) => r.v0) }] } : { ms, cost: p.cost, rows: q.rows };
+}
+
+/* ---------------- 数据视图 ---------------- */
+const cellT = (c, v, row) => v == null ? '<span class="mu">—</span>' : c.ty === '数字' ? v.toLocaleString('zh-CN', { maximumFractionDigits: 4 }) : c.n === 'tenant_uuid' && me().plat ? `<span class="nw"><span class="mono" title="${v}">${v.slice(0, 8)}…</span>${row?.tenant_name ? '' : ` <span class="mu">${esc(NAMES[v] || '')}</span>`}</span>` : /_uuid$/.test(c.n) ? `<span class="mono" title="${v}">${v.slice(0, 8)}…</span>` : `<span class="nw">${esc(v)}</span>`;
+const lvT = (l) => l ? tag(l, l === 'Owner' ? 'b' : 'g') : tag('无权限');
+const viewList = () => { const a = Object.entries(VIEWS).map(([id, v]) => ({ ...v, id })).filter((v) => listed(v.id)); return R.data === 'big' ? Array.from({ length: 20 }, (_, i) => i < a.length ? a[i] : { ...a[i % a.length], t: `${a[i % a.length].t} ${Math.floor(i / a.length) + 1}` }) : a; };
+const useBtn = (v) => ({ do: 'from|' + v, off: me().edit && !canView(v) ? '没有数据权限' : '' });
+const manage = (v) => levelOf(v) === 'Owner' ? btn('管理授权', { do: 'go|#/uc/' + v }) : '';
+function viewPage(id) {
+  if (!VIEWS[id] || !listed(id)) return head('数据视图', '', { back: '#/views' }) + `<div class="tw"><div class="empty">${ic('inbox')}<div>数据视图不存在</div></div></div>`;
+  const v = VIEWS[id], p = isPlat(id), one = p && S.co || '', tab = S.vt || '数据', day = S.day ?? last(), cols = v.cols, ok = canView(id);
+  const days = Array.from({ length: 14 }, (_, k) => last() - k), rows = tab === '数据' && ok ? ownRows(id).filter((r) => r.biz_date === DAYS[day].iso && (!one || r.tenant_uuid === one)).slice(-100).reverse() : [];
+  return head(v.t, manage(id) + btn('新建数据集', { k: 'p', ...useBtn(id) }), { back: '#/views', tag: `<span class="mono mu">${id}</span> ${me().plat ? tag(v.kind) : ''}` })
+    + `<div class="tabs">${['数据', '字段'].map((t) => `<a class="${t === tab ? 'on' : ''}" data-do="vt|${t}">${t}</a>`).join('')}</div>`
+    + (tab === '数据' && !ok ? `<div class="tw"><div class="empty">${ic('lock')}<div style="color:var(--ink);font-weight:600">没有数据权限</div><div>请联系 ${ownersOf(id)} 授权</div></div></div>`
+      : tab === '数据'
+      ? `<div class="wh"><span class="kw">WHERE</span>${p ? `<span class="mono">tenant_uuid =</span><select class="input" data-co aria-label="企业"><option value="">全部企业</option>${Object.entries(NAMES).slice(0, R.data === 'big' ? 50 : COMPANIES.length).map(([k, t]) => `<option value="${k}" ${k === one ? 'selected' : ''}>${t}</option>`).join('')}</select>` : `<span class="lk0" title="系统自动添加，不能移除">${ic('lock')}tenant_uuid = 当前企业</span>`}<span class="kw">AND</span><span class="mono">biz_date =</span><select class="input" data-day aria-label="业务日期">${days.map((i) => `<option value="${i}" ${i === day ? 'selected' : ''}>${DAYS[i].iso}</option>`).join('')}</select><span class="sp"></span><span class="mu sm">最多显示 100 行</span></div>`
+        + table({ rows, size: 20, cls: 'raw', empty: '暂无数据', cols: cols.map((c) => ({ t: `${c.t}<div class="mono">${c.n}</div>`, c: c.ty === '数字' ? 'n' : '', r: (r) => cellT(c, r[c.n], r) })) })
+      : table({ rows: cols, size: 30, empty: '暂无字段', cols: [{ t: '字段', r: (c) => `<span class="mono">${c.n}</span>${!p && c.n === 'tenant_uuid' ? ' ' + tag('自动过滤', 'b') : ''}` }, field('名称', 't'), field('类型', 'ty', { g: 1 }), { t: '单位', r: (c) => `<span class="mu">${c.u || '—'}</span>` }] }));
+}
+
+const field = (t, k, o = {}) => ({ t, r: (r) => `<span class="${o.g ? 'mu' : ''} nw">${esc(r[k])}</span>`, ...o });
+/* ---------------- 图表：一条纵轴；多条线按固定顺序取色 ---------------- */
+const INK = ['#4f46e5'], MANY = ['#2a78d6', '#1baf7a', '#eda100', '#008300', '#4a3aa7', '#e34948', '#e87ba4', '#eb6834'];
+const CH = {}, num = (v, u) => withUnit(v, u);
+function plot(id, x, h) { CH[id] = { x, h }; return `<div class="viz" data-chart="${id}" style="height:${h}px;padding:0"></div>`; }
+function drawCharts() {
+  document.querySelectorAll('[data-chart]').forEach((el) => {
+    const o = CH[el.dataset.chart]; if (!o) return;
+    const { x: { labels, series: all, ms }, h: H } = o, W = Math.max(260, el.clientWidth), series = all.slice(0, 8), cnt = labels.length, u = ms[0].u, ink = series.length > 1 ? MANY : INK;
+    const max = Math.max(...series.flatMap((s) => s.v), 0.001) * 1.08, mag = 10 ** Math.floor(Math.log10(max)), step = [0.2, 0.25, 0.5, 1, 2, 2.5].map((k) => k * mag).find((s) => max / s <= 5), top = Math.ceil(max / step) * step;
+    const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, i) => +(i * step).toFixed(6)), wide = Math.max(...ticks.map((q) => q.toLocaleString().length)), X0 = 12 + wide * 6.6, X1 = W - 10, Y0 = H - 24, Y1 = 10;
+    const x = (i) => X0 + 6 + (cnt > 1 ? i * (X1 - X0 - 12) / (cnt - 1) : (X1 - X0 - 12) / 2), y = (q) => Y0 - (Y0 - Y1) * q / top, every = Math.max(1, Math.ceil(cnt / Math.max(2, Math.floor((X1 - X0) / (labels[0]?.length > 5 ? 128 : 92)))));
+    el.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="${esc(ms[0].t)}走势">
+      ${ticks.map((q) => `<line x1="${X0}" x2="${X1}" y1="${y(q)}" y2="${y(q)}" stroke="${q ? '#eef0f4' : '#d5d9e2'}"/><text x="${X0 - 6}" y="${y(q) + 4}" text-anchor="end">${q.toLocaleString()}</text>`).join('')}
+      ${labels.map((t, i) => i % every || cnt > 1 && X1 - x(i) < 26 && i !== cnt - 1 ? '' : `<text x="${x(i)}" y="${H - 6}" text-anchor="${i === 0 && t.length > 5 ? 'start' : i === cnt - 1 && t.length > 5 ? 'end' : 'middle'}">${esc(t)}</text>`).join('')}
+      ${series.map((s, k) => `<path d="${s.v.map((q, i) => q == null ? '' : `${i && s.v[i - 1] != null ? 'L' : 'M'}${x(i).toFixed(1)},${y(q).toFixed(1)}`).join('')}" fill="none" stroke="${ink[k]}" stroke-width="2" stroke-linejoin="round"/>`).join('')}
+      ${cnt === 1 ? series.map((s, k) => `<circle cx="${x(0)}" cy="${y(s.v[0])}" r="4.5" fill="${ink[k]}"/>`).join('') : ''}
+      <line class="ch-x" y1="${Y1}" y2="${Y0}" stroke="#94a3b8" style="display:none"/><circle class="ch-d" r="4.5" fill="${ink[0]}" stroke="#fff" stroke-width="2" style="display:none"/>
+      ${labels.map((t, i) => { const w = (X1 - X0) / cnt; return `<rect data-i="${i}" data-x="${x(i)}" data-y="${series.length > 1 || series[0].v[i] == null ? '' : y(series[0].v[i])}" data-t="${esc(`${esc(t)}${series.map((s, k) => `<br>${series.length > 1 ? `<i style="display:inline-block;width:10px;height:2px;background:${ink[k]};vertical-align:middle;margin-right:6px"></i>${esc(s.n)} ` : ''}<b>${num(s.v[i], u)}</b>`).join('')}`)}" x="${x(i) - w / 2}" y="0" width="${w}" height="${H}" fill="transparent"/>`; }).join('')}</svg><div class="tt"></div>`;
+  });
+}
+const nil = (icon, t, more = '') => `<div class="empty" style="padding:38px 16px">${ic(icon)}<div>${t}</div>${more}</div>`;
+function chartBody(c, key, h = 220) {
+  const d = dsOf(c.ds); if (!d) return nil('inbox', '数据集已删除'); if (!dsRead(d)) return nil('lock', dsNo(d));
+  if (R.data === 'error') return nil('alert', '加载失败，请重试', btn('重试', { do: 'ok|已重新加载' }));
+  const x = calc(c, d); if (x.err) return nil('alert', esc(x.err)); const free = x.cost && R.data === 'free' && x.ms.some((m) => /\bcost\b/.test(m.x)) ? `<div class="mu sm" style="padding:0 0 8px">模型未设置单价，费用按 0 计算</div>` : '';
+  if (c.type === '折线图') return !x.labels.length || !x.series.length ? nil('inbox', '暂无数据') : `${free}${x.series.length > 1 ? `<div class="lgd" style="margin-bottom:8px">${x.series.slice(0, 8).map((s, k) => `<span><i style="background:${MANY[k]}"></i>${esc(s.n)}</span>`).join('')}${x.series.length > 8 ? `<span>另有 ${x.series.length - 8} 条未显示</span>` : ''}</div>` : ''}${plot(key, x, h)}`;
+  const rows = x.rows.filter((r) => r.v0 != null); if (!rows.length) return nil('inbox', '暂无数据'); const rest = rows.length > 10 ? `<div class="mu sm" style="padding:8px 6px 0">共 ${rows.length.toLocaleString()} 项，显示前 10 项</div>` : '', name = (r) => esc(r.k ?? '（空）');
+  if (c.type === '条形图') { const max = Math.max(...rows.map((r) => r.v0), 1e-9); return `${free}<div>${rows.slice(0, 10).map((r) => `<div class="hb" title="${name(r)}：${num(r.v0, x.ms[0].u)}"><span class="cut">${name(r)}</span><i style="width:${Math.max(0, r.v0 / max * 100)}%"></i><b>${num(r.v0, x.ms[0].u)}</b></div>`).join('')}</div>${rest}`; }
+  return `${free}<div class="tw mini"><div class="sc"><table><thead><tr><th>${esc(dimsOf(d).find((q) => q.n === c.dim)?.t || c.dim)}</th>${x.ms.map((m) => `<th class="n">${esc(m.t)}${m.u ? `（${esc(m.u)}）` : ''}</th>`).join('')}</tr></thead><tbody>${rows.slice(0, 10).map((r) => `<tr><td>${name(r)}</td>${x.ms.map((m, i) => `<td class="n">${num(r['v' + i], '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>${rest}`;
+}
+
+/* ---------------- 看板 ---------------- */
+const gone = (t, back) => head(t, '', { back }) + `<div class="tw"><div class="empty">${ic('inbox')}<div>${t}不存在或已删除</div></div></div>`;
+const locked = (t, back, why) => head(t, '', { back }) + `<div class="tw"><div class="empty">${ic('lock')}<div>${why}</div></div></div>`;
+const boardMenu = (b) => [{ t: '复制', do: 'copyB|' + b.id }, ...(boardEdit(b) ? [...(b.draft ? [] : [{ t: '取消发布', do: 'open|unpub|' + b.id }]), { t: '删除', red: 1, do: 'open|delB|' + b.id }] : [])];
+function boardPage(id) {
+  const b = BOARDS.find((x) => x.id === id && x.co === co()); if (!b || b.draft && b.by !== me().name) return gone('看板', '#/boards');
+  const ed = boardEdit(b), ds = b.charts.map((c) => dsOf(c.ds)).filter(Boolean), days = ds.some((d) => !isProm(d)), hours = ds.some(isProm), pickT = (k, o, v) => `<select class="input" data-s="${k}" aria-label="时间范围">${Object.keys(o).map((x) => `<option ${x === v ? 'selected' : ''}>${x}</option>`).join('')}</select>`;
+  return head(b.name, (ed ? btn('添加图表', { i: 'plus', do: `open|chart|${b.id}|` }) + (b.draft ? btn('发布', { k: 'p', do: 'pubB|' + b.id }) : '') : '') + moreBtn(boardMenu(b)), { back: '#/boards', tag: b.draft ? tag('草稿') : b.preset ? tag('内置') : '' })
+    + (R.data === 'late' && ds.some((d) => d.src === 'view') ? `<div class="al y">${ic('alert')}<span>数据更新延迟，当前截至 13:52</span></div>` : '')
+    + (b.charts.length ? `<div class="bar">${days || !hours ? pickT('rg', RANGES, rangeT()) : ''}${hours ? pickT('hr', HOURS, hourT()) : ''}<span class="sp"></span>${ds.some((d) => d.src === 'view') && R.data !== 'late' ? `<span class="mu sm">数据截至 ${asOf().slice(5)}</span>` : ''}</div>
+    <div class="grid">${b.charts.map((c) => { const d = dsOf(c.ds), m = [...(d && dsRead(d) ? [{ t: '查看数据集', do: 'go|#/datasets/' + d.id }] : []), ...(ed ? [...(d && dsRead(d) ? [{ t: '编辑', do: `open|chart|${b.id}|${c.id}` }] : []), { t: '删除', red: 1, do: `delC|${b.id}|${c.id}` }] : [])]; return `<div class="card" style="--w:${c.w}"><div class="ch"><h3>${esc(c.t)}</h3><span class="sp"></span>${m.length ? `<button class="ib" aria-label="更多操作" data-do="${esc('menu|' + JSON.stringify(m))}">${ic('more')}</button>` : ''}</div><div class="cb">${chartBody(c, b.id + c.id)}</div></div>`; }).join('')}</div>` : `<div class="tw"><div class="empty">${ic('chart')}<div>还没有图表</div>${ed ? btn('添加图表', { k: 'p', do: `open|chart|${b.id}|` }) : ''}</div></div>`);
+}
+
+/* ---------------- 数据集 ---------------- */
+const newData = (o = {}) => btn('新建数据集', { k: 'p', i: o.i, do: 'go|#/datasets/new', off: me().edit ? '' : '没有「报表配置」角色' });
+const usedBy = (d) => BOARDS.filter((b) => b.co === d.co).flatMap((b) => b.charts.filter((c) => c.ds === d.id)).length;
+const dataMenu = (d) => [...(d.vis === '私有' && levelOf(d.id) === 'Owner' ? [{ t: '管理授权', do: 'go|#/uc/' + d.id }] : []), ...(me().edit && !d.preset && dsRead(d) ? [{ t: '删除', red: 1, do: 'open|delD|' + d.id }] : [])];
+const visTag = (d) => d.vis === '公开' ? tag('公开', 'g') : `<span class="tag">${dsRead(d) ? '' : `${ic('lock')}&nbsp;`}私有</span>`;
+function dataPage(id) {
+  const d = dsOf(id); if (!d) return gone('数据集', '#/datasets'); if (!dsRead(d)) return locked(d.name, '#/datasets', dsNo(d));
+  const tab = S.vt || '数据', why = dsWhy(d), p = probe(d), menu = dataMenu(d);
+  const rows = tab !== '数据' ? [] : isProm(d) ? d.metrics.flatMap((m) => runProm(m.x).rows.map((r) => ({ obj: Object.entries(r).filter(([k]) => k !== 'value').map(([, v]) => v).join(' · '), m: m.t, v: num(r.value, m.u) }))) : p.rows.slice(-100).reverse();
+  return head(d.name, btn('编辑', { do: `go|#/datasets/${id}/edit`, off: why }) + (menu.length ? moreBtn(menu) : ''), { back: '#/datasets', tag: `${visTag(d)} ${d.preset ? tag('内置') : ''} <span class="mu sm nw">${esc(fromT(d))}</span>` })
+    + `<div class="tabs">${['数据', '字段', '指标'].filter((t) => t !== '字段' || !isProm(d)).map((t) => `<a class="${t === tab ? 'on' : ''}" data-do="vt|${t}">${t}</a>`).join('')}</div>`
+    + (tab === '数据' ? table(isProm(d) ? { rows, size: 20, empty: '暂无数据', cols: [field('对象', 'obj'), field('指标', 'm'), field('当前值', 'v', { c: 'n' })] } : { rows, size: 20, cls: 'raw', empty: '暂无数据', cols: p.cols.map((c) => ({ t: `${esc(d.cols[c.n]?.t || c.t || c.n)}<div class="mono">${c.n}</div>`, c: c.ty === '数字' ? 'n' : '', r: (r) => cellT(c, r[c.n], r) })) })
+      : tab === '字段' ? table({ rows: p.cols, size: 30, empty: '暂无字段', cols: [field('名称', 'n', { r: (c) => `<b>${esc(d.cols[c.n]?.t || c.t || c.n)}</b>` }), { t: '字段', r: (c) => `<span class="mono">${c.n}</span>` }, field('类型', 'ty', { g: 1 })] })
+      : table({ rows: d.metrics, empty: '暂无指标', cols: [{ t: '指标', r: (m) => `<b>${esc(m.t)}</b>` }, { t: '单位', r: (m) => esc(m.u || '—') }, { t: isProm(d) ? '查询' : '表达式', r: (m) => `<span class="mono" style="white-space:pre-wrap">${esc(m.x)}</span>` }] }));
+}
+
+/* ---------------- 新建、编辑数据集 ---------------- */
+let E = null, EID = '', FROM = '', RAN = null;
+const dis = () => '';
+const firstSrc = () => FROM || !noData() ? 'view' : sources().length ? 'own' : me().plat ? 'prom' : '';
+const fresh = (src, from) => { const db = src === 'own' ? sources()[0].name : '', k = src === 'view' ? from || (canView(DAY) ? DAY : canView(USE) ? USE : readable()[0]) : src === 'own' ? tablesOf(db)[0]?.[0] : ''; return { src, db, sql: START[k]?.sql || '', cols: {}, metrics: src === 'prom' ? [{ id: 'm1', t: PROM[2].n, u: PROM[2].u, x: PROM[2].q }] : (START[k]?.ms || []).map((m) => ({ ...m })) }; };
+const cur = () => isProm(E) ? E.metrics[S.mi || 0]?.x || '' : E.sql, setCur = (v) => { if (isProm(E)) E.metrics[S.mi || 0].x = v; else E.sql = v; };
+const ask = () => isProm(E) ? runProm(cur()) : runSQL(E.sql, undefined, 0, dbOf(E)), exec1 = () => { RAN = { sql: cur(), ...ask() }; }, stale = () => !RAN || RAN.sql !== cur();
+function editor(id) {
+  const back = id === 'new' ? '#/datasets' : '#/datasets/' + id, d = id === 'new' ? null : dsOf(id);
+  if (id !== 'new' && !d) return gone('数据集', '#/datasets'); const why = d ? dsWhy(d) : !me().edit ? '没有「报表配置」角色' : firstSrc() ? '' : `${NO_DATA()}，或先添加数据源`; if (why) return locked(d ? d.name : '新建数据集', back, why);
+  if (EID !== id + R.role) { EID = id + R.role; S.mi = 0; S.sv = ''; E = d ? JSON.parse(JSON.stringify(d)) : { id: '', name: '', co: co(), vis: '私有', ...fresh(firstSrc(), FROM) }; FROM = ''; exec1(); }
+  const lim = (k) => k === 'view' && noData() ? '没有数据视图的权限' : k === 'own' && !sources().length ? '暂无数据源' : '';
+  return head(d ? d.name : '新建数据集', btn('保存', { k: 'p', do: 'saveD' }), { back })
+    + `<div class="card"><div class="ch"><h2>查询</h2><span class="sp"></span>${btn('运行', { i: 'play', do: 'runSql' })}</div><div class="cb fm">
+      <div class="row" style="gap:24px;align-items:flex-start;flex-wrap:wrap"><div style="flex:1;min-width:220px;max-width:340px">${fi('名称', `<input class="input" data-e="name" value="${esc(E.name)}" placeholder="例如：部门费用">`, { req: 1 })}</div>
+      ${fi('可见范围', `<div class="seg bx">${[['私有', '私有'], ['公开', '本企业公开']].map(([k, t]) => `<button class="${E.vis === k ? 'on' : ''}" ${visLock() ? 'disabled title="只有 Owner 可以修改可见范围"' : `data-do="vis|${k}"`}>${t}</button>`).join('')}</div>`)}
+      ${fi('数据来源', `<div class="seg bx">${[['view', '数据视图'], ['own', '自有数据源'], ...only(['prom', '监控指标（PromQL）'])].map(([k, t]) => `<button class="${E.src === k ? 'on' : ''}" ${E.id ? 'disabled' : lim(k) ? `disabled title="${lim(k)}"` : `data-do="src|${k}"`}>${t}</button>`).join('')}</div>`)}</div>
+      <div class="wb"><div class="sch ${isProm(E) ? 'm' : ''}" id="sch">${schema()}</div><div class="wm"><div class="sq" id="sq" style="height:${sqH()}px"><div class="ln" id="ln"></div><pre id="hl" aria-hidden="true"></pre><textarea id="sql" data-sql spellcheck="false" aria-label="查询语句">${esc(cur())}</textarea></div><div id="res">${result()}</div></div></div>
+    </div></div><div id="below" style="margin-top:14px">${below()}</div>`;
+}
+/* 私有的要公开，等于授权给所有人，只有 Owner 能改 */
+const visLock = () => !!E.id && dsOf(E.id).vis === '私有' && levelOf(E.id) !== 'Owner';
+const sqH = () => Math.max(9, cur().split('\n').length + 2) * 21 + 22;
+const curView = () => VIEWS[S.sv] && canView(S.sv) ? S.sv : runSQL(E.sql).refs[0]?.view || readable()[0];
+const metrics = () => { const q = (S.mq || '').toLowerCase(); return METRICS.filter((m) => (m[0] + m[1]).toLowerCase().includes(q)).map((m) => `<button data-do="put|${m[0]}" title="${m[1]}"><span class="mono">${m[0]}</span><span>${m[1]}</span></button>`).join('') || '<div class="mu sm" style="padding:8px">没有符合条件的指标</div>'; };
+const colBtn = (c) => `<button data-do="put|${c.n}" title="${c.t}${c.u ? `（${c.u}）` : ''} · ${c.ty}"><span class="mono">${c.n}</span><span>${c.t}</span></button>`;
+function schema() {
+  if (isProm(E)) return `<input class="input" data-mq value="${esc(S.mq || '')}" placeholder="搜索指标" aria-label="搜索指标"><div class="fl" id="ml">${metrics()}</div>`;
+  if (E.src === 'own') { const t = tablesOf(E.db)[0]; return `<select class="input" data-db aria-label="数据源">${sources().map((s) => `<option ${s.name === E.db ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>${t ? `<div class="vn"><span class="mono">${t[0]}</span><span>${t[1].t}</span></div><div class="fl">${t[1].cols.map(colBtn).join('')}</div>` : '<div class="vn">没有可用的表</div>'}`; }
+  const v = curView(), opt = (k) => `<option value="${k}" ${k === v ? 'selected' : ''}>${VIEWS[k].t}</option>`;
+  return `<select class="input" data-sv aria-label="数据视图">${!me().plat ? readable().map(opt).join('') : ['平台视图', '企业视图'].map((g) => [g, readable().filter((k) => VIEWS[k].kind === g)]).filter(([, a]) => a.length).map(([g, a]) => `<optgroup label="${g}">${a.map(opt).join('')}</optgroup>`).join('')}</select><div class="vn"><span class="mono">${v}</span><a href="#/views/${v}" target="_blank" rel="noopener">预览数据</a></div>
+    <div class="fl">${VIEWS[v].cols.map((c) => c.n === 'tenant_uuid' && !isPlat(v) ? `<div class="lkd" title="系统自动过滤"><span class="mono">${c.n}</span>${ic('lock')}</div>` : colBtn(c)).join('')}</div>`;
+}
+function result() {
+  if (RAN.err) return `<div class="rs"><div class="al r" style="margin:12px">${ic('alert')}<span>${RAN.line ? `第 ${RAN.line} 行：` : ''}${esc(RAN.err)}</span></div></div>`;
+  const tabs = E.src === 'view' && RAN.refs.some((x) => !isPlat(x.view)), tab = tabs && S.rt || '结果', cols = RAN.cols, rows = RAN.rows.slice(0, 100), pg = 8, pages = Math.max(1, Math.ceil(rows.length / pg)), p = Math.min(S.op || 1, pages);
+  return `<div class="rs"><div class="rh">${tabs ? `<div class="seg">${['结果', '执行语句'].map((t) => `<button class="${t === tab ? 'on' : ''}" data-do="rt|${t}">${t}</button>`).join('')}</div>` : '<b>查询结果</b>'}${stale() ? tag('语句已修改，请重新运行', 'y') : ''}<span class="sp"></span><span class="mu sm nw">${RAN.rows.length > 100 ? '显示前 100 行' : `${RAN.rows.length} 行`} · ${(RAN.ms / 1000).toFixed(2)} 秒 · ${isProm(E) ? `查询时间 ${NOW}` : E.src === 'view' ? `数据截至 ${asOf().slice(5)}` : E.db}</span></div>
+    ${tab === '执行语句' ? `<pre class="code sent">${sentSQL(RAN.sql, RAN.refs)}</pre>` : !rows.length ? '<div class="empty" style="padding:28px">查询结果为空</div>'
+      : `<div class="sc"><table class="raw"><thead><tr>${cols.map((c) => { const t = E.cols[c.n]?.t || c.t || LABEL[c.n]; return `<th class="${c.ty === '数字' ? 'n' : ''}">${t ? `${esc(t)}<div class="mono">${esc(c.n)}</div>` : `<span class="mono">${esc(c.n)}</span>`}</th>`; }).join('')}</tr></thead><tbody>${rows.slice((p - 1) * pg, p * pg).map((r) => `<tr>${cols.map((c) => `<td class="${c.ty === '数字' ? 'n' : ''}">${cellT(c, r[c.n], r)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${pages > 1 ? `<div class="pg"><button data-do="op|${p - 1}" aria-label="上一页" ${p === 1 ? 'disabled' : ''}>‹</button><span>${p} / ${pages}</span><button data-do="op|${p + 1}" aria-label="下一页" ${p === pages ? 'disabled' : ''}>›</button></div>` : ''}`}</div>`;
+}
+/* 指标口径：只能是一个带汇总函数的表达式，算在数据集的结果上 */
+function metricOf(m) {
+  if (!m.t.trim()) return { err: '请填写指标名称' }; if (!m.x.trim()) return { err: isProm(E) ? '请填写 PromQL' : '例如 SUM(cost)', soft: 1 };
+  if (isProm(E)) { const p = runProm(m.x); return p.err ? p : { v: p.rows.length === 1 ? num(p.rows[0].value, m.u) : `${p.rows.length} 个对象` }; }
+  let q; try { q = parseSQL(`SELECT ${m.x} AS v FROM t`); } catch (e) { return { err: e.message }; } if (q.items.length > 1 || q.from[0].name !== 't' || q.where) return { err: '只能写一个表达式' }; if (!hasAgg(q.items[0].e)) return { err: '要用汇总函数，例如 SUM(cost)' };
+  const p = runSQL(`SELECT ${m.x} AS v FROM (${bodyOf(E)}) t`, undefined, 0, dbOf(E)); return p.err ? { err: p.err } : { v: num(p.rows[0]?.v, m.u) };
+}
+const metricT = (m) => { if (!isProm(E) && RAN?.err) return '—'; const r = metricOf(m); return r.err ? `<span class="${r.soft ? 'mu' : 'bad-t'}">${esc(r.err)}</span>` : `<b class="nw">${esc(r.v)}</b>`; };
+function below() {
+  const cols = RAN && !RAN.err ? RAN.cols : [], P = isProm(E);
+  const ms = `<div class="card" style="margin:0"><div class="ch"><h2>指标</h2><span class="sp"></span>${btn('添加指标', { i: 'plus', do: 'mAdd' })}</div><div class="cb"><div class="tw mini"><div class="sc"><table><thead><tr><th style="width:${P ? 34 : 24}%">名称</th>${P ? '' : '<th>表达式</th>'}<th style="width:84px">单位</th><th>${P ? '当前值' : '结果'}</th><th></th></tr></thead><tbody>${E.metrics.map((m, i) => `<tr><td><input class="input" data-m="${i}|t" value="${esc(m.t)}" aria-label="指标名称"></td>${P ? '' : `<td><input class="input mono" data-m="${i}|x" value="${esc(m.x)}" placeholder="SUM(cost)" aria-label="${esc(m.t)} 表达式"></td>`}<td><input class="input" data-m="${i}|u" value="${esc(m.u)}" aria-label="${esc(m.t)} 单位"></td><td id="mv${i}">${metricT(m)}</td><td class="ac">${P ? `<button class="lk pri" ${i === (S.mi || 0) ? 'disabled title="正在编辑"' : `data-do="mi|${i}"`}>编辑查询</button>` : ''}${E.metrics.length > 1 ? ib('x', '删除指标', 'mDel|' + i) : ''}</td></tr>`).join('')}</tbody></table></div></div></div></div>`;
+  return P ? ms : `<div class="ed">${ms}<div class="card" style="margin:0"><div class="ch"><h2>字段</h2></div><div class="cb">${cols.length ? `<div class="tw mini"><table><thead><tr><th>字段</th><th>类型</th><th>显示名称</th></tr></thead><tbody>${cols.map((c) => `<tr><td class="mono">${esc(c.n)}</td><td class="mu">${c.ty}</td><td><input class="input" data-c="${esc(c.n)}" value="${esc(E.cols[c.n]?.t ?? c.t ?? '')}" placeholder="${esc(c.n)}" aria-label="${esc(c.n)} 显示名称"></td></tr>`).join('')}</tbody></table></div>` : '<span class="mu">运行查询后显示</span>'}</div></div></div>`;
+}
+const KW = /(--[^\n]*)|('(?:[^']|'')*'?)|\b(SELECT|FROM|WHERE|GROUP|BY|HAVING|ORDER|LIMIT|AS|AND|OR|NOT|IN|IS|NULL|LIKE|BETWEEN|CASE|WHEN|THEN|ELSE|END|JOIN|LEFT|INNER|ON|WITH|DISTINCT|ASC|DESC|INTERVAL|DAY|MONTH|WEEK)\b|\b([A-Za-z_]+)(?=\()|(\b\d+(?:\.\d+)?\b)/gi;
+const KP = /(#[^\n]*)|("[^"]*"?)|\b(by|without|on|ignoring|group_left|group_right|and|or|unless|bool|offset)\b|\b([a-z_]+)(?=\s*\((?!\s*service|\s*node))|(\b\d+(?:\.\d+)?[smhdw]?\b)/gi;
+const paint = (s) => { let h = '', i = 0; for (const m of s.matchAll(isProm(E) ? KP : KW)) { h += esc(s.slice(i, m.index)) + `<i class="${m[1] ? 'c' : m[2] ? 's' : m[3] ? 'k' : m[4] ? 'f' : 'n'}">${esc(m[0])}</i>`; i = m.index + m[0].length; } return h + esc(s.slice(i)) + '\n'; };
+const paintSql = () => { const h = document.getElementById('hl'); if (!h) return; h.innerHTML = paint(cur()); document.getElementById('ln').innerHTML = cur().split('\n').map((_, i) => `<span class="${RAN?.err && !stale() && RAN.line === i + 1 ? 'e' : ''}">${i + 1}</span>`).join(''); };
+const redrawSql = (whole) => { document.getElementById('res').innerHTML = result(); if (whole) document.getElementById('below').innerHTML = below(); paintSql(); };
+const redrawMs = () => E.metrics.forEach((m, i) => { const x = document.getElementById('mv' + i); if (x) x.innerHTML = metricT(m); });
+function problem() {
+  if (!E.name.trim()) return '请填写名称'; if (DATASETS.some((d) => d.co === co() && d.id !== E.id && d.name === E.name.trim())) return '名称已存在';
+  if (stale()) { exec1(); redrawSql(1); } if (!isProm(E) && RAN.err) return RAN.line ? `第 ${RAN.line} 行：${RAN.err}` : RAN.err;
+  const bad = E.metrics.map((m) => [m, metricOf(m)]).find(([, r]) => r.err); return bad ? `指标「${bad[0].t || '未命名'}」：${bad[1].err}` : '';
+}
+/* 公开的范围变大时说清楚会露出什么 */
+const widen = () => E.vis === '公开' && E.src === 'view' && (!E.id || dsOf(E.id).vis !== '公开');
+
+/* ---------------- 数据源 ---------------- */
+const needRole = (t) => me().edit ? '' : locked(t, '#/boards', '没有「报表配置」角色，请联系企业管理员开通');
+const PAGES = {
+  boards: (id) => id ? boardPage(id) : head('看板', btn('新建看板', { k: 'p', i: 'plus', do: 'open|board' }))
+    + bar({ q: '搜索看板', seg: { k: 'grp', o: ['全部', '我负责的'] } })
+    + table({ rows: myBoards().filter((b) => S.f.grp !== '我负责的' || b.by === me().name), find: (r) => r.name + r.by, empty: '暂无看板', first: btn('新建看板', { k: 'p', do: 'open|board' }), on: (r) => 'go|#/boards/' + r.id, cols: [
+      { t: '看板', r: (r) => `<b>${esc(r.name)}</b> ${r.preset ? tag('内置') : r.draft ? tag('草稿') : ''}` }, field('负责人', 'by'), field('更新时间', 'at', { g: 1 }), { t: '操作', c: 'ac', r: (r) => acts([{ t: '查看', do: 'go|#/boards/' + r.id }], boardMenu(r)) }] }),
+  datasets: (id, act) => id === 'new' || act === 'edit' ? editor(id) : id ? dataPage(id) : head('数据集', newData({ i: 'plus' }))
+    + bar({ q: '搜索数据集', sel: [{ k: 'from', t: '全部数据来源', o: ['数据视图', '自有数据源', ...only('监控指标')] }, { k: 'vis', t: '全部可见范围', o: ['公开', '私有'] }] })
+    + table({ rows: myData().map((d) => ({ ...d, from: { view: '数据视图', own: '自有数据源', prom: '监控指标' }[d.src] })), find: (r) => r.name + r.by, empty: '暂无数据集', first: me().edit ? newData() : '', on: (r) => 'go|#/datasets/' + r.id, cols: [
+      { t: '数据集', r: (r) => `<b>${esc(r.name)}</b> ${r.preset ? tag('内置') : ''}` }, { t: '数据来源', r: (r) => `<span class="nw">${esc(fromT(r))}</span>` }, { t: '可见范围', r: visTag }, field('创建人', 'by'), field('更新时间', 'at', { g: 1 }),
+      { t: '操作', c: 'ac', r: (r) => acts([{ t: '编辑', do: `go|#/datasets/${r.id}/edit`, off: dsWhy(r) }], dataMenu(r)) }] }),
+  views: (id) => needRole('数据视图') || (id ? viewPage(id) : head('数据视图') + bar({ q: '搜索数据视图、字段', sel: only({ k: 'kind', t: '全部类型', o: ['企业视图', '平台视图'] }) })
+    + table({ rows: viewList(), find: (r) => r.t + r.id + r.cols.map((c) => c.n + c.t).join(' '), empty: '暂无数据视图', on: (r) => 'go|#/views/' + r.id, cols: [
+      { t: '数据视图', r: (r) => nm(r.t, r.id, 1) }, ...only(field('类型', 'kind')), field('内容', 'd'), { t: '数据权限', r: (r) => lvT(levelOf(r.id)) }, { t: '数据截至', r: () => `<span class="mu nw">${asOf()}</span>` },
+      { t: '操作', c: 'ac', r: (r) => acts([{ t: '预览', do: 'go|#/views/' + r.id, off: canView(r.id) ? '' : '没有数据权限' }, { t: '新建数据集', ...useBtn(r.id) }]) }] })),
+  sources: () => needRole('数据源') || head('数据源', btn('新建数据源', { k: 'p', i: 'plus', do: 'open|source' }))
+    + table({ rows: sources(), empty: '暂无数据源', first: btn('新建数据源', { k: 'p', do: 'open|source' }), on: (r) => 'open|source|' + r.name, cols: [
+      { t: '数据源', r: (r) => `<b>${esc(r.name)}</b>` }, field('类型', 'type'), { t: '地址', r: (r) => `<span class="mono">${esc(r.host)}</span>` }, { t: '状态', r: (r) => tag(r.status, r.status === '正常' ? 'g' : 'r') }, field('更新时间', 'at', { g: 1 }),
+      { t: '操作', c: 'ac', r: (r) => acts([{ t: '编辑', do: 'open|source|' + r.name }, { t: '测试连接', do: 'ok|连接正常' }], [{ t: '删除', red: 1, do: 'open|delS|' + r.name }]) }] }),
+};
+
+/* ---------------- 用户中心里已有的授权页面，这里只照样画出来 ---------------- */
+const dataT = (v) => VIEWS[v]?.t || dsOf(v)?.name || v, typeT = (v) => VIEWS[v] ? '数据视图' : '报表数据集', fromApp = (v) => VIEWS[v] ? '数据平台' : '报表平台', dataId = (v) => VIEWS[v] ? v : idOf(v);
+const ucPage = () => head('数据') + bar({ q: '搜索数据名称或 Id', sel: [{ k: 'type', t: '全部数据类型', o: ['数据视图', '报表数据集'] }] })
+  + table({ rows: Object.keys(GRANTS[co()]).map((id) => ({ id, t: dataT(id), type: typeT(id) })), empty: '没有匹配的数据', on: (r) => 'open|acl|' + r.id, cols: [{ t: '数据', r: (r) => nm(r.t, dataId(r.id), 1) }, { t: '类型', r: (r) => `<span class="nw">${r.type}</span> <span class="mu sm nw">${fromApp(r.id)}</span>` }, { t: 'Owner', r: (r) => ownersOf(r.id) }, { t: '授权', r: (r) => { const g = grants(r.id), d = g.filter((x) => x.dept).length; return `<span class="mu nw">${g.length - d} 个人 · ${d} 个组织</span>`; } }] });
+const mini = (cols, rows, foot = '') => `<div class="tw mini"><table><thead><tr>${cols.map((c) => `<th class="${c.c || ''}">${c.t}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${cols.map((c) => `<td class="${c.c || ''}">${c.r(r)}</td>`).join('')}</tr>`).join('')}</tbody></table>${foot}</div>`;
+function aclView(v) {
+  const g = grants(v), own = levelOf(v) === 'Owner', all = Object.keys(staff()).filter((n) => levelOf(v, n));
+  return drawer(dataT(v), `<div class="fm">${kv([['数据', `<span class="mono">${dataId(v)}</span>`], ['类型', `${typeT(v)} · ${fromApp(v)}`], ['我的权限', lvT(levelOf(v))]])}
+    ${own ? '' : `<div class="al b" style="margin:0">${ic('alert')}<span>只有 Owner 可以修改这条数据的授权</span></div>`}
+    <div class="row"><b>授权</b><span class="mu sm">${g.length} 条</span><span class="sp"></span>${own ? btn('添加授权', { k: 'p', i: 'plus', do: 'open|grant|' + v }) : ''}</div>
+    ${mini([{ t: '对象', r: (x) => `<span class="row">${ic(x.dept ? 'building' : 'user')}<b>${x.who}</b>${x.dept ? '<span class="mu sm">含下级</span>' : ''}</span>` }, { t: '权限', r: (x) => lvT(x.lv) }, { t: '来源', r: (x) => `<span class="mu sm">${x.by ? `${x.by} · ${x.at}` : `接口写入 · ${fromApp(v)}`}</span>` }, { t: '', c: 'ac', r: (x) => own && !(x.lv === 'Owner' && ownersOf(v) === x.who) ? `<button class="lk pri" data-do="ungrant|${v}|${x.who}">移除</button>` : '' }], g)}
+    <div class="row"><b>实际可访问的人</b><span class="mu sm">${all.length} 人</span></div>
+    ${mini([{ t: '人', r: (n) => nm(n, staff()[n]) }, { t: '权限', r: (n) => lvT(levelOf(v, n)) }, { t: '来源', r: (n) => `<span class="mu sm">${g.filter((x) => x.who === n || x.dept && x.who === staff()[n]).map((x) => x.dept ? `部门：${x.who}` : '直接授权').join('、')}</span>` }], all)}</div>`, btn('关闭', { do: 'close' }));
+}
+
+/* ---------------- 抽屉、弹窗 ---------------- */
+let C1 = null, C1B = '';
+const opts = (a, v) => a.map((x) => { const [k, t] = [].concat(x); return `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(t ?? k)}</option>`; }).join('');
+const usable = () => myDataAll().filter(dsRead), myDataAll = () => DATASETS.filter((d) => d.co === co());
+const fixChart = () => { const d = dsOf(C1.ds), dims = dimsOf(d), time = dims.find((x) => x.n === '时间' || x.ty === '日期')?.n; if (!dims.some((x) => x.n === C1.dim) || C1.type === '折线图' && isProm(d)) C1.dim = C1.type === '折线图' && time ? time : dims.find((x) => x.n !== time)?.n || time || ''; if (isProm(d) && C1.type !== '折线图' && C1.dim === '时间') C1.dim = dims[1].n; C1.ms = C1.ms.filter((m) => d.metrics.some((x) => x.id === m)); if (!C1.ms.length) C1.ms = [d.metrics[0].id]; if (C1.type !== '表格' || isProm(d)) C1.ms = C1.ms.slice(0, 1); };
+const chartForm = () => { const d = dsOf(C1.ds), dims = dimsOf(d).filter((x) => !isProm(d) || (C1.type === '折线图') === (x.n === '时间')); return `<div class="fm">${fi('标题', `<input class="input" data-ch="t" value="${esc(C1.t)}" placeholder="例如：部门费用">`, { req: 1 })}
+    <div class="f2">${fi('数据集', `<select class="input" data-ch="ds">${opts(usable().map((x) => [x.id, x.name]), C1.ds)}</select>`, { req: 1 })}${fi('图表类型', `<select class="input" data-ch="type">${opts(['折线图', '条形图', '表格'], C1.type)}</select>`)}</div>
+    <div class="f2">${fi('维度', `<select class="input" data-ch="dim">${opts(dims.map((x) => [x.n, x.t]), C1.dim)}</select>`)}${C1.type === '表格' && !isProm(d) ? fi('指标', `<div class="cks" style="padding-top:5px">${d.metrics.map((m) => `<label><input type="checkbox" data-chm="${m.id}" ${C1.ms.includes(m.id) ? 'checked' : ''}>${esc(m.t)}</label>`).join('')}</div>`) : fi('指标', `<select class="input" data-ch="m">${opts(d.metrics.map((m) => [m.id, m.t]), C1.ms[0])}</select>`)}</div>
+    <div class="card"><div class="ch"><h3>预览</h3></div><div class="cb">${chartBody(C1, 'new', 200)}</div></div></div>`; };
+const OV = {
+  board: () => modal('新建看板', fi('名称', '<input class="input" id="bn" placeholder="例如：部门费用">', { req: 1 }), btn('取消', { do: 'close' }) + btn('创建', { k: 'p', do: 'newB' })),
+  delB: (id) => modal('删除看板', `<p>删除「${esc(BOARDS.find((b) => b.id === id).name)}」？</p><p class="mu">删除后不能恢复。</p>`, btn('取消', { do: 'close' }) + btn('删除', { k: 'd', do: 'delB|' + id })),
+  unpub: (id) => modal('取消发布', `<p>取消发布「${esc(BOARDS.find((b) => b.id === id).name)}」？</p><p class="mu">取消后只有负责人能看到。</p>`, btn('取消', { do: 'close' }) + btn('取消发布', { k: 'p', do: 'unpubB|' + id })),
+  pub: (id) => { const a = BOARDS.find((b) => b.id === id).charts.filter((c) => dsOf(c.ds)?.vis === '私有'); return modal('发布看板', `<p>发布后，本企业的所有人都能打开这个看板。</p><p class="mu">以下图表用了私有数据集，没有数据权限的人看不到图里的数据：${a.map((c) => `「${esc(c.t)}」`).join('、')}</p>`, btn('取消', { do: 'close' }) + btn('发布', { k: 'p', do: 'pubB|' + id + '|1' })); },
+  chart: (a) => { const [b, c] = split(a), B = BOARDS.find((x) => x.id === b); C1B = b; const old = c && B.charts.find((x) => x.id === c), first = usable()[0]; if (!first) return modal('添加图表', '<p>没有可用的数据集</p>', btn('关闭', { do: 'close' })); C1 = old ? JSON.parse(JSON.stringify(old)) : { id: '', t: '', type: '折线图', ds: first.id, dim: '', ms: [], w: 3 }; fixChart(); return drawer(old ? '编辑图表' : '添加图表', `<div id="cf">${chartForm()}</div>`, btn('取消', { do: 'close' }) + btn('保存', { k: 'p', do: 'saveC' })); },
+  delD: (id) => { const d = dsOf(id), n = usedBy(d); return modal('删除数据集', `<p>删除「${esc(d.name)}」？</p><p class="mu">${n ? `${n} 张图表正在使用，删除后不再显示数据。` : '没有图表使用这个数据集。'}删除后不能恢复。</p>`, btn('取消', { do: 'close' }) + btn('删除', { k: 'd', do: 'delD|' + id })); },
+  widen: () => { const cols = RAN.cols.filter((c) => c.ty !== '日期' && c.n !== 'tenant_uuid').map((c) => E.cols[c.n]?.t || c.t || c.n); return modal('公开数据集', `<p>公开后，${esc(co())}的所有人都能看到这个数据集的数据，包括：${esc(cols.join('、'))}。</p>${RAN.refs.some((r) => isPlat(r.view)) ? '<p>其中有其他企业的用量。</p>' : ''}${E.id ? '<p class="mu">现有的授权将清除。</p>' : ''}`, btn('取消', { do: 'close' }) + btn('公开并保存', { k: 'p', do: 'keepD' })); },
+  source: (n) => { const s = SOURCES[co()].find((x) => x.name === n); return drawer(s ? '编辑数据源' : '新建数据源', `<div class="fm">${fi('名称', `<input class="input" id="sn" value="${esc(s?.name || '')}">`, { req: 1 })}${fi('类型', `<select class="input" id="st" ${s ? 'disabled' : ''}>${opts(['PostgreSQL', 'Doris', 'StarRocks', 'Prometheus'], s?.type)}</select>`, { req: 1 })}<div class="f2">${fi('主机', `<input class="input mono" id="sh" value="${esc(s?.host || '')}" placeholder="db.example.com">`, { req: 1 })}${fi('端口', `<input class="input mono" value="5432">`, { req: 1 })}</div>${fi('数据库', `<input class="input mono" value="${esc(s?.db || '')}">`, { req: 1 })}<div class="f2">${fi('账号', `<input class="input mono" value="${s ? 'report_ro' : ''}">`, { req: 1, he: '使用只读账号' })}${fi('密码', `<input class="input" type="password" placeholder="${s ? '不修改请留空' : ''}">`, { req: !s })}</div></div>`, btn('取消', { do: 'close' }) + btn('测试连接', { do: 'testS' }) + btn('保存', { k: 'p', do: 'saveS|' + (n || '') })); },
+  delS: (n) => { const k = DATASETS.filter((d) => d.co === co() && d.db === n).length; return modal('删除数据源', `<p>删除「${esc(n)}」？</p><p class="mu">${k ? `${k} 个数据集正在使用，删除后取不到数据。` : '没有数据集使用这个数据源。'}</p>`, btn('取消', { do: 'close' }) + btn('删除', { k: 'd', do: 'delS|' + n })); },
+  acl: (v) => aclView(v),
+  grant: (v) => modal(`添加授权 · ${dataT(v)}`, `<div class="fm">${fi('权限', `<div class="cks">${RANK.map((l, i) => `<label><input type="radio" name="glv" value="${l}" ${i ? '' : 'checked'}>${l}</label>`).join('')}</div>`, { he: '授予 Owner 后，对方也能管理这条数据的授权' })}${fi('授权给', `<select class="input" id="gwho"><optgroup label="组织">${org().map((x) => `<option value="d:${x}">${x}（含下级）</option>`).join('')}</optgroup><optgroup label="人员">${Object.entries(staff()).map(([n, d]) => `<option value="u:${n}">${n} · ${d}</option>`).join('')}</optgroup></select>`, { req: 1 })}</div>`, btn('取消', { do: 'open|acl|' + v }) + btn('授权', { k: 'p', do: 'grant|' + v })),
+};
+
+/* ---------------- 评审用：方案说明、本页说明 ---------------- */
+const gt = (h, rows) => `<div class="tw"><div class="sc"><table><thead><tr>${h.map((x) => `<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`;
+const ext = (u, t) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
+const guide = () => `<div class="gd"><h1>报表平台 页面原型</h1><p>企业和平台用同一套页面，规则和${ext('business-alerts.html#/guide', '监控告警')}一样：能做什么由角色决定，能看哪些数据由数据权限决定。2026-12-31，待评审。右下角可以切换人员和数据情形。</p>
+  <h2>页面</h2>${gt(['页面', '报表配置', '平台报表配置多出来的', '没有角色的人'], [
+    ['<a href="#/boards">看板</a>', '看本企业已发布的看板；建自己的，也能改别人的', '—', '看已发布的看板；建自己的'],
+    ['<a href="#/datasets">数据集</a>', '用数据视图或自己的数据源建数据集', '用监控指标（PromQL）、平台视图建数据集', '只能看，不能建、不能改'],
+    ['<a href="#/views">数据视图</a>', '看字段、预览数据、从视图新建数据集', '多出平台视图，预览时可以选企业', '没有这个菜单'],
+    ['<a href="#/sources">数据源</a>', '添加企业自己的库', '—', '没有这个菜单'],
+    ['<a href="#/uc">授权</a>', '用户中心里已有的页面，照样画出来方便走流程', '—', '—'],
+  ])}
+  <p style="margin-top:10px">「平台报表配置」只有平台企业能分配，别的企业在用户中心里看不到它。</p>
+  <h2>三种数据来源</h2>${gt(['', '数据视图', '自有数据源', '监控指标'], [
+    ['数据在哪', '分析库，所有企业共用', '企业自己的库', 'Prometheus'], ['怎么写', 'SQL', 'SQL', 'PromQL'],
+    ['企业条件', '企业视图自动加上，平台视图不加', '不加，库本来就是这家企业的', '不加，里面只有服务和机器'], ['谁能用来建数据集', '「报表配置」+ 这张视图的数据权限；平台视图还要是「平台报表配置」', '「报表配置」', '「平台报表配置」'],
+  ])}
+  <p style="margin-top:10px">一个数据集只用一种来源，不能把数据视图和自己的库写在同一条 SQL 里。数据视图和监控告警里的是同一份，在用户中心授权一次，两边都能用。</p>
+  <h2>谁能看到图</h2><p>建数据集看视图的权限，看图只看数据集的权限。这样财务可以把明细整理成「各部门费用」给大家看，不用把明细授权给所有人。</p>${gt(['数据集', '谁能看', '怎么设'], [
+    ['私有（默认）', '在用户中心授权的人和部门。创建人是 Owner', '数据集的「…」→「管理授权」'], ['本企业公开', '本企业所有人', '只有 Owner 能改成公开；提示会露出哪些字段，确认后生效'],
+  ])}
+  <p style="margin-top:10px">看板发布以后，本企业的人都能打开。里面有私有数据集的图，没有权限的人看到「没有数据权限，请联系 xx 授权」，其他图照常显示。用宋词打开<a href="#/boards/b1">这个看板</a>可以看到。</p>
+  ${gt(['权限变了', '结果'], [['视图的权限被收回', '他建好的数据集和看板照常取数，但他不能再改这个数据集'], ['数据集的授权被收回', '他马上看不到用这个数据集的图'], ['数据集从公开改成私有', '只剩改的人能看，他是 Owner，其他人重新授权']])}
+  <h2>怎么保证只取到本企业的数</h2><p>打开看板时，每张图取一次数，分四步：</p>${gt(['', '做什么', '例子'], [
+    ['1', '从登录信息里取企业，不接受页面传来的企业编号', '宋词登录，企业是北辰制造'], ['2', '在本企业里找看板和数据集，别家的一律「不存在」', '打开别家看板的地址，提示看板不存在'],
+    ['3', '判断数据集的权限', '「人员费用」是私有的，宋词没有授权，到这里为止，不会去查库'], ['4', '把数据集里的每张企业视图换成「只有本企业的行」，再套上图表的维度和指标去查', '见下面'],
+  ])}
+  <pre class="code" style="margin-top:12px"><i>-- 图表「部门费用」：按部门合计</i>
+SELECT dept_name, SUM(cost)
+FROM (
+  <i>-- 数据集「模型用量」</i>
+  SELECT biz_date, model, dept_name, cost
+  <i>-- 系统加上的企业条件，看得到、去不掉</i>
+  FROM <mark>(SELECT * FROM dws_model_usage_day WHERE tenant_uuid = '北辰制造的编号')</mark> t
+) d
+<i>-- 看板上选的时间</i>
+WHERE biz_date &gt;= '2026-12-01'
+GROUP BY dept_name</pre>
+  <p style="margin-top:10px">条件在最里层，数据集的 SQL、指标表达式怎么写，都只能在本企业的行里算。取数结果的缓存按「企业 + 数据集」分开存，不会串。</p>
+  <h2>和现在比，改了什么</h2>${gt(['现在', '改成', '原因'], [
+    ['「报表管理员」一个角色', '「报表配置」「平台报表配置」两个', '和监控告警一致'], ['数据源里有「平台数据」，每家企业一个账号、一份数据', '去掉，用数据视图', '所有企业共用一张视图，靠企业条件分开'], ['数据源里有「平台监控」', '去掉，有「平台报表配置」角色直接写 PromQL', '只有平台能用，不需要登记成数据源'],
+    ['建数据集时选一张表', '写 SQL。选了视图会先生成一条，不改也能用', '可以关联、筛选，和建告警的写法一样'], ['报表管理员没有数据权限也能改数据集', '要有用到的视图的权限', '改 SQL 就能看到数据，两样分不开'],
+  ])}
+  <h2>评审工具里的人员</h2>${gt(['人员', '角色', '数据权限'], [
+    ['北辰制造 顾然', '报表配置', '「模型用量日汇总」只读；数据集「失败的调用」只读，能看不能改'], ['北辰制造 林溪', '报表配置', '两张企业视图的 Owner；「人员费用」「失败的调用」的 Owner'], ['北辰制造 秦川', '报表配置', '没有视图权限，只能用订单库建数据集；「人员费用」授权给了财务部，看得到图'], ['北辰制造 宋词', '没有', '看得到公开数据集的图，有一个自己的草稿'],
+    ['平台企业 陈默', '平台报表配置', '三张视图的 Owner'], ['平台企业 何川', '平台报表配置', '没有视图权限，只能用监控指标建数据集'], ['平台企业 苏禾', '报表配置', '「模型用量日汇总」只读；「各企业用量」授权给了财务部，看得到图，看不到平台视图'],
+  ])}
+  <h2>没有放进来的</h2>${gt(['内容', '原因'], [
+    ['看板拖动排版、筛选条件、收藏、导出', '和现在一样，不受这次影响'], ['更多图表类型', '现在有的照旧，这里只画三种'], ['企业自己的 Prometheus', '照旧能加，建数据集时填 PromQL，和平台的监控指标是两回事'], ['密钥审计、运营审计、日志查询审计、企业资源用量', '以后做。先由数据平台把这些记录发布成平台视图，再装成内置看板'],
+  ])}</div>`;
+const NOTES = {
+  boards: ['草稿只有负责人看得到', '没有角色的人也能新建看板，用看得到的数据集', '「内置」的看板随版本更新，不能改，可以复制'],
+  board: ['图上的锁表示没有这个数据集的权限，写明找谁授权', '「…」里的「查看数据集」只有看得到数据集的人才有', '已发布的看板，改了大家马上看到'],
+  datasets: ['私有的数据集看得到名称，方便找人申请；带锁的是自己没有权限的', '「编辑」置灰时，鼠标移上去看原因', '「监控指标」筛选只有平台报表配置才有'],
+  edit: ['选了视图会先生成一条 SQL；已经改过的，切换视图不会覆盖', '「执行语句」是实际发给分析库的，能看到系统加上的企业条件', '指标是一个带汇总函数的表达式，在查询结果上再算；看板上的数都用这个口径', '私有改成公开，保存时提示会露出哪些字段', '创建以后不能换数据来源'],
+  views: ['和监控告警里的「数据视图」是同一个页面、同一份授权', '没有数据权限的，看得到名称和字段，不能预览'],
+  sources: ['只列本企业自己的库。平台企业这里是空的：平台的数据在「数据视图」，监控指标直接写 PromQL', '不能填平台内网的地址'],
+  uc: ['这一页属于用户中心，已经有了，这里多出「报表数据集」一类', '只有私有数据集在这里；公开的不用授权'],
+};
+
+/* ---------------- 外框 ---------------- */
+const MENU = () => [['boards', '看板', 'chart'], ['datasets', '数据集', 'table'], ...(me().edit ? [['views', '数据视图', 'database'], ['sources', '数据源', 'box']] : [])];
+const UC_MENU = [['roles', '角色', 'user'], ['positions', '岗位', 'layers'], ['uc', '数据', 'database'], ['grants', '授权', 'lock']];
+const APPS = [['智能平台', 'zap'], ['AI TeamFlow', 'flow'], ['报表平台', 'chart'], ['监控告警', 'bell'], ['消息服务', 'chat'], ['用户中心', 'user'], ['代码仓库', 'git']];
+const parse = () => { const [m, id, act] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent); return m === 'guide' ? { m } : m === 'uc' ? { m, id } : { m: PAGES[m] ? m : 'boards', id, act }; };
+let LAST = '';
+function render() {
+  const r = parse(); DRAW = null;
+  const ed = r.m === 'datasets' && (r.id === 'new' || r.act === 'edit'), key = [r.m, r.id, r.act].join('/'); if (key !== LAST) { S.q = ''; S.f = {}; S.page = 1; S.op = 1; S.vt = S.rt = S.mq = ''; S.day = undefined; if (!ed) EID = ''; LAST = key; }
+  const app = document.getElementById('app');
+  if (r.m === 'guide') { document.title = '报表平台 页面原型'; app.innerHTML = guide(); return; }
+  const uc = r.m === 'uc', menu = uc ? UC_MENU : MENU(), body = uc ? ucPage() : PAGES[r.m](r.id, r.act);
+  document.title = uc ? '用户中心' : '报表平台';
+  app.innerHTML = `<header class="top"><a class="brand" href="#/${uc ? 'uc' : 'boards'}"><span class="logo">${ic(uc ? 'user' : 'chart')}</span>${uc ? '用户中心' : '报表平台'}</a><div class="tr"><span class="mu sm">${co()}</span>${ib('waffle', '切换应用', 'apps')}<button class="ava" aria-label="账号" data-do="me">${me().name[0]}</button></div></header>
+  <div class="body"><aside class="sider ${S.fold ? 'min' : ''}"><nav aria-label="菜单">${menu.map(([k, t, i]) => `<a ${uc && k !== 'uc' ? `data-do="toast|打开${t}"` : `href="#/${k}"`} class="${k === r.m ? 'on' : ''}" title="${t}">${ic(i)}<span>${t}</span></a>`).join('')}</nav><a class="fold" data-do="fold">${ic(S.fold ? 'right' : 'left')}<span>收起</span></a></aside><main class="main"><div class="page">${body}</div></main></div>
+  <div class="rv" aria-label="评审工具"><span>评审</span><select data-role aria-label="角色">${[HOME, PLAT].map((c) => `<optgroup label="${c}">${Object.entries(ROLES).filter(([, x]) => x.co === c).map(([k, x]) => `<option value="${k}" ${R.role === k ? 'selected' : ''}>${x.name}：${x.t}</option>`).join('')}</optgroup>`).join('')}</select><select data-review aria-label="数据情形">${[['normal', '正常数据'], ['big', '10 倍数据'], ['empty', '空'], ['error', '加载失败'], ['late', '数据未更新'], ['free', '未设置单价']].map(([k, t]) => `<option value="${k}" ${R.data === k ? 'selected' : ''}>${t}</option>`).join('')}</select><button data-do="note">本页说明</button><button data-do="go|#/guide">方案说明</button></div>
+  ${R.note ? `<div class="nt"><h3>本页说明</h3><ul>${(NOTES[ed ? 'edit' : r.m === 'boards' && r.id ? 'board' : r.m] || []).map((x) => `<li>${x}</li>`).join('')}</ul></div>` : ''}`;
+  drawCharts(); paintSql();
+  if (uc && r.id && grants(r.id).length && !layer.innerHTML) DO.open('acl|' + r.id);
+}
+const layer = document.createElement('div'), popL = document.createElement('div'), toastL = document.createElement('div');
+document.body.append(layer, popL, toastL);
+const toast = (t, bad) => { toastL.innerHTML = `<div class="toast ${bad ? 'bad' : ''}" role="status">${ic(bad ? 'alert' : 'check')}${esc(t)}</div>`; clearTimeout(toast.t); toast.t = setTimeout(() => { toastL.innerHTML = ''; }, bad ? 3200 : 1800); };
+const pop = (el, html) => { const b = el.getBoundingClientRect(); popL.innerHTML = `<div class="pop" role="menu">${html}</div>`; const p = popL.firstChild; p.style.top = Math.min(b.bottom + 4, innerHeight - p.offsetHeight - 8) + 'px'; p.style.left = Math.max(8, Math.min(b.right - p.offsetWidth, innerWidth - p.offsetWidth - 8)) + 'px'; };
+const split = (s) => { const i = s.indexOf('|'); return i < 0 ? [s, ''] : [s.slice(0, i), s.slice(i + 1)]; };
+const insertAt = (el, t) => { const a = el.selectionStart ?? el.value.length, b = el.selectionEnd ?? a, sp = a && /[\w)]/.test(el.value[a - 1]) ? ' ' : ''; el.value = el.value.slice(0, a) + sp + t + el.value.slice(b); el.focus(); el.setSelectionRange(a + sp.length + t.length, a + sp.length + t.length); el.dispatchEvent(new Event('input', { bubbles: true })); };
+const go = (h) => { layer.innerHTML = ''; if (location.hash === h) render(); else location.hash = h; }, TODAY10 = '2026-12-30', uid = (p) => p + Math.random().toString(36).slice(2, 9);
+/* 平台内网的地址不能当数据源 */
+const inner = (h) => /^(localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)|\.(svc|cluster\.local|internal)$|^[^.]+$/i.test(h.trim());
+const DO = {
+  go: (a) => { layer.innerHTML = ''; location.hash = a; },
+  open: (a) => { const [n, arg] = split(a); layer.innerHTML = OV[n](arg); drawCharts(); layer.querySelector('.ob input:not([disabled])')?.focus({ preventScroll: true }); },
+  close: () => { layer.innerHTML = ''; }, ok: (a) => { layer.innerHTML = ''; toast(a); }, toast: (a) => toast(a),
+  fold: () => { S.fold = !S.fold; render(); }, note: () => { R.note = !R.note; render(); },
+  menu: (a, el) => pop(el, JSON.parse(a).map((m, i) => `${m.red && i ? '<hr>' : ''}<button class="${m.red ? 'red' : ''}" data-do="${esc(m.do)}">${esc(m.t)}</button>`).join('')),
+  apps: (a, el) => pop(el, `<div class="tiles">${[...APPS, ...only(['运营中心', 'building'])].map(([t, i]) => `<a class="${t === '报表平台' ? 'on' : ''}" data-do="${t === '报表平台' ? 'go|#/boards' : t === '用户中心' ? 'go|#/uc' : t === '监控告警' ? 'alerts' : `toast|打开${t}`}"><span class="logo">${ic(i)}</span>${t}</a>`).join('')}</div>`),
+  alerts: () => { location.href = `business-alerts.html?as=${R.role}`; },
+  me: (a, el) => pop(el, `<button disabled>${me().name}</button><hr><button data-do="toast|打开个人中心">${ic('user')}个人中心</button><button data-do="toast|已退出">${ic('logout')}退出登录</button>`),
+  /* 看板 */
+  newB: () => { const n = document.getElementById('bn').value.trim(); if (!n) return toast('请填写名称', 1); const b = { co: co(), id: uid('n'), name: n, by: me().name, at: TODAY10, draft: 1, charts: [] }; BOARDS = [b, ...BOARDS]; go('#/boards/' + b.id); },
+  copyB: (id) => { const b = BOARDS.find((x) => x.id === id), n = { ...JSON.parse(JSON.stringify(b)), id: uid('n'), name: b.name + ' 副本', by: me().name, at: TODAY10, draft: 1, preset: undefined }; BOARDS = [n, ...BOARDS]; go('#/boards/' + n.id); toast('已复制为草稿'); },
+  pubB: (a) => { const [id, sure] = split(a), b = BOARDS.find((x) => x.id === id); if (!b.charts.length) return toast('请先添加图表', 1); if (!sure && b.charts.some((c) => dsOf(c.ds)?.vis === '私有')) return DO.open('pub|' + id); b.draft = 0; b.at = TODAY10; layer.innerHTML = ''; render(); toast('已发布'); },
+  unpubB: (id) => { const b = BOARDS.find((x) => x.id === id); b.draft = 1; if (b.by === me().name) go('#/boards/' + id); else go('#/boards'); toast('已取消发布'); },
+  delB: (id) => { BOARDS = BOARDS.filter((b) => b.id !== id); go('#/boards'); toast('已删除'); },
+  delC: (a) => { const [b, c] = split(a), B = BOARDS.find((x) => x.id === b); B.charts = B.charts.filter((x) => x.id !== c); render(); toast('已删除'); },
+  saveC: () => { if (!C1.t.trim()) return toast('请填写标题', 1); if (!C1.ms.length) return toast('请选择指标', 1); const B = BOARDS.find((x) => x.id === C1B); if (C1.type === '折线图' && C1.w < 3) C1.w = 3; if (C1.id) B.charts = B.charts.map((x) => x.id === C1.id ? C1 : x); else B.charts.push({ ...C1, id: uid('k') }); B.at = TODAY10; layer.innerHTML = ''; render(); toast('已保存'); },
+  /* 数据集 */
+  from: (v) => { FROM = v; EID = ''; go('#/datasets/new'); }, vt: (t) => { S.vt = t; S.page = 1; render(); }, rt: (t) => { S.rt = t; redrawSql(); }, op: (a) => { S.op = +a; redrawSql(); },
+  runSql: () => { exec1(); S.op = 1; redrawSql(1); }, put: (n) => insertAt(document.getElementById('sql'), n),
+  src: (k) => { Object.assign(E, fresh(k)); S.sv = ''; S.mi = 0; S.rt = ''; exec1(); render(); }, vis: (v) => { E.vis = v; render(); },
+  mAdd: () => { E.metrics.push({ id: uid('m'), t: '', u: '', x: '' }); if (isProm(E)) { S.mi = E.metrics.length - 1; exec1(); render(); } else redrawSql(1); document.querySelector(`[data-m="${E.metrics.length - 1}|t"]`)?.focus(); },
+  mDel: (i) => { E.metrics.splice(+i, 1); if (isProm(E)) { S.mi = 0; exec1(); render(); } else redrawSql(1); }, mi: (i) => { S.mi = +i; exec1(); render(); },
+  saveD: () => { const p = problem(); if (p) return toast(p, 1); if (widen()) return DO.open('widen'); DO.keepD(); },
+  keepD: () => { const old = E.id && dsOf(E.id), d = { ...JSON.parse(JSON.stringify(E)), name: E.name.trim(), at: TODAY10, by: old ? old.by : me().name, id: E.id || uid('s') }; if (old) DATASETS = DATASETS.map((x) => x.id === d.id ? d : x); else DATASETS = [d, ...DATASETS]; const g = GRANTS[co()]; if (d.vis === '公开') delete g[d.id]; else if (!g[d.id]) g[d.id] = [G0(me().name)]; EID = ''; go('#/datasets/' + d.id); toast('已保存'); },
+  delD: (id) => { DATASETS = DATASETS.filter((d) => d.id !== id); delete GRANTS[co()][id]; go('#/datasets'); toast('已删除'); },
+  /* 数据源 */
+  testS: () => { const h = document.getElementById('sh').value; if (!h.trim()) return toast('请填写主机', 1); toast(inner(h) ? '不能连接内网地址' : '连接正常', inner(h)); },
+  saveS: (n) => { const name = document.getElementById('sn').value.trim(), h = document.getElementById('sh').value.trim(), a = SOURCES[co()], old = a.find((x) => x.name === n); if (!name || !h) return toast(name ? '请填写主机' : '请填写名称', 1); if (inner(h)) return toast('不能连接内网地址', 1); if (a.some((x) => x.name === name && x !== old)) return toast('名称已存在', 1); if (old) { DATASETS.forEach((d) => { if (d.co === co() && d.db === old.name) d.db = name; }); Object.values(TABLES).forEach((t) => { if (t.src === old.name) t.src = name; }); Object.assign(old, { name, host: h, at: TODAY10 }); } else a.push({ name, host: h, type: document.getElementById('st').value, db: '', status: '正常', at: TODAY10, by: me().name }); layer.innerHTML = ''; render(); toast('已保存'); },
+  delS: (n) => { SOURCES[co()] = SOURCES[co()].filter((x) => x.name !== n); layer.innerHTML = ''; render(); toast('已删除'); },
+  /* 授权 */
+  grant: (v) => { const [k, who] = document.getElementById('gwho').value.split(':'), lv = document.querySelector('[name=glv]:checked').value, g = grants(v), old = g.find((x) => x.who === who), one = G(who, lv, { by: me().name, at: '2026-12-30 14:27', ...(k === 'd' ? { dept: 1 } : {}) }); if (old) Object.assign(old, one); else g.push(one); EID = ''; render(); DO.open('acl|' + v); toast('已授权'); },
+  ungrant: (a) => { const [v, who] = split(a); GRANTS[co()][v] = grants(v).filter((x) => x.who !== who); EID = ''; render(); DO.open('acl|' + v); toast('已移除'); },
+};
+function run(spec, el) { const [k, a] = split(spec); if (!['menu', 'apps', 'me'].includes(k)) popL.innerHTML = ''; DO[k](a, el); }
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-do],[data-seg],[data-pg],a[href]'), near = e.target.closest('button, input, select, a');
+  if (!el || (el.tagName === 'TR' && near && near !== el)) { if (!e.target.closest('.pop')) popL.innerHTML = ''; return; }
+  if (el.dataset.do !== undefined) return el.dataset.do && !el.disabled && run(el.dataset.do, el);
+  popL.innerHTML = '';
+  if (el.dataset.seg) { S.f[el.dataset.seg] = el.dataset.v; S.page = 1; render(); }
+  else if (el.dataset.pg) { S.page = Math.max(1, +el.dataset.pg); redraw(); }
+});
+const redraw = () => { const t = document.getElementById('tbl'); if (t && DRAW) t.innerHTML = DRAW(); };
+const sizeSql = () => { document.getElementById('sq').style.height = sqH() + 'px'; }, reform = () => { fixChart(); document.getElementById('cf').innerHTML = chartForm(); drawCharts(); };
+document.addEventListener('scroll', (e) => { if (e.target.id === 'sql') { const h = document.getElementById('hl'); h.scrollLeft = e.target.scrollLeft; h.scrollTop = e.target.scrollTop; } }, true);
+document.addEventListener('input', (e) => {
+  const t = e.target, d = t.dataset;
+  if (d.sql !== undefined) { setCur(t.value); sizeSql(); paintSql(); document.getElementById('res').innerHTML = result(); if (isProm(E)) redrawMs(); return; }
+  if (d.c) { E.cols = { ...E.cols, [d.c]: { t: t.value } }; document.getElementById('res').innerHTML = result(); return; } if (d.m) { const [i, k] = d.m.split('|'); E.metrics[+i][k] = t.value; redrawMs(); return; }
+  if (d.mq !== undefined) { S.mq = t.value; document.getElementById('ml').innerHTML = metrics(); return; } if (d.q !== undefined) { S.q = t.value; S.page = 1; redraw(); return; } if (d.e === 'name') E.name = t.value; if (d.ch === 't') C1.t = t.value;
+});
+document.addEventListener('change', (e) => {
+  const t = e.target, d = t.dataset;
+  if (d.sv !== undefined) { const auto = Object.values(START).some((x) => x.sql === E.sql); S.sv = t.value; if (auto && !E.id) { E.sql = START[t.value].sql; E.metrics = START[t.value].ms.map((m) => ({ ...m })); E.cols = {}; exec1(); render(); } else document.getElementById('sch').innerHTML = schema(); }
+  if (d.db !== undefined) { E.db = t.value; exec1(); render(); }
+  if (d.co !== undefined) { S.co = t.value; S.page = 1; render(); } if (d.day !== undefined) { S.day = +t.value; S.page = 1; render(); } if (d.s) { S[d.s] = t.value; render(); }
+  if (d.f) { S.f[d.f] = t.value; S.page = 1; redraw(); }
+  if (d.ch && d.ch !== 't') { if (d.ch === 'm') C1.ms = [t.value]; else C1[d.ch] = t.value; if (d.ch === 'ds') C1.dim = ''; if (d.ch === 'type' && t.value !== '折线图') { const x = dimsOf(dsOf(C1.ds)).find((q) => q.n === C1.dim); if (x?.ty === '日期') C1.dim = ''; } if (d.ch === 'type' && t.value === '折线图') C1.dim = ''; reform(); }
+  if (d.chm) { C1.ms = dsOf(C1.ds).metrics.map((m) => m.id).filter((m) => m === d.chm ? t.checked : C1.ms.includes(m)); reform(); }
+  if (d.review !== undefined) { R.data = t.value; S.page = 1; EID = ''; layer.innerHTML = ''; render(); }
+  if (d.role !== undefined) { R.role = t.value; S.page = 1; S.f = {}; S.co = S.sv = S.rt = ''; EID = ''; layer.innerHTML = ''; render(); }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && e.target.id === 'sql') { e.preventDefault(); DO.runSql(); } if (e.key === 'Escape') { if (popL.innerHTML) popL.innerHTML = ''; else layer.innerHTML = ''; } });
+document.addEventListener('mouseover', (e) => {
+  const v = e.target.closest('.viz'); document.querySelectorAll('.viz').forEach((x) => { if (x !== v || e.target.dataset.i === undefined) x.querySelectorAll('.tt,.ch-x,.ch-d').forEach((q) => { q.style.display = 'none'; }); });
+  if (!v || e.target.dataset.i === undefined) return;
+  const d = e.target.dataset, t = v.querySelector('.tt'), l = v.querySelector('.ch-x'), c = v.querySelector('.ch-d');
+  l.setAttribute('x1', d.x); l.setAttribute('x2', d.x); l.style.display = t.style.display = 'block'; c.style.display = d.y === '' ? 'none' : 'block'; if (d.y !== '') { c.setAttribute('cx', d.x); c.setAttribute('cy', d.y); }
+  t.innerHTML = d.t; t.style.left = (+d.x + 14 + t.offsetWidth > v.clientWidth ? +d.x - t.offsetWidth - 14 : +d.x + 14) + 'px'; t.style.top = '12px';
+});
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(drawCharts, 80); });
+addEventListener('hashchange', () => { layer.innerHTML = popL.innerHTML = ''; render(); });
+render();
+</script>
+</body>
+</html>

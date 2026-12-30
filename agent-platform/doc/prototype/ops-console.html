@@ -282,32 +282,6 @@ const JOBS = [
 ];
 /* 其余系统的示例：没列出来的给一条通用的，保证每个系统都能选 */
 const sysRows = (list, make) => [...list, ...SYS.filter((x) => !list.some((r) => r.sys === x)).map(make)];
-const ALERTS = [
-  { rule: '模型网关错误率过高', kind: '自定义告警', obj: 'modelgateway', val: '7.8%', cond: '> 5%', at: '12-26 09:40', dur: '42 分钟', status: '触发中', to: '平台运维群、陈默' },
-  { rule: '后台任务连续失败', kind: '系统告警', obj: 'modelgateway / 上游连接检测', val: '6 次', cond: '≥ 3 次', at: '12-26 09:15', dur: '1 小时 7 分', status: '触发中', to: '平台运维群' },
-  { rule: '磁盘使用率过高', kind: '系统告警', obj: 'node-1', val: '81%', cond: '> 80%', at: '12-26 03:12', dur: '7 小时', status: '已静默', to: '平台运维群', until: '12-26 18:00' },
-  { rule: '接口响应变慢', kind: '系统告警', obj: 'knowledge', val: '1.2 秒', cond: 'P95 > 3 秒', at: '12-25 21:03', dur: '14 分钟', status: '已恢复', to: '平台运维群' },
-  { rule: '模型网关错误率过高', kind: '自定义告警', obj: 'modelgateway', val: '1.1%', cond: '> 5%', at: '12-24 18:20', dur: '3 小时', status: '已恢复', to: '平台运维群、陈默' },
-];
-const AS = { 触发中: 'r', 已静默: '', 已恢复: 'g' };
-const RULES = [
-  { name: '模型网关错误率过高', kind: '自定义告警', cond: ['错误率 > 5%，持续 5 分钟'], to: ['平台运维群', '陈默'], status: '启用', now: 1, at: '2026-12-24' },
-  { name: '沙箱创建失败率过高', kind: '自定义告警', cond: ['失败率 > 5%，持续 10 分钟', '失败率 > 20%'], to: ['平台运维群'], status: '启用', now: 0, at: '2026-12-25', draft: 1 },
-  { name: '知识库入库积压', kind: '自定义告警', cond: ['等待数量 > 500，持续 15 分钟'], to: ['平台运维群'], status: '执行异常', now: 0, at: '2026-12-25', why: '查询超时（10 秒）' },
-  { name: '后台任务连续失败', kind: '系统告警', cond: ['连续失败 ≥ 3 次'], to: ['平台运维群'], status: '启用', now: 1, at: '2026-12-23' },
-  { name: '磁盘使用率过高', kind: '系统告警', cond: ['使用率 > 80%，持续 10 分钟'], to: ['平台运维群'], status: '启用', now: 1, at: '2026-12-23' },
-];
-const CHANNELS = [
-  { name: '平台运维群', type: '钉钉群机器人', to: '平台运维群', last: '12-26 09:40', status: '正常', def: 1 },
-  { name: '值班邮箱', type: '邮件', to: 'oncall@example.com', last: '12-25 21:03', status: '正常' },
-  { name: '数据组', type: '钉钉群机器人', bot: '数据组群（钉钉群机器人）', to: '数据组群', last: '12-24 07:05', status: '异常', why: '机器人已停用' },
-  { name: '值班人员', type: '钉钉个人', bot: '告警助手（钉钉）', to: '陈默、周远', last: '12-26 09:40', status: '正常' },
-];
-const USAGE = [
-  { name: '海川物流', rules: '6 / 50', on: 5, now: 1, ch: '2 / 20', sent: '0 / 60', day: '2026-12-25', at: '12-26 03:12', fails: 3, why: '分析库连接超时' },
-  { name: '北辰制造', rules: '5 / 50', on: 3, now: 5, ch: '2 / 20', sent: '6 / 60', day: '2026-12-25', at: '12-26 03:10', fails: 0 },
-  { name: '云帆科技', rules: '0 / 50', on: 0, now: 0, ch: '0 / 20', sent: '0 / 60', day: '2026-12-25', at: '12-26 03:10', fails: 0 },
-];
 const LOGS = [
   ['10:21:43.120', 'error', 'modelgateway', 'upstream request failed model=claude-sonnet-5-6 status=401 cost_ms=312', '7f3a91c2'],
   ['10:21:43.098', 'info', 'agent', 'run segment started thread=9c1e… agent=通用助手', '7f3a91c2'],
@@ -335,20 +309,6 @@ const BOARDS = [
   { id: 'ops-audit', name: '运营审计', grp: '审计', sys: 1, by: '系统', at: '2026-12-26' },
   { id: 'log-audit', name: '日志查询审计', grp: '审计', sys: 1, by: '系统', at: '2026-12-26' },
   { id: 'tenant-usage', name: '企业资源用量', grp: '用量', sys: 1, by: '系统', at: '2026-12-26' },
-  { id: 'model-usage', name: '模型用量与费用', grp: '用量', by: '陈默', at: '2026-12-24' },
-  { id: 'host', name: '主机与容器', grp: '监控', sys: 1, by: '系统', at: '2026-12-25' },
-];
-const DATASETS = [
-  { name: '密钥操作记录', src: '密钥管理', tbl: 'export_audit_event', vis: '私有', at: '2026-12-26' },
-  { name: '运营操作记录', src: '运营中心', tbl: 'export_audit_entry', vis: '私有', at: '2026-12-26' },
-  { name: '模型调用明细', src: '数据平台', tbl: 'dwd_model_call', vis: '公开', at: '2026-12-24' },
-  { name: '容器资源', src: '平台监控', tbl: 'PromQL', vis: '公开', at: '2026-12-25' },
-];
-const SOURCES = [
-  { name: '数据平台', type: 'StarRocks', from: '平台提供', status: '正常', at: '2026-12-23' },
-  { name: '密钥管理', type: 'PostgreSQL', from: '平台提供', status: '正常', at: '2026-12-26' },
-  { name: '平台监控', type: 'Prometheus', from: '平台提供', status: '正常', at: '2026-12-25' },
-  { name: '销售数据库', type: 'MySQL', from: '自建', status: '异常', at: '2026-12-10' },
 ];
 const BOTS = [
   { id: 'b1', name: '通用助手', ch: '钉钉', app: 'Atlas', status: '正常', by: '林溪', made: '2026-12-25 15:10', last: '2026-12-26 10:18', sent: '2026-12-26 10:19（已发送）' },
@@ -360,7 +320,7 @@ const BS = { 正常: 'g', 未连接: 'y', 凭据失效: 'r', 已停用: '' };
 const MS = { 已投递: 'g', 已发送: 'g', 部分未送达: 'y', 未匹配账号: 'y', 发送失败: 'r', 未投递: '' };
 const MSGS = [
   { title: '对话消息', dir: '接收', who: '林溪', bot: '通用助手', ch: '钉钉', app: 'Atlas', status: '已投递', at: '2026-12-26 10:18', priv: 1 },
-  { title: '【平台告警·警告】模型网关错误率过高', dir: '发送', who: '陈默 等 3 人', bot: '告警助手', ch: '钉钉', app: '监控告警', status: '部分未送达', at: '2026-12-26 09:40', people: [['陈默', '已发送'], ['周远', '已发送'], ['沈安', '发送失败：未匹配账号']], text: '对象 modelgateway，当前值 7.8%，触发条件 > 5%' },
+  { title: '【监控告警·警告】对外调用失败率偏高', dir: '发送', who: '陈默 等 3 人', bot: '告警助手', ch: '钉钉', app: '监控告警', status: '部分未送达', at: '2026-12-26 09:40', people: [['陈默', '已发送'], ['周远', '已发送'], ['沈安', '发送失败：未匹配账号']], text: '对象 modelgateway，当前值 7.8%，触发条件 > 5%' },
   { title: '审批提醒：执行命令', dir: '发送', who: '周远', bot: '通用助手', ch: '钉钉', app: 'Atlas', status: '已发送', at: '2026-12-26 09:22', people: [['周远', '已发送']], text: '智能体「通用助手」请求执行命令，等待审批' },
   { title: '入职材料提醒', dir: '发送', who: '许言', bot: '人事问答', ch: '企业微信', app: 'Atlas', status: '发送失败', at: '2026-12-24 18:03', people: [['许言', '发送失败：凭据失效']], text: '请在 12 月 31 日前提交入职材料' },
   { title: '对话消息', dir: '接收', who: '未知用户', bot: '通用助手', ch: '钉钉', app: 'Atlas', status: '未投递', at: '2026-12-24 11:47', priv: 1 },
@@ -380,21 +340,20 @@ const NAV = {
     { t: '数据平台', i: 'database', items: [['pipeline', '数据任务', 'database']] },
     { t: '系统', i: 'sliders', items: [['apps', '应用管理', 'grid'], ['keys', '密钥管理', 'key'], ['params', '系统参数', 'sliders'], ['jobs', '系统任务', 'timer']] },
   ] },
-  mon: { name: '监控告警', icon: 'bell', menus: [
-    { t: '告警', i: 'bell', items: [['alerts', '告警列表', 'bell'], ['rules', '告警规则', 'gauge'], ['channels', '通知渠道', 'send'], ['usage', '业务告警', 'building']] },
+  mon: { name: '日志查询', icon: 'scroll', menus: [
     { t: '日志', i: 'scroll', items: [['logs', '日志查询', 'scroll']] },
   ] },
   report: { name: '报表平台', icon: 'chart', menus: [
     { t: '看板', i: 'chart', items: [['boards', '看板', 'chart']] },
-    { t: '数据', i: 'table', items: [['datasets', '数据集', 'table'], ['sources', '数据源', 'database']] },
+    { t: '数据', i: 'table', items: [['datasets', '数据集', 'table'], ['views', '数据视图', 'database'], ['sources', '数据源', 'box']] },
   ] },
   msg: { name: '消息服务', icon: 'chat', menus: [
     { t: '消息管理', i: 'chat', items: [['bots', '机器人', 'send'], ['records', '消息记录', 'chat'], ['matches', '账号匹配', 'userPlus']] },
     { t: '我的渠道账号', i: 'user', items: [['mine', '我的渠道账号', 'user']] },
   ] },
 };
-const HOME = { ops: 'tenants', mon: 'alerts', report: 'boards', msg: 'bots' };
-const OTHER = [['Atlas', 'zap'], ['用户中心', 'user'], ['AI TeamFlow', 'flow'], ['代码仓库', 'git']];
+const HOME = { ops: 'tenants', mon: 'logs', report: 'boards', msg: 'bots' };
+const OTHER = [['监控告警', 'bell'], ['Atlas', 'zap'], ['用户中心', 'user'], ['AI TeamFlow', 'flow'], ['代码仓库', 'git']];
 const reportLink = (id, label = '审计报表', arg = '') => btn(label, { i: 'chart', do: `go|#/report/boards/${id}${arg ? '/' + arg : ''}` });
 const find = (list, id) => list.find((x) => x.id === id) || list[0];
 const field = (t, k, o = {}) => ({ t, r: (r) => `<span class="${o.m ? 'mono' : ''} ${o.g ? 'mu' : ''} nw">${esc(r[k])}</span>`, ...o });
@@ -451,22 +410,6 @@ const PAGES = {
     + table({ rows: sysRows(JOBS, (x) => ({ sys: x, name: '清理过期数据', cyc: '每天 03:00', last: '03:00:00', cost: '1.4 秒', status: '正常' })), empty: '暂无任务', on: (r) => 'open|job|' + r.name, cols: [{ t: '任务', r: (r) => `<b>${r.name}</b>` }, field('执行周期', 'cyc'), field('最近执行', 'last', { g: 1 }), field('耗时', 'cost', { c: 'n' }), { t: '状态', r: (r) => `${st(r.status)} ${r.why ? `<span class="mu sm">${esc(r.why)}</span>` : ''}` }] }),
 
   /* ---------------- 监控告警 ---------------- */
-  'mon/alerts': () => head('告警列表')
-    + bar({ q: '搜索告警、对象', seg: { k: 'grp', o: ['未恢复', '已恢复'] }, sel: [{ k: 'kind', t: '全部类型', o: ['系统告警', '自定义告警'] }] })
-    + table({ rows: ALERTS.map((a, i) => ({ ...a, i, grp: a.status === '已恢复' ? '已恢复' : '未恢复' })).filter((a) => S.f.grp || a.grp === '未恢复'), empty: '暂无告警', on: (r) => 'open|alert|' + r.i, cols: [{ t: '告警', r: (r) => nm(r.rule, r.obj) }, field('类型', 'kind'), { t: '当前值', r: (r) => `<b>${esc(r.val)}</b> <span class="mu sm">${esc(r.cond)}</span>` }, { t: '状态', r: (r) => tag(r.status, AS[r.status]) }, field('触发时间', 'at', { g: 1 }), field('持续时间', 'dur'), { t: '操作', c: 'ac', r: (r) => r.status === '已恢复' ? '' : acts([r.status === '已静默' ? { t: '取消静默', do: 'ok|已取消静默', w: 1 } : { t: '静默', do: 'open|silence|' + r.i, w: 1 }, { t: '日志', do: 'go|#/mon/logs' }]) }] }),
-  'mon/rules': (id) => id ? ruleEdit(id === 'new' ? null : RULES[id]) : head('告警规则', btn('新建规则', { k: 'p', i: 'plus', do: 'go|#/mon/rules/new', w: 1 }))
-    + bar({ q: '搜索规则', sel: [{ k: 'kind', t: '全部类型', o: ['系统告警', '自定义告警'] }, { k: 'status', t: '全部状态', o: ['启用', '停用', '执行异常'] }] })
-    + table({ rows: RULES.map((r, i) => ({ ...r, i })), empty: '暂无规则', first: btn('新建规则', { k: 'p', do: 'go|#/mon/rules/new', w: 1 }), on: (r) => 'go|#/mon/rules/' + r.i, cols: [
-      { t: '规则', r: (r) => nm(r.name, r.kind) }, { t: '触发条件', r: (r) => r.cond.map((c) => `<div>${esc(c)}</div>`).join('') }, { t: '通知对象', r: (r) => tags(r.to) },
-      { t: '状态', r: (r) => `<div class="tags">${tag(r.status, r.status === '执行异常' ? 'r' : 'g')}${r.draft ? tag('有未发布的修改', 'y') : ''}${r.now ? tag('触发中', 'r') : ''}</div>${r.why ? `<div class="mu sm">${r.why}</div>` : ''}` }, field('更新日期', 'at', { g: 1 }),
-      { t: '操作', c: 'ac', r: (r) => r.kind === '系统告警' ? acts([{ t: '查看', do: 'go|#/mon/rules/' + r.i }]) : acts([{ t: '编辑', do: 'go|#/mon/rules/' + r.i, w: 1 }], [{ t: '版本记录', do: 'open|versions|' + r.name }, { t: '复制', do: 'go|#/mon/rules/new', w: 1 }, { t: '停用', do: 'ok|已停用', w: 1 }, ask('删除', r.name, '删除', '已删除', '删除后不能恢复。')]) }] }),
-  'mon/channels': () => head('通知渠道', btn('新建渠道', { k: 'p', i: 'plus', do: 'open|channel', w: 1 }))
-    + table({ rows: CHANNELS, empty: '暂无通知渠道', first: btn('新建渠道', { k: 'p', do: 'open|channel', w: 1 }), on: (r) => 'open|channel|' + r.name, cols: [{ t: '渠道', r: (r) => `<b>${r.name}</b> ${r.def ? tag('默认') : ''}` }, field('类型', 'type'), field('接收对象', 'to'), field('最近发送', 'last', { g: 1 }), { t: '状态', r: (r) => `${st(r.status)} ${r.why ? `<span class="mu sm">${r.why}</span>` : ''}` }, { t: '操作', c: 'ac', r: (r) => acts([{ t: '编辑', do: 'open|channel|' + r.name, w: 1 }, { t: '发送测试', do: 'ok|测试消息已发送', w: 1 }], r.def ? null : [ask('删除', r.name, '删除', '已删除', '使用该渠道的规则将不再发送通知。')]) }] }),
-  'mon/usage': () => head('业务告警')
-    + bar({ q: '搜索企业', seg: { k: 'fail', o: ['全部', '判断失败'] } })
-    + table({ rows: USAGE.filter((u) => S.f.fail !== '判断失败' || u.fails), empty: '暂无企业接入分析库', cols: [
-      { t: '企业', r: (r) => `<b>${r.name}</b>` }, { t: '状态', r: (r) => r.fails ? `${tag(`连续失败 ${r.fails} 次`, 'r')}<div class="mu sm">${r.why}</div>` : tag('正常', 'g') },
-      field('规则', 'rules'), field('启用', 'on'), field('触发中', 'now'), field('通知渠道', 'ch'), field('最近 1 小时通知', 'sent'), field('数据截至', 'day', { g: 1 }), field('最近判断', 'at', { g: 1 })] }),
   'mon/logs': () => head('日志查询')
     + `<div class="bar"><div class="search" style="flex:1;min-width:260px">${ic('search')}<input class="input" data-q placeholder="请求 ID 或关键词" aria-label="请求 ID 或关键词" value="${esc(S.q)}"></div><select class="input" data-f="svc" aria-label="服务"><option value="">全部服务</option>${[...new Set(LOGS.map((l) => l.svc))].map((s) => `<option ${S.f.svc === s ? 'selected' : ''}>${s}</option>`).join('')}</select><select class="input" data-f="level" aria-label="级别"><option value="">全部级别</option>${Object.entries(LV).map(([k, v]) => `<option value="${k}" ${S.f.level === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select><select class="input" aria-label="时间范围"><option>最近 15 分钟</option><option>最近 1 小时</option><option>最近 24 小时</option><option>自定义时间</option></select>${btn('查询', { k: 'p', do: 'ok|已更新' })}</div>`
     + (R.data === 'normal' || R.data === 'big' || R.data === 'readonly' ? `<div class="card" style="padding:12px 16px 8px;margin-bottom:14px"><div class="vol">${Array.from({ length: 60 }, (_, i) => { const h = 18 + ((i * 37) % 29) + (i > 46 && i < 52 ? 42 : 0); return `<i class="${i > 46 && i < 52 ? 'e' : ''}" style="height:${h}%" title="10:${String(6 + Math.floor(i / 4)).padStart(2, '0')}　${h * 3} 条"></i>`; }).join('')}</div><div class="voll"><span>10:06</span><span>10:11</span><span>10:16</span><span>10:21</span></div></div>` : '')
@@ -478,14 +421,7 @@ const PAGES = {
     + table({ rows: KEYS, empty: '暂无密钥', first: btn('新建密钥', { k: 'p', do: 'open|key', w: 1 }), on: (r) => 'go|#/ops/keys/' + r.id, cols: [{ t: '密钥', r: (r) => `<div class="nm"><b class="mono" style="font-size:13.5px">${r.id}</b><div>${r.use}</div></div>` }, field('主版本', 'ver'), field('下次轮换', 'next', { g: 1 }), { t: '授权应用', r: (r) => tags(r.apps) }, { t: '状态', r: (r) => `<div class="tags">${st(r.status)}${r.kill ? tag(r.kill, 'r') : ''}</div>` }, { t: '操作', c: 'ac', r: (r) => acts([r.status === '启用' ? rotate(r) : { t: '启用', do: 'ok|已启用', w: 1 }], [{ t: '编辑', do: 'open|key|' + r.id, w: 1 }, r.status === '启用' ? ask('停用', r.id, '停用', '已停用', `停用后，${r.apps.join('、')}不能再加密、解密。`) : { t: '审计报表', do: 'go|#/report/boards/kms-audit/' + r.id }]) }] }),
 
   /* ---------------- 报表平台 ---------------- */
-  'report/boards': (id, arg) => id ? board(find(BOARDS, id), arg) : head('看板', btn('新建看板', { k: 'p', i: 'plus', do: 'ok|进入看板编辑', w: 1 }))
-    + bar({ q: '搜索看板', sel: [{ k: 'grp', t: '全部分组', o: ['审计', '用量', '监控'] }] })
-    + table({ rows: BOARDS, empty: '暂无看板', on: (r) => 'go|#/report/boards/' + r.id, cols: [{ t: '看板', r: (r) => `<b>${r.name}</b> ${r.sys ? tag('系统预置') : ''}` }, field('分组', 'grp'), field('负责人', 'by'), field('更新日期', 'at', { g: 1 }), { t: '操作', c: 'ac', r: (r) => acts([{ t: '收藏', do: 'ok|已收藏' }], r.sys ? [{ t: '复制', do: 'ok|已复制' }] : [{ t: '编辑', do: 'ok|进入看板编辑', w: 1 }, { t: '复制', do: 'ok|已复制' }, ask('删除', r.name, '删除', '已删除', '删除后不能恢复。')]) }] }),
-  'report/datasets': () => head('数据集', btn('新建数据集', { k: 'p', i: 'plus', do: 'ok|选择数据源', w: 1 })) + bar({ q: '搜索数据集、表名', sel: [{ k: 'src', t: '全部数据源', o: [...new Set(DATASETS.map((d) => d.src))] }, { k: 'vis', t: '全部可见范围', o: ['公开', '私有'] }] })
-    + table({ rows: DATASETS, empty: '暂无数据集', on: () => 'ok|打开数据集', cols: [{ t: '数据集', r: (r) => nm(r.name, r.tbl, 1) }, field('数据源', 'src'), { t: '可见范围', r: (r) => tag(r.vis, r.vis === '公开' ? 'g' : '') }, field('更新日期', 'at', { g: 1 })] }),
-  'report/sources': () => head('数据源', btn('新建数据源', { k: 'p', i: 'plus', do: 'ok|填写连接信息', w: 1 })) + table({ rows: SOURCES, empty: '暂无数据源', on: () => 'ok|打开数据源', cols: [{ t: '数据源', r: (r) => `<b>${r.name}</b>` }, field('类型', 'type'), field('来源', 'from'), { t: '状态', r: (r) => st(r.status) }, field('更新日期', 'at', { g: 1 }), { t: '操作', c: 'ac', r: (r) => acts([{ t: '测试连接', do: 'ok|连接正常' }], r.from === '自建' ? [{ t: '编辑', do: 'ok|编辑', w: 1 }, ask('删除', r.name, '删除', '已删除', '使用该数据源的数据集将不可用。')] : null) }] }),
-
-  /* ---------------- 消息服务 ---------------- */
+  'report/boards': (id, arg) => board(find(BOARDS, id), arg),
   'msg/bots': (id) => id ? botDetail(find(BOTS, id)) : head('机器人', btn('创建机器人', { k: 'p', i: 'plus', do: 'open|bot', w: 1 })) + bar({ q: '搜索机器人名称', sel: [{ k: 'app', t: '全部应用', o: ['Atlas', '监控告警'] }, { k: 'ch', t: '全部渠道', o: ['钉钉', ...GROUPS] }] })
     + table({ rows: BOTS, empty: '暂无机器人，创建后可在所属应用中选用', on: (r) => 'go|#/msg/bots/' + r.id, cols: [{ t: '机器人', r: (r) => nm(r.name, r.ch) }, field('所属应用', 'app'), { t: '状态', r: (r) => tag(r.status, BS[r.status]) }, field('创建人', 'by'), field('最近收到消息', 'last', { g: 1 }), { t: '操作', c: 'ac', r: (r) => acts([{ t: '消息记录', do: 'go|#/msg/records' }], [r.grp ? null : { t: '账号匹配', do: 'go|#/msg/matches' }, botSwitch(r)].filter(Boolean)) }] }),
   'msg/records': () => head('消息记录') + bar({ q: '搜索用户、标题、机器人', seg: { k: 'dir', o: ['全部', '接收', '发送'] }, sel: [{ k: 'status', t: '全部状态', o: Object.keys(MS) }] })
@@ -519,13 +455,6 @@ function appDetail(a) {
   return head(a.name, a.kind === '外部' ? btn('编辑', { do: 'open|app|' + a.id, w: 1 }) + moreBtn([{ t: '重置 App Secret', do: 'open|secret', w: 1 }, ask('停用', a.name, '停用', '已停用', '停用后，所有企业都不能访问该应用。')]) : '', { back: '#/ops/apps', tag: tag(a.kind) })
     + tabs('app', [['base', '基本信息', () => `<div class="card"><div class="cb">${kv([['应用编码', `<span class="mono">${a.id}</span>`], ['状态', st(a.status)], ['入口地址', `<span class="mono">${a.url}</span>`], ['App Key', '<span class="mono">demo_app_7c1f</span>'], ['App Secret', '<span class="mono">••••••••9a2e</span>'], ['接入日期', a.at]])}</div></div>`], ['ops', '操作码', list('ops', '操作码')], ['menus', '菜单', list('menus', '菜单')], ['data', '数据编码', list('data', '数据编码')], ['roles', '内置角色', list('roles', '角色')]]);
 }
-function ruleEdit(r) {
-  const sys = r?.kind === '系统告警';
-  return head(r ? r.name : '新建规则', sys ? tag('系统告警') : btn('试运行', { i: 'refresh', do: 'open|tryRun' }) + btn('保存草稿', { do: 'ok|草稿已保存', w: 1 }) + btn('发布', { k: 'p', do: 'ok|已发布', w: 1 }) + (r ? moreBtn([{ t: '版本记录', do: 'open|versions|' + r.name }, { t: '停用', do: 'ok|已停用', w: 1 }]) : ''), { back: '#/mon/rules' })
-    + `<div class="card"><div class="ch"><h2>数据查询</h2></div><div class="cb fm">${fi('规则名称', inp(r?.name || '', '例如：模型网关错误率过高', { dis: sys }), { req: 1 })}${fi('查询语句（PromQL）', `<textarea class="input code" rows="5" ${sys ? 'disabled' : ''}>${r ? (sys ? 'job_consecutive_failures >= 3' : '100 * sum by (service) (rate(http_requests_total{code=~"5.."}[5m]))\n  / sum by (service) (rate(http_requests_total[5m]))') : ''}</textarea>`, { req: 1 })}<div class="f2">${fi('分组标签', multi(r ? ['service'] : [], '选择标签'))}${fi('单位', pick(['%', '次', '秒', 'GB', '无'], '%'))}</div></div></div>`
-    + `<div class="card"><div class="ch"><h2>触发条件</h2><span class="sp"></span>${btn('添加条件', { i: 'plus', do: 'ok|已添加一条', w: 1 })}</div><div class="cb fm"><div class="f3">${fi('条件名称', inp(r ? '错误率过高' : ''), { req: 1 })}${fi('表达式', inp(r ? (sys ? '>= 3' : '> 5') : '', '> 5', { mono: 1 }), { req: 1 })}${fi('持续时间', pick(['0 分钟', '5 分钟', '10 分钟', '15 分钟'], '5 分钟'))}</div></div></div>`
-    + `<div class="card"><div class="ch"><h2>通知策略</h2><span class="sp"></span>${btn('添加接收对象', { i: 'plus', do: 'ok|已添加一条', w: 1 })}</div>${table({ inner: 1, rows: [{ to: '平台运维群', lv: '警告', rep: '每 4 小时', cond: '全部' }, { to: '陈默', lv: '严重', rep: '每 1 小时', cond: 'service = modelgateway' }].filter(() => r), empty: '暂无接收对象', cols: [field('接收对象', 'to'), { t: '级别', r: (x) => tag(x.lv, x.lv === '严重' ? 'r' : 'y') }, field('匹配条件', 'cond'), field('重复通知', 'rep'), { t: '操作', c: 'ac', r: () => acts([{ t: '编辑', do: 'open|notify', w: 1 }], [{ t: '移除', do: 'ok|已移除', red: 1, w: 1 }]) }] })}</div>`;
-}
 function keyDetail(k) {
   return head(k.id, reportLink('kms-audit', '审计报表', k.id) + btn('接入示例', { do: 'open|sample|' + k.id }) + btn('轮换', { k: 'p', i: 'refresh', do: rotate(k).do, w: 1 }) + moreBtn([{ t: '编辑', do: 'open|key|' + k.id, w: 1 }, ask('停用', k.id, '停用', '已停用', `停用后，${k.apps.join('、')}不能再加密、解密。`)]), { back: '#/ops/keys', tag: st(k.status) })
     + tabs('key', [
@@ -535,7 +464,7 @@ function keyDetail(k) {
     ]);
 }
 const GROUPS = ['钉钉群机器人', '企业微信群机器人', '飞书群机器人'];
-let KIND = '', BOTCH = '';
+let BOTCH = '';
 const STEPS = (ch) => GROUPS.includes(ch) ? ['在群设置里添加自定义机器人', ch.startsWith('企业') ? '复制 Webhook 地址，填到这里' : '开启加签，复制密钥和 Webhook 地址，填到这里'] : ['在钉钉开放平台创建企业内部应用，添加「机器人」能力，消息接收模式选「Stream 模式」', '开通发送消息、根据手机号获取成员信息两项权限', '发布应用，把 Client ID、Client Secret 填到这里'];
 const secretBox = '<input class="input" type="password">';
 const botFields = (ch) => GROUPS.includes(ch) ? fi('Webhook 地址', secretBox, { req: 1 }) + (ch.startsWith('企业') ? '' : fi('加签密钥（选填）', secretBox)) : fi('Client ID', inp('', '', { mono: 1 }), { req: 1 }) + fi('Client Secret', secretBox, { req: 1 });
@@ -585,11 +514,6 @@ const OV = {
   versions: (n) => drawer('修改记录', table({ inner: 1, rows: [{ v: 'v3', by: '陈默', at: '2026-12-20 10:12', c: '3 → 5' }, { v: 'v2', by: '林溪', at: '2026-12-11 16:40', c: '2 → 3' }], empty: '暂无记录', cols: [field('版本', 'v'), field('变更', 'c', { m: 1 }), field('操作人', 'by'), field('时间', 'at', { g: 1 }), { t: '操作', c: 'ac', r: () => acts([{ t: '回滚', do: 'open|confirm|' + JSON.stringify([n, '回滚到所选版本。', '回滚', '已回滚', 0]), w: 1 }]) }] }), btn('关闭', { do: 'close' })),
   job: (n) => { const j = JOBS.find((x) => x.name === n) || { name: n, last: '03:00:00', cost: '1.4 秒', status: '正常' }; return drawer(j.name, `${j.why ? `<div class="al r">${ic('alert')}<span class="mono">${esc(j.why)}</span></div>` : ''}${table({ inner: 1, rows: [{ i: 'pod-7c9f4', l: j.last, c: j.cost, s: j.status }, { i: 'pod-2b81d', l: j.last, c: j.cost, s: '正常' }], empty: '暂无实例', cols: [field('实例', 'i', { m: 1 }), field('最近执行', 'l', { g: 1 }), field('耗时', 'c', { c: 'n' }), { t: '状态', r: (r) => st(r.s) }] })}`, btn('关闭', { do: 'close' })); },
 
-  alert: (i) => { const a = ALERTS[i]; return drawer(a.rule, `<div class="fm">${kv([['对象', a.obj], ['状态', tag(a.status, AS[a.status]) + (a.until ? ` <span class="mu sm">至 ${a.until}</span>` : '')], ['当前值', a.val], ['触发条件', esc(a.cond)], ['触发时间', a.at], ['持续时间', a.dur], ['通知对象', a.to]])}<div class="st">通知记录</div>${table({ inner: 1, rows: [{ t: a.at, to: '平台运维群', s: '成功' }, { t: a.at, to: '陈默', s: '失败', w: '凭据失效' }], empty: '暂无通知', cols: [field('时间', 't', { g: 1 }), field('接收对象', 'to'), { t: '结果', r: (r) => `${st(r.s)} ${r.w ? `<span class="mu sm">${r.w}</span>` : ''}` }] })}</div>`, btn('查看规则', { do: 'go|#/mon/rules/0' }) + btn('查看日志', { do: 'go|#/mon/logs' }) + (a.status === '触发中' ? btn('静默', { k: 'p', do: 'open|silence|' + i, w: 1 }) : '')); },
-  silence: (i) => modal('静默告警', `<div class="fm">${fi('告警', `<div>${ALERTS[i].rule}<div class="mu sm">${esc(ALERTS[i].obj)}</div></div>`)}${fi('时长', pick(['1 小时', '4 小时', '8 小时', '24 小时', '7 天']))}${fi('原因', inp())}</div>`, save('静默', '已静默')),
-  tryRun: () => drawer('试运行', `<div class="fm">${table({ inner: 1, rows: [{ a: 'modelgateway', v: '7.8%', h: 1 }, { a: 'knowledge', v: '0.4%' }, { a: 'usercenter', v: '0.1%' }], empty: '查询无结果', cols: [field('service', 'a', { m: 1 }), field('当前值', 'v', { c: 'n' }), { t: '结果', r: (r) => r.h ? tag('触发', 'r') : tag('未触发') }] })}<div class="st">通知预览</div><div class="card" style="background:var(--side)"><div class="cb"><b>【平台告警·警告】模型网关错误率过高</b><div class="mu">对象：modelgateway</div><div class="mu">当前值：7.8%（条件：> 5%）</div></div></div></div>`, btn('关闭', { do: 'close' })),
-  notify: () => modal('接收对象', `<div class="fm">${fi('接收对象', multi(['平台运维群'], '选择渠道或人员'), { req: 1 })}<div class="f2">${fi('级别', pick(['警告', '严重']))}${fi('重复通知', pick(['不重复', '每 1 小时', '每 4 小时'], '每 4 小时'))}</div>${fi('匹配条件', inp('', '全部'))}</div>`, save('保存', '已保存')),
-  channel: (n) => { const c = n && CHANNELS.find((x) => x.name === n), T = ['群机器人', '邮件', '个人'], t = KIND || (c ? T.find((x) => c.type.includes(x)) : T[0]), of = BOTS.filter((b) => b.app === '监控告警' && !!b.grp === (t === '群机器人')).map((b) => `${b.name}（${b.ch}）`); return drawer(c ? '编辑渠道' : '新建渠道', `<div class="fm">${fi('名称', inp(c?.name || ''), { req: 1 })}${fi('类型', `<div class="seg">${T.map((x) => `<button class="${x === t ? 'on' : ''}" ${c ? 'disabled' : `data-do="kind|${x}"`}>${x}</button>`).join('')}</div>`, { req: 1 })}${t === '邮件' ? fi('收件人', multi(c ? [c.to] : [], '输入后回车'), { req: 1 }) : fi('机器人', pick(of, c?.bot), { req: 1, he: '机器人在消息服务创建，所属应用为监控告警' })}${t === '个人' ? fi('接收人', multi(c ? c.to.split('、') : [], '搜索姓名或账号'), { req: 1 }) : ''}</div>`, save('保存', '已保存')); },
   log: (i) => { const l = LOGS[i]; return drawer('日志详情', `<div class="fm">${kv([['时间', `<span class="mono">2026-12-26 ${l.t}</span>`], ['级别', tag(LV[l.level][0], LV[l.level][1])], ['服务', l.svc], ['请求 ID', `<span class="mono">${l.req}</span>`]])}<pre class="code" style="white-space:pre-wrap">${esc(l.msg)}</pre></div>`, btn('查看同一请求', { do: `req|${l.req}` }) + btn('复制', { i: 'copy', do: 'toast|已复制' })); },
 
   key: (id) => { const k = id && find(KEYS, id); return drawer(k ? '编辑密钥' : '新建密钥', `<div class="fm">${fi('密钥编码', inp(k?.id || '', '例如：model-secret', { mono: 1, dis: !!k }), { req: 1 })}${fi('用途', inp(k?.use || ''), { req: 1 })}${k ? '' : fi('授权应用', multi([], '选择应用'), { req: 1 })}${fi('自动轮换', pick(['每 90 天', '每 180 天', '每 365 天', '关闭']))}</div>`, save(k ? '保存' : '创建', k ? '已保存' : '已创建')); },
@@ -619,8 +543,6 @@ const AUD = {
   'tenant-usage': { dims: [['企业', TENANTS.map((t) => t.name)], ['系统', ['Atlas', '知识库']]], line: ['每日对话次数', [812, 940, 761, 1104, 1302, 420, 366, 1027, 1190, 1384, 1221, 1066, 1345, 1148]], rank: ['存储用量（GB，按企业）', [['北辰制造', 24], ['云帆物流', 15], ['启明医疗', 6], ['拾光传媒', 3]]],
     cols: ['企业', '系统', '资源', '已使用', '上限'], rows: [['北辰制造', 'Atlas', '工作空间', '6.2 GB', '20 GB'], ['北辰制造', '知识库', '存储空间', '18 GB', '50 GB'], ['云帆物流', '知识库', '存储空间', '12 GB', '50 GB']] },
 };
-AUD['model-usage'] = { ...AUD['tenant-usage'], line: ['每日模型费用（元）', [820, 910, 760, 1040, 1180, 420, 380, 990, 1120, 1260, 1090, 1010, 1240, 1150]], rank: ['费用（元，按企业）', [['云帆物流', 8412], ['北辰制造', 7120], ['启明医疗', 1204]]], cols: ['企业', '模型', '调用次数', '费用'], rows: [['云帆物流', 'qwen4-35b', '21,408', '8,412'], ['北辰制造', 'deepseek-v4', '18,220', '7,120']] };
-AUD.host = { ...AUD['tenant-usage'], dims: [['节点', ['node-1', 'node-2']]], line: ['内存使用率（%）', [61, 63, 60, 66, 68, 64, 62, 67, 70, 72, 69, 68, 71, 70]], rank: ['内存使用（GB，按服务）', [['agent', 6], ['knowledge', 4], ['modelgateway', 2]]], cols: ['节点', 'CPU', '内存', '磁盘'], rows: [['node-1', '42%', '70%', '81%'], ['node-2', '31%', '58%', '44%']] };
 
 function lineChart(vals) {
   const W = 760, H = 210, L = 44, B = 24, T = 10, max = Math.max(...vals), mag = 10 ** Math.floor(Math.log10(max)), top = Math.ceil(max / mag * 2) / 2 * mag;
@@ -655,9 +577,9 @@ function guide() {
     ['', '系统', go('ops/apps', '应用管理'), '用户中心运营「应用目录」'],
     ['', '', go('ops/keys', '密钥管理'), '密钥管理应用并进来；根密钥改成右上角「…」+ 抽屉，参数在「系统参数」里改；审计、用量改成报表'],
     ['', '', `${go('ops/params', '系统参数')}、${go('ops/jobs', '系统任务')}`, '16 个系统参数页、9 个系统任务页，合成两页，页内选系统。只有这两页的 7 个运营应用（知识库、TeamFlow、代码仓库、报表、消息、MCP 网关、设备网关）取消'],
-    ['监控告警', '告警', `${go('mon/alerts', '告警列表')}、${go('mon/rules', '告警规则')}、${go('mon/channels', '通知渠道')}、${go('mon/usage', '业务告警')}`, '告警三个页签里的「通知记录」进告警详情；机器人在消息服务创建，新建渠道时选择'],
-    ['', '日志', go('mon/logs', '日志查询'), '日志查询应用并进来，打开就有最近 15 分钟的结果'],
-    ['报表平台', '看板、数据', `${go('report/boards', '看板')}、${go('report/datasets', '数据集')}、${go('report/sources', '数据源')}`, '「分析库」改叫数据源（已经能接 Prometheus）；新增四张系统预置看板'],
+    ['日志查询', '日志', go('mon/logs', '日志查询'), '打开就有最近 15 分钟的结果'],
+    ['监控告警', '不在运营界面里', '<a href="business-alerts.html?as=plat">监控告警 页面原型</a>', '和企业共用一套页面。平台运维用平台企业的账号进入，角色是「平台告警配置」'],
+    ['报表平台', '不在运营界面里', '<a href="report-platform.html?as=plat">报表平台 页面原型</a>', '和企业共用一套页面。平台用平台企业的账号进入，角色是「平台报表配置」。下面几张审计、用量看板以后做，先留在这份原型里'],
     ['消息服务', '消息管理', `${go('msg/bots', '机器人')}、${go('msg/records', '消息记录')}、${go('msg/matches', '账号匹配')}`, '机器人统一在这里创建、编辑、删除，智能体和监控告警只选用'],
     ['', '我的渠道账号', go('msg/mine', '我的渠道账号'), '所有员工可见；没有管理权限的人只有这一页'],
   ])}
@@ -719,14 +641,9 @@ const NOTES = {
   'ops/apps': ['应用会越来越多，从卡片改成表格；去掉各类计数'],
   'ops/params': ['参数存在各系统自己的库里，所以先选系统；记住上次选的。下拉可搜索，系统再多也放得下', '每个系统的查看、修改权限不变，下拉里只有自己有权限的系统'],
   'ops/jobs': ['异常的直接写出原因；连续失败会自动产生告警，不用逐个系统翻'],
-  'mon/alerts': ['这里只有平台告警：服务、数据库、机器有没有故障。企业的费用、调用这类业务告警由企业在「业务告警」应用里自己建，见 <a href="business-alerts.html" target="_blank" rel="noopener">业务告警原型</a>', '默认只显示未恢复的；一行一个对象，去掉卡片套表格', '级别按接收人配置（12-24 已定），所以列表里没有级别列'],
-  'mon/rules': ['编辑页三段，和 Grafana、阿里云的叫法一致', '系统告警随部署发布，只能查看；自定义告警由平台运维新建', '数据只来自指标库 Prometheus，去掉「数据来源」选择和 SQL：业务上的数由业务告警查分析库'],
-  'mon/channels': ['机器人在消息服务创建，这里新建渠道时只选择，不填凭据和 Webhook', '「群机器人」只列群机器人，「个人」只列能按人发消息的机器人；都只列所属应用是监控告警的', '已保存 Webhook 地址的老渠道照常发送，编辑时可以换成机器人'],
-  'mon/usage': ['企业来问「怎么没响」时看这里：有没有算成、数据到哪天、通知有没有到上限', '只有数量，没有规则名称、上限和数：那是企业自己的，平台运维不该看到', '不能点进去，也没有操作'],
   'mon/logs': ['打开就查最近 15 分钟，不用先点「查询」', '时间分布条是选时间段用的，不算统计，保留'],
   'ops/keys': ['常用的是新建、轮换、授权。根密钥几年换一次，放「…」；有异常时列表顶部才出现提醒', '更换根密钥的步骤写进 README，页面只给「重新加密」这一个操作', '接入代码放「接入示例」按钮里'],
   'report/boards': ['系统预置看板随版本更新，不能改，可以复制', '审计看板：上面看趋势和异常集中在哪，下面查单条记录'],
-  'report/datasets': ['去掉字段数、指标数'], 'report/sources': ['平台提供的数据源自动登记，只能测试连接'],
   'msg/bots': ['机器人只在这里创建、编辑、换凭据、删除；智能体编辑页和监控告警的通知渠道只能选用', '创建时指定所属应用：收到的消息投递给它，也只有它能选用；不记录用于哪个智能体、哪条告警', '更换凭据、编辑和删除放在详情页'],
   'msg/records': ['来这里是查「为什么没收到」，所以失败的能直接重新发送，或跳到账号匹配', '聊天内容不显示，只有通知类消息能看正文'],
   'msg/matches': ['原因后面直接写怎么处理'],
@@ -738,6 +655,8 @@ const parse = () => { const [p, m, id, arg] = location.hash.replace(/^#\/?/, '')
 let LAST = '';
 function render() {
   const r = parse(); DRAW = null;
+  if (r.p === 'mon' && r.m !== 'logs') return location.replace(`business-alerts.html?as=plat#/${r.m}`);
+  if (r.p === 'report' && !BOARDS.some((b) => b.id === r.id)) return location.replace(`report-platform.html?as=plat#/${{ host: 'boards/c1', 'model-usage': 'boards/c2' }[r.id] || r.m}`);
   const key = r.p + '/' + r.m + '/' + (r.id || '');
   if (key !== LAST) { S.q = ''; S.f = {}; S.page = 1; LAST = key; }
   if (r.p === 'guide') { document.title = '方案说明'; document.getElementById('app').innerHTML = guide(); return; }
@@ -758,8 +677,7 @@ function run(spec, el) {
   const [k, a] = split(spec);
   if (k !== 'menu' && k !== 'apps' && k !== 'me') popL.innerHTML = '';
   if (k === 'go') { layer.innerHTML = ''; location.hash = a; }
-  else if (k === 'kind') { KIND = a; layer.innerHTML = OV.channel(); }
-  else if (k === 'open') { KIND = BOTCH = ''; const [n, arg] = split(a); layer.innerHTML = OV[n](arg); layer.querySelector('.ob input:not([disabled]), .ob textarea')?.focus({ preventScroll: true }); }
+  else if (k === 'open') { BOTCH = ''; const [n, arg] = split(a); layer.innerHTML = OV[n](arg); layer.querySelector('.ob input:not([disabled]), .ob textarea')?.focus({ preventScroll: true }); }
   else if (k === 'close') layer.innerHTML = '';
   else if (k === 'ok') { layer.innerHTML = ''; toast(a); }
   else if (k === 'toast') toast(a);
