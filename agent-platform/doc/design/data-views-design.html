@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>数据视图与企业隔离方案设计</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --head: #f6f8fa;
+    --accent: #0969da; --ok: #1a7f37; --ok-bg: #dafbe1; --warn: #9a6700; --warn-bg: #fff8c5;
+    --bad: #cf222e; --bad-bg: #ffebe9; --code-bg: #f6f8fa;
+    --b1: #ddf4ff; --b1d: #54aeff; --b2: #fbefff; --b2d: #c297ff; --b3: #dafbe1; --b3d: #4ac26b;
+    --b4: #fff8c5; --b4d: #d4a72c; --b5: #ffebe9; --b5d: #ff8182;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --head: #151b23;
+      --accent: #4493f8; --ok: #3fb950; --ok-bg: #12261e; --warn: #d29922; --warn-bg: #2b2111;
+      --bad: #f85149; --bad-bg: #2d1214; --code-bg: #151b23;
+      --b1: #12263f; --b1d: #1f6feb; --b2: #271a36; --b2d: #8957e5; --b3: #12261e; --b3d: #2ea043;
+      --b4: #2b2111; --b4d: #9e6a03; --b5: #2d1214; --b5d: #da3633;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px; background: var(--bg); color: var(--fg);
+         font: 14px/1.75 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 44px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  h3 { font-size: 15.5px; margin: 24px 0 8px; }
+  h4 { font-size: 14px; margin: 18px 0 6px; }
+  a { color: var(--accent); }
+  .sub { color: var(--muted); margin: 0 0 14px; }
+  code { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; }
+  th, td { border: 1px solid var(--border); padding: 7px 10px; vertical-align: top; text-align: left; }
+  th { background: var(--head); white-space: nowrap; }
+  td.c { text-align: center; }
+  tr.hl td { background: var(--ok-bg); }
+  tr.miss td { background: var(--bad-bg); }
+  .tag { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 12px; font-weight: 600; border: 1px solid; white-space: nowrap; }
+  .tag.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn); }
+  .toc { columns: 2; padding-left: 18px; }
+  .fig { border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow-x: auto; margin: 10px 0 6px; }
+  .cap { color: var(--muted); font-size: 12.5px; margin: 0 0 16px; text-align: center; }
+  svg text { fill: var(--fg); font-size: 12px; font-family: -apple-system, "PingFang SC", sans-serif; }
+  svg .s { font-size: 11px; fill: var(--muted); }
+  svg .b { font-weight: 600; }
+  svg .c1 { fill: var(--b1); stroke: var(--b1d); } svg .c2 { fill: var(--b2); stroke: var(--b2d); }
+  svg .c3 { fill: var(--b3); stroke: var(--b3d); } svg .c4 { fill: var(--b4); stroke: var(--b4d); }
+  svg .c5 { fill: var(--b5); stroke: var(--b5d); }
+  svg .inner { fill: var(--bg); stroke: var(--border); }
+  svg .ln { stroke: var(--fg); stroke-width: 1.3; fill: none; }
+  svg .no { stroke: var(--bad); stroke-width: 1.3; fill: none; stroke-dasharray: 5 4; }
+  svg .life { stroke: var(--border); stroke-width: 1.2; stroke-dasharray: 4 4; fill: none; }
+  svg .dash { stroke-dasharray: 5 4; }
+  svg .frame { fill: none; stroke: var(--muted); stroke-dasharray: 5 4; }
+  svg .arw { fill: var(--fg); }
+  svg .bad { fill: var(--bad); }
+  pre { font: 12.5px/1.65 ui-monospace, SFMono-Regular, Menlo, "PingFang SC", monospace; background: var(--code-bg); border: 1px solid var(--border); border-radius: 6px; padding: 10px 14px; margin: 8px 0 14px; overflow-x: auto; }
+  mark { background: var(--b3); color: inherit; border-radius: 3px; padding: 1px 2px; }
+  svg .ok { fill: var(--ok); }
+  .muted { color: var(--muted); }
+  main td:first-child:not(.c) { min-width: 104px; }
+  td ul { margin: 0; padding-left: 18px; }
+  svg .head { fill: var(--head); stroke: var(--border); }
+  @media (max-width: 760px) { body { padding: 18px 14px; } .toc { columns: 1; } main table { display: block; overflow-x: auto; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="arw" d="M0,0 L8,4 L0,8 z"/></marker>
+</defs></svg>
+<main>
+<h1>数据视图与企业隔离方案设计</h1>
+<p class="sub">日期：2026-12-31 · 范围：监控告警、报表平台怎么共用分析库里的数据，企业之间、企业和平台之间怎么隔开 · 配套：<a href="data-platform-design.html" target="_blank" rel="noopener">数据平台概要设计</a>、原型<a href="../prototype/business-alerts.html" target="_blank" rel="noopener">监控告警</a>和<a href="../prototype/report-platform.html" target="_blank" rel="noopener">报表平台</a> · 状态：<span class="tag warn">待评审</span></p>
+
+<p><b>一句话：</b>所有企业的数据放在同一套「数据视图」里，每一行都写着属于哪家企业。企业和平台用同一套页面，照着视图的字段写 SQL 来建告警、做报表。系统执行之前先加上「只看本企业」的条件，所以写得再随意，也只查得到自己的数。</p>
+
+<ol class="toc">
+<li><a href="#s1">背景与目标</a></li><li><a href="#s2">先认识几个词</a></li><li><a href="#s3">两种数据视图</a></li><li><a href="#s4">角色和数据权限</a></li><li><a href="#s5">一条 SQL 怎么只查到本企业</a></li><li><a href="#s6">监控告警怎么用</a></li><li><a href="#s7">平台的监控指标和内置规则</a></li><li><a href="#s8">报表平台怎么用</a></li><li><a href="#s9">互不拖累</a></li><li><a href="#s10">企业开通、停用、关闭</a></li><li><a href="#s11">在对话里配告警</a></li><li><a href="#s12">怎么确认没有漏</a></li><li><a href="#s13">涉及的系统</a></li>
+</ol>
+
+<h2 id="s0">0. 方案概览</h2>
+<p>打个比方：所有企业的用量记录放在同一间档案室，每一页都盖着所属企业的章。档案室不让人进，要查什么就写一张单子交给管理员。管理员先看工牌上是哪家企业，再看这个人有没有查这一柜的权限，然后只在盖着这家章的页里找。单子上写着「把别家的也给我」，也只会在自己那几页里翻。另外有一本总账，只记每家一共用了多少，没有人名，放在平台自己的办公室里。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 430" width="100%" style="min-width:860px" role="img" aria-label="数据从业务系统到告警和报表的全貌">
+  <rect x="10" y="150" width="130" height="96" rx="8" class="c2"/>
+  <text x="75.0" y="185" text-anchor="middle" class="b">业务系统</text>
+  <text x="75.0" y="202" text-anchor="middle" class="s">模型网关、</text>
+  <text x="75.0" y="219" text-anchor="middle" class="s">用户中心等</text>
+  <rect x="186" y="150" width="140" height="96" rx="8" class="c3"/>
+  <text x="256.0" y="185" text-anchor="middle" class="b">数据平台</text>
+  <text x="256.0" y="202" text-anchor="middle" class="s">搬数据、加工、</text>
+  <text x="256.0" y="219" text-anchor="middle" class="s">对账、发布视图</text>
+  <rect x="372" y="40" width="300" height="316" rx="8" class="c3"/><text x="522.0" y="62" text-anchor="middle" class="b">分析库</text>
+  <rect x="392" y="76" width="260" height="56" rx="6" class="inner"/>
+  <text x="522.0" y="100" text-anchor="middle" class="b">原始数据、加工结果</text>
+  <text x="522.0" y="116" text-anchor="middle" class="s">只有数据平台能读</text>
+  <rect x="392" y="164" width="260" height="76" rx="6" class="c4"/>
+  <text x="522.0" y="189" text-anchor="middle" class="b">企业视图</text>
+  <text x="522.0" y="206" text-anchor="middle" class="s">所有企业共用一张，</text>
+  <text x="522.0" y="223" text-anchor="middle" class="s">每一行带企业编号</text>
+  <rect x="392" y="260" width="260" height="76" rx="6" class="c4"/>
+  <text x="522.0" y="285" text-anchor="middle" class="b">平台视图</text>
+  <text x="522.0" y="302" text-anchor="middle" class="s">各企业的合计，</text>
+  <text x="522.0" y="319" text-anchor="middle" class="s">没有人名和部门</text>
+  <path class="ln" d="M140 198 H182" marker-end="url(#ar)"/>
+  <path class="ln" d="M326 198 H368" marker-end="url(#ar)"/>
+  <path class="ln" d="M522 132 V160" marker-end="url(#ar)"/>
+  <rect x="730" y="40" width="170" height="140" rx="8" class="c1"/><text x="815.0" y="62" text-anchor="middle" class="b">监控告警</text>
+  <rect x="746" y="84" width="138" height="72" rx="6" class="c5"/>
+  <text x="815.0" y="116" text-anchor="middle" class="b">查询组件</text>
+  <text x="815.0" y="132" text-anchor="middle" class="s">加企业条件</text>
+  <rect x="730" y="216" width="170" height="140" rx="8" class="c1"/><text x="815.0" y="238" text-anchor="middle" class="b">报表平台</text>
+  <rect x="746" y="260" width="138" height="72" rx="6" class="c5"/>
+  <text x="815.0" y="292" text-anchor="middle" class="b">查询组件</text>
+  <text x="815.0" y="308" text-anchor="middle" class="s">同一份代码</text>
+  <path class="ln" d="M742 126 H676" marker-end="url(#ar)"/>
+  <path class="ln" d="M742 296 H676" marker-end="url(#ar)"/>
+  <text x="702" y="30" text-anchor="middle" class="s">各用各的账号，只读得到两种视图</text>
+  <rect x="950" y="40" width="120" height="140" rx="8" class="c2"/>
+  <text x="1010.0" y="97" text-anchor="middle" class="b">企业的人</text>
+  <text x="1010.0" y="114" text-anchor="middle" class="s">只查得到</text>
+  <text x="1010.0" y="131" text-anchor="middle" class="s">自己企业的</text>
+  <rect x="950" y="216" width="120" height="140" rx="8" class="c2"/>
+  <text x="1010.0" y="273" text-anchor="middle" class="b">平台运维</text>
+  <text x="1010.0" y="290" text-anchor="middle" class="s">多出平台视图</text>
+  <text x="1010.0" y="307" text-anchor="middle" class="s">和监控指标</text>
+  <path class="ln" d="M950 110 H924"/>
+  <path class="ln" d="M950 286 H924"/>
+  <path class="ln" d="M924 198 V110 H904" marker-end="url(#ar)"/>
+  <path class="ln" d="M924 198 V286 H904" marker-end="url(#ar)"/>
+  <text x="1010" y="204" text-anchor="middle" class="s">用同一套页面</text>
+  <rect x="660" y="384" width="410" height="38" rx="6" class="c3"/>
+  <text x="865.0" y="407" text-anchor="middle" class="s">用户中心：两边都来问，这个人是哪家企业、什么角色、能用哪些视图</text>
+  <path class="ln" d="M815 384 V360" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 1　数据只经数据平台进分析库；告警和报表用同一份查询组件去查，企业条件在这里加上。查询不碰业务系统的库</p>
+
+<table>
+  <tr><th>要解决的</th><th>怎么做</th><th>哪一节</th></tr>
+  <tr><td>企业想自己定义盯什么、看什么，不等平台加</td><td>把数据做成视图开放出来，照字段写 SQL。要一个新的算法，改 SQL 就行</td><td><a href="#s3">3</a>、<a href="#s6">6</a>、<a href="#s8">8</a></td></tr>
+  <tr><td>企业之间不能互相看到</td><td>系统把 SQL 里的每一张企业视图，换成「这张视图里属于本企业的行」，换完再检查一遍才执行</td><td><a href="#s5">5</a></td></tr>
+  <tr><td>平台要看全局，又不该看到企业内部是谁在用</td><td>单独的平台视图，只有各企业的合计。平台的人查企业视图，也只查得到平台企业自己的</td><td><a href="#s3">3</a></td></tr>
+  <tr><td>费用、用量具体到人，不能谁都看</td><td>每张视图单独授权，默认只有企业的超级管理员有</td><td><a href="#s4">4</a></td></tr>
+  <tr><td>企业和平台各做一套页面，改一处要改两遍</td><td>同一套页面，用角色区分：平台的角色多出监控指标和平台视图</td><td><a href="#s4">4</a></td></tr>
+  <tr><td>告警、报表查得再多，也不能影响业务</td><td>只查分析库，不连业务系统的库；告警、报表各有各的算力</td><td><a href="#s9">9</a></td></tr>
+</table>
+
+<h2 id="s1">1. 背景与目标</h2>
+<h3>目标</h3>
+<ul>
+  <li><b>企业自己就能配</b>：看得到有哪些数据、长什么样，写一条 SQL，就能建告警、做报表。</li>
+  <li><b>隔离只有一处实现</b>：加企业条件的代码只写一份，告警和报表都用它。以后再有别的系统要查，也用它。</li>
+  <li><b>加一张视图只做一件事</b>：由数据平台发布。发布以后，所有企业的告警和报表里都能选到，两边都不用改代码。</li>
+  <li><b>授权只授一次</b>：对一张视图授权以后，在告警和报表里都能用。</li>
+</ul>
+<h3>不做</h3>
+<ul>
+  <li>不让任何人的 SQL 直接碰业务系统的库。</li>
+  <li>不给「平台的人写 SQL 时去掉企业条件」这种开关。同一条 SQL 谁来跑，结果都一样；平台要看所有企业的数，用平台视图。</li>
+  <li>不做当场拦截。数据最快几分钟更新一次，「到了预算就不让调用」由业务系统自己做。</li>
+</ul>
+<h3>范围</h3>
+<table>
+  <tr><th style="width:90px">当前做</th><td><ul>
+    <li>数据视图：模型调用明细、模型用量日汇总（企业视图）；各企业用量日汇总（平台视图）</li>
+    <li>角色、视图的数据权限、查询组件</li>
+    <li>监控告警：用 SQL 建规则；平台用 PromQL 建规则；内置规则能在页面上改</li>
+    <li>报表平台：数据集改用 SQL，三种来源；看板照旧</li>
+    <li>在对话里配告警</li>
+  </ul></td></tr>
+  <tr><th>以后做</th><td><ul>
+    <li>更多视图：智能体运行、流程、知识库</li>
+    <li>密钥、运营操作、日志查询的审计，各企业的资源用量：先由数据平台发布成平台视图，再装成内置看板</li>
+    <li>一张视图里只看本部门的行。现在有了一张视图的权限，就能看到本企业在里面的所有行</li>
+  </ul></td></tr>
+</table>
+
+<h2 id="s2">2. 先认识几个词</h2>
+<table>
+  <tr><th>词</th><th>意思</th><th>例子</th></tr>
+  <tr><td>分析库</td><td>专门用来算汇总的数据库，和业务系统的库分开。数据由数据平台搬过来</td><td>StarRocks</td></tr>
+  <tr><td>数据视图</td><td>分析库里开放给人查的一张表：只能读，字段都有名称和单位</td><td>「模型用量日汇总」，字段有日期、模型、部门、费用</td></tr>
+  <tr><td>企业视图</td><td>所有企业的行都在里面，每一行带企业编号。查的时候只给本企业的行</td><td>北辰制造查「模型用量日汇总」，看不到云岭科技的行</td></tr>
+  <tr><td>平台视图</td><td>各企业的合计，没有部门、人员、智能体。只有平台能用</td><td>「各企业用量日汇总」：北辰制造，12-30，118.60 元</td></tr>
+  <tr><td>平台企业</td><td>运营这个平台的那一家企业，全平台只有一家。平台运维是它的员工</td><td>陈默，平台企业的平台组</td></tr>
+  <tr><td>查询组件</td><td>执行 SQL 的那段程序：查权限、加企业条件、发给分析库。监控告警和报表平台里各装一份，是同一份代码</td><td>第 5 节的五步都在它里面</td></tr>
+  <tr><td>数据集</td><td>报表平台里的一条查询，加上每个字段叫什么、指标怎么算、谁能看。图表从它取数</td><td>「模型用量」，指标「费用 = SUM(cost)」</td></tr>
+  <tr><td>监控指标</td><td>服务和机器的运行数据，存在 Prometheus 里，用 PromQL 这种写法来查。里面没有企业的业务数据</td><td>请求数、耗时、磁盘还剩多少</td></tr>
+  <tr><td>对象</td><td>一条规则分开判断的单位，就是查询结果的一行</td><td>按部门分组时，「研发部」是一个对象</td></tr>
+  <tr><td>数据截至</td><td>一张视图里的数更新到了哪一刻</td><td>数据截至 12-30 14:25</td></tr>
+</table>
+
+<h2 id="s3">3. 两种数据视图</h2>
+<p>同一份用量，两种人要看的不一样。企业的人要看得<b>细</b>：哪个部门、哪个人、哪一次调用，但只能是自己企业的。平台运维要看得<b>全</b>：哪家用得多、一共多少钱，但不该知道别人公司里是谁在用。所以同一份加工结果发布成两种视图。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 330" width="100%" style="min-width:860px" role="img" aria-label="企业视图和平台视图各有哪些行">
+  <text x="300" y="26" text-anchor="middle" class="b">企业视图：模型用量日汇总</text>
+  <rect x="10" y="42" width="110" height="28" rx="0" class="head"/>
+  <text x="65.0" y="60" text-anchor="middle" class="b">企业编号</text>
+  <rect x="120" y="42" width="84" height="28" rx="0" class="head"/>
+  <text x="162.0" y="60" text-anchor="middle" class="b">日期</text>
+  <rect x="204" y="42" width="110" height="28" rx="0" class="head"/>
+  <text x="259.0" y="60" text-anchor="middle" class="b">模型</text>
+  <rect x="314" y="42" width="84" height="28" rx="0" class="head"/>
+  <text x="356.0" y="60" text-anchor="middle" class="b">部门</text>
+  <rect x="398" y="42" width="84" height="28" rx="0" class="head"/>
+  <text x="440.0" y="60" text-anchor="middle" class="b">人员</text>
+  <rect x="482" y="42" width="108" height="28" rx="0" class="head"/>
+  <text x="536.0" y="60" text-anchor="middle" class="b">费用（元）</text>
+  <rect x="10" y="70" width="110" height="28" rx="0" class="c3"/>
+  <text x="65.0" y="88" text-anchor="middle" class="s">北辰制造</text>
+  <rect x="120" y="70" width="84" height="28" rx="0" class="c3"/>
+  <text x="162.0" y="88" text-anchor="middle" class="s">12-30</text>
+  <rect x="204" y="70" width="110" height="28" rx="0" class="c3"/>
+  <text x="259.0" y="88" text-anchor="middle" class="s">qwen4-35b</text>
+  <rect x="314" y="70" width="84" height="28" rx="0" class="c3"/>
+  <text x="356.0" y="88" text-anchor="middle" class="s">研发部</text>
+  <rect x="398" y="70" width="84" height="28" rx="0" class="c3"/>
+  <text x="440.0" y="88" text-anchor="middle" class="s">顾然</text>
+  <rect x="482" y="70" width="108" height="28" rx="0" class="c3"/>
+  <text x="536.0" y="88" text-anchor="middle" class="s">86.20</text>
+  <rect x="10" y="98" width="110" height="28" rx="0" class="c3"/>
+  <text x="65.0" y="116" text-anchor="middle" class="s">北辰制造</text>
+  <rect x="120" y="98" width="84" height="28" rx="0" class="c3"/>
+  <text x="162.0" y="116" text-anchor="middle" class="s">12-30</text>
+  <rect x="204" y="98" width="110" height="28" rx="0" class="c3"/>
+  <text x="259.0" y="116" text-anchor="middle" class="s">deepseek-v4</text>
+  <rect x="314" y="98" width="84" height="28" rx="0" class="c3"/>
+  <text x="356.0" y="116" text-anchor="middle" class="s">财务部</text>
+  <rect x="398" y="98" width="84" height="28" rx="0" class="c3"/>
+  <text x="440.0" y="116" text-anchor="middle" class="s">林溪</text>
+  <rect x="482" y="98" width="108" height="28" rx="0" class="c3"/>
+  <text x="536.0" y="116" text-anchor="middle" class="s">12.40</text>
+  <rect x="10" y="126" width="110" height="28" rx="0" class="inner"/>
+  <text x="65.0" y="144" text-anchor="middle" class="s">云岭科技</text>
+  <rect x="120" y="126" width="84" height="28" rx="0" class="inner"/>
+  <text x="162.0" y="144" text-anchor="middle" class="s">12-30</text>
+  <rect x="204" y="126" width="110" height="28" rx="0" class="inner"/>
+  <text x="259.0" y="144" text-anchor="middle" class="s">qwen4-35b</text>
+  <rect x="314" y="126" width="84" height="28" rx="0" class="inner"/>
+  <text x="356.0" y="144" text-anchor="middle" class="s">产品部</text>
+  <rect x="398" y="126" width="84" height="28" rx="0" class="inner"/>
+  <text x="440.0" y="144" text-anchor="middle" class="s">韩一</text>
+  <rect x="482" y="126" width="108" height="28" rx="0" class="inner"/>
+  <text x="536.0" y="144" text-anchor="middle" class="s">31.50</text>
+  <rect x="10" y="154" width="110" height="28" rx="0" class="inner"/>
+  <text x="65.0" y="172" text-anchor="middle" class="s">远山物流</text>
+  <rect x="120" y="154" width="84" height="28" rx="0" class="inner"/>
+  <text x="162.0" y="172" text-anchor="middle" class="s">12-30</text>
+  <rect x="204" y="154" width="110" height="28" rx="0" class="inner"/>
+  <text x="259.0" y="172" text-anchor="middle" class="s">minimax-m3</text>
+  <rect x="314" y="154" width="84" height="28" rx="0" class="inner"/>
+  <text x="356.0" y="172" text-anchor="middle" class="s">客服部</text>
+  <rect x="398" y="154" width="84" height="28" rx="0" class="inner"/>
+  <text x="440.0" y="172" text-anchor="middle" class="s">高山</text>
+  <rect x="482" y="154" width="108" height="28" rx="0" class="inner"/>
+  <text x="536.0" y="172" text-anchor="middle" class="s">4.10</text>
+  <rect x="10" y="182" width="110" height="28" rx="0" class="c3"/>
+  <text x="65.0" y="200" text-anchor="middle" class="s">北辰制造</text>
+  <rect x="120" y="182" width="84" height="28" rx="0" class="c3"/>
+  <text x="162.0" y="200" text-anchor="middle" class="s">12-30</text>
+  <rect x="204" y="182" width="110" height="28" rx="0" class="c3"/>
+  <text x="259.0" y="200" text-anchor="middle" class="s">minimax-m3</text>
+  <rect x="314" y="182" width="84" height="28" rx="0" class="c3"/>
+  <text x="356.0" y="200" text-anchor="middle" class="s">研发部</text>
+  <rect x="398" y="182" width="84" height="28" rx="0" class="c3"/>
+  <text x="440.0" y="200" text-anchor="middle" class="s">周也</text>
+  <rect x="482" y="182" width="108" height="28" rx="0" class="c3"/>
+  <text x="536.0" y="200" text-anchor="middle" class="s">20.00</text>
+  <text x="300" y="232" text-anchor="middle" class="s">北辰制造的人来查，只有绿色的三行；云岭科技的人来查，只有自己的那一行</text>
+  <text x="300" y="250" text-anchor="middle" class="s">平台企业的人来查，只有平台企业自己的行</text>
+  <text x="850" y="26" text-anchor="middle" class="b">平台视图：各企业用量日汇总</text>
+  <rect x="660" y="42" width="110" height="28" rx="0" class="head"/>
+  <text x="715.0" y="60" text-anchor="middle" class="b">企业</text>
+  <rect x="770" y="42" width="84" height="28" rx="0" class="head"/>
+  <text x="812.0" y="60" text-anchor="middle" class="b">日期</text>
+  <rect x="854" y="42" width="110" height="28" rx="0" class="head"/>
+  <text x="909.0" y="60" text-anchor="middle" class="b">调用次数</text>
+  <rect x="964" y="42" width="108" height="28" rx="0" class="head"/>
+  <text x="1018.0" y="60" text-anchor="middle" class="b">费用（元）</text>
+  <rect x="660" y="70" width="110" height="28" rx="0" class="inner"/>
+  <text x="715.0" y="88" text-anchor="middle" class="s">北辰制造</text>
+  <rect x="770" y="70" width="84" height="28" rx="0" class="inner"/>
+  <text x="812.0" y="88" text-anchor="middle" class="s">12-30</text>
+  <rect x="854" y="70" width="110" height="28" rx="0" class="inner"/>
+  <text x="909.0" y="88" text-anchor="middle" class="s">1,284</text>
+  <rect x="964" y="70" width="108" height="28" rx="0" class="inner"/>
+  <text x="1018.0" y="88" text-anchor="middle" class="s">118.60</text>
+  <rect x="660" y="98" width="110" height="28" rx="0" class="inner"/>
+  <text x="715.0" y="116" text-anchor="middle" class="s">云岭科技</text>
+  <rect x="770" y="98" width="84" height="28" rx="0" class="inner"/>
+  <text x="812.0" y="116" text-anchor="middle" class="s">12-30</text>
+  <rect x="854" y="98" width="110" height="28" rx="0" class="inner"/>
+  <text x="909.0" y="116" text-anchor="middle" class="s">402</text>
+  <rect x="964" y="98" width="108" height="28" rx="0" class="inner"/>
+  <text x="1018.0" y="116" text-anchor="middle" class="s">31.50</text>
+  <rect x="660" y="126" width="110" height="28" rx="0" class="inner"/>
+  <text x="715.0" y="144" text-anchor="middle" class="s">远山物流</text>
+  <rect x="770" y="126" width="84" height="28" rx="0" class="inner"/>
+  <text x="812.0" y="144" text-anchor="middle" class="s">12-30</text>
+  <rect x="854" y="126" width="110" height="28" rx="0" class="inner"/>
+  <text x="909.0" y="144" text-anchor="middle" class="s">61</text>
+  <rect x="964" y="126" width="108" height="28" rx="0" class="inner"/>
+  <text x="1018.0" y="144" text-anchor="middle" class="s">4.10</text>
+  <text x="866" y="176" text-anchor="middle" class="s">平台运维来查，所有企业都在；企业的人查不到，也不知道有这张</text>
+  <path class="ln" d="M594 112 H652" marker-end="url(#ar)"/>
+  <text x="623" y="102" text-anchor="middle" class="s">按企业合计</text>
+  <rect x="10" y="272" width="1060" height="46" rx="6" class="c4"/>
+  <text x="540.0" y="299" text-anchor="middle" class="s">118.60 = 86.20 + 12.40 + 20.00。每次发布前逐家核对这个等式，差一分都不换上新的一版</text>
+</svg>
+</div>
+<p class="cap">图 2　左边每一行都写着是哪家企业的，查的时候按企业挑；右边已经合计好，人和部门在这一步就没了。数字是举例</p>
+
+<table>
+  <tr><th></th><th>企业视图</th><th>平台视图</th></tr>
+  <tr><td>放什么</td><td>细到部门、人员、智能体、每一次调用</td><td>各企业的合计，没有人和部门</td></tr>
+  <tr><td>查的时候</td><td>自动加上企业条件，对谁都一样，平台企业的人也只查得到平台企业自己的</td><td>不加条件，看到的是所有企业</td></tr>
+  <tr><td>谁能用</td><td>每家企业里有数据权限的人</td><td>平台企业里有平台角色、又有数据权限的人。别的企业看不到它存在</td></tr>
+  <tr><td>现有</td><td>模型调用明细、模型用量日汇总</td><td>各企业用量日汇总</td></tr>
+</table>
+<h3>要不要加企业条件，由视图决定，不由人决定</h3>
+<p>要是「平台的人写的 SQL 不加条件」，那么同一条规则，平台的人保存时查的是所有企业，换一个企业的人来维护，查的就变成了一家，规则的意思跟着人变。让视图自己决定，一条 SQL 永远只有一个意思。平台还想看别的跨企业的数，就再发布一张平台视图，有哪些字段在发布时就定好，不会顺带把人名带出去。</p>
+<h3>怎么发布一张视图</h3>
+<ul>
+  <li>视图由数据平台随版本发布，写明是哪一种、名称、每个字段的名称和单位（中英文都有）、多久更新一次。这份<b>视图目录</b>和数据放在一起，告警和报表直接从分析库里读，不调数据平台。数据平台停了，已经发布的照常能查。</li>
+  <li><b>企业视图没有企业编号这一列，就发布不出去</b>。查询组件读目录时再看一次，缺这一列的当作不存在。</li>
+  <li><b>平台视图带了人员、部门、智能体、会话这几类列，也发布不出去</b>。</li>
+  <li>两种视图放在两个库里。告警和报表的账号只读得到这两个库，原始数据和加工结果都读不到。</li>
+</ul>
+<h3>为什么不给每家企业各开一个库、一个账号</h3>
+<table>
+  <tr><th></th><th>所有企业共用一张视图</th><th>每家一个库、一个账号</th></tr>
+  <tr><td>企业多了以后</td><td>什么都不用多建</td><td>一千家就是一千个库、两千个账号（告警和报表分开），每加一张视图改一千处</td></tr>
+  <tr><td>开通一家企业</td><td>授权登记一下就能用</td><td>建库、建视图、建账号，再把密码送到两个系统，哪一步失败都要补</td></tr>
+  <tr><td>谁来拦越界</td><td>查询组件加条件，加完复核；<b>分析库不会再拦一道</b></td><td>分析库按账号拦</td></tr>
+</table>
+<p>选左边的，省下的是每天都要维护的库、账号和密码；代价是最后一行：查询组件要是错了，后面没有人兜底。所以第 5 节多了一步复核，第 12 节的检查也比平常严。分析库自带的「按行授权」要另外装一套权限系统（Ranger），而且还是要给每家企业开账号，当前不用。</p>
+
+<h2 id="s4">4. 角色和数据权限</h2>
+<p>两样都要有。<b>角色</b>决定能不能做这类事，<b>数据权限</b>决定能用哪些视图。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 236" width="100%" style="min-width:860px" role="img" aria-label="角色和数据权限两道门">
+  <rect x="10" y="70" width="150" height="96" rx="8" class="c2"/>
+  <text x="85.0" y="105" text-anchor="middle" class="b">林溪</text>
+  <text x="85.0" y="122" text-anchor="middle" class="s">北辰制造</text>
+  <text x="85.0" y="139" text-anchor="middle" class="s">财务部</text>
+  <rect x="236" y="70" width="210" height="96" rx="8" class="c1"/>
+  <text x="341.0" y="105" text-anchor="middle" class="b">第一道：角色</text>
+  <text x="341.0" y="122" text-anchor="middle" class="s">有「告警配置」吗</text>
+  <text x="341.0" y="139" text-anchor="middle" class="s">决定能不能建告警</text>
+  <rect x="522" y="70" width="230" height="96" rx="8" class="c1"/>
+  <text x="637.0" y="105" text-anchor="middle" class="b">第二道：数据权限</text>
+  <text x="637.0" y="122" text-anchor="middle" class="s">有「模型用量日汇总」吗</text>
+  <text x="637.0" y="139" text-anchor="middle" class="s">决定能用哪些视图</text>
+  <rect x="828" y="70" width="242" height="96" rx="8" class="c3"/>
+  <text x="949.0" y="114" text-anchor="middle" class="b">能预览、写 SQL、发布</text>
+  <text x="949.0" y="130" text-anchor="middle" class="s">查到的都是北辰制造的行</text>
+  <path class="ln" d="M160 118 H232" marker-end="url(#ar)"/>
+  <path class="ln" d="M446 118 H518" marker-end="url(#ar)"/>
+  <path class="ln" d="M752 118 H824" marker-end="url(#ar)"/>
+  <text x="484" y="108" text-anchor="middle" class="s">有</text>
+  <text x="790" y="108" text-anchor="middle" class="s">有</text>
+  <path class="no" d="M341 166 V200" marker-end="url(#ar)"/>
+  <path class="no" d="M637 166 V200" marker-end="url(#ar)"/>
+  <text x="341" y="220" text-anchor="middle" class="bad">没有：进不来，提示联系企业管理员</text>
+  <text x="637" y="220" text-anchor="middle" class="bad">没有：只看得到名称和字段，写明找谁授权</text>
+  <text x="341" y="40" text-anchor="middle" class="s">谁给：企业的管理员，在用户中心</text>
+  <text x="637" y="40" text-anchor="middle" class="s">谁给：这张视图的 Owner，在用户中心「权限 → 数据」</text>
+</svg>
+</div>
+<p class="cap">图 3　两道门都过了才查得到数。报表平台一样，第一道换成「报表配置」</p>
+
+<h3>角色</h3>
+<table>
+  <tr><th>角色</th><th>谁能分配</th><th>能做什么</th></tr>
+  <tr><td>告警配置</td><td>每家企业</td><td>用数据视图建告警规则，管理本企业的通知渠道，处理告警</td></tr>
+  <tr><td>平台告警配置</td><td>只有平台企业</td><td>上一行的全部，加上用监控指标建规则、改内置规则、用平台视图、用邮件通知</td></tr>
+  <tr><td>报表配置</td><td>每家企业</td><td>建数据集、接企业自己的数据源、改本企业的所有看板</td></tr>
+  <tr><td>平台报表配置</td><td>只有平台企业</td><td>上一行的全部，加上用监控指标建数据集、用平台视图</td></tr>
+  <tr><td>没有上面的角色</td><td>—</td><td>告警：进不了页面，被选作通知对象的照样收得到消息。报表：看已发布的看板，用看得到的数据集做自己的看板</td></tr>
+</table>
+<p>「平台」开头的两个角色，别的企业在用户中心里看不到，也分配不了。这一条由用户中心来保证，监控告警和报表平台收到请求时再核对一次：这个人的企业是不是平台企业。</p>
+<h3>视图的数据权限</h3>
+<ul>
+  <li>在用户中心已有的「权限 → 数据」里授权，可以授给人，也可以授给部门。每家企业各管各的，北辰制造授给谁，和云岭科技没有关系。</li>
+  <li>默认只有企业的超级管理员是每张视图的 Owner，能继续授给别人。新发布的视图也一样，不会一发布就人人可看。</li>
+  <li>授权改了，最多半分钟以后生效。</li>
+</ul>
+<table>
+  <tr><th>没有某张视图的权限时</th><th>看到什么</th></tr>
+  <tr><td>视图列表</td><td>看得到名称和字段，不能预览；写明找谁授权</td></tr>
+  <tr><td>写 SQL</td><td>选不到它。自己写上名字也不能运行，写在关联、子查询、WITH 里一样</td></tr>
+  <tr><td>用它建的告警规则、响过的告警</td><td>看不到，因为告警里带着数</td></tr>
+  <tr><td>用它建的数据集和图</td><td>看有没有这个数据集的权限，见第 8 节</td></tr>
+</table>
+<h3>权限被收回以后，已经发布的照常运行</h3>
+<p>顾然建了「部门费用超限」，后来被收回了「模型用量日汇总」的权限。这条规则继续算、继续通知财务群，只是顾然自己看不到、也改不了它。规则和看板是企业的，不是某个人的；要是跟着一个人的权限停掉，费用超了就没人知道。要停，由看得到它的人来停。</p>
+
+<h2 id="s5">5. 一条 SQL 怎么只查到本企业</h2>
+<p>写进来的 SQL 不会原样执行。预览、试运行、告警定时计算、看板取数、导出，走的都是下面同一条路，没有别的入口。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 250" width="100%" style="min-width:860px" role="img" aria-label="一条 SQL 的五步">
+  <rect x="10" y="60" width="196" height="92" rx="8" class="c1"/>
+  <text x="108.0" y="93" text-anchor="middle" class="b">① 解析</text>
+  <text x="108.0" y="110" text-anchor="middle" class="s">把 SQL 拆成一棵树：</text>
+  <text x="108.0" y="127" text-anchor="middle" class="s">查了哪几张、用了哪些函数</text>
+  <path class="ln" d="M206 106 H222" marker-end="url(#ar)"/>
+  <rect x="226" y="60" width="196" height="92" rx="8" class="c1"/>
+  <text x="324.0" y="93" text-anchor="middle" class="b">② 查权限</text>
+  <text x="324.0" y="110" text-anchor="middle" class="s">每张视图逐个问：</text>
+  <text x="324.0" y="127" text-anchor="middle" class="s">这个人能用吗</text>
+  <path class="ln" d="M422 106 H438" marker-end="url(#ar)"/>
+  <rect x="442" y="60" width="196" height="92" rx="8" class="c5"/>
+  <text x="540.0" y="93" text-anchor="middle" class="b">③ 换视图</text>
+  <text x="540.0" y="110" text-anchor="middle" class="s">每处企业视图换成</text>
+  <text x="540.0" y="127" text-anchor="middle" class="s">「只有本企业的行」</text>
+  <path class="ln" d="M638 106 H654" marker-end="url(#ar)"/>
+  <rect x="658" y="60" width="196" height="92" rx="8" class="c5"/>
+  <text x="756.0" y="93" text-anchor="middle" class="b">④ 复核</text>
+  <text x="756.0" y="110" text-anchor="middle" class="s">把换好的语句重新拆一遍，</text>
+  <text x="756.0" y="127" text-anchor="middle" class="s">确认一处都没漏</text>
+  <path class="ln" d="M854 106 H870" marker-end="url(#ar)"/>
+  <rect x="874" y="60" width="196" height="92" rx="8" class="c1"/>
+  <text x="972.0" y="93" text-anchor="middle" class="b">⑤ 执行</text>
+  <text x="972.0" y="110" text-anchor="middle" class="s">用只读账号发给分析库，</text>
+  <text x="972.0" y="127" text-anchor="middle" class="s">限时间、限内存</text>
+  <path class="no" d="M108 152 V186" marker-end="url(#ar)"/>
+  <text x="108" y="206" text-anchor="middle" class="bad">拆不出来、不是一条 SELECT</text>
+  <text x="108" y="224" text-anchor="middle" class="bad">不执行</text>
+  <path class="no" d="M324 152 V186" marker-end="url(#ar)"/>
+  <text x="324" y="206" text-anchor="middle" class="bad">有一张没权限</text>
+  <text x="324" y="224" text-anchor="middle" class="bad">不执行</text>
+  <path class="no" d="M756 152 V186" marker-end="url(#ar)"/>
+  <text x="756" y="206" text-anchor="middle" class="bad">有一处没换</text>
+  <text x="756" y="224" text-anchor="middle" class="bad">不执行</text>
+  <text x="10" y="34" text-anchor="start" class="s">企业编号从登录信息里取，不看页面传来的</text>
+  <path class="ln dash" d="M226 30 H540 V56" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 4　第 ③ 步加条件，第 ④ 步用另一段代码检查第 ③ 步做得对不对。企业编号从头到尾只有一个来源</p>
+
+<h3>走一遍</h3>
+<p>北辰制造的林溪写了一条「本月每个部门花了多少」：</p>
+<pre>SELECT dept_name, SUM(cost) AS cost
+FROM dws_model_usage_day
+WHERE biz_date &gt;= DATE_TRUNC('month', CURDATE())
+GROUP BY dept_name</pre>
+<p>实际发给分析库的是这一条，有底色的是系统换上的。页面上的「执行语句」能看到它，看得到、改不了：</p>
+<pre>SELECT dept_name, SUM(cost) AS cost
+FROM <mark>(SELECT * FROM 企业视图库.dws_model_usage_day
+      WHERE tenant_uuid = '北辰制造的编号') AS dws_model_usage_day</mark>
+WHERE biz_date &gt;= DATE_TRUNC('month', <mark>'2026-12-30'</mark>)
+GROUP BY dept_name</pre>
+<p>条件加在<b>最里层</b>：外面不管怎么写，拿到手的已经只有本企业的行。它不是往 WHERE 后面拼一段，拼在后面的话，写一句 <code>OR 1 = 1</code> 就绕过去了。</p>
+<table>
+  <tr><th>想绕过去的写法</th><th>结果</th></tr>
+  <tr><td><code>… WHERE tenant_uuid = '云岭科技的编号'</code></td><td>一行都没有。先只剩北辰制造的行，再从里面挑云岭科技的</td></tr>
+  <tr><td><code>… WHERE cost &gt; 0 OR 1 = 1</code></td><td>还是只有本企业的行</td></tr>
+  <tr><td>在关联、子查询、WITH、UNION 里再写一次视图</td><td>出现几次就换几次</td></tr>
+  <tr><td>用 WITH 起一个和视图同名的名字，想骗过替换</td><td>不执行，提示不能和视图重名</td></tr>
+  <tr><td>写上库名，去查原始数据、系统表、别的库</td><td>不执行。只认视图的名字，不许带库名</td></tr>
+  <tr><td>企业的人写平台视图的名字</td><td>不执行，提示没有这张数据视图，和写错名字时的提示一样</td></tr>
+  <tr><td>一次写两条；写 DELETE、SET、SHOW</td><td>不执行，只许一条 SELECT</td></tr>
+  <tr><td>用读文件、连外部地址、让查询空等的函数</td><td>不执行。能用的函数有一份名单：汇总、日期、文本、判断、数学、窗口</td></tr>
+  <tr><td>读分析库的系统变量；用凭空生成行的表函数</td><td>不执行。它们不是普通函数，所以名单里除了函数，还写明允许哪些写法</td></tr>
+  <tr><td>夹带给分析库的指令，比如放宽时间限制</td><td>不执行。普通注释可以写，但发出去的语句是从拆好的结构重新写出来的，注释不会带过去</td></tr>
+</table>
+<h3>为什么是「名单里的才行」</h3>
+<p>名单管两样：能用的函数，能用的写法（查询、关联、子查询、WITH、UNION、分组、排序这些）。拆不出来的、名单里没有的，一律不执行，不去猜它有没有危险，也不会悄悄去掉一段再执行：去掉以后查出来的数，就不是写的人想要的了。分析库升级以后多出来的新功能，在加进名单之前都用不了。代价是偶尔有人用到一个合理的写法却被拒绝，提示里写明是哪一处，加进名单就行。</p>
+<h3>复核在查什么</h3>
+<p>第 ④ 步把准备发出去的那段文字当成一条陌生的 SQL，从头再拆一遍，逐张核对：每一处企业视图外面，是不是都紧挨着套了本企业的条件；有没有出现这个人不能用的视图；是不是还只有一条 SELECT。它和第 ③ 步是两段各写各的代码，一段漏了，另一段还拦得住。正常情况下复核不会不通过，<b>一旦不通过就说明查询组件有错</b>：这次不执行，同时通知平台运维。</p>
+<h3>「今天」按数据的时刻算</h3>
+<p>数据从业务系统到分析库要几分钟。零点刚过那一会儿，分析库里还没有新一天的行，按墙上的钟去查「今天」，会查出 0。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 250" width="100%" style="min-width:860px" role="img" aria-label="跨零点时，今天按数据的时刻算">
+  <path class="ln" d="M40 120 H1050" marker-end="url(#ar)"/>
+  <path class="ln" d="M120 113 V127"/>
+  <text x="120" y="146" text-anchor="middle" class="s">23:50</text>
+  <path class="ln" d="M300 113 V127"/>
+  <text x="300" y="146" text-anchor="middle" class="s">23:55</text>
+  <path class="ln" d="M480 113 V127"/>
+  <text x="480" y="146" text-anchor="middle" class="b">00:00</text>
+  <path class="ln" d="M660 113 V127"/>
+  <text x="660" y="146" text-anchor="middle" class="s">00:05</text>
+  <path class="ln" d="M840 113 V127"/>
+  <text x="840" y="146" text-anchor="middle" class="s">00:10</text>
+  <text x="270" y="182" text-anchor="middle" class="s">12 月 30 日</text>
+  <text x="760" y="182" text-anchor="middle" class="s">12 月 31 日</text>
+  <path class="life" d="M480 60 V200"/>
+  <rect x="560" y="22" width="200" height="54" rx="6" class="c3"/>
+  <text x="660.0" y="44" text-anchor="middle" class="b">00:03 算一次</text>
+  <text x="660.0" y="62" text-anchor="middle" class="s">数据截至 23:57</text>
+  <path class="ln" d="M590 76 V116" marker-end="url(#ar)"/>
+  <path class="ln dash" d="M560 49 H372 V116" marker-end="url(#ar)"/>
+  <text x="250" y="40" text-anchor="middle" class="s">按数据的时刻，「今天」是 12-30：</text>
+  <text x="250" y="58" text-anchor="middle" class="ok">研发部 163.20 元，照常判断</text>
+  <text x="912" y="40" text-anchor="middle" class="s">按墙上的钟，「今天」是 12-31：</text>
+  <text x="912" y="58" text-anchor="middle" class="bad">一行都没有，会误报「恢复了」</text>
+  <rect x="40" y="206" width="1000" height="34" rx="6" class="c4"/>
+  <text x="540.0" y="227" text-anchor="middle" class="s">数据每天更新一次的视图，截至的时刻是当天零点：「昨天」刚好是刚对完账的那一天，「今天」查不到行</text>
+</svg>
+</div>
+<p class="cap">图 5　SQL 里写「今天」「现在」，都换成「数据截至」的那一刻再执行</p>
+
+<ul>
+  <li>一条 SQL 用到几张视图时，取其中最旧的那个时刻。</li>
+  <li>告警、看板、预览都这样算，页面上都写着「数据截至」，两边的数对得上。</li>
+  <li>刚过零点算出来的「昨天」，用的是白天最后一轮的数；凌晨对完账会再算一次，以那一次为准。</li>
+  <li>查企业自己的库、查监控指标，用真实的时间。</li>
+</ul>
+<h3>为什么装在两个系统里，不单独做一个查询服务</h3>
+<p>单独做一个服务，告警和报表就都要靠它，它停一下两边一起停，每次取数还多转一手。做成组件，两边各自连分析库，一边升级、出错、查得太多，都不影响另一边。要保证的是「只有一份代码」，不是「只有一个服务」：组件对外只有一个入口，调用时必须说明是哪家企业，不说就报错；分析库的地址和账号也只交给组件，系统里别的代码拿不到。</p>
+
+<h2 id="s6">6. 监控告警怎么用</h2>
+<h3>一条规则长什么样</h3>
+<table>
+  <tr><th>部分</th><th>说明</th><th>例子「部门费用超限」</th></tr>
+  <tr><td>查询</td><td>一条 SQL。结果里<b>文字列说明是谁，数值列用来判断</b>，一行是一个对象</td><td>上面那条：每个部门一行，本月花了多少</td></tr>
+  <tr><td>触发条件</td><td>用结果里的列写一个判断，每个条件选一个级别</td><td><code>cost &gt; 4500</code>，警告；<code>cost &gt; 6000</code>，严重</td></tr>
+  <tr><td>通知对象</td><td>每个条件各选各的，必须选</td><td>警告给财务群；严重给财务群和林溪</td></tr>
+</table>
+<p>算一遍：研发部本月 4,909.55 元，大于 4,500，不到 6,000，是「警告」。财务群收到：</p>
+<pre>【监控告警·警告】部门费用超限
+· 研发部　模型费用 4,909.55 元
+触发条件：模型费用 &gt; 4,500 元
+数据截至 2026-12-30 14:27</pre>
+<p>一行同时达到几个条件时，级别取最高的，每个条件选的人都通知。发布之前页面会先说清楚：现在就有几个对象达到条件，发布以后马上会通知谁。</p>
+<h3>怎么算、怎么通知</h3>
+<div class="fig">
+<svg viewBox="0 0 1080 300" width="100%" style="min-width:860px" role="img" aria-label="一条告警规则从算到通知">
+  <rect x="10" y="30" width="196" height="86" rx="8" class="c1"/>
+  <text x="108.0" y="60" text-anchor="middle" class="b">① 数据更新了</text>
+  <text x="108.0" y="77" text-anchor="middle" class="s">每半分钟看一次</text>
+  <text x="108.0" y="94" text-anchor="middle" class="s">「数据截至几点」</text>
+  <path class="ln" d="M206 73 H222" marker-end="url(#ar)"/>
+  <rect x="226" y="30" width="196" height="86" rx="8" class="c1"/>
+  <text x="324.0" y="60" text-anchor="middle" class="b">② 认领</text>
+  <text x="324.0" y="77" text-anchor="middle" class="s">几个副本里</text>
+  <text x="324.0" y="94" text-anchor="middle" class="s">只有一个来算这一条</text>
+  <path class="ln" d="M422 73 H438" marker-end="url(#ar)"/>
+  <rect x="442" y="30" width="196" height="86" rx="8" class="c1"/>
+  <text x="540.0" y="60" text-anchor="middle" class="b">③ 执行 SQL</text>
+  <text x="540.0" y="77" text-anchor="middle" class="s">企业 = 规则所属的企业</text>
+  <text x="540.0" y="94" text-anchor="middle" class="s">走图 4 的五步</text>
+  <path class="ln" d="M638 73 H654" marker-end="url(#ar)"/>
+  <rect x="658" y="30" width="196" height="86" rx="8" class="c1"/>
+  <text x="756.0" y="60" text-anchor="middle" class="b">④ 和上次比</text>
+  <text x="756.0" y="77" text-anchor="middle" class="s">新超的、升级的、</text>
+  <text x="756.0" y="94" text-anchor="middle" class="s">恢复的各是哪些</text>
+  <path class="ln" d="M854 73 H870" marker-end="url(#ar)"/>
+  <rect x="874" y="30" width="196" height="86" rx="8" class="c1"/>
+  <text x="972.0" y="60" text-anchor="middle" class="b">⑤ 先存下来</text>
+  <text x="972.0" y="77" text-anchor="middle" class="s">状态和要发的通知</text>
+  <text x="972.0" y="94" text-anchor="middle" class="s">一起存</text>
+  <rect x="874" y="200" width="196" height="80" rx="8" class="c3"/>
+  <text x="972.0" y="227" text-anchor="middle" class="b">⑥ 发通知</text>
+  <text x="972.0" y="244" text-anchor="middle" class="s">一次超了几个对象，</text>
+  <text x="972.0" y="261" text-anchor="middle" class="s">合成一条</text>
+  <path class="ln" d="M972 116 V196" marker-end="url(#ar)"/>
+  <rect x="560" y="200" width="250" height="80" rx="8" class="c2"/>
+  <text x="685.0" y="227" text-anchor="middle" class="b">财务群、林溪</text>
+  <text x="685.0" y="244" text-anchor="middle" class="s">机器人在消息服务里，</text>
+  <text x="685.0" y="261" text-anchor="middle" class="s">这里只选用</text>
+  <path class="ln" d="M870 240 H814" marker-end="url(#ar)"/>
+  <rect x="10" y="200" width="480" height="80" rx="8" class="c5"/>
+  <text x="250.0" y="227" text-anchor="middle" class="b">没算成（分析库连不上、数据没更新）</text>
+  <text x="250.0" y="244" text-anchor="middle" class="s">原来在响的继续响，不当成恢复；1、2、5、10、30 分钟后再试</text>
+  <text x="250.0" y="261" text-anchor="middle" class="s">连着 3 次没算成，通知平台运维</text>
+  <path class="no" d="M540 116 V160 H250 V196" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 6　先存、再发：发到一半重启，起来以后接着发，不会漏，也不会重复</p>
+
+<table>
+  <tr><th>会出什么事</th><th>怎么处理</th></tr>
+  <tr><td>分析库连不上、数据没更新</td><td>不当成「没超」。原来在响的继续响，不发恢复。数据来晚了由平台自己的告警去叫平台运维，不打扰企业</td></tr>
+  <tr><td>一个部门的行没了</td><td>数据更新过、也算成了，结果里没有它，就是不再满足条件，算恢复。每月 1 日本月费用从 0 重新加，也是这样恢复的</td></tr>
+  <tr><td>在上限附近来回跳</td><td>恢复以后半小时内又超，接着算原来那一条，不重新通知</td></tr>
+  <tr><td>一直没人管</td><td>每天上午 9 点提醒一次，最多 7 次</td></tr>
+  <tr><td>一次超了几十个对象</td><td>合成一条消息，列出最高的几个，附上链接</td></tr>
+  <tr><td>通知渠道被删了</td><td>规则上标出「没有可用的通知对象」，照样算、页面上照样看得到</td></tr>
+  <tr><td>正在改的规则别人也改了</td><td>保存时提示有人改过，不直接盖掉。每次发布留一个版本，可以退回</td></tr>
+  <tr><td>模型没设单价，费用一直是 0</td><td>用到费用时，页面列出有调用、费用却是 0 的模型</td></tr>
+  <tr><td>规则多到一轮算不完</td><td>先算等得最久的，不会有哪家一直排不上。落后太多时，平台运维收到内置告警</td></tr>
+</table>
+<h3>通知渠道</h3>
+<p>一家企业一份，两种角色共用。机器人在消息服务里创建，这里只选用，不填凭据；发送之前再核对一次，机器人和人都是本企业的。邮件只有平台企业能用：邮件从平台的邮箱发出，开放给自助注册的企业，会被用来发垃圾邮件。消息里的链接要登录，别的企业的人点开，提示「不存在」。</p>
+<h3>上限</h3>
+<p>都是系统参数，在运营中心改，对所有企业一样。</p>
+<table>
+  <tr><th>管什么</th><th>默认</th><th>超了会怎样</th></tr>
+  <tr><td>一家企业的规则</td><td>50 条，内置规则不算</td><td>不能再建</td></tr>
+  <tr><td>一条规则的结果</td><td>200 行</td><td>不能发布。已经在跑的，这一次不算，规则上标出来</td></tr>
+  <tr><td>一家企业的通知渠道</td><td>20 个</td><td>不能再建</td></tr>
+  <tr><td>一家企业每小时的通知</td><td>60 条</td><td>多出来的合成一条。平台的告警排在前面发</td></tr>
+</table>
+
+<h2 id="s7">7. 平台的监控指标和内置规则</h2>
+<p>平台运维除了看业务数据，还要盯平台自己：服务在不在、请求慢不慢、磁盘够不够。这些数存在 Prometheus 里，用 PromQL 来查。PromQL 分不出企业，所以只给「平台告警配置」。规则的写法、触发条件、通知对象和第 6 节一样，多一个「持续几分钟」；每 30 秒算一次，由 Prometheus 来算。</p>
+<h3>内置规则：平台自带，页面上能改</h3>
+<p>装好就有 12 条，比如服务不可用、请求变慢、磁盘使用率偏高。每台机器大小不一样，75% 才叫磁盘偏高还是 60% 就叫，应该由运维在页面上改，不用等一次发布。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 330" width="100%" style="min-width:860px" role="img" aria-label="内置规则怎么生效，谁坏了还响">
+  <rect x="726" y="14" width="350" height="302" rx="10" class="frame"/>
+  <rect x="10" y="30" width="190" height="72" rx="8" class="c2"/>
+  <text x="105.0" y="62" text-anchor="middle" class="b">部署时的初始值</text>
+  <text x="105.0" y="78" text-anchor="middle" class="s">12 条，只补没有的</text>
+  <rect x="250" y="30" width="190" height="72" rx="8" class="c1"/>
+  <text x="345.0" y="62" text-anchor="middle" class="b">监控告警的数据库</text>
+  <text x="345.0" y="78" text-anchor="middle" class="s">页面上改的存在这里</text>
+  <rect x="490" y="30" width="200" height="72" rx="8" class="c1"/>
+  <text x="590.0" y="62" text-anchor="middle" class="b">发布</text>
+  <text x="590.0" y="78" text-anchor="middle" class="s">先检查写法，再写成规则文件</text>
+  <rect x="740" y="30" width="150" height="72" rx="8" class="c3"/>
+  <text x="815.0" y="62" text-anchor="middle" class="b">Prometheus</text>
+  <text x="815.0" y="78" text-anchor="middle" class="s">每 30 秒算一次</text>
+  <rect x="930" y="30" width="140" height="72" rx="8" class="c3"/>
+  <text x="1000.0" y="62" text-anchor="middle" class="b">Alertmanager</text>
+  <text x="1000.0" y="78" text-anchor="middle" class="s">合并、压住重复的</text>
+  <path class="ln" d="M200 66 H246" marker-end="url(#ar)"/>
+  <path class="ln" d="M440 66 H486" marker-end="url(#ar)"/>
+  <path class="ln" d="M690 66 H736" marker-end="url(#ar)"/>
+  <path class="ln" d="M890 66 H926" marker-end="url(#ar)"/>
+  <rect x="860" y="220" width="210" height="84" rx="8" class="c4"/>
+  <text x="965.0" y="249" text-anchor="middle" class="b">平台运维群</text>
+  <text x="965.0" y="266" text-anchor="middle" class="s">地址部署时写好，</text>
+  <text x="965.0" y="283" text-anchor="middle" class="s">页面上去不掉</text>
+  <path class="ln" d="M1000 102 V216" marker-end="url(#ar)"/>
+  <rect x="470" y="220" width="240" height="84" rx="8" class="c1"/>
+  <text x="590.0" y="249" text-anchor="middle" class="b">监控告警服务</text>
+  <text x="590.0" y="266" text-anchor="middle" class="s">记下来；再发给页面上</text>
+  <text x="590.0" y="283" text-anchor="middle" class="s">另选的渠道</text>
+  <path class="ln" d="M950 102 V166 H590 V216" marker-end="url(#ar)"/>
+  <rect x="180" y="220" width="240" height="84" rx="8" class="c2"/>
+  <text x="300.0" y="258" text-anchor="middle" class="b">值班人员、邮件</text>
+  <text x="300.0" y="274" text-anchor="middle" class="s">页面上选的</text>
+  <path class="ln" d="M470 262 H424" marker-end="url(#ar)"/>
+  <text x="560" y="134" text-anchor="middle" class="s">监控告警或它的数据库坏了，</text>
+  <text x="560" y="151" text-anchor="middle" class="ok">虚线框里的照常响</text>
+  <path class="ln dash" d="M646 138 H722" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 7　规则文件写出去以后，「算」和「发到运维群」都不再需要监控告警服务，所以它自己坏了也有人知道</p>
+
+<table>
+  <tr><th>规矩</th><th>为什么</th></tr>
+  <tr><td>能改、能停用、能恢复默认，<b>不能删</b></td><td>删了就没人记得少盯了一样。停用的还在列表里，看得见</td></tr>
+  <tr><td>「平台运维群」去不掉，可以再加别的渠道</td><td>这个群不经过监控告警服务就能发到，是最后一道保底</td></tr>
+  <tr><td>升级时只补新的，改过的不动</td><td>不会一升级就把运维调好的数冲掉。新版本调整了默认值，规则上会提示，点「恢复默认」才换</td></tr>
+  <tr><td>同一个故障只报起因</td><td>服务挂了，就不再报它的「请求出错多」。认的是规则的固定编号，改了名称也不会失灵</td></tr>
+  <tr><td>发布前检查写法；没换上就退回</td><td>一条写错的规则不能让其他规则一起停</td></tr>
+</table>
+
+<h2 id="s8">8. 报表平台怎么用</h2>
+<h3>数据集的三种来源</h3>
+<table>
+  <tr><th>来源</th><th>怎么写</th><th>谁能用</th><th>企业条件</th></tr>
+  <tr><td>数据视图</td><td>SQL。选一张视图会先写好一条，不改也能用</td><td>报表配置 + 视图的数据权限</td><td>企业视图自动加</td></tr>
+  <tr><td>自有数据源</td><td>SQL，查企业自己登记的库，例如订单库</td><td>报表配置</td><td>不用加，库里只有自己的数</td></tr>
+  <tr><td>监控指标</td><td>PromQL</td><td>平台报表配置</td><td>没有企业之分</td></tr>
+</table>
+<p>一个数据集只用一种来源，建好以后不能换。数据源里只登记企业自己的库，平台的数据不在那里出现，也不许填平台内网的地址。</p>
+<p><b>指标</b>是写在数据集上的算法，一个带汇总函数的式子，看板上的数都按它算，口径只有一份。例如成功率 = <code>SUM(success_count) / SUM(call_count)</code>：两天各 90/100 和 10/10，合起来是 100/110 = 90.9%，不是两天的平均 95%。</p>
+<h3>建的时候看视图权限，看的时候看数据集权限</h3>
+<div class="fig">
+<svg viewBox="0 0 1080 390" width="100%" style="min-width:860px" role="img" aria-label="报表：建数据集和看图各查什么权限">
+  <rect x="10" y="30" width="220" height="72" rx="8" class="c4"/>
+  <text x="120.0" y="62" text-anchor="middle" class="b">数据视图</text>
+  <text x="120.0" y="78" text-anchor="middle" class="s">写 SQL，自动加企业条件</text>
+  <rect x="10" y="132" width="220" height="72" rx="8" class="c4"/>
+  <text x="120.0" y="164" text-anchor="middle" class="b">自有数据源</text>
+  <text x="120.0" y="180" text-anchor="middle" class="s">企业自己的库，SQL 原样执行</text>
+  <rect x="10" y="234" width="220" height="72" rx="8" class="c4"/>
+  <text x="120.0" y="266" text-anchor="middle" class="b">监控指标</text>
+  <text x="120.0" y="282" text-anchor="middle" class="s">写 PromQL，只有平台有</text>
+  <rect x="360" y="98" width="240" height="140" rx="8" class="c1"/>
+  <text x="480.0" y="155" text-anchor="middle" class="b">数据集</text>
+  <text x="480.0" y="172" text-anchor="middle" class="s">一条查询 + 字段名称</text>
+  <text x="480.0" y="189" text-anchor="middle" class="s">+ 指标怎么算 + 谁能看</text>
+  <rect x="730" y="98" width="150" height="140" rx="8" class="c1"/>
+  <text x="805.0" y="155" text-anchor="middle" class="b">看板</text>
+  <text x="805.0" y="172" text-anchor="middle" class="s">一组图，</text>
+  <text x="805.0" y="189" text-anchor="middle" class="s">每张图选一个数据集</text>
+  <rect x="950" y="30" width="120" height="72" rx="8" class="c2"/>
+  <text x="1010.0" y="62" text-anchor="middle" class="b">顾然</text>
+  <text x="1010.0" y="78" text-anchor="middle" class="s">有授权，看得到</text>
+  <rect x="950" y="132" width="120" height="72" rx="8" class="c2"/>
+  <text x="1010.0" y="164" text-anchor="middle" class="b">宋词</text>
+  <text x="1010.0" y="180" text-anchor="middle" class="s">没有，图上一把锁</text>
+  <path class="ln" d="M230 66 H300 V168 H356" marker-end="url(#ar)"/>
+  <path class="ln" d="M230 168 H300 V168 H356" marker-end="url(#ar)"/>
+  <path class="ln" d="M230 270 H300 V168 H356" marker-end="url(#ar)"/>
+  <path class="ln" d="M600 168 H726" marker-end="url(#ar)"/>
+  <path class="ln" d="M880 150 H914 V66 H946" marker-end="url(#ar)"/>
+  <path class="ln" d="M880 178 H946" marker-end="url(#ar)"/>
+  <rect x="250" y="326" width="340" height="48" rx="6" class="c5"/>
+  <text x="420.0" y="346" text-anchor="middle" class="b">建、改数据集</text>
+  <text x="420.0" y="362" text-anchor="middle" class="s">查角色 + 用到的每张视图的权限</text>
+  <path class="ln dash" d="M420 326 V242" marker-end="url(#ar)"/>
+  <rect x="660" y="326" width="340" height="48" rx="6" class="c5"/>
+  <text x="830.0" y="346" text-anchor="middle" class="b">看图</text>
+  <text x="830.0" y="362" text-anchor="middle" class="s">只查这个数据集的权限，不再查视图的</text>
+  <path class="ln dash" d="M900 326 V186" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 8　数据集像一扇窗口：开窗口的人要有里面的权限，来窗口看的人只要有这扇窗口的权限</p>
+
+<ul>
+  <li><b>私有</b>是默认的：单独授权给人或部门才看得到。<b>公开</b>：本企业所有人都看得到。</li>
+  <li>所以经理不用给全员开放整张用量视图，只要做一个「各部门费用」的数据集，把它授给部门负责人。数据集里没选的字段，看图的人查不到。</li>
+  <li><b>私有改成公开</b>等于授权给所有人，只有这个数据集的 Owner 能做，保存前列出会公开哪些字段。</li>
+  <li><b>改数据集</b>要三样都有：报表配置角色、看得到这个数据集、用到的每张视图的权限。改 SQL 就能看到数据，这几样分不开。</li>
+  <li>看板发布以后本企业的人都能打开。没有权限的那张图显示一把锁，写明找谁授权，其他的图照常。发布时会提示看板里有哪几个私有数据集。</li>
+</ul>
+<h3>打开一个看板，每张图怎么取数</h3>
+<table>
+  <tr><th></th><th>做什么</th><th>例子</th></tr>
+  <tr><td class="c">1</td><td>从登录信息里取企业，不接受页面传来的</td><td>宋词，北辰制造</td></tr>
+  <tr><td class="c">2</td><td>只在本企业里找看板和数据集</td><td>拿到云岭科技的看板地址，打开也是「不存在」</td></tr>
+  <tr><td class="c">3</td><td>有没有这个数据集的权限</td><td>「人员费用」没有授给宋词，到这里为止，不查库也不看缓存</td></tr>
+  <tr><td class="c">4</td><td>把图上选的维度、指标、时间套在数据集外面，走第 5 节的五步</td><td>见下</td></tr>
+</table>
+<pre>SELECT dept_name, SUM(cost)                          -- 图上选的
+FROM (
+  SELECT biz_date, dept_name, cost                   -- 数据集里写的
+  FROM <mark>(SELECT * FROM 企业视图库.dws_model_usage_day
+        WHERE tenant_uuid = '北辰制造的编号') AS dws_model_usage_day</mark>
+) AS d
+WHERE biz_date &gt;= '2026-12-01'                       -- 看板上选的时间
+GROUP BY dept_name</pre>
+<p>第 4 步查的时候，第 ② 步查权限认的是数据集：能看这个数据集，就能通过它查，不要求看的人自己有视图的权限。</p>
+<ul>
+  <li><b>取数结果会留一会儿</b>，几个人同时打开不用各查一遍：几分钟更新一次的留 1 分钟，其他的 5 分钟。按「哪家企业、哪个数据集」分开存。</li>
+  <li><b>导出</b>走同一条路，权限也一样，看不到的图导不出来。</li>
+  <li><b>内置看板</b>「主机与容器」跟着版本更新，不能改，可以复制一份再改。</li>
+</ul>
+
+<h2 id="s9">9. 互不拖累</h2>
+<p>SQL 由人来写，就一定会有写得很慢的。让它只慢自己。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 304" width="100%" style="min-width:860px" role="img" aria-label="三组算力互不占用">
+  <rect x="330" y="14" width="420" height="242" rx="8" class="c3"/><text x="540.0" y="36" text-anchor="middle" class="b">分析库的算力</text>
+  <rect x="350" y="48" width="380" height="54" rx="6" class="c4"/>
+  <text x="540.0" y="70" text-anchor="middle" class="b">加工</text>
+  <text x="540.0" y="88" text-anchor="middle" class="s">搬数据、算汇总</text>
+  <rect x="350" y="116" width="380" height="54" rx="6" class="c3"/>
+  <text x="540.0" y="138" text-anchor="middle" class="b">报表</text>
+  <text x="540.0" y="156" text-anchor="middle" class="s">有专用的核，别人占不走</text>
+  <rect x="350" y="184" width="380" height="54" rx="6" class="c1"/>
+  <text x="540.0" y="206" text-anchor="middle" class="b">告警</text>
+  <text x="540.0" y="224" text-anchor="middle" class="s">小份额，内存最多占两成</text>
+  <rect x="10" y="48" width="230" height="54" rx="8" class="c2"/>
+  <text x="125.0" y="79" text-anchor="middle" class="b">数据平台</text>
+  <rect x="10" y="116" width="230" height="54" rx="8" class="c2"/>
+  <text x="125.0" y="138" text-anchor="middle" class="b">报表平台</text>
+  <text x="125.0" y="156" text-anchor="middle" class="s">一家最多同时 8 条</text>
+  <rect x="10" y="184" width="230" height="54" rx="8" class="c2"/>
+  <text x="125.0" y="206" text-anchor="middle" class="b">监控告警</text>
+  <text x="125.0" y="224" text-anchor="middle" class="s">一共 10 条，一家最多 2 条</text>
+  <path class="ln" d="M240 75 H346" marker-end="url(#ar)"/>
+  <path class="ln" d="M240 143 H346" marker-end="url(#ar)"/>
+  <path class="ln" d="M240 211 H346" marker-end="url(#ar)"/>
+  <rect x="850" y="48" width="220" height="190" rx="8" class="c5"/>
+  <text x="960.0" y="138" text-anchor="middle" class="b">业务系统的库</text>
+  <text x="960.0" y="156" text-anchor="middle" class="s">只有数据平台按时来读</text>
+  <path class="no" d="M125 238 V278 H960 V242" marker-end="url(#ar)"/>
+  <text x="540" y="297" text-anchor="middle" class="bad">✕ 告警和报表没有业务库的账号</text>
+</svg>
+</div>
+<p class="cap">图 9　每一组只能用自己那份；一条查询超时、超内存，只停这一条</p>
+
+<table>
+  <tr><th>怕什么</th><th>怎么限</th></tr>
+  <tr><td>影响业务系统</td><td>告警和报表没有业务库的账号。业务库只由数据平台按时来读，和有多少条规则、多少个看板没有关系</td></tr>
+  <tr><td>一条查询太大</td><td>报表最多 30 秒，告警最多 10 秒，内存也有上限；到了就停这一条，写明原因和怎么改</td></tr>
+  <tr><td>一家企业占满</td><td>报表同时最多 8 条，告警 2 条，多出来的排队；排不上就提示稍后再试</td></tr>
+  <tr><td>报表把告警挤掉</td><td>各用各的账号、各有各的算力</td></tr>
+  <tr><td>结果太多</td><td>预览 100 行，一张图 5,000 行</td></tr>
+</table>
+<p>查得快靠两件事：视图里的行先按企业排好，只读自己的那一段；再按日期分块存，只读用到的那几天。所以企业从 40 家变成 400 家，一家查自己的不会跟着变慢。告警也算得过来：40 家、每家 5 条规则，一共 200 条，一条 0.2 秒，10 条一起跑，4 秒算完一轮。</p>
+
+<h2 id="s10">10. 企业开通、停用、关闭</h2>
+<table>
+  <tr><th>什么时候</th><th>做什么</th></tr>
+  <tr><td>开通</td><td>数据平台把每张企业视图登记到用户中心，Owner 是这家企业的超级管理员。分析库里什么都不用建。第一个管理员自动得到「告警配置」和「报表配置」</td></tr>
+  <tr><td>发布了新视图</td><td>给每家企业补登记一次；登记没成的，每 5 分钟再补。平台视图只登记给平台企业</td></tr>
+  <tr><td>停用、到期</td><td>告警和报表不知道，也不去问：用户中心对这家企业的人返回「无权限」，人进不来。没有新的调用，数也不会再变；正在响的，提醒满 7 次就不再发</td></tr>
+  <tr><td>恢复</td><td>规则、看板都在，接着用</td></tr>
+  <tr><td>关闭</td><td>监控告警删掉这家的规则、告警、渠道；报表平台删掉看板、数据集、数据源和缓存；数据平台删掉视图里这家的行，把它的数并进「已关闭的企业」，平台的总数不变</td></tr>
+  <tr><td>没有装分析库</td><td>没有数据视图。告警只剩平台的监控指标，报表只剩企业自己的数据源</td></tr>
+</table>
+
+<h2 id="s11">11. 在对话里配告警</h2>
+<p>在智能平台的对话里说「哪个部门这个月模型花超过 4,500 就告诉财务」，智能体就能配好。它用的是说话的人自己的角色和数据权限，页面上做不到的，对话里也做不到；SQL 同样走第 5 节的五步。</p>
+<table>
+  <tr><th></th><th>谁</th><th>做什么</th></tr>
+  <tr><td class="c">1</td><td>智能体</td><td>看有没有相近的规则，有哪些通知渠道，这个人能用哪些视图、里面有哪些字段</td></tr>
+  <tr><td class="c">2</td><td>智能体</td><td>写出 SQL 和条件，先试运行。回答：研发部 4,909.55 元，已经超了，发布以后马上会通知财务群</td></tr>
+  <tr><td class="c">3</td><td>智能体</td><td>存成草稿，附上页面的链接。这时不会通知任何人</td></tr>
+  <tr><td class="c">4</td><td>用户</td><td>「发布」。没有明确说，就不发布</td></tr>
+</table>
+<table>
+  <tr><th>会出什么错</th><th>怎么防</th></tr>
+  <tr><td>SQL 写错了，规则存进去却永远不响</td><td>试运行没成功的不能存；试运行的结果要说给用户听，由用户确认数对不对</td></tr>
+  <tr><td>把编号抄错</td><td>渠道、规则都只用名称，对不上就列出有哪些，重名就问清楚</td></tr>
+  <tr><td>取不到数，说成「现在没有超」</td><td>写明没有算成和原因，这时不在对话里发布</td></tr>
+  <tr><td>页面上刚有人改过</td><td>改和发布都带上看过的版本，对不上就不动，返回最新的</td></tr>
+  <tr><td>用数字员工的身份来配</td><td>不接。能做什么是按人的角色和数据权限判断的</td></tr>
+</table>
+<p>有「平台告警配置」的人，用同一组工具还能建监控指标的规则。建通知渠道、静默、退回版本、删除规则，请到页面上做：选人、选机器人在页面上更清楚，后几件做错了会漏掉告警。报表在对话里只用现成的数据集画图，不写 SQL。</p>
+
+<h2 id="s12">12. 怎么确认没有漏</h2>
+<p>分析库不会替查询组件兜底，所以每次发版前都要过下面几样，过不了不发。</p>
+<table>
+  <tr><th>查什么</th><th>怎么查</th><th>怎么算过</th></tr>
+  <tr><td>绕不过去</td><td>第 5 节那张表里的每一种写法，再加上关联、子查询、WITH、UNION 互相套的组合，做成一份固定的用例；告警和报表跑同一份</td><td>要么不执行，要么只有本企业的行。以后发现新的绕法，先加进用例再修</td></tr>
+  <tr><td>换错了拦得住</td><td>故意让第 ③ 步漏换一处</td><td>第 ④ 步拦下来，并且通知平台运维</td></tr>
+  <tr><td>接口没有漏</td><td>用北辰制造的身份，拿云岭科技的规则、告警、看板、数据集、渠道的编号，把每个接口都试一遍。新加的接口没写进来，检查不通过</td><td>都是「不存在」</td></tr>
+  <tr><td>数是对的</td><td>在真的分析库里，把每家企业经过查询组件查到的费用加起来，和平台视图里的比</td><td>逐家相等，总数相等</td></tr>
+  <tr><td>账号只读得到视图</td><td>用告警和报表的账号去读原始数据、加工结果，去写一行</td><td>都被分析库拒绝</td></tr>
+</table>
+<p>上线以后，每次查询都留一个编号，记下时间、哪家企业、谁、用了哪些视图、花了多久。有人问「谁看过这些数」，查得出来。</p>
+
+<h2 id="s13">13. 涉及的系统</h2>
+<table>
+  <tr><th>系统</th><th>要做的</th></tr>
+  <tr><td>数据平台</td><td>发布企业视图、平台视图和视图目录；把视图登记到用户中心；给告警、报表各开一个只读账号，各配一份算力；去掉给每家企业单独建的库和账号</td></tr>
+  <tr><td>公共库</td><td>查询组件：解析、查权限、换视图、复核、执行、限流，以及那份固定的越界用例</td></tr>
+  <tr><td>用户中心</td><td>角色能标成「只给平台企业」；一类数据能写明允许哪些应用来查谁有权限，这样数据平台登记的视图，告警和报表都查得到</td></tr>
+  <tr><td>监控告警</td><td>一套页面、两个角色；规则改成 SQL；内置规则搬进数据库、页面上能改；对话用的工具和技能跟着改。已有的规则换成意思相同的 SQL，算出来的数一样才切换</td></tr>
+  <tr><td>报表平台</td><td>数据集改成 SQL、三种来源；两个角色；去掉平台登记的数据源。已有的数据集换成等价的 SQL，看板不用重做</td></tr>
+  <tr><td>运营中心</td><td>去掉告警和报表的页面，菜单直接跳到监控告警、报表平台</td></tr>
+  <tr><td>消息服务、业务系统</td><td>不用改</td></tr>
+</table>
+</main>
+</body>
+</html>
