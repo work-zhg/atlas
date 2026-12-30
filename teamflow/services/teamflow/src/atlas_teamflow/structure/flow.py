@@ -332,5 +332,10 @@ class FlowStructure:
     def _with_form(
         self, ids: list[str], errors: list[Issue], warnings: list[Issue]
     ) -> tuple[list[Issue], list[Issue]]:
-        fe, fw = self.form.validate(ids)
+        names = {
+            nid: spec["name"]
+            for nid, spec in (self.raw.get("nodes") or {}).items()
+            if spec.get("name")
+        }
+        fe, fw = self.form.validate(ids, names)
         return [*errors, *fe], [*warnings, *fw]

@@ -57,6 +57,7 @@ class Process(TenantOwned, Keys, Stamped, Base):
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     event_seq: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     form_values: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
+    source_thread: Mapped[str | None] = mapped_column(String(64))
 
     __table_args__ = (
         UniqueConstraint("tenant_uuid", "no", name="uq_tf_process_no"),

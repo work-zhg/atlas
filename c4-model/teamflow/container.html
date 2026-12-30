@@ -78,7 +78,7 @@
       "shape": "server",
       "technology": "Python / FastAPI",
       "name": "TeamFlow 服务",
-      "description": "管理接口、流程接口、节点对话接口（发消息、接管、交还）、运营接口；同一进程里跑节点协作（投递指令、取消 run）、扫描和通知。",
+      "description": "管理接口、流程接口、名称接口（给 MCP 网关登记成工具）、节点对话接口（发消息、接管、交还）、运营接口；同一进程里跑节点协作（投递指令、取消 run）、扫描和通知。",
       "at": [
         1.0,
         2.45
@@ -160,7 +160,7 @@
         -0.45,
         3.75
       ],
-      "description": "Agent 平台的 MCP 网关：认智能体的 Key、判权，把登记的接口当成 MCP 工具给智能体调；转发时带上按谁判（X-Auth-Uid）和会话号。"
+      "description": "Agent 平台的 MCP 网关：认智能体的 Key、判权，把登记的接口当成 MCP 工具给智能体调；转发时带上使用者、按谁判（X-Auth-Uid）和会话号。"
     }
   ],
   "relationships": [
@@ -230,9 +230,9 @@
     {
       "from": "mcpgw",
       "to": "server",
-      "description": "数字员工调表单工具：读、改流程表单",
-      "technology": "JSON/HTTP（X-Auth-Uid = 数字员工，带会话号）",
-      "labelAt": 0.3
+      "description": "数字员工填流程表单；对话里建模板、配项目、发起",
+      "technology": "JSON/HTTP（X-Uid、X-Auth-Uid，带会话号）",
+      "labelAt": 0.35
     }
   ]
 }

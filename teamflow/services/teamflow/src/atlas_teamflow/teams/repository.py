@@ -47,6 +47,15 @@ class TeamRepository:
         rows = await self._session.scalars(stmt.order_by(Team.id).limit(limit).offset(offset))
         return list(rows), int(total or 0)
 
+    async def named(self, name: str) -> Team | None:
+        return await self._session.scalar(select(Team).where(Team.name == name))
+
+    async def get_many(self, team_uuids: Collection[UUID]) -> dict[UUID, Team]:
+        if not team_uuids:
+            return {}
+        rows = await self._session.scalars(select(Team).where(Team.uuid.in_(team_uuids)))
+        return {row.uuid: row for row in rows}
+
     async def agents(
         self, team_uuid: UUID, uuids: Collection[UUID] | None = None
     ) -> list[DigitalEmployee]:

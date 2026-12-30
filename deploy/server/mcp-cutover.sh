@@ -15,6 +15,10 @@ echo "── 登记 TeamFlow 的流程表单工具（平台服务，REST 转换�
 kubectl -n atlas-system exec -i deploy/atlas-mcpgateway -- \
   python -m atlas_mcpgateway service --platform add --file - < deploy/server/mcp-teamflow.yaml
 
+echo "── 登记 TeamFlow 建流程的工具（平台服务，REST 转换，集群内的 TeamFlow）"
+kubectl -n atlas-system exec -i deploy/atlas-mcpgateway -- \
+  python -m atlas_mcpgateway service --platform add --file - < deploy/server/mcp-teamflow-flows.yaml
+
 echo "── 登记 Wiki 的工具（平台服务，REST 转换，集群内的 Wiki）"
 kubectl -n atlas-system exec -i deploy/atlas-mcpgateway -- \
   python -m atlas_mcpgateway service --platform add --file - < deploy/server/mcp-wiki.yaml

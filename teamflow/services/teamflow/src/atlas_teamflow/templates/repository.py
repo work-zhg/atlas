@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Collection
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .models import FlowTemplate, TemplateDraft, TemplateVersion
@@ -47,10 +47,51 @@ class TemplateRepository:
             stmt = stmt.where(FlowTemplate.status == "active")
         return list(await self._session.scalars(stmt))
 
-    async def lock(self, template_uuid: UUID) -> None:
-        await self._session.execute(
-            select(FlowTemplate.id).where(FlowTemplate.uuid == template_uuid).with_for_update()
+    async def locked(self, template_uuid: UUID) -> FlowTemplate | None:
+        return await self._session.scalar(
+            select(FlowTemplate)
+            .where(FlowTemplate.uuid == template_uuid)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
+
+    async def locked_draft(self, template_uuid: UUID) -> TemplateDraft | None:
+        return await self._session.scalar(
+            select(TemplateDraft)
+            .where(TemplateDraft.template_uuid == template_uuid)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+
+    async def from_thread(self, team_uuid: UUID, thread: str) -> list[FlowTemplate]:
+        return list(
+            await self._session.scalars(
+                select(FlowTemplate)
+                .where(FlowTemplate.team_uuid == team_uuid, FlowTemplate.source_thread == thread)
+                .order_by(FlowTemplate.id)
+            )
+        )
+
+    async def find(
+        self, only: Collection[UUID] | None, words: Collection[str], *, limit: int
+    ) -> list[FlowTemplate]:
+        stmt = select(FlowTemplate).where(FlowTemplate.status == "active")
+        if only is not None:
+            stmt = stmt.where(FlowTemplate.team_uuid.in_(only))
+        if words:
+            stmt = stmt.where(
+                or_(
+                    *(
+                        column.icontains(word, autoescape=True)
+                        for word in words
+                        for column in (FlowTemplate.name, FlowTemplate.description)
+                    )
+                )
+            )
+        return list(await self._session.scalars(stmt.order_by(FlowTemplate.id).limit(limit)))
+
+    async def named(self, name: str) -> FlowTemplate | None:
+        return await self._session.scalar(select(FlowTemplate).where(FlowTemplate.name == name))
 
     async def drafts(self, template_uuids: Collection[UUID]) -> dict[UUID, TemplateDraft]:
         if not template_uuids:

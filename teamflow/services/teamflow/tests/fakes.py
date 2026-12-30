@@ -169,6 +169,14 @@ class FakeUC:
                 )
         return out
 
+    async def rosters(self, code: str, data_ids: Sequence[UUID]) -> dict[str, dict[str, str]]:
+        _need_tenant()
+        self.calls.append(("rosters", [str(i) for i in data_ids]))
+        return {
+            str(i): {g["subject"]["id"]: g["permission"] for g in self.acls.get((code, str(i)), [])}
+            for i in data_ids
+        }
+
     def _row(self, acl_id: str) -> tuple[tuple[str, str], dict[str, Any]]:
         for key, rows in self.acls.items():
             for r in rows:

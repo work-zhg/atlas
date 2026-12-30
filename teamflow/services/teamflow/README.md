@@ -97,6 +97,29 @@ make tf-dev        # 后端 http://localhost:8040 和前端一起起
 
 节点页的对话组件直连 Agent 平台（看对话、回答、浏览器接管、停止），不经 TeamFlow；只有开新 run 经 TeamFlow（`POST /api/v1/processes/{流程}/nodes/{节点}/messages`）。
 
+## 在对话里建流程
+
+智能平台的对话里，启用了「AI TeamFlow」技能的智能体用八个工具建模板、改模板、发布、配到项目、发起流程。
+方案见 [teamflow-chat-design.html](../../../agent-platform/doc/design/teamflow-chat-design.html)，类图见 [code-outline.html](../../../c4-model/teamflow/code-outline.html)。
+
+| 工具 | 接口（前缀 `/api/v1/outlines`） | 要什么 |
+|---|---|---|
+| `teamflow_find` | `GET /search` | 看得到的团队 |
+| `teamflow_read_template` | `GET /template` | 团队只读以上 |
+| `teamflow_read_project` | `GET /project` | 团队只读以上 |
+| `teamflow_create_template` | `POST /templates` | `flow:config`，团队 Owner |
+| `teamflow_update_template` | `PATCH /template` | 同上 |
+| `teamflow_publish_template` | `POST /template/publish` | 同上 |
+| `teamflow_configure_project` | `POST /project/roles` | 同上 |
+| `teamflow_start_flow` | `POST /processes` | `process:run`，团队读写以上 |
+
+- 登记：`deploy/server/mcp-teamflow-flows.yaml`，平台服务名 `teamflow-flows`；`deploy/server/mcp-cutover.sh` 里一起登记。
+- 技能在 [teamflow/skill/](../../skill/README.md)，发布到技能市场。启用技能就带上这组工具，对应关系是 Agent 服务的系统参数 `skill.platform_services`。
+- 只接以人为权限的调用（`X-Auth-Uid` 就是 `X-Uid`），数字员工调了返回 `PEOPLE_ONLY`。
+- 返回里的链接由系统参数 `web.base_url` 拼成（TeamFlow 页面的完整地址，带路径前缀，例如 `https://atlas.example.com/teamflow-ui`）；没配就不给链接。
+- 防重复按请求头 `X-Thread-Id`：同一段对话里同名的模板、同项目同模板同标题的流程，返回原来那一份。
+- 改了接口的参数，登记文件和技能要一起改，`tests/test_outline_tools.py` 会比。
+
 ## 运维命令
 
 | 命令 | 说明 |

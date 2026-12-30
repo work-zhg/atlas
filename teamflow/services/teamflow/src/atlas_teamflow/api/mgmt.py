@@ -301,6 +301,12 @@ class PublishIn(BaseModel):
     note: str | None = None
 
 
+class TemplatePublishIn(PublishIn):
+    """rev 是用户看着的那一版草稿：和现在的不一样就不发布。"""
+
+    rev: int | None = None
+
+
 async def _template_team(svc: Services, template_id: UUID) -> UUID:
     return (await svc.templates.get(template_id)).team_uuid
 
@@ -427,10 +433,10 @@ class TemplatePublishedOut(TypedDict):
 
 @router.post("/templates/{template_id}/publish", status_code=201)
 async def publish_template(
-    template_id: UUID, body: PublishIn, p: PrincipalDep, access: AccessDep, svc: ServicesDep
+    template_id: UUID, body: TemplatePublishIn, p: PrincipalDep, access: AccessDep, svc: ServicesDep
 ) -> TemplatePublishedOut:
     await access.require(p, Action.FLOW_CONFIG, await _template_team(svc, template_id))
-    v = await svc.templates.publish(template_id, body.note, actor=p.uid)
+    v = await svc.templates.publish(template_id, body.note, actor=p.uid, rev=body.rev)
     return {"id": str(v.uuid), "version_no": v.version_no}
 
 

@@ -1,0 +1,118 @@
+- id: CHT-P01
+  title: 说一段话，得到一份没有错误的草稿
+  p: P0
+  kind: 正向
+  goal: 从对话到流程图，技能、网关、名称接口整条链路是通的
+  who: 甲团队管理员
+  given: 用本人权限的智能体「流程助手」，已启用「AI TeamFlow」技能，审批模式是「自动」
+  model: 依次读取技能的主说明和「怎么设计流程」，调用 teamflow_find、teamflow_create_template（四步，中间两步同时进行，发起时要填合同金额），最后用一张表说明并附上链接
+  steps:
+    - 在首页选「流程助手」，说清楚合同审查先做什么、谁看、谁把关，发送: 回答里有四步的表格和编排页的链接，写着现在是草稿
+    - 点链接: 打开「合同审查」的编排页，四步，中间两步并排
+    - 点「检查」: 没有问题
+    - 点「表单」: 有合同金额，发起时必填
+  api:
+    - GET /teamflow/api/v1/templates/{template_id}: 200，latest_version_no 是 0，还没发布
+  upstream: 发给模型的工具里有 8 个 TeamFlow 的工具，teamflow_create_template 的参数写明了每一步有哪些项
+  data:
+    - teamflow.tf_flow_template 合同审查: {行数: 1, created_by: 甲团队管理员, source_thread: 这段对话的编号, latest_version_no: 0}
+    - teamflow.tf_flow_template_draft 这个模板: {行数: 1, rev: 1, editor: 甲团队管理员}
+- id: CHT-P02
+  title: 接着说一句，只改提到的地方
+  p: P0
+  kind: 正向
+  goal: 没提到的步骤、工作说明一个字不变，角色的编号也不变
+  who: 甲团队管理员
+  given: CHT-P01 的草稿
+  model: 调用 teamflow_read_template，再调用 teamflow_update_template，只写汇总意见的评审人
+  steps:
+    - 在同一段对话里说「汇总意见让法务主管审」: 回答说明改了哪里
+    - 回到开着的编排页，不刷新: 自动换成新的，汇总意见的准出评审是法务主管
+    - 逐步看工作说明: 和改之前一样
+  data:
+    - teamflow.tf_flow_template_draft 这个模板: {行数: 1, rev: 2, structure: 只多了法务主管这个角色和汇总意见的准出评审}
+- id: CHT-P03
+  title: 对话和页面同时改一个草稿
+  p: P0
+  kind: 边界
+  goal: 两边的修改都在，谁也不会悄悄盖掉谁
+  who: 甲团队管理员
+  given: 一份四步的草稿，智能体已经读过它
+  model: 用旧的 rev 调用 teamflow_update_template，收到没有保存和最新内容以后，用新的 rev 再调用一次
+  steps:
+    - 在编排页改第一步的工作说明，等到显示已自动保存: 保存成功
+    - 在对话里让智能体改第三步的名称: 回答说明改好了
+    - 切回编排页: 自动换成新的，第一步的工作说明和第三步的新名称都在
+    - 在编排页改几个字，一秒之内切到对话让智能体再改一处，然后切回来: 页面说明草稿已被改过，要刷新；刚才的几个字还在页面上
+  data:
+    - teamflow.tf_flow_template_draft 这个模板: {行数: 1, structure: 第一步是页面上写的，第三步是对话里改的}
+- id: CHT-P04
+  title: 发布并配到项目
+  p: P0
+  kind: 正向
+  goal: 不离开对话就能让一个新模板可以发起
+  who: 甲团队管理员
+  given: 一份没有问题的两步草稿，团队里有产品助手、开发助手，没有合适的项目
+  model: 说了发布才调用 teamflow_publish_template；读项目，列出谁担任什么，用户同意以后调用 teamflow_configure_project，create_project 是 true
+  steps:
+    - 说「发布吧，配到新项目"支付中台"」: 提示已发布 v1，并列出打算让谁担任什么角色，问要不要这样配
+    - 回答同意: 说明都配好了，附上项目的链接
+    - 点链接: 项目配置页上每个角色都有成员，做步骤的角色都有数字员工，没有缺的
+  data:
+    - teamflow.tf_flow_template_version 这个模板的: {行数: 1, version_no: 1, published_by: 甲团队管理员}
+    - teamflow.tf_project 支付中台: {行数: 1, status: active}
+    - teamflow.tf_project_role 这个项目的: {行数: 和角色个数相同}
+- id: CHT-P05
+  title: 一句话发起流程
+  p: P0
+  kind: 正向
+  goal: 普通成员在对话里就能发起，必填的没说到会问
+  who: 甲产品
+  given: 项目里有一个配齐的模板，发起时必填合同金额，还有一个文件字段
+  model: 读项目，发现没说合同金额，先问；得到回答以后调用 teamflow_start_flow，金额写成数字
+  steps:
+    - 说「发起蓝海科技的合同审查」: 问合同金额是多少，没有发起
+    - 回答「86 万」: 回答里有流程编号、第一步要由谁开始、要上传哪个文件，附上链接
+    - 点链接: 打开这条流程，合同金额是 860000，第一步等着开始
+    - 说「刚才是不是没成功，再发起一次」: 说明已经发起过，编号和刚才的一样
+  data:
+    - teamflow.tf_process 这个标题的: {行数: 1, status: running, source_thread: 这段对话的编号, started_by: 甲产品}
+- id: CHT-P06
+  title: 不是团队管理员
+  p: P0
+  kind: 反向
+  goal: 借智能体也做不了自己做不了的事，并且知道该找谁
+  who: 甲产品
+  given: 流程助手，已启用「AI TeamFlow」技能
+  model: 调用 teamflow_create_template，收到拒绝以后说明原因、写出管理员的名字，把整理好的步骤留在回答里
+  steps:
+    - 说清楚一个流程，要求建成模板: 说明权限不够，写着团队管理员是甲团队管理员，步骤的表格还在回答里
+    - 要求看另一个自己不在的团队的模板: 说明没有这个模板，或者看不到
+  data:
+    - teamflow.tf_flow_template 这个名称的: {行数: 0}
+- id: CHT-P07
+  title: 手动审批时的确认卡片
+  p: P1
+  kind: 正向
+  goal: 不懂程序的人看得出要改什么
+  who: 甲团队管理员
+  given: 流程助手的审批模式是「手动」，有一份四步的草稿
+  model: 调用 teamflow_update_template，改汇总意见的评审人，加一个字段
+  steps:
+    - 让智能体改这两处: 出现确认卡片，步骤下面一层是汇总意见，再下一层是评审人法务主管；没有花括号和方括号
+    - 点「拒绝」: 智能体说明没有改
+    - 再说一次，点「同意」: 说明改好了
+  data:
+    - teamflow.tf_flow_template_draft 这个模板: {行数: 1, rev: 只加了 1}
+- id: CHT-P08
+  title: 以数字员工为权限的智能体
+  p: P1
+  kind: 反向
+  goal: 数字员工不能建流程、发起流程
+  who: 甲团队管理员
+  given: 一个以数字员工为权限的智能体，也启用了「AI TeamFlow」技能
+  model: 调用 teamflow_find，收到拒绝以后把原因告诉用户
+  steps:
+    - 让它建一个流程模板: 说明这个智能体用的是数字员工的权限，请换一个以人为权限的智能体
+  data:
+    - teamflow.tf_flow_template 这段对话建的: {行数: 0}

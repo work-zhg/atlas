@@ -108,6 +108,8 @@ async def test_template_draft_conflict_and_publish() -> None:
     r = await li.put(f"/api/v1/templates/{t['id']}/draft", {"structure": structure(), "rev": rev})
     assert r.status_code == 409
     assert ok(await li.get(f"/api/v1/templates/{t['id']}"))["draft"]["changed"] is True
+    late = await li.post(f"/api/v1/templates/{t['id']}/publish", {"note": "首版", "rev": rev})
+    assert (late.status_code, late.json()["code"]) == (409, "DRAFT_CONFLICT")
     v = ok(await li.post(f"/api/v1/templates/{t['id']}/publish", {"note": "首版"}), 201)
     assert v["version_no"] == 1
     draft = ok(await li.get(f"/api/v1/templates/{t['id']}"))["draft"]

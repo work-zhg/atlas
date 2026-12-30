@@ -4,6 +4,7 @@ from .control import (
     NameOut,
     PeopleDirectory,
     Principal,
+    VisibleTeams,
 )
 from .policy import Action, ActionPolicy
 
@@ -15,4 +16,5 @@ __all__ = [
     "NameOut",
     "PeopleDirectory",
     "Principal",
+    "VisibleTeams",
 ]

@@ -30,7 +30,7 @@ from ..settings import TFSettings, get_settings
 from ..teams.agents import AgentDirectory
 from ..teams.sync import AgentSync
 from ..usercenter import UserCenter
-from . import flow, mgmt, node_chat
+from . import flow, mgmt, node_chat, outline
 from .deps import AccessDep, build_services, current_principal
 from .ops import mount_ops
 
@@ -126,7 +126,7 @@ def create_app(
 
     drain.mount(app)
 
-    for r in (mgmt.router, flow.router, node_chat.router):
+    for r in (mgmt.router, flow.router, outline.router, node_chat.router):
         app.include_router(r)
     _mount_jobs(app, jobs)
     key = settings.ops_api_key.get_secret_value() if settings.ops_api_key else None

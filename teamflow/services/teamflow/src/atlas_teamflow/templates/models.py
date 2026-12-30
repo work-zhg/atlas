@@ -34,6 +34,7 @@ class FlowTemplate(TenantOwned, Keys, Audited, Base):
     origin_market_version: Mapped[int | None] = mapped_column(Integer)
     latest_version_no: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_by: Mapped[UUID | None] = mapped_column(UUIDType)
+    source_thread: Mapped[str | None] = mapped_column(String(64))
 
     __table_args__ = (
         UniqueConstraint("tenant_uuid", "name", name="uq_tf_flow_template_name"),

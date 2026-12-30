@@ -15,25 +15,35 @@ import {
 } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Checkbox, Modal, Select, Spin, Tag, TreeSelect } from "antd";
-import { useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
 
 import { t } from "@/i18n";
 import { AgentChip, Empty, Icon, LoadError, Loading, Page } from "@/components/ui";
 import { api, ATLAS_UI_BASE } from "@/lib/api";
 import { LEVEL, levelOptions } from "@/lib/format";
-import { useAgentCandidates, useAgentCards, useDepts, useTeamAgents, useTeamMembers } from "@/lib/queries";
-import { useCan, useCurrentTeam } from "@/lib/team";
+import { useAgentCandidates, useAgentCards, useDepts, useTeam, useTeamAgents, useTeamMembers } from "@/lib/queries";
+import { useCan, useCurrentTeam, useFollowTeam } from "@/lib/team";
 import type { Dept, Person, Team, TeamAgent, TeamGrant, TeamLevel, TeamMember } from "@/lib/types";
 
 export default function TeamPage() {
   const { team, loading, error, retry } = useCurrentTeam();
+  const router = useRouter();
+  const wanted = useSearchParams().get("team") ?? undefined;
+  const asked = useTeam(wanted);
+  useFollowTeam(wanted);
+  const there = !!wanted && team?.id === wanted;
+  useEffect(() => {
+    if (there) router.replace("/team");
+  }, [there, router]);
   const can = useCan();
   const agents = useTeamAgents(team?.id);
   const cards = useAgentCards(team?.id).data ?? {};
   const members = useTeamMembers(team?.id);
   const [adding, setAdding] = useState<"member" | "agent" | null>(null);
 
-  if (loading) return <Loading />;
+  if (asked.error) return <LoadError error={asked.error} onRetry={() => void asked.refetch()} />;
+  if (loading || (wanted && !there && (asked.isPending || asked.data?.status === "active"))) return <Loading />;
   if (error) return <LoadError error={error} onRetry={retry} />;
   if (!team) return <Page><div className="card"><Empty icon="users" title={t("team.notInAny")} /></div></Page>;
   const adm = can.configTeam;

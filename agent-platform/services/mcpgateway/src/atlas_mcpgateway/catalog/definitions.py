@@ -135,9 +135,15 @@ def schema_from_params(params: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
             continue
         prop: dict[str, Any] = {"type": p.get("type") or "string"}
         if prop["type"] == "array":
-            prop["items"] = {"type": "string"}
+            prop["items"] = p.get("items") or {"type": "string"}
         if p.get("description"):
             prop["description"] = str(p["description"])
+        if p.get("enum"):
+            prop["enum"] = list(p["enum"])
+        if p.get("properties"):
+            prop["properties"] = p["properties"]
+        if p.get("required_properties"):
+            prop["required"] = list(p["required_properties"])
         props[str(p["name"])] = prop
         if p.get("required"):
             required.append(str(p["name"]))

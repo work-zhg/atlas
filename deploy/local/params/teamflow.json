@@ -1,4 +1,5 @@
 {
   "uc.base_url": "http://atlas-usercenter.atlas-system.svc.cluster.local:8080",
-  "atlas.base_url": "http://atlas-server.atlas-system.svc.cluster.local:8080"
+  "atlas.base_url": "http://atlas-server.atlas-system.svc.cluster.local:8080",
+  "web.base_url": "__PUBLIC_ORIGIN__/teamflow-ui"
 }

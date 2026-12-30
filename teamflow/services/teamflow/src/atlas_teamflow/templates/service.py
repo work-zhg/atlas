@@ -38,6 +38,17 @@ class TemplateService:
     ) -> list[FlowTemplate]:
         return await self.repo.of_team(team_uuid, include_archived=include_archived)
 
+    async def named(self, name: str) -> FlowTemplate | None:
+        return await self.repo.named(name.strip())
+
+    async def find(
+        self, only: Collection[UUID] | None, words: Collection[str], *, limit: int
+    ) -> list[FlowTemplate]:
+        return await self.repo.find(only, words, limit=limit)
+
+    async def from_thread(self, team_uuid: UUID, thread: str) -> list[FlowTemplate]:
+        return await self.repo.from_thread(team_uuid, thread)
+
     async def _free_name(self, name: str) -> str:
         base, n, candidate = name[:58], 1, name
         while await self.repo.by_name(candidate):
@@ -53,18 +64,31 @@ class TemplateService:
             raise Conflict("NAME_CONFLICT", t("template.nameTaken"))
         return name
 
-    async def create_blank(self, team_uuid: UUID, name: str, *, actor: UUID) -> FlowTemplate:
+    async def create_blank(
+        self,
+        team_uuid: UUID,
+        name: str,
+        *,
+        actor: UUID,
+        description: str | None = None,
+        structure: dict[str, Any] | None = None,
+        source_thread: str | None = None,
+    ) -> FlowTemplate:
         template = FlowTemplate(
             team_uuid=team_uuid,
             name=await self._check_name(name),
+            description=(description or "").strip() or None,
             created_by=actor,
             updated_by=actor,
+            source_thread=source_thread,
         )
         self.repo.add(template)
         await self.session.flush()
         self.repo.add(
             TemplateDraft(
-                template_uuid=template.uuid, structure=FlowStructure.blank().raw, editor=actor
+                template_uuid=template.uuid,
+                structure=structure or FlowStructure.blank().raw,
+                editor=actor,
             )
         )
         record(
@@ -74,16 +98,23 @@ class TemplateService:
         return template
 
     async def copy_from_market(
-        self, team_uuid: UUID, market_uuid: UUID, *, actor: UUID
+        self,
+        team_uuid: UUID,
+        market_uuid: UUID,
+        *,
+        actor: UUID,
+        name: str | None = None,
+        source_thread: str | None = None,
     ) -> FlowTemplate:
         pkg = await self.market.export(market_uuid)
         template = FlowTemplate(
             team_uuid=team_uuid,
-            name=await self._free_name(pkg.name),
+            name=await (self._check_name(name) if name else self._free_name(pkg.name)),
             description=pkg.description or None,
             origin=TemplateOrigin(pkg.template_uuid, pkg.version),
             created_by=actor,
             updated_by=actor,
+            source_thread=source_thread,
         )
         self.repo.add(template)
         await self.session.flush()
@@ -135,11 +166,17 @@ class TemplateService:
             raise NotFound("DRAFT_NOT_FOUND", t("template.noDraft"))
         return d
 
+    async def locked_draft(self, template_uuid: UUID) -> TemplateDraft:
+        d = await self.repo.locked_draft(template_uuid)
+        if d is None:
+            raise NotFound("DRAFT_NOT_FOUND", t("template.noDraft"))
+        return d
+
     async def save_draft(
         self, template_uuid: UUID, raw: dict[str, Any], *, rev: int, actor: UUID
     ) -> TemplateDraft:
         await self.get(template_uuid)
-        d = await self.draft(template_uuid)
+        d = await self.locked_draft(template_uuid)
         if rev != d.rev:
             raise Conflict("DRAFT_CONFLICT", t("template.draftChanged"))
         s = FlowStructure.normalized(raw).raw
@@ -156,14 +193,17 @@ class TemplateService:
         return FlowStructure((await self.draft(template_uuid)).structure).validate()
 
     async def publish(
-        self, template_uuid: UUID, note: str | None, *, actor: UUID
+        self, template_uuid: UUID, note: str | None, *, actor: UUID, rev: int | None = None
     ) -> TemplateVersion:
-        template = await self.get(template_uuid)
-        d = await self.draft(template_uuid)
+        d = await self.locked_draft(template_uuid)
+        if rev is not None and rev != d.rev:
+            raise Conflict("DRAFT_CONFLICT", t("template.draftChanged"))
         errors, _ = FlowStructure(d.structure).validate()
         if errors:
             raise Invalid("TEMPLATE_INVALID", t("template.hasErrors"), errors=errors)
-        await self.repo.lock(template.uuid)
+        template = await self.repo.locked(template_uuid)
+        if template is None:
+            raise NotFound("TEMPLATE_NOT_FOUND", t("template.missing"))
         template.latest_version_no += 1
         v = TemplateVersion(
             template_uuid=template.uuid,

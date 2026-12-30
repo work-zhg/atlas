@@ -69,7 +69,11 @@
       "methods": [
         [
           "+",
-          "start(project, template, title, form, *, actor) -> Process"
+          "start(project, template, title, *, actor, form) -> Process"
+        ],
+        [
+          "+",
+          "start_once(project, template, title, *, actor, form, thread) -> (Process, 已经发起过)"
         ],
         [
           "+",
@@ -420,6 +424,10 @@
         [
           "+",
           "exists(space, paths) · seal(space)"
+        ],
+        [
+          "+",
+          "discard(space)"
         ]
       ],
       "external": true,
@@ -556,7 +564,7 @@
     {
       "name": "发起",
       "entry": "start(project, template, title, form)",
-      "callers": "流程接口（读写成员）",
+      "callers": "流程接口（读写成员）、按名称读写",
       "description": "收模板、标题和表单：先按最新发布版的表单规则查（发起事件：发起必填、发起可改、取值）（不过就 422、列出字段，什么都不做）→ 项目问配齐 → 项目给流程里的人授数字员工的使用权 → 锁外申请流程空间 → 一个事务里建流程（锁最新发布版、编号租户内递增、存表单值）和节点、绑定空间；节点都停在待开始，首节点也不开工；申请失败就不发起"
     },
     {
@@ -778,6 +786,12 @@
           "name": "template_uuid",
           "type": "uuid",
           "description": "从哪个流程模板开出来的"
+        },
+        {
+          "name": "source_thread",
+          "type": "varchar(64)",
+          "nullable": true,
+          "description": "从 Agent 平台哪段对话发起的；页面上发起的为空。同一段对话里同项目、同模板、同标题的不再发起第二条"
         },
         {
           "name": "created_at",

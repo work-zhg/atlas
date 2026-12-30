@@ -122,7 +122,7 @@
         -0.65,
         2.45
       ],
-      "description": "Agent 平台的 MCP 网关：认智能体的 Key、判权，把登记的接口当成 MCP 工具给智能体调；转发时带上按谁判（X-Auth-Uid）和会话号。"
+      "description": "Agent 平台的 MCP 网关：认智能体的 Key、判权，把登记的接口当成 MCP 工具给智能体调；转发时带上使用者、按谁判（X-Auth-Uid）和会话号。"
     }
   ],
   "relationships": [
@@ -170,7 +170,7 @@
     {
       "from": "mcpgw",
       "to": "tf",
-      "description": "数字员工调 TeamFlow 的表单工具：读表单、改表单（改什么按表单规则）",
+      "description": "数字员工填流程表单；对话里的智能体按使用者本人的权限建模板、配项目、发起流程",
       "labelAt": 0.35
     }
   ]

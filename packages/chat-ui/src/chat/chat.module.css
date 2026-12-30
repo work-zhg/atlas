@@ -1321,6 +1321,24 @@ button.thinkingHead:hover {
   word-break: break-word;
 }
 
+.approvalFields > .approvalGroup {
+  display: block;
+}
+
+.approvalGroup > dt {
+  color: var(--fg);
+  font-weight: 500;
+}
+
+.approvalGroup > dd {
+  padding-left: 10px;
+  border-left: 2px solid var(--line-2);
+}
+
+.approvalGroup .approvalFields {
+  margin-top: 2px;
+}
+
 .approvalBefore {
   background: var(--danger-soft);
 }

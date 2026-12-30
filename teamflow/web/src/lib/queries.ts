@@ -74,8 +74,13 @@ export function useTemplates(team: string | undefined) {
   });
 }
 
-export function useTemplate(id: string | undefined) {
-  return useQuery({ queryKey: ["template", id], queryFn: () => api.get(`/templates/${id}`), enabled: !!id });
+export function useTemplate(id: string | undefined, { fresh = false } = {}) {
+  return useQuery({
+    queryKey: ["template", id],
+    queryFn: () => api.get(`/templates/${id}`),
+    enabled: !!id,
+    refetchOnWindowFocus: fresh ? "always" : false,
+  });
 }
 
 export function useProjects(team: string | undefined) {

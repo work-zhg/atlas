@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import builtins
+import logging
 import posixpath
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -19,6 +20,8 @@ from .repository import SpaceRepository
 __all__ = ["FlowSpaces", "SpacePath"]
 
 PATH_MAX = 512
+
+logger = logging.getLogger(__name__)
 
 
 class SpacePath:
@@ -83,6 +86,19 @@ class FlowSpaces:
         space.status, space.applied_at = SpaceStatus.ACTIVE, utcnow()
         await self.session.flush()
         return space
+
+    async def discard(self, space: FlowSpace) -> None:
+        try:
+            await self.atlas.release([space.uuid])
+        except TFError as exc:
+            logger.warning("没用上的流程空间没有释放 space=%s：%s", space.uuid, exc)
+            return
+        space.status, space.released_at, space.release_reason = (
+            SpaceStatus.RELEASED,
+            utcnow(),
+            "unused",
+        )
+        await self.session.flush()
 
     async def bind(self, space_uuid: UUID, process_uuid: UUID) -> None:
         s = await self.get(space_uuid)

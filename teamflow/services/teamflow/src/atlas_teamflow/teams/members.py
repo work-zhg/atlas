@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any, TypedDict
 from uuid import UUID
@@ -70,6 +71,25 @@ class TeamMembers:
             u = h["user"]
             out.append(TeamMember(UUID(u["id"]), u["name"], u["account"], h["permission"]))
         return out
+
+    async def owners(self, team_uuids: Collection[UUID]) -> dict[UUID, list[PersonOut]]:
+        if not team_uuids:
+            return {}
+        rosters = await self.uc.rosters(TEAM_CODE, list(team_uuids))
+        uids = {
+            team: [uid for uid, level in rosters.get(str(team), {}).items() if level == "OWNER"]
+            for team in team_uuids
+        }
+        wanted = dict.fromkeys(UUID(uid) for of_team in uids.values() for uid in of_team)
+        known = {u["id"]: u for u in await self.uc.users_by_id(list(wanted))} if wanted else {}
+        return {
+            team: [
+                {"id": uid, "name": known[uid]["name"], "account": known[uid]["account"]}
+                for uid in of_team
+                if uid in known
+            ]
+            for team, of_team in uids.items()
+        }
 
     async def grants(self, team_uuid: UUID) -> list[GrantOut]:
         return [

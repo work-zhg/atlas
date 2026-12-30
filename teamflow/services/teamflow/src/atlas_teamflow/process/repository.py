@@ -49,6 +49,21 @@ class ProcessRepository:
             raise NotFound("PROCESS_NOT_FOUND", t("flow.missing"))
         return proc
 
+    async def from_thread(
+        self, thread: str, project_uuid: UUID, template_uuid: UUID, title: str
+    ) -> Process | None:
+        return await self._session.scalar(
+            select(Process)
+            .where(
+                Process.project_uuid == project_uuid,
+                Process.template_uuid == template_uuid,
+                Process.title == title,
+                Process.source_thread == thread,
+            )
+            .order_by(Process.id)
+            .limit(1)
+        )
+
     async def insert_numbered(self, proc: Process) -> None:
         for _ in range(8):
             proc.no = await self.next_no()

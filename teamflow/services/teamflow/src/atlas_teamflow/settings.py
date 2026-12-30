@@ -58,6 +58,8 @@ class TFSettings(ServiceSettings):
         description=t("param.agentUrl"),
     )
 
+    web_base_url: str = param("", name="web.base_url", description=t("param.webUrl"))
+
     dispatch_sweep_seconds: int = param(
         15,
         name="dispatch.sweep_interval_s",

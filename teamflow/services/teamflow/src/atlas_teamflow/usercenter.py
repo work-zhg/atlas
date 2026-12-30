@@ -93,6 +93,9 @@ class UserCenter:
     async def holders(self, code: str, data_id: UUID, min_level: str = "READ") -> list[HolderInfo]:
         return await self._client.holders(code, str(data_id), min_level=min_level)
 
+    async def rosters(self, code: str, data_ids: Sequence[UUID]) -> dict[str, dict[str, str]]:
+        return await self._client.rosters(code, [str(i) for i in data_ids])
+
     async def update_grant(self, acl_id: str, operator: UUID, *, permission: str) -> None:
         await self._client.update_grant(acl_id, operator, level=permission)
 

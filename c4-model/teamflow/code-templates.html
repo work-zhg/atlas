@@ -53,6 +53,23 @@
       "source": "入口组件"
     },
     {
+      "id": "outline",
+      "kind": "class",
+      "name": "TemplateOutlines",
+      "at": [
+        -0.9,
+        -1.3
+      ],
+      "methods": [
+        [
+          "+",
+          "用名称建、改、发布（对话里的智能体）"
+        ]
+      ],
+      "external": true,
+      "source": "按名称读写领域"
+    },
+    {
       "id": "svc",
       "kind": "class",
       "name": "TemplateService",
@@ -61,15 +78,15 @@
         0.2
       ],
       "stereotype": "应用服务",
-      "responsibility": "流程模板的唯一入口：空白新建、从市场拷贝；存草稿（乐观锁）；校验；发布成新版本；给项目和流程运行读最新发布版、某个版本。",
+      "responsibility": "流程模板的唯一入口：空白新建、从市场拷贝；存草稿（锁住再比版本号）；校验；发布成新版本；给项目和流程运行读最新发布版、某个版本。",
       "methods": [
         [
           "+",
-          "create_blank(team, name, *, actor) -> FlowTemplate"
+          "create_blank(team, name, *, actor, structure, source_thread) -> FlowTemplate"
         ],
         [
           "+",
-          "copy_from_market(team, market_template, *, actor) -> FlowTemplate"
+          "copy_from_market(team, market_template, *, actor, name, source_thread) -> FlowTemplate"
         ],
         [
           "+",
@@ -81,7 +98,7 @@
         ],
         [
           "+",
-          "publish(template, note, *, actor) -> TemplateVersion"
+          "publish(template, note, *, actor, rev) -> TemplateVersion"
         ],
         [
           "+",
@@ -119,6 +136,10 @@
         [
           "+",
           "latest_version_no"
+        ],
+        [
+          "+",
+          "source_thread：从哪段对话建的"
         ]
       ]
     },
@@ -148,7 +169,7 @@
         3.8
       ],
       "stereotype": "实体",
-      "responsibility": "一个模板只有一份草稿：编排器直接改它；rev 是乐观锁，两个人同时改时后保存的人看到冲突。",
+      "responsibility": "一个模板只有一份草稿：编排器和对话里的智能体改的都是它。rev 每存一次加一；存和发布都先锁住这一行再比，两边同时改时，后存的人看到冲突。",
       "attributes": [
         [
           "+",
@@ -389,6 +410,11 @@
       "description": "调用"
     },
     {
+      "from": "outline",
+      "to": "svc",
+      "description": "调用"
+    },
+    {
       "from": "svc",
       "to": "tpl",
       "description": "creates、改"
@@ -471,26 +497,26 @@
     {
       "name": "新建",
       "entry": "create_blank",
-      "callers": "管理接口（团队 Owner）",
+      "callers": "管理接口（团队 Owner）、按名称读写",
       "description": "草稿里是一个空白节点"
     },
     {
       "name": "从流程市场拷贝",
       "entry": "copy_from_market",
-      "callers": "管理接口（团队 Owner）",
+      "callers": "管理接口（团队 Owner）、按名称读写",
       "description": "流程市场导出最新版的结构，写成本团队的新模板和它的草稿，记来源；流程市场记一笔拷贝。拷过来要团队自己发布才能绑项目"
     },
     {
       "name": "编排",
       "entry": "save_draft",
-      "callers": "管理接口（编排器）",
+      "callers": "管理接口（编排器）、按名称读写",
       "description": "整份结构保存，带 rev；结构不合法（节点 id 重复、轨道为空）直接拒"
     },
     {
       "name": "校验、发布",
       "entry": "validate · publish",
-      "callers": "管理接口",
-      "description": "有 error 不能发布；版本号递增；发布后不影响进行中的流程"
+      "callers": "管理接口、按名称读写",
+      "description": "有 error 不能发布；版本号递增；发布后不影响进行中的流程。带了 rev 的，草稿又被改过就不发布"
     },
     {
       "name": "读版本",
@@ -524,7 +550,7 @@
     },
     {
       "decision": "一份草稿 + 乐观锁",
-      "reason": "一个团队可能有几个管理员，同时改同一个模板时后保存的人看到冲突，不会悄悄覆盖别人的改动。"
+      "reason": "页面上和对话里会同时改同一个模板，后存的看到冲突，不会悄悄覆盖别人的改动。存之前先锁住草稿这一行：只比不锁，同时到的两次都会通过。"
     },
     {
       "decision": "拷贝而不是引用",
@@ -617,6 +643,12 @@
           "type": "integer",
           "default": "0",
           "description": "0 = 还没发布过"
+        },
+        {
+          "name": "source_thread",
+          "type": "varchar(64)",
+          "nullable": true,
+          "description": "从 Agent 平台哪段对话建的；页面上建的为空。同一段对话再建同名的，返回这一份"
         },
         {
           "name": "version",

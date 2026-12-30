@@ -17,6 +17,7 @@ from ..errors import Invalid
 from ..i18n import t
 from . import DiscoveryFailed, UpstreamUnavailable, describe_error, tool_result, trace_headers
 from .kinds import Effect
+from .shape import PARAM_TYPES, clean, deref, inner_of, resolve, type_of
 from .spec import Discovered, ToolBinding, UpstreamAuth, UpstreamSpec
 
 __all__ = [
@@ -36,7 +37,6 @@ __all__ = [
 
 METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 TOOL_NAME_PATTERN = r"^[a-z][a-z0-9_]{0,63}$"
-PARAM_TYPES = ("string", "integer", "number", "boolean", "array", "object")
 _LOCATIONS = ("path", "query", "header", "body")
 _DEFAULT_LIMIT_KB = 32
 _MAX_LIMIT_KB = 1024
@@ -112,7 +112,7 @@ def parse(doc: Mapping[str, Any]) -> list[Operation]:
     for path, item in doc["paths"].items():
         if not isinstance(item, dict):
             continue
-        common = _deref(doc, item).get("parameters") or []
+        common = deref(doc, item).get("parameters") or []
         for method in METHODS:
             raw = item.get(method.lower())
             if isinstance(raw, dict):
@@ -120,33 +120,6 @@ def parse(doc: Mapping[str, Any]) -> list[Operation]:
                 op.name = _unique(op.name, taken)
                 ops.append(op)
     return ops
-
-
-def _deref(doc: Mapping[str, Any], obj: Any, depth: int = 0) -> Any:
-    while isinstance(obj, dict) and isinstance(obj.get("$ref"), str) and depth < 10:
-        ref = obj["$ref"]
-        if not ref.startswith("#/"):
-            return {}
-        node: Any = doc
-        for part in ref[2:].split("/"):
-            node = (
-                node.get(part.replace("~1", "/").replace("~0", "~"))
-                if isinstance(node, dict)
-                else None
-            )
-        obj, depth = node or {}, depth + 1
-    return obj
-
-
-def _type(schema: Mapping[str, Any]) -> str:
-    t = schema.get("type")
-    if isinstance(t, list):
-        t = next((x for x in t if x != "null"), "string")
-    if t in PARAM_TYPES:
-        return str(t)
-    if "properties" in schema:
-        return "object"
-    return "string"
 
 
 def _snake(text: str) -> str:
@@ -185,35 +158,36 @@ def _operation(
     problems: list[str] = []
     seen: dict[tuple[str, str], dict[str, Any]] = {}
     for p in [
-        *(_deref(doc, x) for x in common),
-        *(_deref(doc, x) for x in raw.get("parameters") or []),
+        *(deref(doc, x) for x in common),
+        *(deref(doc, x) for x in raw.get("parameters") or []),
     ]:
         if not isinstance(p, dict) or not p.get("name"):
             continue
         loc = p.get("in")
         if loc in ("path", "query", "header"):
-            schema = p if swagger2 else _deref(doc, p.get("schema") or {})
+            schema = p if swagger2 else resolve(doc, p.get("schema") or {})
             seen[(str(p["name"]), str(loc))] = {
                 "name": str(p["name"]),
                 "in": loc,
-                "type": _type(schema),
+                "type": type_of(schema),
                 "required": bool(p.get("required")) or loc == "path",
                 "description": str(p.get("description") or "")[:500],
+                **inner_of(doc, schema),
             }
         elif loc == "body":
-            _body_params(doc, _deref(doc, p.get("schema") or {}), seen)
+            _body_params(doc, resolve(doc, p.get("schema") or {}), seen)
         elif loc == "formData":
             problems.append(t("rest.formParams"))
         elif loc == "cookie":
             problems.append(t("rest.cookieParams"))
     if not swagger2 and raw.get("requestBody"):
-        body = _deref(doc, raw["requestBody"])
+        body = deref(doc, raw["requestBody"])
         content = body.get("content") or {}
         json_type = next(
             (c for c in content if c == "application/json" or c.endswith("+json")), None
         )
         if json_type is not None:
-            _body_params(doc, _deref(doc, content[json_type].get("schema") or {}), seen)
+            _body_params(doc, resolve(doc, content[json_type].get("schema") or {}), seen)
         elif content:
             problems.append(t("rest.bodyKind", kind=next(iter(content))))
     response_types = _response_types(doc, raw, swagger2=swagger2)
@@ -242,22 +216,24 @@ def _body_params(
     if isinstance(props, dict) and props:
         required = set(schema.get("required") or [])
         for pname, prop in props.items():
-            prop = _deref(doc, prop)
+            prop = resolve(doc, prop)
             seen[(str(pname), "body")] = {
                 "name": str(pname),
                 "in": "body",
-                "type": _type(prop),
+                "type": type_of(prop),
                 "required": pname in required,
                 "description": str(prop.get("description") or "")[:500],
+                **inner_of(doc, prop),
             }
     elif schema:
         seen[("body", "body")] = {
             "name": "body",
             "in": "body",
-            "type": _type(schema),
+            "type": type_of(schema),
             "required": True,
             "description": localize(t("rest.body")),
             "whole": True,
+            **inner_of(doc, schema),
         }
 
 
@@ -267,7 +243,7 @@ def _response_types(doc: Mapping[str, Any], raw: Mapping[str, Any], *, swagger2:
         return [str(t) for t in raw.get("produces") or doc.get("produces") or []]
     for code, resp in (raw.get("responses") or {}).items():
         if str(code).startswith("2"):
-            out.extend(str(c) for c in (_deref(doc, resp).get("content") or {}))
+            out.extend(str(c) for c in (deref(doc, resp).get("content") or {}))
     return out
 
 
@@ -307,6 +283,7 @@ def validate(mapping: Mapping[str, Any]) -> dict[str, Any]:
                 "fixed": str(raw.get("fixed") or "").strip(),
                 "description": str(raw.get("description") or "").strip()[:500],
                 "field": str(raw.get("field") or name).strip() or name,
+                **clean(name, raw, ptype),
             }
         )
     holes = re.findall(r"\{([^}]+)\}", path)

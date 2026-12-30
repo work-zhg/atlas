@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "组件图：AI TeamFlow - TeamFlow 服务",
-  "description": "组件按领域拆：访问控制、团队、项目、流程模板、流程市场、流程运行、流程空间、节点协作、待办与通知，前面是四个入口，跨副本通知是多副本共用的公共库（领域之间的类级依赖见 code-domains.html）。三个业务入口都先经访问控制判身份、操作码和团队级别，图中只画了管理接口那条；流程结构（顺序步骤 + 并行组、表单定义、依赖推导、发布校验）是流程模板、流程市场、流程运行共用的共享内核，图中不画。各领域读写自己的表（PostgreSQL，除流程市场外都带租户，按当前租户自动过滤），图中不画数据库；运营接口删租户时还要分批删各领域的表，图中未画。代码按领域分包：access/、teams/、projects/、templates/、market/、process/、space/、collab/、inbox/，api/ 是入口。整体设计见 design-teamflow.html",
+  "description": "组件按领域拆：访问控制、团队、项目、流程模板、流程市场、流程运行、流程空间、节点协作、待办与通知、按名称读写，前面是五个入口，跨副本通知是多副本共用的公共库（领域之间的类级依赖见 code-domains.html）。业务入口都先经访问控制判身份、操作码和团队级别，图中只画了管理接口那条；流程结构（顺序步骤 + 并行组、表单定义、依赖推导、发布校验）是流程模板、流程市场、流程运行共用的共享内核，图中不画。各领域读写自己的表（PostgreSQL，除流程市场外都带租户，按当前租户自动过滤），图中不画数据库；运营接口删租户时还要分批删各领域的表，图中未画。代码按领域分包：access/、teams/、projects/、templates/、market/、process/、space/、collab/、inbox/、outline/，api/ 是入口。整体设计见 design-teamflow.html",
   "system": "AI TeamFlow",
   "container": "TeamFlow 服务",
   "elements": [
@@ -34,7 +34,7 @@
       "description": "两级菜单：项目、团队、流程市场；流程图、流程表单、节点对话、流程空间、追溯。",
       "at": [
         1.4,
-        -0.1
+        -1.25
       ]
     },
     {
@@ -58,6 +58,17 @@
         1.4,
         1.3
       ]
+    },
+    {
+      "id": "named",
+      "kind": "component",
+      "name": "名称接口",
+      "at": [
+        5.0,
+        0.05
+      ],
+      "technology": "FastAPI Router",
+      "description": "/api/v1/outlines：用名称查找，读、建、改、发布模板，读项目、配到项目，发起流程；在 MCP 网关登记成八个工具，智能平台的对话里用。"
     },
     {
       "id": "proxy",
@@ -124,6 +135,17 @@
         0.5,
         2.6
       ]
+    },
+    {
+      "id": "outline",
+      "kind": "component",
+      "name": "按名称读写",
+      "at": [
+        3.45,
+        0.05
+      ],
+      "technology": "SQLAlchemy 异步",
+      "description": "名称和编号互换；只写要改的，合进原来的草稿；一次调用做完一件事，返回结果、问题和链接；按来源对话防重复。建模板、配项目调流程模板和项目（图中不画），规则都在原来的领域里。"
     },
     {
       "id": "market",
@@ -449,6 +471,23 @@
       "from": "flowapi",
       "to": "collab",
       "description": "数字员工的调用：按会话号找节点"
+    },
+    {
+      "from": "mcpgw",
+      "to": "named",
+      "description": "对话里的智能体查找、建模板、配项目、发起",
+      "technology": "JSON/HTTP（X-Uid = 使用者，X-Thread-Id）",
+      "labelAt": 0.4
+    },
+    {
+      "from": "named",
+      "to": "outline",
+      "description": "按名称的一次操作"
+    },
+    {
+      "from": "outline",
+      "to": "process",
+      "description": "发起"
     }
   ]
 }

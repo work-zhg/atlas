@@ -1,0 +1,242 @@
+# 在对话里建流程：把 TeamFlow「按名称读写」的接口在 MCP 网关登记成平台服务（REST 转换）。
+#
+#   python -m atlas_mcpgateway service --platform add --file - < 本文件
+#
+# ★ 设计见 agent-platform/doc/design/teamflow-chat-design.html：技能管「怎么想」，工具管「怎么办」，规则和权限
+#   只在 TeamFlow 里有一份。智能体启用「AI TeamFlow」技能（teamflow/skill）就自动带上这八个工具，
+#   哪个技能带哪个平台服务是 Agent 服务的系统参数 skill.platform_services。
+# ★ 和 mcp-teamflow.yaml 分开登记：那一组自动带给每个节点里的数字员工，只改自己那一步的表单；这一组给
+#   以人为权限的智能体，以数字员工为权限的调了会说明原因。
+# ★ 传递调用者身份：网关给 TeamFlow 写 X-Auth-Uid（按谁的权限判）、X-Uid（谁在用）、X-Tenant-Id，并照转
+#   X-Thread-Id —— 同一段对话里重复新建、重复发起，返回原来那一份。
+# ★ 步骤、角色、字段都写名称，编号由 TeamFlow 对上。里面有哪些项写在 items / properties 里，
+#   写错了 Agent 平台在调用前就能查出来。
+# ★ 工具名和参数写在 teamflow/skill/package 里，要改一起改。
+kind: rest
+name: teamflow-flows
+display_name: AI TeamFlow 流程
+description: 在对话里新建、修改、发布 AI TeamFlow 的流程模板，配到项目，发起流程
+pass_identity: true
+connection:
+  base_url: http://atlas-teamflow.atlas-system.svc.cluster.local:8080
+  spec_url: ""
+credential:
+  type: none
+tools:
+  - name: teamflow_find
+    description: >-
+      在 AI TeamFlow 里查找，只返回用户能看的。q 写关键词，几个词用空格隔开，要同时出现；不写就只列用户的团队。
+      teams 是团队：can 是用户在里面能做什么（configure 建、改、发布模板和配项目，start 发起流程，都没有就只能看），admins 是团队管理员。
+      templates 是流程模板：version_no 为 0 表示还没发布过，projects 是在用它的项目。projects 是项目。
+      market 是流程市场里可以拷贝的模板。more 里写着没列全的类别，换更具体的关键词再找。只读。
+    effect: read
+    mapping:
+      method: GET
+      path: /api/v1/outlines/search
+      params:
+        - {name: q, in: query, type: string, required: false, description: 关键词，几个词用空格隔开}
+      limit_kb: 64
+  - name: teamflow_read_template
+    description: >-
+      读一份流程模板的草稿：步骤、表单、还有哪些问题（problems）、用在哪些项目（projects）。改模板、发布之前都要先读。
+      rev 是草稿第几版，改和发布时要带上；unpublished_changes 为真表示草稿和已发布的不一样。
+      步骤里的 track 相同组号的同时进行，例如 1-1 和 1-2；没有 track 的按先后做。
+      projects 里的 missing 是照这份草稿发布以后，那个项目还要给哪些角色配人（needs：no_member 缺成员，no_agent 缺数字员工）。只读。
+    effect: read
+    mapping:
+      method: GET
+      path: /api/v1/outlines/template
+      params:
+        - {name: template, in: query, type: string, required: true, description: 模板的名称，或编排页的链接}
+      limit_kb: 256
+  - name: teamflow_read_project
+    description: >-
+      读一个项目：templates 是用着的模板，每个角色配了谁（roles）、还缺什么（missing）、能不能发起（ready）、
+      发起时要填哪些字段（form，required 为真的必须填）；other_templates 是团队里已经发布、这个项目还没用的模板；
+      members 是可以选的成员，agents 是可以选的数字员工和它们的介绍、技能。配项目、发起流程之前要先读。只读。
+    effect: read
+    mapping:
+      method: GET
+      path: /api/v1/outlines/project
+      params:
+        - {name: project, in: query, type: string, required: true, description: 项目的名称或链接}
+        - {name: team, in: query, type: string, required: false, description: 团队的名称。几个团队有同名项目时才要写}
+      limit_kb: 128
+  - name: teamflow_create_template
+    description: >-
+      新建一份流程模板，一次写好全部步骤和表单，存成草稿，不影响任何人。有问题也会存下来，按返回的 problems 用
+      teamflow_update_template 改到没有 error。从流程市场拷贝时写 from_market，不能同时写 steps 和 fields：先拷贝，再改。
+      网络断了、不知道成没成，用同样的参数再调一次：同一段对话里已经建好的会原样返回，already 为真。
+    effect: write
+    mapping:
+      method: POST
+      path: /api/v1/outlines/templates
+      params:
+        - {name: team, in: body, type: string, required: true, description: 放在哪个团队：团队的名称，用户在里面要能 configure}
+        - {name: name, in: body, type: string, required: false, description: 模板的名称，企业内不能重复。从流程市场拷贝时可以不写，用原来的名称}
+        - {name: description, in: body, type: string, required: false, description: 一句话说明这个流程做什么}
+        - {name: from_market, in: body, type: string, required: false, description: 从流程市场拷贝：市场里那份模板的名称}
+        - name: steps
+          in: body
+          type: array
+          required: false
+          description: 全部步骤，按先后写
+          items: &step
+            type: object
+            required: [name]
+            properties:
+              name: {type: string, description: 步骤的名称，同一份模板里不能重复}
+              new_name: {type: string, description: 改名时写：新的名称}
+              role: {type: string, description: 谁来做：角色的名称，写岗位，例如 法务。没有的会新加一个。新步骤必须写}
+              instructions: {type: string, description: 写给数字员工的工作说明：根据什么、做什么、交出什么文件、怎样算合格}
+              reviewers:
+                type: array
+                description: 准出评审：这一步交出去之前由哪些角色同意。新步骤不写，就由做这一步的角色自己审
+                items: {type: string}
+              review_rule: {type: string, enum: [any, all], description: "any 有一个人同意就行，all 要全部同意。默认 any"}
+              entry_reviewers:
+                type: array
+                description: 准入评审：开始这一步之前，由哪些角色先看上一步交来的东西。确实需要才写，写空列表表示去掉
+                items: {type: string}
+              entry_rule: {type: string, enum: [any, all], description: 准入评审的规则，默认 any}
+              track: {type: string, description: "同时进行才写，格式是「组-线」：1-1 和 1-2 是第 1 组的两条线，同时进行；同一条线里的几步都写 1-1，按先后做。同一组的步骤要挨着写"}
+        - name: fields
+          in: body
+          type: array
+          required: false
+          description: 表单的字段，按显示的顺序写
+          items: &field
+            type: object
+            required: [name]
+            properties:
+              name: {type: string, description: 字段的名称，不能重复}
+              new_name: {type: string, description: 改名时写：新的名称}
+              type: {type: string, enum: [text, textarea, number, date, select, multiselect, boolean, member, url, file], description: "新字段必须写。依次是：单行文字、多行文字、数字、日期、单选、多选、是或否、成员、网址、文件"}
+              help: {type: string, description: 给填写的人看的说明}
+              options:
+                type: array
+                description: 单选、多选的选项
+                items: {type: string}
+              unit: {type: string, description: 数字的单位，例如 元}
+              min: {type: number, description: 数字最小是多少}
+              max: {type: number, description: 数字最大是多少}
+              precision: {type: integer, description: 数字保留几位小数}
+              max_length: {type: integer, description: 文字最多多少个字}
+              multiple: {type: boolean, description: 成员、文件能不能放几个}
+              default: {description: 默认值，写法和填表单一样：单选写选项的文字，是或否写「是」「否」}
+              required_at:
+                type: array
+                description: 哪几步之前必须填好：写步骤的名称，发起时就要填的写「发起」。都不是必填就写空列表
+                items: {type: string}
+      limit_kb: 256
+  - name: teamflow_update_template
+    description: >-
+      改一份流程模板的草稿，只写要改的部分，没写的一个字都不变。改之前先读，带上读到的 rev。
+      saved 为假、reason 是 draft_changed 时没有保存：草稿刚被别人改过，返回的是最新内容，在它上面重新改。
+      加步骤、删步骤、换先后时写 order。返回里的 removed_steps、removed_roles 是这次删掉的，要告诉用户。
+      改的只是草稿，发布以后才生效。
+    effect: write
+    mapping:
+      method: PATCH
+      path: /api/v1/outlines/template
+      params:
+        - {name: template, in: body, type: string, required: true, description: 模板的名称，或编排页的链接}
+        - {name: rev, in: body, type: integer, required: true, description: 刚才读到的 rev}
+        - {name: name, in: body, type: string, required: false, description: 改模板的名称时写：新的名称}
+        - {name: description, in: body, type: string, required: false, description: 改模板的说明时写}
+        - name: steps
+          in: body
+          type: array
+          required: false
+          description: 要改的和新加的步骤。已有的按 name 找到，只写要改的几项；新加的写全，并且同时写 order
+          items: *step
+        - name: order
+          in: body
+          type: array
+          required: false
+          description: 加、删、换先后时写：改好以后从头到尾的全部步骤。没列出来的步骤会被删掉
+          items:
+            type: object
+            required: [step]
+            properties:
+              step: {type: string, description: 步骤的名称。这次改了名的写新的名称}
+              track: {type: string, description: "同时进行才写，格式是「组-线」，例如 1-1、1-2。原来有 track 的也要写上，不写就变成按先后做"}
+        - name: fields
+          in: body
+          type: array
+          required: false
+          description: 要改的和新加的字段。已有的按 name 找到，只写要改的几项；新加的要写 type
+          items: *field
+        - {name: remove_fields, in: body, type: array, required: false, description: 要删掉的字段的名称}
+        - name: rename_roles
+          in: body
+          type: array
+          required: false
+          description: 给角色改名。项目里已经配好的人不受影响
+          items:
+            type: object
+            required: [name, new_name]
+            properties:
+              name: {type: string, description: 原来的名称}
+              new_name: {type: string, description: 新的名称}
+      limit_kb: 256
+  - name: teamflow_publish_template
+    description: >-
+      发布流程模板的草稿：固定成一个新版本，以后新发起的流程都用它，正在进行的不受影响。用户明确说了发布才调用。
+      只发布 rev 那一版：published 为假时没有发布，reason 是 draft_changed 表示草稿在用户看过以后又被改了，
+      说明改了哪里、用户同意再发布；reason 是 has_errors 表示还有错误，先按 problems 改好。
+    effect: write
+    mapping:
+      method: POST
+      path: /api/v1/outlines/template/publish
+      params:
+        - {name: template, in: body, type: string, required: true, description: 模板的名称，或编排页的链接}
+        - {name: rev, in: body, type: integer, required: true, description: 用户看过的那一版草稿的 rev}
+        - {name: note, in: body, type: string, required: false, description: 这一版改了什么，一句话}
+      limit_kb: 256
+  - name: teamflow_configure_project
+    description: >-
+      让项目用上一个已经发布的模板，并给角色配人。用户同意了谁担任什么角色才调用。只写要改的角色，没写的保持原样；
+      有一个角色配不了，整次都不改，返回里写明原因。执行步骤的角色要有成员和一个数字员工，只评审的角色有成员就行。
+      返回的 template.missing 是还缺什么，warnings 是配好以后还要处理的事，都要告诉用户。
+    effect: write
+    mapping:
+      method: POST
+      path: /api/v1/outlines/project/roles
+      params:
+        - {name: project, in: body, type: string, required: true, description: 项目的名称或链接}
+        - {name: template, in: body, type: string, required: true, description: 模板的名称或链接，要已经发布}
+        - name: roles
+          in: body
+          type: array
+          required: false
+          description: 要配的角色
+          items:
+            type: object
+            required: [role]
+            properties:
+              role: {type: string, description: 角色的名称}
+              members:
+                type: array
+                description: 这个角色的全部成员：姓名或账号。会换掉原来的
+                items: {type: string}
+              agent: {type: string, description: 数字员工的名称}
+        - {name: create_project, in: body, type: boolean, required: false, description: 项目还没有、用户同意新建时写 true}
+        - {name: description, in: body, type: string, required: false, description: 新建项目时的说明}
+      limit_kb: 64
+  - name: teamflow_start_flow
+    description: >-
+      发起一条流程。用户明确说了发起才调用，先用 teamflow_read_project 看模板配齐没有、要填什么。
+      同一段对话里，同一个项目、模板、标题只会发起一条：网络断了就用同样的参数再调一次，already 为真表示返回的是原来那条。
+      返回流程编号（code）、第一步要由谁点「开始」（first_steps）、发起以后要上传的字段（upload_after_start）。
+    effect: write
+    mapping:
+      method: POST
+      path: /api/v1/outlines/processes
+      params:
+        - {name: project, in: body, type: string, required: true, description: 项目的名称或链接}
+        - {name: template, in: body, type: string, required: true, description: 模板的名称或链接}
+        - {name: title, in: body, type: string, required: true, description: 流程的标题，例如 蓝海科技年度采购合同}
+        - {name: team, in: body, type: string, required: false, description: 团队的名称。几个团队有同名项目时才要写}
+        - {name: form, in: body, type: object, required: false, description: "表单，按字段的名称写值：{\"合同金额\": 860000, \"对方公司\": \"蓝海科技\"}。单选写选项的文字，多选写列表，是否写「是」或「否」，日期写 2027-01-15，成员写姓名或账号。文件类的字段不能在这里填"}
+      limit_kb: 32

@@ -8,7 +8,7 @@ import { useState } from "react";
 import { t } from "../i18n";
 import { useApprovalStillPending, useDecideApproval, useSettledApproval } from "../api/runs";
 import { Markdown } from "../components/Markdown";
-import { argFields, knownCall } from "../lib/approval-args";
+import { type ArgField, argFields, knownCall } from "../lib/approval-args";
 import type { ApprovalMode } from "../lib/events";
 import { APPROVAL_MODE_LABEL } from "../lib/labels";
 import { useToolSteps } from "../api/tools";
@@ -249,12 +249,16 @@ function CliArgs({ args }: { args: Record<string, unknown> }) {
   if (known) return <ArgsView name={known.name} args={known.args} />;
   const fields = argFields(args);
   if (fields.length === 0) return null;
+  return <FieldList fields={fields} />;
+}
+
+function FieldList({ fields }: { fields: ArgField[] }) {
   return (
     <dl className={styles.approvalFields}>
-      {fields.map((f) => (
-        <div key={f.label}>
+      {fields.map((f, i) => (
+        <div key={i} className={f.fields?.length ? styles.approvalGroup : undefined}>
           <dt>{f.label}</dt>
-          <dd>{f.text}</dd>
+          <dd>{f.fields?.length ? <FieldList fields={f.fields} /> : f.text}</dd>
         </div>
       ))}
     </dl>

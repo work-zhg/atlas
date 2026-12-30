@@ -14,7 +14,7 @@ import type {
   TakeoverSettledData,
   Todo,
 } from "@atlas/chat-ui/src/lib/events";
-import { argFields, knownCall } from "@atlas/chat-ui/src/lib/approval-args";
+import { type ArgField, argFields, knownCall } from "@atlas/chat-ui/src/lib/approval-args";
 import { compactNumber, durationMs } from "@atlas/chat-ui/src/lib/format";
 import { ApiError } from "@atlas/web-core";
 import { APPROVAL_MODE_LABEL, cliModeLabel, mcpDriftText } from "@atlas/chat-ui/src/lib/labels";
@@ -336,12 +336,22 @@ function ArgsView({ name, args }: { name: string; args: unknown }) {
   }
   const known = knownCall(a);
   if (known && known.name !== name) return <ArgsView name={known.name} args={known.args} />;
+  return <FieldList fields={argFields(a)} />;
+}
+
+function FieldList({ fields }: { fields: ArgField[] }) {
   return (
     <View>
-      {argFields(a).map((f) => (
-        <View key={f.label}>
+      {fields.map((f, i) => (
+        <View key={i}>
           <Text style={s.label}>{f.label}</Text>
-          <Code>{f.text}</Code>
+          {f.fields?.length ? (
+            <View style={s.argGroup}>
+              <FieldList fields={f.fields} />
+            </View>
+          ) : (
+            f.text !== undefined && <Code>{f.text}</Code>
+          )}
         </View>
       ))}
     </View>
@@ -700,6 +710,7 @@ const s = StyleSheet.create({
   cardTitle: { fontSize: 14.5, fontWeight: "700", color: C.ink, flexShrink: 1 },
   muted: { fontSize: 12.5, color: C.ink3, flexShrink: 1 },
   label: { fontSize: F.xs, color: C.ink3, marginTop: 10, marginBottom: 4 },
+  argGroup: { paddingLeft: 10, borderLeftWidth: 2, borderLeftColor: C.line },
   text: { fontSize: F.md, color: C.ink, lineHeight: 21 },
   mono: { fontFamily: MONO, fontSize: 13, color: C.ink },
   row: { flexDirection: "row", alignItems: "center", flexWrap: "wrap" },

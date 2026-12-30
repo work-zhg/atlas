@@ -370,7 +370,7 @@ class FormRule(Protocol):
     stage: Stage
     fields: tuple[str, ...]
 
-    def validate(self, form: FormSpec, node_ids: Iterable[str]) -> list[Issue]: ...
+    def validate(self, form: FormSpec, node_names: Mapping[str, str]) -> list[Issue]: ...
 
     def check(self, form: FormSpec, event: FormEvent) -> list[Violation]: ...
 
@@ -381,7 +381,7 @@ class RequiredRule:
     stage: Stage
     fields: tuple[str, ...]
 
-    def validate(self, form: FormSpec, node_ids: Iterable[str]) -> list[Issue]:
+    def validate(self, form: FormSpec, node_names: Mapping[str, str]) -> list[Issue]:
         out: list[Issue] = []
         for key in self.fields:
             f = form.field(key)
@@ -440,7 +440,7 @@ class EditableRule:
     stage: Stage
     fields: tuple[str, ...]
 
-    def validate(self, form: FormSpec, node_ids: Iterable[str]) -> list[Issue]:
+    def validate(self, form: FormSpec, node_names: Mapping[str, str]) -> list[Issue]:
         out: list[Issue] = []
         for rule in form.rules:
             if rule.type != "required" or rule.stage != self.stage:
@@ -453,7 +453,7 @@ class EditableRule:
                             "warn",
                             t(
                                 "form.requiredNotEditable",
-                                node=_stage_label(self.stage),
+                                node=self.stage.name(node_names),
                                 field=f.label,
                             ),
                             key,
@@ -491,10 +491,6 @@ class RuleTypes:
         if rule is None or stage is None:
             return None
         return rule(stage, tuple(str(k) for k in raw.get("fields") or []))
-
-
-def _stage_label(stage: Stage) -> str:
-    return t("stage.start") if stage.kind == "start" else str(stage.node)
 
 
 def _issue(level: IssueLevel, message: str, form_field: str | None = None) -> Issue:
@@ -557,7 +553,9 @@ class FormSpec:
     def defaults(self) -> dict[str, Any]:
         return {f.key: f.default for f in self.fields if not empty(f.default)}
 
-    def validate(self, node_ids: Iterable[str]) -> tuple[list[Issue], list[Issue]]:
+    def validate(
+        self, node_ids: Iterable[str], node_names: Mapping[str, str] | None = None
+    ) -> tuple[list[Issue], list[Issue]]:
         nodes = list(node_ids)
         issues: list[Issue] = []
         if len(self.fields) > FIELDS_MAX:
@@ -633,7 +631,7 @@ class FormSpec:
             if not r.get("fields"):
                 issues.append(_issue("warn", t("form.ruleEmpty", rule=n)))
         for rule in self.rules:
-            issues.extend(rule.validate(self, nodes))
+            issues.extend(rule.validate(self, node_names or {}))
         if not self.fields:
             issues.append(_issue("warn", t("form.noFields")))
         return (

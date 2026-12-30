@@ -54,6 +54,7 @@ USES: dict[str, tuple[str, ...]] = {
     ),
     "kms/services/kms/tests": ("atlas-kmsclient",),
     "opscenter/services/opscenter/tests": ("atlas-usercenter",),
+    "teamflow/services/teamflow/tests": ("atlas-mcpgateway", "atlas-skill"),
     "usercenter/services/usercenter/tests": ("atlas-knowledge",),
     "wiki/services/wiki/tests": ("atlas-mcpgateway",),
     "wiki/skill/tests": ("atlas-gitdoc", "atlas-skill"),
@@ -75,7 +76,12 @@ READS: dict[str, tuple[str, ...]] = {
         "deploy/local/observability/base-rules.yaml",
         "report/testdata",
     ),
-    "teamflow/services/teamflow/tests": ("teamflow/testdata",),
+    "teamflow/services/teamflow/tests": (
+        "deploy/server/mcp-teamflow-flows.yaml",
+        "deploy/server/mcp-teamflow.yaml",
+        "teamflow/skill/package",
+        "teamflow/testdata",
+    ),
     "wiki/services/wiki/tests": ("deploy/server/mcp-wiki.yaml", "wiki/skill/package/SKILL.md"),
 }
 

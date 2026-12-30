@@ -39,6 +39,15 @@ export type GwCredential = CredentialOut;
 
 export type GwCredentialIn = CredentialIn & { type: CredentialType };
 
+export interface GwParamShape {
+  type?: string;
+  description?: string;
+  enum?: (string | number | boolean)[];
+  required?: string[];
+  items?: GwParamShape;
+  properties?: Record<string, GwParamShape>;
+}
+
 export interface GwRestParam {
   name: string;
   in: "path" | "query" | "header" | "body";
@@ -47,6 +56,10 @@ export interface GwRestParam {
   fixed: string;
   description: string;
   field: string;
+  enum?: GwParamShape["enum"];
+  items?: GwParamShape;
+  properties?: GwParamShape["properties"];
+  required_properties?: string[];
 }
 
 export interface GwGrpcMapping {

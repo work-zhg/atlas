@@ -10,6 +10,7 @@ from atlas_notices import Notices
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..audit import record
+from ..db.locks import one_at_a_time
 from ..errors import Conflict, Forbidden, Invalid, NotFound
 from ..i18n import t
 from ..projects.service import ProjectService, RoleTable
@@ -162,15 +163,44 @@ class ProcessService:
         actor: UUID,
         form: Mapping[str, Any] | None = None,
     ) -> Process:
+        proc, _ = await self._start(project_uuid, template_uuid, title, actor, form or {}, None)
+        return proc
+
+    async def start_once(
+        self,
+        project_uuid: UUID,
+        template_uuid: UUID,
+        title: str,
+        *,
+        actor: UUID,
+        form: Mapping[str, Any],
+        thread: str,
+    ) -> tuple[Process, bool]:
+        return await self._start(project_uuid, template_uuid, title, actor, form, thread)
+
+    async def _start(
+        self,
+        project_uuid: UUID,
+        template_uuid: UUID,
+        title: str,
+        actor: UUID,
+        form: Mapping[str, Any],
+        thread: str | None,
+    ) -> tuple[Process, bool]:
         title = _text(title, t("input.flowTitle"), 100)
         project = await self.projects.get(project_uuid)
         ready = {b.template.uuid: b.version for b in await self.projects.launchable(project.uuid)}
         version = ready.get(template_uuid)
         if version is None:
             raise Conflict("TEMPLATE_NOT_READY", t("flow.notReady"))
-        values = await self._start_form(project.team_uuid, version.structure, form or {})
+        values = await self._start_form(project.team_uuid, version.structure, form)
         await self.projects.grant_use(project.uuid, template_uuid, version.structure)
         space = await self.spaces.open(title=title, actor=actor)
+        if thread:
+            await one_at_a_time(self.session, f"teamflow.start:{thread}")
+            if first := await self.started_from(thread, project.uuid, template_uuid, title):
+                await self.spaces.discard(space)
+                return first, True
         proc = Process(
             title=title,
             no=0,
@@ -182,6 +212,7 @@ class ProcessService:
             started_by=actor,
             locale=current_locale(),
             form_values=values,
+            source_thread=thread,
         )
         await self._repo.insert_numbered(proc)
         for nid in FlowStructure(version.structure).node_ids():
@@ -205,7 +236,12 @@ class ProcessService:
         )
         record(self.session, actor, "process.start", "process", proc.uuid, title)
         await self.session.flush()
-        return proc
+        return proc, False
+
+    async def started_from(
+        self, thread: str, project_uuid: UUID, template_uuid: UUID, title: str
+    ) -> Process | None:
+        return await self._repo.from_thread(thread, project_uuid, template_uuid, title.strip())
 
     async def _start_form(
         self, team_uuid: UUID, s: dict[str, Any], raw: Mapping[str, Any]

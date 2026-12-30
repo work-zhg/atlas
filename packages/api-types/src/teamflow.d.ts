@@ -808,7 +808,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["PublishIn"];
+                    "application/json": components["schemas"]["TemplatePublishIn"];
                 };
             };
             responses: {
@@ -2337,6 +2337,313 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/outlines/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 按关键词找我能看的团队、项目、模板，和流程市场里的模板；不写关键词只列我的团队。 */
+        get: {
+            parameters: {
+                query?: {
+                    q?: string | null;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SearchOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/outlines/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 读一份模板的草稿，全部写名称；template 是模板名称或编排页的链接。 */
+        get: {
+            parameters: {
+                query: {
+                    template: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TemplateOutlineOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description 改草稿，只写要改的。rev 和现在的不一样就不保存，返回最新的内容。 */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["TemplateEditIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TemplateChangedOut"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/outlines/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description 新建模板并一次写好内容，存成草稿；或从流程市场拷贝一份。
+         *
+         *     同一段对话里已经建过同名的，返回那一份。
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "X-Thread-Id"?: string | null;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["TemplateNewIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TemplateCreatedOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/outlines/template/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 发布草稿。只发布 rev 那一版；还有错误、草稿又被改过就不发布，写明原因。 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["TemplateReleaseIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TemplateReleasedOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/outlines/project": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 读一个项目：用着哪些模板，每个角色配了谁、还缺什么，发起要填什么，可以选谁。 */
+        get: {
+            parameters: {
+                query: {
+                    project: string;
+                    team?: string | null;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectOutlineOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/outlines/project/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 让项目用上这个模板，并给几个角色配人；有一个不行就整次不改。 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ProjectStaffIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectConfiguredOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/outlines/processes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 发起流程。同一段对话里，同项目、同模板、同标题的已经发起过，返回那一条。 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "X-Thread-Id"?: string | null;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["FlowStartIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["FlowStartedOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/processes/{process_id}/nodes/{node_id}/messages": {
         parameters: {
             query?: never;
@@ -2807,6 +3114,8 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        Ability: "configure" | "start";
         AgentCandidateOut: {
             atlas_agent_id: string;
             name: string;
@@ -2825,6 +3134,11 @@ export interface components {
             description: string | null;
             skills: string[];
             available: boolean;
+        };
+        AgentChoiceOut: {
+            name: string;
+            description: string | null;
+            skills: string[];
         };
         AgentIn: {
             atlas_agent_id: string;
@@ -2882,6 +3196,15 @@ export interface components {
             ready: boolean;
             missing: components["schemas"]["MissingRole"][];
             running: number;
+        };
+        /** @description 项目里用着的一个模板。ready 才能发起，missing 是还缺什么。 */
+        BoundOut: {
+            template: string;
+            version_no: number;
+            ready: boolean;
+            missing: components["schemas"]["MissingRoleOut"][];
+            roles: components["schemas"]["RoleStaffOut"][];
+            form: components["schemas"]["StartFieldOut"][];
         };
         /**
          * @description 市场的分类，左侧二级菜单按它分。
@@ -2954,6 +3277,22 @@ export interface components {
             };
             at: string;
         };
+        /** @description 表单的一个字段。改已有的字段只写要改的几项，按 name 找到它。 */
+        FieldIn: {
+            name: string;
+            new_name?: string | null;
+            type?: components["schemas"]["FieldType"] | null;
+            help?: string | null;
+            options?: string[] | null;
+            unit?: string | null;
+            min?: number | null;
+            max?: number | null;
+            precision?: number | null;
+            max_length?: number | null;
+            multiple?: boolean | null;
+            default?: unknown;
+            required_at?: string[] | null;
+        };
         /** @description 一个字段：只写这个类型有的设置（TYPE_PROPS）。 */
         FieldOut: {
             key: string;
@@ -2969,8 +3308,48 @@ export interface components {
             options?: string[];
             multiple?: boolean;
         };
+        /** @description 表单的一个字段。required_at 是在哪几步之前必须填好。 */
+        FieldOutlineOut: {
+            name: string;
+            type: components["schemas"]["FieldType"];
+            help?: string;
+            default?: unknown;
+            max_length?: number;
+            unit?: string;
+            min?: number | null;
+            max?: number | null;
+            precision?: number;
+            options?: string[];
+            multiple?: boolean;
+            required_at: string[];
+        };
         /** @enum {string} */
         FieldType: "text" | "textarea" | "number" | "date" | "select" | "multiselect" | "boolean" | "member" | "url" | "file";
+        /** @description 第一步：要由 members 里的人在流程页点「开始」。 */
+        FirstStepOut: {
+            step: string;
+            role: string;
+            members: string[];
+        };
+        FlowStartIn: {
+            project: string;
+            template: string;
+            title: string;
+            team?: string | null;
+            form?: {
+                [key: string]: unknown;
+            };
+        };
+        /** @description 发起的流程。already 表示这段对话里已经发起过，返回的是原来那一条。 */
+        FlowStartedOut: {
+            code: string;
+            title: string;
+            already: boolean;
+            status: components["schemas"]["ProcessStatus"];
+            first_steps: components["schemas"]["FirstStepOut"][];
+            upload_after_start: string[];
+            link: string | null;
+        };
         /** @description 表单定义：字段 + 规则。 */
         FormDef: {
             fields: components["schemas"]["FieldOut"][];
@@ -3134,6 +3513,12 @@ export interface components {
             errors: components["schemas"]["Issue"][];
             warnings: components["schemas"]["Issue"][];
         };
+        MarketFoundOut: {
+            name: string;
+            category: string;
+            description: string;
+            who: string | null;
+        };
         MarketIn: {
             name: string;
             category: components["schemas"]["Category"];
@@ -3192,6 +3577,10 @@ export interface components {
         MissingRole: {
             role: string;
             what: components["schemas"]["MissingWhat"];
+        };
+        MissingRoleOut: {
+            role: string;
+            needs: components["schemas"]["MissingWhat"];
         };
         /** @enum {string} */
         MissingWhat: "no_member" | "no_agent" | "not_published";
@@ -3255,6 +3644,10 @@ export interface components {
             type: "node";
             id: string;
         };
+        /** @enum {string} */
+        NotPublished: "draft_changed" | "has_errors";
+        /** @constant */
+        NotSaved: "draft_changed";
         NotificationOut: {
             id: string;
             text: string;
@@ -3277,10 +3670,25 @@ export interface components {
             type: "parallel";
             tracks: components["schemas"]["Track"][];
         };
+        PersonNameOut: {
+            name: string;
+            account: string;
+        };
         PersonOut: {
             id: string;
             name: string;
             account: string;
+        };
+        /** @description 完整顺序里的一个位置。 */
+        PlaceIn: {
+            step: string;
+            track?: string | null;
+        };
+        ProblemOut: {
+            level: components["schemas"]["IssueLevel"];
+            step?: string;
+            field?: string;
+            message: string;
         };
         ProcessDetailOut: {
             id: string;
@@ -3359,6 +3767,14 @@ export interface components {
         };
         /** @enum {string} */
         ProcessStatus: "running" | "completed" | "terminated";
+        /** @description 配好以后的样子。warnings 是配好了但还有要处理的事。 */
+        ProjectConfiguredOut: {
+            project: string;
+            created: boolean;
+            template: components["schemas"]["BoundOut"];
+            warnings: string[];
+            link: string | null;
+        };
         ProjectDetailOut: {
             id: string;
             team_id: string;
@@ -3368,6 +3784,19 @@ export interface components {
             version: number;
             created_at: string;
             bindings: components["schemas"]["BindingOut"][];
+        };
+        ProjectFoundOut: {
+            name: string;
+            team: string;
+            description: string | null;
+            templates: string[];
+            link: string | null;
+        };
+        /** @description 用着这个模板的一个项目。missing 是按草稿发布以后，它还要配哪些角色。 */
+        ProjectImpactOut: {
+            project: string;
+            missing: components["schemas"]["MissingRoleOut"][];
+            link: string | null;
         };
         ProjectIn: {
             name: string;
@@ -3381,6 +3810,18 @@ export interface components {
             status: components["schemas"]["ArchiveStatus"];
             version: number;
             created_at: string;
+        };
+        /** @description 一个项目：用着哪些模板，可以选的人和数字员工。 */
+        ProjectOutlineOut: {
+            name: string;
+            team: string;
+            description: string | null;
+            can: components["schemas"]["Ability"][];
+            templates: components["schemas"]["BoundOut"][];
+            other_templates: string[];
+            members: components["schemas"]["PersonNameOut"][];
+            agents: components["schemas"]["AgentChoiceOut"][];
+            link: string | null;
         };
         ProjectPatch: {
             name?: string | null;
@@ -3398,11 +3839,22 @@ export interface components {
             running: number;
             todos: number;
         };
+        ProjectStaffIn: {
+            project: string;
+            template: string;
+            roles?: components["schemas"]["RoleIn"][];
+            create_project?: boolean;
+            description?: string | null;
+        };
         PublishIn: {
             note?: string | null;
         };
         ReadIn: {
             ids?: string[] | null;
+        };
+        RenameIn: {
+            name: string;
+            new_name: string;
         };
         ReviewOut: {
             id: string;
@@ -3450,11 +3902,32 @@ export interface components {
             members: string[];
             agent: string | null;
         };
+        /** @description 一个角色配谁：成员和数字员工只写要改的，没写的不变。 */
+        RoleIn: {
+            role: string;
+            members?: string[] | null;
+            agent?: string | null;
+        };
+        /** @description 一个角色现在是谁。needs_agent 表示它要执行步骤，除了成员还要一个数字员工。 */
+        RoleStaffOut: {
+            role: string;
+            needs_agent: boolean;
+            members: string[];
+            agent: string | null;
+        };
         RollbackIn: {
             to_version: number;
             expected_version: number;
         };
         RuleOut: components["schemas"]["StartRuleOut"] | components["schemas"]["NodeRuleOut"];
+        /** @description 查找的结果。more 里是没列全的类别，换更具体的关键词再找。 */
+        SearchOut: {
+            teams: components["schemas"]["TeamFoundOut"][];
+            templates: components["schemas"]["TemplateFoundOut"][];
+            projects: components["schemas"]["ProjectFoundOut"][];
+            market: components["schemas"]["MarketFoundOut"][];
+            more?: string[];
+        };
         SessionOut: {
             thread_id: string | null;
             atlas_agent_id: string | null;
@@ -3503,6 +3976,20 @@ export interface components {
             upload_max_bytes: number;
             entries: components["schemas"]["SpaceEntryOut"][];
         };
+        StageFieldsOut: {
+            step: string;
+            fields: string[];
+        };
+        /** @description 发起时要填的一个字段。 */
+        StartFieldOut: {
+            name: string;
+            type: components["schemas"]["FieldType"];
+            required: boolean;
+            help?: string;
+            options?: string[];
+            unit?: string;
+            default?: unknown;
+        };
         StartFormStage: {
             /** @constant */
             stage: "start";
@@ -3531,6 +4018,29 @@ export interface components {
             round: number;
             executors: string[];
             atlas_agent_id: string | null;
+        };
+        /** @description 一个步骤。改已有的步骤只写要改的几项，按 name 找到它。 */
+        StepIn: {
+            name: string;
+            new_name?: string | null;
+            role?: string | null;
+            instructions?: string | null;
+            reviewers?: string[] | null;
+            review_rule?: components["schemas"]["ReviewRule"] | null;
+            entry_reviewers?: string[] | null;
+            entry_rule?: components["schemas"]["ReviewRule"] | null;
+            track?: string | null;
+        };
+        /** @description 一个步骤。track 是「第几组-第几条线」，同一组里不同的线同时进行；没有 track 的按先后做。 */
+        StepOut: {
+            name: string;
+            track?: string;
+            role: string;
+            instructions: string;
+            reviewers: string[];
+            review_rule: components["schemas"]["ReviewRule"];
+            entry_reviewers?: string[];
+            entry_rule?: components["schemas"]["ReviewRule"];
         };
         /** @description 一份流程结构，形状见文件开头。 */
         StructureOut: {
@@ -3566,6 +4076,14 @@ export interface components {
             wecom: boolean;
             dingtalk: boolean;
             email_digest: boolean;
+        };
+        /** @description 一个团队：能在里面做什么，管理员是谁。 */
+        TeamFoundOut: {
+            name: string;
+            description: string | null;
+            can: components["schemas"]["Ability"][];
+            admins: string[];
+            link: string | null;
         };
         TeamIn: {
             name: string;
@@ -3614,6 +4132,45 @@ export interface components {
             draft?: components["schemas"]["TemplateDraftOut"];
             summary: components["schemas"]["TemplateSummary"];
         };
+        /** @description 没有保存时 reason 写原因，内容是最新的草稿。 */
+        TemplateChangedOut: {
+            steps: components["schemas"]["StepOut"][];
+            fields: components["schemas"]["FieldOutlineOut"][];
+            editable_only?: components["schemas"]["StageFieldsOut"][];
+            unused_roles?: string[];
+            name: string;
+            team: string;
+            description: string | null;
+            can: components["schemas"]["Ability"][];
+            rev: number;
+            version_no: number;
+            unpublished_changes: boolean;
+            problems: components["schemas"]["ProblemOut"][];
+            projects: components["schemas"]["ProjectImpactOut"][];
+            link: string | null;
+            saved: boolean;
+            reason?: components["schemas"]["NotSaved"];
+            removed_steps?: string[];
+            removed_roles?: string[];
+        };
+        /** @description already 表示这段对话里已经建过，返回的是原来那一份。 */
+        TemplateCreatedOut: {
+            steps: components["schemas"]["StepOut"][];
+            fields: components["schemas"]["FieldOutlineOut"][];
+            editable_only?: components["schemas"]["StageFieldsOut"][];
+            unused_roles?: string[];
+            name: string;
+            team: string;
+            description: string | null;
+            can: components["schemas"]["Ability"][];
+            rev: number;
+            version_no: number;
+            unpublished_changes: boolean;
+            problems: components["schemas"]["ProblemOut"][];
+            projects: components["schemas"]["ProjectImpactOut"][];
+            link: string | null;
+            already: boolean;
+        };
         TemplateDraftOut: {
             structure: components["schemas"]["StructureOut"];
             rev: number;
@@ -3622,9 +4179,38 @@ export interface components {
             updated_at: string;
             changed: boolean;
         };
+        TemplateEditIn: {
+            steps?: components["schemas"]["StepIn"][];
+            order?: components["schemas"]["PlaceIn"][] | null;
+            fields?: components["schemas"]["FieldIn"][];
+            remove_fields?: string[];
+            rename_roles?: components["schemas"]["RenameIn"][];
+            template: string;
+            rev: number;
+            name?: string | null;
+            description?: string | null;
+        };
+        /** @description 一份流程模板。version_no 是最新发布的版本，0 是还没发布过。 */
+        TemplateFoundOut: {
+            name: string;
+            team: string;
+            description: string | null;
+            version_no: number;
+            steps: string[];
+            projects: string[];
+            link: string | null;
+        };
         TemplateIn: {
             name?: string | null;
             market_template_id?: string | null;
+        };
+        TemplateNewIn: {
+            team: string;
+            name?: string | null;
+            description?: string | null;
+            from_market?: string | null;
+            steps?: components["schemas"]["StepIn"][];
+            fields?: components["schemas"]["FieldIn"][];
         };
         TemplateOrigin: {
             market_template_id: string;
@@ -3643,15 +4229,62 @@ export interface components {
             versions?: components["schemas"]["TemplateVersionBrief"][];
             draft?: components["schemas"]["TemplateDraftOut"];
         };
+        /** @description 一份流程模板的草稿。rev 是草稿第几版，改和发布时要带上。 */
+        TemplateOutlineOut: {
+            steps: components["schemas"]["StepOut"][];
+            fields: components["schemas"]["FieldOutlineOut"][];
+            editable_only?: components["schemas"]["StageFieldsOut"][];
+            unused_roles?: string[];
+            name: string;
+            team: string;
+            description: string | null;
+            can: components["schemas"]["Ability"][];
+            rev: number;
+            version_no: number;
+            unpublished_changes: boolean;
+            problems: components["schemas"]["ProblemOut"][];
+            projects: components["schemas"]["ProjectImpactOut"][];
+            link: string | null;
+        };
         TemplatePatch: {
             name?: string | null;
             description?: string | null;
             icon?: string | null;
             archived?: boolean | null;
         };
+        /** @description rev 是用户看着的那一版草稿：和现在的不一样就不发布。 */
+        TemplatePublishIn: {
+            note?: string | null;
+            rev?: number | null;
+        };
         TemplatePublishedOut: {
             id: string;
             version_no: number;
+        };
+        TemplateReleaseIn: {
+            template: string;
+            rev: number;
+            note?: string | null;
+        };
+        /** @description already 表示内容和已发布的那一版一样，没有再发一版。 */
+        TemplateReleasedOut: {
+            steps: components["schemas"]["StepOut"][];
+            fields: components["schemas"]["FieldOutlineOut"][];
+            editable_only?: components["schemas"]["StageFieldsOut"][];
+            unused_roles?: string[];
+            name: string;
+            team: string;
+            description: string | null;
+            can: components["schemas"]["Ability"][];
+            rev: number;
+            version_no: number;
+            unpublished_changes: boolean;
+            problems: components["schemas"]["ProblemOut"][];
+            projects: components["schemas"]["ProjectImpactOut"][];
+            link: string | null;
+            published: boolean;
+            already?: boolean;
+            reason?: components["schemas"]["NotPublished"];
         };
         /** @description 卡片上的概要：按最新发布版，没发布过的按草稿。 */
         TemplateSummary: {
@@ -3730,8 +4363,10 @@ export interface components {
     headers: never;
     pathItems: never;
 }
+export type Ability = components['schemas']['Ability'];
 export type AgentCandidateOut = components['schemas']['AgentCandidateOut'];
 export type AgentCardOut = components['schemas']['AgentCardOut'];
+export type AgentChoiceOut = components['schemas']['AgentChoiceOut'];
 export type AgentIn = components['schemas']['AgentIn'];
 export type AgentOut = components['schemas']['AgentOut'];
 export type AgentStats = components['schemas']['AgentStats'];
@@ -3742,6 +4377,7 @@ export type AssignPatch = components['schemas']['AssignPatch'];
 export type BindAccountIn = components['schemas']['BindAccountIn'];
 export type BindTemplateIn = components['schemas']['BindTemplateIn'];
 export type BindingOut = components['schemas']['BindingOut'];
+export type BoundOut = components['schemas']['BoundOut'];
 export type Category = components['schemas']['Category'];
 export type ChannelsIn = components['schemas']['ChannelsIn'];
 export type ConfigOut = components['schemas']['ConfigOut'];
@@ -3751,8 +4387,13 @@ export type DeptOut = components['schemas']['DeptOut'];
 export type DraftIn = components['schemas']['DraftIn'];
 export type DraftSavedOut = components['schemas']['DraftSavedOut'];
 export type EventOut = components['schemas']['EventOut'];
+export type FieldIn = components['schemas']['FieldIn'];
 export type FieldOut = components['schemas']['FieldOut'];
+export type FieldOutlineOut = components['schemas']['FieldOutlineOut'];
 export type FieldType = components['schemas']['FieldType'];
+export type FirstStepOut = components['schemas']['FirstStepOut'];
+export type FlowStartIn = components['schemas']['FlowStartIn'];
+export type FlowStartedOut = components['schemas']['FlowStartedOut'];
 export type FormDef = components['schemas']['FormDef'];
 export type FormFieldOut = components['schemas']['FormFieldOut'];
 export type FormIn = components['schemas']['FormIn'];
@@ -3775,6 +4416,7 @@ export type LevelName = components['schemas']['LevelName'];
 export type ListedIn = components['schemas']['ListedIn'];
 export type MarketDraftIn = components['schemas']['MarketDraftIn'];
 export type MarketDraftSavedOut = components['schemas']['MarketDraftSavedOut'];
+export type MarketFoundOut = components['schemas']['MarketFoundOut'];
 export type MarketIn = components['schemas']['MarketIn'];
 export type MarketLevel = components['schemas']['MarketLevel'];
 export type MarketListingOut = components['schemas']['MarketListingOut'];
@@ -3786,6 +4428,7 @@ export type MembersIn = components['schemas']['MembersIn'];
 export type MessageIn = components['schemas']['MessageIn'];
 export type MessageSentOut = components['schemas']['MessageSentOut'];
 export type MissingRole = components['schemas']['MissingRole'];
+export type MissingRoleOut = components['schemas']['MissingRoleOut'];
 export type MissingWhat = components['schemas']['MissingWhat'];
 export type NameOut = components['schemas']['NameOut'];
 export type NodeDetailOut = components['schemas']['NodeDetailOut'];
@@ -3795,24 +4438,35 @@ export type NodeRuleOut = components['schemas']['NodeRuleOut'];
 export type NodeSpec = components['schemas']['NodeSpec'];
 export type NodeStatus = components['schemas']['NodeStatus'];
 export type NodeStep = components['schemas']['NodeStep'];
+export type NotPublished = components['schemas']['NotPublished'];
+export type NotSaved = components['schemas']['NotSaved'];
 export type NotificationOut = components['schemas']['NotificationOut'];
 export type NotificationPageOut = components['schemas']['NotificationPageOut'];
 export type OpenReviewOut = components['schemas']['OpenReviewOut'];
 export type ParallelStep = components['schemas']['ParallelStep'];
+export type PersonNameOut = components['schemas']['PersonNameOut'];
 export type PersonOut = components['schemas']['PersonOut'];
+export type PlaceIn = components['schemas']['PlaceIn'];
+export type ProblemOut = components['schemas']['ProblemOut'];
 export type ProcessDetailOut = components['schemas']['ProcessDetailOut'];
 export type ProcessNodeOut = components['schemas']['ProcessNodeOut'];
 export type ProcessOut = components['schemas']['ProcessOut'];
 export type ProcessPageOut = components['schemas']['ProcessPageOut'];
 export type ProcessRow = components['schemas']['ProcessRow'];
 export type ProcessStatus = components['schemas']['ProcessStatus'];
+export type ProjectConfiguredOut = components['schemas']['ProjectConfiguredOut'];
 export type ProjectDetailOut = components['schemas']['ProjectDetailOut'];
+export type ProjectFoundOut = components['schemas']['ProjectFoundOut'];
+export type ProjectImpactOut = components['schemas']['ProjectImpactOut'];
 export type ProjectIn = components['schemas']['ProjectIn'];
 export type ProjectOut = components['schemas']['ProjectOut'];
+export type ProjectOutlineOut = components['schemas']['ProjectOutlineOut'];
 export type ProjectPatch = components['schemas']['ProjectPatch'];
 export type ProjectRow = components['schemas']['ProjectRow'];
+export type ProjectStaffIn = components['schemas']['ProjectStaffIn'];
 export type PublishIn = components['schemas']['PublishIn'];
 export type ReadIn = components['schemas']['ReadIn'];
+export type RenameIn = components['schemas']['RenameIn'];
 export type ReviewOut = components['schemas']['ReviewOut'];
 export type ReviewRule = components['schemas']['ReviewRule'];
 export type ReviewSpec = components['schemas']['ReviewSpec'];
@@ -3821,8 +4475,11 @@ export type ReviewStatus = components['schemas']['ReviewStatus'];
 export type ReviewWithFilesOut = components['schemas']['ReviewWithFilesOut'];
 export type RoleAssignedOut = components['schemas']['RoleAssignedOut'];
 export type RoleAssignmentOut = components['schemas']['RoleAssignmentOut'];
+export type RoleIn = components['schemas']['RoleIn'];
+export type RoleStaffOut = components['schemas']['RoleStaffOut'];
 export type RollbackIn = components['schemas']['RollbackIn'];
 export type RuleOut = components['schemas']['RuleOut'];
+export type SearchOut = components['schemas']['SearchOut'];
 export type SessionOut = components['schemas']['SessionOut'];
 export type SessionState = components['schemas']['SessionState'];
 export type SetIn = components['schemas']['SetIn'];
@@ -3831,17 +4488,22 @@ export type SetupOutcomeOut = components['schemas']['SetupOutcomeOut'];
 export type SetupStatus = components['schemas']['SetupStatus'];
 export type SpaceEntryOut = components['schemas']['SpaceEntryOut'];
 export type SpaceOut = components['schemas']['SpaceOut'];
+export type StageFieldsOut = components['schemas']['StageFieldsOut'];
+export type StartFieldOut = components['schemas']['StartFieldOut'];
 export type StartFormStage = components['schemas']['StartFormStage'];
 export type StartIn = components['schemas']['StartIn'];
 export type StartRuleOut = components['schemas']['StartRuleOut'];
 export type Step = components['schemas']['Step'];
 export type StepBrief = components['schemas']['StepBrief'];
+export type StepIn = components['schemas']['StepIn'];
+export type StepOut = components['schemas']['StepOut'];
 export type StructureOut = components['schemas']['StructureOut'];
 export type Subject = components['schemas']['Subject'];
 export type SubjectType = components['schemas']['SubjectType'];
 export type SubmissionOut = components['schemas']['SubmissionOut'];
 export type SubmitIn = components['schemas']['SubmitIn'];
 export type TeamChannelsOut = components['schemas']['TeamChannelsOut'];
+export type TeamFoundOut = components['schemas']['TeamFoundOut'];
 export type TeamIn = components['schemas']['TeamIn'];
 export type TeamMemberOut = components['schemas']['TeamMemberOut'];
 export type TeamMembersOut = components['schemas']['TeamMembersOut'];
@@ -3849,12 +4511,21 @@ export type TeamOut = components['schemas']['TeamOut'];
 export type TeamPageOut = components['schemas']['TeamPageOut'];
 export type TeamPatch = components['schemas']['TeamPatch'];
 export type TemplateCardOut = components['schemas']['TemplateCardOut'];
+export type TemplateChangedOut = components['schemas']['TemplateChangedOut'];
+export type TemplateCreatedOut = components['schemas']['TemplateCreatedOut'];
 export type TemplateDraftOut = components['schemas']['TemplateDraftOut'];
+export type TemplateEditIn = components['schemas']['TemplateEditIn'];
+export type TemplateFoundOut = components['schemas']['TemplateFoundOut'];
 export type TemplateIn = components['schemas']['TemplateIn'];
+export type TemplateNewIn = components['schemas']['TemplateNewIn'];
 export type TemplateOrigin = components['schemas']['TemplateOrigin'];
 export type TemplateOut = components['schemas']['TemplateOut'];
+export type TemplateOutlineOut = components['schemas']['TemplateOutlineOut'];
 export type TemplatePatch = components['schemas']['TemplatePatch'];
+export type TemplatePublishIn = components['schemas']['TemplatePublishIn'];
 export type TemplatePublishedOut = components['schemas']['TemplatePublishedOut'];
+export type TemplateReleaseIn = components['schemas']['TemplateReleaseIn'];
+export type TemplateReleasedOut = components['schemas']['TemplateReleasedOut'];
 export type TemplateSummary = components['schemas']['TemplateSummary'];
 export type TemplateVersionBrief = components['schemas']['TemplateVersionBrief'];
 export type TemplateVersionOut = components['schemas']['TemplateVersionOut'];

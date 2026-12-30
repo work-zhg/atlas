@@ -29,8 +29,11 @@ export function previewSchema(params: GwRestParam[]): Record<string, unknown> {
     if (p.fixed) continue;
     properties[p.name] = {
       type: p.type,
-      ...(p.type === "array" ? { items: { type: "string" } } : {}),
+      ...(p.type === "array" ? { items: p.items ?? { type: "string" } } : {}),
       ...(p.description ? { description: p.description } : {}),
+      ...(p.enum ? { enum: p.enum } : {}),
+      ...(p.properties ? { properties: p.properties } : {}),
+      ...(p.required_properties?.length ? { required: p.required_properties } : {}),
     };
     if (p.required || p.in === "path") required.push(p.name);
   }
@@ -87,7 +90,7 @@ export function RestMappingFields({
             title: t("common.type"),
             width: 104,
             render: (_, p) => (
-              <Select size="small" style={{ width: "100%" }} value={p.type} onChange={(v) => setParam(p.i, { type: v })} options={PARAM_TYPES.map((x) => ({ value: x, label: x }))} />
+              <Select size="small" style={{ width: "100%" }} value={p.type} onChange={(v) => setParam(p.i, { type: v, enum: undefined, items: undefined, properties: undefined, required_properties: undefined })} options={PARAM_TYPES.map((x) => ({ value: x, label: x }))} />
             ),
           },
           {

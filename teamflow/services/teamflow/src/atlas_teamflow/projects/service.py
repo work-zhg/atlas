@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 from uuid import UUID
@@ -75,6 +75,39 @@ class RoleTable:
         return out
 
 
+@dataclass(frozen=True)
+class _TeamNow:
+    writers: set[UUID]
+    usable: dict[UUID, tuple[UUID, str, UUID | None]]
+
+    def table(self, s: dict[str, Any], assigned: Mapping[str, RoleAssignment]) -> RoleTable:
+        got = {role: assigned.get(role, RoleAssignment()) for role in s.get("roles") or {}}
+        return RoleTable(
+            members={role: [u for u in a.members if u in self.writers] for role, a in got.items()},
+            agents={role: self.usable.get(a.agent) if a.agent else None for role, a in got.items()},
+        )
+
+
+def _assigned(b: TemplateBinding, role: str, change: RoleChange) -> list[ProjectRole]:
+    people = [
+        ProjectRole(
+            binding_uuid=b.uuid, role_key=role, assignee_type="user", assignee_uuid=uid, sort=i
+        )
+        for i, uid in enumerate(dict.fromkeys(change.members or []))
+    ]
+    if change.agent is None:
+        return people
+    return [
+        *people,
+        ProjectRole(
+            binding_uuid=b.uuid,
+            role_key=role,
+            assignee_type="agent",
+            assignee_uuid=change.agent,
+        ),
+    ]
+
+
 class ReadinessRule:
     @staticmethod
     def missing(structure: FlowStructure, table: RoleTable) -> Readiness:
@@ -102,6 +135,9 @@ class ProjectService:
         if p is None:
             raise NotFound("PROJECT_NOT_FOUND", t("project.missing"))
         return p
+
+    async def get_many(self, project_uuids: Collection[UUID]) -> dict[UUID, Project]:
+        return await self.repo.get_many(project_uuids)
 
     async def of_team(self, team_uuid: UUID, *, include_archived: bool = False) -> list[Project]:
         return await self.repo.of_team(team_uuid, include_archived=include_archived)
@@ -153,6 +189,17 @@ class ProjectService:
             raise NotFound("BINDING_NOT_FOUND", t("project.notBound"))
         return b
 
+    async def find(
+        self, only: Collection[UUID] | None, words: Collection[str], *, limit: int
+    ) -> list[Project]:
+        return await self.repo.find(only, words, limit=limit)
+
+    async def named(self, only: Collection[UUID] | None, name: str) -> list[Project]:
+        return await self.repo.named(only, name.strip())
+
+    async def templates_used(self, project_uuids: Collection[UUID]) -> dict[UUID, list[UUID]]:
+        return await self.repo.templates_used(project_uuids)
+
     async def projects_using(self, template_uuids: list[UUID]) -> dict[UUID, list[str]]:
         return await self.repo.projects_using(template_uuids)
 
@@ -200,54 +247,38 @@ class ProjectService:
         *,
         actor: UUID,
     ) -> list[str]:
-        members, agent = change.members or [], change.agent
+        return await self.assign_many(project_uuid, template_uuid, {role_key: change}, actor=actor)
+
+    async def assign_many(
+        self,
+        project_uuid: UUID,
+        template_uuid: UUID,
+        changes: Mapping[str, RoleChange],
+        *,
+        actor: UUID,
+    ) -> list[str]:
         p = await self.get(project_uuid)
         b = await self.binding(p.uuid, template_uuid)
         v = await self.templates.latest_published(template_uuid)
-        if v is None or role_key not in (v.structure.get("roles") or {}):
+        if v is None or not changes.keys() <= (v.structure.get("roles") or {}).keys():
             raise Invalid("ROLE_NOT_IN_TEMPLATE", t("project.noRole"))
-        writers = (
-            {m.uid for m in await self.teams.members(p.team_uuid, "WRITE")} if members else set()
-        )
-        bad = [str(u) for u in members if u not in writers]
-        if bad:
-            raise Invalid("NOT_TEAM_WRITER", t("project.onlyWriters"), users=bad)
-        if agent is not None:
-            ta = await self.teams.agent(p.team_uuid, agent)
-            if not ta.available:
-                raise Invalid("AGENT_UNAVAILABLE", t("project.agentUnavailable", agent=ta.name))
-        await self.repo.clear_role(b.uuid, role_key, change.replaces())
-        for i, uid in enumerate(dict.fromkeys(members)):
-            self.repo.add(
-                ProjectRole(
-                    binding_uuid=b.uuid,
-                    role_key=role_key,
-                    assignee_type="user",
-                    assignee_uuid=uid,
-                    sort=i,
-                )
+        await self._check_people(p, [u for c in changes.values() for u in c.members or []])
+        await self._check_agents(p, [c.agent for c in changes.values() if c.agent is not None])
+        await self.repo.clear_roles(b.uuid, {role: c.replaces() for role, c in changes.items()})
+        for role, change in changes.items():
+            self.repo.add(*_assigned(b, role, change))
+            record(
+                self.session,
+                actor,
+                "project.assign",
+                "project",
+                p.uuid,
+                p.name,
+                template=str(template_uuid),
+                role=role,
+                **({} if change.members is None else {"members": len(change.members)}),
+                **({} if change.keep_agent else {"agent": change.agent}),
             )
-        if agent is not None:
-            self.repo.add(
-                ProjectRole(
-                    binding_uuid=b.uuid,
-                    role_key=role_key,
-                    assignee_type="agent",
-                    assignee_uuid=agent,
-                )
-            )
-        record(
-            self.session,
-            actor,
-            "project.assign",
-            "project",
-            p.uuid,
-            p.name,
-            template=str(template_uuid),
-            role=role_key,
-            **({} if change.members is None else {"members": len(members)}),
-            **({} if change.keep_agent else {"agent": agent}),
-        )
         await self.session.flush()
         try:
             await self.grant_use(p.uuid, template_uuid, v.structure)
@@ -256,6 +287,51 @@ class ProjectService:
             return [t("project.grantFailed", message=exc.message)]
         return []
 
+    async def _check_people(self, p: Project, members: Collection[UUID]) -> None:
+        if not members:
+            return
+        writers = {m.uid for m in await self.teams.members(p.team_uuid, "WRITE")}
+        bad = [str(u) for u in dict.fromkeys(members) if u not in writers]
+        if bad:
+            raise Invalid("NOT_TEAM_WRITER", t("project.onlyWriters"), users=bad)
+
+    async def _check_agents(self, p: Project, agents: Collection[UUID]) -> None:
+        if not agents:
+            return
+        known = {ta.uuid: ta for ta in await self.teams.agents(p.team_uuid)}
+        for agent in agents:
+            ta = known.get(agent)
+            if ta is None:
+                raise NotFound("AGENT_NOT_FOUND", t("team.noAgent"))
+            if not ta.available:
+                raise Invalid("AGENT_UNAVAILABLE", t("project.agentUnavailable", agent=ta.name))
+
+    async def roles_given(self, template_uuid: UUID) -> set[str]:
+        return await self.repo.roles_given(template_uuid)
+
+    async def impact(
+        self, template: FlowTemplate, structure: dict[str, Any]
+    ) -> list[tuple[Project, Readiness]]:
+        using = await self.repo.active_users_of(template.uuid)
+        if not using:
+            return []
+        assigned = await self.repo.assigned_across(template.uuid, [p.uuid for p in using])
+        team = await self._team_now(template.team_uuid)
+        rule = FlowStructure(structure)
+        return [
+            (p, ReadinessRule.missing(rule, team.table(structure, assigned[p.uuid]))) for p in using
+        ]
+
+    async def _team_now(self, team_uuid: UUID) -> _TeamNow:
+        return _TeamNow(
+            writers={m.uid for m in await self.teams.members(team_uuid, "WRITE")},
+            usable={
+                ta.uuid: (ta.uuid, ta.atlas_agent_id, ta.agent_uid)
+                for ta in await self.teams.agents(team_uuid)
+                if ta.available
+            },
+        )
+
     async def resolve_many(
         self, project_uuid: UUID, wanted: Mapping[UUID, tuple[UUID, dict[str, Any]]]
     ) -> dict[UUID, RoleTable]:
@@ -263,25 +339,8 @@ class ProjectService:
             return {}
         p = await self.get(project_uuid)
         assigned = await self.repo.assignments(p.uuid, {tid for tid, _ in wanted.values()})
-        writers = {m.uid for m in await self.teams.members(p.team_uuid, "WRITE")}
-        usable = {
-            ta.uuid: (ta.uuid, ta.atlas_agent_id, ta.agent_uid)
-            for ta in await self.teams.agents(p.team_uuid)
-            if ta.available
-        }
-        out: dict[UUID, RoleTable] = {}
-        for key, (tid, s) in wanted.items():
-            table = RoleTable(
-                members={role: [] for role in s.get("roles") or {}},
-                agents={role: None for role in s.get("roles") or {}},
-            )
-            for role, a in assigned[tid].items():
-                if role not in table.members:
-                    continue
-                table.members[role] = [u for u in a.members if u in writers]
-                table.agents[role] = usable.get(a.agent) if a.agent else None
-            out[key] = table
-        return out
+        team = await self._team_now(p.team_uuid)
+        return {key: team.table(s, assigned[tid]) for key, (tid, s) in wanted.items()}
 
     async def resolve(
         self, project_uuid: UUID, template_uuid: UUID, s: dict[str, Any]

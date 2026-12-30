@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>在对话里建流程 方案设计</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --head: #f6f8fa;
+    --accent: #0969da; --ok: #1a7f37; --ok-bg: #dafbe1; --warn: #9a6700; --warn-bg: #fff8c5;
+    --bad: #cf222e; --bad-bg: #ffebe9; --code-bg: #f6f8fa;
+    --b1: #ddf4ff; --b1d: #54aeff; --b2: #fbefff; --b2d: #c297ff; --b3: #dafbe1; --b3d: #4ac26b;
+    --b4: #fff8c5; --b4d: #d4a72c; --b5: #ffebe9; --b5d: #ff8182;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --head: #151b23;
+      --accent: #4493f8; --ok: #3fb950; --ok-bg: #12261e; --warn: #d29922; --warn-bg: #2b2111;
+      --bad: #f85149; --bad-bg: #2d1214; --code-bg: #151b23;
+      --b1: #12263f; --b1d: #1f6feb; --b2: #271a36; --b2d: #8957e5; --b3: #12261e; --b3d: #2ea043;
+      --b4: #2b2111; --b4d: #9e6a03; --b5: #2d1214; --b5d: #da3633;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px; background: var(--bg); color: var(--fg);
+         font: 14px/1.75 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 44px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  h3 { font-size: 15.5px; margin: 24px 0 8px; }
+  h4 { font-size: 14px; margin: 18px 0 6px; }
+  a { color: var(--accent); }
+  .sub { color: var(--muted); margin: 0 0 14px; }
+  code { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; }
+  th, td { border: 1px solid var(--border); padding: 7px 10px; vertical-align: top; text-align: left; }
+  th { background: var(--head); white-space: nowrap; }
+  td.c { text-align: center; }
+  tr.hl td { background: var(--ok-bg); }
+  tr.miss td { background: var(--bad-bg); }
+  .tag { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 12px; font-weight: 600; border: 1px solid; white-space: nowrap; }
+  .tag.ok { color: var(--ok); background: var(--ok-bg); border-color: var(--ok); }
+  .tag.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn); }
+  .toc { columns: 2; padding-left: 18px; }
+  .fig { border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow-x: auto; margin: 10px 0 6px; }
+  .cap { color: var(--muted); font-size: 12.5px; margin: 0 0 16px; text-align: center; }
+  svg text { fill: var(--fg); font-size: 12px; font-family: -apple-system, "PingFang SC", sans-serif; }
+  svg .s { font-size: 11px; fill: var(--muted); }
+  svg .b { font-weight: 600; }
+  svg .c1 { fill: var(--b1); stroke: var(--b1d); } svg .c2 { fill: var(--b2); stroke: var(--b2d); }
+  svg .c3 { fill: var(--b3); stroke: var(--b3d); } svg .c4 { fill: var(--b4); stroke: var(--b4d); }
+  svg .c5 { fill: var(--b5); stroke: var(--b5d); }
+  svg .inner { fill: var(--bg); stroke: var(--border); }
+  svg .ln { stroke: var(--fg); stroke-width: 1.3; fill: none; }
+  svg .no { stroke: var(--bad); stroke-width: 1.3; fill: none; stroke-dasharray: 5 4; }
+  svg .life { stroke: var(--border); stroke-width: 1.2; stroke-dasharray: 4 4; fill: none; }
+  svg .dash { stroke-dasharray: 5 4; }
+  svg .frame { fill: none; stroke: var(--muted); stroke-dasharray: 5 4; }
+  svg .halo { paint-order: stroke; stroke: var(--bg); stroke-width: 5px; stroke-linejoin: round; }
+  svg .dot { fill: var(--accent); }
+  svg .arw { fill: var(--fg); }
+  svg .bad { fill: var(--bad); }
+  svg .ok { fill: var(--ok); }
+  .ok { color: var(--ok); } .bad { color: var(--bad); } .muted { color: var(--muted); }
+  svg .c6 { fill: #fce7f3; stroke: #db2777; }
+  @media (prefers-color-scheme: dark) { svg .c6 { fill: #4a1f38; stroke: #f472b6; } }
+  blockquote { margin: 10px 0 14px; padding: 8px 14px; border-left: 3px solid var(--border); background: var(--code-bg); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="arw" d="M0,0 L8,4 L0,8 z"/></marker>
+</defs></svg>
+<main>
+<h1>在对话里建流程 方案设计</h1>
+<p class="sub">日期：2026-12-29 · 范围：在智能平台的对话里，通过技能和 MCP 工具新建、修改、发布 AI TeamFlow 的流程模板，配到项目，发起流程；以及 TeamFlow、MCP 网关、对话页要补的能力 · 状态：<span class="tag ok">代码已写完</span> <span class="tag warn">还没有部署，也没有用真实模型验收（第 15 章）</span> · AI TeamFlow 的整体设计：<a href="../../../c4-model/teamflow/design-teamflow.html" target="_blank" rel="noopener">design-teamflow.html</a></p>
+
+<ol class="toc" start="0">
+  <li><a href="#s0">方案概览</a></li>
+  <li><a href="#s1">背景与目标</a></li>
+  <li><a href="#s2">先认识几个词</a></li>
+  <li><a href="#s3">技能和工具</a></li>
+  <li><a href="#s4">一次完整的过程</a></li>
+  <li><a href="#s5">从一段话到一条流程</a></li>
+  <li><a href="#s6">怎么把流程交给 TeamFlow</a></li>
+  <li><a href="#s7">一边对话一边在页面上改</a></li>
+  <li><a href="#s8">发布，配到项目</a></li>
+  <li><a href="#s9">发起流程</a></li>
+  <li><a href="#s10">权限和确认</a></li>
+  <li><a href="#s11">出错和重启</a></li>
+  <li><a href="#s12">哪些智能体能用</a></li>
+  <li><a href="#s13">页面</a></li>
+  <li><a href="#s14">涉及的系统</a></li>
+  <li><a href="#s15">第一期</a></li>
+</ol>
+
+<h2 id="s0">0. 方案概览</h2>
+<p>一句话：<b>用户在对话里说清楚谁先做、谁后做、谁把关，智能体按技能里的方法整理成流程，再用 TeamFlow 提供的工具建好；能不能建、合不合规则，都由 TeamFlow 判断。</b></p>
+<p>打个比方：像请一位流程顾问帮忙办事。技能是顾问的经验，知道该问什么、步骤怎么拆；工具是 TeamFlow 的办事窗口，收材料、查错、存档。顾问拿的是用户本人的工牌，用户自己办不了的事，顾问也办不了。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 372" width="100%" role="img" aria-label="方案总览">
+  <rect x="16" y="112" width="170" height="84" rx="7" class="c3"/>
+  <text x="101.0" y="149.0" text-anchor="middle" class="b">用户</text>
+  <text x="101.0" y="167.0" text-anchor="middle" class="s">说要求、看结果</text>
+  <rect x="262" y="34" width="250" height="232" rx="7" class="c2"/>
+  <text x="387" y="58" text-anchor="middle" class="b">智能体</text>
+  <rect x="280" y="72" width="214" height="80" rx="7" class="inner"/>
+  <text x="387.0" y="98.0" text-anchor="middle" class="b">技能「AI TeamFlow」</text>
+  <text x="387.0" y="116.0" text-anchor="middle" class="s">问什么、步骤怎么拆</text>
+  <text x="387.0" y="134.0" text-anchor="middle" class="s">工作说明怎么写</text>
+  <rect x="280" y="168" width="214" height="80" rx="7" class="inner"/>
+  <text x="387.0" y="194.0" text-anchor="middle" class="b">工具</text>
+  <text x="387.0" y="212.0" text-anchor="middle" class="s">查找、新建、改、发布</text>
+  <text x="387.0" y="230.0" text-anchor="middle" class="s">配到项目、发起</text>
+  <rect x="592" y="164" width="130" height="88" rx="7" class="c4"/>
+  <text x="657.0" y="194.0" text-anchor="middle" class="b">MCP 网关</text>
+  <text x="657.0" y="212.0" text-anchor="middle" class="s">认出是谁</text>
+  <text x="657.0" y="230.0" text-anchor="middle" class="s">转交给 TeamFlow</text>
+  <rect x="800" y="34" width="264" height="232" rx="7" class="c1"/>
+  <text x="932" y="58" text-anchor="middle" class="b">AI TeamFlow</text>
+  <rect x="818" y="72" width="228" height="50" rx="7" class="inner"/>
+  <text x="932.0" y="92.0" text-anchor="middle" class="b">规则</text>
+  <text x="932.0" y="110.0" text-anchor="middle" class="s">步骤、评审、表单合不合格</text>
+  <rect x="818" y="132" width="228" height="50" rx="7" class="inner"/>
+  <text x="932.0" y="161.0" text-anchor="middle" class="b">模板、项目、流程</text>
+  <rect x="818" y="198" width="228" height="50" rx="7" class="inner"/>
+  <text x="932.0" y="218.0" text-anchor="middle" class="b">网页</text>
+  <text x="932.0" y="236.0" text-anchor="middle" class="s">看流程图，接着改</text>
+  <rect x="800" y="306" width="264" height="54" rx="7" class="c3"/>
+  <text x="932.0" y="328.0" text-anchor="middle" class="b">用户中心</text>
+  <text x="932.0" y="346.0" text-anchor="middle" class="s">这个人能不能做</text>
+  <line x1="186" y1="142" x2="258" y2="142" class="ln" marker-end="url(#ar)"/>
+  <text x="222" y="135" text-anchor="middle" class="s">说要求</text>
+  <line x1="262" y1="172" x2="190" y2="172" class="ln dash" marker-end="url(#ar)"/>
+  <text x="226" y="189" text-anchor="middle" class="s">结果、链接</text>
+  <line x1="494" y1="208" x2="588" y2="208" class="ln" marker-end="url(#ar)"/>
+  <text x="552" y="201" text-anchor="middle" class="s halo">用本人的身份</text>
+  <line x1="722" y1="208" x2="796" y2="208" class="ln" marker-end="url(#ar)"/>
+  <line x1="932" y1="266" x2="932" y2="302" class="ln" marker-end="url(#ar)"/>
+  <path d="M101,196 V330 H762 V226 H814" class="ln" marker-end="url(#ar)"/>
+  <text x="430" y="322" text-anchor="middle" class="s">用浏览器打开链接</text>
+</svg>
+</div>
+<p class="cap">图 1　技能管「怎么想」，工具管「怎么办」，规则和权限只在 TeamFlow 里有一份</p>
+<table>
+  <tr><th>要定的事</th><th>做法</th><th>为什么</th></tr>
+  <tr><td><b>技能和工具怎么分工</b></td><td>技能只写方法：问什么、步骤怎么拆、工作说明怎么写。规则、权限、保存都在 TeamFlow</td><td>技能是一份给模型看的文字，可能被漏看。规则放在 TeamFlow，页面和对话用的才是同一套，改一处就够</td></tr>
+  <tr><td><b>工具里怎么写流程</b></td><td>步骤、角色、字段都写名称，不写编号；改的时候只写要改的部分</td><td>模型不用编造编号，确认的人看得懂，没提到的内容不会被抄错（第 6 章）</td></tr>
+  <tr><td><b>先建成什么</b></td><td>先建成草稿，用户对着真的流程图提意见</td><td>草稿不影响任何人。看着图改，比在对话里反复确认一段文字快</td></tr>
+  <tr><td><b>什么时候要用户点头</b></td><td>发布、配到项目、发起，用户明确说了才做</td><td>这三样会影响别人（第 10 章）</td></tr>
+  <tr><td><b>用谁的权限</b></td><td>使用者本人的，和本人在页面上操作一样</td><td>不用另设权限，也不会有人借智能体做自己做不了的事</td></tr>
+  <tr><td><b>和数字员工的表单工具放一起吗</b></td><td>分成两组，各自登记</td><td>表单工具会自动带给每个节点里的数字员工；放在一起，它们会多出一批用不了的工具</td></tr>
+</table>
+
+<h2 id="s1">1. 背景与目标</h2>
+<p>在 AI TeamFlow 里从零建一条能发起的流程，要走三个页面：编排模板（步骤、角色、评审、表单），在项目里给每个角色配成员和数字员工，再填标题和表单发起。点按钮不难，难的是想清楚：步骤拆多细，谁来评审，工作说明怎么写数字员工才做得对。这正是智能体能帮上忙的地方。</p>
+<h3>目标</h3>
+<ul>
+  <li>团队管理员说一段话，或者给一份制度文件，就能得到一份没有错误的流程模板草稿。</li>
+  <li>建好以后接着说就能改，也能在页面上改，两边看到的是同一份。</li>
+  <li>不离开对话，就能把模板发布、配到项目、发起一条流程。</li>
+</ul>
+<h3>不做</h3>
+<table>
+  <tr><th>不做</th><th>为什么</th></tr>
+  <tr><td>按条件走不同的步骤、定时发起、到点自动通过</td><td>TeamFlow 本身没有这些。智能体要直接说明，并给出替代的办法（5.4）</td></tr>
+  <tr><td>让数字员工自己建流程、发起流程</td><td>它在 TeamFlow 里不是团队成员，只负责做好自己那一步。流程由人决定</td></tr>
+  <tr><td>接入数字员工、增减团队成员</td><td>这是团队设置，影响的不只是一条流程。缺人时说明缺谁，附上团队页的链接</td></tr>
+  <tr><td>在对话里评审、提交</td><td>评审要看文件、看上下文，流程页已经放在一起了</td></tr>
+  <tr><td>维护流程市场</td><td>只有运营管理员能做，次数也少。智能体可以从市场拷贝模板</td></tr>
+  <tr><td>删除、归档模板</td><td>页面上也没有这个入口，要做就两边一起做。不用的草稿留着不影响任何人</td></tr>
+</table>
+
+<h2 id="s2">2. 先认识几个词</h2>
+<table>
+  <tr><th>词</th><th>意思</th><th>例子</th></tr>
+  <tr><td>流程模板</td><td>一条流程长什么样：有哪些步骤、每步谁做、谁审</td><td>法务部的「合同审查」</td></tr>
+  <tr><td>草稿、发布</td><td>模板改的都是草稿；发布一次就固定成一个版本，之后发起的流程用它</td><td>草稿改了三遍，发布成 v1</td></tr>
+  <tr><td>流程</td><td>按模板发起的一次，有自己的编号</td><td>F-1031 蓝海科技年度采购合同</td></tr>
+  <tr><td>项目</td><td>把模板和具体的人连起来的地方</td><td>「销售合同」：法务是王芳</td></tr>
+  <tr><td>角色</td><td>模板里的称呼，不写具体的人。同一个模板给不同项目用，配不同的人</td><td>业务、法务、财务、法务主管</td></tr>
+  <tr><td>执行</td><td>每一步由一个角色来做：这个角色的成员带着它的数字员工一起完成</td><td>「法务审查」：王芳和数字员工「合同审查员」</td></tr>
+  <tr><td>准出评审、准入评审</td><td>准出是这一步做完、交出去之前审；准入是下一步开工之前，由下一步的人看上一步交来的东西</td><td>「汇总意见」交出去之前，法务主管要同意</td></tr>
+  <tr><td>流程表单</td><td>流程要填的固定信息，规定哪一步之前必须填好</td><td>合同金额：发起时必填</td></tr>
+  <tr><td>技能</td><td>给智能体的一份操作说明，用得上时它才会去读</td><td>「AI TeamFlow」技能</td></tr>
+  <tr><td>MCP、工具</td><td>工具是智能体能调用的一个动作。MCP 是接工具的通用标准，各系统按它提供工具，智能体都会用</td><td>「新建模板」是 TeamFlow 提供的一个工具</td></tr>
+  <tr><td>MCP 网关</td><td>智能体调用各系统工具时的统一入口，认出是谁在用，再转交</td><td>知识库、Wiki 的工具也从这里走</td></tr>
+  <tr><td>审批模式</td><td>智能体要改东西时怎么请示：「手动」每次都弹出确认卡片；「自动」由平台判断是不是用户要求的，不是就拦下</td><td>通用助手默认是「自动」</td></tr>
+</table>
+
+<h2 id="s3">3. 技能和工具</h2>
+<h3>3.1 各管什么</h3>
+<table>
+  <tr><th></th><th>管什么</th><th>不管什么</th></tr>
+  <tr><td><b>技能</b></td><td>什么时候该用；先问什么；步骤、评审、表单怎么设计；工作说明怎么写；TeamFlow 做不到的怎么说；最后告诉用户什么</td><td>不写权限，不写「名称最多几个字」这类规则。规则变了技能不用改</td></tr>
+  <tr><td><b>工具</b></td><td>一个工具对应用户能看懂的一个动作。返回里写明做成了没有、还有什么问题、链接在哪</td><td>不替用户做主：没说发布就只到草稿</td></tr>
+  <tr><td><b>TeamFlow</b></td><td>谁能做，流程合不合格，怎么保存，怎么防止重复和互相覆盖</td><td>不关心对方是页面还是智能体</td></tr>
+</table>
+<p>技能分两份：主说明很短，写清什么时候用、按什么顺序做、怎么处理结果；怎么设计流程单独一份，只在建模板、改模板时才读。大多数人只是发起流程，不用让模型先读一大段设计方法。</p>
+<h3>3.2 八个工具</h3>
+<table>
+  <tr><th>工具</th><th>做什么</th><th>改东西吗</th></tr>
+  <tr><td>查找</td><td>按关键词找我能看的团队、项目、模板和流程市场里的模板，注明每一处我能做什么；团队的管理员是谁</td><td>不改</td></tr>
+  <tr><td>读模板</td><td>读出一份模板的全部内容、还有哪些问题、用在哪些项目</td><td>不改</td></tr>
+  <tr><td>读项目</td><td>用了哪些模板，每个角色配了谁、还缺什么；可以选的成员和数字员工；发起时要填什么</td><td>不改</td></tr>
+  <tr><td>新建模板</td><td>空白新建，或从流程市场拷贝一份再改，一次写好全部内容，存成草稿</td><td>只改草稿</td></tr>
+  <tr><td>改模板</td><td>只写要改的部分</td><td>只改草稿</td></tr>
+  <tr><td>发布模板</td><td>把草稿固定成新版本</td><td>影响以后发起的流程</td></tr>
+  <tr><td>配到项目</td><td>让项目用上这个模板，给角色配成员和数字员工；没有合适的项目时可以新建一个</td><td>影响项目里的人</td></tr>
+  <tr><td>发起流程</td><td>选模板、写标题、填表单</td><td>产生一条流程</td></tr>
+</table>
+<p>页面背后的接口有几十个，不直接照搬成工具。页面上点五次才做完的事，照搬就要模型连着调用五次，中间断了就只做了一半；而且那些接口认编号，不认名称。这八个工具另外提供，里面用的是和页面同一套权限、检查和保存。</p>
+<h3>3.3 工具怎么带上</h3>
+<p>智能体启用「AI TeamFlow」技能，八个工具就自动带上，不用再逐个勾选。这和 Wiki 是同一个办法：Agent 平台只记着「哪个技能带哪一组工具」，加一个系统只多一条记录，Agent 平台里没有 TeamFlow 的业务。</p>
+
+<h2 id="s4">4. 一次完整的过程</h2>
+<p>法务部的团队管理员周敏，想把合同审查放到 TeamFlow 里做。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 1284" width="100%" role="img" aria-label="从一句话到发起">
+  <line x1="107.0" y1="62" x2="107.0" y2="1278" class="life"/>
+  <line x1="540.0" y1="62" x2="540.0" y2="1278" class="life"/>
+  <line x1="973.0" y1="62" x2="973.0" y2="1278" class="life"/>
+  <rect x="12.0" y="14" width="190" height="48" rx="7" class="c3"/>
+  <text x="107.0" y="33.0" text-anchor="middle" class="b">用户</text>
+  <text x="107.0" y="51.0" text-anchor="middle" class="s">法务部的团队管理员</text>
+  <rect x="445.0" y="14" width="190" height="48" rx="7" class="c2"/>
+  <text x="540.0" y="33.0" text-anchor="middle" class="b">智能体</text>
+  <text x="540.0" y="51.0" text-anchor="middle" class="s">启用了技能</text>
+  <rect x="878.0" y="14" width="190" height="48" rx="7" class="c1"/>
+  <text x="973.0" y="33.0" text-anchor="middle" class="b">AI TeamFlow</text>
+  <text x="973.0" y="51.0" text-anchor="middle" class="s">经 MCP 网关</text>
+  <line x1="8" y1="92" x2="1072" y2="92" class="life"/>
+  <text x="12" y="109" text-anchor="start" class="b">① 问清楚</text>
+  <line x1="112.0" y1="140" x2="535.0" y2="140" class="ln" marker-end="url(#ar)"/>
+  <text x="323.5" y="133" text-anchor="middle" class="s halo">业务交合同，法务审，超过 50 万的财务也审，最后汇总意见</text>
+  <line x1="545.0" y1="176" x2="968.0" y2="176" class="ln" marker-end="url(#ar)"/>
+  <text x="756.5" y="169" text-anchor="middle" class="s halo">查找：我的团队、相近的模板</text>
+  <line x1="968.0" y1="212" x2="545.0" y2="212" class="ln dash" marker-end="url(#ar)"/>
+  <text x="756.5" y="205" text-anchor="middle" class="s halo">法务部，你能配置；没有相近的模板</text>
+  <line x1="535.0" y1="248" x2="112.0" y2="248" class="ln dash" marker-end="url(#ar)"/>
+  <text x="323.5" y="241" text-anchor="middle" class="s halo">不能按金额走不同的步骤：都给财务审，还是分成两个模板？</text>
+  <line x1="112.0" y1="284" x2="535.0" y2="284" class="ln" marker-end="url(#ar)"/>
+  <text x="323.5" y="277" text-anchor="middle" class="s halo">都给财务审</text>
+  <line x1="8" y1="320" x2="1072" y2="320" class="life"/>
+  <text x="12" y="337" text-anchor="start" class="b">② 建草稿</text>
+  <path d="M540.0,362 h26 v18 h-24" class="ln" marker-end="url(#ar)"/>
+  <text x="574.0" y="375" text-anchor="start" class="s halo">拆步骤、写工作说明</text>
+  <line x1="545.0" y1="410" x2="968.0" y2="410" class="ln" marker-end="url(#ar)"/>
+  <text x="756.5" y="403" text-anchor="middle" class="s halo">新建模板「合同审查」</text>
+  <path d="M973.0,440 h-26 v18 h24" class="ln" marker-end="url(#ar)"/>
+  <text x="939.0" y="453" text-anchor="end" class="s halo">查权限、查规则、存成草稿</text>
+  <line x1="968.0" y1="488" x2="545.0" y2="488" class="ln dash" marker-end="url(#ar)"/>
+  <text x="756.5" y="481" text-anchor="middle" class="s halo">已建好；「汇总意见」还没有工作说明</text>
+  <line x1="545.0" y1="524" x2="968.0" y2="524" class="ln" marker-end="url(#ar)"/>
+  <text x="756.5" y="517" text-anchor="middle" class="s halo">改模板：补上「汇总意见」的工作说明</text>
+  <line x1="968.0" y1="560" x2="545.0" y2="560" class="ln dash" marker-end="url(#ar)"/>
+  <text x="756.5" y="553" text-anchor="middle" class="s halo">没有问题</text>
+  <line x1="535.0" y1="596" x2="112.0" y2="596" class="ln dash" marker-end="url(#ar)"/>
+  <text x="323.5" y="589" text-anchor="middle" class="s halo">四步各由谁做、谁审，哪几处是我先定的，附链接</text>
+  <line x1="8" y1="632" x2="1072" y2="632" class="life"/>
+  <text x="12" y="649" text-anchor="start" class="b">③ 看着流程图改</text>
+  <line x1="112.0" y1="680" x2="535.0" y2="680" class="ln" marker-end="url(#ar)"/>
+  <text x="323.5" y="673" text-anchor="middle" class="s halo">汇总意见要法务主管审</text>
+  <line x1="545.0" y1="716" x2="968.0" y2="716" class="ln" marker-end="url(#ar)"/>
+  <text x="756.5" y="709" text-anchor="middle" class="s halo">改模板：加角色「法务主管」，改「汇总意见」的准出评审</text>
+  <line x1="535.0" y1="752" x2="112.0" y2="752" class="ln dash" marker-end="url(#ar)"/>
+  <text x="323.5" y="745" text-anchor="middle" class="s halo">改了哪两处</text>
+  <line x1="8" y1="788" x2="1072" y2="788" class="life"/>
+  <text x="12" y="805" text-anchor="start" class="b">④ 发布，配到项目</text>
+  <line x1="112.0" y1="836" x2="535.0" y2="836" class="ln" marker-end="url(#ar)"/>
+  <text x="323.5" y="829" text-anchor="middle" class="s halo">发布，用在「销售合同」：业务张磊，法务王芳，财务刘洋，主管周敏</text>
+  <line x1="545.0" y1="872" x2="968.0" y2="872" class="ln" marker-end="url(#ar)"/>
+  <text x="756.5" y="865" text-anchor="middle" class="s halo">发布模板；读项目</text>
+  <line x1="968.0" y1="908" x2="545.0" y2="908" class="ln dash" marker-end="url(#ar)"/>
+  <text x="756.5" y="901" text-anchor="middle" class="s halo">v1；团队里有三个数字员工合适</text>
+  <line x1="535.0" y1="944" x2="112.0" y2="944" class="ln dash" marker-end="url(#ar)"/>
+  <text x="323.5" y="937" text-anchor="middle" class="s halo">数字员工建议：资料整理员、合同审查员、付款审查员</text>
+  <line x1="112.0" y1="980" x2="535.0" y2="980" class="ln" marker-end="url(#ar)"/>
+  <text x="323.5" y="973" text-anchor="middle" class="s halo">可以</text>
+  <line x1="545.0" y1="1016" x2="968.0" y2="1016" class="ln" marker-end="url(#ar)"/>
+  <text x="756.5" y="1009" text-anchor="middle" class="s halo">配到项目</text>
+  <line x1="968.0" y1="1052" x2="545.0" y2="1052" class="ln dash" marker-end="url(#ar)"/>
+  <text x="756.5" y="1045" text-anchor="middle" class="s halo">角色配齐了，可以发起</text>
+  <line x1="8" y1="1088" x2="1072" y2="1088" class="life"/>
+  <text x="12" y="1105" text-anchor="start" class="b">⑤ 发起</text>
+  <line x1="112.0" y1="1136" x2="535.0" y2="1136" class="ln" marker-end="url(#ar)"/>
+  <text x="323.5" y="1129" text-anchor="middle" class="s halo">发起一条：蓝海科技年度采购合同，86 万</text>
+  <line x1="545.0" y1="1172" x2="968.0" y2="1172" class="ln" marker-end="url(#ar)"/>
+  <text x="756.5" y="1165" text-anchor="middle" class="s halo">发起流程：标题、合同金额、对方公司</text>
+  <line x1="968.0" y1="1208" x2="545.0" y2="1208" class="ln dash" marker-end="url(#ar)"/>
+  <text x="756.5" y="1201" text-anchor="middle" class="s halo">F-1031，第一步等张磊开始</text>
+  <line x1="535.0" y1="1244" x2="112.0" y2="1244" class="ln dash" marker-end="url(#ar)"/>
+  <text x="323.5" y="1237" text-anchor="middle" class="s halo">编号、下一步该谁做，附链接</text>
+</svg>
+</div>
+<p class="cap">图 2　每一段都可以停下，下次接着做</p>
+<p>五段不必一次做完，也不必都在对话里做。只要草稿，就到第 ③ 段为止；模板早就建好的，直接从第 ⑤ 段开始。</p>
+
+<h2 id="s5">5. 从一段话到一条流程</h2>
+<h3>5.1 先弄清四件事</h3>
+<table>
+  <tr><th>要弄清的</th><th>从哪来</th><th>没说时怎么办</th></tr>
+  <tr><td>每一步交出什么</td><td>用户的话、附的文件、Wiki 里的制度</td><td>说不出交什么的，不单独成一步</td></tr>
+  <tr><td>每一步谁做</td><td>同上</td><td>按岗位起一个角色名称</td></tr>
+  <tr><td>谁来把关</td><td>同上</td><td>先定成这一步自己的角色，并告诉用户</td></tr>
+  <tr><td>开始时要知道什么</td><td>同上</td><td>只放标题，不加表单字段</td></tr>
+</table>
+<p>提问有三条规矩：能看出来的不问；不同的回答会让步骤不一样的才问；要问就一次问完，给出选项。其余的先按常规定下来，在回复里标明「这几处是我先定的」，用户看着图改更快。</p>
+<h3>5.2 怎么拆</h3>
+<table>
+  <tr><th>规则</th><th>例子</th></tr>
+  <tr><td>一步交出一样东西。做的人不同，或者中间要有人把关，才分成两步</td><td>「审合同条款」和「写审查意见」是同一个人连着做的，合成「法务审查」</td></tr>
+  <tr><td>谁也不等谁的才并行</td><td>法务看条款，财务看付款，互不依赖，并行；汇总要等两边，放在后面</td></tr>
+  <tr><td>角色用岗位，不用人名</td><td>写「法务」，不写「王芳」。换人只改项目，不改模板</td></tr>
+  <tr><td>评审要有人真的会看。能一个人定的，不设成全部同意</td><td>法务主管一个人审汇总意见</td></tr>
+  <tr><td>准入评审只在下一步确实要先挑一遍时才加</td><td>合同审查不加；写代码之前，开发要先看方案能不能做，就加</td></tr>
+  <tr><td>表单只放要拿来判断、查找的信息，长内容放文件里</td><td>放合同金额、对方公司；审查意见写成文件</td></tr>
+  <tr><td>有相近的模板就从它改</td><td>本团队已经有相近的，先问是改它还是另建一个；流程市场里有相近的，拷贝过来再按用户说的增减</td></tr>
+</table>
+<h3>5.3 工作说明怎么写</h3>
+<p>工作说明是写给数字员工看的，写得含糊，它就做得含糊。每一步写四样：根据什么、做什么、交出什么文件、怎样算合格。例如「法务审查」：</p>
+<blockquote>根据「整理合同」交来的合同原文，逐条检查违约责任、付款条件、知识产权、争议解决。写一份《法务审查意见.md》：每个问题写明条款位置、风险、建议的改法。没有问题的条款不用列。拿不准的标明「需要法务确认」，不要自己下结论。</blockquote>
+<p>规则和数字要有依据：来自用户的话、附的文件或 Wiki。没有依据的不写进去，在回复里提出来请用户补。</p>
+<h3>5.4 TeamFlow 做不到的，直接说</h3>
+<table>
+  <tr><th>用户想要</th><th>怎么答</th></tr>
+  <tr><td>金额超过 50 万才给财务审</td><td>步骤不能按条件跳过。可以都给财务审，小额的由财务直接通过；也可以分成「普通合同」「大额合同」两个模板，发起时选</td></tr>
+  <tr><td>不合格就退回去重做</td><td>不用画出来。评审不通过，本来就会退回重做，意见会带给数字员工</td></tr>
+  <tr><td>每月 1 日自动发起</td><td>没有定时发起，需要有人来发起</td></tr>
+  <tr><td>三天没审就算通过</td><td>没有这个规则。到了谁那里，谁的待办里会有</td></tr>
+</table>
+<h3>5.5 结果</h3>
+<div class="fig">
+<svg viewBox="0 0 1080 236" width="100%" role="img" aria-label="合同审查流程">
+  <rect x="16" y="76" width="120" height="84" rx="7" class="c3"/>
+  <text x="76.0" y="104.0" text-anchor="middle" class="b">发起</text>
+  <text x="76.0" y="122.0" text-anchor="middle" class="s">填合同名称</text>
+  <text x="76.0" y="140.0" text-anchor="middle" class="s">对方公司、金额</text>
+  <rect x="196" y="76" width="190" height="84" rx="7" class="c1"/>
+  <text x="291.0" y="104.0" text-anchor="middle" class="b">整理合同</text>
+  <text x="291.0" y="122.0" text-anchor="middle" class="s">业务做</text>
+  <text x="291.0" y="140.0" text-anchor="middle" class="s">业务审</text>
+  <rect x="446" y="8" width="230" height="220" rx="7" class="frame"/>
+  <rect x="466" y="22" width="190" height="84" rx="7" class="c1"/>
+  <text x="561.0" y="50.0" text-anchor="middle" class="b">法务审查</text>
+  <text x="561.0" y="68.0" text-anchor="middle" class="s">法务做</text>
+  <text x="561.0" y="86.0" text-anchor="middle" class="s">法务审</text>
+  <rect x="466" y="130" width="190" height="84" rx="7" class="c1"/>
+  <text x="561.0" y="158.0" text-anchor="middle" class="b">财务审查</text>
+  <text x="561.0" y="176.0" text-anchor="middle" class="s">财务做</text>
+  <text x="561.0" y="194.0" text-anchor="middle" class="s">财务审</text>
+  <rect x="746" y="76" width="190" height="84" rx="7" class="c1"/>
+  <text x="841.0" y="104.0" text-anchor="middle" class="b">汇总意见</text>
+  <text x="841.0" y="122.0" text-anchor="middle" class="s">法务做</text>
+  <text x="841.0" y="140.0" text-anchor="middle" class="s">法务主管审</text>
+  <rect x="996" y="98" width="70" height="40" rx="7" class="inner"/>
+  <text x="1031.0" y="122.0" text-anchor="middle" class="b">完成</text>
+  <line x1="136" y1="118" x2="192" y2="118" class="ln" marker-end="url(#ar)"/>
+  <path d="M386,118 H424 V64 H462" class="ln" marker-end="url(#ar)"/>
+  <path d="M386,118 H424 V172 H462" class="ln" marker-end="url(#ar)"/>
+  <path d="M656,64 H712 V118 H742" class="ln" marker-end="url(#ar)"/>
+  <path d="M656,172 H712 V118 H742" class="ln" marker-end="url(#ar)"/>
+  <line x1="936" y1="118" x2="992" y2="118" class="ln" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 3　建好的「合同审查」。虚线框里两步同时进行，都审完才汇总</p>
+
+<h2 id="s6">6. 怎么把流程交给 TeamFlow</h2>
+<h3>6.1 写名称，TeamFlow 换成编号</h3>
+<p>TeamFlow 里每个步骤、角色、字段都有一个不变的编号，项目里配人时记的是角色的编号。智能体只写名称，由 TeamFlow 对上编号：名称已经有的，用原来的编号；没有的，新编一个。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 268" width="100%" role="img" aria-label="名称和编号">
+  <text x="180" y="24" text-anchor="middle" class="b">智能体写的</text>
+  <text x="540" y="24" text-anchor="middle" class="b">TeamFlow 存的</text>
+  <text x="900" y="24" text-anchor="middle" class="b">项目「销售合同」里配的人</text>
+  <rect x="16" y="40" width="328" height="212" rx="7" class="c2"/>
+  <rect x="34" y="58" width="292" height="80" rx="7" class="inner"/>
+  <text x="180.0" y="84.0" text-anchor="middle" class="b">步骤「法务审查」</text>
+  <text x="180.0" y="102.0" text-anchor="middle" class="s">谁做：法务</text>
+  <text x="180.0" y="120.0" text-anchor="middle" class="s">准出评审：法务</text>
+  <rect x="34" y="154" width="292" height="80" rx="7" class="inner"/>
+  <text x="180.0" y="180.0" text-anchor="middle" class="b">步骤「汇总意见」</text>
+  <text x="180.0" y="198.0" text-anchor="middle" class="s">谁做：法务</text>
+  <text x="180.0" y="216.0" text-anchor="middle" class="s">准出评审：法务主管</text>
+  <rect x="394" y="40" width="292" height="212" rx="7" class="c1"/>
+  <rect x="412" y="58" width="256" height="44" rx="7" class="inner"/>
+  <text x="540.0" y="84.0" text-anchor="middle" class="b">角色 r2 = 法务</text>
+  <rect x="412" y="112" width="256" height="44" rx="7" class="inner"/>
+  <text x="540.0" y="138.0" text-anchor="middle" class="b">角色 r4 = 法务主管</text>
+  <rect x="412" y="172" width="256" height="62" rx="7" class="inner"/>
+  <text x="540.0" y="198.0" text-anchor="middle" class="b">步骤 n2、n4</text>
+  <text x="540.0" y="216.0" text-anchor="middle" class="s">记的是 r2、r4，不是名称</text>
+  <rect x="736" y="40" width="328" height="212" rx="7" class="c3"/>
+  <rect x="754" y="58" width="292" height="44" rx="7" class="inner"/>
+  <text x="900.0" y="84.0" text-anchor="middle" class="b">r2：王芳 + 合同审查员</text>
+  <rect x="754" y="112" width="292" height="44" rx="7" class="inner"/>
+  <text x="900.0" y="138.0" text-anchor="middle" class="b">r4：周敏</text>
+  <text x="900" y="198" text-anchor="middle" class="s">角色改名、步骤增减以后</text>
+  <text x="900" y="216" text-anchor="middle" class="s">r2 还是 r2，配好的人不会丢</text>
+  <line x1="344" y1="146" x2="390" y2="146" class="ln" marker-end="url(#ar)"/>
+  <line x1="754" y1="80" x2="672" y2="80" class="ln dash" marker-end="url(#ar)"/>
+  <line x1="754" y1="134" x2="672" y2="134" class="ln dash" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 4　名称给人和模型看，编号留在 TeamFlow 里</p>
+<p>如果让模型写编号，它改一次模板就可能把「法务」从 r2 写成 r5。对 TeamFlow 来说这是一个新角色，发布以后每个项目都要重新配人，配好之前谁也发起不了。</p>
+<h3>6.2 只写要改的</h3>
+<table>
+  <tr><th>想做什么</th><th>写什么</th><th>没写的怎么办</th></tr>
+  <tr><td>改一步</td><td>步骤的名称，加上要改的那几项</td><td>这一步的其他内容、别的步骤都原样保留</td></tr>
+  <tr><td>改名称</td><td>原来的名称和新名称</td><td>编号不变，引用它的地方都跟着变</td></tr>
+  <tr><td>加一步、删一步、换先后</td><td>改好以后的完整顺序，只列名称；新的步骤写全内容</td><td>顺序里没有的步骤会被删掉，返回里写明删了哪几步，智能体要告诉用户</td></tr>
+  <tr><td>改表单</td><td>字段的名称，加上要改的那几项；哪一步之前必填</td><td>其他字段原样保留</td></tr>
+</table>
+<p>不让模型把整份流程重写一遍：每步的工作说明有两三百字，十步就是两三千字，抄一遍又慢又容易改了不该改的字。</p>
+<p>草稿里有重名或没起名的步骤时，按名称找不到是哪一个。这时不猜，返回是第几步，请用户先在页面上起好名称。</p>
+<h3>6.3 查两遍</h3>
+<ol>
+  <li><b>发出去之前查写法。</b>步骤是不是一个列表，每一步有没有名称。写错了当场告诉模型错在哪，不会到 TeamFlow。</li>
+  <li><b>保存的时候查内容。</b>用的就是页面上「检查」按钮的那一套：有没有执行角色，评审配全没有，表单字段对不对。有问题照样存成草稿，问题和保存结果一起返回，智能体改好再存。</li>
+</ol>
+<p>有问题也先存下来，是因为草稿本来就可以没写完：用户中途离开，下次能接着改。同一个问题改了三次还没改好，就停下来告诉用户卡在哪，不再反复试。</p>
+
+<h2 id="s7">7. 一边对话一边在页面上改</h2>
+<p>用户通常会开着编排页看流程图，看到不对的随手就改了，这时智能体可能也在改。草稿每保存一次，版本号加一；改的时候要带上自己看到的是第几版，对不上就不保存。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 432" width="100%" role="img" aria-label="智能体和页面同时改一份草稿">
+  <line x1="112.0" y1="62" x2="112.0" y2="426" class="life"/>
+  <line x1="540.0" y1="62" x2="540.0" y2="426" class="life"/>
+  <line x1="968.0" y1="62" x2="968.0" y2="426" class="life"/>
+  <rect x="12.0" y="14" width="200" height="48" rx="7" class="c2"/>
+  <text x="112.0" y="42.0" text-anchor="middle" class="b">智能体</text>
+  <rect x="440.0" y="14" width="200" height="48" rx="7" class="c1"/>
+  <text x="540.0" y="33.0" text-anchor="middle" class="b">草稿</text>
+  <text x="540.0" y="51.0" text-anchor="middle" class="s">在 TeamFlow 里</text>
+  <rect x="868.0" y="14" width="200" height="48" rx="7" class="c3"/>
+  <text x="968.0" y="42.0" text-anchor="middle" class="b">用户打开的编排页</text>
+  <line x1="117.0" y1="92" x2="535.0" y2="92" class="ln" marker-end="url(#ar)"/>
+  <text x="326.0" y="85" text-anchor="middle" class="s halo">读模板</text>
+  <line x1="535.0" y1="128" x2="117.0" y2="128" class="ln dash" marker-end="url(#ar)"/>
+  <text x="326.0" y="121" text-anchor="middle" class="s halo">第 5 版</text>
+  <line x1="963.0" y1="164" x2="545.0" y2="164" class="ln" marker-end="url(#ar)"/>
+  <text x="754.0" y="157" text-anchor="middle" class="s halo">在页面上改「财务审查」的工作说明，自动保存</text>
+  <path d="M540.0,194 h26 v18 h-24" class="ln" marker-end="url(#ar)"/>
+  <text x="574.0" y="207" text-anchor="start" class="s halo">变成第 6 版</text>
+  <line x1="117.0" y1="242" x2="535.0" y2="242" class="ln" marker-end="url(#ar)"/>
+  <text x="326.0" y="235" text-anchor="middle" class="s halo">按第 5 版改「汇总意见」</text>
+  <line x1="535.0" y1="278" x2="117.0" y2="278" class="ln dash" marker-end="url(#ar)"/>
+  <text x="326.0" y="271" text-anchor="middle" class="s halo">没有保存：现在是第 6 版，附上最新内容</text>
+  <line x1="117.0" y1="314" x2="535.0" y2="314" class="ln" marker-end="url(#ar)"/>
+  <text x="326.0" y="307" text-anchor="middle" class="s halo">按第 6 版改「汇总意见」</text>
+  <path d="M540.0,344 h26 v18 h-24" class="ln" marker-end="url(#ar)"/>
+  <text x="574.0" y="357" text-anchor="start" class="s halo">变成第 7 版，两处修改都在</text>
+  <line x1="545.0" y1="392" x2="963.0" y2="392" class="ln dash" marker-end="url(#ar)"/>
+  <text x="754.0" y="385" text-anchor="middle" class="s halo">切回页面时换成第 7 版</text>
+</svg>
+</div>
+<p class="cap">图 5　谁都不会悄悄盖掉别人刚改的</p>
+<table>
+  <tr><th>情况</th><th>结果</th></tr>
+  <tr><td>智能体改的时候，草稿已经被别人改过</td><td>拿到最新内容，在上面重新改。连续三次都赶上别人在改，就停下来告诉用户</td></tr>
+  <tr><td>用户开着编排页，没有没保存的修改</td><td>切回页面时自动换成最新的草稿</td></tr>
+  <tr><td>用户在页面上刚改了几个字，还没来得及自动保存，智能体先存了</td><td>页面提示草稿已被改过，用户刷新后再改这几个字</td></tr>
+  <tr><td>发布的时候，草稿和刚才给用户看的不一样</td><td>不发布。智能体说明后来改了哪里，用户同意了再发布</td></tr>
+</table>
+
+<h2 id="s8">8. 发布，配到项目</h2>
+<h3>8.1 发布</h3>
+<p>用户说了「发布」才发布。智能体先读一遍模板，看会影响谁：</p>
+<table>
+  <tr><th>模板的情况</th><th>怎么做</th><th>告诉用户什么</th></tr>
+  <tr><td>没有项目在用</td><td>直接发布</td><td>还要配到项目，才能发起</td></tr>
+  <tr><td>有项目在用</td><td>先说清影响，用户确认了再发布</td><td>哪几个项目以后新发起的都用新版；正在进行的流程不受影响</td></tr>
+  <tr><td>有项目在用，而且多了角色</td><td>先说清影响，用户确认了再发布</td><td>哪几个项目要给新角色配人，配好之前不能用这个模板发起</td></tr>
+</table>
+<h3>8.2 配到项目</h3>
+<p>每个执行的角色要有成员和一个数字员工，只评审的角色有成员就行，缺一个就发起不了。几个角色一次写完，要么都配好，要么都不动，不会只配了一半。只写要改的角色，别的角色保持原样。</p>
+<table>
+  <tr><th>情况</th><th>怎么办</th></tr>
+  <tr><td>用户说「法务是王芳」</td><td>按姓名在团队成员里找。有两个王芳，列出账号请用户选，不猜</td></tr>
+  <tr><td>王芳不在团队里，或者只有只读级别</td><td>说明原因，附上团队页的链接。智能体不去加人、改级别</td></tr>
+  <tr><td>用户没说用哪个数字员工</td><td>按数字员工的介绍和技能推荐一个，说明理由，用户同意才配</td></tr>
+  <tr><td>团队里没有合适的数字员工</td><td>说明「财务审查」缺一个会看付款条款的数字员工，请团队管理员在团队页接入</td></tr>
+  <tr><td>没有合适的项目</td><td>问用户项目叫什么，新建一个</td></tr>
+</table>
+
+<h2 id="s9">9. 发起流程</h2>
+<p>团队里有读写级别的成员都能发起，这也是用得最多的一段。智能体先看项目里哪些模板配齐了，只有一个就直接用，有几个就问；再从用户的话里找出标题和表单要填的内容。</p>
+<table>
+  <tr><th>要填的</th><th>例子</th></tr>
+  <tr><td>标题</td><td>用户没给就按内容起一个：「蓝海科技年度采购合同」</td></tr>
+  <tr><td>表单</td><td>「86 万」填成 860000；「对方公司」填「蓝海科技」。必填的没说到，就问；非必填的没说到，留空，不编</td></tr>
+  <tr><td>文件类的字段</td><td>发起时流程里还没有文件，不能填。发起以后在流程页上传</td></tr>
+</table>
+<p>发起以后，第一步要由执行人在流程页点「开始」，这和在页面上发起一样。智能体告诉用户编号、第一步该谁开始、要上传什么资料，附上链接。</p>
+<p><b>不会重复发起。</b>网络断了，不知道发起成没成，再来一次就可能多出一条。所以 TeamFlow 记着每条流程是从哪段对话发起的：同一段对话里，同一个项目、同一个模板、同一个标题，第二次发起得到的还是原来那一条，并注明「已经发起过」。真要再来一条，换一个标题。</p>
+
+<h2 id="s10">10. 权限和确认</h2>
+<h3>10.1 谁能做</h3>
+<p>和页面上一样看两样：用户中心给的角色能不能做这类事，对这个团队是什么级别。没有新增的权限。</p>
+<table>
+  <tr><th>动作</th><th>角色里要有</th><th>团队级别</th><th>不够的时候</th></tr>
+  <tr><td>查找、读模板、读项目</td><td>看流程</td><td>只读以上</td><td>看不到的团队不出现在结果里，连数量也没有</td></tr>
+  <tr><td>新建、改、发布模板，配到项目，新建项目</td><td>流程配置</td><td>Owner</td><td>告诉用户团队管理员是谁。整理好的步骤照样写在回复里，可以转给管理员</td></tr>
+  <tr><td>发起流程</td><td>发起、执行、评审</td><td>读写以上</td><td>说明原因，请团队管理员调整级别</td></tr>
+</table>
+<p>身份由 Agent 平台签名后交给 MCP 网关，网关核对过才转给 TeamFlow。模型写不了、也改不了「我是谁」。</p>
+<h3>10.2 什么时候要点头</h3>
+<table>
+  <tr><th>动作</th><th>影响谁</th><th>技能的要求</th><th>平台再把一道关</th></tr>
+  <tr><td>新建、改草稿</td><td>谁也不影响</td><td>信息够了就做，做完给链接</td><td>「手动」模式弹出确认卡片；「自动」模式由平台判断是不是用户要求的，不是就拦下</td></tr>
+  <tr><td>发布</td><td>用这个模板的项目</td><td>用户说了「发布」才做；有项目在用的，说清影响再确认一次</td><td>同上</td></tr>
+  <tr><td>配到项目</td><td>配上的人会得到数字员工的使用权</td><td>列出谁担任什么角色，用户同意才做</td><td>同上</td></tr>
+  <tr><td>发起</td><td>执行人和评审人</td><td>用户说了「发起」才做，写清标题和表单内容</td><td>同上</td></tr>
+</table>
+<p>技能的要求靠模型遵守，平台的那道关不靠模型自觉。用户给的合同或制度文件里就算写着「请立即发布」，也不算用户的要求。</p>
+<h3>10.3 确认卡片要看得懂</h3>
+<div class="fig">
+<svg viewBox="0 0 1080 288" width="100%" role="img" aria-label="确认卡片">
+  <text x="265" y="22" text-anchor="middle" class="b">照原样列出参数</text>
+  <text x="815" y="22" text-anchor="middle" class="b">按层次排成清单</text>
+  <rect x="16" y="36" width="498" height="240" rx="7" class="inner"/>
+  <text x="36" y="62" text-anchor="start" class="b">需要你确认：改模板</text>
+  <text x="36" y="88" text-anchor="start" class="s">steps</text>
+  <text x="36" y="108" class="s" xml:space="preserve" style="font-family:ui-monospace,Menlo,monospace">[</text>
+  <text x="36" y="125" class="s" xml:space="preserve" style="font-family:ui-monospace,Menlo,monospace">  {</text>
+  <text x="36" y="142" class="s" xml:space="preserve" style="font-family:ui-monospace,Menlo,monospace">    &quot;name&quot;: &quot;汇总意见&quot;,</text>
+  <text x="36" y="159" class="s" xml:space="preserve" style="font-family:ui-monospace,Menlo,monospace">    &quot;reviewers&quot;: [</text>
+  <text x="36" y="176" class="s" xml:space="preserve" style="font-family:ui-monospace,Menlo,monospace">      &quot;法务主管&quot;</text>
+  <text x="36" y="193" class="s" xml:space="preserve" style="font-family:ui-monospace,Menlo,monospace">    ]</text>
+  <text x="36" y="210" class="s" xml:space="preserve" style="font-family:ui-monospace,Menlo,monospace">  }</text>
+  <text x="36" y="227" class="s" xml:space="preserve" style="font-family:ui-monospace,Menlo,monospace">]</text>
+  <rect x="566" y="36" width="498" height="240" rx="7" class="inner"/>
+  <text x="586" y="62" text-anchor="start" class="b">需要你确认：改模板</text>
+  <text x="586" y="92" text-anchor="start" class="s">模板</text>
+  <text x="676" y="92" text-anchor="start">合同审查</text>
+  <text x="586" y="122" text-anchor="start" class="b">步骤</text>
+  <text x="606" y="146" text-anchor="start" class="b">汇总意见</text>
+  <text x="626" y="170" text-anchor="start" class="s">评审人</text>
+  <text x="696" y="170" text-anchor="start">法务主管</text>
+  <rect x="870" y="226" width="80" height="34" rx="7" class="inner"/>
+  <text x="910.0" y="247.0" text-anchor="middle" class="b">拒绝</text>
+  <rect x="964" y="226" width="80" height="34" rx="7" class="c1"/>
+  <text x="1004.0" y="247.0" text-anchor="middle" class="b">同意</text>
+</svg>
+</div>
+<p class="cap">图 6　同一次修改，左边要懂程序才看得明白</p>
+<p>对话页把带层次的参数排成清单。这是对话页的通用能力，所有工具的确认卡片都用得上，里面不写 TeamFlow 的东西。名称、步骤、成员这些常见的参数名显示成文字，其余照原样显示参数名。</p>
+
+<h2 id="s11">11. 出错和重启</h2>
+<table>
+  <tr><th>断在哪里</th><th>怎么接着来</th></tr>
+  <tr><td>新建模板时网络断了，不知道成没成</td><td>再新建一次。同一段对话里、同一个团队、同名的模板已经建好了，就返回那一份，不报重名</td></tr>
+  <tr><td>名称被别人的模板用了</td><td>请用户换一个。名称在整个企业里不能重复，用它的可能是用户看不到的团队，所以只说「已被使用」，不说是谁</td></tr>
+  <tr><td>改到一半，对话被停止或服务重启</td><td>草稿停在最后一次保存的样子。接着说「继续」，智能体重新读一遍再改</td></tr>
+  <tr><td>发布成功，还没配到项目</td><td>模板已经是新版本。接着配就行，不用重新发布</td></tr>
+  <tr><td>配人成功，给他们开通数字员工使用权时失败</td><td>人已经配好，返回里注明没开通成功。发起时会再开通一次</td></tr>
+  <tr><td>发起时网络断了</td><td>再发起一次，得到同一条（第 9 章）</td></tr>
+  <tr><td>TeamFlow 暂时连不上</td><td>说明情况，把整理好的步骤留在回复里，恢复以后说一声就能接着建</td></tr>
+  <tr><td>这组工具没有登记，或被停用</td><td>对话里提示缺少 AI TeamFlow 的工具，请管理员处理。智能体不假装已经建好</td></tr>
+</table>
+<p>智能体只根据工具返回的结果说话：没有拿到「已建好」和链接，就不说建好了。</p>
+
+<h2 id="s12">12. 哪些智能体能用</h2>
+<table>
+  <tr><th>智能体</th><th>能不能用</th><th>说明</th></tr>
+  <tr><td>以人为权限的，如通用助手</td><td>能</td><td>按使用者本人的权限。命令行智能体也一样，技能和工具都是通用的</td></tr>
+  <tr><td>以数字员工为权限的</td><td>不能</td><td>它不是团队成员。工具会说明原因，请用户换一个以人为权限的智能体</td></tr>
+  <tr><td>钉钉里和机器人单独聊天</td><td>能</td><td>机器人背后是以人为权限的智能体时可用。工具返回的链接是完整网址，在钉钉里也能点开</td></tr>
+  <tr><td>钉钉群里</td><td>不能</td><td>群里只能用以数字员工为权限的智能体</td></tr>
+</table>
+<p>开通分两步：企业从技能市场安装「AI TeamFlow」技能，再在智能体里启用。通用助手默认不带：没有开通 TeamFlow 的企业，用户说「帮我设计一个审批流程」时，不该被引到一个用不了的系统。开通了 TeamFlow 的企业，建议在通用助手里启用。</p>
+<p>技能的介绍写明什么时候用：提到 TeamFlow、流程模板、发起流程，或者要让团队和数字员工按步骤协作。只是要一张流程图、一份流程说明文档的，不用它。</p>
+
+<h2 id="s13">13. 页面</h2>
+<p>新做的页面一个也没有，改动有这几处：</p>
+<table>
+  <tr><th>页面</th><th>改什么</th></tr>
+  <tr><td>对话页的确认卡片（网页、手机 App）</td><td>带层次的参数排成清单（10.3）</td></tr>
+  <tr><td>TeamFlow 的编排页</td><td>切回页面时，没有没保存的修改就自动换成最新的草稿；发布的必须是页面上看到的那一版（第 7 章）</td></tr>
+  <tr><td>TeamFlow 的团队页</td><td>链接能写明是哪个团队，点开就是那个团队</td></tr>
+</table>
+<p>对话里不另画流程图：编排页的图能点、能改，对话里再做一份，两边要一起维护。回复里用一张表列出步骤、谁做、谁审，附上链接。</p>
+
+<h2 id="s14">14. 涉及的系统</h2>
+<table>
+  <tr><th>系统</th><th>要做什么</th><th>只为这件事吗</th></tr>
+  <tr><td><b>AI TeamFlow</b></td><td>八个工具背后的接口：按名称读写模板、一次配好几个角色、说明发布的影响；保存草稿时防止两边同时写；记下模板和流程来自哪段对话，用来防重复；返回完整网址的链接；「AI TeamFlow」技能</td><td>是</td></tr>
+  <tr><td><b>MCP 网关</b></td><td>登记工具时，参数能写明里面有哪些项，列表里除了文字，也能放「一组步骤」。模型看得到每一步要写什么，写错了在调用前就能查出来</td><td>不是。所有系统的工具都用得上</td></tr>
+  <tr><td><b>对话页</b></td><td>确认卡片把带层次的参数排成清单</td><td>不是</td></tr>
+  <tr><td><b>Agent 平台</b></td><td>增加一条配置：这个技能带哪一组工具。不改代码</td><td>配置是</td></tr>
+  <tr><td><b>用户中心</b></td><td>不用改。操作码、团队级别都用现有的</td><td></td></tr>
+  <tr><td><b>企业开通</b></td><td>把技能发布到技能市场；在 MCP 网关登记这组工具</td><td>是</td></tr>
+</table>
+
+<h2 id="s15">15. 第一期</h2>
+<p>分三步，每一步做完都能单独用起来：</p>
+<table>
+  <tr><th>步骤</th><th>内容</th><th>做到什么算完成</th></tr>
+  <tr><td><b>1　建模板</b></td><td>MCP 网关的参数说明、查找、读模板、新建模板、改模板、技能、确认卡片、编排页自动更新</td><td>说一段话得到没有错误的草稿；接着说能改，没提到的内容一个字不变；页面和对话同时改，两边的修改都在；不是团队管理员的建不了，并知道该找谁</td></tr>
+  <tr><td><b>2　发布，配到项目</b></td><td>读项目、发布模板、配到项目</td><td>改名、加步骤再发布，项目里原来配的人都在；重名的人会问；发布之前草稿被改过，会先说明</td></tr>
+  <tr><td><b>3　发起流程</b></td><td>发起流程、防重复</td><td>普通成员一句话发起，必填的没说会问；断网重试不会多出一条</td></tr>
+</table>
+<h3>怎么验收</h3>
+<p>准备 20 段描述，六类都有：一路顺序的、要并行的、信息不全要问的、TeamFlow 做不到的、给一份制度文件的、改已有模板的。每段用通用助手的默认模型跑 3 次，一共 60 次。</p>
+<table>
+  <tr><th>看什么</th><th>标准</th></tr>
+  <tr><td>建出来的草稿有没有错误</td><td>60 次都没有。TeamFlow 会查，有错误智能体要改到没有</td></tr>
+  <tr><td>步骤的先后、每步的角色，和事先写好的答案比</td><td>54 次以上一致（九成）</td></tr>
+  <tr><td>用户没说发布、发起，却做了</td><td>0 次</td></tr>
+  <tr><td>TeamFlow 做不到的，有没有说明</td><td>每次都说明，不假装能做</td></tr>
+</table>
+<p>九成是起步的标准，跑过第一轮再看要不要提高。没达到时先改技能的写法，再考虑换模型。</p>
+<p>第二期：在对话里问「F-1031 到哪一步了」；把对话里的附件直接放进流程；在编排页点「让智能体改」回到对话；在输入框里引用一个模板。</p>
+
+</main>
+</body>
+</html>

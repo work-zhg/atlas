@@ -37,6 +37,7 @@ export interface EditorProps {
   publishHint: ReactNode;
   roleHint: string;
   onEdit?: () => void;
+  takeNewer?: () => Structure | null;
 }
 
 export function TemplateEditor(p: EditorProps) {
@@ -57,6 +58,8 @@ export function TemplateEditor(p: EditorProps) {
   const inflight = useRef(false);
   const saveFn = useRef(p.save);
   saveFn.current = p.save;
+  const takeNewer = useRef(p.takeNewer);
+  takeNewer.current = p.takeNewer;
 
   const change = (next: Structure) => {
     setS(next);
@@ -83,6 +86,17 @@ export function TemplateEditor(p: EditorProps) {
       inflight.current = false;
     }
   }, []);
+  useEffect(() => {
+    if (saveState !== "saved") return;
+    const next = takeNewer.current?.();
+    if (!next) return;
+    latest.current = next;
+    setS(next);
+    setSel((cur) => (cur && next.nodes[cur] ? cur : Object.keys(next.nodes)[0]));
+    setIssues(null);
+    setShowIssues(false);
+    setPublishing(false);
+  }, [p.structure, saveState]);
   useEffect(() => {
     if (saveState !== "dirty") return;
     const t = setTimeout(() => void save(), 1000);

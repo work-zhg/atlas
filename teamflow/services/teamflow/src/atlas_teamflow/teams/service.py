@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import Any
 from uuid import UUID
 
@@ -14,7 +15,7 @@ from ..i18n import t
 from ..notices import TEAM_CHANGED
 from ..outbound import acting_as
 from .agents import AgentCard, AgentDirectory
-from .members import GrantOut, TeamMember, TeamMembers
+from .members import GrantOut, PersonOut, TeamMember, TeamMembers
 from .models import DigitalEmployee, Team
 from .repository import TeamRepository
 
@@ -51,6 +52,15 @@ class TeamService:
         if team is None:
             raise NotFound("TEAM_NOT_FOUND", t("team.missing"))
         return team
+
+    async def get_many(self, team_uuids: Collection[UUID]) -> dict[UUID, Team]:
+        return await self.repo.get_many(team_uuids)
+
+    async def named(self, name: str) -> Team | None:
+        return await self.repo.named(name.strip())
+
+    async def owners(self, team_uuids: Collection[UUID]) -> dict[UUID, list[PersonOut]]:
+        return await self.members_acl.owners(team_uuids)
 
     async def page(
         self,

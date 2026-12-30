@@ -57,6 +57,27 @@
       "source": "入口组件"
     },
     {
+      "id": "outline",
+      "kind": "class",
+      "name": "ProjectOutlines",
+      "at": [
+        -1.6,
+        -1.3
+      ],
+      "methods": [
+        [
+          "+",
+          "配到项目：绑定、几个角色一起配"
+        ],
+        [
+          "+",
+          "发布会影响哪些项目"
+        ]
+      ],
+      "external": true,
+      "source": "按名称读写领域"
+    },
+    {
       "id": "proc",
       "kind": "class",
       "name": "ProcessService",
@@ -111,6 +132,18 @@
         [
           "+",
           "assign(project, template, role, members, agent, *, actor)"
+        ],
+        [
+          "+",
+          "assign_many(project, template, {role: change}, *, actor) — 几个角色一起配"
+        ],
+        [
+          "+",
+          "impact(template, structure) -> [(项目, Readiness)]"
+        ],
+        [
+          "+",
+          "roles_given(template) -> {项目里配过人的角色编号}"
         ],
         [
           "+",
@@ -348,6 +381,11 @@
       "description": "调用"
     },
     {
+      "from": "outline",
+      "to": "svc",
+      "description": "调用"
+    },
+    {
       "from": "proc",
       "to": "svc",
       "description": "配齐、当前角色、授使用权"
@@ -422,9 +460,15 @@
     },
     {
       "name": "分配角色",
-      "entry": "assign",
-      "callers": "管理接口（团队 Owner）",
-      "description": "成员只能选本团队读写以上的人，数字员工只能选本团队接入的；只影响还没开工的节点；给新加的人、新换的数字员工补授使用权"
+      "entry": "assign · assign_many",
+      "callers": "管理接口（团队 Owner）、按名称读写",
+      "description": "成员只能选本团队读写以上的人，数字员工只能选本团队接入的；几个角色一起配时一个不行就都不改；只影响还没开工的节点；给新加的人、新换的数字员工补授使用权"
+    },
+    {
+      "name": "发布的影响",
+      "entry": "impact",
+      "callers": "按名称读写（读模板、发布）",
+      "description": "拿一份还没发布的结构，算每个在用它的项目会差哪些角色；团队的成员和数字员工只查一次"
     },
     {
       "name": "配齐与能发起的模板",
