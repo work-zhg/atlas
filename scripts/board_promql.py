@@ -10,10 +10,11 @@ from atlas_report.access import Visibility
 from atlas_report.datasets import (
     TIME_FIELD,
     DatasetDef,
-    DatasetSource,
     FieldDef,
     FieldKind,
+    Language,
     MetricDef,
+    Origin,
     PromExpr,
     TimeGrain,
 )
@@ -73,9 +74,11 @@ def _definition(ds: PresetDataset) -> DatasetDef:
     labels = {TIME_FIELD: "时间", **ds.labels}
     return DatasetDef(
         dataset_uuid=_id(ds.code),
-        conn_uuid=_id("conn"),
-        source=DatasetSource.PROMQL,
-        table="",
+        origin=Origin.METRICS,
+        lang=Language.PROMQL,
+        conn_uuid=None,
+        sql="",
+        views=(),
         name=ds.name,
         visibility=Visibility.PUBLIC,
         version=1,
@@ -89,11 +92,10 @@ def _definition(ds: PresetDataset) -> DatasetDef:
         },
         metrics={
             _id(ds.code, m.code): MetricDef(
-                _id(ds.code, m.code), m.name, m.data_type, None, PromExpr(m.promql, m.rollup)
+                _id(ds.code, m.code), m.name, m.data_type, "", None, PromExpr(m.promql, m.rollup)
             )
             for m in ds.metrics
         },
-        missing=frozenset(),
     )
 
 
