@@ -67,7 +67,7 @@
 </defs></svg>
 <main>
 <h1>数据平台概要设计</h1>
-<p class="sub">日期：2026-12-30 · 范围：数据平台（新系统）、平台业务系统怎么把数据交给它、它给读者（报表平台等）的约定 · 配套：<a href="report-design.html" target="_blank" rel="noopener">报表平台概要设计</a> · 状态：平台业务系统到报表平台的链路<span class="tag ok">已实现</span>，以<a href="../../../c4-model/dataplatform/design-dataplatform.html" target="_blank" rel="noopener">数据平台设计</a>为准；<a href="#s4-scope">平台看全部、企业只看自己</a>和<a href="#s8-fresh">按表定时效</a>两部分<span class="tag warn">待评审</span></p>
+<p class="sub">日期：2026-12-31 · 范围：数据平台、平台业务系统怎么把数据交给它、它给读者（监控告警、报表平台）的约定 · 配套：<a href="data-views-design.html" target="_blank" rel="noopener">数据视图与企业隔离</a>（读者怎么用视图、怎么只查到本企业）、<a href="report-design.html" target="_blank" rel="noopener">报表平台概要设计</a> · 状态：平台业务系统到报表平台的链路<span class="tag ok">已实现</span>，以<a href="../../../c4-model/dataplatform/design-dataplatform.html" target="_blank" rel="noopener">数据平台设计</a>为准；<a href="#s4">所有企业共用数据视图</a>和<a href="#s8-fresh">按表定时效</a>两部分<span class="tag warn">还没有上线</span>，线上现在是每家企业一个库、一个账号，数据每天一批</p>
 
 <ol class="toc" start="0">
   <li><a href="#s0">方案概览</a></li>
@@ -91,8 +91,8 @@
 
 <!-- ====================================================================== -->
 <h2 id="s0">0. 方案概览</h2>
-<p>一句话：<b>数据平台把各个业务系统的数据读出来，放进一个专门做分析的库，整理成看得懂的主题表，对账通过后分开发布。每个企业有一个只读的出口，只看得到自己的数据，开通时自动登记到报表平台，企业直接拿来出图；平台方另有一个出口，看得到所有企业的合计，看不到人名和明细。默认每天凌晨读前一天的；要盯着当天的表（比如模型费用），白天每 3 分钟重算一遍，一般 5 分钟内就能看到。数据从哪来分两类：平台自己的业务系统（内置，企业开通就有数）和企业自己的库、文件、接口（以后做，企业自己接）。数据平台归平台方管，企业的人只用报表平台；画什么图、企业里谁能看哪些数，都是报表平台的事。</b></p>
-<p>打个比方：数据平台是中央厨房。自家农场（平台的业务系统）每天把约定好的菜放到<b>交货窗口</b>，厨房只从窗口取，不进农场的仓库；取来的菜按日期码在收货区（原始库），厨师照菜谱切配（加工），质检（检查）过了才上架；每个客户（企业）有一个带锁的取餐柜（发布库），钥匙各不相同（只读账号），由厨房直接交给前厅（报表平台），客户不用自己拿。质检不过的那一批不上架，柜子里还是上一批。老板要看的总账另放一个柜子（平台运营库），上面只有每家客户一共拿了多少，没有哪个人吃了什么。</p>
+<p>一句话：<b>数据平台把各个业务系统的数据读出来，放进一个专门做分析的库，整理成看得懂的主题表，对账通过后发布成「数据视图」，监控告警和报表平台都从这里取数。视图所有企业共用，每一行写着属于哪家企业，查的时候只给本企业的行；给平台方的是另一种视图，只有各企业的合计，看不到人名和明细。默认每天凌晨读前一天的；要盯着当天的表（比如模型费用），白天每 3 分钟重算一遍，一般 5 分钟内就能看到。数据从哪来分两类：平台自己的业务系统（内置，企业开通就有数）和企业自己的库、文件、接口（以后做，企业自己接）。数据平台归平台方管，企业的人只用监控告警和报表平台；盯什么、画什么图，是那两个系统的事，谁能看哪张视图在用户中心授权。</b></p>
+<p>打个比方：数据平台是中央厨房。自家农场（平台的业务系统）每天把约定好的菜放到<b>交货窗口</b>，厨房只从窗口取，不进农场的仓库；取来的菜按日期码在收货区（原始库），厨师照菜谱切配（加工），质检（检查）过了才上架；货架（数据视图）是大家共用的，每一份都贴着客户（企业）的名字。客户不进货架，由取餐员（查询组件）照工牌上的名字拿，只拿得到贴着自己名字的。质检不过的那一批不上架，架子上还是上一批。老板要看的总账另放一处（平台视图），上面只有每家客户一共拿了多少，没有哪个人吃了什么。</p>
 <div class="fig">
 <svg viewBox="0 0 1080 432" width="100%" role="img" aria-label="数据平台总览">
   <rect x="10" y="34" width="170" height="150" rx="8" class="c5"/>
@@ -133,42 +133,35 @@
   <rect x="548" y="146" width="254" height="54" rx="6" class="inner"/>
   <text x="675.0" y="168" text-anchor="middle" class="b">平台加工库</text>
   <text x="675.0" y="186" text-anchor="middle" class="s">明细、汇总，所有企业在一起</text>
-  <rect x="548" y="224" width="254" height="48" rx="6" class="c4"/>
-  <text x="675.0" y="242" text-anchor="middle" class="b">企业甲的发布库</text>
-  <text x="675.0" y="262" text-anchor="middle" class="s">只有甲的数据</text>
-  <rect x="548" y="284" width="254" height="48" rx="6" class="c4"/>
-  <text x="675.0" y="302" text-anchor="middle" class="b">企业乙的发布库</text>
-  <text x="675.0" y="322" text-anchor="middle" class="s">只有乙的数据</text>
-  <rect x="548" y="344" width="254" height="48" rx="6" class="c4"/>
-  <text x="675.0" y="362" text-anchor="middle" class="b">平台运营库</text>
-  <text x="675.0" y="382" text-anchor="middle" class="s">每家企业的合计，没有人名</text>
+  <rect x="548" y="224" width="254" height="76" rx="6" class="c4"/>
+  <text x="675.0" y="250" text-anchor="middle" class="b">企业视图</text>
+  <text x="675.0" y="268" text-anchor="middle" class="s">所有企业的行，每行写着是哪家的；</text>
+  <text x="675.0" y="286" text-anchor="middle" class="s">查的时候只给本企业的</text>
+  <rect x="548" y="318" width="254" height="74" rx="6" class="c4"/>
+  <text x="675.0" y="352" text-anchor="middle" class="b">平台视图</text>
+  <text x="675.0" y="370" text-anchor="middle" class="s">每家企业的合计，没有人名</text>
   <path class="ln" d="M454 101 H544" marker-end="url(#ar)"/>
   <path class="ln" d="M454 173 H544" marker-end="url(#ar)"/>
   <path class="ln" d="M454 245 H544" marker-end="url(#ar)"/>
   <text x="499" y="94" text-anchor="middle" class="s">写</text>
   <text x="499" y="166" text-anchor="middle" class="s">写</text>
   <text x="499" y="238" text-anchor="middle" class="s">发布</text>
-  <rect x="900" y="222" width="170" height="52" rx="8" class="c1"/>
-  <text x="985.0" y="242" text-anchor="middle" class="b">报表平台 · 企业甲</text>
-  <text x="985.0" y="262" text-anchor="middle" class="s">看板、图表</text>
-  <rect x="900" y="282" width="170" height="52" rx="8" class="c1"/>
-  <text x="985.0" y="302" text-anchor="middle" class="b">报表平台 · 企业乙</text>
-  <text x="985.0" y="322" text-anchor="middle" class="s">看板、图表</text>
-  <rect x="900" y="342" width="170" height="52" rx="8" class="c1"/>
-  <text x="985.0" y="362" text-anchor="middle" class="b">报表平台 · 平台运营</text>
-  <text x="985.0" y="382" text-anchor="middle" class="s">所有企业的合计</text>
-  <path class="ln" d="M896 248 H806" marker-end="url(#ar)"/>
-  <path class="ln" d="M896 308 H806" marker-end="url(#ar)"/>
-  <path class="ln" d="M896 368 H806" marker-end="url(#ar)"/>
-  <text x="850" y="360" text-anchor="middle" class="s">运营账号</text>
-  <text x="850" y="240" text-anchor="middle" class="s">甲的账号</text>
-  <text x="850" y="300" text-anchor="middle" class="s">乙的账号</text>
-  <text x="985" y="173" text-anchor="middle" class="s">连接在开通企业时自动登记；</text>
-  <text x="985" y="190" text-anchor="middle" class="s">每个企业各用各的只读账号，</text>
-  <text x="985" y="207" text-anchor="middle" class="s">只读得到自己的发布库</text>
+  <rect x="900" y="232" width="170" height="60" rx="8" class="c1"/>
+  <text x="985.0" y="257" text-anchor="middle" class="b">监控告警</text>
+  <text x="985.0" y="277" text-anchor="middle" class="s">超了就通知</text>
+  <rect x="900" y="325" width="170" height="60" rx="8" class="c1"/>
+  <text x="985.0" y="350" text-anchor="middle" class="b">报表平台</text>
+  <text x="985.0" y="370" text-anchor="middle" class="s">看板、图表</text>
+  <path class="ln" d="M900 262 H806" marker-end="url(#ar)"/>
+  <path class="ln" d="M900 355 H806" marker-end="url(#ar)"/>
+  <path class="ln" d="M852 262 V355"/>
+  <text x="985" y="156" text-anchor="middle" class="s">两边各装一份查询组件：</text>
+  <text x="985" y="174" text-anchor="middle" class="s">先加上「只看本企业」的条件，</text>
+  <text x="985" y="192" text-anchor="middle" class="s">再用自己的只读账号去查；</text>
+  <text x="985" y="210" text-anchor="middle" class="s">平台视图只给平台企业用</text>
 </svg>
 </div>
-<p class="cap">图 1　数据从左往右流。平台的业务系统只读一次，到发布这一步才分开：每个企业看自己的，平台看所有企业的合计</p>
+<p class="cap">图 1　数据从左往右流。平台的业务系统只读一次，所有企业的行一直放在一起，查的时候才按企业挑；平台看的是所有企业的合计</p>
 
 <!-- ====================================================================== -->
 <h2 id="s1">1. 背景与目标</h2>
@@ -182,8 +175,8 @@
 <p>数据平台补的就是中间这一段。</p>
 <h3>目标</h3>
 <ul>
-  <li><b>开通就有数</b>：企业不用配任何数据源，也不用填地址和密码；开通后，报表平台里就有一组现成的主题表可以画图。</li>
-  <li><b>企业之间绝不串</b>：每个企业的出口各用各的账号，只能读自己的数据；报表平台就算把库名弄错，也读不到别家的。</li>
+  <li><b>开通就有数</b>：企业不用配任何数据源，也不用填地址和密码；开通后，监控告警和报表平台里就有一组现成的数据视图可以用。</li>
+  <li><b>企业之间绝不串</b>：每一行都写着属于哪家企业，没有写的发布不出去；查的时候先加上企业条件、换一段代码复核过，才真正执行。</li>
   <li><b>平台方看得到全局</b>：哪家企业用得多、一共花了多少，不用挨家去问；但看不到企业内部是谁在用。</li>
   <li><b>要多新，由表自己说</b>：默认截至昨天；费用这类要盯着当天的，一般 5 分钟内就能看到。</li>
   <li><b>不影响业务系统</b>：每张表每天只读一次，不管有多少企业；要盯当天的表，跟着数据库的变更日志抄，不去查业务表；业务系统改自己的内部表，数据平台不受影响。</li>
@@ -191,23 +184,24 @@
   <li><b>给读者的永远是完整、对得上账的一版</b>：不会看到写了一半的，也不会看到新旧数据拼在一起的。</li>
   <li><b>看得清、能自己恢复、能补</b>：每次运行有记录；机器坏了活接着干；过去任何一天都能重算。</li>
   <li><b>同一套做法能接企业自己的数据</b>：以后加进来时，调度、检查、发布、给读者的约定都不变。</li>
+  <li><b>企业再多，也不用多建什么</b>：开通一家企业，分析库里什么都不用建；加一张视图，只发布一次。</li>
 </ul>
 <h3>不做</h3>
 <ul>
-  <li><b>不出图，不管企业里谁能看</b>：都在报表平台。</li>
+  <li><b>不出图、不发告警</b>：在报表平台和监控告警。</li>
   <li><b>不搬内容</b>：对话原文、文件内容、提示词、密钥一律不进数据平台，只要能出报表的数字和分类。</li>
   <li><b>不写回</b>：加工结果不写回业务系统。</li>
   <li><b>不做秒级</b>：最快的一档一般 5 分钟内、最多 10 分钟。到了预算就拒绝调用这种当场要判断的事，由业务系统自己做。</li>
-  <li><b>不给平台方开「看某一家明细」的入口</b>：要查到人，由那家企业的管理员在自己的报表里看。</li>
+  <li><b>不给平台方开「看某一家明细」的入口</b>：要查到人，由那家企业自己有权限的人看。</li>
 </ul>
 <h3>当前做、以后做</h3>
 <table>
   <tr><th style="width:90px"></th><th>内容</th></tr>
   <tr><td><b>当前做</b></td><td><ul style="margin:0;padding-left:18px">
-    <li><b>平台业务系统到报表平台的整条链路</b>（已在运行），首个主题是模型用量与费用：导出视图的约定 · 三种同步方式 · 按业务日期调度、补数 · 对账与发布 · 企业发布库和只读账号，自动登记到报表平台 · 数据更新情况 · 企业开通、关闭</li>
-    <li><b>平台运营库</b>：所有企业的合计，加一张企业名单</li>
+    <li><b>平台业务系统到报表平台的整条链路</b>（已在运行），首个主题是模型用量与费用：导出视图的约定 · 三种同步方式 · 按业务日期调度、补数 · 对账与发布 · 数据更新情况 · 企业开通、关闭</li>
+    <li><b>数据视图</b>：企业视图所有企业共用，平台视图放各企业的合计；视图目录；登记到用户中心授权。不给每家企业单独建库、建账号</li>
     <li><b>按表定时效</b>：每天、分钟两档。模型用量与费用上分钟档：跟着变更日志同步，白天每 3 分钟重算当天，凌晨的批次再算一遍，以它为准。要给分析库加机器</li>
-    <li>业务告警专用的只读账号和算力限额（代码已实现，还没有部署）</li>
+    <li><b>监控告警、报表平台各一个只读账号、各一份算力</b></li>
   </ul></td></tr>
   <tr><td><b>以后做</b></td><td><ul style="margin:0;padding-left:18px">
     <li>更多内置主题：智能体运行、知识库检索、流程进度；要盯当天的也上分钟档</li>
@@ -216,7 +210,7 @@
     <li>让 Atlas 智能体帮着写加工 SQL · 拖拽式加工</li>
   </ul></td></tr>
 </table>
-<p>企业自己的数据源不做的话，数据平台就一直是平台内部的系统，企业不用进来。以后改起来很贵的几件事，当前就按最终的样子定：每一行都带企业编号、每次运行都带业务日期、每个企业各用各的库和只读账号、业务系统只通过导出视图交数据。以后做的是往上加，不推翻它们。</p>
+<p>企业自己的数据源不做的话，数据平台就一直是平台内部的系统，企业不用进来。以后改起来很贵的几件事，当前就按最终的样子定：每一行都带企业编号、每次运行都带业务日期、读者只碰得到数据视图、业务系统只通过导出视图交数据。以后做的是往上加，不推翻它们。</p>
 <h3>先认识几个词</h3>
 <table>
   <tr><th>词</th><th>意思</th><th>例子</th></tr>
@@ -233,10 +227,13 @@
   <tr><td>明细 / 汇总</td><td>明细：一件事一行。汇总：按天、按部门等加总后的行。</td><td>一次调用一行 / 研发部 12-09 一行</td></tr>
   <tr><td>上游 / 下游</td><td>一个任务要用到的数据由谁产出，谁就是它的上游；反过来是下游。</td><td>「人员快照」是「调用明细」的上游</td></tr>
   <tr><td>主题</td><td>围绕一件事的一组表。</td><td>模型用量与费用</td></tr>
-  <tr><td>发布库</td><td>一个企业的成品库，读者只能看这里。</td><td>企业甲的发布库</td></tr>
-  <tr><td>平台运营库</td><td>平台方的成品库，放所有企业的合计。</td><td>「12-09，企业甲，模型 M，2 次，0.020 元」</td></tr>
+  <tr><td>数据视图</td><td>成品：分析库里开放给人查的一张表。只能读，字段都有名称和单位，背后是主题表。</td><td>「模型用量日汇总」</td></tr>
+  <tr><td>企业视图</td><td>数据视图的一种：所有企业的行都在里面，每行带企业编号，查的时候只给本企业的。</td><td>企业甲查「模型用量日汇总」，看不到企业乙的行</td></tr>
+  <tr><td>平台视图</td><td>数据视图的另一种：各企业的合计，没有人和部门，只有平台企业能用。</td><td>「12-09，企业甲，模型 M，2 次，0.020 元」</td></tr>
+  <tr><td>读者</td><td>来查数据视图的系统。</td><td>监控告警、报表平台</td></tr>
+  <tr><td>查询组件</td><td>读者里执行 SQL 的那段程序：查权限、加企业条件、复核、发给分析库。两个读者各装一份，是同一份代码。</td><td>见<a href="data-views-design.html#s5" target="_blank" rel="noopener">数据视图与企业隔离</a>第 5 节</td></tr>
   <tr><td>平台企业</td><td>平台方自己在平台上开的那个企业。它也是一家企业，员工和别家的一样用平台。</td><td>平台方的财务看自己公司的模型费用</td></tr>
-  <tr><td>时效</td><td>一件事在业务系统里发生以后，最多过多久能在发布库里查到。</td><td>「最多旧 10 分钟」</td></tr>
+  <tr><td>时效</td><td>一件事在业务系统里发生以后，最多过多久能在数据视图里查到。</td><td>「最多旧 10 分钟」</td></tr>
   <tr><td>数据截至</td><td>这个时刻以前的事都算进去了。</td><td>「数据截至 10:03」</td></tr>
   <tr><td>变更日志</td><td>数据库自己本来就在写的流水账：哪一行改成了什么。跟着它抄，不用去查业务表。</td><td>「10:00:20，调用记录多了一行 c4」</td></tr>
 </table>
@@ -250,7 +247,7 @@
   <tr><td>里面是谁的数据</td><td>所有企业的，每一行带着企业编号</td><td>只有这一个企业的</td></tr>
   <tr><td>在哪</td><td>平台内网</td><td>平台外面</td></tr>
   <tr><td>谁来配</td><td>平台部署时就配好，企业看不到、也不用管</td><td>企业里管数据的人自己填地址和密码</td></tr>
-  <tr><td>怎么分企业</td><td>只读一次，发布时按企业编号分开</td><td>本来就只属于一个企业</td></tr>
+  <tr><td>怎么分企业</td><td>只读一次，一直放在一起，查的时候按企业编号挑</td><td>本来就只属于一个企业</td></tr>
   <tr><td>加工谁写</td><td>平台维护，所有企业口径一样</td><td>企业里管数据的人写 SQL</td></tr>
   <tr><td>读来放哪</td><td>平台原始库</td><td>这个企业自己的原始库</td></tr>
   <tr><td>出错谁处理</td><td>平台的数据运维</td><td>企业里管数据的人</td></tr>
@@ -318,7 +315,7 @@
   <tr><td>人员</td><td>用户中心</td><td>人员编号</td><td>每天快照</td><td>以当天的快照为准</td><td>一直</td></tr>
   <tr><td>部门</td><td>用户中心</td><td>部门编号</td><td>每天快照</td><td>以当天的快照为准</td><td>一直</td></tr>
 </table>
-<p>另外，用户中心再给一张<b>企业名单</b>：编号、名称、开通时间，每天快照，给平台运营库显示企业名字用。里面不放「停用、到期」：企业的状态只归用户中心，别的系统不存。</p>
+<p>另外，用户中心再给一张<b>企业名单</b>：编号、名称、开通时间，每天快照，给平台视图显示企业名字用。里面不放「停用、到期」：企业的状态只归用户中心，别的系统不存。</p>
 <h3>这是一份约定，只加不改</h3>
 <ul>
   <li>可以加列、加视图。改名、改含义、删列会让下游算错，所以不直接改：先加新的，新旧一起摆一段时间，等加工换过去了再撤旧的。</li>
@@ -335,132 +332,116 @@
 <h2 id="s4">4. 分析库：谁的数据放哪，谁能碰</h2>
 <p>分析库用 <b>StarRocks</b>：专门做分析的数据库，擅长在几亿行里按条件加总。采用<b>存算分离</b>的部署方式：数据只存一份，放在对象存储里；负责计算的机器（计算节点）只留缓存，加一台、减一台都不用搬数据。</p>
 <div class="fig">
-<svg viewBox="0 0 1080 396" width="100%" role="img" aria-label="分析库里的库和账号">
-  <rect x="300" y="14" width="460" height="372" rx="8" class="c3"/>
-  <text x="530" y="38" text-anchor="middle" class="b">分析库</text>
+<svg viewBox="0 0 1080 348" width="100%" role="img" aria-label="分析库里的库和账号">
+  <rect x="300" y="14" width="460" height="324" rx="8" class="c3"/>
+  <text x="530.0" y="38" text-anchor="middle" class="b">分析库</text>
   <rect x="322" y="54" width="416" height="58" rx="6" class="inner"/>
   <text x="530.0" y="78" text-anchor="middle" class="b">平台原始库</text>
   <text x="530.0" y="96" text-anchor="middle" class="s">所有企业在一起，每行带企业编号，一天一块</text>
   <rect x="322" y="132" width="416" height="58" rx="6" class="inner"/>
   <text x="530.0" y="156" text-anchor="middle" class="b">平台加工库</text>
   <text x="530.0" y="174" text-anchor="middle" class="s">主题表：明细、汇总；同样带企业编号、一天一块</text>
-  <rect x="322" y="226" width="198" height="62" rx="6" class="c4"/>
-  <text x="421.0" y="252" text-anchor="middle" class="b">企业甲的发布库</text>
-  <text x="421.0" y="270" text-anchor="middle" class="s">一组只含甲的行的视图</text>
-  <rect x="540" y="226" width="198" height="62" rx="6" class="c4"/>
-  <text x="639.0" y="252" text-anchor="middle" class="b">企业乙的发布库</text>
-  <text x="639.0" y="270" text-anchor="middle" class="s">一组只含乙的行的视图</text>
-  <rect x="322" y="312" width="198" height="56" rx="6" class="inner dash"/>
-  <text x="421.0" y="334" text-anchor="middle" class="b">甲的原始库、加工库</text>
-  <text x="421.0" y="354" text-anchor="middle" class="s">以后做，放甲自己的数据</text>
-  <rect x="540" y="312" width="198" height="56" rx="6" class="inner dash"/>
-  <text x="639.0" y="334" text-anchor="middle" class="b">乙的原始库、加工库</text>
-  <text x="639.0" y="354" text-anchor="middle" class="s">以后做，放乙自己的数据</text>
-  <path class="ln" d="M421 190 V222" marker-end="url(#ar)"/>
-  <path class="ln" d="M639 190 V222" marker-end="url(#ar)"/>
-  <text x="530" y="213" text-anchor="middle" class="s">透过视图看，不复制</text>
+  <rect x="312" y="220" width="436" height="102" rx="6" class="frame"/>
+  <rect x="326" y="232" width="198" height="78" rx="6" class="c4"/>
+  <text x="425.0" y="257" text-anchor="middle" class="b">企业视图库</text>
+  <text x="425.0" y="275" text-anchor="middle" class="s">所有企业的行，</text>
+  <text x="425.0" y="293" text-anchor="middle" class="s">每行带企业编号</text>
+  <rect x="536" y="232" width="198" height="78" rx="6" class="c4"/>
+  <text x="635.0" y="257" text-anchor="middle" class="b">平台视图库</text>
+  <text x="635.0" y="275" text-anchor="middle" class="s">每家企业的合计，</text>
+  <text x="635.0" y="293" text-anchor="middle" class="s">没有人和部门</text>
+  <path class="ln" d="M425 190 V228" marker-end="url(#ar)"/>
+  <path class="ln" d="M635 190 V228" marker-end="url(#ar)"/>
+  <text x="530" y="210" text-anchor="middle" class="s">透过视图看，不复制</text>
   <rect x="10" y="54" width="210" height="58" rx="8" class="c2"/>
   <text x="115.0" y="78" text-anchor="middle" class="b">同步账号</text>
   <text x="115.0" y="96" text-anchor="middle" class="s">只写平台原始库</text>
   <rect x="10" y="132" width="210" height="58" rx="8" class="c2"/>
   <text x="115.0" y="156" text-anchor="middle" class="b">加工账号</text>
   <text x="115.0" y="174" text-anchor="middle" class="s">读原始库，写加工库</text>
-  <rect x="10" y="226" width="210" height="62" rx="8" class="c2"/>
-  <text x="115.0" y="244" text-anchor="middle" class="b">管理账号</text>
-  <text x="115.0" y="261" text-anchor="middle" class="s">开通时建库、建视图、建账号；</text>
-  <text x="115.0" y="278" text-anchor="middle" class="s">不参与每天的运行</text>
+  <rect x="10" y="234" width="210" height="74" rx="8" class="c2"/>
+  <text x="115.0" y="257" text-anchor="middle" class="b">管理账号</text>
+  <text x="115.0" y="275" text-anchor="middle" class="s">发布、改视图时用；</text>
+  <text x="115.0" y="293" text-anchor="middle" class="s">不参与每天的运行</text>
   <path class="ln" d="M220 83 H318" marker-end="url(#ar)"/>
   <path class="ln" d="M220 161 H318" marker-end="url(#ar)"/>
-  <path class="ln dash" d="M220 257 H318" marker-end="url(#ar)"/>
-  <rect x="850" y="226" width="220" height="62" rx="8" class="c1"/>
-  <text x="960.0" y="252" text-anchor="middle" class="b">企业乙的只读账号</text>
-  <text x="960.0" y="270" text-anchor="middle" class="s">只能读乙的发布库</text>
-  <rect x="850" y="312" width="220" height="56" rx="8" class="c1"/>
-  <text x="960.0" y="334" text-anchor="middle" class="b">企业甲的只读账号</text>
-  <text x="960.0" y="354" text-anchor="middle" class="s">只能读甲的发布库</text>
-  <path class="ln" d="M850 257 H742" marker-end="url(#ar)"/>
-  <path class="ln" d="M846 340 H790 V300 H480 V292" marker-end="url(#ar)"/>
-  <path class="no" d="M960 226 V161 H742" marker-end="url(#ar)"/>
-  <text x="860" y="153" text-anchor="middle" class="bad">✕ 读不到平台的库</text>
+  <path class="ln dash" d="M220 271 H308" marker-end="url(#ar)"/>
+  <rect x="850" y="204" width="220" height="58" rx="8" class="c1"/>
+  <text x="960.0" y="228" text-anchor="middle" class="b">监控告警的只读账号</text>
+  <text x="960.0" y="246" text-anchor="middle" class="s">只能读两个视图库</text>
+  <rect x="850" y="280" width="220" height="58" rx="8" class="c1"/>
+  <text x="960.0" y="304" text-anchor="middle" class="b">报表平台的只读账号</text>
+  <text x="960.0" y="322" text-anchor="middle" class="s">只能读两个视图库</text>
+  <path class="ln" d="M850 233 H800 V271 H752" marker-end="url(#ar)"/>
+  <path class="ln" d="M850 309 H800 V271"/>
+  <path class="no" d="M960 204 V122 H742" marker-end="url(#ar)"/>
+  <text x="858" y="114" text-anchor="middle" class="bad">✕ 读不到原始库、加工库</text>
 </svg>
 </div>
-<p class="cap">图 3　左边三个账号是平台自己用的，右边每个企业一个只读账号，只通向自己的发布库</p>
+<p class="cap">图 3　左边三个账号是数据平台自己用的；右边监控告警、报表平台各一个只读账号，只通向两个视图库</p>
 <table>
   <tr><th>库</th><th>放什么</th><th>谁写</th><th>谁读</th></tr>
   <tr><td>平台原始库</td><td>从导出视图读来的原样数据，不改名、不清洗</td><td>同步</td><td>加工</td></tr>
-  <tr><td>平台加工库</td><td>主题表：明细和汇总</td><td>加工</td><td>加工、发布库的视图</td></tr>
-  <tr><td>企业发布库（每个企业一个）</td><td>给读者的成品，表和字段都有说明</td><td>发布</td><td><b>只有这个企业的只读账号</b></td></tr>
-  <tr><td>平台运营库（只有一个）</td><td>给平台方的成品：每家企业的合计、企业名单</td><td>发布</td><td><b>只有平台运营的只读账号</b></td></tr>
+  <tr><td>平台加工库</td><td>主题表：明细和汇总</td><td>加工</td><td>加工、数据视图</td></tr>
+  <tr><td>企业视图库（只有一个）</td><td>给企业用的视图：所有企业的行都在里面，每行带企业编号，表和字段都有说明</td><td>发布</td><td>监控告警、报表平台的只读账号；查的时候由查询组件加上企业条件</td></tr>
+  <tr><td>平台视图库（只有一个）</td><td>给平台方用的视图：每家企业的合计</td><td>发布</td><td>同样两个账号；只有平台企业里有平台角色、又有数据权限的人用得到</td></tr>
   <tr><td>企业原始库、加工库（以后做，每个企业各一个）</td><td>企业自己的数据源读来的数据和加工的中间结果</td><td>这个企业的同步、加工</td><td>这个企业的加工</td></tr>
 </table>
-<h3>为什么发布库里放视图，而不是给每个企业复制一份</h3>
+<h3>为什么发布成视图，不让读者直接查主题表</h3>
 <ul>
-  <li>加工只算一遍、换一次，所有企业同时看到新的一版。一千个企业不用跑一千次。</li>
-  <li>不多占空间，也不会出现「有的企业更新了、有的没更新」。</li>
-  <li>视图里的企业编号在开通时就写死了。企业的账号改不了视图，也没有权限绕过视图去读背后的平台加工库。</li>
+  <li><b>主题表可以改，视图的样子不变</b>：拆表、换算法、加内部用的列，读者写好的 SQL 都不受影响。</li>
+  <li><b>哪些列能给人看，在视图上定死</b>：主题表里只给加工用的列，视图里没有。</li>
+  <li><b>不多占空间，也不会有的新有的旧</b>：加工只算一遍、换一次，一千个企业同时看到新的一版。</li>
 </ul>
-<h3>为什么每个企业各用各的只读账号</h3>
-<p>要是大家共用一个账号，就只剩报表平台的程序在分企业，它出一次错就全漏了。各用各的账号，StarRocks 再拦一道：权限跟着账号走，报表平台把库名弄错成别家的，也只会连不上。</p>
+<h3>为什么所有企业共用一张视图，不给每家一个库</h3>
+<p>每家一个库、一个账号，分析库自己就能按账号拦住越界，但一千家企业就是一千个库、两千个账号（监控告警和报表分开），每加一张视图要改一千处，开通时哪一步失败都要补。共用一张视图，企业再多也不用多建什么。</p>
+<p>代价是分析库不会再按企业拦一道，全靠查的时候把企业条件加对。所以加条件的代码只有一份，加完再换一段代码复核，不通过就不执行，每次发版都跑一遍越界用例。两种做法的比较、条件怎么加，见<a href="data-views-design.html" target="_blank" rel="noopener">数据视图与企业隔离</a>第 3、5、12 节。</p>
 <h3 id="s4-scope">平台看全部，企业只看自己</h3>
-<p>同一份数据有两种人要看。<b>企业的人</b>要看得细：哪个部门、哪个人、哪一次调用，但只能是自己企业的。<b>平台方</b>要看得全：哪家用得多、一共花了多少，但不该知道别人公司里是谁在用。两种看法用同一份加工结果，开两种出口，账号也分开。</p>
+<p>同一份数据有两种人要看。<b>企业的人</b>要看得细：哪个部门、哪个人、哪一次调用，但只能是自己企业的。<b>平台方</b>要看得全：哪家用得多、一共花了多少，但不该知道别人公司里是谁在用。两种看法用同一份加工结果，发布成两种视图。</p>
 <div class="fig">
-<svg viewBox="0 0 1080 452" width="100%" role="img" aria-label="平台和企业各看各的出口">
+<svg viewBox="0 0 1080 452" width="100%" role="img" aria-label="企业视图和平台视图各给谁看">
   <rect x="10" y="14" width="330" height="372" rx="8" class="c3"/>
-  <text x="175" y="38" text-anchor="middle" class="b">平台加工库</text>
+  <text x="175.0" y="38" text-anchor="middle" class="b">平台加工库</text>
   <rect x="28" y="70" width="294" height="96" rx="6" class="inner"/>
-  <text x="175.0" y="103" text-anchor="middle" class="b">模型用量日汇总</text>
+  <text x="175.0" y="104" text-anchor="middle" class="b">模型用量日汇总</text>
   <text x="175.0" y="122" text-anchor="middle" class="s">企业 × 日期 × 模型 × 部门 × 人 × 智能体</text>
-  <text x="175.0" y="141" text-anchor="middle" class="s">写明：给企业</text>
+  <text x="175.0" y="140" text-anchor="middle" class="s">写明：给企业</text>
   <rect x="28" y="274" width="294" height="96" rx="6" class="inner"/>
-  <text x="175.0" y="307" text-anchor="middle" class="b">各企业用量日汇总</text>
+  <text x="175.0" y="308" text-anchor="middle" class="b">各企业用量日汇总</text>
   <text x="175.0" y="326" text-anchor="middle" class="s">企业 × 日期 × 模型</text>
-  <text x="175.0" y="345" text-anchor="middle" class="s">写明：给平台</text>
+  <text x="175.0" y="344" text-anchor="middle" class="s">写明：给平台</text>
   <path class="ln" d="M175 166 V270" marker-end="url(#ar)"/>
   <text x="188" y="206" text-anchor="start" class="s">再加总，人和部门就没了；</text>
   <text x="188" y="224" text-anchor="start" class="s">逐家核对，差一分都不换上</text>
-  <rect x="440" y="14" width="250" height="56" rx="8" class="c4"/>
-  <text x="565.0" y="36" text-anchor="middle" class="b">企业甲的发布库</text>
-  <text x="565.0" y="56" text-anchor="middle" class="s">只有甲的行</text>
-  <rect x="440" y="90" width="250" height="56" rx="8" class="c4"/>
-  <text x="565.0" y="112" text-anchor="middle" class="b">企业乙的发布库</text>
-  <text x="565.0" y="132" text-anchor="middle" class="s">只有乙的行</text>
-  <rect x="440" y="166" width="250" height="56" rx="8" class="c4"/>
-  <text x="565.0" y="188" text-anchor="middle" class="b">平台企业的发布库</text>
-  <text x="565.0" y="208" text-anchor="middle" class="s">它也是一家企业，只有自己的行</text>
-  <rect x="440" y="294" width="250" height="56" rx="8" class="c4"/>
-  <text x="565.0" y="316" text-anchor="middle" class="b">平台运营库</text>
-  <text x="565.0" y="336" text-anchor="middle" class="s">所有企业的合计 + 企业名单</text>
+  <rect x="440" y="60" width="250" height="116" rx="8" class="c4"/>
+  <text x="565.0" y="104" text-anchor="middle" class="b">企业视图</text>
+  <text x="565.0" y="122" text-anchor="middle" class="s">所有企业的行，每行写着是哪家的</text>
+  <text x="565.0" y="140" text-anchor="middle" class="s">谁来查，都只给他自己企业的行</text>
+  <rect x="440" y="284" width="250" height="76" rx="8" class="c4"/>
+  <text x="565.0" y="317" text-anchor="middle" class="b">平台视图</text>
+  <text x="565.0" y="335" text-anchor="middle" class="s">所有企业的合计，带企业名称</text>
   <path class="ln" d="M322 118 H436" marker-end="url(#ar)"/>
-  <path class="ln" d="M322 118 H390 V42 H436" marker-end="url(#ar)"/>
-  <path class="ln" d="M322 118 H390 V194 H436" marker-end="url(#ar)"/>
   <path class="ln" d="M322 322 H436" marker-end="url(#ar)"/>
-  <text x="379" y="312" text-anchor="middle" class="s">不过滤企业</text>
-  <text x="565" y="242" text-anchor="middle" class="s">这三个库：视图里写死企业编号</text>
   <rect x="800" y="14" width="270" height="56" rx="8" class="c1"/>
-  <text x="935.0" y="36" text-anchor="middle" class="b">企业甲的人</text>
-  <text x="935.0" y="56" text-anchor="middle" class="s">自己的，细到每个人、每次调用</text>
+  <text x="935.0" y="37" text-anchor="middle" class="b">企业甲的人</text>
+  <text x="935.0" y="55" text-anchor="middle" class="s">自己的，细到每个人、每次调用</text>
   <rect x="800" y="90" width="270" height="56" rx="8" class="c1"/>
-  <text x="935.0" y="112" text-anchor="middle" class="b">企业乙的人</text>
-  <text x="935.0" y="132" text-anchor="middle" class="s">自己的，细到每个人、每次调用</text>
+  <text x="935.0" y="113" text-anchor="middle" class="b">企业乙的人</text>
+  <text x="935.0" y="131" text-anchor="middle" class="s">自己的，细到每个人、每次调用</text>
   <rect x="800" y="166" width="270" height="56" rx="8" class="c1"/>
-  <text x="935.0" y="188" text-anchor="middle" class="b">平台企业的员工</text>
-  <text x="935.0" y="208" text-anchor="middle" class="s">和别家一样，只看自己公司的</text>
+  <text x="935.0" y="189" text-anchor="middle" class="b">平台企业的员工</text>
+  <text x="935.0" y="207" text-anchor="middle" class="s">和别家一样，只看自己公司的</text>
   <rect x="800" y="294" width="270" height="56" rx="8" class="c1"/>
-  <text x="935.0" y="316" text-anchor="middle" class="b">平台运营</text>
-  <text x="935.0" y="336" text-anchor="middle" class="s">要单独授权；看所有企业的合计</text>
-  <path class="ln" d="M800 42 H694" marker-end="url(#ar)"/>
+  <text x="935.0" y="317" text-anchor="middle" class="b">平台运营</text>
+  <text x="935.0" y="335" text-anchor="middle" class="s">要有平台角色和数据权限</text>
   <path class="ln" d="M800 118 H694" marker-end="url(#ar)"/>
-  <path class="ln" d="M800 194 H694" marker-end="url(#ar)"/>
+  <path class="ln" d="M800 42 H746 V194 H800"/>
   <path class="ln" d="M800 322 H694" marker-end="url(#ar)"/>
-  <text x="747" y="34" text-anchor="middle" class="s">甲的账号</text>
-  <text x="747" y="110" text-anchor="middle" class="s">乙的账号</text>
-  <text x="747" y="186" text-anchor="middle" class="s">自己的账号</text>
-  <text x="747" y="314" text-anchor="middle" class="s">运营账号</text>
-  <text x="10" y="418" text-anchor="start" class="bad">✕ 企业的账号读不到平台运营库，也读不到平台加工库</text>
-  <text x="10" y="440" text-anchor="start" class="bad">✕ 平台运营的账号读不到带人名的汇总，也读不到任何一家企业的发布库</text>
+  <text x="10" y="418" text-anchor="start" class="bad">✕ 平台企业的人查企业视图，也只查得到平台企业自己的行</text>
+  <text x="10" y="440" text-anchor="start" class="bad">✕ 平台视图里没有人、部门、智能体；别的企业不知道有这张视图</text>
 </svg>
 </div>
-<p class="cap">图 4　企业的出口按企业过滤，看得细；平台的出口不过滤企业，但那张表里根本没有人</p>
+<p class="cap">图 4　企业视图按企业挑，看得细；平台视图不分企业，但那张表里根本没有人</p>
 <p>还是用第 6 节的三笔调用（甲两笔，乙一笔），三种人看到的是：</p>
 <table>
   <tr><th>谁在看</th><th>看到的行</th></tr>
@@ -474,19 +455,19 @@
   <tr><th>数据</th><th>例子</th><th>企业</th><th>平台运营</th></tr>
   <tr><td>企业产生的用量</td><td>模型调用、费用</td><td>自己的，细到每个人、每次调用</td><td>所有企业的，细到「企业 × 日期 × 模型」</td></tr>
   <tr><td>企业内部的名字</td><td>人名、部门名、智能体名</td><td>自己的</td><td>看不到</td></tr>
-  <tr><td>平台自己的数据</td><td>企业名单、开通时间</td><td>看不到</td><td>看得到</td></tr>
+  <tr><td>企业的名称</td><td>企业甲、企业乙</td><td>看不到别家的</td><td>看得到</td></tr>
   <tr><td>内容</td><td>对话原文、文件、提示词、密钥</td><td colspan="2">不进分析库，谁都查不到</td></tr>
 </table>
 <h4>几条规则</h4>
 <ul>
-  <li><b>每张表写明给谁看</b>：给企业、给平台、只内部用，三选一；没写的当作只内部用，哪个出口都不会有它。加一张表不用重新想一遍隔离，由程序检查：给企业的，必须有企业编号；给平台的，不许有人、部门、智能体、会话、Key 这几类列。不合规，服务起不来。</li>
-  <li><b>平台运营库单独一个库、一个账号，不并进平台企业的发布库</b>。平台企业里大部分是普通员工，和运营没有关系。并在一起，能看本公司报表的人就能看到所有企业。</li>
-  <li><b>在报表平台里是两个连接</b>：「平台数据」和别的企业一样，平台企业的报表管理员拿它做本公司的报表。「平台运营数据」不出现在数据源列表里，只给随版本装好的几个数据集用。这几个数据集是私有的，装好时只授给平台企业的超级管理员，再由这个人授给运营的人。拿到授权的人可以自己拼看板。</li>
-  <li><b>企业的「数据更新情况」里只列给企业的表</b>。平台有哪些内部的表，企业不需要知道。</li>
+  <li><b>每张表写明给谁看</b>：给企业、给平台、只内部用，三选一；没写的当作只内部用，不会发布成视图。加一张表不用重新想一遍隔离，由程序检查：给企业的，必须有企业编号；给平台的，不许有人、部门、智能体、会话、Key 这几类列。不合规，服务起不来。</li>
+  <li><b>要不要加企业条件，由视图决定，不由人决定</b>：企业视图对谁都加，平台企业的人也一样；平台视图对谁都不加。两种视图放在两个库里，查询组件看它在哪个库，就知道加不加。</li>
+  <li><b>在平台企业上班，不等于能看所有企业</b>：平台企业里大部分是普通员工，和运营没有关系。平台视图要有平台角色，还要有这张视图的数据权限，默认只有平台企业的超级管理员有。</li>
+  <li><b>企业看不到平台视图</b>：视图列表里没有，写上名字也提示没有这张视图。平台有哪些内部的表，企业不需要知道。</li>
   <li><b>企业关闭以后，平台的历史总额不变少</b>。关闭时要删掉它的全部行；删之前，把它每天每个模型的合计并进「已关闭的企业」，不留名字和编号。这部分单独存放，补数重算碰不到它。</li>
 </ul>
-<h3>加工和报表不抢算力</h3>
-<p>加工和报表查询用的是同一批计算节点，靠<b>资源组</b>分开：给两类活各划一份算力，按账号自动归类。报表组有几个<b>专用的核</b>，加工再重也占不走。机器核少（比如 4 核）、匀不出专用的核时，改成按权重分：两边都忙时报表拿大头，一边闲着时另一边全用。下面以一台 8 核的计算节点为例，留 4 个核给报表：</p>
+<h3>加工、报表、告警不抢算力</h3>
+<p>加工和报表查询用的是同一批计算节点，靠<b>资源组</b>分开：给两类活各划一份算力，按账号自动归类。报表组有几个<b>专用的核</b>，加工再重也占不走。机器核少（比如 4 核）、匀不出专用的核时，改成按权重分：两边都忙时报表拿大头，一边闲着时另一边全用。告警的查询也单独一份：量小，但要准时，所以不和报表挤在一起。下面以一台 8 核的计算节点为例，留 4 个核给报表：</p>
 <div class="fig">
 <svg viewBox="0 0 1080 262" width="100%" role="img" aria-label="报表和加工怎么分算力">
   <text x="351" y="24" text-anchor="middle" class="b">报表专用的 4 个核</text>
@@ -788,9 +769,9 @@
   <text x="825.0" y="180" text-anchor="middle" class="s">企业 × 日期 × 部门 ×</text>
   <text x="825.0" y="202" text-anchor="middle" class="s">人 × 智能体 × 模型</text>
   <rect x="950" y="130" width="120" height="92" rx="8" class="c4"/>
-  <text x="1010.0" y="158" text-anchor="middle" class="b">各企业的发布库</text>
+  <text x="1010.0" y="158" text-anchor="middle" class="b">企业视图</text>
   <text x="1010.0" y="180" text-anchor="middle" class="s">明细、汇总都能看，</text>
-  <text x="1010.0" y="202" text-anchor="middle" class="s">只有自己的行</text>
+  <text x="1010.0" y="202" text-anchor="middle" class="s">只给本企业的行</text>
   <path class="ln" d="M200 64 H256" marker-end="url(#ar)"/>
   <path class="ln" d="M200 124 H256" marker-end="url(#ar)"/>
   <path class="ln" d="M200 184 H256" marker-end="url(#ar)"/>
@@ -869,7 +850,7 @@
   <path class="ln" d="M450 90 H480 V52 H506" marker-end="url(#ar)"/>
   <path class="ln" d="M450 114 H480 V166 H506" marker-end="url(#ar)"/>
   <path class="ln" d="M780 52 H836" marker-end="url(#ar)"/>
-  <text x="955" y="122" text-anchor="middle" class="s">发布库是透过视图看的，</text>
+  <text x="955" y="122" text-anchor="middle" class="s">读者透过数据视图看，</text>
   <text x="955" y="140" text-anchor="middle" class="s">换上去的那一刻，</text>
   <text x="955" y="158" text-anchor="middle" class="s">所有企业同时看到新的一版</text>
 </svg>
@@ -919,7 +900,7 @@
   <text x="26" y="258" class="b">看 D：</text>
   <text x="70" y="258" class="s">02:04　C 好了。但同一批次里 A 还没读完，D 继续等。要是 C 一好就跑，D 会用「12-09 的部门 + 12-08 的调用」拼出一张新旧混合的表。</text>
   <text x="70" y="282" class="s">02:06　A 成功，D 的上游在 12-09 这一批里都齐了，D 开始跑。只跑一次，用的全是 12-09 的数据。</text>
-  <text x="70" y="306" class="s">A 失败时：D、E 都等着，发布库停在 12-08；A 修好重跑成功，D、E 自动接着跑完。</text>
+  <text x="70" y="306" class="s">A 失败时：D、E 都等着，数据视图停在 12-08；A 修好重跑成功，D、E 自动接着跑完。</text>
 </svg>
 </div>
 <p class="cap">图 11　等的是「同一批次」的上游，所以不会拼出新旧混合的数据</p>
@@ -930,7 +911,7 @@
 <h3 id="s8-fresh">要多新，写在发布的表上</h3>
 <p>不同的表要的新旧不一样：看上个月的趋势，截至昨天就够；盯今天花了多少钱，要几分钟内。所以每张<b>发布的表</b>写明自己的时效，一共三档，没写的按每天；每小时那一档以后做：</p>
 <table>
-  <tr><th>时效</th><th>怎么同步</th><th>多久算一次</th><th>发布库里最多旧多久</th><th>适合</th></tr>
+  <tr><th>时效</th><th>怎么同步</th><th>多久算一次</th><th>数据视图里最多旧多久</th><th>适合</th></tr>
   <tr><td>每天（默认）</td><td>凌晨起同步 Pod，读前一天</td><td>凌晨一次</td><td>约 26 小时：12-10 的 02:08 发布了 12-09 的数，要到 12-11 的 02:08 才有更新的</td><td>月报、对账、长期趋势</td></tr>
   <tr><td>每小时（以后做）</td><td>每小时起同步 Pod，记录读最近两小时的，小表读一份快照</td><td>每小时重算今天</td><td>约 70 分钟：等下一次最多 60 分钟，跑一遍不到 10 分钟</td><td>想看当天，但源库开不了变更日志的，比如企业自己的库</td></tr>
   <tr class="hl"><td>分钟</td><td>一直开着，跟着变更日志抄（第 5.5 节）</td><td>每 3 分钟重算今天</td><td><b>一般 5 分钟内，最多 10 分钟</b></td><td>费用告警、当天用量</td></tr>
@@ -1016,9 +997,9 @@
 <table>
   <tr><th>在哪看</th><th>多加的</th><th>一共</th></tr>
   <tr><td>报表平台</td><td>取数结果留 1 分钟，让几个人同时看不用查几遍。点「刷新」跳过它</td><td>最多约 6 分钟</td></tr>
-  <tr><td>业务告警</td><td>每半分钟看一次「数据截至几点」，比上次新才算一遍，不另外按自己的钟点去查</td><td>最多约 5 分半，加上发送的时间</td></tr>
+  <tr><td>监控告警</td><td>每半分钟看一次「数据截至几点」，比上次新才算一遍，不另外按自己的钟点去查</td><td>最多约 5 分半，加上发送的时间</td></tr>
 </table>
-<p>对外说「一般 5 分钟内，最多 10 分钟」，多出来的 5 分钟留给高峰期。<b>超过 10 分钟算晚了</b>：平台数据运维收到报警；报表上看得到数据截至几点；业务告警把它当作没有跑成，不拿旧数当没事。</p>
+<p>对外说「一般 5 分钟内，最多 10 分钟」，多出来的 5 分钟留给高峰期。<b>超过 10 分钟算晚了</b>：平台数据运维收到报警；报表上看得到数据截至几点；监控告警把它当作没有算成，不拿旧数当没事。</p>
 <h4>一轮怎么走</h4>
 <ul>
   <li><b>一轮把整条线算完</b>：维度 → 明细 → 汇总 → 给平台的汇总，都在同一轮里，全部通过检查再依次换上，前后只差几秒；有一张没通过，这一轮就都不换。</li>
@@ -1131,7 +1112,7 @@
   <tr><th>情况</th><th>处理</th></tr>
   <tr><td>一时连不上、网络抖动</td><td>自动重试几次，间隔逐渐拉长；还不行就失败、报警</td></tr>
   <tr><td>账号不对、视图没了、少了列、类型放不下</td><td>不重试，重试也没用；直接失败，说明是哪张视图、哪一列</td></tr>
-  <tr><td>检查不过</td><td>失败，发布库还是上一版；记下差了多少，方便排查</td></tr>
+  <tr><td>检查不过</td><td>失败，读者看到的还是上一版；记下差了多少，方便排查</td></tr>
   <tr><td>上游失败</td><td>下游一直等，不跑；上游重跑成功后自动接着跑</td></tr>
   <tr><td>一直没有进展、也不报错</td><td>判为卡住，停掉重来。只要还在往前走，跑多久都不会被掐掉</td></tr>
 </table>
@@ -1139,61 +1120,69 @@
 
 <!-- ====================================================================== -->
 <h2 id="s10">10. 给读者的约定</h2>
-<p>「读者」是来发布库取数的系统，报表平台是第一个。数据平台只保证下面几条，不管读者拿去怎么用：</p>
+<p>「读者」是来查数据视图的系统，现在有两个：监控告警和报表平台。数据平台只保证下面几条，不管读者拿去怎么用：</p>
 <table>
   <tr><th>约定</th><th>保证什么</th></tr>
-  <tr><td>在哪</td><td>每个企业一个发布库，企业开通时就建好；平台方一个平台运营库，装数据平台时建好</td></tr>
-  <tr><td>怎么读</td><td>一个出口一个只读账号，只能读自己这个库。库里新增的表自动可读，不用再授权</td></tr>
-  <tr><td>看得懂</td><td>每张表、每个字段都有中文说明和单位</td></tr>
+  <tr><td>在哪</td><td>两个库：企业视图库、平台视图库，装数据平台时建好；企业再多也还是这两个</td></tr>
+  <tr><td>怎么读</td><td>一个读者一个只读账号，只读得到这两个库。新发布的视图自动可读，不用再授权</td></tr>
+  <tr><td>有哪些</td><td>视图目录和数据放在一起，写明每张视图是哪一种、叫什么、多久更新一次。读者直接从分析库里读，不调数据平台；数据平台停了，已经发布的照常能查</td></tr>
+  <tr><td>分得清是谁的</td><td>企业视图的每一行都有企业编号。查的时候加上企业条件，是读者里查询组件的事</td></tr>
+  <tr><td>看得懂</td><td>每张视图、每个字段都有名称和单位，中英文都有</td></tr>
   <tr><td>完整</td><td>每张表要么是上一版，要么是新一版；没对上账的不会出现</td></tr>
-  <tr><td>知道新不新</td><td>发布库里固定有一张「数据更新情况」：每张表的数据截至哪一天（分钟档截至几点几分）、什么时候发布的、和业务系统对过账没有。读者可以把它显示在看板上，也可以靠它知道该不该重新取数</td></tr>
+  <tr><td>知道新不新</td><td>视图目录旁边固定有一张「数据更新情况」：每张表的数据截至哪一天（分钟档截至几点几分）、什么时候发布的、和业务系统对过账没有。读者把它显示在页面上，告警也靠它知道该不该再算一遍</td></tr>
   <tr><td>结构稳定</td><td>已经发布的表只加字段。要改名、改含义、删字段，就发一张新表，旧表再并存一段时间</td></tr>
 </table>
-<h3>怎么接到报表平台</h3>
+<h3>怎么接到监控告警和报表平台</h3>
 <div class="fig">
-<svg viewBox="0 0 1080 300" width="100%" role="img" aria-label="发布库怎么接到报表平台">
-  <text x="10" y="24" class="b">平台自动做，开通企业时一次</text>
-  <rect x="10" y="40" width="150" height="84" rx="8" class="c4"/>
-  <text x="85.0" y="76" text-anchor="middle" class="b">运营中心</text>
-  <text x="85.0" y="96" text-anchor="middle" class="s">开通企业甲</text>
-  <rect x="220" y="40" width="250" height="84" rx="8" class="c2"/>
-  <text x="345.0" y="65" text-anchor="middle" class="b">数据平台</text>
-  <text x="345.0" y="86" text-anchor="middle" class="s">① 建甲的发布库、只读账号</text>
-  <text x="345.0" y="107" text-anchor="middle" class="s">② 生成密码，不留底</text>
-  <rect x="610" y="40" width="230" height="84" rx="8" class="c1"/>
-  <text x="725.0" y="65" text-anchor="middle" class="b">报表平台</text>
-  <text x="725.0" y="86" text-anchor="middle" class="s">③ 收下连接，密码加密保存，</text>
-  <text x="725.0" y="107" text-anchor="middle" class="s">标成「平台提供」</text>
-  <path class="ln" d="M160 82 H216" marker-end="url(#ar)"/>
-  <path class="ln" d="M470 82 H606" marker-end="url(#ar)"/>
-  <text x="538" y="74" text-anchor="middle" class="s">登记连接</text>
-  <text x="10" y="176" class="b">企业的人做</text>
-  <rect x="220" y="192" width="250" height="84" rx="8" class="c1"/>
-  <text x="345.0" y="217" text-anchor="middle" class="b">报表管理员</text>
-  <text x="345.0" y="238" text-anchor="middle" class="s">④ 看到分析库「平台数据」，</text>
-  <text x="345.0" y="259" text-anchor="middle" class="s">选表建数据集，字段说明自动带来</text>
-  <rect x="610" y="192" width="230" height="84" rx="8" class="c1"/>
-  <text x="725.0" y="228" text-anchor="middle" class="b">看板</text>
-  <text x="725.0" y="248" text-anchor="middle" class="s">⑤ 画图，授权给要看的人</text>
-  <path class="ln" d="M470 234 H606" marker-end="url(#ar)"/>
-  <path class="ln" d="M725 124 V158 H345 V188" marker-end="url(#ar)"/>
-  <rect x="900" y="40" width="170" height="84" rx="8" class="c3"/>
-  <text x="985.0" y="76" text-anchor="middle" class="b">甲的发布库</text>
-  <text x="985.0" y="96" text-anchor="middle" class="s">账号只读得到这里</text>
-  <path class="ln" d="M840 82 H896" marker-end="url(#ar)"/>
-  <text x="868" y="74" text-anchor="middle" class="s">只读</text>
-  <text x="985" y="176" text-anchor="middle" class="s">企业看不到地址、账号和密码，</text>
-  <text x="985" y="193" text-anchor="middle" class="s">改不了，也删不掉这个连接</text>
+<svg viewBox="0 0 1080 300" width="100%" role="img" aria-label="数据视图怎么接到读者">
+  <text x="10" y="24" text-anchor="start" class="b">平台自动做：发布一张视图时、开通一家企业时</text>
+  <rect x="10" y="40" width="230" height="84" rx="8" class="c4"/>
+  <text x="125.0" y="68" text-anchor="middle" class="b">用户中心</text>
+  <text x="125.0" y="86" text-anchor="middle" class="s">每家企业一条：「模型用量日汇总」，</text>
+  <text x="125.0" y="104" text-anchor="middle" class="s">Owner 是这家的超级管理员</text>
+  <rect x="340" y="40" width="240" height="84" rx="8" class="c2"/>
+  <text x="460.0" y="68" text-anchor="middle" class="b">数据平台</text>
+  <text x="460.0" y="86" text-anchor="middle" class="s">① 检查过了，发布视图</text>
+  <text x="460.0" y="104" text-anchor="middle" class="s">② 写进视图目录</text>
+  <rect x="840" y="40" width="230" height="236" rx="8" class="c3"/>
+  <text x="955.0" y="135" text-anchor="middle" class="b">分析库</text>
+  <text x="955.0" y="153" text-anchor="middle" class="s">企业视图、平台视图</text>
+  <text x="955.0" y="171" text-anchor="middle" class="s">视图目录</text>
+  <text x="955.0" y="189" text-anchor="middle" class="s">数据更新情况</text>
+  <path class="ln" d="M340 82 H244" marker-end="url(#ar)"/>
+  <text x="290" y="74" text-anchor="middle" class="s">③ 登记</text>
+  <path class="ln" d="M580 82 H836" marker-end="url(#ar)"/>
+  <text x="708" y="74" text-anchor="middle" class="s">发布</text>
+  <text x="10" y="176" text-anchor="start" class="b">企业的人做</text>
+  <rect x="10" y="192" width="230" height="84" rx="8" class="c1"/>
+  <text x="125.0" y="220" text-anchor="middle" class="b">超级管理员</text>
+  <text x="125.0" y="238" text-anchor="middle" class="s">④ 把视图授权给</text>
+  <text x="125.0" y="256" text-anchor="middle" class="s">要用它的人或部门</text>
+  <rect x="340" y="192" width="240" height="84" rx="8" class="c1"/>
+  <text x="460.0" y="220" text-anchor="middle" class="b">有权限的人</text>
+  <text x="460.0" y="238" text-anchor="middle" class="s">⑤ 在监控告警、报表平台</text>
+  <text x="460.0" y="256" text-anchor="middle" class="s">选这张视图，照字段写 SQL</text>
+  <rect x="640" y="192" width="140" height="84" rx="8" class="c2"/>
+  <text x="710.0" y="220" text-anchor="middle" class="b">查询组件</text>
+  <text x="710.0" y="238" text-anchor="middle" class="s">加上企业条件，</text>
+  <text x="710.0" y="256" text-anchor="middle" class="s">复核后才执行</text>
+  <path class="ln" d="M125 192 V128" marker-end="url(#ar)"/>
+  <path class="ln" d="M240 234 H336" marker-end="url(#ar)"/>
+  <text x="288" y="226" text-anchor="middle" class="s">授权</text>
+  <path class="ln" d="M580 234 H636" marker-end="url(#ar)"/>
+  <path class="ln" d="M780 234 H836" marker-end="url(#ar)"/>
+  <text x="808" y="226" text-anchor="middle" class="s">查</text>
 </svg>
 </div>
-<p class="cap">图 16　上半边平台自动做完；企业从「选表建数据集」开始</p>
+<p class="cap">图 16　上半边平台自动做完；企业从「授权给谁」开始</p>
 <ul>
-  <li><b>企业不填地址</b>：分析库在平台内网，而报表平台不许企业连平台内网，防止有人借它探内网。要是让企业自己填，就得给分析库的地址开例外，例外对所有企业都生效；自助注册是开放的，外面的人注册一个企业，就能拿这个地址去试密码。所以只有平台登记的连接能连平台内网，企业自己添加的一律不行，不开例外。</li>
-  <li><b>密码只存一处</b>：密码生成后交给报表平台加密保存，数据平台不留。要换密码，就重新生成一个再登记一次，旧的立即失效。</li>
-  <li><b>两个系统仍然是松的</b>：报表平台不知道连接背后是数据平台，企业照样能添加自己的数据库；数据平台只认「登记、撤销连接」这一个约定，以后有别的读者，照着实现一份就能接。</li>
-  <li><b>登记没成功</b>：报表平台当时连不上，开通这一步就算没完成，运营中心会重做；重复登记是覆盖，不会多出一条。</li>
-  <li><b>取数结果留多久，登记时说明</b>：报表平台不知道哪张表几分钟一更新，所以由登记的一方写明。有分钟档的表，这个连接的结果只留 1 分钟；没写的按报表平台自己的，留 5 分钟。</li>
-  <li><b>平台运营库走同一个约定</b>：登记给平台企业，多说明一条「只给预置的数据集用」（第 4 节）。哪家是平台企业由用户中心说了算；换了一家，就撤掉旧的、登记给新的。</li>
+  <li><b>企业不填地址</b>：分析库在平台内网，它的地址和账号在部署时只交给两个读者里的查询组件，页面上看不到，也没有地方填。企业在报表平台加自己的库时，一律不许填平台内网的地址，不开例外；自助注册是开放的，开了例外，外面的人注册一个企业就能拿这个地址去试密码。</li>
+  <li><b>加一张视图，两个读者都不用改代码</b>：发布以后，所有企业的监控告警和报表平台里都能选到，差的只是授权给谁。</li>
+  <li><b>授权只授一次</b>：在用户中心的「权限 → 数据」里授，监控告警和报表平台认的是同一份。</li>
+  <li><b>登记没成功</b>：用户中心当时连不上，每 5 分钟再补一次，补上之前这家企业没有人有这张视图的权限；重复登记是覆盖，不会多出一条。</li>
+  <li><b>取数结果留多久，看视图多久更新一次</b>：几分钟更新一次的，报表平台只留 1 分钟；其他的留 5 分钟。</li>
+  <li><b>平台视图走同一个约定</b>：只登记给平台企业。哪家是平台企业由用户中心说了算；换了一家，就撤掉旧的、登记给新的。</li>
+  <li><b>以后有别的读者</b>：装上同一份查询组件，再开一个只读账号就能接，数据平台不用为它改什么。</li>
 </ul>
 
 <!-- ====================================================================== -->
@@ -1201,70 +1190,69 @@
 <div class="fig">
 <svg viewBox="0 0 1080 290" width="100%" role="img" aria-label="企业开通与关闭">
   <rect x="10" y="44" width="150" height="64" rx="8" class="c4"/>
-  <text x="85.0" y="70" text-anchor="middle" class="b">运营中心</text>
-  <text x="85.0" y="90" text-anchor="middle" class="s">开通企业</text>
+  <text x="85.0" y="71" text-anchor="middle" class="b">运营中心</text>
+  <text x="85.0" y="89" text-anchor="middle" class="s">开通企业</text>
   <rect x="220" y="16" width="520" height="122" rx="8" class="c2"/>
   <text x="480.0" y="39" text-anchor="middle" class="b">数据平台「创建」</text>
-  <text x="234" y="60" class="s">① 建这个企业的发布库</text>
-  <text x="234" y="81" class="s">② 建一组只含这个企业的行的视图</text>
-  <text x="234" y="102" class="s">③ 建只读账号，只授权这一个库</text>
-  <text x="234" y="123" class="s">④ 把连接登记到报表平台，密码不留</text>
+  <text x="234" y="64" text-anchor="start" class="s">① 把每张企业视图登记到用户中心</text>
+  <text x="234" y="88" text-anchor="start" class="s">② 每一条的 Owner 是这家企业的超级管理员，由他再授权</text>
+  <text x="234" y="112" text-anchor="start" class="s">③ 分析库里什么都不用建</text>
   <rect x="10" y="190" width="150" height="64" rx="8" class="c4"/>
-  <text x="85.0" y="216" text-anchor="middle" class="b">运营中心</text>
-  <text x="85.0" y="236" text-anchor="middle" class="s">关闭企业</text>
+  <text x="85.0" y="217" text-anchor="middle" class="b">运营中心</text>
+  <text x="85.0" y="235" text-anchor="middle" class="s">关闭企业</text>
   <rect x="220" y="158" width="520" height="122" rx="8" class="c5"/>
   <text x="480.0" y="181" text-anchor="middle" class="b">数据平台「删除」</text>
-  <text x="234" y="202" class="s">① 从报表平台撤掉连接，删只读账号、发布库，读者立刻读不到</text>
-  <text x="234" y="223" class="s">② 记进「已关闭名单」，以后同步、加工遇到它的行直接丢掉</text>
-  <text x="234" y="244" class="s">③ 把合计并进「已关闭的企业」，再分批删原始库、加工库里它的行</text>
-  <text x="234" y="265" class="s">④ 删这个企业的开通记录（以后还有它自己的库和文件）</text>
+  <text x="234" y="202" text-anchor="start" class="s">① 撤掉它在用户中心的登记，没有人再有权限查</text>
+  <text x="234" y="223" text-anchor="start" class="s">② 记进「已关闭名单」，以后同步、加工遇到它的行直接丢掉</text>
+  <text x="234" y="244" text-anchor="start" class="s">③ 把合计并进「已关闭的企业」，再分批删原始库、加工库里它的行</text>
+  <text x="234" y="265" text-anchor="start" class="s">④ 删这个企业的开通记录（以后还有它自己的库和文件）</text>
   <path class="ln" d="M160 76 H216" marker-end="url(#ar)"/>
   <path class="ln" d="M160 222 H216" marker-end="url(#ar)"/>
   <rect x="790" y="16" width="280" height="122" rx="8" class="c3"/>
-  <text x="930.0" y="59" text-anchor="middle" class="b">开通完就能看到什么</text>
-  <text x="930.0" y="81" text-anchor="middle" class="s">主题表里本来就有它的数据，</text>
-  <text x="930.0" y="103" text-anchor="middle" class="s">视图一建好，历史和昨天的都在</text>
+  <text x="930.0" y="63" text-anchor="middle" class="b">开通完就能看到什么</text>
+  <text x="930.0" y="81" text-anchor="middle" class="s">视图里本来就有它的行，</text>
+  <text x="930.0" y="99" text-anchor="middle" class="s">登记一完成，历史和昨天的都在</text>
   <path class="ln" d="M740 76 H786" marker-end="url(#ar)"/>
   <rect x="790" y="158" width="280" height="122" rx="8" class="inner"/>
-  <text x="930.0" y="181" text-anchor="middle" class="b">停用、到期</text>
-  <text x="930.0" y="202" text-anchor="middle" class="s">数据平台不知道、也不去问。</text>
+  <text x="930.0" y="187" text-anchor="middle" class="b">停用、到期</text>
+  <text x="930.0" y="205" text-anchor="middle" class="s">数据平台不知道、也不去问。</text>
   <text x="930.0" y="223" text-anchor="middle" class="s">用户中心对这个企业的人返回「无权限」，</text>
-  <text x="930.0" y="244" text-anchor="middle" class="s">人进不了报表平台；每天的批次照跑，</text>
-  <text x="930.0" y="265" text-anchor="middle" class="s">恢复后数据是全的</text>
+  <text x="930.0" y="241" text-anchor="middle" class="s">人进不了监控告警和报表平台；</text>
+  <text x="930.0" y="259" text-anchor="middle" class="s">每天的批次照跑，恢复后数据是全的</text>
 </svg>
 </div>
 <p class="cap">图 17　按运营中心的接入约定，只实现「创建」和「删除」</p>
 <ul>
-  <li><b>先后顺序</b>：运营中心登记时写明数据平台排在报表平台后面。开通时先有报表平台，再登记连接；关闭时反过来，先撤连接，再清报表平台。</li>
-  <li><b>已经开通的企业</b>：数据平台上线时，由运营中心给每个企业补做一次「创建」。「创建」做几遍结果都一样，补漏了再点一次就行。</li>
-  <li><b>互不拖慢</b>：每个企业的只读账号有「同时几个连接」的上限；报表组里，一条查询用多少内存、多少 CPU 时间也有上限，超了只停这一条。一个企业的大看板不会把别人的报表拖慢。加工和报表各有各的算力（第 4 节）。</li>
-  <li><b>数据平台自己的数据</b>（发布库的登记、以后企业自己的数据源和加工）每条都记着属于哪个企业，读写时按当前企业自动过滤，和其他系统一样。</li>
+  <li><b>先后顺序</b>：开通时先在用户中心建好企业，再登记视图。关闭时监控告警、报表平台先清，数据平台最后清：先没有人查，再删行。</li>
+  <li><b>已经开通的企业</b>：发布了新视图，给每家企业补登记一次。「创建」做几遍结果都一样，补漏了再点一次就行。</li>
+  <li><b>互不拖慢</b>：一家企业同时能跑几条查询，由查询组件限着；一条查询用多少内存、多少 CPU 时间，由分析库限着，超了只停这一条。一个企业的大看板不会把别人的报表拖慢。加工、报表、告警各有各的算力（第 4 节）。</li>
+  <li><b>数据平台自己的数据</b>（哪家开通了、以后企业自己的数据源和加工）每条都记着属于哪个企业，读写时按当前企业自动过滤，和其他系统一样。</li>
 </ul>
 
 <!-- ====================================================================== -->
 <h2 id="s12">12. 权限</h2>
-<p><b>数据平台归平台方，报表平台归企业，分界线就是发布库。</b>一次同步、一次加工处理的是所有企业的数据，规则也要所有企业一致，所以出口之前的事都由平台方管；企业从发布库开始接手。</p>
-<p>平台方有两种人，权限分开给：<b>管任务的</b>看得到跑没跑成，看不到数；<b>看运营数据的</b>看得到每家的合计，管不了任务。</p>
+<p><b>数据平台归平台方，监控告警和报表平台给企业自己用，分界线就是数据视图。</b>一次同步、一次加工处理的是所有企业的数据，规则也要所有企业一致，所以发布之前的事都由平台方管；企业从数据视图开始接手。</p>
+<p>平台方有两种人，权限分开给：<b>管任务的</b>看得到跑没跑成，看不到数；<b>看各企业合计的</b>看得到每家用了多少，管不了任务。</p>
 <table>
   <tr><th>事情</th><th>谁管</th><th>在哪操作</th></tr>
   <tr><td>同步、加工、调度、补数、失败处理</td><td>平台数据运维</td><td>运营中心的「数据任务」</td></tr>
   <tr><td>加工规则、新增主题</td><td>平台开发</td><td>代码仓库，随版本发布</td></tr>
-  <tr><td>给企业建发布库、登记连接</td><td>系统自动做</td><td>开通企业时触发</td></tr>
-  <tr><td>用哪些表做数据集、画什么图、企业里谁能看</td><td>企业的报表管理员</td><td>报表平台</td></tr>
+  <tr><td>给企业登记视图</td><td>系统自动做</td><td>开通企业、发布新视图时触发</td></tr>
+  <tr><td>一张视图授权给谁</td><td>企业的超级管理员，和被他授成 Owner 的人</td><td>用户中心的「权限 → 数据」</td></tr>
+  <tr><td>用视图建告警、做数据集</td><td>有「告警配置」或「报表配置」角色，又有这张视图权限的人</td><td>监控告警、报表平台</td></tr>
 </table>
 <table>
   <tr><th>角色</th><th>是谁</th><th>能做什么</th><th>不能做什么</th></tr>
   <tr><td>平台数据运维</td><td>平台企业里、被授了运营中心「数据平台」模块的人</td><td>只读：看批次和运行，成没成、多少行、为什么失败。读写：再加重跑、补数、改系统参数</td><td><b>看不到数据本身</b>，没有预览</td></tr>
-  <tr><td>平台运营</td><td>平台企业里、被授了「平台运营数据」这几个数据集的人</td><td>在报表平台看所有企业的合计，自己拼看板</td><td>看不到人名、部门名、智能体名，也看不到单次调用；进不了「数据任务」</td></tr>
-  <tr><td>企业的人</td><td>报表管理员和其他成员</td><td>在报表平台用自己企业的发布库</td><td>进不了数据平台；看不到分析库的地址、账号、密码</td></tr>
+  <tr><td>平台运营</td><td>平台企业里、有「平台告警配置」或「平台报表配置」角色，又被授了平台视图的人</td><td>用平台视图建告警、做数据集，看所有企业的合计；做好的数据集可以再授给只看图的人</td><td>看不到别家的人名、部门名、智能体名，也看不到单次调用；进不了「数据任务」</td></tr>
+  <tr><td>企业的人</td><td>被授了企业视图的人</td><td>在监控告警、报表平台用本企业的数据</td><td>进不了数据平台；看不到分析库的地址、账号、密码</td></tr>
 </table>
 <ul>
-  <li><b>没有给企业用的页面，也没有自己的登录</b>：只有平台数据运维用，页面是运营中心里的「数据任务」；授权、审计用运营中心现成的，不用在用户中心登记应用，接口也不经 API 网关对外开放。</li>
-  <li><b>谁能看哪些数，由报表平台管</b>。费用、用量会具体到人，报表管理员把数据集设成私有，再授权给该看的人。</li>
+  <li><b>没有给企业用的页面，也没有自己的登录</b>：只有平台数据运维用，页面是运营中心里的「数据任务」；授权、审计用运营中心现成的，接口也不经 API 网关对外开放。它在用户中心登记成一个没有页面的应用，只为了登记视图，应用切换里看不到它。</li>
+  <li><b>谁能看哪些数，看视图的数据权限</b>。费用、用量会具体到人，所以新发布的视图默认只有企业的超级管理员有权限，再由他授给该看的人。用视图做出来的数据集另外授权，由报表平台管。</li>
   <li>重跑、补数都记进运营审计。</li>
-  <li><b>分析库的管理账号要看紧</b>：拿着它，技术上能看到所有企业的数据。它只在开通、关闭企业时由程序使用，密码加密保存，不发给人。</li>
-  <li><b>在平台企业上班，不等于能看所有企业</b>：「平台运营数据」要一个人一个人地授权，用的是报表平台现成的数据集权限，不加新的操作码。</li>
-</ul>
+  <li><b>分析库的管理账号要看紧</b>：拿着它，技术上能看到所有企业的数据。它只在发布、改视图时由程序使用，密码加密保存，不发给人。</li>
+  </ul>
 
 <!-- ====================================================================== -->
 <h2 id="s13">13. 企业自己的数据源（以后做）</h2>
@@ -1290,18 +1278,18 @@
   <text x="740.0" y="94" text-anchor="middle" class="s">一条查询 SQL</text>
   <text x="740.0" y="113" text-anchor="middle" class="s">用甲的加工账号跑</text>
   <rect x="880" y="40" width="190" height="100" rx="8" class="c4"/>
-  <text x="975.0" y="75" text-anchor="middle" class="b">企业甲的发布库</text>
-  <text x="975.0" y="94" text-anchor="middle" class="s">内置主题的视图</text>
-  <text x="975.0" y="113" text-anchor="middle" class="s">+ 自己加工出来的表</text>
+  <text x="975.0" y="75" text-anchor="middle" class="b">甲能选到的视图</text>
+  <text x="975.0" y="94" text-anchor="middle" class="s">平台发布的企业视图</text>
+  <text x="975.0" y="113" text-anchor="middle" class="s">+ 自己加工出来的视图</text>
   <path class="ln" d="M170 90 H226" marker-end="url(#ar)"/>
   <path class="ln" d="M390 90 H446" marker-end="url(#ar)"/>
   <path class="ln" d="M600 90 H656" marker-end="url(#ar)"/>
   <path class="ln" d="M820 90 H876" marker-end="url(#ar)"/>
   <path class="ln dash" d="M975 140 V182 H740 V144" marker-end="url(#ar)"/>
-  <text x="858" y="200" text-anchor="middle" class="s">自己的加工也能用内置主题：比如把模型费用和自己的预算表拼在一起</text>
+  <text x="858" y="200" text-anchor="middle" class="s">自己的加工也能用企业视图：先取出甲的行放进甲的库，再和自己的预算表拼在一起</text>
 </svg>
 </div>
-<p class="cap">图 18　企业接自己的数据，成品和内置主题放在同一个发布库里</p>
+<p class="cap">图 18　企业接自己的数据，成品和平台发布的视图列在一起，只有这家企业看得到</p>
 <table>
   <tr><th>类型</th><th>企业要填什么</th><th>说明</th></tr>
   <tr><td>MySQL / PostgreSQL</td><td>地址、端口、库名、账号、密码；选哪些表、哪些列</td><td>建议给只读账号，最好连只读副本。先试连，再保存</td></tr>
@@ -1351,18 +1339,18 @@
 <p class="cap">图 19　每种同步 Pod 只通它该去的一边</p>
 <table>
   <tr><th>风险</th><th>怎么挡</th></tr>
-  <tr><td>企业读到别家的数据</td><td>四道：没有企业编号的行不许发布 → 视图里的企业编号写死 → 每个企业各用各的账号 → 企业账号没有平台库的权限。每次发版都跑一遍越权测试：用甲的账号去读乙的库、平台的库和平台运营库，必须全部被拒绝</td></tr>
-  <tr><td>平台方的人看到企业内部的事</td><td>给平台的表里没有人、部门、智能体、会话这几类列，程序启动时检查；平台运营的账号读不到平台加工库，也读不到任何企业的发布库；数据集私有，逐个人授权；每次取数留下编号，查得到谁在什么时候看过</td></tr>
+  <tr><td>企业读到别家的数据</td><td>四道：没有企业编号的行不许发布 → 查询组件在最里层加上企业条件 → 换一段代码复核，不通过就不执行 → 读者的账号读不到原始库、加工库。分析库不会按企业再拦一道，所以每次发版都跑一遍越界用例：用甲的身份、换各种写法去拿乙的行，必须一行都拿不到（<a href="data-views-design.html#s12" target="_blank" rel="noopener">数据视图与企业隔离</a>第 12 节）</td></tr>
+  <tr><td>平台方的人看到企业内部的事</td><td>平台视图里没有人、部门、智能体、会话这几类列，程序启动时检查；平台的人查企业视图，也只查得到平台企业自己的行；平台视图逐个人授权；每次取数留下编号，查得到谁在什么时候看过</td></tr>
   <tr><td>实时同步的账号读到不该读的</td><td>凌晨用的账号只到导出视图，由数据库拦；读变更日志的账号拦不了这么细，拿着它，技术上能看到这个库里所有表的改动。所以把它看得更紧：每个业务库单独一个；密码加密保存，只在实时同步启动时解密；数据库只接受从实时同步那一个 Pod 来的连接；抄哪些表、哪些列随版本发布，页面上改不了；企业自己的库不走这条路</td></tr>
   <tr><td>内容、密钥被搬进来</td><td>导出视图不放这些列；数据平台的账号读不到视图以外的任何东西</td></tr>
   <tr><td>拿数据源地址探平台内网</td><td>企业的同步 Pod 网络上就到不了内网；连之前再把域名解析成 IP 检查一遍，并且<b>就用这个 IP</b> 去连，防止检查完又解析到别处</td></tr>
   <tr><td>企业写的 SQL 越界</td><td>只许一条查询；用这个企业自己的加工账号跑，账号只在自己的几个库里有权限</td></tr>
-  <tr><td>密码泄露</td><td>业务库账号、分析库的平台账号、企业数据源的密码，都经密钥管理加密保存，干活时才解密，不写日志；企业只读账号的密码只有报表平台加密保存一份</td></tr>
+  <tr><td>密码泄露</td><td>业务库账号、分析库的平台账号、企业数据源的密码，都经密钥管理加密保存，干活时才解密，不写日志；两个读者的只读账号随部署配置，只有查询组件拿得到</td></tr>
   <tr><td>业务库、分析库被拖慢</td><td>凌晨读、读备库、一个库一路；报表有专用的核，加工占不走；每个企业的查询有上限</td></tr>
-  <tr><td>借报表平台去试分析库的密码</td><td>分析库的地址不给企业看；报表平台只有平台登记的连接能连平台内网，企业自己填内网地址，测试连接这一步就拒绝</td></tr>
-  <tr><td>绕开报表平台，拿只读账号直接连分析库</td><td>账号、密码企业看不到；分析库的端口只对数据平台和报表平台开放，别处连不上。报表平台只发自己生成的查询，不接受手写的 SQL</td></tr>
-  <tr><td>有人冒充数据平台，往报表平台登记连接</td><td>登记接口只在集群内，网关不转发；用单独的一把密钥签名，这把密钥只能登记、撤销连接，做不了别的。报表平台的网络策略在集群里也只放行分析库这一个地址</td></tr>
-  <tr><td>借分析库去读对象存储、机器上的文件</td><td>分析库自带读外部文件的函数，能读对象存储，也能读机器上的本地文件，用它不受表权限约束。分析库没有开关能整个关掉它，所以从它够得着什么下手：入口节点的配置关掉本地文件；网络只放行存数据的那个对象存储；机器上不挂任何默认的云身份，不自带密钥就什么都读不到；对象存储的密钥单独建一把，只碰得到分析库自己的桶，也从不交给查询的人。另外加一条语句黑名单，直接用这个函数的查询会被拒绝；换成「解释执行」「预编译」的写法绕得过它，所以它只是多一道，不能只靠它</td></tr>
+  <tr><td>借报表平台去试分析库的密码</td><td>分析库的地址不给企业看；企业在报表平台加自己的库，填了平台内网的地址，测试连接这一步就拒绝，不开例外</td></tr>
+  <tr><td>绕开查询组件，拿只读账号直接连分析库</td><td>这个账号看得到所有企业的行，所以要看紧：不给人，也不给系统里别的代码，只交给查询组件；分析库的端口只对数据平台、监控告警、报表平台开放，别处连不上</td></tr>
+  <tr><td>有人冒充数据平台，往用户中心登记视图</td><td>登记要用数据平台自己的应用密钥签名；一个应用只能登记自己名下的那类数据</td></tr>
+  <tr><td>借分析库去读对象存储、机器上的文件</td><td>分析库自带读外部文件的函数，能读对象存储，也能读机器上的本地文件，用它不受表权限约束。人写的 SQL 先过查询组件的名单，这类函数不在名单里，不会发出去；万一漏了，还有下面几道。分析库没有开关能整个关掉它，所以从它够得着什么下手：入口节点的配置关掉本地文件；网络只放行存数据的那个对象存储；机器上不挂任何默认的云身份，不自带密钥就什么都读不到；对象存储的密钥单独建一把，只碰得到分析库自己的桶，也从不交给查询的人。另外加一条语句黑名单，直接用这个函数的查询会被拒绝；换成「解释执行」「预编译」的写法绕得过它，所以它只是多一道，不能只靠它</td></tr>
 </table>
 
 <!-- ====================================================================== -->
@@ -1390,8 +1378,8 @@
   <text x="448.0" y="166" text-anchor="middle" class="b">任务运行</text>
   <text x="448.0" y="184" text-anchor="middle" class="s">状态、重跑、报警</text>
   <rect x="530" y="146" width="148" height="50" rx="6" class="inner"/>
-  <text x="604.0" y="166" text-anchor="middle" class="b">企业发布库</text>
-  <text x="604.0" y="184" text-anchor="middle" class="s">建库、账号，登记连接</text>
+  <text x="604.0" y="166" text-anchor="middle" class="b">数据视图</text>
+  <text x="604.0" y="184" text-anchor="middle" class="s">发布、目录、登记</text>
   <path class="ln" d="M306 105 H356" marker-end="url(#ar)"/>
   <text x="331" y="97" text-anchor="middle" class="s">签名</text>
   <rect x="156" y="180" width="150" height="52" rx="8" class="c2"/>
@@ -1399,10 +1387,12 @@
   <text x="231.0" y="220" text-anchor="middle" class="s">加密、解密</text>
   <path class="ln" d="M360 190 H310" marker-end="url(#ar)"/>
   <rect x="846" y="48" width="208" height="62" rx="8" class="c1"/>
-  <text x="950.0" y="74" text-anchor="middle" class="b">报表平台（读者）</text>
-  <text x="950.0" y="92" text-anchor="middle" class="s">收下登记的连接，只读取数</text>
-  <path class="ln" d="M690 79 H842" marker-end="url(#ar)"/>
-  <text x="766" y="71" text-anchor="middle" class="s">登记、撤销连接</text>
+  <text x="950.0" y="74" text-anchor="middle" class="b">监控告警、报表平台（读者）</text>
+  <text x="950.0" y="92" text-anchor="middle" class="s">各装一份查询组件，只读</text>
+  <rect x="156" y="266" width="150" height="62" rx="8" class="c2"/>
+  <text x="231.0" y="292" text-anchor="middle" class="b">用户中心</text>
+  <text x="231.0" y="310" text-anchor="middle" class="s">登记视图、管授权</text>
+  <path class="ln" d="M360 202 H334 V297 H310" marker-end="url(#ar)"/>
   <rect x="360" y="266" width="150" height="62" rx="8" class="c3"/>
   <text x="435.0" y="284" text-anchor="middle" class="b">元数据库</text>
   <text x="435.0" y="301" text-anchor="middle" class="s">定义、任务队列、</text>
@@ -1440,14 +1430,14 @@
   <path class="ln" d="M690 312 H736" marker-end="url(#ar)"/>
   <text x="713" y="304" text-anchor="middle" class="s">加工</text>
   <path class="ln" d="M1054 79 H1062 V360 H1058" marker-end="url(#ar)"/>
-  <text x="1000" y="268" text-anchor="middle" class="s">用企业的只读账号</text>
+  <text x="1000" y="268" text-anchor="middle" class="s">各用一个只读账号</text>
 </svg>
 </div>
 <p class="cap">图 20　服务管定义和调度，执行器指挥，同步 Pod 搬数据，分析库自己算</p>
 <table>
   <tr><th>部分</th><th>职责</th></tr>
   <tr><td>运营中心的「数据任务」</td><td>平台数据运维的页面：批次、运行、失败原因、重跑、补数。代码归数据平台，菜单、权限和审计归运营中心</td></tr>
-  <tr><td>数据平台服务</td><td>读导出清单、管表和字段说明；开批次、判断上游齐没齐；管检查规则和报警；实现「创建」「删除」，把企业的连接登记到报表平台。不搬数据</td></tr>
+  <tr><td>数据平台服务</td><td>读导出清单、管表和字段说明；开批次、判断上游齐没齐；管检查规则和报警；发布视图和视图目录，登记到用户中心；实现「创建」「删除」。不搬数据</td></tr>
   <tr><td>执行器</td><td>从队列领任务：起同步 Pod、给分析库发加工 SQL、做检查、换表、登记更新情况</td></tr>
   <tr><td>同步 Pod</td><td>跑开源的数据同步引擎 <b>SeaTunnel</b>，读源、写分析库。每次同步起一个，跑完就删</td></tr>
   <tr><td>实时同步（分钟档）</td><td>也是 SeaTunnel，一直开着，跟着业务库的变更日志抄进当天表。停了只影响当天的数</td></tr>
@@ -1469,15 +1459,15 @@
 <h2 id="s16">16. 涉及的系统</h2>
 <table>
   <tr><th>系统</th><th>要做什么</th><th>什么时候</th></tr>
-  <tr><td>数据平台</td><td>服务、执行器、同步 Pod、元数据库。每张表写明给谁看；各企业用量日汇总、平台运营库和它的账号；关闭企业时合并合计。发布的表写明时效，往回推上游；实时同步、当天表，白天每 3 分钟一轮；「数据更新情况」精确到分钟</td><td>当前做</td></tr>
-  <tr><td>分析库</td><td>StarRocks，存算分离；入口节点、计算节点，数据放对象存储；加工、报表两个资源组。加机器，放得下一直开着的同步和白天的重算</td><td>当前做</td></tr>
+  <tr><td>数据平台</td><td>服务、执行器、同步 Pod、元数据库。每张表写明给谁看；企业视图、平台视图和视图目录，登记到用户中心；给监控告警、报表平台各开一个只读账号；关闭企业时合并合计。发布的表写明时效，往回推上游；实时同步、当天表，白天每 3 分钟一轮；「数据更新情况」精确到分钟</td><td>当前做</td></tr>
+  <tr><td>分析库</td><td>StarRocks，存算分离；入口节点、计算节点，数据放对象存储；加工、报表、告警三个资源组。加机器，放得下一直开着的同步和白天的重算</td><td>当前做</td></tr>
   <tr><td>业务数据库</td><td>每个业务库给数据平台建一个只读账号，只到导出视图；有备库的给备库地址。打开变更日志（要重启一次），给没抄走的日志设上限；每个要实时同步的库建一个读变更日志的账号，写明抄哪些列</td><td>当前做</td></tr>
   <tr><td>模型网关</td><td>导出视图：模型调用记录、模型 Key；导出清单。业务代码不用改</td><td>当前做</td></tr>
-  <tr><td>用户中心</td><td>导出视图：人员、部门、企业名单（编号、名称、开通时间）；导出清单</td><td>当前做</td></tr>
+  <tr><td>用户中心</td><td>导出视图：人员、部门、企业名单（编号、名称、开通时间）；导出清单。一类数据能写明允许哪些应用来查谁有权限：视图由数据平台登记，监控告警和报表平台来查</td><td>当前做</td></tr>
   <tr><td>Atlas</td><td>导出视图：会话、智能体；导出清单</td><td>当前做</td></tr>
-  <tr><td>报表平台</td><td>分析库类型加上 StarRocks；加一种「平台提供的连接」，开一个登记、撤销它的内部接口，登记时能说明只给预置的数据集用、取数结果留多久；网络策略放行分析库这一个地址。预置数据集支持分析库、支持私有；预置一张「各企业用量」看板</td><td>当前做</td></tr>
-  <tr><td>监控告警</td><td>数据一更新就算，不按自己的钟点查；「平台运营数据」单独算一个类别，只有平台企业有</td><td>当前做</td></tr>
-  <tr><td>运营中心</td><td>登记数据平台，排在报表平台后面；它可以不部署，没部署时开通、关闭企业都跳过；开通、关闭企业时调它；给现有企业补做一次「创建」</td><td>当前做</td></tr>
+  <tr><td>报表平台</td><td>装上查询组件，数据集用数据视图写 SQL；取数结果留多久看视图多久更新一次；网络策略放行分析库这一个地址</td><td>当前做</td></tr>
+  <tr><td>监控告警</td><td>装上查询组件，规则用数据视图写 SQL；数据一更新就算，不按自己的钟点查；网络策略放行分析库这一个地址</td><td>当前做</td></tr>
+  <tr><td>运营中心</td><td>登记数据平台，关闭企业时排在监控告警、报表平台后面；它可以不部署，没部署时开通、关闭企业都跳过；开通、关闭企业时调它；给现有企业补做一次「创建」</td><td>当前做</td></tr>
   <tr><td>密钥管理</td><td>给数据平台一把密钥，加密业务库账号、读变更日志的账号、分析库平台账号的密码</td><td>当前做</td></tr>
   <tr><td>Atlas（智能体运行）、知识库、TeamFlow</td><td>各自的导出视图和清单。写完还会改的表（智能体运行、流程、流程节点），先补上可靠的更新时间</td><td>以后做</td></tr>
 </table>
