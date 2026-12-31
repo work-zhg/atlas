@@ -8,19 +8,12 @@ from uuid import UUID
 
 from atlas_base import uuid7
 from atlas_servicekit import JSONTypeNullable, SpokenText, UTCDateTime, UUIDType
-from sqlalchemy import BigInteger, Boolean, Date, Index, Integer, Numeric, Text
+from sqlalchemy import BigInteger, Boolean, Date, Index, Integer, Numeric, Text, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Timestamps, pk
 
 __all__ = ["CheckRecord", "Filled", "Release"]
-
-
-@dataclass(frozen=True)
-class Filled:
-    source_rows: tuple[int, int] | None = None
-    append_only: bool = False
-    borrowed_from: date | None = None
 
 
 class Release(Timestamps, Base):
@@ -34,7 +27,21 @@ class Release(Timestamps, Base):
     run_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
     rows: Mapped[int] = mapped_column(BigInteger, nullable=False)
     borrowed_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    data_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    settled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    source_mark: Mapped[str | None] = mapped_column(Text, nullable=True)
     released_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+
+
+@dataclass(frozen=True)
+class Filled:
+    source_rows: tuple[int, int] | None = None
+    append_only: bool = False
+    borrowed_from: date | None = None
+    source_mark: str | None = None
+    kept: Release | None = None
 
 
 class CheckRecord(Timestamps, Base):

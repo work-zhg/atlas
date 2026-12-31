@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from datetime import date
+from datetime import date, datetime
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -43,6 +43,7 @@ class ReleaseService:
         *,
         run_uuid: UUID,
         attempt_no: int,
+        live: bool = False,
     ) -> tuple[CheckReport, int]:
         async with self._sessions() as s:
             repo = ReleaseRepository(s)
@@ -58,6 +59,7 @@ class ReleaseService:
             recent_rows=recent,
             current_rows=await self.rows_of(table, staging.biz_date) if released else None,
             warehouse=self._warehouse,
+            live=live,
         )
         results = []
         # 逐个：固定的几项检查，都压在同一块数据上，不并行抢分析库
@@ -86,6 +88,9 @@ class ReleaseService:
         run_uuid: UUID,
         rows: int,
         borrowed_from: date | None,
+        data_until: datetime,
+        settled: bool = True,
+        source_mark: str | None = None,
     ) -> None:
         await ReleaseRepository(session).save(
             table_uuid=table.table_uuid,
@@ -93,7 +98,16 @@ class ReleaseService:
             run_uuid=run_uuid,
             rows=rows,
             borrowed_from=borrowed_from,
+            data_until=data_until,
+            settled=settled,
+            source_mark=source_mark,
         )
+
+    async def same_as_released(
+        self, table: TableInfo, biz_date: date, source_mark: str
+    ) -> Release | None:
+        released = await self.get(table, biz_date)
+        return released if released and released.source_mark == source_mark else None
 
     async def abandon(self, staging: Staging) -> None:
         await self._warehouse.drop_temp(staging)
@@ -114,13 +128,13 @@ class ReleaseService:
             return await ReleaseRepository(s).snapshot_days(table.table_uuid)
 
     async def unreleased(
-        self, tables: Iterable[TableInfo], first: date, last: date
+        self, tables: Iterable[TableInfo], first: date, last: date, *, settled: bool = False
     ) -> list[tuple[TableInfo, date]]:
         items = list(tables)
         ids = [t.table_uuid for t in items]
         async with self._sessions() as s:
             repo = ReleaseRepository(s)
-            have = await repo.released_on(ids, first, last)
+            have = await repo.released_on(ids, first, last, settled=settled)
             ever = await repo.ever_released(ids)
         days = [date.fromordinal(n) for n in range(first.toordinal(), last.toordinal() + 1)]
         out = []
@@ -130,6 +144,9 @@ class ReleaseService:
             else:
                 out += [(t, d) for d in days if (t.table_uuid, d) not in have]
         return out
+
+    async def forget_results(self, session: AsyncSession, run_uuids: Sequence[UUID]) -> None:
+        await ReleaseRepository(session).forget_results(run_uuids)
 
     async def results(self, run_uuid: UUID) -> list[CheckRecord]:
         async with self._sessions() as s:

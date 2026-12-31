@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "系统上下文图：数据平台",
-  "description": "所有企业共用一组数据视图，谁能看在用户中心授权。实时同步还没有实现，现在的数据是前一天的。整体设计见 design-dataplatform.html，方案见 data-views-design.html",
+  "description": "所有企业共用一组数据视图，谁能看在用户中心授权。整体设计见 design-dataplatform.html，方案见 data-views-design.html",
   "elements": [
     {
       "id": "operator",
@@ -131,7 +131,7 @@
     {
       "from": "dp",
       "to": "biz",
-      "description": "每天读一次前一天的数据"
+      "description": "凌晨读前一天的数据，白天每 5 分钟读今天的"
     },
     {
       "from": "report",

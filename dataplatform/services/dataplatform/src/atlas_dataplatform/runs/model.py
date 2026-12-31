@@ -8,7 +8,7 @@ from uuid import UUID
 
 from atlas_base import uuid7
 from atlas_servicekit import JSONTypeNullable, SpokenText, UTCDateTime, UUIDType
-from sqlalchemy import BigInteger, Date, Index, Integer, Text
+from sqlalchemy import BigInteger, Boolean, Date, Index, Integer, Text, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Timestamps, pk
@@ -84,6 +84,8 @@ class Lease:
     biz_date: date
     attempt_no: int
     owner: str
+    opened_at: datetime
+    live: bool = False
     prior: PriorAttempt | None = None
 
     @property
@@ -118,6 +120,9 @@ class TaskRun(Timestamps, Base):
     biz_date: Mapped[date] = mapped_column(Date, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False)
     priority: Mapped[int] = mapped_column(Integer, nullable=False)
+    live: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
     source_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
     attempt_no: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     retries: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

@@ -33,7 +33,7 @@
   "description": "决定哪一天的哪些任务现在能跑。领域总览见 code-domains.html，整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
   "component": "调度",
   "package": "atlas_dataplatform.schedule",
-  "overview": "调度只有一条规则：一个任务，要等它的全部上游在同一个批次里都成功了，才放行。批次用业务日期命名，12-23 凌晨开的是「12-22 这一批」，说的是哪一天的事，不是哪一天跑的。\n\n开批次的时候，把当时的任务图整个抄下来：每个任务建一条运行，状态是「等上游」，并记下它等的是哪几条运行。之后代码发版改了上下游，也不影响已经开了的批次。\n\n推进靠扫描：服务的每个副本每 5 秒看一眼，用一条 SQL 把「上游都成功了」的运行从「等上游」改成「排队」。改成功的那个副本算数，别的副本改不到，所以不用选主。\n\n补数没有另一套流程，就是给过去的日期开批次，一天一个、挨个跑，优先级排在每天的批次后面。",
+  "overview": "调度只有一条规则：一个任务，要等它的全部上游在同一个批次里都成功了，才放行。批次用业务日期命名，12-23 凌晨开的是「12-22 这一批」，说的是哪一天的事，不是哪一天跑的。\n\n批次有三种，走的是同一套流程，只是谁开的、什么时候开不一样。每天的：凌晨 02:00 算前一天，算出来的是定稿。白天的：每 5 分钟算一遍今天，只跑要跟着更新的那几张表和它们的上游，算出来的还会变。补数的：给过去的日期一天一天补开。\n\n白天的一轮举例：10:00 开一轮，业务日期是今天，10:01 换上，报表上写着「数据截至 10:00」。10:05 再开下一轮。这一轮哪里失败了不重试，也不叫人，5 分钟后的下一轮会整个重算；连着 10 分钟没有新的一版，才告警。零点到 02:00 之间，昨天还没定稿，所以昨天、今天各开一轮。\n\n开批次的时候，把当时的任务图整个抄下来：每个任务建一条运行，状态是「等上游」，并记下它等的是哪几条运行。之后代码发版改了上下游，也不影响已经开了的批次。\n\n推进靠扫描：服务的每个副本每 5 秒看一眼，用一条 SQL 把「上游都成功了」的运行从「等上游」改成「排队」。改成功的那个副本算数，别的副本改不到，所以不用选主。",
   "elements": [
     {
       "id": "api",
@@ -90,7 +90,7 @@
           "execute()"
         ]
       ],
-      "responsibility": "定时叫醒：该开的批次开了没有；上游齐了的放行；补数该开下一天了吗；有没有主题到点还没发布。每一步都能重复做。"
+      "responsibility": "定时叫醒：每天的批次开了没有；白天该开下一轮了吗；上游齐了的放行；补数该开下一天了吗；有没有主题到点还没发布、当天的数停了太久。每一步都能重复做。"
     },
     {
       "id": "svc",
@@ -105,6 +105,14 @@
         [
           "+",
           "open_daily(now) -> Batch?"
+        ],
+        [
+          "+",
+          "open_live(now) -> list[业务日期]"
+        ],
+        [
+          "+",
+          "clean_live(now) -> 删了几轮"
         ],
         [
           "+",
@@ -123,7 +131,7 @@
           "cancel(backfill_uuid, actor)"
         ]
       ],
-      "responsibility": "调度的唯一入口。开批次、放行、补数、重跑。"
+      "responsibility": "调度的唯一入口。开批次、放行、补数、重跑。上一轮白天的没算完，不开下一轮；开每天的批次时，把同一天还没跑的白天那一轮取消掉，保证最后换上去的是定稿。"
     },
     {
       "id": "cal",
@@ -156,6 +164,10 @@
         [
           "+",
           "due(now) -> 该开哪一天"
+        ],
+        [
+          "+",
+          "live_dates(now) -> 今天；02:00 以前再加昨天"
         ]
       ],
       "responsibility": "「哪一天」的唯一算法。同步取哪一段、汇总归到哪天，都问它。12-22 = 世界标准时间 12-21 16:00 到 12-22 16:00。"
@@ -176,7 +188,7 @@
         ],
         [
           "+",
-          "kind: DAILY · BACKFILL"
+          "kind: DAILY · LIVE · BACKFILL"
         ],
         [
           "+",
@@ -193,7 +205,7 @@
           "settle(runs)"
         ]
       ],
-      "responsibility": "一个业务日期的全部运行。全部成功是 DONE；有失败、别的都跑完了是 STUCK，等人处理或重跑。补数被停掉时，还没跑的批次是 CANCELLED。"
+      "responsibility": "一个业务日期的全部运行。全部成功是 DONE；有失败、别的都跑完了是 STUCK，每天的和补数的等人处理或重跑，白天的不用管。被停掉的是 CANCELLED。"
     },
     {
       "id": "back",
@@ -238,9 +250,17 @@
         [
           "+",
           "overdue(now) -> list[主题]  # 顺带记告警"
+        ],
+        [
+          "+",
+          "live(now, 各主题的表) -> {主题: 截至几点、停住没有}"
+        ],
+        [
+          "+",
+          "behind(now) -> list[主题]  # 顺带记告警"
         ]
       ],
-      "responsibility": "到了主题的最晚完成时间还没发布，通知平台数据运维；记成一条告警，同一件事只记一次（dp_alert 的 dedupe_key）。"
+      "responsibility": "两种晚。每天的：到了主题的最晚完成时间还没定稿。白天的：「数据截至」停住超过 10 分钟，每天的批次正在跑时不算（它占着位置，白天的本来就要等）。都通知平台数据运维，记成一条告警，同一件事只记一次（dp_alert 的 dedupe_key）。"
     },
     {
       "id": "repo",
@@ -261,7 +281,7 @@
           "in_status(status) -> list[Batch]"
         ]
       ],
-      "responsibility": "读写 dp_batch、dp_backfill、dp_backfill_task。「一天只有一个每日批次」由唯一约束保证，两个副本同时开，只有一个插得进去。"
+      "responsibility": "读写 dp_batch、dp_backfill、dp_backfill_task。「一天只有一个每日批次」「同一天只有一轮白天的在跑」由唯一约束保证，两个副本同时开，只有一个插得进去。"
     },
     {
       "id": "cat",
@@ -321,6 +341,23 @@
           "freshness(主题)"
         ]
       ]
+    },
+    {
+      "id": "clean",
+      "kind": "class",
+      "name": "LiveCleanup",
+      "at": [
+        0.9,
+        4.2
+      ],
+      "stereotype": "应用服务",
+      "methods": [
+        [
+          "+",
+          "execute()     # 每小时一次"
+        ]
+      ],
+      "responsibility": "白天一天有三百来轮，记录留 3 天就删：批次、运行、尝试、检查结果一起删。每天的和补数的一直留着。"
     }
   ],
   "relationships": [
@@ -394,6 +431,12 @@
       "from": "late",
       "to": "rel",
       "description": "发布了没有"
+    },
+    {
+      "from": "clean",
+      "to": "svc",
+      "description": "删 3 天前的",
+      "labelAt": 0.3
     }
   ],
   "capabilities": [
@@ -402,6 +445,12 @@
       "entry": "open_daily",
       "callers": "ScheduleTick",
       "description": "先刷新导出清单，再开前一天的批次；停机错过几天，就从最早错过的那天挨个补开。刚装好、业务库还没登记全时，第一批先不开"
+    },
+    {
+      "name": "开白天的一轮",
+      "entry": "open_live",
+      "callers": "ScheduleTick",
+      "description": "离上一轮开始满 5 分钟，而且上一轮已经结束，就开。间隔是系统参数，填 0 就是关掉，只剩每天的批次"
     },
     {
       "name": "放行",
@@ -432,8 +481,20 @@
       "reason": "批次跑到一半发版改了上下游，会出现「等的那条永远不会来」。抄下来，这一批按开的时候的样子跑完。"
     },
     {
-      "decision": "02:00 才开，不是 00:00",
-      "reason": "23:59 开始、00:01 才结束的调用，零点时还没写进库。等两小时，跨零点的都已经写好。"
+      "decision": "每天的批次 02:00 才开，不是 00:00",
+      "reason": "23:59 开始、00:01 才结束的调用，零点时还没写进库。等两小时，跨零点的都已经写好，这时算出来的才能当定稿。"
+    },
+    {
+      "decision": "白天的一轮和每天的批次共用同一套运行、检查、发布",
+      "reason": "规则、对账、换块都一样，只有业务日期和优先级不同。另写一套，两边迟早算出不一样的数。"
+    },
+    {
+      "decision": "白天的一轮失败了不重试，等下一轮",
+      "reason": "重试要隔 1 分钟、5 分钟、15 分钟，下一轮早就开了，而且是用更新的数据从头算。重试只会占着位置，让下一轮开不了。"
+    },
+    {
+      "decision": "每 5 分钟读一遍今天，不用数据库的变更日志",
+      "reason": "跟着变更日志抄能再快一两分钟，但要加机器、要重启 PostgreSQL，还要多运维一套一直开着的同步。现在一天的调用只有几百到几千行，整天重读一遍只要几秒。量大了再换，调度、检查、发布都不用改。"
     },
     {
       "decision": "补数一天一个批次、挨个跑",
@@ -483,7 +544,7 @@
         {
           "name": "kind",
           "type": "text",
-          "description": "daily / backfill"
+          "description": "daily（每天凌晨）/ live（白天的一轮）/ backfill（补数）"
         },
         {
           "name": "backfill_uuid",
@@ -501,7 +562,7 @@
         {
           "name": "status",
           "type": "text",
-          "description": "running / done / stuck"
+          "description": "running / done / stuck / cancelled"
         },
         {
           "name": "recounted_at",
@@ -541,6 +602,14 @@
           ],
           "unique": true,
           "description": "只对 kind = daily 生效：一天一个每日批次"
+        },
+        {
+          "name": "uk_dp_batch_live",
+          "columns": [
+            "biz_date"
+          ],
+          "unique": true,
+          "description": "只对 kind = live 而且 status = running 生效：同一天同时只有一轮在跑"
         }
       ]
     },
@@ -689,7 +758,7 @@
         {
           "name": "kind",
           "type": "text",
-          "description": "late / stuck / fluctuation / source / recount"
+          "description": "late / behind / stuck / fluctuation / source / recount"
         },
         {
           "name": "message",

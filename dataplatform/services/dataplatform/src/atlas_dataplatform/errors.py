@@ -62,6 +62,7 @@ CATALOG = ErrorCatalog(
         "KMS_UNAVAILABLE": (503, "密钥管理暂时不可用，请稍后重试"),
         "MANIFEST_EMPTY": (422, "导出清单为空"),
         "RUN_ACTIVE": (409, "任务或其下游正在运行，请稍后重试"),
+        "RUN_LIVE": (409, "当天更新的运行不能重跑，几分钟后会自动再更新"),
         "RUN_NOT_FOUND": (404, "运行记录不存在"),
         "SOURCE_NOT_FOUND": (404, "业务库不存在"),
         "SOURCE_UNREADABLE": (422, "读取业务库的导出清单失败"),

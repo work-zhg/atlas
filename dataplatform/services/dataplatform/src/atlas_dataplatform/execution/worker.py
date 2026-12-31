@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable, Mapping
 
 from ..alerts import AlertKind, Alerts
+from ..calendar import BizCalendar
 from ..catalog import CatalogService, TaskDef, TaskGraph, TaskKind
 from ..db.session import Sessions
 from ..i18n import t
@@ -21,6 +22,7 @@ __all__ = ["Worker"]
 logger = logging.getLogger(__name__)
 
 IDLE_S = 2.0
+LIVE_STALL_S = 180.0
 
 
 class Worker:
@@ -34,6 +36,7 @@ class Worker:
         queue: RunQueue,
         releases: ReleaseService,
         alerts: Alerts,
+        calendar: BizCalendar,
         executors: Mapping[TaskKind, TaskExecutor],
         stall_after_s: Callable[[], float],
         idle_s: float = IDLE_S,
@@ -46,6 +49,7 @@ class Worker:
         self._queue = queue
         self._releases = releases
         self._alerts = alerts
+        self._calendar = calendar
         self._executors = executors
         self._stall_after = stall_after_s
         self._idle = idle_s
@@ -142,7 +146,9 @@ class Worker:
         executor = self._executors[task.kind]
         progress = Progress(
             lambda rows: self._queue.progress(lease, rows_written=rows),
-            stall_after_s=self._stall_after(),
+            stall_after_s=min(self._stall_after(), LIVE_STALL_S)
+            if lease.live
+            else self._stall_after(),
         )
         filled: Filled | None = None
         staging: Staging | None = None
@@ -154,17 +160,19 @@ class Worker:
         if filled is None or staging is None:
             staging = self._releases.staging(task.table, lease.biz_date, lease.tag)
             await self._queue.note(lease, staging=staging.name)
-            await self._releases.stage(staging)
             filled = await executor.fill(Work(task, lease, staging, progress))
+        if filled.kept is not None:
+            await self._finish(lease, task, _read(filled), filled.kept.rows, filled)
+            return
         report, rows = await self._check(lease, task, graph, staging, filled)
         if report.blocked:
             raise TaskFailure(FailureKind.CHECK, t("check.blocked", problems=report.describe()))
-        read = max(filled.source_rows) if filled.source_rows else None
+        read = _read(filled)
         await self._queue.begin_publish(
             lease, rows_read=read, rows_written=rows, borrowed_from=filled.borrowed_from
         )
         await self._releases.publish(staging, report)
-        await self._finish(lease, task, read, rows, filled.borrowed_from)
+        await self._finish(lease, task, read, rows, filled)
         # 逐个：只有「波动」一项会提醒，最多一条
         for w in report.warnings:
             await self._alerts.add(
@@ -183,7 +191,8 @@ class Worker:
         rows = await self._releases.rows_of(task.table, lease.biz_date)
         if rows != prior.rows_written:
             return False
-        await self._finish(lease, task, prior.rows_read, rows, prior.borrowed_from)
+        filled = Filled(borrowed_from=prior.borrowed_from)
+        await self._finish(lease, task, prior.rows_read, rows, filled)
         return True
 
     async def _check(
@@ -205,22 +214,29 @@ class Worker:
             totals,
             run_uuid=lease.run_uuid,
             attempt_no=lease.attempt_no,
+            live=lease.live,
         )
 
     async def _finish(
-        self, lease: Lease, task: TaskDef, read: int | None, rows: int, borrowed: object
+        self, lease: Lease, task: TaskDef, read: int | None, rows: int, filled: Filled
     ) -> None:
         async with self._sessions() as s, s.begin():
-            await self._queue.finish(s, lease, rows_read=read, rows_written=rows)
+            await self._queue.finish(
+                s, lease, rows_read=read, rows_written=0 if filled.kept else rows
+            )
             await self._releases.register(
                 s,
                 task.table,
                 lease.biz_date,
                 run_uuid=lease.run_uuid,
                 rows=rows,
-                borrowed_from=borrowed,  # type: ignore[arg-type]
+                borrowed_from=filled.borrowed_from,
+                data_until=self._calendar.data_until(lease.biz_date, lease.opened_at),
+                settled=not lease.live,
+                source_mark=filled.source_mark,
             )
-        logger.info("%s %s 发布了，%s 行", task.code, lease.biz_date, rows)
+        done = "没有变化，沿用上一版" if filled.kept else "发布了"
+        logger.info("%s %s %s，%s 行", task.code, lease.biz_date, done, rows)
 
     async def _failed(self, lease: Lease, task: TaskDef | None, failure: TaskFailure) -> None:
         copied = task is not None and self._executors[task.kind].copies
@@ -242,3 +258,7 @@ class Worker:
                 await self._releases.abandon(staging)
             except Exception as exc:
                 logger.info("临时块 %s 没丢掉，等定时清理：%s", staging.name, exc)
+
+
+def _read(filled: Filled) -> int | None:
+    return max(filled.source_rows) if filled.source_rows else None

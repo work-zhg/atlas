@@ -31,9 +31,9 @@
 <body>
 <main>
 <svg width="0" height="0" style="position:absolute"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#555"/></marker></defs></svg>
-<h1>数据平台设计：每天把业务数据搬进分析库，对上账，再发布成数据视图</h1>
-<p class="lead">一句话：<b>数据平台每天凌晨从业务系统的导出视图读走前一天的数据，在 StarRocks 里一层层整理成主题表，检查通过才整天换上去，再发布成数据视图。报表平台和监控告警平台用它做看板、配告警。它归平台方管，企业的人看不到它。</b></p>
-<p>这一页是 C4 图的总入口，讲各部分怎么配合。业务上的规则和分期见 <a href="../../agent-platform/doc/design/data-platform-design.html" target="_blank" rel="noopener">概要设计 data-platform-design.html</a>；数据视图和企业隔离的方案见 <a href="../../agent-platform/doc/design/data-views-design.html" target="_blank" rel="noopener">data-views-design.html</a>，几个系统怎么配合见 <a href="../infra-platform/data-views/design-data-views.html" target="_blank" rel="noopener">数据视图与企业隔离</a>。这里画的是<b>第一期</b>，都已经实现；类名、表名和代码里的一样。</p>
+<h1>数据平台设计：把业务数据搬进分析库，对上账，再发布成数据视图</h1>
+<p class="lead">一句话：<b>数据平台每天凌晨从业务系统的导出视图读走前一天的数据，在 StarRocks 里一层层整理成主题表，检查通过才整天换上去，再发布成数据视图；要盯着当天的几张表，白天每 5 分钟照样走一遍。报表平台和监控告警平台用它做看板、配告警。它归平台方管，企业的人看不到它。</b></p>
+<p>这一页是 C4 图的总入口，讲各部分怎么配合。业务上的规则见 <a href="../../agent-platform/doc/design/data-platform-design.html" target="_blank" rel="noopener">概要设计 data-platform-design.html</a>；数据视图和企业隔离的方案见 <a href="../../agent-platform/doc/design/data-views-design.html" target="_blank" rel="noopener">data-views-design.html</a>，几个系统怎么配合见 <a href="../infra-platform/data-views/design-data-views.html" target="_blank" rel="noopener">数据视图与企业隔离</a>。图上画的都已经写好；类名、表名和代码里的一样。</p>
 
 <h2>先认识几个词</h2>
 <table>
@@ -45,6 +45,7 @@
   <tr><td>上游</td><td>一个任务要用的数据由谁产出，谁就是它的上游</td><td>「人员同步」是「人 + 部门」的上游</td></tr>
   <tr><td>日期块、临时块</td><td>一张表按天切成一块一块；临时块是写在旁边、读的人看不到的那一块</td><td>先写 12-22 的临时块，检查过了再换掉正式的 12-22</td></tr>
   <tr><td>租约、尝试号</td><td>领走任务时写上「归我，60 秒内有效」，干活时不断续；每领一次，尝试号加一</td><td>甲领走是 1，甲挂了乙领走是 2</td></tr>
+  <tr><td>定稿</td><td>凌晨或补数算出来的，那一天已经过完，不会再变；白天算的还会变，不算定稿</td><td>12-22 的数是定稿；今天 12-23 的截至 10:05，还会涨</td></tr>
   <tr><td>数据视图</td><td>开放给人查的窗口。企业视图所有企业共用，每一行带企业编号；平台视图是各企业的合计，没有人名和部门</td><td>「模型用量日汇总」是企业视图，「各企业用量日汇总」是平台视图</td></tr>
   <tr><td>视图目录</td><td>和视图放在一起的一张说明表：每个字段叫什么、单位、多久更新一次、数据到几点</td><td>告警和报表直接读它，不用问数据平台</td></tr>
 </table>
@@ -113,11 +114,11 @@
 <p>复用就靠这样分。维度表谁都能用，换一个主题不用重做；「查不到人写什么」这类规则只写在明细层，下游都跟着一致；一张汇总表里有企业、日期、人、部门、智能体、模型，按哪个看都查它，不用每张图建一张表。</p>
 <p>每个加工任务是代码仓库里的一个 SQL 文件，只写 SELECT。平台从 SQL 里读出它用了哪些表，自动得出上下游。</p>
 <div class="fig">
-<svg viewBox="0 0 1180 430" width="100%" role="img" aria-label="十一个任务，四层">
+<svg viewBox="0 0 1180 490" width="100%" role="img" aria-label="十四个任务，四层">
   <text x="145" y="24" text-anchor="middle" class="b">原始层 ODS</text>
   <text x="145" y="42" text-anchor="middle" class="s">原样搬来，一张视图一张表</text>
   <text x="435" y="24" text-anchor="middle" class="b">维度层 DIM</text>
-  <text x="435" y="42" text-anchor="middle" class="s">人、会话、智能体，所有主题共用</text>
+  <text x="435" y="42" text-anchor="middle" class="s">人、会话、智能体、企业，所有主题共用</text>
   <text x="725" y="24" text-anchor="middle" class="b">明细层 DWD</text>
   <text x="725" y="42" text-anchor="middle" class="s">一次调用一行，补成看得懂的</text>
   <text x="1015" y="24" text-anchor="middle" class="b">汇总层 DWS</text>
@@ -134,6 +135,16 @@
   <text x="145.0" y="327" text-anchor="middle" class="b">Key　ods_api_key</text>
   <rect x="40" y="362" width="210" height="42" rx="8" class="o"/>
   <text x="145.0" y="387" text-anchor="middle" class="b">调用记录　ods_model_call</text>
+  <rect x="40" y="422" width="210" height="42" rx="8" class="o"/>
+  <text x="145.0" y="447" text-anchor="middle" class="b">企业名单　ods_tenant</text>
+  <rect x="330" y="422" width="210" height="42" rx="8" class="k"/>
+  <text x="435.0" y="447" text-anchor="middle" class="b">企业　dim_tenant</text>
+  <rect x="910" y="413" width="210" height="60" rx="8" class="y"/>
+  <text x="1015.0" y="437" text-anchor="middle" class="b">各企业用量日汇总</text>
+  <text x="1015.0" y="457" text-anchor="middle" class="s">dws_tenant_usage_day</text>
+  <path class="ln" d="M250 443H324" marker-end="url(#ar)"/>
+  <path class="ln" d="M540 443H904" marker-end="url(#ar)"/>
+  <path class="ln" d="M1015 292V407" marker-end="url(#ar)"/>
   <rect x="330" y="92" width="210" height="42" rx="8" class="k"/>
   <text x="435.0" y="117" text-anchor="middle" class="b">人 + 部门　dim_user</text>
   <rect x="330" y="182" width="210" height="42" rx="8" class="k"/>
@@ -156,11 +167,11 @@
   <path class="ln" d="M250 323L614 274" marker-end="url(#ar)"/>
   <path class="ln" d="M250 383L640 298" marker-end="url(#ar)"/>
   <path class="ln" d="M830 262H904" marker-end="url(#ar)"/>
-  <text x="1015" y="330" text-anchor="middle" class="s">明细、汇总都发布成视图</text>
-  <text x="1015" y="348" text-anchor="middle" class="s">维度和原始不发布</text>
+  <text x="725" y="330" text-anchor="middle" class="s">明细、汇总都发布成视图</text>
+  <text x="725" y="348" text-anchor="middle" class="s">维度和原始不发布</text>
 </svg>
 </div>
-<p class="cap">图 2　箭头从 SQL 里读出来，不用人连线。以后做「智能体运行」，中间三张维度表直接用，只新加原始、明细、汇总。</p>
+<p class="cap">图 2　箭头从 SQL 里读出来，不用人连线。以后做「智能体运行」，中间的维度表直接用，只新加原始、明细、汇总。</p>
 
 <h2>原理 3　人是关联出来的</h2>
 <p>调用记录里没有人，只有会话编号。会话是谁建的，Atlas 知道；这个人在哪个部门，用户中心知道。加工时把这几张表按编号一段段接起来，就得到「谁、哪个部门」。用线上数据试过：只要会话还在，2,926 条调用全部能查到人和部门。</p>
@@ -195,7 +206,7 @@
 <p class="cap">图 3　每一步关联都要求企业编号也相等。不改模型网关，人是在加工这一步关联出来的。</p>
 
 <h2>原理 4　上游都齐了才跑</h2>
-<p>只有第一层按时间开始：每天 02:00 开一个批次，6 个同步放进队列。后面的都由上游触发：调度每 5 秒看一眼，同一批次里上游全部成功的，就放行。</p>
+<p>只有第一层按时间开始：每天 02:00 开一个批次，7 个同步放进队列。后面的都由上游触发：调度每 5 秒看一眼，同一批次里上游全部成功的，就放行。</p>
 <p>为什么要「全部」：要是人员表一好就去算明细，调用记录还是昨天的，就会拼出一张「今天的部门 + 昨天的调用」，而且谁也看不出来。</p>
 <div class="fig">
 <svg viewBox="0 0 1180 300" width="100%" role="img" aria-label="同一批次里，各任务什么时候能跑">
@@ -264,6 +275,8 @@
 </div>
 <p class="cap">图 4　时间是举例。等的是「同一批次」的上游：12-22 的明细只会用 12-22 的数据，不会拿 12-21 的来凑。</p>
 <p>补数没有另一套流程，就是给过去的日期开批次，一天一个、挨个跑，排在当天的批次后面。有一样补不出来：过去的人员快照，业务库里只有现在的样子，只能用手上最早的一份，并在表的说明里写明。</p>
+<p>当天的数也没有另一套流程，还是开批次，只是日期写今天、只跑要跟着更新的那几张表和它们的上游。上一轮没跑完就不开下一轮，所以不会越堆越多。每一轮都把今天从零点算到现在，整天重算、整天换掉，哪一轮失败了都不用补，5 分钟后的下一轮自然会对。凌晨那一批最后跑，换上去的就是定稿。</p>
+<p>每 5 分钟搬一遍会不会白搬？人员、部门、智能体这些小表一天也改不了几次，搬之前先让业务库算一个指纹（把每行算成一个数再加起来），和上次发布时一样就不搬，只把「数据截至」往后挪。一步一步的过程见 <a href="dynamic/dynamic-live-round.html" target="_blank" rel="noopener">白天的一轮</a>。</p>
 
 <h2>原理 5　先写在旁边，对上账再换</h2>
 <p>每次运行都写自己的临时块，读的人看不到。写完检查：行数和源头一样吗，主键有没有重复，每行有没有企业编号，汇总加起来等不等于明细。全过了，才用临时块整个换掉那一天。</p>
@@ -291,7 +304,7 @@
   <path class="lr" d="M725 84V134" marker-end="url(#ar)"/>
   <rect x="890" y="140" width="250" height="60" rx="8" class="g"/>
   <text x="1015.0" y="164" text-anchor="middle" class="b">更新「数据更新情况」</text>
-  <text x="1015.0" y="184" text-anchor="middle" class="s">报表上能看到数据到哪一天</text>
+  <text x="1015.0" y="184" text-anchor="middle" class="s">能看到数据截至几点</text>
   <path class="ln" d="M1015 84V134" marker-end="url(#ar)"/>
 </svg>
 </div>
@@ -392,7 +405,7 @@
 <p class="cap">图 8　平台视图只登记给平台企业，别的企业连名字都看不到。</p>
 
 <h2>画图时补的</h2>
-<p>概要设计没写到这么细，下面这些是画图时定的，待确认。</p>
+<p>概要设计没写到这么细，下面这些是画图、写代码时定的，待确认。</p>
 <table>
   <tr><th>决策</th><th>理由</th><th>在哪张图</th></tr>
   <tr><td>任务队列就用运行表，不加消息队列</td><td>状态本来就要存库，再加一个队列，两边会对不上</td><td><a href="code-runs.html" target="_blank" rel="noopener">任务运行</a></td></tr>
@@ -401,6 +414,9 @@
   <tr><td>租约 60 秒、20 秒一续；尝试号防止两个执行器都换表</td><td>挂了 1 分钟内有人接手；活过来的旧执行器换不上去</td><td><a href="dynamic/dynamic-takeover.html" target="_blank" rel="noopener">接手</a></td></tr>
   <tr><td>先记 Pod 名和语句标签，再起 Pod、发 SQL</td><td>反过来，中间挂了就没人知道有它</td><td><a href="code-runs.html" target="_blank" rel="noopener">任务运行</a></td></tr>
   <tr><td>连不上时隔 1、5、15 分钟重试；账号不对、少了列、检查不过，不重试</td><td>后几种重试也没用，早点让人看到</td><td><a href="code-runs.html" target="_blank" rel="noopener">任务运行</a></td></tr>
+  <tr><td>白天的一轮逐张表换上去，不等整轮一起换</td><td>每张表都从上游重算，先换后换都是对的；等齐了再换，一张表失败别的也看不到新的</td><td><a href="dynamic/dynamic-live-round.html" target="_blank" rel="noopener">白天的一轮</a></td></tr>
+  <tr><td>白天的一轮失败了不重试、不告警，停住超过 10 分钟才告警</td><td>5 分钟后的下一轮就是重试；每次失败都叫人，会没人看</td><td><a href="code-schedule.html" target="_blank" rel="noopener">调度</a></td></tr>
+  <tr><td>「数据截至」取这一轮开始的时刻</td><td>之后发生的事不一定算进去了，说早一点不会骗人</td><td><a href="code-release.html" target="_blank" rel="noopener">检查与发布</a></td></tr>
   <tr><td>表由同步、加工账号自己建；管理账号只用来发布视图、按企业删行</td><td>每天的运行里不出现能建账号的权限</td><td><a href="code-warehouse.html" target="_blank" rel="noopener">分析库访问</a></td></tr>
   <tr><td>表里按企业编号排序，分桶交给 StarRocks</td><td>查一个企业时跳过别家的行；大企业不会撑大某一个桶</td><td><a href="code-warehouse.html" target="_blank" rel="noopener">分析库访问</a></td></tr>
   <tr><td>两个只读账号的密码部署时给，数据平台不存、不登记</td><td>只有报表和告警要用，多存一处多一处泄露</td><td><a href="code-warehouse.html" target="_blank" rel="noopener">分析库访问</a></td></tr>
@@ -414,6 +430,8 @@
   <tr><td>只给视图库的权限，能不能查到数据又读不到加工表</td><td>官方文档同一页里两种说法矛盾，要在真的 StarRocks 上试。加企业条件不靠它，但读不到加工表靠它</td></tr>
   <tr><td>SeaTunnel 直接写临时块</td><td>源码里看得到支持，没跑过</td></tr>
   <tr><td>改写出来的 SQL</td><td>用解析器和大量写法核对过，还没在真的 StarRocks 上跑过</td></tr>
+  <tr><td>白天每 5 分钟一轮，一轮要多久、占多少内存</td><td>按现在的数据量估是 2 分钟左右，没在服务器上量过。跑不动就把 <code>schedule.live_every_s</code> 调大，写 0 就关掉</td></tr>
+  <tr><td>业务库算指纹</td><td>没在真的业务库上量过要多久；只对人员、部门这类小表算，调用记录只数行数</td></tr>
   <tr><td>通知发到哪</td><td>平台现在没有邮件或群机器人的通道，图上写的是「渠道待定」</td></tr>
   <tr><td>日本服务器放不放得下</td><td>4 核 15G，可用约 8G，磁盘用了 73%，只够验证</td></tr>
 </table>
@@ -432,7 +450,7 @@
   <tr><th>图</th><th>看什么</th></tr>
   <tr><td><a href="code-domains.html" target="_blank" rel="noopener">领域总览</a></td><td>七个领域谁依赖谁，三个扩展点</td></tr>
   <tr><td><a href="code-catalog.html" target="_blank" rel="noopener">目录</a></td><td>有哪些表、上下游怎么来、隔离规则怎么查</td></tr>
-  <tr><td><a href="code-schedule.html" target="_blank" rel="noopener">调度</a></td><td>开批次、放行、补数、迟到通知</td></tr>
+  <tr><td><a href="code-schedule.html" target="_blank" rel="noopener">调度</a></td><td>每天的、白天的、补数的三种批次；放行、迟到通知</td></tr>
   <tr><td><a href="code-runs.html" target="_blank" rel="noopener">任务运行</a></td><td>状态、租约、尝试号、重试</td></tr>
   <tr><td><a href="code-execution.html" target="_blank" rel="noopener">执行</a></td><td>执行循环、同步、加工、接手</td></tr>
   <tr><td><a href="code-release.html" target="_blank" rel="noopener">检查与发布</a></td><td>临时块、六项检查、换上、更新情况、清理</td></tr>
@@ -442,7 +460,8 @@
 <h3>时序图</h3>
 <table>
   <tr><th>图</th><th>看什么</th></tr>
-  <tr><td><a href="dynamic/dynamic-daily-batch.html" target="_blank" rel="noopener">每天凌晨的一个批次</a></td><td>原理 2、4：11 个任务怎么一层层放行</td></tr>
+  <tr><td><a href="dynamic/dynamic-daily-batch.html" target="_blank" rel="noopener">每天凌晨的一个批次</a></td><td>原理 2、4：14 个任务怎么一层层放行</td></tr>
+  <tr><td><a href="dynamic/dynamic-live-round.html" target="_blank" rel="noopener">白天的一轮</a></td><td>原理 4：10:03 问了一次智能体，几分钟后怎么出现在报表上</td></tr>
   <tr><td><a href="dynamic/dynamic-sync-run.html" target="_blank" rel="noopener">同步一天的调用记录</a></td><td>原理 1、5：从业务库到原始库，17 步</td></tr>
   <tr><td><a href="dynamic/dynamic-transform-publish.html" target="_blank" rel="noopener">加工调用明细并发布</a></td><td>原理 3、5：带完整的加工 SQL</td></tr>
   <tr><td><a href="dynamic/dynamic-takeover.html" target="_blank" rel="noopener">执行器挂了，别人接手</a></td><td>原理 6</td></tr>

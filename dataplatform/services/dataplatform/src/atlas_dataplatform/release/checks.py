@@ -68,6 +68,7 @@ class CheckContext:
     recent_rows: Sequence[int]
     current_rows: int | None
     warehouse: Warehouse
+    live: bool = False
 
 
 class Check(ABC):
@@ -257,7 +258,9 @@ class Fluctuation(Check):
 
     def applies(self, ctx: CheckContext) -> bool:
         days = ctx.recent_rows
-        return len(days) >= self.MIN_DAYS and sum(days) >= self.MIN_ROWS * len(days)
+        return (
+            not ctx.live and len(days) >= self.MIN_DAYS and sum(days) >= self.MIN_ROWS * len(days)
+        )
 
     async def run(self, ctx: CheckContext) -> list[CheckResult]:
         average = Decimal(sum(ctx.recent_rows)) / len(ctx.recent_rows)

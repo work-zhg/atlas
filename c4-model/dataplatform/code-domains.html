@@ -81,7 +81,7 @@
           "backfill(…) · rerun(run)"
         ]
       ],
-      "responsibility": "【调度】每天开业务日期批次；同一批次上游齐了就放行下游；补数；盯最晚完成时间。详见 code-schedule.html。",
+      "responsibility": "【调度】每天开前一天的批次，白天每 5 分钟开一轮今天的；同一批次上游齐了就放行下游；补数；盯最晚完成时间。详见 code-schedule.html。",
       "source": "schedule/service.py"
     },
     {
@@ -221,7 +221,7 @@
           "abandon(staging)"
         ]
       ],
-      "responsibility": "【检查与发布】开临时块、逐项检查、整块换上、登记更新情况、清过期的块。详见 code-release.html。",
+      "responsibility": "【检查与发布】开临时块、逐项检查、整块换上、登记数据截至几点、清过期的块。详见 code-release.html。",
       "source": "release/service.py"
     },
     {

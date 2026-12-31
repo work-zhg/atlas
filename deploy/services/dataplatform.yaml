@@ -1,5 +1,6 @@
 # 数据平台（c4-model/dataplatform/design-dataplatform.html）：每天凌晨把各业务系统导出视图里前一天的数据搬进分析库、
-# 加工成主题表，发布成各企业共用的数据视图；报表平台、监控告警各用一个只读账号直接读。
+# 加工成主题表，发布成各企业共用的数据视图；写明要勤更新的，当天的数据每几分钟再更新一轮。
+# 报表平台、监控告警各用一个只读账号直接读。
 #
 # ★ ATLAS_DATAPLATFORM=on 时才部署；分析库和初始化见 deploy/local/warehouse.sh，同步 Pod 的网络见 09-sync-network.yaml。
 # ★ 没有自己的页面、不经 API 网关：页面是运营中心的「数据平台」模块，经签名的运营接口 /ops/v1 调它。

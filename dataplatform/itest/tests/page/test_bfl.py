@@ -10,7 +10,7 @@ import pytest
 from atlas_itest.browser import PageProblems, Screens, button, choose, labelled, pick, row_action
 from atlas_itest.kit import until
 from atlas_itest.walk import quiet
-from conftest import PROXY, SYNC, Pipe, drawer, panel, shut, yesterday
+from conftest import CHAIN, PROXY, SYNC, Pipe, drawer, panel, shut, yesterday
 from playwright.sync_api import Locator, Page, expect
 
 Ui = Callable[..., Page]
@@ -73,7 +73,7 @@ def test_bfl_p01(ui: Ui, pipe: Pipe, case_id: str, watch: Watch, screens: Screen
     until(lambda: mine(pipe, reason)["status"] == "done", BUSY_S, 3)
     line = listed(page, batch)
     expect(line).to_contain_text("成功")
-    expect(line).to_contain_text("3 / 3")
+    expect(line).to_contain_text(f"{len(CHAIN)} / {len(CHAIN)}")
     screens.take(page, "补完了")
     assert pipe.reported() == before
     box = panel(page, "补数记录")

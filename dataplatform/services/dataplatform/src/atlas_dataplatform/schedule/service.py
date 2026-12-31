@@ -2,15 +2,23 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable, Iterable, Sequence
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from uuid import UUID
 
 from atlas_base import joined, uuid7
+from atlas_dataviews import Every
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..alerts import AlertKind, Alerts
 from ..calendar import BizCalendar
-from ..catalog import CatalogService, ReadMode, SourceError, TableInfo, TaskDef, TaskGraph
+from ..catalog import (
+    CatalogService,
+    ReadMode,
+    SourceError,
+    TableInfo,
+    TaskDef,
+    TaskGraph,
+)
 from ..catalog.names import title_of
 from ..db.session import Sessions
 from ..errors import Conflict, Invalid, NotFound
@@ -32,6 +40,8 @@ __all__ = ["ScheduleService"]
 logger = logging.getLogger(__name__)
 
 MAX_BACKFILL_DAYS = 400
+LIVE_KEPT = timedelta(days=3)
+LIVE_DROPS_AT_ONCE = 200
 
 ClosedTenants = Callable[[], Awaitable[Sequence[UUID]]]
 
@@ -47,6 +57,7 @@ class ScheduleService:
         releases: ReleaseService,
         alerts: Alerts,
         closed_tenants: ClosedTenants,
+        live_every_s: Callable[[], int],
     ) -> None:
         self._sessions = sessions
         self._calendar = calendar
@@ -55,6 +66,7 @@ class ScheduleService:
         self._releases = releases
         self._alerts = alerts
         self._closed_tenants = closed_tenants
+        self._live_every_s = live_every_s
         self._not_yet = ""
 
     async def open_daily(self, now: datetime) -> date | None:
@@ -74,14 +86,61 @@ class ScheduleService:
             self._log_not_yet(f"以下数据表暂无来源：{', '.join(absent)}")
             return None
         async with self._sessions() as s, s.begin():
-            batch_uuid = await BatchRepository(s).insert(biz_date, BatchKind.DAILY, now=now)
+            repo = BatchRepository(s)
+            batch_uuid = await repo.insert(biz_date, BatchKind.DAILY, now=now)
             if batch_uuid is None:
                 return None
+            await self._queue.cancel(s, await repo.running(BatchKind.LIVE, biz_date))
             await self._create_runs(
-                s, batch_uuid, biz_date, BatchKind.DAILY, graph, graph.tasks.values()
+                s, batch_uuid, biz_date, BatchKind.DAILY, graph, graph.tasks.values(), now
             )
         logger.info("开了 %s 的批次，%s 个任务", biz_date, len(graph))
         return biz_date
+
+    async def open_live(self, now: datetime) -> list[date]:
+        every = timedelta(seconds=self._live_every_s())
+        if not every:
+            return []
+        dates = self._calendar.live_dates(now)
+        async with self._sessions() as s:
+            rounds = await BatchRepository(s).live_rounds(dates)
+        ready = [
+            d
+            for d in dates
+            if d not in rounds
+            or (not rounds[d].running and now - rounds[d].last_opened_at >= every)
+        ]
+        if not ready:
+            return []
+        graph = await self._catalog.graph()
+        tasks = graph.live()
+        absent = sorted({t for task in tasks for t in task.absent})
+        if absent:
+            self._log_not_yet(f"白天的一轮用到的数据表暂无来源：{', '.join(absent)}")
+        if absent or not tasks:
+            return []
+        # 逐个：平时一天，凌晨那批开出来之前是两天；每天各自一个事务
+        return [d for d in ready if await self._open_round(d, now, graph, tasks)]
+
+    async def _open_round(
+        self, biz_date: date, now: datetime, graph: TaskGraph, tasks: Sequence[TaskDef]
+    ) -> bool:
+        async with self._sessions() as s, s.begin():
+            batch_uuid = await BatchRepository(s).insert(biz_date, BatchKind.LIVE, now=now)
+            if batch_uuid is None:
+                return False
+            await self._create_runs(s, batch_uuid, biz_date, BatchKind.LIVE, graph, tasks, now)
+        return True
+
+    async def clean_live(self, now: datetime) -> int:
+        async with self._sessions() as s, s.begin():
+            repo = BatchRepository(s)
+            old = await repo.old_live(now - LIVE_KEPT, LIVE_DROPS_AT_ONCE)
+            if old:
+                runs = await self._queue.forget(s, old)
+                await self._releases.forget_results(s, runs)
+                await repo.drop(old)
+        return len(old)
 
     async def _refresh_sources(self, biz_date: date) -> None:
         notes = await self._catalog.refresh_sources()
@@ -108,6 +167,7 @@ class ScheduleService:
         kind: BatchKind,
         graph: TaskGraph,
         tasks: Iterable[TaskDef],
+        now: datetime | None = None,
     ) -> None:
         picked = {t.task_uuid: t for t in tasks}
         await self._queue.create(
@@ -115,6 +175,8 @@ class ScheduleService:
             batch_uuid=batch_uuid,
             biz_date=biz_date,
             priority=kind.priority,
+            live=kind is BatchKind.LIVE,
+            now=now,
             runs=[
                 NewRun(
                     task_uuid=task.task_uuid,
@@ -150,7 +212,7 @@ class ScheduleService:
             if not st.settled:
                 return
             batch.settle(total=st.total, succeeded=st.succeeded, failed=st.failed)
-            if st.failed:
+            if st.failed and batch.kind != BatchKind.LIVE.value:
                 await self._alert_stuck(s, batch)
 
     async def _alert_stuck(self, session: AsyncSession, batch: Batch) -> None:
@@ -295,6 +357,13 @@ class ScheduleService:
                 out.setdefault(topics[task.topic_uuid], []).append(task.table)
         return out
 
+    async def freshness_groups(self) -> list[list[TableInfo]]:
+        groups: dict[tuple[str, Every], list[TableInfo]] = {}
+        for topic, tables in (await self.topic_tables()).items():
+            for table in tables:
+                groups.setdefault((topic, table.every), []).append(table)
+        return [*groups.values()]
+
     async def backfill(
         self, plan: BackfillPlan, *, now: datetime, operator: str
     ) -> tuple[Backfill, set[UUID]]:
@@ -372,16 +441,16 @@ class ScheduleService:
 
     async def rerun(self, run_uuid: UUID, *, with_downstream: bool) -> None:
         run, _ = await self._queue.get(run_uuid)
+        if run.live:
+            raise Conflict("RUN_LIVE", t("run.live"))
         await self._refresh_sources(run.biz_date)
         async with self._sessions() as s, s.begin():
             batch_uuid = await self._queue.reset(s, run_uuid, with_downstream=with_downstream)
             await BatchRepository(s).reopen(batch_uuid)
 
-    async def batches(
-        self, *, kind: BatchKind | None, offset: int, limit: int
-    ) -> tuple[list[Batch], int]:
+    async def batches(self, *kinds: BatchKind, offset: int, limit: int) -> tuple[list[Batch], int]:
         async with self._sessions() as s:
-            return await BatchRepository(s).page(kind=kind, offset=offset, limit=limit)
+            return await BatchRepository(s).page(kinds, offset=offset, limit=limit)
 
     async def batch(self, batch_uuid: UUID) -> Batch:
         async with self._sessions() as s:

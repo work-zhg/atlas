@@ -10,6 +10,7 @@ from atlas_dataviews import CATALOG_VIEW, FRESHNESS_VIEW, ViewKind
 
 from ..catalog import CatalogService, TransformFile
 from ..warehouse import (
+    FRESHNESS_TABLE,
     ColumnSpec,
     ViewSpec,
     Warehouse,
@@ -50,8 +51,10 @@ def _freshness(names: Sequence[str]) -> ViewSpec:
         FRESHNESS_VIEW,
         "数据更新情况",
         _FRESHNESS_COLUMNS,
-        "SELECT `table_name`, CAST(DATE_ADD(`biz_date`, INTERVAL 1 DAY) AS DATETIME), "
-        f"`released_at`, TRUE FROM `{Zone.MODELED.value}`.`{FRESHNESS_VIEW}` "
+        "SELECT `table_name`, "
+        "COALESCE(`data_until`, CAST(DATE_ADD(`biz_date`, INTERVAL 1 DAY) AS DATETIME)), "
+        "`released_at`, COALESCE(`settled`, TRUE) "
+        f"FROM `{Zone.MODELED.value}`.`{FRESHNESS_TABLE}` "
         f"WHERE `table_name` IN ({listed})",
     )
 
@@ -92,6 +95,7 @@ class ViewPublisher:
             edition = render(files)
             if await self._current(kind) == edition.rows:
                 continue
+            await self._warehouse.ensure_freshness()
             await self._ensure_tables(files)
             await self._warehouse.create_database(kind.database)
             await self._warehouse.replace_views(kind.database, edition.specs)

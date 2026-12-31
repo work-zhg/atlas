@@ -8,6 +8,7 @@ from uuid import UUID
 
 from atlas_base import uuid7
 from atlas_dataexport import ReadMode, column_comment
+from atlas_dataviews import Every
 from atlas_servicekit import JSONTypeNullable, SpokenText, UTCDateTime, UUIDType
 from sqlalchemy import Boolean, Index, Integer, Text, Time
 from sqlalchemy.dialects.postgresql import JSONB
@@ -87,6 +88,7 @@ class TableInfo:
     columns: tuple[Column, ...]
     retention_months: int | None = None
     thin_after_days: int | None = None
+    every: Every = Every.DAY
 
     def spec(self) -> TableSpec:
         return TableSpec(
@@ -141,6 +143,9 @@ class WarehouseTable(Timestamps, Base):
     title: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     published: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    every: Mapped[str] = mapped_column(
+        Text, nullable=False, default=Every.DAY.value, server_default=Every.DAY.value
+    )
     span: Mapped[str] = mapped_column(Text, nullable=False, default=Span.DAILY.value)
     date_column: Mapped[str] = mapped_column(Text, nullable=False)
     primary_key: Mapped[list[str]] = mapped_column(JSONB, nullable=False)

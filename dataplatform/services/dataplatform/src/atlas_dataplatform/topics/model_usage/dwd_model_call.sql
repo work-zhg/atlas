@@ -4,6 +4,7 @@ description: 一次调用一行，补上是谁、哪个部门、哪个智能体�
 layer: dwd
 view:
   kind: tenant
+  every: minutes
   about: 每次模型调用一行，写明是谁、哪个部门、哪个智能体 | One row per model call, with the person, department, and agent
 retention_months: 25
 primary_key: [call_uuid]

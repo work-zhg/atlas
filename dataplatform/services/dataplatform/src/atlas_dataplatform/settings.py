@@ -138,6 +138,13 @@ class PlatformSettings(ServiceSettings):
         description=t("params.tickSeconds"),
     )
 
+    live_every_s: int = param(
+        300,
+        name="schedule.live_every_s",
+        ge=0,
+        description=t("params.liveSeconds"),
+    )
+
     worker_slots: int = param(
         4, name="worker.slots", restart=True, ge=1, description=t("params.workerSlots")
     )

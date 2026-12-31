@@ -13,6 +13,7 @@ from atlas_itest.api import Api
 from atlas_itest.browser import button
 from atlas_itest.cluster import Cluster
 from atlas_itest.db import Database
+from atlas_itest.kit import until
 from atlas_itest.walk import quiet
 from playwright.sync_api import Locator, Page, expect
 
@@ -23,18 +24,47 @@ PROXY = "/opscenter/api/systems/dataplatform/proxy/pipeline"
 DATABASE = "atlas_dataplatform"
 REPORT = "/report/v1"
 SYNC, DETAIL, USAGE = "模型调用", "模型调用明细", "模型用量日汇总"
-CHAIN = (SYNC, DETAIL, USAGE)
+TENANTS = "各企业用量日汇总"
+CHAIN = (SYNC, DETAIL, USAGE, TENANTS)
 TOTALS = ("call_count", "input_tokens", "output_tokens", "cost")
 OVER = {"succeeded", "failed", "cancelled"}
 BEIJING = timedelta(hours=8)
 BUSY_S = 600
+SOON_S = 600
+ATLAS = "/atlas/v1"
+MINE, EVERYONE = "dws_model_usage_day", "dws_tenant_usage_day"
 NOWHERE = "itest-nowhere.invalid"
 
 Totals = dict[str, tuple[int, ...]]
 
 
+def today() -> date:
+    return (datetime.now(UTC) + BEIJING).date()
+
+
 def yesterday() -> date:
-    return (datetime.now(UTC) + BEIJING).date() - timedelta(days=1)
+    return today() - timedelta(days=1)
+
+
+def talk(api: Api) -> datetime:
+    agent = api.get(f"{ATLAS}/agents/default")["id"]
+    thread = api.post(f"{ATLAS}/threads", {"agent_id": agent})["id"]
+    body = {"content": [{"type": "text", "text": "只回答两个字：收到"}], "approval_mode": "auto"}
+    run = api.post(f"{ATLAS}/threads/{thread}/runs", body)["run_id"]
+
+    def ended() -> str:
+        found = api.get(f"{ATLAS}/runs/{run}")["status"]
+        return found if found in ("succeeded", "failed", "cancelled") else ""
+
+    until(lambda: bool(ended()), 300, 2)
+    assert ended() == "succeeded"
+    return datetime.now(UTC)
+
+
+def asked(api: Api, sql: str) -> list[dict[str, Any]]:
+    got = api.post(f"{REPORT}/datasets/run", {"origin": "view", "query": sql})
+    names = [c["name"] for c in got["columns"]]
+    return [dict(zip(names, row, strict=True)) for row in got["rows"]]
 
 
 @dataclass
@@ -42,14 +72,15 @@ class Pipe:
     ops: Api
     db: Database
     cluster: Cluster
-    dataset: str
 
     def rows(self, query: str, **params: Any) -> list[dict[str, Any]]:
         return self.db.rows(DATABASE, query, **params)
 
     def batch(self, day: date, kind: str = "daily") -> str:
-        found = self.ops.get(f"{PROXY}/batches", kind=kind, limit=100)["data"]
-        return next(b["batch_uuid"] for b in found if b["biz_date"] == f"{day}")
+        return next(b["batch_uuid"] for b in self.batches(kind) if b["biz_date"] == f"{day}")
+
+    def batches(self, kind: str) -> list[dict[str, Any]]:
+        return self.ops.get(f"{PROXY}/batches", kind=kind, limit=100)["data"]
 
     def runs(self, batch: str) -> dict[str, dict[str, Any]]:
         return {r["title"]: r for r in self.ops.get(f"{PROXY}/batches/{batch}")["runs"]}
@@ -57,21 +88,22 @@ class Pipe:
     def run(self, run_uuid: str) -> dict[str, Any]:
         return self.ops.get(f"{PROXY}/runs/{run_uuid}")
 
+    def summed(self) -> Totals:
+        sums = ", ".join(f"SUM({column}) AS {column}" for column in TOTALS)
+        found = asked(
+            self.ops,
+            f"SELECT biz_date, {sums} FROM {EVERYONE}"
+            " WHERE biz_date >= DATE_SUB(CURDATE(), INTERVAL 60 DAY) GROUP BY biz_date",
+        )
+        return {
+            str(f["biz_date"])[:10]: tuple(round(float(f[c] or 0)) for c in TOTALS) for f in found
+        }
+
     def reported(self) -> Totals:
-        out: dict[str, list[int]] = {}
-        for column in TOTALS:
-            body = {"dataset": self.dataset, "expr": f"SUM({column})", "by": "biz_date"}
-            got = self.ops.post(f"{REPORT}/query/trial", body)
-            assert got["ok"], got
-            for day, value in got["groups"]:
-                out.setdefault(day, []).append(round(float(value or 0)))
-        return {day: tuple(values) for day, values in out.items()}
+        return {day: totals for day, totals in self.summed().items() if day < f"{today()}"}
 
     def calls(self, day: date) -> int:
-        body = {"dataset": self.dataset, "expr": "SUM(call_count)", "by": "biz_date"}
-        got = self.ops.post(f"{REPORT}/query/trial", body)
-        assert got["ok"], got
-        return dict(got["groups"]).get(f"{day}", 0)
+        return self.summed().get(f"{day}", (0,))[0]
 
     def counted(self, day: date) -> dict[str, tuple[int, ...]]:
         start = datetime(day.year, day.month, day.day, tzinfo=UTC) - BEIJING
@@ -133,9 +165,7 @@ class Pipe:
 
 @pytest.fixture
 def pipe(ops: Api, db: Database, cluster: Cluster) -> Pipe:
-    listed = ops.get(f"{REPORT}/datasets")["items"]
-    found = next(d for d in listed if d["table"] == "dws_model_usage_day")
-    return Pipe(ops, db, cluster, found["dataset_uuid"])
+    return Pipe(ops, db, cluster)
 
 
 def task(box: Locator, title: str) -> Locator:

@@ -1,7 +1,7 @@
 # 数据平台（dataplatform）
 
 每天凌晨把各业务系统前一天的数据搬进分析库 StarRocks，加工成主题表，发布成**各企业共用的数据视图**；报表平台、监控告警各用一个只读账号直接从分析库读，查的时候由查询组件
-`atlas_dataviews` 加上企业条件。只有平台方用，企业看不到它。
+`atlas_dataviews` 加上企业条件。写明要勤更新的视图，当天的数据每 5 分钟再更新一次。只有平台方用，企业看不到它。
 
 方案见 `agent-platform/doc/design/data-platform-design.html`，数据视图见 `data-views-design.html`，C4 图见 `c4-model/dataplatform/design-dataplatform.html`。
 
@@ -46,6 +46,7 @@ uv run python -m atlas_dataplatform worker     # 另开一个终端：执行器
 | 任务失败 | 任务详情里有原因和同步 Pod 的日志。修好以后点「重跑」，跑多少次结果都一样 |
 | 任务被判「卡住」停掉 | 一直没有新写入的行。业务库慢就把 `worker.stall_after_s` 调大 |
 | 检查没通过 | 详情里写了是哪条；这时报表看到的还是上一版，数不会错，只是旧 |
+| 当天的数不动了 | 运营中心「数据任务」顶上写着停在几点；类型选「当天更新」看最近一批停在哪个任务。系统参数 `schedule.live_every_s` 是 0 就是关掉了 |
 | 任务都在排队 | 执行器在不在：`kubectl -n atlas-system get pods -l app=atlas-dataplatform-worker` |
 | 企业看不到数据视图，或「没有权限」 | 表 `dp_view_registration` 里这家企业的行：`waiting` 是还没登记到用户中心，`error` 写着原因，每 5 分钟再试。用户中心里没登记应用 `dataplatform` 或数据编码 `DataView` 也会这样 |
 | 新加的视图选不到 | 定时任务 `dataplatform.publish-views` 的日志；没通过检查的视图服务起不来，线上还是上一版 |
@@ -65,6 +66,22 @@ uv run python -m atlas_dataplatform worker     # 另开一个终端：执行器
 
 任务之间的先后不用配：加工 SQL 里读了哪张表，就等哪张表。
 
+## 当天的数据怎么走
+
+视图写了 `every: minutes` 的表，和它要读的那些表，每 5 分钟开一批「当天更新」，走的还是上面几步，不同的是：
+
+| | 每天凌晨那批 | 当天更新 |
+|---|---|---|
+| 哪些表 | 全部 | 写明要勤更新的和它们的上游 |
+| 哪天 | 前一天 | 今天；凌晨那批还没做完时，前一天也一起更新 |
+| 小表 | 一律重搬 | 先比一眼业务库的指纹（行数和内容），没变就不搬，沿用上一版 |
+| 失败了 | 重试，还不行就告警 | 不重试，5 分钟后下一批自然会再做；停住超过 10 分钟才告警 |
+| 算不算对过账 | 算 | 不算；`data_freshness` 里 `reconciled` 是假 |
+
+- 一批没做完，不开下一批；凌晨那批开始时，同一天没跑的「当天更新」让路。
+- `data_freshness` 的 `data_until` 是这批开始的时刻：告警和报表把 SQL 里的「现在」「今天」换成它再查，所以不会把还没搬完的几分钟算成 0。
+- 「当天更新」的批次留 3 天就删，不能重跑。要改历史日期用补数。
+
 ## 加一张表
 
 **业务系统给一张新表**：在它的 `exports.py` 里加一个 `ExportView`。随服务迁移建视图，下一个批次自动建表、开始同步，数据
@@ -82,7 +99,7 @@ uv run python -m atlas_dataplatform worker     # 另开一个终端：执行器
 ```yaml
 view:
   kind: tenant        # tenant 企业视图，platform 平台视图
-  every: day          # 多久更新一次：day 或 minutes，不写是 day
+  every: day          # 多久更新一次：day 是每天凌晨，minutes 是当天的数据每 5 分钟更新，不写是 day
   about: 每天按模型、部门、人员、智能体合计 | Daily totals by model, department, person, and agent
 ```
 
@@ -119,6 +136,7 @@ view:
 | 键 | 默认 | 说明 |
 |---|---|---|
 | `schedule.open_at` | 02:00 | 每天几点开前一天的批次 |
+| `schedule.live_every_s` | 300 | 当天的数据隔几秒更新一批。0 = 关掉，只有每天凌晨那批 |
 | `worker.slots` | 4 | 一个执行器同时带几条任务 |
 | `worker.stall_after_s` | 1800 | 多久没有新写入的行就判为卡住、停掉重来。行数还在涨就不停 |
 | `sync.memory_mb` | 1024 | 一个同步 Pod 的内存 |

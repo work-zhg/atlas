@@ -153,7 +153,8 @@ async def test_retries_then_gives_up(queue: RunQueue) -> None:
     ],
 )
 def test_retry_policy(kind: FailureKind, copied: bool, again: bool) -> None:
-    assert (RetryPolicy.next(kind, 0, copied=copied) is not None) is again
+    assert (RetryPolicy.next(kind, 0, copied=copied, live=False) is not None) is again
+    assert RetryPolicy.next(kind, 0, copied=copied, live=True) is None, "白天的等下一轮"
 
 
 async def test_give_back_hands_over_at_once(queue: RunQueue) -> None:

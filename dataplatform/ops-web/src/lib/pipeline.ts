@@ -1,4 +1,4 @@
-import type { BatchKind, Layer, RunStatus } from "@atlas/api-types/dataplatform";
+import type { BatchKind, Every, Layer, RunStatus, ViewKind } from "@atlas/api-types/dataplatform";
 import { PAGE_SIZE } from "@atlas/ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
@@ -20,6 +20,10 @@ export type {
 } from "@atlas/api-types/dataplatform";
 
 export const LAYER: Record<Layer, string> = { ods: t("layer.raw"), dim: t("layer.dimension"), dwd: t("layer.detail"), dws: t("layer.summary") };
+
+export const BATCH_KIND: Record<BatchKind, string> = { daily: t("run.daily"), backfill: t("run.backfill"), live: t("run.live") };
+export const VIEW: Record<ViewKind, string> = { tenant: t("table.forOrgs"), platform: t("table.forPlatform") };
+export const EVERY: Record<Every, string> = { day: t("table.daily"), minutes: t("table.minutes") };
 
 const LIVE_MS = 5_000;
 const at = (page: number) => ({ limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE });

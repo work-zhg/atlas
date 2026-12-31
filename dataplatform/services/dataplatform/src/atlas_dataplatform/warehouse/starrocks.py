@@ -7,8 +7,9 @@ from decimal import Decimal
 from uuid import UUID
 
 from .client import WarehouseClient, literal
-from .layout import TableLayout
+from .layout import FRESHNESS_COLUMNS, FRESHNESS_TABLE, TableLayout
 from .model import (
+    ColumnSpec,
     LoadState,
     LoadStatus,
     Slice,
@@ -42,16 +43,25 @@ class StarRocksWarehouse:
         await self._db.aclose()
 
     async def ensure(self, table: TableSpec) -> None:
-        role = table.zone.owner
-        await self._db.execute(role, TableLayout.create_sql(table))
+        await self._build(table.zone, table.name, TableLayout.create_sql(table), table.columns)
+
+    async def ensure_freshness(self) -> None:
+        await self._build(
+            Zone.MODELED, FRESHNESS_TABLE, TableLayout.freshness_sql(), FRESHNESS_COLUMNS
+        )
+
+    async def _build(
+        self, zone: Zone, name: str, create_sql: str, columns: Sequence[ColumnSpec]
+    ) -> None:
+        role, ref = zone.owner, f"`{zone.value}`.`{identifier(name)}`"
+        await self._db.execute(role, create_sql)
         rows = await self._db.query(
             role,
             "SELECT COLUMN_NAME AS name FROM information_schema.columns "
-            f"WHERE TABLE_SCHEMA = '{table.zone.value}' "
-            f"AND TABLE_NAME = '{identifier(table.name)}'",
+            f"WHERE TABLE_SCHEMA = '{zone.value}' AND TABLE_NAME = '{identifier(name)}'",
         )
         have = {r["name"] for r in rows}
-        extra = [c for c in table.columns if c.name not in have]
+        extra = [c for c in columns if c.name not in have]
         if not extra:
             return
         adds = ", ".join(
@@ -59,9 +69,9 @@ class StarRocksWarehouse:
             for c in extra
         )
         try:
-            await self._db.execute(role, f"ALTER TABLE {table.ref} {adds}")
+            await self._db.execute(role, f"ALTER TABLE {ref} {adds}")
         except WarehouseError:
-            again = await self._db.query(role, f"DESC {table.ref}")
+            again = await self._db.query(role, f"DESC {ref}")
             if not {c.name for c in extra} <= {r["Field"] for r in again}:
                 raise
 

@@ -4,6 +4,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from uuid import UUID
 
+from atlas_dataviews import Every
+
 from .model import ReadMode, TableInfo, TaskKind
 
 __all__ = ["CatalogProblem", "TaskDef", "TaskGraph"]
@@ -56,6 +58,16 @@ class TaskGraph:
                     found.add(d)
                     todo.append(d)
         return found - start
+
+    def live(self) -> list[TaskDef]:
+        todo = [t for t in self.tasks.values() if t.table.every is Every.MINUTES]
+        found: dict[UUID, TaskDef] = {}
+        while todo:
+            task = todo.pop()
+            if task.task_uuid not in found:
+                found[task.task_uuid] = task
+                todo += [self.tasks[u] for u in task.upstreams]
+        return [t for u, t in self.tasks.items() if u in found]
 
     def assert_acyclic(self) -> None:
         left = {u: set(t.upstreams) for u, t in self.tasks.items()}

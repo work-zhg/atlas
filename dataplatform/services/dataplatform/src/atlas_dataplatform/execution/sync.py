@@ -9,10 +9,10 @@ from uuid import UUID
 from atlas_kube import KubeError
 
 from ..calendar import BizCalendar
-from ..catalog import CatalogService, ReadMode, SourceSpec, TaskDef
+from ..catalog import CatalogService, ReadMode, SourceMark, SourceSpec, TaskDef
 from ..catalog.reader import scope
 from ..i18n import t
-from ..release import Filled, ReleaseService
+from ..release import Filled, Release, ReleaseService
 from ..runs import FailureKind, PriorAttempt, RunQueue
 from ..warehouse import Slice, Warehouse, WarehouseAccount
 from .executor import TaskFailure, Work
@@ -79,7 +79,8 @@ class SyncExecutor:
             await self._drop(name)
             return None
         source = await self._source(work.task)
-        return await self._wait(work, source, name, prior.rows_read, (), self._borrowing(work))
+        before = SourceMark(prior.rows_read)
+        return await self._wait(work, source, name, before, (), self._borrowing(work))
 
     async def fill(self, work: Work) -> Filled:
         mode = work.task.read_mode
@@ -91,6 +92,7 @@ class SyncExecutor:
                 await self._releases.snapshot_days(work.task.table), work.lease.biz_date
             )
             if have is not None:
+                await self._releases.stage(work.staging)
                 return await self._copy(work, have)
         source = await self._source(work.task)
         change = await self._catalog.schema_change(work.task, source)
@@ -104,11 +106,16 @@ class SyncExecutor:
                     change=change.describe(),
                 ),
             )
-        before = await self._count(work, source)
+        before = await self._mark(work, source)
+        if work.lease.live and (same := await self._released(work, before)):
+            return Filled(
+                source_rows=(before.rows, before.rows), source_mark=str(before), kept=same
+            )
+        await self._releases.stage(work.staging)
         name = f"dp-sync-{work.lease.run_uuid.hex}-a{work.lease.attempt_no}"
-        await self._queue.note(work.lease, external_ref=name, rows_read=before)
-        if before == 0:
-            return self._filled(work, 0, 0, borrowed)
+        await self._queue.note(work.lease, external_ref=name, rows_read=before.rows)
+        if before.rows == 0:
+            return self._filled(work, before, before, borrowed)
         spec = await self._spec(work, source)
         await self._launch(name, spec)
         return await self._wait(work, source, name, before, spec.secrets, borrowed)
@@ -122,10 +129,15 @@ class SyncExecutor:
         assert task.source_uuid is not None
         return await self._catalog.source_spec(task.source_uuid)
 
-    async def _count(self, work: Work, source: SourceSpec) -> int:
+    async def _released(self, work: Work, mark: SourceMark) -> Release | None:
+        return await self._releases.same_as_released(
+            work.task.table, work.lease.biz_date, str(mark)
+        )
+
+    async def _mark(self, work: Work, source: SourceSpec) -> SourceMark:
         start, end = self._calendar.range(work.lease.biz_date)
         assert work.task.export_view is not None
-        return await self._catalog.reader.count(
+        return await self._catalog.reader.mark(
             source,
             work.task.export_view,
             time_column=work.task.time_column,
@@ -150,11 +162,12 @@ class SyncExecutor:
         )
 
     @staticmethod
-    def _filled(work: Work, before: int, after: int, borrowed: date | None) -> Filled:
+    def _filled(work: Work, before: SourceMark, after: SourceMark, borrowed: date | None) -> Filled:
         return Filled(
-            source_rows=(before, after),
+            source_rows=(before.rows, after.rows),
             append_only=work.task.read_mode is ReadMode.APPEND,
             borrowed_from=borrowed,
+            source_mark=str(after) if after == before else None,
         )
 
     async def _launch(self, name: str, spec: SyncJobSpec) -> None:
@@ -181,7 +194,7 @@ class SyncExecutor:
         work: Work,
         source: SourceSpec,
         name: str,
-        before: int,
+        before: SourceMark,
         secrets: tuple[str, ...],
         borrowed: date | None = None,
     ) -> Filled:
@@ -209,7 +222,7 @@ class SyncExecutor:
                 raise
             await asyncio.sleep(self._poll)
         await self._drop(name)
-        return self._filled(work, before, await self._count(work, source), borrowed)
+        return self._filled(work, before, await self._mark(work, source), borrowed)
 
     async def _copy(self, work: Work, have: date) -> Filled:
         table, staging = work.task.table, work.staging

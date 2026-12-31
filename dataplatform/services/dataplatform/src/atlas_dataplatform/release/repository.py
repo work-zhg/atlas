@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from datetime import date
+from datetime import date, datetime
 from uuid import UUID
 
 from atlas_base import dump_text, utcnow, uuid7
@@ -27,12 +27,18 @@ class ReleaseRepository:
         run_uuid: UUID,
         rows: int,
         borrowed_from: date | None,
+        data_until: datetime,
+        settled: bool,
+        source_mark: str | None,
     ) -> None:
         now = utcnow()
         values = {
             "run_uuid": run_uuid,
             "rows": rows,
             "borrowed_from": borrowed_from,
+            "data_until": data_until,
+            "settled": settled,
+            "source_mark": source_mark,
             "released_at": now,
             "updated_at": now,
         }
@@ -123,14 +129,14 @@ class ReleaseRepository:
         )
 
     async def released_on(
-        self, table_uuids: Iterable[UUID], first: date, last: date
+        self, table_uuids: Iterable[UUID], first: date, last: date, *, settled: bool
     ) -> set[tuple[UUID, date]]:
-        rows = await self.session.execute(
-            select(Release.table_uuid, Release.biz_date).where(
-                Release.table_uuid.in_(list(table_uuids)), Release.biz_date.between(first, last)
-            )
+        stmt = select(Release.table_uuid, Release.biz_date).where(
+            Release.table_uuid.in_(list(table_uuids)), Release.biz_date.between(first, last)
         )
-        return {(t, d) for t, d in rows}
+        if settled:
+            stmt = stmt.where(Release.settled)
+        return {(t, d) for t, d in await self.session.execute(stmt)}
 
     async def ever_released(self, table_uuids: Iterable[UUID]) -> set[UUID]:
         return set(
@@ -141,11 +147,12 @@ class ReleaseRepository:
             )
         )
 
-    async def latest_complete(self, table_uuids: Sequence[UUID]) -> date | None:
+    async def latest_complete(self, table_uuids: Sequence[UUID], *, settled: bool) -> date | None:
+        stmt = select(Release.biz_date).where(Release.table_uuid.in_(table_uuids))
+        if settled:
+            stmt = stmt.where(Release.settled)
         return await self.session.scalar(
-            select(Release.biz_date)
-            .where(Release.table_uuid.in_(table_uuids))
-            .group_by(Release.biz_date)
+            stmt.group_by(Release.biz_date)
             .having(func.count() == len(table_uuids))
             .order_by(Release.biz_date.desc())
             .limit(1)
@@ -156,6 +163,9 @@ class ReleaseRepository:
             select(Release).where(Release.table_uuid.in_(table_uuids), Release.biz_date == biz_date)
         )
         return {r.table_uuid: r for r in rows}
+
+    async def forget_results(self, run_uuids: Sequence[UUID]) -> None:
+        await self.session.execute(delete(CheckRecord).where(CheckRecord.run_uuid.in_(run_uuids)))
 
     async def forget(self, table_uuid: UUID, dates: Sequence[date]) -> None:
         await self.session.execute(

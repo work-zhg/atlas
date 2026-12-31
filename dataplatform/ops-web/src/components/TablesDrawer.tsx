@@ -6,7 +6,7 @@ import { Drawer, Tabs, Tag } from "antd";
 import { useState } from "react";
 
 import { t } from "@/i18n";
-import { LAYER, type Source, type TableRow, useSources, useTables } from "@/lib/pipeline";
+import { EVERY, LAYER, VIEW, type Source, type TableRow, useSources, useTables } from "@/lib/pipeline";
 
 export const SOURCE: Record<Source["status"], [string, string]> = {
   ok: [t("common.normal"), "success"],
@@ -49,9 +49,10 @@ function Tables() {
         pagination={LOCAL_PAGING}
         empty={kw ? t("table.noMatch") : t("table.none")}
         columns={[
-          { title: t("table.one"), minWidth: 240, render: (_, one) => <NameCell name={<span title={one.description}>{one.title}</span>} sub={one.code} mono tags={one.published && <Tag color="success">{t("table.forOrgs")}</Tag>} /> },
+          { title: t("table.one"), minWidth: 240, render: (_, one) => <NameCell name={<span title={one.description}>{one.title}</span>} sub={one.code} mono tags={one.view && <Tag color="success">{VIEW[one.view]}</Tag>} /> },
           { title: t("table.layer"), width: 80, render: (_, t) => LAYER[t.layer] },
           { title: t("table.upstream"), minWidth: 220, render: (_, one) => (one.upstreams.length ? one.upstreams.map(title).join(t("common.listSeparator")) : t("source.title")) },
+          { title: t("table.refresh"), width: 120, render: (_, t) => EVERY[t.every] },
           { title: t("table.dataDate"), width: 120, render: (_, t) => t.latest ?? "—" },
         ]}
       />

@@ -4,6 +4,7 @@ import socket
 from dataclasses import replace
 from datetime import date
 from typing import Any
+from uuid import uuid4
 
 import asyncpg
 import pytest
@@ -15,6 +16,7 @@ from atlas_dataplatform.catalog import (
     ReadMode,
     SourceError,
     SqlInspector,
+    TaskGraph,
     TaskKind,
     TransformFile,
     load_topics,
@@ -24,6 +26,7 @@ from atlas_dataplatform.catalog.model import Column
 from atlas_dataplatform.catalog.names import about, title_of, topic_title
 from atlas_dataplatform.catalog.policy import warehouse_type
 from atlas_dataplatform.errors import Invalid
+from atlas_dataviews import Every
 from business import VIEWS
 from fakes import beijing
 
@@ -124,6 +127,18 @@ def test_good_sql_and_upstreams() -> None:
 )
 def test_isolation_rules(sql: str, why: str) -> None:
     assert why in _problems(sql)
+
+
+async def test_live_tasks_include_every_upstream(world: Any) -> None:
+    graph = await world.dp.catalog.graph()
+    assert {t.code for t in graph.live()} == {t.code for t in graph.tasks.values()}
+    daily = [
+        replace(t, table=replace(t.table, every=Every.DAY)) if t.code != "dwd_model_call" else t
+        for t in graph.tasks.values()
+    ]
+    live = {t.code for t in TaskGraph(daily).live()}
+    assert not live & {"dws_model_usage_day", "dws_tenant_usage_day", "ods_tenant"}
+    assert live >= {"dwd_model_call", "dim_user", "ods_user", "ods_dept", "ods_model_call"}
 
 
 def test_types() -> None:
@@ -251,6 +266,12 @@ async def test_wrong_password_is_refused(world: Any) -> None:
         date(2026, 12, 22)
     )
     assert await reader.count(spec, "user", time_column=None, start=start, end=end) == 0
+    empty = await reader.mark(spec, "user", time_column=None, start=start, end=end)
+    world.business.add("person", tenant_uuid=uuid4(), user_uuid=uuid4(), user_name="小王")
+    one = await reader.mark(spec, "user", time_column=None, start=start, end=end)
+    assert (empty.rows, one.rows, str(one) != str(empty)) == (0, 1, True)
+    calls = await reader.mark(spec, "model_call", time_column="started_at", start=start, end=end)
+    assert (calls.digest, str(calls)) == (None, "0"), "只加不改的表，数行数就够"
     with pytest.raises(SourceError):
         await reader.count(spec, "person", time_column=None, start=start, end=end)
 

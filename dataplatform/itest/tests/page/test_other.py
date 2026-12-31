@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 from typing import Any
 
 import pytest
@@ -12,7 +12,7 @@ from atlas_itest.browser import PageProblems, Screens, button, choose, labelled,
 from atlas_itest.config import Config
 from atlas_itest.db import Database
 from atlas_itest.walk import Walk, quiet
-from conftest import BEIJING, DATABASE, PROXY, UI, USAGE, drawer, panel, shut, yesterday
+from conftest import DATABASE, PROXY, UI, USAGE, drawer, panel, shut, today, yesterday
 from playwright.sync_api import Page, expect
 
 Ui = Callable[..., Page]
@@ -73,7 +73,8 @@ def test_src_p01(ui: Ui, ops: Api, watch: Watch, screens: Screens) -> None:
     screens.take(page, "数据表")
     tables = ops.get(f"{PROXY}/tables")["data"]
     due = ops.get(f"{PROXY}/overview")["due"]
-    behind = {t["title"]: t["latest"] for t in tables if t["latest"] != due}
+    right = {"day": {due}, "minutes": {f"{today()}", due}}
+    behind = {t["title"]: t["latest"] for t in tables if t["latest"] not in right[t["every"]]}
     print(len(tables), "张表，应该到", due, "，没到的：", behind)
     undescribed = [t["title"] for t in tables if not t["description"]]
     box.get_by_placeholder("搜索数据表").fill("用量")
@@ -110,11 +111,10 @@ def test_bfl_p02(ui: Ui, ops: Api, db: Database, watch: Watch, screens: Screens)
     screens.take(page, "什么都不填")
     picker = form.locator(".ant-picker-range input").first
     picker.click()
-    today = (datetime.now(UTC) + BEIJING).date()
     cells = page.locator(".ant-picker-dropdown")
     cell = {
         name: cells.locator(f"td[title='{day:%Y-%m-%d}']").first
-        for name, day in (("今天", today), ("昨天", yesterday()))
+        for name, day in (("今天", today()), ("昨天", yesterday()))
     }
     expect(cell["今天"]).to_have_class(re.compile("ant-picker-cell-disabled"))
     screens.take(page, "今天不能选")

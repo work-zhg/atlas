@@ -4,6 +4,7 @@ description: 企业 × 日期 × 模型，只有合计，没有人和部门。�
 layer: dws
 view:
   kind: platform
+  every: minutes
   about: 每天按企业、模型合计 | Daily totals by organization and model
 primary_key: [tenant_uuid, biz_date, model]
 totals:

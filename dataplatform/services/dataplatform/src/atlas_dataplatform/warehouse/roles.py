@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from ..i18n import t
 from .accounts import FixedAccounts, WarehouseAccount
 from .client import WarehouseClient, literal
+from .layout import TableLayout
 from .model import (
     ReaderAccount,
     ReaderRole,
@@ -22,7 +23,6 @@ __all__ = ["ResourceGroups", "ViewReaders", "bootstrap", "join_nodes", "new_pass
 REPORT_GROUP = "rg_report"
 ALERT_GROUP = "rg_alert"
 PIPELINE_GROUP = "rg_pipeline"
-FRESHNESS_TABLE = "data_freshness"
 
 ACCOUNT_NAMES = {
     WarehouseRole.SYNC: "dp_sync",
@@ -184,15 +184,7 @@ async def bootstrap(
                 f"ALTER USER '{who.account}' IDENTIFIED BY {pwd}",
                 *_grants(role),
             ]
-        statements += [
-            f"CREATE TABLE IF NOT EXISTS `{Zone.MODELED.value}`.`{FRESHNESS_TABLE}` ("
-            "`table_name` VARCHAR(128) NOT NULL COMMENT '表名', "
-            "`table_title` VARCHAR(512) NULL COMMENT '表中文名', "
-            "`biz_date` DATE NULL COMMENT '数据日期', "
-            "`released_at` DATETIME NULL COMMENT '发布时间') "
-            "PRIMARY KEY(`table_name`) COMMENT '数据更新情况' "
-            "DISTRIBUTED BY HASH(`table_name`) BUCKETS 1",
-        ]
+        statements.append(TableLayout.freshness_sql())
         await client.execute(WarehouseRole.ADMIN, *statements)
         rules = await client.query(WarehouseRole.ADMIN, "SHOW SQLBLACKLIST")
         if _NO_FILES not in {str(v) for r in rules for v in r.values()}:

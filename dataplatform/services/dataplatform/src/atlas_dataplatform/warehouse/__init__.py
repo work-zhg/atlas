@@ -1,4 +1,5 @@
 from .accounts import AccountStore, FixedAccounts, WarehouseAccount
+from .layout import FRESHNESS_TABLE
 from .model import (
     ColumnSpec,
     LoadState,
@@ -25,6 +26,7 @@ from .ports import (
 from .starrocks import StarRocksWarehouse
 
 __all__ = [
+    "FRESHNESS_TABLE",
     "AccountStore",
     "ColumnSpec",
     "FixedAccounts",

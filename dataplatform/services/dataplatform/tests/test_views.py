@@ -62,7 +62,10 @@ async def test_views_are_published_with_their_catalog(world: World) -> None:
     assert list(platform) == [TOTALS, "data_freshness", "view_catalog"]
     assert f"IN ('{TOTALS}')" in platform["data_freshness"].select
     assert TOTALS not in "".join(v.select for v in views.values()), "企业视图库里不提平台视图"
-    assert {CALLS, USAGE, TOTALS} <= world.warehouse.ensured
+    assert {CALLS, USAGE, TOTALS, "data_freshness"} <= world.warehouse.ensured
+    fresh = views["data_freshness"].select
+    assert "COALESCE(`data_until`, CAST(DATE_ADD(`biz_date`, INTERVAL 1 DAY) AS DATETIME))" in fresh
+    assert "COALESCE(`settled`, TRUE)" in fresh, "升级以前写的那几行，两列是空的"
 
     assert await world.dp.views.publish() == [], "没变就不动"
     world.warehouse.databases["tenant_views"].pop()

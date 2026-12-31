@@ -12,7 +12,9 @@ _REPEATABLE = frozenset({FailureKind.TRANSIENT, FailureKind.STALLED})
 
 class RetryPolicy:
     @staticmethod
-    def next(kind: FailureKind, retries: int, *, copied: bool) -> timedelta | None:
+    def next(kind: FailureKind, retries: int, *, copied: bool, live: bool) -> timedelta | None:
+        if live:
+            return None
         if kind not in _REPEATABLE and not (kind is FailureKind.CHECK and copied):
             return None
         return _DELAYS[retries] if retries < len(_DELAYS) else None

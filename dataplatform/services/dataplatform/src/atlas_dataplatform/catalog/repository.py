@@ -5,6 +5,7 @@ from typing import Any
 from uuid import UUID
 
 from atlas_base import dump_text, utcnow, uuid7
+from atlas_dataviews import Every
 from sqlalchemy import delete, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -128,6 +129,7 @@ class CatalogRepository:
                 columns=tuple(by_table.get(t.table_uuid, ())),
                 retention_months=t.retention_months,
                 thin_after_days=t.thin_after_days,
+                every=Every(t.every),
             )
             for t in tables
         }
@@ -139,6 +141,7 @@ class CatalogRepository:
             "title": table.title,
             "description": table.description,
             "published": table.published,
+            "every": table.every.value,
             "span": table.span.value,
             "date_column": table.date_column,
             "primary_key": list(table.primary_key),

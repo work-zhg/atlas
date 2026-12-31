@@ -6,6 +6,7 @@ from typing import Annotated, Any, TypedDict
 from uuid import UUID
 
 from atlas_base import iso
+from atlas_dataviews import Every, ViewKind
 from atlas_opsapi import OperatorStamp
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field, StringConstraints
@@ -38,7 +39,10 @@ class BackfillIn(BaseModel):
 
 
 class TopicOut(TypedDict):
-    """一个主题：它的表今天该出到哪天、出了没有。"""
+    """一个主题：它的表定稿该到哪天、到了没有；当天的数更新到几点。
+
+    live_until 是当天的数截至什么时候，没有当天更新的表就是 null；live_behind 是停了太久。
+    """
 
     code: str
     title: str
@@ -47,6 +51,8 @@ class TopicOut(TypedDict):
     released_at: str | None
     behind: bool
     late: bool
+    live_until: str | None
+    live_behind: bool
 
 
 class OverviewOut(TypedDict):
@@ -131,7 +137,8 @@ class TableRow(TypedDict):
     title: str
     description: str
     layer: Layer
-    published: bool
+    view: ViewKind | None
+    every: Every
     latest: date | None
     upstreams: list[str]
 
@@ -208,19 +215,21 @@ class PipelineRoutes:
         add("/backfills", create, methods=["POST"], status_code=201)
 
     async def overview(self) -> OverviewOut:
-        """每个主题的数据到哪天、几点发布的、该不该着急；最近一个每日批次。"""
+        """每个主题定稿到哪天、几点发布的、该不该着急，当天的数截至几点；最近一个每日批次。"""
         dp = self._dp
         now = dp.clock()
         due = dp.calendar.due(now)
         tables = await dp.schedule.topic_tables()
-        batches, _ = await dp.schedule.batches(kind=BatchKind.DAILY, offset=0, limit=1)
+        batches, _ = await dp.schedule.batches(BatchKind.DAILY, offset=0, limit=1)
         deadlines = await dp.deadlines.of(due)
+        live = await dp.deadlines.live(now, tables)
         topics: list[TopicOut] = []
         # 逐个：主题只有几个
         for topic in await dp.catalog.topic_rows():
-            released = await dp.freshness.latest(tables.get(topic.code, []))
+            released = await dp.freshness.latest(tables.get(topic.code, []), settled=True)
             behind = released.biz_date is None or released.biz_date < due
             deadline = deadlines.get(topic.code)
+            today = live.get(topic.code)
             topics.append(
                 {
                     "code": topic.code,
@@ -230,6 +239,8 @@ class PipelineRoutes:
                     "released_at": iso(released.released_at),
                     "behind": behind,
                     "late": behind and deadline is not None and now >= deadline,
+                    "live_until": iso(today.data_until) if today else None,
+                    "live_behind": today is not None and today.behind is not None,
                 }
             )
         return {
@@ -242,7 +253,9 @@ class PipelineRoutes:
     async def batches(
         self, kind: BatchKind | None = None, limit: Limit = 20, offset: Offset = 0
     ) -> BatchesOut:
-        rows, total = await self._dp.schedule.batches(kind=kind, offset=offset, limit=limit)
+        """不写 kind 就只列每日同步和补数：当天更新的几分钟一批，混在一起会把它们冲走。"""
+        kinds = [kind] if kind else [BatchKind.DAILY, BatchKind.BACKFILL]
+        rows, total = await self._dp.schedule.batches(*kinds, offset=offset, limit=limit)
         return {"data": await self._batches_out(rows), "total": total}
 
     async def _batches_out(self, rows: list[Batch]) -> list[BatchOut]:
@@ -338,6 +351,8 @@ class PipelineRoutes:
         """有任务产出的全部表：几十张，补数据时要从里面选，一次给全。"""
         graph = await self._dp.catalog.graph()
         tasks = sorted(graph.tasks.values(), key=lambda t: t.code)
+        live = {t.task_uuid for t in graph.live()}
+        views = self._dp.views.views
         dates = await self._dp.releases.latest_dates([t.table for t in tasks])
         return {
             "data": [
@@ -346,7 +361,8 @@ class PipelineRoutes:
                     "title": title_of(t.table),
                     "description": about(t.table),
                     "layer": t.table.layer,
-                    "published": t.table.published,
+                    "view": views[t.code].kind if t.code in views else None,
+                    "every": Every.MINUTES if t.task_uuid in live else Every.DAY,
                     "latest": dates.get(t.table.table_uuid),
                     "upstreams": sorted(graph.tasks[u].code for u in t.upstreams),
                 }

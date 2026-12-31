@@ -6,6 +6,7 @@ from datetime import date
 from uuid import UUID
 
 from atlas_base import uuid7
+from atlas_dataviews import Every
 from atlas_kmsclient import KmsClient, KmsError
 
 from ..db.session import Sessions
@@ -247,6 +248,7 @@ def _table_of(f: TransformFile) -> TableInfo:
         columns=f.columns,
         retention_months=f.retention_months,
         thin_after_days=f.thin_after_days,
+        every=f.view.every if f.view else Every.DAY,
     )
 
 

@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：数据平台 - 每天凌晨的一个批次",
-  "description": "12-23 凌晨开「12-22 这一批」，从第一层同步到最后一张汇总表。调度和执行器互相不调用，只通过元数据库里的运行记录配合：一边放行，一边领取。一条同步、一条加工里面怎么走，见 dynamic-sync-run.html、dynamic-transform-publish.html。整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
+  "description": "12-23 凌晨开「12-22 这一批」，从第一层同步到最后一张汇总表。调度和执行器互相不调用，只通过元数据库里的运行记录配合：一边放行，一边领取。一条同步、一条加工里面怎么走，见 dynamic-sync-run.html、dynamic-transform-publish.html。白天每 5 分钟的那一轮见 dynamic-live-round.html。整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
   "boundaries": [
     {
       "id": "dp",
@@ -130,28 +130,28 @@
     {
       "from": "cat",
       "to": "sch",
-      "description": "返回 11 个任务和它们的上下游",
+      "description": "返回 14 个任务和它们的上下游",
       "details": {
         "items": [
           [
-            "同步（6 个，没有上游）",
+            "同步（7 个，没有上游）",
             "导出清单",
-            "ods_model_call · ods_api_key · ods_thread · ods_agent · ods_user · ods_dept"
+            "ods_model_call · ods_api_key · ods_thread · ods_agent · ods_user · ods_dept · ods_tenant"
           ],
           [
-            "维度（3 个）",
+            "维度（4 个）",
             "加工 SQL",
-            "dim_user ← 人员 + 部门；dim_thread ← 会话；dim_agent ← 智能体"
+            "dim_user ← 人员 + 部门；dim_thread ← 会话；dim_agent ← 智能体；dim_tenant ← 企业名单"
           ],
           [
             "明细（1 个）",
             "加工 SQL",
-            "dwd_model_call ← 调用记录 + Key + 三张维度表"
+            "dwd_model_call ← 调用记录 + Key + 人、会话、智能体三张维度表"
           ],
           [
-            "汇总（1 个）",
+            "汇总（2 个）",
             "加工 SQL",
-            "dws_model_usage_day ← dwd_model_call"
+            "dws_model_usage_day ← dwd_model_call；dws_tenant_usage_day ← dws_model_usage_day + dim_tenant"
           ]
         ]
       }
@@ -159,16 +159,16 @@
     {
       "from": "sch",
       "to": "meta",
-      "description": "一个事务里：建批次，建 11 条运行，记下谁等谁",
+      "description": "一个事务里：建批次，建 14 条运行，记下谁等谁；取消 12-22 还没跑的白天那一轮",
       "technology": "SQL",
       "details": {
-        "note": "一天只有一个每日批次由唯一约束保证：两个副本同时开，只有一个插得进去，另一个什么都不做。"
+        "note": "一天只有一个每日批次由唯一约束保证：两个副本同时开，只有一个插得进去，另一个什么都不做。白天的那一轮要是正在跑某张表，这一批的同一张表会等它跑完再跑，所以最后换上去的一定是这一批的。"
       }
     },
     {
       "from": "sch",
       "to": "meta",
-      "description": "放行：6 个同步没有上游，改成排队",
+      "description": "放行：7 个同步没有上游，改成排队",
       "technology": "SQL",
       "details": {
         "example": "UPDATE dp_run r SET status = 'queued'\n WHERE r.status = 'waiting'\n   AND NOT EXISTS (\n     SELECT 1 FROM dp_run_upstream u\n       JOIN dp_run p ON p.run_uuid = u.upstream_run_uuid\n      WHERE u.run_uuid = r.run_uuid\n        AND p.status <> 'succeeded');"
@@ -204,7 +204,7 @@
     {
       "from": "worker",
       "to": "dw",
-      "description": "算 dim_user、dim_thread、dim_agent",
+      "description": "算 dim_user、dim_thread、dim_agent、dim_tenant",
       "technology": "MySQL 协议（加工 SQL）"
     },
     {
@@ -234,16 +234,16 @@
     {
       "from": "worker",
       "to": "dw",
-      "description": "算 dws_model_usage_day",
+      "description": "算 dws_model_usage_day，再从它加总出 dws_tenant_usage_day",
       "technology": "MySQL 协议（加工 SQL）"
     },
     {
-      "from": "worker",
+      "from": "sch",
       "to": "dw",
-      "description": "主题的表都换完了，更新「数据更新情况」：到 12-22",
+      "description": "主题的表都换完了，更新「数据更新情况」：到 12-22，已定稿",
       "technology": "MySQL 协议",
       "details": {
-        "note": "数据视图是透过它看加工库的，所以这一刻所有企业同时看到 12-22 的数据。"
+        "note": "数据视图是透过它看加工库的，所以这一刻所有企业同时看到定稿的 12-22。"
       }
     },
     {

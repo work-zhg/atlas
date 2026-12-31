@@ -12,7 +12,7 @@ from .model import (
     TaskKind,
 )
 from .policy import ColumnPolicy, SchemaChange
-from .reader import ExportManifest, SourceError, SourceReader, SourceSpec
+from .reader import ExportManifest, SourceError, SourceMark, SourceReader, SourceSpec
 from .service import CatalogService
 
 __all__ = [
@@ -27,6 +27,7 @@ __all__ = [
     "ReadMode",
     "SchemaChange",
     "SourceError",
+    "SourceMark",
     "SourceReader",
     "SourceSpec",
     "SourceStatus",

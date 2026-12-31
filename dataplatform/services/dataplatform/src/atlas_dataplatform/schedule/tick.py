@@ -11,7 +11,7 @@ from ..release import FreshnessBoard
 from .deadline import DeadlineWatch
 from .service import ScheduleService
 
-__all__ = ["RecountJob", "ScheduleTick"]
+__all__ = ["LiveCleanup", "RecountJob", "ScheduleTick"]
 
 
 class ScheduleTick(Job):
@@ -33,13 +33,15 @@ class ScheduleTick(Job):
     async def execute(self, ctx: JobContext, params: NoParams) -> None:
         now = self._clock()
         await self._schedule.advance()
-        if await self._schedule.open_daily(now):
+        daily = await self._schedule.open_daily(now)
+        live = await self._schedule.open_live(now)
+        if daily or live:
             await self._schedule.advance()
         await self._deadlines.overdue(now)
-        tables = await self._schedule.topic_tables()
+        await self._deadlines.behind(now)
         # 逐个：主题只有几个；没变化时每个只查一次元数据库
-        for topic in tables.values():
-            await self._freshness.refresh(topic)
+        for tables in await self._schedule.freshness_groups():
+            await self._freshness.refresh(tables)
 
 
 class RecountJob(Job):
@@ -51,3 +53,15 @@ class RecountJob(Job):
 
     async def execute(self, ctx: JobContext, params: NoParams) -> None:
         await self._schedule.recount()
+
+
+class LiveCleanup(Job):
+    type = "dataplatform.live-cleanup"
+    description = t("job.liveCleanup")
+
+    def __init__(self, schedule: ScheduleService, clock: Callable[[], datetime] = utcnow) -> None:
+        self._schedule = schedule
+        self._clock = clock
+
+    async def execute(self, ctx: JobContext, params: NoParams) -> None:
+        await self._schedule.clean_live(self._clock())

@@ -115,6 +115,10 @@
         [
           "+",
           "finish(lease, rows) · fail(lease, error)"
+        ],
+        [
+          "+",
+          "cancel(batches) · forget(batches)"
         ]
       ],
       "responsibility": "运行的唯一入口。放行、领取都是一条 SQL 处理一批，不逐条循环。直接读写 dp_run、dp_run_upstream、dp_run_attempt；领取用 FOR UPDATE SKIP LOCKED：两个执行器同时来领，各拿各的，不会互相等。写结果都核对尝试号。"
@@ -148,6 +152,10 @@
         [
           "+",
           "failure: FailureKind?"
+        ],
+        [
+          "+",
+          "live: bool     # 白天的一轮"
         ]
       ],
       "methods": null,
@@ -190,7 +198,7 @@
           "next(kind, attempt_no) -> 几秒后 | 放弃"
         ]
       ],
-      "responsibility": "失败了还重不重试：连不上、超时，隔 1、5、15 分钟再试；账号不对、少了列、检查不过，不重试。"
+      "responsibility": "失败了还重不重试：连不上、超时，隔 1、5、15 分钟再试；账号不对、少了列、检查不过，不重试。白天的一轮一律不重试，等下一轮。"
     },
     {
       "id": "att",
@@ -419,6 +427,11 @@
           "name": "priority",
           "type": "integer",
           "description": "来自批次"
+        },
+        {
+          "name": "live",
+          "type": "boolean",
+          "description": "白天的一轮：失败了不重试，发布出来的不算定稿"
         },
         {
           "name": "source_uuid",

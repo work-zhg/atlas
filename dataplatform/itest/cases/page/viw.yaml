@@ -14,6 +14,7 @@
 - id: VIW-P02
   title: 平台视图只给平台企业
   p: P0
+  smoke: true
   kind: 反向
   goal: 含有各家企业用量的视图，企业那边连名称都看不到
   who: 平台管理员、甲管理员

@@ -145,7 +145,7 @@ async def test_total_mismatch_stops_the_transform(world: World) -> None:
     run = (await world.runs())["dwd_model_call"]
     assert (run.status, run.failure_kind) == ("failed", "check"), "加工再算也一样，不重试"
     assert "call_count 合计为 2，ods_model_call 为 1" in run.error
-    batches, _ = await world.dp.schedule.batches(kind=None, offset=0, limit=1)
+    batches, _ = await world.dp.schedule.batches(offset=0, limit=1)
     assert batches[0].status == "stuck"
 
 
@@ -435,7 +435,13 @@ async def test_fluctuation_warns_but_publishes(world: World) -> None:
     async with world.dp.sessions() as s, s.begin():
         for n in range(1, 5):
             await world.dp.releases.register(
-                s, table, D - timedelta(days=n), run_uuid=uuid4(), rows=1000, borrowed_from=None
+                s,
+                table,
+                D - timedelta(days=n),
+                run_uuid=uuid4(),
+                rows=1000,
+                borrowed_from=None,
+                data_until=beijing("2026-12-23 00:00"),
             )
     await world.drive()
     assert (await world.statuses())["ods_model_call"] is RunStatus.SUCCEEDED
@@ -454,7 +460,15 @@ async def test_sweep(world: World) -> None:
     old = date(2025, 10, 31)
     async with dp.sessions() as s, s.begin():
         for d in (old, date(2025, 11, 1)):
-            await dp.releases.register(s, table, d, run_uuid=uuid4(), rows=1, borrowed_from=None)
+            await dp.releases.register(
+                s,
+                table,
+                d,
+                run_uuid=uuid4(),
+                rows=1,
+                borrowed_from=None,
+                data_until=beijing("2025-11-02 00:00"),
+            )
             wh.live[table.code, f"p{d:%Y%m%d}"] = [{}]
     await _only(world, "ods_agent")
     (lease,) = await dp.queue.claim("w", 1)

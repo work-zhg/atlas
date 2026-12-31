@@ -24,7 +24,7 @@ from .i18n import t
 from .params import CONFIG_KEYS
 from .release import FreshnessBoard, ReleaseService, Retention
 from .runs import RunQueue
-from .schedule import DeadlineWatch, RecountJob, ScheduleService, ScheduleTick
+from .schedule import DeadlineWatch, LiveCleanup, RecountJob, ScheduleService, ScheduleTick
 from .settings import PlatformSettings
 from .views import (
     ClosedTenants,
@@ -52,6 +52,7 @@ __all__ = ["DataPlatform"]
 RECOUNT_EVERY_S = 300
 VIEWS_EVERY_S = 300
 SWEEP_EVERY_S = 3600
+LIVE_CLEANUP_EVERY_S = 3600
 WAREHOUSE_EVERY_S = 300
 
 
@@ -147,7 +148,9 @@ class DataPlatform:
             releases=releases,
             alerts=alerts,
             closed_tenants=closed.all,
+            live_every_s=lambda: settings.live_every_s,
         )
+        freshness = FreshnessBoard(sessions, warehouse, calendar)
         return cls(
             settings=settings,
             sessions=sessions,
@@ -162,7 +165,7 @@ class DataPlatform:
             catalog=catalog,
             queue=queue,
             releases=releases,
-            freshness=FreshnessBoard(sessions, warehouse),
+            freshness=freshness,
             closed=closed,
             views=ViewService(
                 sessions,
@@ -174,7 +177,16 @@ class DataPlatform:
             ),
             retired=RetiredOutlets(sessions, warehouse, clock),
             schedule=schedule,
-            deadlines=DeadlineWatch(sessions, catalog, schedule, releases, alerts, calendar),
+            deadlines=DeadlineWatch(
+                sessions,
+                catalog,
+                schedule,
+                releases,
+                freshness,
+                alerts,
+                calendar,
+                live_every_s=lambda: settings.live_every_s,
+            ),
             config=AppConfig(sessions, CONFIG_KEYS),
             jobs=JobScheduler(),
         )
@@ -214,6 +226,12 @@ class DataPlatform:
         self.jobs.register(
             RecountJob(self.schedule), scope="instance", every=RECOUNT_EVERY_S, jitter=60
         )
+        self.jobs.register(
+            LiveCleanup(self.schedule, self.clock),
+            scope="instance",
+            every=LIVE_CLEANUP_EVERY_S,
+            jitter=300,
+        )
         for job in (
             PublishViews(self.views),
             RegisterViews(self.views),
@@ -248,6 +266,7 @@ class DataPlatform:
             queue=self.queue,
             releases=self.releases,
             alerts=self.alerts,
+            calendar=self.calendar,
             executors={
                 TaskKind.SYNC: SyncExecutor(
                     catalog=self.catalog,
@@ -263,7 +282,7 @@ class DataPlatform:
                     poll_s=poll_s,
                 ),
                 TaskKind.TRANSFORM: TransformExecutor(
-                    self.catalog, self.warehouse, self.queue, poll_s=poll_s
+                    self.catalog, self.warehouse, self.queue, self.releases, poll_s=poll_s
                 ),
             },
             stall_after_s=lambda: s.stall_after_s,

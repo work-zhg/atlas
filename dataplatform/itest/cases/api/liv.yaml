@@ -1,0 +1,10 @@
+- id: LIV-A01
+  title: 重新执行当天更新的任务
+  p: P2
+  kind: 反向
+  goal: 几分钟后自己会再来一批，不让人插进去多跑一遍
+  who: 平台运营员
+  steps:
+    - POST /opscenter/api/systems/{system}/proxy/{path} 重新执行最近一批当天更新里的一个任务: 409 RUN_LIVE
+  data:
+    - dataplatform.dp_run 这个任务: {行数: 1, attempt_no: 不变}

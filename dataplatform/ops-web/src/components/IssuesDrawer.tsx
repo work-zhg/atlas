@@ -9,6 +9,7 @@ import { type PipelineAlert, useAlerts } from "@/lib/pipeline";
 
 const KIND: Record<PipelineAlert["kind"], [string, string]> = {
   late: [t("issue.notPublished"), "error"],
+  behind: [t("issue.behind"), "error"],
   stuck: [t("issue.taskFailed"), "error"],
   source: [t("issue.sourceDown"), "error"],
   fluctuation: [t("issue.volume"), "warning"],

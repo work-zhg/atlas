@@ -20,16 +20,21 @@ __all__ = [
     "Batch",
     "BatchKind",
     "BatchStatus",
+    "LiveRounds",
 ]
 
 
 class BatchKind(StrEnum):
     DAILY = "daily"
+    LIVE = "live"
     BACKFILL = "backfill"
 
     @property
     def priority(self) -> int:
-        return 100 if self is BatchKind.DAILY else 10
+        return _PRIORITY[self]
+
+
+_PRIORITY = {BatchKind.DAILY: 100, BatchKind.LIVE: 50, BatchKind.BACKFILL: 10}
 
 
 class BatchStatus(StrEnum):
@@ -54,11 +59,23 @@ class BackfillPlan:
     reason: str
 
 
+@dataclass(frozen=True)
+class LiveRounds:
+    last_opened_at: datetime
+    running: bool
+
+
 class Batch(Timestamps, Base):
     __tablename__ = "dp_batch"
     __table_args__ = (
         Index(
             "uk_dp_batch_daily", "biz_date", unique=True, postgresql_where=text("kind = 'daily'")
+        ),
+        Index(
+            "uk_dp_batch_live",
+            "biz_date",
+            unique=True,
+            postgresql_where=text("kind = 'live' AND status = 'running'"),
         ),
         Index("uk_dp_batch_backfill", "backfill_uuid", "biz_date", unique=True),
         Index("ix_dp_batch_status", "status"),

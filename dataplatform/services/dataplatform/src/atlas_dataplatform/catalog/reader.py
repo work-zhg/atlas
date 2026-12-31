@@ -15,7 +15,7 @@ from ..i18n import t
 from .model import Column
 from .policy import warehouse_type
 
-__all__ = ["ExportManifest", "SourceError", "SourceReader", "SourceSpec"]
+__all__ = ["ExportManifest", "SourceError", "SourceMark", "SourceReader", "SourceSpec"]
 
 CONNECT_TIMEOUT_S = 10
 COUNT_TIMEOUT_S = 600
@@ -45,6 +45,15 @@ class ExportManifest:
     on_missing: OnMissing
     columns: tuple[Column, ...]
     unsupported: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class SourceMark:
+    rows: int
+    digest: str | None = None
+
+    def __str__(self) -> str:
+        return f"{self.rows}" if self.digest is None else f"{self.rows}:{self.digest}"
 
 
 class SourceError(Exception):
@@ -178,3 +187,30 @@ class SourceReader:
                 timeout=COUNT_TIMEOUT_S,
             )
         return int(value)
+
+    async def mark(
+        self,
+        source: SourceSpec,
+        view: str,
+        *,
+        time_column: str | None,
+        start: datetime,
+        end: datetime,
+        closed: Sequence[UUID] = (),
+    ) -> SourceMark:
+        if time_column is not None:
+            return SourceMark(
+                await self.count(
+                    source, view, time_column=time_column, start=start, end=end, closed=closed
+                )
+            )
+        where = scope(None, start, end, closed)
+        async with _connect(source) as conn, asyncio.timeout(COUNT_TIMEOUT_S):
+            row = await conn.fetchrow(
+                "SELECT COUNT(*) AS total, "
+                "COALESCE(SUM(hashtextextended(v::text, 0)::numeric), 0)::text AS digest "
+                f"FROM {SCHEMA}.{quote(view)} AS v WHERE {where}",
+                timeout=COUNT_TIMEOUT_S,
+            )
+        assert row is not None
+        return SourceMark(int(row["total"]), row["digest"])

@@ -70,6 +70,9 @@ class FakeWarehouse:
     async def ensure(self, table: TableSpec) -> None:
         self.ensured.add(table.name)
 
+    async def ensure_freshness(self) -> None:
+        self.ensured.add("data_freshness")
+
     async def add_temp(self, staging: Staging) -> None:
         assert staging.table.name in self.ensured, "先建表，再开块"
         self.staged[staging.table.name] = {staging.name: (staging.biz_date, [])}

@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "容器图：数据平台",
-  "description": "企业再多也只有右边两个视图库。四个 StarRocks 库在同一套分析库里（4.1.7 以上，存算分离），加工、报表、告警用资源组分开算力。「实时同步」还没有实现，先画上。整体设计见 design-dataplatform.html，方案见 data-views-design.html",
+  "description": "企业再多也只有右边两个视图库。四个 StarRocks 库在同一套分析库里（4.1.7 以上，存算分离），加工、报表、告警用资源组分开算力。整体设计见 design-dataplatform.html，方案见 data-views-design.html",
   "system": "数据平台",
   "elements": [
     {
@@ -143,22 +143,10 @@
       "shape": "server",
       "name": "同步 Pod",
       "technology": "SeaTunnel，K8s 一次性 Pod",
-      "description": "一次同步起一个：读一张导出视图里一天的行，写进原始库的临时块，跑完就删。只连得到业务库和分析库。",
+      "description": "一次同步起一个，凌晨读前一天的，白天每 5 分钟读今天的，没变就不起：读一张导出视图里一天的行，写进原始库的临时块，跑完就删。只连得到业务库和分析库。",
       "at": [
         -0.75,
         2.65
-      ]
-    },
-    {
-      "id": "rt",
-      "kind": "container",
-      "shape": "server",
-      "name": "实时同步",
-      "technology": "SeaTunnel，常驻",
-      "description": "还没有实现。一直开着，跟着业务库的变更日志，把当天的行写进原始库的当天表。停了只影响当天的数，第二天凌晨重算一遍，以那一遍为准。",
-      "at": [
-        -0.75,
-        3.95
       ]
     },
     {
@@ -261,21 +249,9 @@
       "technology": "JDBC（只到导出视图）"
     },
     {
-      "from": "rt",
-      "to": "biz",
-      "description": "读变更日志",
-      "technology": "PostgreSQL 逻辑复制（专用账号）"
-    },
-    {
       "from": "pod",
       "to": "ods",
       "description": "写进临时块",
-      "technology": "Stream Load（HTTP，同步账号）"
-    },
-    {
-      "from": "rt",
-      "to": "ods",
-      "description": "写当天的行",
       "technology": "Stream Load（HTTP，同步账号）"
     },
     {

@@ -4,6 +4,7 @@ description: 企业 × 日期 × 部门 × 人 × 智能体 × 模型，一张�
 layer: dws
 view:
   kind: tenant
+  every: minutes
   about: 每天按模型、部门、人员、智能体合计 | Daily totals by model, department, person, and agent
 primary_key: [tenant_uuid, biz_date, model, dept_uuid, user_uuid, agent_uuid]
 totals:

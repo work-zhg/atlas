@@ -7,7 +7,7 @@ import { App, Checkbox, Descriptions, Drawer, Skeleton, Tag } from "antd";
 import { dateTime } from "@atlas/ops-ui";
 import { t } from "@/i18n";
 import { pipeline, useCan } from "@/lib/api";
-import { LAYER, useBatch, useRun, type Run } from "@/lib/pipeline";
+import { BATCH_KIND, LAYER, useBatch, useRun, type Run } from "@/lib/pipeline";
 
 import { BatchTag, RunTag, count, elapsed, failureText } from "./tags";
 
@@ -21,6 +21,7 @@ export function BatchDrawer({ id, onClose }: { id: string; onClose: () => void }
   const qc = useQueryClient();
   const { modal, message } = App.useApp();
   const batch = q.data?.batch_uuid === id ? q.data : undefined;
+  const live = batch?.kind === "live";
   const titles = new Map(batch?.runs.map((r) => [r.run_uuid, r]));
 
   const rerun = (run: Run) => {
@@ -56,7 +57,7 @@ export function BatchDrawer({ id, onClose }: { id: string; onClose: () => void }
       title={
         batch && (
           <div className="ops-row">
-            {batch.biz_date} {batch.kind === "daily" ? t("run.daily") : t("run.backfill")}
+            {batch.biz_date} {BATCH_KIND[batch.kind]}
             <BatchTag status={batch.status} />
           </div>
         )
@@ -80,7 +81,7 @@ export function BatchDrawer({ id, onClose }: { id: string; onClose: () => void }
             inset
             rowKey="run_uuid"
             dataSource={batch.runs}
-            expandable={{ expandedRowRender: (r) => <Attempts id={r.run_uuid} /> }}
+            expandable={{ expandedRowRender: (r) => <Attempts id={r.run_uuid} live={live} /> }}
             columns={[
               {
                 title: t("run.task"),
@@ -107,6 +108,7 @@ export function BatchDrawer({ id, onClose }: { id: string; onClose: () => void }
                 width: 100,
                 render: (_, r) =>
                   FINISHED.includes(r.status) &&
+                  !live &&
                   r.task !== null && (
                     <RowActions items={[{ key: "rerun", label: t("run.rerun"), primary: true, disabled: !can.write, hint: can.hint, onClick: () => rerun(r) }]} />
                   ),
@@ -119,7 +121,7 @@ export function BatchDrawer({ id, onClose }: { id: string; onClose: () => void }
   );
 }
 
-function Attempts({ id }: { id: string }) {
+function Attempts({ id, live }: { id: string; live: boolean }) {
   const { data: run, error, refetch } = useRun(id);
   if (error) return <ErrorBox error={error} onRetry={() => void refetch()} />;
   if (run?.run_uuid !== id) return <Skeleton active />;
@@ -147,6 +149,7 @@ function Attempts({ id }: { id: string }) {
             render: (_, a) => (
               <>
                 {a.outcome ? OUTCOME[a.outcome] : t("common.running")}
+                {live && a.outcome === "succeeded" && !!a.rows_read && a.rows_written === 0 && <div className="ops-sub">{t("run.unchanged")}</div>}
                 {a.borrowed_from && <div className="ops-sub">{t("run.borrowed", { date: a.borrowed_from })}</div>}
                 {a.error && a.error !== run.error && <div className="ops-sub">{a.error}</div>}
               </>

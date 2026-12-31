@@ -14,6 +14,7 @@ from atlas_dataplatform.views import ViewRegistration
 from atlas_opsapi import OperatorStamp, sign
 from atlas_tenancy import SystemReason, TenantScope
 from conftest import OPS_KEY
+from fakes import beijing
 from sqlalchemy import select, update
 from world import D, World
 
@@ -102,6 +103,24 @@ async def test_overview_and_batches(ops: Ops, world: World) -> None:
     assert missing["code"] == "BATCH_NOT_FOUND"
 
 
+async def test_overview_says_how_fresh_today_is(ops: Ops, world: World) -> None:
+    (topic,) = (await ops("GET", "/pipeline/overview"))["topics"]
+    assert (topic["live_until"], topic["live_behind"]) == (None, False)
+    world.clock.now = beijing("2026-12-23 10:00")
+    await world.dp.schedule.open_live(world.clock())
+    await world.drive()
+    world.clock.forward(minutes=11)
+    (topic,) = (await ops("GET", "/pipeline/overview"))["topics"]
+    assert (topic["live_until"], topic["live_behind"]) == ("2026-12-23T02:00:00+00:00", True)
+    assert (topic["biz_date"], topic["behind"]) == (None, True), "当天的不算定稿"
+    page = await ops("GET", "/pipeline/batches?kind=live")
+    assert [b["kind"] for b in page["data"]] == ["live"]
+    assert (await ops("GET", "/pipeline/batches"))["total"] == 0, "不说看哪种，就不列当天更新的"
+    (run, *_) = (await ops("GET", f"/pipeline/batches/{page['data'][0]['batch_uuid']}"))["runs"]
+    refused = await ops("POST", f"/pipeline/runs/{run['run_uuid']}/rerun", {}, status=409)
+    assert refused["code"] == "RUN_LIVE"
+
+
 async def test_retry_time_shows_only_while_waiting_for_it(ops: Ops, world: World) -> None:
     await world.dp.schedule.open_daily(world.clock())
     await world.dp.schedule.advance()
@@ -124,7 +143,11 @@ async def test_retry_time_shows_only_while_waiting_for_it(ops: Ops, world: World
 async def test_tables_sources_alerts(ops: Ops, world: World) -> None:
     tables = await ops("GET", "/pipeline/tables")
     dws = next(t for t in tables["data"] if t["code"] == "dws_model_usage_day")
-    assert (dws["published"], dws["upstreams"], dws["latest"]) == (True, ["dwd_model_call"], None)
+    assert (dws["view"], dws["every"]) == ("tenant", "minutes")
+    assert {t["every"] for t in tables["data"]} == {"minutes"}, "要勤更新的表，上游也跟着更新"
+    kinds = {t["code"]: t["view"] for t in tables["data"]}
+    assert (kinds["dws_tenant_usage_day"], kinds["ods_tenant"]) == ("platform", None)
+    assert (dws["upstreams"], dws["latest"]) == (["dwd_model_call"], None)
     ((source),) = (await ops("GET", "/pipeline/sources"))["data"]
     assert (source["code"], source["status"]) == ("modelgateway", "ok")
     text = json.dumps(source)

@@ -40,6 +40,8 @@ async def _finish(world: World, *codes: str) -> None:
                     run_uuid=lease.run_uuid,
                     rows=1,
                     borrowed_from=None,
+                    data_until=lease.opened_at,
+                    settled=not lease.live,
                 )
 
 
@@ -57,7 +59,7 @@ async def test_first_batch_waits_for_the_sources(sessions: Any, business: Busine
         await world.dp.catalog.register_source(business.spec)
         assert await s.open_daily(world.clock()) == D
         assert not [a for a in await _alerts(world) if a[0] != "source"]
-        batches, _ = await s.batches(kind=BatchKind.DAILY, offset=0, limit=1)
+        batches, _ = await s.batches(BatchKind.DAILY, offset=0, limit=1)
         async with world.dp.sessions() as session:
             standing = await world.dp.queue.standing(session, [batches[0].batch_uuid])
         assert standing[batches[0].batch_uuid].failed == 0
@@ -88,11 +90,11 @@ async def test_downstream_waits_for_every_upstream(world: World) -> None:
     assert st["ods_dept"] is RunStatus.FAILED
     assert st["dim_user"] is RunStatus.WAITING, "部门没好，人员维度不能拿昨天的部门去拼"
     assert {st["dim_agent"], st["dim_tenant"], st["dim_thread"]} == {RunStatus.QUEUED}
-    batches, _ = await s.batches(kind=None, offset=0, limit=1)
+    batches, _ = await s.batches(offset=0, limit=1)
     assert batches[0].status == "running"
     await _finish(world, "dim_agent", "dim_tenant", "dim_thread")
     await s.advance()
-    batches, _ = await s.batches(kind=None, offset=0, limit=1)
+    batches, _ = await s.batches(offset=0, limit=1)
     assert batches[0].status == "stuck"
     ((kind, message),) = await _alerts(world)
     assert kind == "stuck"
@@ -110,7 +112,7 @@ async def test_downstream_waits_for_every_upstream(world: World) -> None:
                   ["dws_tenant_usage_day"]):  # fmt: skip
         await _finish(world, *codes)
         await s.advance()
-    batches, _ = await s.batches(kind=None, offset=0, limit=1)
+    batches, _ = await s.batches(offset=0, limit=1)
     assert batches[0].status == "done"
 
 
@@ -118,7 +120,7 @@ async def test_duration_counts_from_the_last_rerun(world: World) -> None:
     s = world.dp.schedule
 
     async def batch() -> Batch:
-        return (await s.batches(kind=None, offset=0, limit=1))[0][0]
+        return (await s.batches(offset=0, limit=1))[0][0]
 
     await s.open_daily(world.clock())
     await s.advance()
@@ -191,7 +193,13 @@ async def _release_all(world: World, *days: date, codes: set[str] | None = None)
         for code, t in tables.items():
             for d in days if codes is None or code in codes else ():
                 await world.dp.releases.register(
-                    s, t, d, run_uuid=uuid4(), rows=1, borrowed_from=None
+                    s,
+                    t,
+                    d,
+                    run_uuid=uuid4(),
+                    rows=1,
+                    borrowed_from=None,
+                    data_until=world.dp.calendar.range(d)[1],
                 )
 
 
@@ -210,7 +218,7 @@ async def test_backfill_one_day_at_a_time(world: World) -> None:
     backfill, tasks = await s.backfill(plan, now=world.clock(), operator="甲")
     assert len(tasks) == 3
     await s.advance()
-    batches, total = await s.batches(kind=BatchKind.BACKFILL, offset=0, limit=10)
+    batches, total = await s.batches(BatchKind.BACKFILL, offset=0, limit=10)
     assert (total, batches[0].biz_date, batches[0].priority) == (1, first, 10)
     await s.open_daily(world.clock())
     await s.advance()
@@ -224,7 +232,7 @@ async def test_backfill_one_day_at_a_time(world: World) -> None:
     }  # fmt: skip
     await _only(world, b)
     await s.advance()
-    batches, total = await s.batches(kind=BatchKind.BACKFILL, offset=0, limit=10)
+    batches, total = await s.batches(BatchKind.BACKFILL, offset=0, limit=10)
     assert (total, batches[0].biz_date) == (2, first + timedelta(days=1)), "上一天好了才开下一天"
     await _only(world, batches[0].batch_uuid)
     await s.advance()
@@ -270,7 +278,7 @@ async def test_cancel_backfill(world: World) -> None:
     async with world.dp.sessions() as db, db.begin():
         await world.dp.queue.finish(db, leases[0], rows_read=0, rows_written=0)
     await s.advance()
-    batches, total = await s.batches(kind=None, offset=0, limit=10)
+    batches, total = await s.batches(offset=0, limit=10)
     assert (total, batches[0].status) == (1, "cancelled"), "后面的日期不再开"
     with pytest.raises(Conflict):
         await s.cancel(backfill.backfill_uuid)
@@ -281,7 +289,7 @@ async def test_recount_reruns_when_rows_arrived_later(world: World) -> None:
     world.business.call(beijing("2026-12-22 10:00"), tenant_uuid=T1, call_uuid=uuid4())
     await s.open_daily(world.clock())
     await s.advance()
-    first = (await s.batches(kind=None, offset=0, limit=1))[0][0].batch_uuid
+    first = (await s.batches(offset=0, limit=1))[0][0].batch_uuid
     await _only(world, first)
     await s.advance()
     world.warehouse.live["ods_model_call", "p20261222"] = [{"tenant_uuid": str(T1)}]
@@ -303,7 +311,7 @@ async def test_recount_ignores_closed_tenants_and_shrinking(world: World) -> Non
     world.business.call(beijing("2026-12-22 10:00"), tenant_uuid=gone, call_uuid=uuid4())
     await world.dp.closed.add(gone)
     await s.open_daily(world.clock())
-    first = (await s.batches(kind=None, offset=0, limit=1))[0][0].batch_uuid
+    first = (await s.batches(offset=0, limit=1))[0][0].batch_uuid
     await _only(world, first)
     await s.advance()
     await s.open_daily(beijing("2026-12-24 02:00"))
@@ -313,16 +321,19 @@ async def test_recount_ignores_closed_tenants_and_shrinking(world: World) -> Non
 async def test_freshness_moves_only_when_the_whole_topic_is_out(world: World) -> None:
     dp = world.dp
     tables = (await dp.schedule.topic_tables())["model_usage"]
+    assert await dp.schedule.freshness_groups() == [tables], "都是每几分钟更新的，算一组"
     assert {t.code for t in tables} == {
         "dwd_model_call", "dws_model_usage_day", "dws_tenant_usage_day",
     }  # fmt: skip
-    await _release_all(world, D, codes={"dwd_model_call", "dws_tenant_usage_day"})
+    await _release_all(world, D, codes={"dwd_model_call"})
     assert await dp.freshness.refresh(tables) is None
     assert world.warehouse.small == {}
-    await _release_all(world, D, codes={"dws_model_usage_day"})
+    await _release_all(world, D, codes={"dws_model_usage_day", "dws_tenant_usage_day"})
     assert await dp.freshness.refresh(tables) == D
     shown = world.warehouse.small["data_freshness"]
     assert shown["dws_model_usage_day"][1:3] == ("模型用量日汇总", "2026-12-22")
+    assert shown["dws_model_usage_day"][4:] == ("2026-12-23 00:00:00", 1)
+    assert shown["dws_tenant_usage_day"][4:] == ("2026-12-23 00:00:00", 1)
     world.warehouse.small.clear()
     await dp.freshness.refresh(tables)
     assert world.warehouse.small == {}, "没变化就不写"

@@ -312,7 +312,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description 每个主题的数据到哪天、几点发布的、该不该着急；最近一个每日批次。 */
+        /** @description 每个主题定稿到哪天、几点发布的、该不该着急，当天的数截至几点；最近一个每日批次。 */
         get: {
             parameters: {
                 query?: never;
@@ -348,6 +348,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description 不写 kind 就只列每日同步和补数：当天更新的几分钟一批，混在一起会把它们冲走。 */
         get: {
             parameters: {
                 query?: {
@@ -704,7 +705,7 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @enum {string} */
-        AlertKind: "late" | "stuck" | "fluctuation" | "source" | "recount";
+        AlertKind: "late" | "behind" | "stuck" | "fluctuation" | "source" | "recount";
         AlertRow: {
             /** Format: uuid */
             alert_uuid: string;
@@ -760,7 +761,7 @@ export interface components {
             total: number;
         };
         /** @enum {string} */
-        BatchKind: "daily" | "backfill";
+        BatchKind: "daily" | "live" | "backfill";
         BatchOut: {
             /** Format: uuid */
             batch_uuid: string;
@@ -836,6 +837,8 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        /** @enum {string} */
+        Every: "day" | "minutes";
         /**
          * @description 失败的种类：决定重不重试，也决定运维页面上怎么说。
          * @enum {string}
@@ -987,7 +990,8 @@ export interface components {
             title: string;
             description: string;
             layer: components["schemas"]["Layer"];
-            published: boolean;
+            view: components["schemas"]["ViewKind"] | null;
+            every: components["schemas"]["Every"];
             latest: string | null;
             upstreams: string[];
         };
@@ -1005,7 +1009,11 @@ export interface components {
             };
             remaining: boolean;
         };
-        /** @description 一个主题：它的表今天该出到哪天、出了没有。 */
+        /**
+         * @description 一个主题：它的表定稿该到哪天、到了没有；当天的数更新到几点。
+         *
+         *     live_until 是当天的数截至什么时候，没有当天更新的表就是 null；live_behind 是停了太久。
+         */
         TopicOut: {
             code: string;
             title: string;
@@ -1014,7 +1022,11 @@ export interface components {
             released_at: string | null;
             behind: boolean;
             late: boolean;
+            live_until: string | null;
+            live_behind: boolean;
         };
+        /** @enum {string} */
+        ViewKind: "tenant" | "platform";
     };
     responses: never;
     parameters: never;
@@ -1038,6 +1050,7 @@ export type BatchesOut = components['schemas']['BatchesOut'];
 export type CheckLevel = components['schemas']['CheckLevel'];
 export type ConfigOut = components['schemas']['ConfigOut'];
 export type ConfigRevisionOut = components['schemas']['ConfigRevisionOut'];
+export type Every = components['schemas']['Every'];
 export type FailureKind = components['schemas']['FailureKind'];
 export type InstanceJobOut = components['schemas']['InstanceJobOut'];
 export type InstanceOut = components['schemas']['InstanceOut'];
@@ -1063,5 +1076,6 @@ export type TablesOut = components['schemas']['TablesOut'];
 export type TenantCreatedOut = components['schemas']['TenantCreatedOut'];
 export type TenantPurgeOut = components['schemas']['TenantPurgeOut'];
 export type TopicOut = components['schemas']['TopicOut'];
+export type ViewKind = components['schemas']['ViewKind'];
 export type $defs = Record<string, never>;
 export type operations = Record<string, never>;

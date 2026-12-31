@@ -17,6 +17,7 @@ __all__ = ["Alert", "AlertKind"]
 
 class AlertKind(StrEnum):
     LATE = "late"
+    BEHIND = "behind"
     STUCK = "stuck"
     FLUCTUATION = "fluctuation"
     SOURCE = "source"

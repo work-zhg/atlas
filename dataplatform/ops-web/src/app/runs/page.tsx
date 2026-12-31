@@ -16,9 +16,7 @@ import { SOURCE, TablesDrawer } from "@/components/TablesDrawer";
 import { BatchTag, elapsed } from "@/components/tags";
 import { useStopBackfill } from "@/components/useStopBackfill";
 import { useCan } from "@/lib/api";
-import { type Batch, type BatchKind, useBatches, useOverview, useSources } from "@/lib/pipeline";
-
-const KIND: Record<BatchKind, string> = { daily: t("run.daily"), backfill: t("run.backfill") };
+import { BATCH_KIND, type Batch, type BatchKind, useBatches, useOverview, useSources } from "@/lib/pipeline";
 
 type Panel = "backfill" | "backfills" | "issues" | "tables" | "sources";
 
@@ -66,11 +64,11 @@ function DataJobs() {
         <Select
           allowClear
           aria-label={t("common.type")}
-          placeholder={t("common.allTypes")}
-          style={{ width: 130 }}
+          placeholder={t("run.dailyAndBackfill")}
+          style={{ width: 160 }}
           value={kind}
           onChange={setKind}
-          options={(["daily", "backfill"] as const).map((value) => ({ value, label: KIND[value] }))}
+          options={(["daily", "backfill", "live"] as const).map((value) => ({ value, label: BATCH_KIND[value] }))}
         />
       </ListToolbar>
       <DataTable<Batch>
@@ -84,7 +82,7 @@ function DataJobs() {
         empty={kind ? t("run.noMatch") : t("run.none")}
         columns={[
           { title: t("run.bizDate"), minWidth: 130, render: (_, b) => <b>{b.biz_date}</b> },
-          { title: t("common.type"), width: 120, render: (_, b) => KIND[b.kind] },
+          { title: t("common.type"), width: 120, render: (_, b) => BATCH_KIND[b.kind] },
           { title: t("common.status"), width: 120, render: (_, b) => <BatchTag status={b.status} /> },
           { title: t("run.progress"), width: 110, align: "right", render: (_, b) => `${b.succeeded} / ${b.total}` },
           { title: t("run.startedAt"), width: 190, render: (_, b) => dateTime(b.opened_at) },
@@ -133,6 +131,7 @@ function Issues({ onSources }: { onSources: () => void }) {
   const sources = useSources();
   const { data: systems } = useSystems();
   const late = overview.data?.topics.filter((t) => t.late) ?? [];
+  const stopped = overview.data?.topics.filter((t) => t.live_behind) ?? [];
   const broken = sources.data?.data.filter((s) => s.status !== "ok") ?? [];
   return (
     <>
@@ -144,6 +143,15 @@ function Issues({ onSources }: { onSources: () => void }) {
           showIcon
           style={{ marginBottom: 12 }}
           message={t("issue.late", { title: one.title, due: overview.data!.due, deadline: one.deadline })}
+        />
+      ))}
+      {stopped.map((one) => (
+        <Alert
+          key={`${one.code}-live`}
+          type="warning"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={t("issue.liveBehind", { title: one.title, time: dateTime(one.live_until) })}
         />
       ))}
       {broken.length > 0 && (

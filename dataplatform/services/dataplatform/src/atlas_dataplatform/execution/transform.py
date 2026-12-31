@@ -4,7 +4,7 @@ import asyncio
 
 from ..catalog import CatalogService
 from ..i18n import t
-from ..release import Filled
+from ..release import Filled, ReleaseService
 from ..runs import FailureKind, PriorAttempt, RunQueue
 from ..warehouse import LoadState, Warehouse, WarehouseError, WarehouseErrorKind, Zone
 from .executor import TaskFailure, Work
@@ -60,12 +60,14 @@ class TransformExecutor:
         catalog: CatalogService,
         warehouse: Warehouse,
         queue: RunQueue,
+        releases: ReleaseService,
         *,
         poll_s: float = POLL_S,
     ) -> None:
         self._catalog = catalog
         self._warehouse = warehouse
         self._queue = queue
+        self._releases = releases
         self._runner = StatementRunner(warehouse, poll_s=poll_s)
 
     async def takeover(self, work: Work, prior: PriorAttempt) -> Filled | None:
@@ -79,6 +81,7 @@ class TransformExecutor:
             select = self._catalog.render(code, work.lease.biz_date)
         except KeyError:
             raise TaskFailure(FailureKind.CONFIG, t("run.noDefinition", code=code)) from None
+        await self._releases.stage(work.staging)
         label = f"run_{work.lease.tag}"
         await self._queue.note(work.lease, external_ref=label)
         await self._runner.run(

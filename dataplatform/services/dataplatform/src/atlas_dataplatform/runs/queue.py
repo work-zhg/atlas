@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
 from atlas_base import dump_text, utcnow, uuid7
 from atlas_servicekit import affected
-from sqlalchemy import Result, and_, func, insert, or_, select, text, update
+from sqlalchemy import Result, and_, delete, func, insert, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -62,9 +62,11 @@ class RunQueue:
         biz_date: date,
         priority: int,
         runs: Sequence[NewRun],
+        live: bool = False,
+        now: datetime | None = None,
     ) -> None:
         ids = {r.task_uuid: uuid7() for r in runs}
-        now = utcnow()
+        now = now or utcnow()
         await session.execute(
             insert(TaskRun),
             [
@@ -79,6 +81,7 @@ class RunQueue:
                     "error_text": dump_text(r.broken),
                     "finished_at": now if r.broken else None,
                     "priority": priority,
+                    "live": live,
                     "source_uuid": r.source_uuid,
                     "created_at": now,
                     "updated_at": now,
@@ -180,6 +183,19 @@ class RunQueue:
         )
         return affected(result)
 
+    async def forget(self, session: AsyncSession, batch_uuids: Iterable[UUID]) -> list[UUID]:
+        runs = list(
+            await session.scalars(
+                delete(TaskRun)
+                .where(TaskRun.batch_uuid.in_(list(batch_uuids)))
+                .returning(TaskRun.run_uuid)
+            )
+        )
+        if runs:
+            await session.execute(delete(RunUpstream).where(RunUpstream.run_uuid.in_(runs)))
+            await session.execute(delete(RunAttempt).where(RunAttempt.run_uuid.in_(runs)))
+        return runs
+
     async def claim(self, worker: str, slots: int) -> list[Lease]:
         if slots <= 0:
             return []
@@ -237,6 +253,8 @@ class RunQueue:
                     biz_date=r.biz_date,
                     attempt_no=r.attempt_no,
                     owner=worker,
+                    opened_at=r.created_at,
+                    live=r.live,
                     prior=prior.get(r.run_uuid),
                 )
                 for r in picked
@@ -365,7 +383,7 @@ class RunQueue:
             run = await s.scalar(select(TaskRun).where(self._mine(lease)).with_for_update())
             if run is None:
                 raise LeaseLost
-            delay = self._policy.next(kind, run.retries, copied=copied)
+            delay = self._policy.next(kind, run.retries, copied=copied, live=run.live)
             run.lease_owner = run.lease_until = None
             run.failure_kind, run.problem = kind.value, error
             if delay is not None:

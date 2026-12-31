@@ -166,6 +166,21 @@ async def test_ensure_adds_new_columns(db: FakeStarRocks, warehouse: StarRocksWa
         await warehouse.ensure(wider)
 
 
+async def test_freshness_table_gets_the_new_columns(
+    db: FakeStarRocks, warehouse: StarRocksWarehouse
+) -> None:
+    old = ("table_name", "table_title", "biz_date", "released_at")
+    db.answers = {"information_schema.columns": _columns(*old)}
+    await warehouse.ensure_freshness()
+    create, _, alter = db.statements("dp_transform")
+    assert "PRIMARY KEY(`table_name`)" in create
+    assert alter == (
+        "ALTER TABLE `dw`.`data_freshness` "
+        "ADD COLUMN `data_until` DATETIME NULL COMMENT '数据截至，业务时区', "
+        "ADD COLUMN `settled` BOOLEAN NULL COMMENT '是否对过账'"
+    )
+
+
 async def test_new_staging_drops_the_older_attempts(
     db: FakeStarRocks, warehouse: StarRocksWarehouse
 ) -> None:

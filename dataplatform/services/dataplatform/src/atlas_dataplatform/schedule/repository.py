@@ -6,7 +6,7 @@ from uuid import UUID
 
 from atlas_base import utcnow, uuid7
 from atlas_servicekit import affected
-from sqlalchemy import case, func, insert, select, update
+from sqlalchemy import case, delete, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +17,7 @@ from .model import (
     Batch,
     BatchKind,
     BatchStatus,
+    LiveRounds,
 )
 
 __all__ = ["BatchRepository"]
@@ -60,6 +61,47 @@ class BatchRepository:
         return await self.session.scalar(
             select(Batch).where(Batch.kind == BatchKind.DAILY.value).order_by(Batch.id).limit(1)
         )
+
+    async def live_rounds(self, dates: Sequence[date]) -> dict[date, LiveRounds]:
+        rows = await self.session.execute(
+            select(
+                Batch.biz_date,
+                func.max(Batch.created_at),
+                func.count().filter(Batch.status == BatchStatus.RUNNING.value),
+            )
+            .where(Batch.kind == BatchKind.LIVE.value, Batch.biz_date.in_(dates))
+            .group_by(Batch.biz_date)
+        )
+        return {day: LiveRounds(last, running > 0) for day, last, running in rows}
+
+    async def first_live(self) -> Batch | None:
+        return await self.session.scalar(
+            select(Batch).where(Batch.kind == BatchKind.LIVE.value).order_by(Batch.id).limit(1)
+        )
+
+    async def running(self, kind: BatchKind, biz_date: date | None = None) -> list[UUID]:
+        stmt = select(Batch.batch_uuid).where(
+            Batch.kind == kind.value, Batch.status == BatchStatus.RUNNING.value
+        )
+        if biz_date is not None:
+            stmt = stmt.where(Batch.biz_date == biz_date)
+        return [*await self.session.scalars(stmt)]
+
+    async def old_live(self, before: datetime, limit: int) -> list[UUID]:
+        rows = await self.session.scalars(
+            select(Batch.batch_uuid)
+            .where(
+                Batch.kind == BatchKind.LIVE.value,
+                Batch.status != BatchStatus.RUNNING.value,
+                Batch.created_at < before,
+            )
+            .order_by(Batch.id)
+            .limit(limit)
+        )
+        return [*rows]
+
+    async def drop(self, batch_uuids: Sequence[UUID]) -> None:
+        await self.session.execute(delete(Batch).where(Batch.batch_uuid.in_(batch_uuids)))
 
     async def in_status(self, status: BatchStatus) -> list[Batch]:
         rows = await self.session.scalars(
@@ -114,9 +156,9 @@ class BatchRepository:
         return await self.session.scalar(stmt.with_for_update() if lock else stmt)
 
     async def page(
-        self, *, kind: BatchKind | None, offset: int, limit: int
+        self, kinds: Sequence[BatchKind], *, offset: int, limit: int
     ) -> tuple[list[Batch], int]:
-        where = [] if kind is None else [Batch.kind == kind.value]
+        where = [Batch.kind.in_([k.value for k in kinds])] if kinds else []
         total = await self.session.scalar(select(func.count()).select_from(Batch).where(*where))
         rows = await self.session.scalars(
             select(Batch)

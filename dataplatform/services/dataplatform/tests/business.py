@@ -93,7 +93,10 @@ TABLES: dict[str, dict[str, str]] = {
 }  # fmt: skip
 ACCOUNT, PASSWORD = "atlas_export_test", "reader-pw-1"
 
-_QUERY = re.compile(rf'SELECT (?P<cols>.+) FROM {SCHEMA}\."(?P<view>\w+)" WHERE (?P<where>.+)')
+_QUERY = re.compile(
+    rf'SELECT (?P<cols>.+) FROM {SCHEMA}\."(?P<view>\w+)"(?: AS v)? WHERE (?P<where>.+)'
+)
+_MARK = "COUNT(*) AS total, COALESCE(SUM(hashtextextended(v::text, 0)::numeric), 0)::text AS digest"
 _DAY = re.compile(r"""^"(\w+)" >= '([^']+)' AND "(\w+)" < '([^']+)'(?: AND )?""")
 _CLOSED = re.compile(r"^\(tenant_uuid IS NULL OR tenant_uuid NOT IN \(([^()]+)\)\)$")
 _AS = re.compile(r'^(?P<expr>.+) AS "(?P<name>\w+)"$')
@@ -142,6 +145,9 @@ class Business:
         rows = [r for r in map(_exported(view), self.tables[view.source]) if keep(r)]
         if m["cols"] == "COUNT(*)":
             return [{"count": len(rows)}]
+        if m["cols"] == _MARK:
+            digest = sum(hash(tuple(sorted((k, str(v)) for k, v in r.items()))) for r in rows)
+            return [{"total": len(rows), "digest": str(digest)}]
         cols = [_AS.fullmatch(c) for c in m["cols"].split(", ")]
         return [{c["name"]: _value(c["expr"], r) for c in cols if c} for r in rows]
 
@@ -210,6 +216,9 @@ class _Connection:
                 for c in v.columns
             ]
         raise NotImplementedError(sql)
+
+    async def fetchrow(self, sql: str, *, timeout: float) -> Row:
+        return self._b.select(sql)[0]
 
     async def fetchval(self, sql: str, *, timeout: float) -> int:
         return self._b.select(sql)[0]["count"]

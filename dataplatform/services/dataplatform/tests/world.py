@@ -64,7 +64,7 @@ class World:
 
     async def runs(self, batch_uuid: Any = None) -> dict[str, TaskRun]:
         if batch_uuid is None:
-            batches, _ = await self.dp.schedule.batches(kind=None, offset=0, limit=1)
+            batches, _ = await self.dp.schedule.batches(offset=0, limit=1)
             batch_uuid = batches[0].batch_uuid
         codes = {t.task_uuid: t.code for t in (await self.dp.catalog.graph()).tasks.values()}
         rows = (await self.dp.queue.of_batches([batch_uuid]))[batch_uuid]

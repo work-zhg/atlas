@@ -27,5 +27,12 @@ class BizCalendar:
         local = now.astimezone(self.timezone)
         return local.date() - _DAY * (1 if local.time() >= self.open_at else 2)
 
+    def live_dates(self, now: datetime) -> list[date]:
+        first, today = self.due(now) + _DAY, self.biz_date(now)
+        return [first + _DAY * n for n in range((today - first).days + 1)]
+
+    def data_until(self, biz_date: date, opened_at: datetime) -> datetime:
+        return min(opened_at, self.range(biz_date)[1])
+
     def deadline(self, biz_date: date, at: time) -> datetime:
         return self._local(biz_date + _DAY, at)
