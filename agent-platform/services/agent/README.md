@@ -42,14 +42,34 @@ make serve         # http://localhost:8000，改了代码自动重启
 
 | 看到什么 | 说明 |
 |---|---|
-| 没有这一行 | 没到该提醒的时候：等待不满 `reminder.wait_s`、运行不满 `reminder.min_run_s`、自己点了停止、对话是别的应用或聊天软件里建的 |
-| `skipped` + `seen` / `handled` / `off` | 本人看过了 / 已经处理了 / 在「个性化 › 通知」里关了这一类 |
+| 没有这一行 | 没到该提醒的时候：等待不满 `reminder.wait_s`、运行不满 `reminder.min_run_s`、自己点了停止、对话是别的应用、聊天软件或定时任务开的 |
+| `skipped` + `seen` / `handled` / `off` | 本人看过了 / 已经处理了 / 在「个性化 › 通知方式」里关了这一类 |
 | `skipped` + `no_bot` | 智能体和默认智能体都没有可用的机器人：到智能体编辑页选择，或在消息服务里检查凭据 |
 | `skipped` + `refused` / `expired` | 消息服务不收 / 一天内都没连上消息服务 |
 | `pending`，`attempts` 一直涨 | 消息服务连不上，查 `message.url` |
+| `pending`，`next_at` 在几小时以后 | 本人设了免打扰，时段结束再发 |
 | `sent` | 已经交给消息服务，到它的「消息记录」页看有没有送到 |
 
 消息里的链接用 `web.base_url` 拼，没填就不带链接。
+
+### 定时任务到点没跑、没收到通知
+
+到点、开跑、跟进都由 `agent.schedules` 做，发到渠道由 `agent.notifications` 做，都是每个副本每 5 秒一遍。按任务编号从前往后查三张表：
+
+| 看哪里 | 看到什么 | 说明 |
+|---|---|---|
+| `scheduled_task` | `next_at` 是空的 | 停着，原因在 `paused_because`：`owner` 本人停的、`once_done` 只跑一次、`agent_gone` 智能体用不了、`device_gone` 电脑解除绑定 |
+| | `next_at` 早就过了 | `agent.schedules` 没在跑 |
+| `scheduled_task_fire` | `skipped` | `busy` 上次还在跑、`waiting` 上次在等本人处理、`no_access` 本人没有权限（停用也是这个） |
+| | `not_started` | `device_offline` 电脑不在线、`bad_settings` 模型或执行方式不支持了、`system_busy` 一小时里一直没能开始，看日志 |
+| | `pending`，`attempts` 一直涨 | 开对话失败，在重试；按触发编号查日志 |
+| `notification` | 没有这一行 | 智能体没有用「通知我」，或这个标识说过了（`scheduled_task_told`）；连续失败只通知第一次 |
+| | `sent_at` 是空的 | 还在攒，这次运行停下来或结束时发 |
+| `notification_delivery` | 没有这一行 | 任务里没勾这个渠道，只有站内通知 |
+| | `skipped` / `merged` | 发之前本人已经看过或处理过 / 并进了免打扰结束后的汇总 |
+| | `failed` | `no_bot` 没有可用的机器人、`refused` 消息服务不收、`undelivered` 没送到本人（`problem` 里有原文）、`expired` 一天内没发出去 |
+
+最短间隔、每人最多启用几个、记录留多久是系统参数 `schedule.min_interval_minutes`、`schedule.max_enabled_per_user`、`schedule.keep_days`。
 
 ## 用户中心登记
 

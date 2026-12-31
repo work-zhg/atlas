@@ -29,6 +29,7 @@ import { MessageStream, type AttachedCard } from "./MessageStream";
 import { ModelPicker } from "./ModelPicker";
 import { ModePicker } from "./ModePicker";
 import { ConversationReadOnly } from "./readOnly";
+import { TaskDraftCard, type RenderTaskDraft } from "./taskDraft";
 import { useThreadStream } from "./useThreadStream";
 
 export interface ConversationStreamState {
@@ -57,6 +58,7 @@ export interface ThreadConversationProps {
   placeholder?: string;
   hideModePicker?: boolean;
   renderUserMessage?: (message: Message, text: string, runId: string | null) => ReactNode | undefined;
+  renderTaskDraft?: RenderTaskDraft;
 }
 
 function withAttachments(text: string, paths: string[]): string {
@@ -97,6 +99,7 @@ export function ThreadConversation({
   placeholder = t("chat.placeholder"),
   hideModePicker = false,
   renderUserMessage,
+  renderTaskDraft,
 }: ThreadConversationProps) {
   const threadQ = useThread(threadId);
   const messagesQ = useMessages(threadId);
@@ -243,6 +246,7 @@ export function ThreadConversation({
   return (
     <ConversationReadOnly.Provider value={readOnly}>
     <ChatContext.Provider value={refsHere}>
+    <TaskDraftCard.Provider value={renderTaskDraft}>
     <section className={`${styles.pane} ${styles.chat}`} aria-label={t("chat.title")}>
       {!hideHeader && (
       <header className={`${styles.paneHead} ${styles.chatHead}`}>
@@ -360,6 +364,7 @@ export function ThreadConversation({
         />
       )}
     </section>
+    </TaskDraftCard.Provider>
     </ChatContext.Provider>
     </ConversationReadOnly.Provider>
   );

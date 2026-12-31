@@ -157,6 +157,7 @@ CATALOG = ErrorCatalog(
         "INVALID_TEMPLATE": (422, "沙箱模板不对"),
         "BOT_TAKEN": (409, "机器人已被其他智能体使用"),
         "BOT_UNAVAILABLE": (409, "机器人不存在、已停用或不属于这个渠道"),
+        "INVALID_TASK_TIME": (400, "定时任务的运行时间不对或太频繁，见 message"),
         "MESSAGE_NOT_CONNECTED": (409, "没有接入消息服务"),
         "MESSAGE_REJECTED": (
             (400, 401, 403, 404, 409),
@@ -173,7 +174,9 @@ CATALOG = ErrorCatalog(
         "SSH_HOST_UNREACHABLE": (400, "连不上这台 SSH 主机"),
         "STREAMS_BUSY": (503, "看实时输出的连接太多，过几秒重试"),
         "TAKEOVER_UNAVAILABLE": (409, "现在不能接管浏览器"),
+        "TASK_STILL_RUNNING": (409, "定时任务的上一次运行还没有结束"),
         "THREAD_LOCKED": (409, "这个会话正在跑"),
+        "TOO_MANY_TASKS": (409, "启用的定时任务已经到上限"),
         "UC_ERROR": ((400, 403, 404, 409, 422), "用户中心拒绝了，见 message"),
         "UC_NOT_CONFIGURED": (503, "没有接入用户中心"),
         "UC_UNAVAILABLE": (503, "用户中心暂时不可用"),

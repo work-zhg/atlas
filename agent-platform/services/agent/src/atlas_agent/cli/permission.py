@@ -8,10 +8,17 @@ from dataclasses import dataclass, field
 from typing import Any, ClassVar, Protocol
 from uuid import UUID, uuid4
 
+from atlas_engine.contracts import tool_names
 from atlas_engine.contracts.approval import approval_id_for
 from atlas_engine.contracts.events import EventType
-from atlas_engine.contracts.tool_names import RENDER_CHART, REQUEST_TAKEOVER
-from atlas_engine.runtime import TakeoverAsk, TakeoverResult
+from atlas_engine.contracts.tool_names import (
+    ASK_USER_QUESTION,
+    NOTIFY_ME,
+    PROPOSE_TASK,
+    RENDER_CHART,
+    REQUEST_TAKEOVER,
+)
+from atlas_engine.runtime import AskUserQuestionInput, QuestionResult, TakeoverAsk, TakeoverResult
 from atlas_jsonrpc import current_request_id
 from pydantic import ValidationError
 
@@ -23,7 +30,9 @@ logger = logging.getLogger(__name__)
 
 Emit = Callable[[EventType, dict[str, Any]], None]
 
-_READ_ONLY_PLATFORM_TOOLS = frozenset({f"mcp__atlas__{RENDER_CHART}"})
+_READ_ONLY_PLATFORM_TOOLS = frozenset(
+    f"mcp__atlas__{name}" for name in (RENDER_CHART, NOTIFY_ME, PROPOSE_TASK, ASK_USER_QUESTION)
+)
 
 
 class ApprovalPort(Protocol):
@@ -53,6 +62,13 @@ class _Pending:
     withdrawn: asyncio.Event = field(default_factory=asyncio.Event)
     reason: str = ""
     waiting: bool = False
+
+
+@dataclass(frozen=True)
+class _Settled:
+    ids: dict[str, str | None]
+    outcome: dict[str, Any]
+    withdrawn: bool
 
 
 @dataclass(frozen=True)
@@ -229,43 +245,90 @@ class PermissionDesk:
 
     async def call_tool(self, params: dict[str, Any]) -> dict[str, Any]:
         name = str(params.get("name") or "")
-        if name != REQUEST_TAKEOVER:
-            return {"content": f"平台没有工具 {name}", "isError": True}
-        return await self._request_takeover(params)
-
-    async def _request_takeover(self, params: dict[str, Any]) -> dict[str, Any]:
         try:
-            ask = TakeoverAsk.parse(params.get("arguments"))
+            match name:
+                case tool_names.REQUEST_TAKEOVER:
+                    return await self._request_takeover(params)
+                case tool_names.ASK_USER_QUESTION:
+                    return await self._ask_user(params)
         except ValidationError as exc:
             reason = "；".join(str(e.get("msg")) for e in exc.errors()[:3])
             return {"content": f"参数不合法，请按说明修正后重新调用：{reason}", "isError": True}
+        return {"content": f"平台没有工具 {name}", "isError": True}
+
+    async def _request_takeover(self, params: dict[str, Any]) -> dict[str, Any]:
+        ask = TakeoverAsk.parse(params.get("arguments"))
+        settled = await self._put_to_user(
+            params,
+            tool=REQUEST_TAKEOVER,
+            args=ask.model_dump(),
+            kind="takeover",
+            source="browser",
+            reason=ask.reason,
+        )
+        if settled.withdrawn:
+            return {"content": "接管已失效", "isError": True}
+        text, error = TakeoverResult.of(settled.outcome)
+        told: dict[str, Any] = {**settled.ids, "decision": settled.outcome.get("status")}
+        if note := str(settled.outcome.get("feedback") or "").strip():
+            told["note"] = note
+        if isinstance(login := settled.outcome.get("login"), dict):
+            told["login"] = login
+        self._emit(EventType.TAKEOVER_SETTLED, told)
+        return {"content": text, "isError": error}
+
+    async def _ask_user(self, params: dict[str, Any]) -> dict[str, Any]:
+        ask = AskUserQuestionInput.model_validate(params.get("arguments") or {})
+        settled = await self._put_to_user(
+            params,
+            tool=ASK_USER_QUESTION,
+            args=ask.model_dump(),
+            kind="question",
+            source="ask_user",
+            reason=None,
+        )
+        outcome = "expired" if settled.withdrawn else settled.outcome
+        result = QuestionResult.of(ask.questions, outcome)
+        if result.answered is not None:
+            self._emit(EventType.QUESTION_ANSWERED, {**settled.ids, **result.answered})
+        return {"content": result.text, "isError": result.failed}
+
+    async def _put_to_user(
+        self,
+        params: dict[str, Any],
+        *,
+        tool: str,
+        args: dict[str, Any],
+        kind: str,
+        source: str,
+        reason: str | None,
+    ) -> _Settled:
         ask_id = current_request_id()
         call_id = str(params.get("callId") or "") or None
         approval_id = self._approval_ids.setdefault(ask_id, self._approval_id(call_id))
         pending = _Pending(approval_id, call_id)
         self._pending[ask_id] = pending
-        args = ask.model_dump()
+        ids = {"approval_id": approval_id, "tool_call_id": call_id}
         try:
             state = await self._approvals.check(
                 approval_id=approval_id,
-                tool_name=REQUEST_TAKEOVER,
+                tool_name=tool,
                 args=args,
                 tool_call_id=call_id,
-                kind="takeover",
-                source="browser",
-                reason=ask.reason,
+                kind=kind,
+                source=source,
+                reason=reason,
             )
             await self._sync_awaiting()
             if state == "pending":
                 self._announce(
                     {
-                        "approval_id": approval_id,
-                        "tool_name": REQUEST_TAKEOVER,
-                        "tool_call_id": call_id,
+                        **ids,
+                        "tool_name": tool,
                         "args": args,
-                        "reason": ask.reason,
-                        "approval_kind": "takeover",
-                        "source": "browser",
+                        "reason": reason,
+                        "approval_kind": kind,
+                        "source": source,
                         "accepts_feedback": True,
                     }
                 )
@@ -275,26 +338,13 @@ class PermissionDesk:
                 await self._sync_awaiting()
         finally:
             self._pending.pop(ask_id, None)
-        if state == "withdrawn":
-            return {"content": "接管已失效", "isError": True}
-        outcome = {"status": state}
+        outcome: dict[str, Any] = {"status": state}
         if state in ("approved", "rejected"):
             try:
                 outcome = await self._approvals.outcome(approval_id)
             except Exception:
-                logger.warning("取接管 %s 的结果失败", approval_id, exc_info=True)
-        text, error = TakeoverResult.of(outcome)
-        settled: dict[str, Any] = {
-            "approval_id": approval_id,
-            "tool_call_id": call_id,
-            "decision": outcome.get("status"),
-        }
-        if note := str(outcome.get("feedback") or "").strip():
-            settled["note"] = note
-        if isinstance(login := outcome.get("login"), dict):
-            settled["login"] = login
-        self._emit(EventType.TAKEOVER_SETTLED, settled)
-        return {"content": text, "isError": error}
+                logger.warning("取 %s 的结果失败", approval_id, exc_info=True)
+        return _Settled(ids, outcome, withdrawn=state == "withdrawn")
 
     def _announce(self, required: dict[str, Any]) -> None:
         if required["approval_id"] in self._announced:

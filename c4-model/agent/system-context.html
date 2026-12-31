@@ -43,7 +43,7 @@
         1.1
       ],
       "name": "Agent 平台",
-      "description": "智能体的配置、会话与执行：跑每一轮对话，实时推送模型、工具和子智能体的执行过程。"
+      "description": "智能体的配置、会话与执行：跑每一轮对话，实时推送模型、工具和子智能体的执行过程。到点自动跑（定时任务）。"
     },
     {
       "id": "teamflow",
@@ -125,7 +125,7 @@
       "kind": "system",
       "at": [
         0,
-        1.1
+        1.25
       ],
       "name": "OpenSandbox",
       "description": "开源沙箱平台，在集群里按需创建隔离的沙箱和 Pod。"
@@ -183,6 +183,17 @@
         -0.9
       ],
       "tag": "同级服务"
+    },
+    {
+      "id": "message",
+      "kind": "system",
+      "name": "消息服务",
+      "color": "#0284c7",
+      "description": "替智能体守着钉钉机器人的连接，认出说话的员工，收发消息。",
+      "at": [
+        -1,
+        0.7
+      ]
     }
   ],
   "relationships": [
@@ -267,6 +278,18 @@
       "from": "agent",
       "to": "coderepo",
       "description": "查代码仓库账号、为数字员工建账号、登记和删除 SSH 公钥"
+    },
+    {
+      "from": "agent",
+      "to": "message",
+      "description": "选用机器人，发回答和提醒",
+      "labelAt": 0.66
+    },
+    {
+      "from": "message",
+      "to": "agent",
+      "description": "投递员工说的话",
+      "labelAt": 0.62
     }
   ]
 }

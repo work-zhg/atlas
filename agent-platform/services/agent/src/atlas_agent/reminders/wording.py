@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from atlas_base import localize
 
@@ -8,7 +9,7 @@ from ..bots import Button
 from ..db.models import Agent, Approval, Run, Thread
 from ..i18n import t
 
-__all__ = ["Wording"]
+__all__ = ["Wait", "Wording"]
 
 _TITLE_MAX = 100
 _WHAT_MAX = 200
@@ -31,6 +32,28 @@ def _lasted(name: str, run: Run) -> str:
     return t("reminder.tookHoursMinutes", name=name, hours=hours, rest=rest)
 
 
+@dataclass(frozen=True)
+class Wait:
+    state: str
+    go: str
+    what: str
+
+    @classmethod
+    def of(cls, a: Approval) -> Wait:
+        match a.kind:
+            case "question":
+                what = str(a.args["questions"][0]["question"])
+                return cls(t("reminder.toAnswer"), t("reminder.answer"), what)
+            case "takeover":
+                what = a.grounds or t("reminder.browserTakeover")
+                return cls(t("reminder.toTakeOver"), t("reminder.takeOver"), what)
+            case "plan":
+                return cls(t("reminder.toApprove"), t("reminder.approve"), t("reminder.plan"))
+            case _:
+                what = a.grounds or t("reminder.wantsTool", tool_name=a.tool_name)
+                return cls(t("reminder.toApprove"), t("reminder.approve"), what)
+
+
 class Wording:
     def __init__(self, web_base_url: str, thread: Thread, agent: Agent) -> None:
         self._base = web_base_url.rstrip("/")
@@ -38,26 +61,13 @@ class Wording:
         self._agent = agent
 
     def waiting(self, pending: Sequence[Approval]) -> tuple[str, str, Button | None]:
-        first = pending[0]
-        match first.kind:
-            case "question":
-                state, go = t("reminder.toAnswer"), t("reminder.answer")
-                what = str(first.args["questions"][0]["question"])
-            case "takeover":
-                state, go, what = (
-                    t("reminder.toTakeOver"),
-                    t("reminder.takeOver"),
-                    first.grounds or t("reminder.browserTakeover"),
-                )
-            case "plan":
-                state, go, what = t("reminder.toApprove"), t("reminder.approve"), t("reminder.plan")
-            case _:
-                state, go = t("reminder.toApprove"), t("reminder.approve")
-                what = first.grounds or t("reminder.wantsTool", tool_name=first.tool_name)
-        lines = [t("reminder.waiting", agent_name=self._agent.name, what=_cut(what, _WHAT_MAX))]
+        wait = Wait.of(pending[0])
+        lines = [
+            t("reminder.waiting", agent_name=self._agent.name, what=_cut(wait.what, _WHAT_MAX))
+        ]
         if len(pending) > 1:
             lines.append(t("reminder.pending", count=len(pending)))
-        return self._title(state), "\n\n".join(map(localize, lines)), self._button(go)
+        return self._title(wait.state), "\n\n".join(map(localize, lines)), self._button(wait.go)
 
     def ended(self, run: Run) -> tuple[str, str, Button | None]:
         done = run.status == "succeeded"

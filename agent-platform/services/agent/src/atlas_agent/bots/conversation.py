@@ -10,14 +10,14 @@ from uuid import UUID
 
 from atlas_base import LOCALES, SOURCE_LOCALE, AppError, Text, localize, speaking, utcnow, uuid7
 from atlas_servicekit import Sessions
-from atlas_tenancy import TenantScope
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..approval import ApprovalService
 from ..auth.agent_access import AgentAccess
+from ..auth.owner import OwnerIdentity
 from ..auth.principal import Principal
-from ..auth.service import AuthService, language_of
+from ..auth.service import language_of
 from ..auth.uc import UCClient
 from ..db.models import Agent, AgentBot, Approval, BotConversation, BotInbox, Message, Run, Thread
 from ..db.session import fetch_one
@@ -25,7 +25,6 @@ from ..domain.run_executor import RunExecutor
 from ..errors import Conflict, ThreadLocked
 from ..i18n import t
 from ..memory import MemoryRuntime
-from ..outbound import CallIdentity, use_identity
 from ..redisx import get_redis_component, shared_events_redis, shared_notices, shared_redis
 from ..schemas.run import RunCreate
 from ..schemas.thread import ThreadCreate
@@ -305,11 +304,8 @@ class _Step:
         return thread is None or thread.status != "active" or thread.agent_uuid != agent.agent_uuid
 
     async def _principal(self, uid: UUID) -> Principal:
-        tenant = str(TenantScope.require())
-        use_identity(CallIdentity(uid, uid, tenant))
-        return await AuthService(self._session, self._o._settings, self._o._uc).resolve(
-            uid, uid, caller_app=SOURCE_APP, tenant_id=tenant
-        )
+        o = self._o
+        return await OwnerIdentity(self._session, o._settings, o._uc, caller_app=SOURCE_APP).of(uid)
 
     def _new_thread(self) -> None:
         c = self._c

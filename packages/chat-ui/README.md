@@ -36,6 +36,7 @@ import "@atlas/chat-ui/src/theme/tokens.css";
 ## 约定
 
 - `references/` 直接调那个系统的接口（Wiki 是 `/wiki/v1`），用使用者本人的登录，不经过 Atlas 后端，也不经过 `AtlasClientProvider`。
+- 定时任务的草稿卡片由宿主给：`ThreadConversation` 的 `renderTaskDraft` 拿到草稿、画出能点「创建」的卡片。不给的宿主（TeamFlow、手机 App）把这一步显示成普通的工具调用。
 - 没有页头的宿主（`hideHeader`）只显示改动，不显示目录、不收引用；要自己放入口的，`headerExtra` 写成函数，拿到入口再摆。
 - 以源码形式被消费：消费方 `next.config` 的 `transpilePackages` 含 `@atlas/chat-ui`。
 - 依赖在前端 workspace（仓库根 `pnpm-workspace.yaml`）里安装，React / antd / react-query 与消费方是同一实例（peerDependencies）。

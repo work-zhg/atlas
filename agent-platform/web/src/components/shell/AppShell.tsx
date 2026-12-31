@@ -12,10 +12,12 @@ import { logout as ucLogout } from "@atlas/web-core";
 import { t } from "@/i18n";
 import { useGwMe } from "@/api/mcp-gateway";
 import { useMgMe } from "@/api/model-gateway";
+import { useUnread } from "@/api/notifications";
 import { useSkMe } from "@/api/skill-app";
 import { openThreadSearch, ThreadHistory } from "@/features/chat/ThreadHistory";
 import { CredentialNav } from "@/features/credentials/CredentialNav";
-import { useMe } from "@/lib/session";
+import { Bell } from "@/features/notifications/Bell";
+import { can, useMe } from "@/lib/session";
 
 import { AppSwitcher, UserAvatar, ucProfileUrl, useLanguageMenu } from "@atlas/shell-ui";
 
@@ -35,7 +37,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { data: gw } = useGwMe();
   const { data: mg } = useMgMe();
   const languages = useLanguageMenu();
-  const access: Access = { me, sk, gw, mg };
+  const chats = can(me, "chat:use");
+  const { data: news } = useUnread(chats && !BARE(pathname));
+  const access: Access = { me, sk, gw, mg, tasksWaiting: news?.tasks_waiting };
 
   const inEditor = isEditorPath(pathname);
   const sider = useSider(MIN_KEY, inEditor);
@@ -112,6 +116,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           )}
         </nav>
         <div className={styles.topRight}>
+          {chats && <Bell unread={news?.unread ?? 0} className={styles.iconBtn} />}
           <AppSwitcher current="atlas" className={styles.iconBtn} />
           <Dropdown
             trigger={["click"]}
@@ -161,18 +166,26 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <span className={styles.label}>{t("common.newChat")}</span>
               </Link>
             )}
-            {items.map((it) => (
-              <Link
-                key={it.href}
-                href={it.href}
-                className={styles.item}
-                aria-current={it.match(pathname) ? "page" : undefined}
-                title={it.label}
-              >
-                <Icon name={it.icon} size={16} />
-                <span className={styles.label}>{it.label}</span>
-              </Link>
-            ))}
+            {items.map((it) => {
+              const badge = it.badge?.(access);
+              return (
+                <Link
+                  key={it.href}
+                  href={it.href}
+                  className={styles.item}
+                  aria-current={it.match(pathname) ? "page" : undefined}
+                  title={it.label}
+                >
+                  <Icon name={it.icon} size={16} />
+                  <span className={styles.label}>{it.label}</span>
+                  {!!badge && (
+                    <span className={styles.badge} aria-label={t("task.waitingCount", { count: badge })}>
+                      {badge}
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
           </div>
           {current === "ai" && !min && <ThreadHistory />}
           {current === "cred" && <CredentialNav />}

@@ -9,9 +9,15 @@ atlas.credential_slot
 atlas.device
 atlas.memory_user_setting
 atlas.message
+atlas.notification
+atlas.notification_delivery
+atlas.reminder_setting
 atlas.run
 atlas.run_event
 atlas.sandbox_execution
+atlas.scheduled_task
+atlas.scheduled_task_fire
+atlas.scheduled_task_told
 atlas.skill_usage_daily
 atlas.storage_usage
 atlas.thread

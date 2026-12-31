@@ -553,8 +553,8 @@ const CH = {
 const BIND = {
   site: { on: true, desc: '顶栏铃铛和通知页，总是开着', def: true },
   app: { on: true, desc: 'Xiaomi 14 · 已允许通知 · 最近登录 今天 09:12', def: true },
-  mail: { on: true, desc: 'zhoujx@techstz.com（来自用户中心）', def: false },
-  feishu: { on: true, desc: '群机器人「我的 Atlas 通知」· Webhook …a3f9 · 已开签名校验', def: true },
+  mail: { on: true, desc: 'shenlan@example.com（来自用户中心）', def: false },
+  feishu: { on: true, desc: '沈岚', def: true },
   wecom: { on: false },
   dingtalk: { on: false },
 };
@@ -709,7 +709,7 @@ const NOTIFS = [
   { id: 'n3', kind: 'result', task: 't1', day: '今天', at: '10:01', go: '#/ai/c/r1', items: [
       { title: '李四 · 米哈游 · 技术招聘', body: '「方便发一份最新的简历吗？」（09:57）', tip: '建议：直接发附件简历。' }],
     note: '王五 09:12 的消息已经提醒过，这次没再发', acts: [['打开这次运行', '#/ai/c/r1', '']],
-    ch: { site: 'ok', app: 'ok', feishu: 'fail' }, fail: '飞书返回 19021「签名校验失败」，重试 3 次后放弃。去「通知方式」里检查签名密钥' },
+    ch: { site: 'ok', app: 'ok', feishu: 'fail' }, fail: '机器人被停用，1 天内没能发出。请联系管理员' },
   { id: 'n4', kind: 'pending', task: 't1', day: '今天', at: '09:31', done: '你 09:52 已交还，这次运行接着跑完了', go: '#/ai/c/r3', title: 'BOSS 直聘要重新登录，请你接管浏览器',
     body: '登录页开在「大阪云主机」的浏览器里，接管后用短信验证码登录即可。登录好之前，到点的运行会跳过。', acts: [['查看这次运行', '#/ai/c/r3', '']], ch: { site: 'ok', app: 'ok', feishu: 'ok' } },
   { id: 'n5', kind: 'failed', task: 't1', day: '今天', at: '09:15', done: '09:30 那次已恢复正常', go: '#/ai/c/r1', title: '这次没完成：模型额度用完',
@@ -1281,9 +1281,9 @@ function channelsPage() {
     <h3 style="margin-bottom:4px">通知渠道</h3><div class="sm muted" style="margin-bottom:12px">绑定后可以在每个定时任务里选；勾了「新任务默认」的，新建任务时预先选上。</div>
     <div class="card">${Object.keys(CH).map((c) => { const b = BIND[c]; return `<div class="chcard">${chIcon(c, 34)}
       <div class="grow"><div class="row" style="gap:8px"><b style="font-weight:600">${CH[c].name}</b>${b.on ? '<span class="tag success">已绑定</span>' : '<span class="tag">未绑定</span>'}</div>
-        <div class="sm muted" style="margin-top:2px">${b.on ? esc(b.desc) : c === 'wecom' ? '企业微信群机器人：建一个只有自己的群，添加群机器人，把 Webhook 地址填进来' : '钉钉自定义机器人：建一个只有自己的群，添加机器人（加签），把 Webhook 和密钥填进来'}</div></div>
+        <div class="sm muted" style="margin-top:2px">${b.on ? esc(b.desc) : ''}</div></div>
       ${b.on && c !== 'site' ? `<label class="row xs muted" style="gap:6px;cursor:pointer" data-act="defCh" data-v="${c}">${cbx(b.def)}新任务默认</label>` : ''}
-      ${c === 'site' ? '<span class="xs muted">总是开着</span>' : c === 'mail' ? `<button class="btn sm" data-act="toast" data-msg="已发一封测试邮件到 zhoujx@techstz.com">发测试</button>` : c === 'app' ? `<button class="btn sm" data-act="toast" data-msg="已推送一条测试通知到 Xiaomi 14">发测试</button>` : b.on ? `<button class="btn sm" data-act="toast" data-msg="已发一条测试消息到飞书群「我的 Atlas 通知」">发测试</button><button class="ibtn sm" data-act="toast" data-msg="修改 / 解绑">${ic('more')}</button>` : `<button class="btn sm primary" data-act="bind" data-v="${c}">绑定</button>`}
+      ${c === 'site' ? '<span class="xs muted">总是开着</span>' : c === 'mail' ? `<button class="btn sm" data-act="toast" data-msg="已发一封测试邮件到 shenlan@example.com">发测试</button>` : c === 'app' ? `<button class="btn sm" data-act="toast" data-msg="已推送一条测试通知到 Xiaomi 14">发测试</button>` : b.on ? `<button class="btn sm" data-act="toast" data-msg="已由通用助手的机器人发一条测试消息到你的飞书">发测试</button><button class="ibtn sm" data-act="toast" data-msg="修改 / 解绑">${ic('more')}</button>` : `<button class="btn sm primary" data-act="bind" data-v="${c}">绑定</button>`}
     </div>`; }).join('')}</div>
     <h3 style="margin:26px 0 4px">免打扰</h3><div class="sm muted" style="margin-bottom:12px">免打扰期间只进站内通知，不推到手机和 IM；结束时推一条汇总。</div>
     <div class="card pad"><div class="row" style="gap:12px"><span class="switch on"></span><b style="font-weight:600">每天</b>
@@ -1300,15 +1300,15 @@ function mobilePage() {
   const lock = `<div class="phone"><div class="scr lock">
     <div class="lk-time">14:31</div><div class="lk-date">11月16日 星期一</div>
     <div class="push"><div class="ph"><span class="appic" style="background:#4f46e5">A</span>Atlas<span class="sp"></span>现在</div><b>BOSS 直聘新消息提醒 · 2 条</b><div>张三 · 字节跳动：周三下午方便电话聊聊吗？<br>王五 · 锐仕方达：AI 平台架构师的机会…</div></div>
-    <div class="push"><div class="ph"><span class="appic" style="background:#3370ff">飞</span>飞书<span class="sp"></span>现在</div><b>我的 Atlas 通知</b><div>Atlas 通知：BOSS 直聘新消息提醒 · 2 条</div></div>
+    <div class="push"><div class="ph"><span class="appic" style="background:#3370ff">飞</span>飞书<span class="sp"></span>现在</div><b>通用助手</b><div>BOSS 直聘新消息提醒 · 2 条</div></div>
     <div class="push"><div class="ph"><span class="appic" style="background:#4f46e5">A</span>Atlas<span class="sp"></span>14:03</div><b>BOSS 直聘起草回复 · 等你确认</b><div>起草了 3 条回复，点开直接确认</div></div>
   </div></div>`;
-  const feishu = `<div class="phone"><div class="scr"><div class="mhead">${ic('left')}我的 Atlas 通知<span class="xs muted" style="font-weight:400">（2）</span></div><div class="mbody">
+  const feishu = `<div class="phone"><div class="scr"><div class="mhead">${ic('left')}通用助手</div><div class="mbody">
     <div class="fsmsg"><span class="appic" style="width:30px;height:30px;border-radius:8px;background:#4f46e5;font-size:13px">A</span><div class="fscard">
       <div class="fh">BOSS 直聘新消息提醒 · 14:30</div>
       <div class="fb">${n1.items.map((i) => `<div class="it"><b>${esc(i.title)}</b><br>${esc(i.body)}<br><span style="color:var(--ink-3)">${esc(i.tip)}</span></div>`).join('')}</div>
       <div class="fbtn"><span>打开这次运行</span><span>让它帮我回复</span></div></div></div>
-    <div class="xs muted" style="text-align:center">群机器人消息的按钮是链接，点开回 Atlas 网页处理</div>
+    <div class="xs muted" style="text-align:center">机器人消息的按钮是链接，点开回 Atlas 网页处理</div>
   </div></div></div>`;
   const drafts = [['张三 · 字节跳动', '您好，周三 15:00 以后都方便，您看几点合适？', true], ['王五 · 锐仕方达', '感谢推荐！方便说下是哪家公司、团队多大吗？', true], ['赵六 · 星图智能', '感谢邀请，可以先发我一份公司介绍和融资情况吗？', false]];
   const app = `<div class="phone"><div class="scr"><div class="mhead">通知<span class="sp"></span><span class="xs" style="color:var(--primary);font-weight:500">全部已读</span></div><div class="mbody">
@@ -1323,7 +1323,7 @@ function mobilePage() {
   </div><div class="mtab"><a>${ic('chat')}对话</a><a class="on">${ic('bell')}通知<span class="badge">2</span></a><a>${ic('folder')}文件</a><a>${ic('user')}我的</a></div></div></div>`;
   return `<div class="page"><div class="crumb"><a href="#/ai/notify">通知</a>${ic('right')}<span>手机上收到的样子</span></div>
     <div class="page-head"><h1>手机上收到的样子</h1></div>
-    <div class="phones"><div>${lock}<div class="phcap">锁屏：App 推送 + 飞书消息</div></div><div>${feishu}<div class="phcap">飞书群机器人消息</div></div><div>${app}<div class="phcap">Atlas App「通知」页：直接确认</div></div></div></div>`;
+    <div class="phones"><div>${lock}<div class="phcap">锁屏：App 推送 + 飞书消息</div></div><div>${feishu}<div class="phcap">飞书机器人消息</div></div><div>${app}<div class="phcap">Atlas App「通知」页：直接确认</div></div></div></div>`;
 }
 
 /* =====================================================================
@@ -1380,13 +1380,9 @@ function modal() {
     const c = CH[m.ch];
     return `<div class="mask" data-act="closeModal"><div class="modal" data-stop>
       <div class="modal-h">${chIcon(m.ch, 26)}<h2 class="grow" style="margin-left:10px">绑定${c.name}</h2><button class="ibtn" data-act="closeModal">${ic('x')}</button></div>
-      <div class="modal-b"><ol class="sm" style="padding-left:18px;margin:0 0 14px;line-height:1.9;color:var(--ink-2)">
-        <li>在${c.name}里建一个只有你自己的群（也可以用已有的群，群里的人都能看到通知）</li>
-        <li>群设置 › 机器人 › 添加${m.ch === 'dingtalk' ? '自定义机器人，安全设置选「加签」' : '群机器人'}</li><li>把 Webhook 地址${m.ch === 'dingtalk' ? '和加签密钥' : ''}填到下面</li></ol>
-        <label class="label">Webhook 地址</label><input class="input" placeholder="https://${m.ch === 'wecom' ? 'qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…' : 'oapi.dingtalk.com/robot/send?access_token=…'}">
-        ${m.ch === 'dingtalk' ? '<label class="label" style="margin-top:12px">加签密钥</label><input class="input" placeholder="SEC…">' : ''}
-        <div class="help">按密钥保存，保存后只显示末尾 4 位。点「绑定」会先发一条测试消息，你收到了才算绑定成功。</div></div>
-      <div class="modal-f"><button class="btn" data-act="closeModal">取消</button><button class="btn primary" data-act="bindOk">发测试消息并绑定</button></div></div></div>`;
+      <div class="modal-b"><div class="sm" style="color:var(--ink-2);margin-bottom:10px">在${c.name}中将验证码发送给机器人</div>
+        <div class="row" style="gap:10px"><b class="mono" style="font-size:22px;letter-spacing:4px">482 916</b><button class="btn sm" data-act="toast" data-msg="已复制">复制验证码</button><span class="xs muted">10 分钟内有效</span></div></div>
+      <div class="modal-f"><button class="btn" data-act="closeModal">取消</button><button class="btn primary" data-act="bindOk">已发送</button></div></div></div>`;
   }
   return '';
 }
@@ -1454,16 +1450,14 @@ function notesFor(r) {
   if (r.a === 'me') return N('个性化 › 通知方式', [
     '站内通知总是开着；其他渠道绑定后在每个任务里勾选，「新任务默认」决定新建任务时预先选哪些',
     '邮件用用户中心里的邮箱，这里不能改',
-    '飞书 / 企业微信 / 钉钉用群机器人：建一个只有自己的群，加机器人，把 Webhook 填进来；消息里的按钮是链接，回到 Atlas 处理',
-    'Webhook 地址和签名密钥按密钥保存，界面只显示末尾几位',
-    '绑定时先发一条测试消息，收到了才算绑定成功',
+    '飞书 / 企业微信 / 钉钉由智能体的机器人直接发给你，走消息服务，不用自己填 Webhook；只要在消息服务里绑定过自己的账号（把验证码发给机器人）。消息里的按钮是链接，回到 Atlas 处理',
     'Atlas App：在 App 里登录并允许通知的手机自动出现在这里',
-  ], ['渠道配置表（用户、类型、加密保存的地址和密钥、状态、是否默认）', 'App 推送：国内安卓手机收不到谷歌推送，要接各厂商推送通道（或极光、个推这类聚合服务）。首版建议先不做，手机上靠飞书 / 企业微信']);
+  ], ['有哪些渠道、绑没绑定由消息服务给，这里只存「新任务默认」和免打扰', 'App 推送：国内安卓手机收不到谷歌推送，要接各厂商推送通道（或极光、个推这类聚合服务）。首版建议先不做，手机上靠飞书 / 企业微信']);
   if (r.a === 'mobile') return N('手机上收到的样子', [
-    '手机上两条路：Atlas App 推送，或飞书 / 企业微信 / 钉钉的群机器人消息',
+    '手机上两条路：Atlas App 推送，或飞书 / 企业微信 / 钉钉的机器人消息',
     'App 推送：标题是任务名，正文是通知的标题；点开进 App 的「通知」页',
     '等你处理的（比如确认回复草稿）在 App 里可以直接处理，卡片和网页对话里的一样',
-    '群机器人消息只能带链接按钮，点开回网页处理，所以对话页在手机浏览器里也要能用',
+    '机器人消息只能带链接按钮，点开回网页处理，所以对话页在手机浏览器里也要能用',
     '接管登录要看远程画面：手机上能看能点，但屏幕小、不好操作；短信验证码登录在手机上能完成',
   ], ['App 新增「通知」页签，注册推送设备', '网页对话页适配手机浏览器（从飞书点进来时用）']);
   return N('定时任务列表', [
@@ -1540,7 +1534,7 @@ const ACT = {
   readAll: () => { NOTIFS.forEach((n) => { n.unread = false; }); S.pop = null; },
   defCh: (el) => { BIND[el.dataset.v].def = !BIND[el.dataset.v].def; },
   bind: (el) => { S.modal = { type: 'bind', ch: el.dataset.v }; },
-  bindOk: () => { S.modal = null; toast('测试消息已发出，在群里收到后点消息里的「确认绑定」'); return false; },
+  bindOk: () => { S.modal = null; toast('验证成功'); return false; },
 };
 function setPath(obj, path, v) { const ks = path.split('.'); let o = obj; ks.slice(0, -1).forEach((k) => { o = o[k]; }); const last = ks[ks.length - 1]; if (last === 't0') o.times[0] = v; else o[last] = v; }
 document.addEventListener('input', (e) => {

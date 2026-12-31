@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "组件图：Agent 平台 - Agent 服务",
-  "description": "只画运行时：一轮怎么提交、执行、观看、等人决定。智能体编辑、租户设置（持久指令、默认智能体、每人上限）、共享、容量、运营接口等配置管理的组件不画（见 code-agents.html、code-tenant-settings.html、code-capacity.html、code-ops.html）；运行时用到的配置随智能体版本快照载入、持久指令每轮读一次。各组件读写自己的表（PostgreSQL），图中不画数据库；遥测、出站身份请求头、维护任务等横切部分未画",
+  "description": "只画运行时：一轮怎么提交、执行、观看、等人决定。智能体编辑、租户设置（持久指令、默认智能体、每人上限）、共享、容量、运营接口等配置管理的组件不画（见 code-agents.html、code-tenant-settings.html、code-capacity.html、code-ops.html）；运行时用到的配置随智能体版本快照载入、持久指令每轮读一次。各组件读写自己的表（PostgreSQL），图中不画数据库；遥测、出站身份请求头、维护任务等横切部分未画；定时任务见 schedule/design-schedule.html，它也被 CLI 运行时调用，图中未画；机器人、主动提醒也用消息服务，见 bots/code-bots.html、bots/code-reminders.html，图中未画",
   "system": "Agent 平台",
   "container": "Agent 服务",
   "elements": [
@@ -400,6 +400,28 @@
         6.2
       ],
       "description": "内置工具「图表」（render_chart）：按图表类型的白名单检查模型交来的 ant-design-charts 配置，读直接给的数据或工作区里的 CSV / JSON，定格成一张图随 tool.completed 交给控制台，给模型只回一句话；原生给 ToolSpec，CLI 给 bridge 本机 MCP 上的平台工具。"
+    },
+    {
+      "id": "schedule",
+      "kind": "component",
+      "technology": "Python 模块",
+      "name": "定时任务",
+      "at": [
+        -0.1,
+        1.1
+      ],
+      "description": "到点以主人的身份新开一段对话、把指令发出去（主人现在的权限经鉴权组件取），记下每次跑得怎么样；站内通知，和发到各渠道。给原生和 CLI 智能体两个平台工具：通知我、拟定时任务。"
+    },
+    {
+      "id": "message",
+      "kind": "system",
+      "name": "消息服务",
+      "color": "#0284c7",
+      "description": "替智能体守着钉钉机器人的连接，认出说话的员工，收发消息。",
+      "at": [
+        -3.2,
+        1.6
+      ]
     }
   ],
   "relationships": [
@@ -738,6 +760,28 @@
       "from": "charts",
       "to": "files",
       "description": "读数据文件"
+    },
+    {
+      "from": "api",
+      "to": "schedule",
+      "description": "定时任务的增删改查、立即运行；通知"
+    },
+    {
+      "from": "schedule",
+      "to": "conversation",
+      "description": "到点新开对话、发指令"
+    },
+    {
+      "from": "native",
+      "to": "schedule",
+      "description": "通知我、拟定时任务",
+      "labelAt": 0.85
+    },
+    {
+      "from": "schedule",
+      "to": "message",
+      "description": "由智能体的机器人按人发通知，问送到没有",
+      "technology": "JSON/HTTP（集群内）"
     }
   ]
 }

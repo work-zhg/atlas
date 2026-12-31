@@ -12,6 +12,7 @@ export interface Access {
   sk?: SkMe;
   gw?: GwMe;
   mg?: MgMe;
+  tasksWaiting?: number;
 }
 
 export interface NavItem {
@@ -20,6 +21,7 @@ export interface NavItem {
   label: string;
   match: (path: string) => boolean;
   visible?: (a: Access) => boolean;
+  badge?: (a: Access) => number | undefined;
 }
 
 export interface Platform {
@@ -41,6 +43,7 @@ export const PLATFORMS: Platform[] = [
     visible: (a) => can(a.me, "chat:use"),
     items: [
       { href: "/agents", icon: "bot", label: t("common.agents"), match: under("/agents") },
+      { href: "/tasks", icon: "clock", label: t("task.title"), match: under("/tasks"), badge: (a) => a.tasksWaiting },
       { href: "/workspace", icon: "folder", label: t("workspace.title"), match: under("/workspace") },
       { href: "/devices", icon: "laptop", label: t("nav.myDevices"), match: under("/devices") },
       { href: "/me", icon: "user", label: t("me.personalization"), match: under("/me") },
@@ -167,5 +170,5 @@ export function platformHome(p: Platform, a: Access): string {
 }
 
 export function isEditorPath(path: string): boolean {
-  return /^\/agents\/[^/]+$/.test(path);
+  return /^\/agents\/[^/]+$/.test(path) || /^\/tasks\/(new|[^/]+\/edit)$/.test(path);
 }

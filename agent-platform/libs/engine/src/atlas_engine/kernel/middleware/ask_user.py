@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from langchain.agents.middleware.types import AgentMiddleware
@@ -16,10 +17,12 @@ from atlas_engine.kernel.middleware.approval import approval_id_for, run_id_of
 from atlas_engine.kernel.middleware.suspension import SuspensionState, release_wait
 
 __all__ = [
+    "ASK_USER_DESCRIPTION",
     "ASK_USER_QUESTION",
     "OTHER_MAX_CHARS",
     "AskUserMiddleware",
     "AskUserQuestionInput",
+    "QuestionResult",
     "answers_text",
     "resolve_answers",
 ]
@@ -155,6 +158,40 @@ def answers_text(questions: Sequence[Question], answers: Sequence[QuestionAnswer
     return "\n".join(lines)
 
 
+@dataclass(frozen=True)
+class QuestionResult:
+    text: str
+    failed: bool = False
+    answered: dict[str, Any] | None = None
+
+    @classmethod
+    def of(cls, questions: Sequence[Question], outcome: Mapping[str, Any] | str) -> QuestionResult:
+        if isinstance(outcome, str):
+            outcome = {"status": outcome}
+        match outcome.get("status"):
+            case "approved":
+                answers = outcome.get("answers") or resolve_answers(
+                    [q.model_dump() for q in questions], None
+                )
+                told = [
+                    {"header": q.header, "question": q.question, **a}
+                    for q, a in zip(questions, answers, strict=False)
+                ]
+                return cls(answers_text(questions, answers), answered={"answers": told})
+            case "rejected":
+                feedback = str(outcome.get("feedback") or "").strip()
+                text = (
+                    f"用户没有按选项回答，原话：「{feedback}」。按用户的原话理解需求。"
+                    if feedback
+                    else ALL_SKIPPED_RESULT
+                )
+                return cls(text, answered={"answers": [], "feedback": feedback or None})
+            case "expired":
+                return cls(EXPIRED_RESULT, failed=True)
+            case _:
+                return cls(GATE_FAILED_RESULT, failed=True)
+
+
 def _recommended(question: Question) -> QuestionAnswer:
     picked = [o.label for o in question.options if o.recommended]
     return {"selected": picked, "other": None, "by": "recommended" if picked else "skipped"}
@@ -249,55 +286,23 @@ class AskUserMiddleware(AgentMiddleware):
         from langgraph.config import get_stream_writer
 
         call_id = str(call.get("id") or "")
-        if isinstance(outcome, str):
-            outcome = {"status": outcome}
-        status = outcome.get("status")
         try:
             questions = AskUserQuestionInput.model_validate(call.get("args") or {}).questions
         except ValidationError:
             questions = []
-
-        if status == "approved":
-            answers = outcome.get("answers") or resolve_answers(
-                [q.model_dump() for q in questions], None
-            )
-            event_answers = [
-                {"header": q.header, "question": q.question, **a}
-                for q, a in zip(questions, answers, strict=False)
-            ]
+        result = QuestionResult.of(questions, outcome)
+        if result.answered is not None:
             get_stream_writer()(
                 {
                     "kind": "question.answered",
                     "approval_id": approval_id,
                     "tool_call_id": call_id,
-                    "answers": event_answers,
+                    **result.answered,
                 }
             )
-            return ToolMessage(
-                content=answers_text(questions, answers),
-                tool_call_id=call_id,
-                name=ASK_USER_QUESTION,
-            )
-        if status == "rejected":
-            feedback = str(outcome.get("feedback") or "").strip()
-            get_stream_writer()(
-                {
-                    "kind": "question.answered",
-                    "approval_id": approval_id,
-                    "tool_call_id": call_id,
-                    "answers": [],
-                    "feedback": feedback or None,
-                }
-            )
-            text = (
-                f"用户没有按选项回答，原话：「{feedback}」。按用户的原话理解需求。"
-                if feedback
-                else ALL_SKIPPED_RESULT
-            )
-            return ToolMessage(content=text, tool_call_id=call_id, name=ASK_USER_QUESTION)
-        if status == "expired":
-            return _failed(call_id, EXPIRED_RESULT)
-        return _failed(call_id, GATE_FAILED_RESULT)
+        if result.failed:
+            return _failed(call_id, result.text)
+        return ToolMessage(content=result.text, tool_call_id=call_id, name=ASK_USER_QUESTION)
 
 
 def _brief(exc: ValidationError) -> str:

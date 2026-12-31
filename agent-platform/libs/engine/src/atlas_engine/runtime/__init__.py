@@ -1,4 +1,10 @@
-from atlas_engine.kernel.middleware.ask_user import OTHER_MAX_CHARS, resolve_answers
+from atlas_engine.kernel.middleware.ask_user import (
+    ASK_USER_DESCRIPTION,
+    OTHER_MAX_CHARS,
+    AskUserQuestionInput,
+    QuestionResult,
+    resolve_answers,
+)
 from atlas_engine.kernel.middleware.auto_judge import Instruction, JudgeSetup
 from atlas_engine.kernel.middleware.takeover import (
     TAKEOVER_DESCRIPTION,
@@ -12,8 +18,10 @@ from atlas_engine.runtime.models import Completion, build_chat_model, complete
 from atlas_engine.runtime.summarize import Summarizer
 
 __all__ = [
+    "ASK_USER_DESCRIPTION",
     "OTHER_MAX_CHARS",
     "TAKEOVER_DESCRIPTION",
+    "AskUserQuestionInput",
     "Capabilities",
     "Completion",
     "ContextLimits",
@@ -21,6 +29,7 @@ __all__ = [
     "Instruction",
     "JudgePort",
     "JudgeSetup",
+    "QuestionResult",
     "Summarizer",
     "TakeoverAsk",
     "TakeoverResult",

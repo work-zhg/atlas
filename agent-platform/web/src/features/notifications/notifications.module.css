@@ -1,0 +1,169 @@
+.faint {
+  color: var(--fg-3);
+  font-size: 12.5px;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 860px;
+}
+
+.card {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-1);
+}
+
+.card[data-unread] {
+  border-color: var(--line-2);
+}
+
+.card header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.card header :global(.ant-tag) {
+  margin-inline-end: 0;
+}
+
+.card section {
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+
+.card section > div > * {
+  margin-block: 4px;
+}
+
+.card h4 {
+  margin: 0 0 2px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.card footer {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.settled {
+  margin-left: auto;
+  color: var(--success);
+  font-size: 12.5px;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--primary);
+  flex: none;
+}
+
+.delivered {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  color: var(--fg-3);
+  font-size: 12.5px;
+}
+
+.delivered [data-failed] {
+  color: var(--danger);
+}
+
+.card .delivered {
+  margin-top: 10px;
+}
+
+.latest {
+  width: min(380px, calc(100vw - 32px));
+}
+
+.latest header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 8px 8px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.nothing {
+  margin: 0;
+  padding: 28px 14px;
+  text-align: center;
+  color: var(--fg-3);
+}
+
+.row {
+  display: block;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.row:hover {
+  background: var(--bg-2);
+}
+
+.row > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.row b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 550;
+}
+
+.row :global(.ant-tag) {
+  margin-inline-end: 0;
+}
+
+.all {
+  display: block;
+  padding: 10px 14px;
+  text-align: center;
+}
+
+.settings {
+  max-width: 760px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.channel {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.channel:first-child {
+  padding-top: 0;
+}
+
+.channel:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.channel > div {
+  flex: 1;
+  min-width: 0;
+}

@@ -9,13 +9,13 @@ import { t } from "@/i18n";
 import { PageFrame } from "@/components/PageFrame";
 import { BrowserLogins } from "@/features/me/BrowserLogins";
 import { InstructionEditor } from "@/features/me/InstructionEditor";
-import { ReminderSettings } from "@/features/me/ReminderSettings";
 import { MemoryPage } from "@/features/memory/MemoryPage";
+import { NotificationSettings } from "@/features/notifications/NotificationSettings";
 
 function Personalize() {
   const router = useRouter();
   const asked = useSearchParams().get("tab");
-  const tab = asked === "instructions" || asked === "logins" || asked === "reminders" ? asked : "memory";
+  const tab = asked === "instructions" || asked === "logins" || asked === "notifications" ? asked : "memory";
   useEffect(() => {
     if (asked === "credentials") router.replace("/credentials");
   }, [asked, router]);
@@ -43,7 +43,7 @@ function Personalize() {
             ),
           },
           { key: "logins", label: t("me.logins"), children: <BrowserLogins /> },
-          { key: "reminders", label: t("me.notifications"), children: <ReminderSettings /> },
+          { key: "notifications", label: t("notify.settings"), children: <NotificationSettings /> },
         ]}
       />
     </PageFrame>

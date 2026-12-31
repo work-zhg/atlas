@@ -68,6 +68,7 @@ dependencies = [
   # ★ 跨会话记忆走记忆服务（atlas-memory，doc/memory-design.html），只经 HTTP：
   #   mem0 / fastembed 已不再需要（旧记忆不迁移，设计 Q5）
   "bcrypt>=4.2",
+  "cronsim>=2.6",
 ]
 
 [build-system]

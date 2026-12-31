@@ -261,12 +261,17 @@ class Continuation:
                 return False
             await session.commit()
 
-        if await self.cancel_requested(run_id):
-            logger.info("run %s 在等待期间被取消，不再续跑", run_id)
-            await self.cancellation.settle(run_id)
+        if await self.settle_if_cancelled(run_id):
             return False
 
         logger.info("run %s 等的都有结果了，续跑", run_id)
+        return True
+
+    async def settle_if_cancelled(self, run_id: UUID) -> bool:
+        if not await self.cancel_requested(run_id):
+            return False
+        logger.info("run %s 在等待期间被取消，不再续跑", run_id)
+        await self.cancellation.settle(run_id)
         return True
 
     async def suspended_candidates(self, *, after_id: int, limit: int) -> list[Candidate]:

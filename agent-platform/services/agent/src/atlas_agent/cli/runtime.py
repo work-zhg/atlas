@@ -11,6 +11,7 @@ from atlas_base import said
 from atlas_engine.contracts import SYSTEM_BUSY
 from atlas_engine.contracts.events import EventFactory, EventType, TraceEvent
 from atlas_engine.contracts.tool_names import CHART_TOOL, RENDER_CHART
+from atlas_engine.contracts.tools import ToolResult, ToolSpec
 from atlas_engine.runtime.skill_events import SkillLoadTracker
 from atlas_host import methods
 from atlas_jsonrpc import ErrorCode, RpcFault
@@ -182,17 +183,20 @@ class CliRuntime:
             if method == methods.TOOL_CALL and isinstance(params, dict):
                 if params.get("turnId") != turn_id:
                     return {"content": "这次调用不属于进行中的一轮", "isError": True}
-                if params.get("name") == RENDER_CHART and chart is not None:
-                    result = await self._charts.call_online(params, chart)
-                    if result.artifact is not None:
-                        platform.keep(
-                            str(params.get("callId") or "") or None,
-                            RENDER_CHART,
-                            params.get("arguments"),
-                            result.artifact,
-                        )
-                    return result.wire()
-                return await desk.call_tool(params)
+                name, artifact = str(params.get("name") or ""), None
+                if name == RENDER_CHART and chart is not None:
+                    drawn = await self._charts.call_online(params, chart)
+                    answer, artifact = drawn.wire(), drawn.artifact
+                elif (tool := caps.called_here.get(name)) is not None:
+                    result = await call_here(tool, params.get("arguments"))
+                    answer = {"content": result.content, "isError": result.is_error}
+                    artifact = result.artifact
+                else:
+                    return await desk.call_tool(params)
+                if artifact is not None:
+                    call_id = str(params.get("callId") or "") or None
+                    platform.keep(call_id, name, params.get("arguments"), artifact)
+                return answer
             raise RpcFault(ErrorCode.METHOD_NOT_FOUND, f"不支持的方法：{method}")
 
         link = SessionLink(
@@ -402,6 +406,13 @@ class CliRuntime:
             cause = str(params.get("cause", ""))
             return [], TurnOutcome.session_ended(cause)
         return [], None
+
+
+async def call_here(tool: ToolSpec, arguments: Any) -> ToolResult:
+    if not isinstance(arguments, dict):
+        return ToolResult("参数要是对象，请按工具说明重新调用。", is_error=True)
+    result = await tool.call(**arguments)
+    return ToolResult(result) if isinstance(result, str) else result
 
 
 def _text_of(content: Any) -> str:

@@ -1,0 +1,23 @@
+order: 50
+time: {kind: calendar, at: ["08:30"], weekdays: [1, 2, 3, 4, 5, 6, 7]}
+notice: {every_run: true}
+zh-CN:
+  group: 通用
+  name: 每日简报
+  description: 每天定时查资料、整理成简报发给你
+  task_name: 每日简报
+  instructions: |
+    整理一份简报，主题是【填你关心的事，例如 AI 行业新闻】：
+    1. 查昨天 00:00–24:00 的内容；
+    2. 挑最重要的 5 条，每条写清：发生了什么、为什么重要、来源链接；
+    3. 用「通知我」发出来，标题「每日简报 · 日期」，正文用 Markdown。
+en-US:
+  group: General
+  name: Daily briefing
+  description: Looks things up every day and sends you a short briefing
+  task_name: Daily briefing
+  instructions: |
+    Prepare a briefing about [what you follow, such as AI industry news]:
+    1. Look up what happened yesterday, 00:00–24:00;
+    2. Pick the 5 most important items. For each one, say what happened, why it matters, and link the source;
+    3. Notify me with the title “Daily briefing · date” and the briefing in Markdown as the body.

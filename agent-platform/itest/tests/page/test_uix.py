@@ -30,6 +30,9 @@ FLAT = {
     "首页": "/",
     "智能体": "/agents",
     "已归档的智能体": "/agents?view=archived",
+    "定时任务": "/tasks",
+    "新建定时任务": "/tasks/new?template=blank",
+    "通知": "/notifications",
     "工作空间": "/workspace",
     "我的设备": "/devices",
     "我的凭据": "/credentials",
@@ -67,6 +70,8 @@ def inner_pages(lab: Lab) -> dict[str, str]:
     agent = lab.agent("看页面", owner=ADMIN, readers=())
     found["智能体编辑"] = f"/agents/{agent.id}"
     found["对话"] = f"/chat/{lab.chatted(ADMIN, agent, '只回复「收到」')}"
+    task = lab.task(ADMIN, agent, "看页面", "只回复「收到」")
+    found["定时任务详情"], found["编辑定时任务"] = f"/tasks/{task}", f"/tasks/{task}/edit"
     worker = lab.agent("看凭据", owner=ADMIN, readers=(), subject="agent")
     found["数字员工凭据"] = f"/credentials/agents/{worker.id}"
     sets = api.get("/knowledge/v1/knowledge-sets")["data"]

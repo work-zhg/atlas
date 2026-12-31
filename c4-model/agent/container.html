@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "容器图：Agent 平台",
-  "description": "范围是 agent-platform/services/agent；控制台里知识库、技能、模型、MCP 几个页面直连对应服务，图中未画；本机 CLI 的设备网关、连接器、本机会话和本机项目目录见 device/design-device-cli.html；所有业务数据按租户隔离，平台本身由运营中心经 Agent 服务的运营接口管（见 ../opscenter/design-tenant-isolation.html）。启动配置、日志与请求号、指标、错误格式、数据库账号都由服务底座统一，见 ../infra-platform/design-service-foundation.html",
+  "description": "范围是 agent-platform/services/agent；控制台里知识库、技能、模型、MCP 几个页面直连对应服务，图中未画；本机 CLI 的设备网关、连接器、本机会话和本机项目目录见 device/design-device-cli.html；所有业务数据按租户隔离，平台本身由运营中心经 Agent 服务的运营接口管（见 ../opscenter/design-tenant-isolation.html）。启动配置、日志与请求号、指标、错误格式、数据库账号都由服务底座统一，见 ../infra-platform/design-service-foundation.html；定时任务见 schedule/design-schedule.html",
   "system": "Agent 平台",
   "elements": [
     {
@@ -318,7 +318,17 @@
         -0.85
       ]
     },
-    {"id": "message", "kind": "system", "name": "消息服务", "at": [-1.8, -0.9], "color": "#0284c7", "description": "替智能体守着钉钉机器人的连接，认出说话的员工，收发消息。"}
+    {
+      "id": "message",
+      "kind": "system",
+      "name": "消息服务",
+      "at": [
+        -1.8,
+        -0.9
+      ],
+      "color": "#0284c7",
+      "description": "替智能体守着钉钉机器人的连接，认出说话的员工，收发消息。"
+    }
   ],
   "relationships": [
     {
@@ -566,8 +576,20 @@
       "technology": "JSON/HTTP（集群内）",
       "labelAt": 0.5
     },
-    {"from": "server", "to": "message", "description": "选用机器人，发回答", "technology": "JSON/HTTP（集群内）", "labelAt": 0.65},
-    {"from": "message", "to": "server", "description": "投递员工说的话", "technology": "JSON/HTTP（/internal/bots/events）", "labelAt": 0.25}
+    {
+      "from": "server",
+      "to": "message",
+      "description": "选用机器人，发回答、主动提醒和定时任务的通知",
+      "technology": "JSON/HTTP（集群内）",
+      "labelAt": 0.65
+    },
+    {
+      "from": "message",
+      "to": "server",
+      "description": "投递员工说的话",
+      "technology": "JSON/HTTP（/internal/bots/events）",
+      "labelAt": 0.25
+    }
   ]
 }
 </script>

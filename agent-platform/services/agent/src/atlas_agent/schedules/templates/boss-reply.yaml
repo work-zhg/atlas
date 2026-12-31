@@ -1,0 +1,35 @@
+order: 30
+time: {kind: interval, minutes: 30, start: "09:00", end: "21:00", weekdays: [1, 2, 3, 4, 5]}
+acts_for_me: true
+zh-CN:
+  group: BOSS 直聘
+  name: 按规则自动回复
+  description: 规则内的直接以你的名义回复，规则外的转给你
+  task_name: BOSS 直聘自动回复
+  instructions: |
+    打开 BOSS 直聘的消息页 https://www.zhipin.com/web/geek/chat ，找出有未读消息的会话，逐个读完最新消息。
+
+    下面几种直接回复，不用问我：
+    - 约面试、约电话：回复我方便的时间——【填时间，例如工作日 14:00–18:00】；
+    - 问期望薪资：回复【填你的说法】；
+    - 问是否还在看机会：回复【填你的说法】。
+
+    规则以外的（发了附件、问到具体项目、要我做题、语气不对的）不要回复，用「通知我」转给我。
+    每回复一个会话，用「通知我」告诉我：回了谁、对方说了什么、我回了什么；标识用「对方名字 + 最后一条消息的时间」。
+    页面要求登录：用「请我接管」。
+en-US:
+  group: BOSS Zhipin
+  name: Reply by my rules
+  description: Replies in your name when a rule fits, and passes everything else to you
+  task_name: BOSS Zhipin auto reply
+  instructions: |
+    Open the BOSS Zhipin messages page https://www.zhipin.com/web/geek/chat , find the conversations with unread messages, and read the latest messages in each.
+
+    Reply to these without asking me:
+    - They want an interview or a call: reply with the times I’m free: [your times, such as weekdays 14:00–18:00];
+    - They ask about salary: reply [your answer];
+    - They ask if I’m still looking: reply [your answer].
+
+    For anything else (attachments, questions about a specific project, a test to complete, an odd tone), don’t reply. Notify me instead.
+    Each time you reply, notify me who it was, what they said, and what you replied. Use “their name + the time of the last message” as the key.
+    If the page asks you to sign in, ask me to take over.

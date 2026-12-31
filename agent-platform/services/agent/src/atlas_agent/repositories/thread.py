@@ -65,7 +65,7 @@ class ThreadRepository:
         if owner is not None:
             stmt = stmt.where(Thread.created_by_uuid == owner)
         if origin == "direct":
-            stmt = stmt.where(Thread.source_app.is_(None))
+            stmt = stmt.where(Thread.source_app.is_(None), Thread.scheduled_task_uuid.is_(None))
         elif origin == "app":
             stmt = stmt.where(Thread.source_app.is_not(None))
         if q and (kw := q.strip()):
@@ -191,6 +191,7 @@ class ThreadRepository:
         owner: tuple[UUID, str] | None = None,
         app_workspace: UUID | None = None,
         platform_services: Sequence[str] = (),
+        scheduled_task: UUID | None = None,
     ) -> Thread:
         owner_uuid, owner_kind = owner or (created_by, "user")
         thread_uuid = uuid7()
@@ -206,6 +207,7 @@ class ThreadRepository:
                         Thread.owner_uuid,
                         Thread.owner_kind,
                         Thread.app_workspace_uuid,
+                        Thread.scheduled_task_uuid,
                     ).where(Thread.thread_uuid == parent_thread_id)
                 )
             ).one_or_none()
@@ -216,6 +218,7 @@ class ThreadRepository:
                 workspace_dir = parent.workspace_dir
                 owner_uuid, owner_kind = parent.owner_uuid, parent.owner_kind
                 app_workspace = parent.app_workspace_uuid
+                scheduled_task = parent.scheduled_task_uuid
         thread = Thread(
             thread_uuid=thread_uuid,
             agent_uuid=agent_id,
@@ -233,6 +236,7 @@ class ThreadRepository:
             owner_kind=owner_kind,
             app_workspace_uuid=app_workspace,
             platform_services=list(platform_services) or None,
+            scheduled_task_uuid=scheduled_task,
         )
         self._session.add(thread)
         await self._session.flush()

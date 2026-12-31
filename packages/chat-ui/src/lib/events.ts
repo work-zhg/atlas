@@ -1,4 +1,4 @@
-import type { EventType as BackendEvent, ThreadContextOut, ThreadOut } from "@atlas/api-types/agent";
+import type { AnyRule, EventType as BackendEvent, ThreadContextOut, ThreadOut } from "@atlas/api-types/agent";
 
 export const EventType = {
   RunStarted: "run.started",
@@ -171,9 +171,31 @@ export interface ChartSnapshot {
   origin: { kind: "inline" } | { kind: "file"; path: string };
 }
 
+export interface TaskNotice {
+  title: string;
+  body: string;
+  key: string;
+  state: "kept" | "told" | "trial" | "full" | "closed";
+}
+
+export interface TaskDraft {
+  id: string;
+  agent_id: string;
+  device_id: string | null;
+  name: string;
+  instructions: string;
+  time: AnyRule;
+  timezone: string;
+  every_run: boolean;
+  assumed: string[];
+  next: string[];
+}
+
 export interface ToolArtifact {
   memory?: MemoryArtifact;
   chart?: ChartSnapshot;
+  notice?: TaskNotice;
+  task_draft?: TaskDraft;
 }
 
 export interface ToolFailedData {

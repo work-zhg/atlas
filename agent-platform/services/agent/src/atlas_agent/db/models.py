@@ -198,6 +198,7 @@ class Thread(TenantOwned, Base, TimestampMixin):
     platform_services: Mapped[list[str] | None] = mapped_column(JSONTypeNullable, nullable=True)
     device_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
     device_project_dir: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    scheduled_task_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
 
     @property
     def owned_by_agent(self) -> bool:
@@ -1232,6 +1233,223 @@ class ReminderSetting(TenantOwned, Base, TimestampMixin):
     waiting: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
     ended: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
 
+    default_channels: Mapped[list[str] | None] = mapped_column(JSONTypeNullable, nullable=True)
+    quiet_hours: Mapped[dict[str, str] | None] = mapped_column(JSONTypeNullable, nullable=True)
+
     __table_args__ = (
         UniqueConstraint("tenant_uuid", "user_uuid", name="uk_reminder_setting_user"),
+    )
+
+
+type PauseReason = Literal["owner", "once_done", "agent_gone", "device_gone"]
+
+
+class ScheduledTask(TenantOwned, Base, TimestampMixin):
+    __tablename__ = "scheduled_task"
+
+    id: Mapped[int] = _pk()
+    task_uuid: Mapped[UUID] = _logical_key()
+    user_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    agent_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    device_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
+    workspace_dir: Mapped[str] = mapped_column(String(WORKSPACE_DIR_MAX), nullable=False)
+    instructions: Mapped[str] = mapped_column(Text, nullable=False)
+    model: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    approval_mode: Mapped[ApprovalMode | None] = mapped_column(String(16), nullable=True)
+    time_rule: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
+    timezone: Mapped[str] = mapped_column(String(64), nullable=False)
+    notice: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    paused_because: Mapped[PauseReason | None] = mapped_column(String(16), nullable=True)
+    next_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    failed_notice_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
+
+    def enable(self, next_at: datetime) -> None:
+        self.enabled, self.paused_because, self.next_at = True, None, next_at
+
+    def pause(self, reason: PauseReason) -> None:
+        self.enabled, self.paused_because, self.next_at = False, reason, None
+
+    def advance(self, next_at: datetime | None) -> None:
+        if next_at is None:
+            self.pause("once_done")
+        else:
+            self.next_at = next_at
+
+    __table_args__ = (
+        UniqueConstraint("task_uuid", name="uk_scheduled_task_uuid"),
+        Index("ix_scheduled_task_next", "next_at", postgresql_where=text("next_at IS NOT NULL")),
+        Index("ix_scheduled_task_user", "tenant_uuid", "user_uuid", "id"),
+    )
+
+
+type FireTrigger = Literal["due", "manual", "try"]
+type FireStatus = Literal[
+    "pending", "running", "waiting", "done", "failed", "not_started", "skipped", "cancelled"
+]
+type FireReason = Literal[
+    "busy",
+    "waiting",
+    "no_access",
+    "device_offline",
+    "agent_gone",
+    "device_gone",
+    "bad_settings",
+    "system_busy",
+    "run_failed",
+]
+FIRE_OPEN: tuple[FireStatus, ...] = ("pending", "running", "waiting")
+
+
+class TaskFire(TenantOwned, Base, TimestampMixin):
+    __tablename__ = "scheduled_task_fire"
+
+    id: Mapped[int] = _pk()
+    fire_uuid: Mapped[UUID] = _logical_key()
+    task_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
+    user_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    trigger: Mapped[FireTrigger] = mapped_column(String(16), nullable=False)
+    due_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    merged: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    status: Mapped[FireStatus] = mapped_column(String(16), nullable=False, server_default="pending")
+    reason: Mapped[FireReason | None] = mapped_column(String(32), nullable=True)
+    thread_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
+    run_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
+    notified: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    next_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    lease_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+    @property
+    def is_open(self) -> bool:
+        return self.status in FIRE_OPEN
+
+    @property
+    def is_trial(self) -> bool:
+        return self.trigger == "try"
+
+    def opened(self, run_uuid: UUID) -> None:
+        self.run_uuid, self.status = run_uuid, "running"
+        self.next_at = self.lease_until = None
+
+    def waiting(self) -> None:
+        self.status = "waiting"
+
+    def resumed(self) -> None:
+        self.status = "running"
+
+    def settle(self, status: FireStatus, reason: FireReason | None, at: datetime) -> None:
+        self.status, self.reason, self.finished_at = status, reason, at
+        self.next_at = self.lease_until = None
+
+    __table_args__ = (
+        UniqueConstraint("fire_uuid", name="uk_task_fire_uuid"),
+        UniqueConstraint("task_uuid", "due_at", name="uk_task_fire_due"),
+        UniqueConstraint("thread_uuid", name="uk_task_fire_thread"),
+        Index(
+            "uk_task_fire_open",
+            "task_uuid",
+            unique=True,
+            postgresql_where=text("status IN ('pending','running','waiting')"),
+        ),
+        Index("ix_task_fire_next", "next_at", postgresql_where=text("next_at IS NOT NULL")),
+        Index("ix_task_fire_task", "task_uuid", "id"),
+        Index("ix_task_fire_created", "created_at"),
+    )
+
+
+class ToldBefore(TenantOwned, Base, TimestampMixin):
+    __tablename__ = "scheduled_task_told"
+
+    id: Mapped[int] = _pk()
+    task_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    key: Mapped[str] = mapped_column(String(200), nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("task_uuid", "key", name="uk_task_told_key"),
+        Index("ix_task_told_seen", "last_seen_at"),
+    )
+
+
+type NotificationKind = Literal["result", "waiting", "failed", "paused"]
+type DeliveryStatus = Literal["pending", "accepted", "delivered", "failed", "skipped", "merged"]
+type DeliveryReason = Literal["quiet", "no_bot", "refused", "undelivered", "seen", "expired"]
+
+
+class Notification(TenantOwned, Base, TimestampMixin):
+    __tablename__ = "notification"
+
+    id: Mapped[int] = _pk()
+    notification_uuid: Mapped[UUID] = _logical_key()
+    user_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    agent_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    kind: Mapped[NotificationKind] = mapped_column(String(16), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    items: Mapped[list[dict[str, str]]] = mapped_column(SpokenJSON, nullable=False)
+    source_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
+    thread_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
+    link: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    subject_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
+    sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    read_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    settled_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+    @property
+    def dealt_with(self) -> bool:
+        return self.read_at is not None or self.settled_at is not None
+
+    def add(self, item: dict[str, str]) -> None:
+        self.items = [*self.items, item]
+
+    def settle(self, at: datetime) -> None:
+        self.settled_at = self.settled_at or at
+
+    __table_args__ = (
+        UniqueConstraint("notification_uuid", name="uk_notification_uuid"),
+        UniqueConstraint("subject_uuid", name="uk_notification_subject"),
+        Index(
+            "uk_notification_open",
+            "source_uuid",
+            unique=True,
+            postgresql_where=text("sent_at IS NULL"),
+        ),
+        Index("ix_notification_source", "source_uuid"),
+        Index("ix_notification_user", "tenant_uuid", "user_uuid", "id"),
+        Index("ix_notification_created", "created_at"),
+    )
+
+
+class NotificationDelivery(TenantOwned, Base, TimestampMixin):
+    __tablename__ = "notification_delivery"
+
+    id: Mapped[int] = _pk()
+    delivery_uuid: Mapped[UUID] = _logical_key()
+    notification_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    channel: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[DeliveryStatus] = mapped_column(
+        String(16), nullable=False, server_default="pending"
+    )
+    reason: Mapped[DeliveryReason | None] = mapped_column(String(32), nullable=True)
+    problem: Mapped[str | None] = mapped_column(Text, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    next_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    lease_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+    def settle(
+        self, status: DeliveryStatus, reason: DeliveryReason | None = None, problem: str = ""
+    ) -> None:
+        self.status, self.reason, self.problem = status, reason, problem or None
+        self.next_at = self.lease_until = None
+
+    def again(self, at: datetime, reason: DeliveryReason | None = None) -> None:
+        self.reason, self.next_at, self.lease_until = reason, at, None
+
+    __table_args__ = (
+        UniqueConstraint("delivery_uuid", name="uk_delivery_uuid"),
+        UniqueConstraint("notification_uuid", "channel", name="uk_delivery_channel"),
+        Index("ix_delivery_next", "next_at", postgresql_where=text("next_at IS NOT NULL")),
+        Index("ix_delivery_created", "created_at"),
     )

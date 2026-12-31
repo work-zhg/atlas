@@ -14,9 +14,10 @@ from . import (
     instructions,
     memories,
     meta,
+    notifications,
     previews,
-    reminders,
     runs,
+    scheduled_tasks,
     service_models,
     tenant_settings,
     threads,
@@ -29,7 +30,8 @@ router.include_router(auth.router, dependencies=_authed)
 router.include_router(meta.router, dependencies=_authed)
 router.include_router(agents.router, dependencies=_authed)
 router.include_router(bots.router, dependencies=_authed)
-router.include_router(reminders.router, dependencies=_authed)
+router.include_router(notifications.router, dependencies=_authed)
+router.include_router(scheduled_tasks.router, dependencies=_authed)
 router.include_router(threads.router, dependencies=_authed)
 router.include_router(runs.router, dependencies=_authed)
 router.include_router(memories.router, dependencies=_authed)

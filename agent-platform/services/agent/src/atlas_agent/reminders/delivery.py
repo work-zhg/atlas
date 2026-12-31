@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from atlas_base import SOURCE_LOCALE, speaking, utcnow
@@ -11,12 +11,12 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth.service import language_of
-from ..bots import MessageClient, MessageRejected, MessageUnavailable, message_client
-from ..db.models import Agent, AgentBot, Approval, Reminder, ReminderReason, Run, Thread
+from ..bots import MessageRejected, MessageUnavailable, SenderBot, message_client
+from ..db.models import Agent, Approval, Reminder, ReminderReason, Run, Thread
 from ..db.session import fetch_one
+from ..notifications import NotificationSettings
 from ..params import RuntimeConfig
 from ..settings import Settings
-from .preferences import ReminderPreferences
 from .viewing import Viewing
 from .wording import Wording
 
@@ -43,6 +43,11 @@ class ReminderDelivery:
             row = await fetch_one(session, Reminder, Reminder.reminder_uuid == reminder_uuid)
             if row is None or row.status != "pending":
                 return
+            quiet_until = await self._quiet_until(session, row.user_uuid)
+            if quiet_until is not None:
+                row.next_at, row.lease_until = quiet_until, None
+                await session.commit()
+                return
             try:
                 with speaking(await language_of(session, row.user_uuid) or SOURCE_LOCALE):
                     skipped = await self._send(session, row)
@@ -54,6 +59,13 @@ class ReminderDelivery:
             else:
                 self._settle(row, skipped)
             await session.commit()
+
+    async def _quiet_until(self, session: AsyncSession, uid: UUID) -> datetime | None:
+        settings = NotificationSettings(session)
+        quiet = (await settings.of(uid)).quiet
+        if quiet is None:
+            return None
+        return quiet.until(utcnow(), await settings.timezone_of(uid))
 
     async def failed(self, reminder_uuid: UUID) -> None:
         async with self._sessions() as session:
@@ -78,7 +90,7 @@ class ReminderDelivery:
         row.next_at = row.lease_until = None
 
     async def _send(self, session: AsyncSession, row: Reminder) -> ReminderReason | None:
-        if not (await ReminderPreferences(session).of(row.user_uuid)).wants(row.kind):
+        if not (await NotificationSettings(session).of(row.user_uuid)).wants(row.kind):
             return "off"
         found = (
             await session.execute(
@@ -102,7 +114,7 @@ class ReminderDelivery:
                 return "seen"
             title, text, button = wording.ended(run)
         client = message_client(self._settings)
-        bot = await self._bot(session, client, agent.agent_uuid)
+        bot = await SenderBot(session, client, self._config).of(agent.agent_uuid)
         if bot is None:
             return "no_bot"
         await client.notify(
@@ -133,16 +145,3 @@ class ReminderDelivery:
         if viewed is None or run.finished_at is None:
             return False
         return viewed >= run.finished_at - _PAGE_TOLD_BEFORE_SAVED
-
-    async def _bot(self, session: AsyncSession, client: MessageClient, agent: UUID) -> UUID | None:
-        default = await self._config.default_agent_id()
-        owners = [agent] if default in (None, agent) else [agent, default]
-        rows = (
-            await session.scalars(
-                select(AgentBot).where(AgentBot.agent_uuid.in_(owners)).order_by(AgentBot.id)
-            )
-        ).all()
-        live = await client.bots([b.bot_uuid for b in rows])
-        ready = [b for b in rows if live.get(str(b.bot_uuid), {}).get("status") == "ready"]
-        own = [b for b in ready if b.agent_uuid == agent]
-        return next((b.bot_uuid for b in (*own, *ready)), None)

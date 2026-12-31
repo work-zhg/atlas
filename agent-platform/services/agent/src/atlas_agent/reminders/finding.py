@@ -63,6 +63,7 @@ class ReminderFinder:
                 Approval.created_at <= due,
                 Approval.created_at > now - _WAITING_LOOKBACK,
                 Thread.source_app.is_(None),
+                Thread.scheduled_task_uuid.is_(None),
                 Thread.status == "active",
                 _unknown(Approval.approval_uuid),
             )
@@ -88,6 +89,7 @@ class ReminderFinder:
                 Run.parent_run_uuid.is_(None),
                 Thread.parent_thread_uuid.is_(None),
                 Thread.source_app.is_(None),
+                Thread.scheduled_task_uuid.is_(None),
                 Thread.status == "active",
                 _unknown(Run.run_uuid),
             )

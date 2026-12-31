@@ -6,8 +6,19 @@ from typing import TYPE_CHECKING, Any
 
 from atlas_base import LOCALES, SOURCE_LOCALE, said
 from atlas_engine.contracts.events import EventType
-from atlas_engine.contracts.tool_names import CHART_TOOL, REQUEST_TAKEOVER
-from atlas_engine.runtime import TAKEOVER_DESCRIPTION, TakeoverAsk
+from atlas_engine.contracts.tool_names import (
+    ASK_USER_QUESTION,
+    CHART_TOOL,
+    NOTIFY_ME,
+    REQUEST_TAKEOVER,
+)
+from atlas_engine.contracts.tools import ToolSpec
+from atlas_engine.runtime import (
+    ASK_USER_DESCRIPTION,
+    TAKEOVER_DESCRIPTION,
+    AskUserQuestionInput,
+    TakeoverAsk,
+)
 from atlas_engine.runtime.prompt import language_hint
 
 from ..browser.plan import BrowserPlan, browser_hint
@@ -17,6 +28,7 @@ from ..credentials.repo import make_client
 from ..domain.cli_adapters import CliModel, UnknownCli, cli_adapter
 from ..errors import CapabilityUnavailable
 from ..params import RuntimeConfig
+from ..schedules.tools import ScheduleTools
 from ..services.model_access import ModelResolver
 from ..services.skill_seeder import SkillSeeder
 from .tool_handoff import CliToolHandoff
@@ -44,6 +56,7 @@ class CliCapabilities:
     permission_mode: str | None = None
     browser: BrowserPlan | None = None
     platform_tools: list[dict[str, Any]] = field(default_factory=list)
+    called_here: dict[str, ToolSpec] = field(default_factory=dict)
     agent_name: str = ""
     locale: str = SOURCE_LOCALE
 
@@ -58,6 +71,9 @@ class CliCapabilityAssembly:
             if sessionmaker is not None
             else None
         )
+        self._schedules = (
+            ScheduleTools(sessionmaker, settings) if sessionmaker is not None else None
+        )
 
     async def resolve(self, segment: Segment, redis: RedisClient) -> CliCapabilities:
         servers, notices, catalog = await self._handoff.mcp_servers(segment, redis)
@@ -70,6 +86,10 @@ class CliCapabilityAssembly:
             tools = [REQUEST_TAKEOVER_TOOL]
         if CHART_TOOL in segment.spec.tool_names and segment.spec.cli is not None:
             tools.append(ChartTool().platform_tool(files=not segment.spec.cli.on_device))
+        called_here = await self._schedule_tools(segment)
+        tools += [_wire(tool) for tool in called_here.values()]
+        if NOTIFY_ME in called_here:
+            tools.append(ASK_USER_TOOL)
         credentials = await self._credentials(segment)
         if credentials is not None:
             sections.append(credentials.hint(masked=False))
@@ -78,6 +98,7 @@ class CliCapabilityAssembly:
             mcp_servers=servers,
             system_prompt_append=prompt,
             platform_tools=tools,
+            called_here=called_here,
             notices=notices,
             model=await self._model(segment),
             credentials=credentials,
@@ -89,6 +110,11 @@ class CliCapabilityAssembly:
             agent_name=segment.spec.name,
             locale=segment.locale,
         )
+
+    async def _schedule_tools(self, segment: Segment) -> dict[str, ToolSpec]:
+        if self._schedules is None:
+            return {}
+        return {tool.name: tool for tool in await self._schedules.for_segment(segment)}
 
     async def _browser(self, segment: Segment) -> BrowserPlan | None:
         spec = segment.spec
@@ -143,3 +169,19 @@ REQUEST_TAKEOVER_TOOL: dict[str, Any] = {
     "description": TAKEOVER_DESCRIPTION,
     "inputSchema": TakeoverAsk.model_json_schema(),
 }
+
+
+ASK_USER_TOOL: dict[str, Any] = {
+    "name": ASK_USER_QUESTION,
+    "description": ASK_USER_DESCRIPTION,
+    "inputSchema": AskUserQuestionInput.model_json_schema(),
+}
+
+
+def _wire(tool: ToolSpec) -> dict[str, Any]:
+    schema = tool.parameters
+    return {
+        "name": tool.name,
+        "description": tool.description,
+        "inputSchema": schema if isinstance(schema, dict) else schema.model_json_schema(),
+    }

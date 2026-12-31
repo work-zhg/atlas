@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlencode, urlparse
+from uuid import UUID
 
 import httpx
 from atlas_servicekit import internal_client
@@ -107,6 +108,9 @@ class DeviceGateway:
 
     async def presence(self, device_uuid: str) -> DeviceStatus | None:
         return (await self.presence_of([device_uuid])).get(device_uuid)
+
+    async def online(self, device_uuid: UUID) -> bool:
+        return self.configured and await self.presence(str(device_uuid)) is not None
 
     async def presence_of(self, device_uuids: Sequence[str]) -> dict[str, DeviceStatus]:
         wanted = list(dict.fromkeys(device_uuids))

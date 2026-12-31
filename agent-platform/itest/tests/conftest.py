@@ -6,8 +6,10 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from atlas_itest.api import Api
@@ -15,7 +17,7 @@ from atlas_itest.browser import button
 from atlas_itest.company import Company
 from atlas_itest.config import Config
 from atlas_itest.db import Database
-from atlas_itest.kit import Kit, settle
+from atlas_itest.kit import Kit, settle, until
 from playwright.sync_api import Locator, Page, expect
 
 pytest_plugins = ["atlas_itest.plugin"]
@@ -36,6 +38,10 @@ ATLAS = "/atlas/v1"
 UI = "/atlas-ui"
 IDLE_LIMIT_S = 20
 ANSWER_LIMIT_S = 300
+TASKS = f"{ATLAS}/scheduled-tasks"
+NOTICES = f"{ATLAS}/notifications"
+ZONE = "Asia/Shanghai"
+FIRE_ENDED = ("done", "failed", "not_started", "skipped", "cancelled")
 PLAIN = "你是测试助手。用户让你回复什么就只回复什么，不加标点、不解释、不用工具。"
 WORKER = (
     "你是测试助手，严格按用户给的步骤做：每一步都用工具真的去做，不要只说不做；"
@@ -145,9 +151,54 @@ class Lab(Kit):
             u=self[who].id,
         )
 
+    def task(
+        self, who: str, agent: Agent, what: str, instructions: str, in_min: int = 720, **more: Any
+    ) -> str:
+        daily = {"kind": "calendar", "at": [clock(in_min)], "weekdays": [1, 2, 3, 4, 5, 6, 7]}
+        body = {
+            "name": self.named(what),
+            "agent_id": agent.id,
+            "instructions": instructions,
+            "time": daily,
+            "timezone": ZONE,
+            **more,
+        }
+        return self.api(who).post(TASKS, body)["id"]
+
+    def without_tasks(self, who: str) -> None:
+        api = self.api(who)
+        while kept := api.get(TASKS, size=100)["data"]:
+            for one in kept:
+                api.delete(f"{TASKS}/{one['id']}")
+        api.post(f"{NOTICES}/read", {})
+
+    def fires(self, task: str) -> list[dict[str, Any]]:
+        return self.rows(
+            "SELECT * FROM scheduled_task_fire WHERE task_uuid = %(t)s ORDER BY id", t=task
+        )
+
+    def fired(self, task: str, count: int = 1, limit_s: float = ANSWER_LIMIT_S) -> dict[str, Any]:
+        def ended() -> bool:
+            found = self.fires(task)
+            return len(found) >= count and found[count - 1]["status"] in FIRE_ENDED
+
+        until(ended, limit_s, 2)
+        return self.fires(task)[count - 1]
+
+    def notices(self, task: str) -> list[dict[str, Any]]:
+        return self.rows(
+            "SELECT n.* FROM notification n JOIN scheduled_task_fire f"
+            " ON f.fire_uuid = n.source_uuid WHERE f.task_uuid = %(t)s ORDER BY n.id",
+            t=task,
+        )
+
     def files(self, who: str, thread: str) -> dict[str, dict[str, Any]]:
         listed = self.api(who).get(f"{ATLAS}/threads/{thread}/files")
         return {f["path"].lstrip("/"): f for f in listed.get("data", listed.get("files", []))}
+
+
+def clock(in_min: int) -> str:
+    return f"{datetime.now(ZoneInfo(ZONE)) + timedelta(minutes=in_min):%H:%M}"
 
 
 def body_text(message: dict[str, Any]) -> str:

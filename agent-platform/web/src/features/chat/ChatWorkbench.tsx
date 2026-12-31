@@ -2,21 +2,28 @@
 
 import { errorText, Icon } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, App as AntdApp, Button, Dropdown, Input, Modal } from "antd";
+import { Alert, App as AntdApp, Button, Dropdown, Input, Modal, Tag } from "antd";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 
 import { t } from "@/i18n";
 import { type ThreadDevice, deviceStatusText, useDeviceChanges } from "@/api/devices";
 import { qk } from "@/api/keys";
-import { uploadThreadFile, useDeleteThread, useRenameThread, useThread } from "@/api/threads";
+import type { Thread } from "@/api/types";
+import { flattenMessages, uploadThreadFile, useDeleteThread, useMessages, useRenameThread, useThread } from "@/api/threads";
 import { BASE_PATH, http } from "@/lib/http";
 import { usePageVisible } from "@/lib/usePageVisible";
 import { BackfillNotice } from "@/features/memory/BackfillNotice";
+import { DraftCard } from "@/features/tasks/DraftCard";
+import { handOver } from "@/features/tasks/handover";
+import { InstructionsMessage } from "@/features/tasks/InstructionsMessage";
 import { useBrowserStatus } from "@atlas/chat-ui/src/api/browser";
 import { ThreadConversation, type ConversationStreamState } from "@atlas/chat-ui/src/chat/ThreadConversation";
 import { useViewing } from "@atlas/chat-ui/src/chat/useViewing";
+import { textOf } from "@atlas/chat-ui/src/lib/conversation";
 import type { ContextUsageData } from "@atlas/chat-ui/src/lib/events";
+import { randomId } from "@atlas/chat-ui/src/lib/id";
 
 import { ContextMeter } from "./ContextMeter";
 import { DeviceFilesDrawer } from "./DeviceFiles";
@@ -62,6 +69,22 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
   const upload = useCallback((file: File) => uploadThreadFile(threadId, file), [threadId]);
   const browserQ = useBrowserStatus(threadId, !device, live.running);
   const browserRunning = browserQ.data?.running === true;
+
+  const messagesQ = useMessages(threadId);
+  const opening = messagesQ.hasNextPage ? undefined : flattenMessages(messagesQ.data?.pages).find((m) => m.role === "user");
+  const task = thread?.scheduled_task;
+  const schedulable = thread && !task && !thread.source_app && !thread.parent_thread_id && thread.status !== "preview" && !archived;
+  const schedule = () =>
+    thread &&
+    router.push(
+      handOver({
+        id: randomId(),
+        name: thread.title,
+        agent_id: thread.agent_id,
+        device_id: device?.id,
+        instructions: opening && textOf(opening.content),
+      }),
+    );
 
   const remove = () =>
     modal.confirm({
@@ -112,8 +135,11 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
             )}
           </>
         }
+        renderTaskDraft={(draft) => <DraftCard draft={draft} />}
+        renderUserMessage={(one, text) => (task && one.id === opening?.id ? <InstructionsMessage text={text} /> : undefined)}
         headerExtra={(sources) => (
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            {task && <TaskChip task={task} />}
             {device && <DeviceChip device={device} />}
             <ContextMeter threadId={threadId} live={live.usage} running={live.running} minPercent={60} />
             {browserRunning && (
@@ -139,11 +165,13 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
               menu={{
                 items: [
                   { key: "rename", icon: <Icon name="pencil" size={14} />, label: t("common.rename") },
+                  ...(schedulable ? [{ key: "schedule", icon: <Icon name="clock" size={14} />, label: t("task.fromChat") }] : []),
                   { type: "divider" },
                   { key: "delete", icon: <Icon name="trash" size={14} />, label: t("common.delete"), danger: true },
                 ],
                 onClick: ({ key }) => {
                   if (key === "rename") setRenaming(thread?.title ?? "");
+                  if (key === "schedule") schedule();
                   if (key === "delete") remove();
                 },
               }}
@@ -191,6 +219,17 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
         <Input value={renaming ?? ""} onChange={(e) => setRenaming(e.target.value)} maxLength={200} autoFocus />
       </Modal>
     </>
+  );
+}
+
+function TaskChip({ task }: { task: NonNullable<Thread["scheduled_task"]> }) {
+  if (task.name === null) return <Tag style={{ marginInlineEnd: 0 }}>{t("task.deleted")}</Tag>;
+  return (
+    <Link href={`/tasks/${task.id}`}>
+      <Tag icon={<Icon name="clock" size={12} style={{ marginInlineEnd: 4 }} />} style={{ marginInlineEnd: 0, cursor: "pointer" }}>
+        {t("task.of", { name: task.name })}
+      </Tag>
+    </Link>
   );
 }
 

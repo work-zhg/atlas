@@ -1300,14 +1300,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/reminders/settings": {
+    "/v1/notifications": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** @description 我收哪几类提醒：waiting = 等我处理的，ended = 做完了或没做成。enabled = 接入了消息服务。 */
+        /** @description 我的通知，新的在前。 */
+        get: {
+            parameters: {
+                query?: {
+                    kind?: components["schemas"]["NotificationKind"] | null;
+                    /** @description 只看未读的 */
+                    unread?: boolean;
+                    page?: number;
+                    size?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["NotificationPageOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notifications/unread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
         get: {
             parameters: {
                 query?: never;
@@ -1323,7 +1364,80 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ReminderSettingsOut"];
+                        "application/json": components["schemas"]["UnreadOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notifications/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["NotificationsReadIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notifications/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 我怎么收通知。waiting、ended 是手动对话的提醒：等我处理的、做完了或没做成。 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["NotificationSettingsOut"];
                     };
                 };
             };
@@ -1337,7 +1451,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["ReminderSettingsIn"];
+                    "application/json": components["schemas"]["NotificationSettingsIn"];
                 };
             };
             responses: {
@@ -1347,11 +1461,509 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ReminderSettingsOut"];
+                        "application/json": components["schemas"]["NotificationSettingsOut"];
                     };
                 };
             };
         };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scheduled-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 我的定时任务，新的在前。attention = 等我处理、最近一次没跑成、被系统暂停了的。 */
+        get: {
+            parameters: {
+                query?: {
+                    state?: components["schemas"]["TaskFilter"] | null;
+                    /** @description 按名称找 */
+                    q?: string;
+                    page?: number;
+                    size?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ScheduledTaskPageOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** @description 带着 id 再建一次，返回已经建好的那个。 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ScheduledTaskCreate"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ScheduledTaskOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scheduled-tasks/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 新建时可以选的模板，文字按界面语言给。存下来就是普通任务，以后和模板无关。 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TaskTemplateOut"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scheduled-tasks/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 接下来 5 次是什么时候；和真正触发用同一段计算。 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["TaskTimeIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TaskTimesOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scheduled-tasks/try": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 现在就跑一次，thread_id 是那段对话。真的会操作网页和文件，只是通知不发出去。 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["TaskTrialIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TaskFireOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scheduled-tasks/{task_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    task_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ScheduledTaskOut"];
+                    };
+                };
+            };
+        };
+        /** @description 改名以后工作目录不变。 */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    task_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ScheduledTaskIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ScheduledTaskOut"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /** @description 没跑完的那次一起取消；跑过的对话、通知和工作目录里的文件都留着。 */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    task_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scheduled-tasks/{task_id}/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    task_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ScheduledTaskOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scheduled-tasks/{task_id}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 以后不再到点运行；正在跑的那次接着跑完。 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    task_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ScheduledTaskOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scheduled-tasks/{task_id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 复制出来的是停用的，有自己的工作目录。 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    task_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ScheduledTaskOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scheduled-tasks/{task_id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 现在就跑一次，不影响原来的到点时间；上一次还没结束就报 TASK_STILL_RUNNING。 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    task_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TaskFireOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scheduled-tasks/{task_id}/fires": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 运行记录，新的在前。notified = 发过通知的；attention = 等我处理、跳过、没跑成的。 */
+        get: {
+            parameters: {
+                query?: {
+                    show?: components["schemas"]["FireFilter"] | null;
+                    page?: number;
+                    size?: number;
+                };
+                header?: never;
+                path: {
+                    task_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TaskFirePageOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scheduled-tasks/{task_id}/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    page?: number;
+                    size?: number;
+                };
+                header?: never;
+                path: {
+                    task_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["NotificationPageOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -6770,6 +7382,8 @@ export interface components {
             created_at: string;
             note: string;
         };
+        AnyRule: components["schemas"]["EveryInterval"] | components["schemas"]["CalendarTime"] | components["schemas"]["Once"] | components["schemas"]["CronTime"];
+        AnyRuleInput: components["schemas"]["EveryIntervalInput"] | components["schemas"]["CalendarTimeInput"] | components["schemas"]["OnceInput"] | components["schemas"]["CronTimeInput"];
         /** @description 业务应用申请一个应用工作空间：编号由应用生成（同一个编号重复申请得到同一个）。 */
         AppWorkspaceIn: {
             /** Format: uuid */
@@ -6906,6 +7520,28 @@ export interface components {
             display_name: string;
             description: string;
         };
+        /** @description 每天、每周、每月的几点几分。weekdays 和 day_of_month 只填一个。 */
+        CalendarTime: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "calendar";
+            at: components["schemas"]["Clock"][];
+            weekdays: components["schemas"]["Weekdays"] | null;
+            day_of_month: number | null;
+        };
+        /** @description 每天、每周、每月的几点几分。weekdays 和 day_of_month 只填一个。 */
+        CalendarTimeInput: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "calendar";
+            at: components["schemas"]["Clock"][];
+            weekdays?: components["schemas"]["Weekdays"] | null;
+            day_of_month?: number | null;
+        };
         CapacityOut: {
             runs_per_instance: number;
             usage: components["schemas"]["UsageOut"];
@@ -6941,6 +7577,7 @@ export interface components {
         };
         /** @enum {string} */
         ChangeStatus: "A" | "M" | "D" | "R";
+        Channel: string;
         /** @description acp agent 的 CLI 形态。快照纪律：除 cli_type 外都要有默认值。 */
         CliSpecIn: {
             cli_type: string;
@@ -6967,6 +7604,7 @@ export interface components {
             /** @enum {string} */
             model_source?: "platform" | "local_login";
         };
+        Clock: string;
         CompactIn: {
             focus?: string;
         };
@@ -7183,12 +7821,34 @@ export interface components {
             can_manage: boolean;
             owner_ref: string | null;
         };
+        /** @description 五段的 Cron 表达式：分 时 日 月 星期。 */
+        CronTime: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "cron";
+            expression: string;
+        };
+        /** @description 五段的 Cron 表达式：分 时 日 月 星期。 */
+        CronTimeInput: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "cron";
+            expression: string;
+        };
         DefaultAgentIn: {
             agent_id?: string | null;
         };
         DefaultAgentOut: {
             agent_id: string | null;
         };
+        /** @enum {string} */
+        DeliveryReason: "quiet" | "no_bot" | "refused" | "undelivered" | "seen" | "expired";
+        /** @enum {string} */
+        DeliveryStatus: "pending" | "accepted" | "delivered" | "failed" | "skipped" | "merged";
         /** @description 新建本机 CLI 会话时的一台电脑：只有在线、装了这种 CLI 的能选（selectable）。 */
         DeviceChoiceOut: {
             /** Format: uuid */
@@ -7313,6 +7973,30 @@ export interface components {
         };
         /** @enum {string} */
         EventType: "run.started" | "run.finished" | "run.failed" | "run.cancelled" | "run.suspended" | "run.resumed" | "thinking.delta" | "thinking.completed" | "message.delta" | "message.completed" | "todos.updated" | "tool.started" | "tool.updated" | "tool.completed" | "tool.failed" | "subagent.started" | "subagent.step" | "subagent.finished" | "file.written" | "file.deleted" | "usage.updated" | "approval.required" | "question.answered" | "takeover.settled" | "context.compacted" | "context.cleared" | "context.usage" | "session.lost" | "agent.mode" | "thread.title_generated" | "skill.loaded" | "skill.skipped" | "mcp.tool_drift" | "mcp.tool_skipped" | "knowledge.skipped" | "model.deprecated";
+        /** @description 每隔几分钟一次，从时段开头数起。 */
+        EveryInterval: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "interval";
+            minutes: number;
+            start: components["schemas"]["Clock"];
+            end: components["schemas"]["Clock"];
+            weekdays: components["schemas"]["Weekdays"];
+        };
+        /** @description 每隔几分钟一次，从时段开头数起。 */
+        EveryIntervalInput: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "interval";
+            minutes: number;
+            start?: components["schemas"]["Clock"];
+            end?: components["schemas"]["Clock"];
+            weekdays?: components["schemas"]["Weekdays"];
+        };
         FeedbackIn: {
             /** @enum {string} */
             rating: "up" | "down";
@@ -7330,6 +8014,14 @@ export interface components {
             reasons: string[];
             comment: string;
         };
+        /** @enum {string} */
+        FireFilter: "notified" | "attention";
+        /** @enum {string} */
+        FireReason: "busy" | "waiting" | "no_access" | "device_offline" | "agent_gone" | "device_gone" | "bad_settings" | "system_busy" | "run_failed";
+        /** @enum {string} */
+        FireStatus: "pending" | "running" | "waiting" | "done" | "failed" | "not_started" | "skipped" | "cancelled";
+        /** @enum {string} */
+        FireTrigger: "due" | "manual" | "try";
         GeneralAgentIn: {
             model: string;
         };
@@ -7465,6 +8157,7 @@ export interface components {
         };
         /** @enum {string} */
         InstructionScope: "tenant" | "user";
+        Instructions: string;
         JobsOut: {
             /** @description 回应这个请求的实例 */
             instance: string;
@@ -7851,6 +8544,89 @@ export interface components {
             entries: number[];
             to_topic: string;
         };
+        /** @description 有结果、等本人处理时一定通知；另外两种可以选。站内一定有，channels 只列别的渠道。 */
+        NoticeRules: {
+            channels: components["schemas"]["Channel"][];
+            on_failed: boolean;
+            every_run: boolean;
+        };
+        /** @description 有结果、等本人处理时一定通知；另外两种可以选。站内一定有，channels 只列别的渠道。 */
+        NoticeRulesInput: {
+            channels?: components["schemas"]["Channel"][];
+            on_failed?: boolean;
+            every_run?: boolean;
+        };
+        NotificationDeliveryOut: {
+            channel: string;
+            status: components["schemas"]["DeliveryStatus"];
+            reason: components["schemas"]["DeliveryReason"] | null;
+            problem: string | null;
+        };
+        NotificationItemOut: {
+            title: string;
+            body: string;
+            key: string;
+        };
+        /** @enum {string} */
+        NotificationKind: "result" | "waiting" | "failed" | "paused";
+        NotificationOut: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["NotificationKind"];
+            title: string;
+            items: components["schemas"]["NotificationItemOut"][];
+            /** @description 点开去哪一页；空 = 那段对话 */
+            link: string | null;
+            thread_id: string | null;
+            /** Format: date-time */
+            sent_at: string;
+            read: boolean;
+            /** @description 已处理、已恢复的时间 */
+            settled_at: string | null;
+            deliveries: components["schemas"]["NotificationDeliveryOut"][];
+        };
+        NotificationPageOut: {
+            data: components["schemas"]["NotificationOut"][];
+            total: number;
+        };
+        NotificationSettingsIn: {
+            waiting: boolean;
+            ended: boolean;
+            /** @description 新任务默认勾的渠道；空 = 没设过 */
+            default_channels?: components["schemas"]["Channel"][] | null;
+            quiet_hours?: components["schemas"]["QuietHours"] | null;
+        };
+        NotificationSettingsOut: {
+            waiting: boolean;
+            ended: boolean;
+            /** @description 新任务默认勾的渠道；空 = 没设过 */
+            default_channels: components["schemas"]["Channel"][] | null;
+            quiet_hours: components["schemas"]["QuietHours"] | null;
+            /** @description 接入了消息服务 */
+            enabled: boolean;
+        };
+        NotificationsReadIn: {
+            /** @description 空 = 全部标成已读 */
+            ids?: string[] | null;
+        };
+        /** @description 某一天某一刻，只跑一次。at 是任务时区的当地时间。 */
+        Once: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "once";
+            at: string;
+        };
+        /** @description 某一天某一刻，只跑一次。at 是任务时区的当地时间。 */
+        OnceInput: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "once";
+            at: string;
+        };
         /** @description null = 不限。 */
         OwnQuotaOut: {
             running_runs: number | null;
@@ -7869,6 +8645,8 @@ export interface components {
         /** @enum {string} */
         ParamType: "enum" | "int" | "float" | "bool" | "string";
         ParamValue: string | number | boolean;
+        /** @enum {string} */
+        PauseReason: "owner" | "once_done" | "agent_gone" | "device_gone";
         /** @description 挂起中的确认。刷新页面后前端靠它把弹窗恢复出来。 */
         PendingApproval: {
             /** Format: uuid */
@@ -7923,6 +8701,11 @@ export interface components {
             selected?: string[];
             other?: string | null;
         };
+        /** @description 免打扰时段，按本人的时区；start 比 end 晚 = 跨过零点。 */
+        QuietHours: {
+            start: components["schemas"]["_Clock"];
+            end: components["schemas"]["_Clock"];
+        };
         /** @description null = 不限。 */
         QuotaIn: {
             running_runs?: number | null;
@@ -7959,15 +8742,6 @@ export interface components {
         };
         /** @enum {string} */
         RegistrationState: "registered" | "failed" | "delete_pending";
-        ReminderSettingsIn: {
-            waiting: boolean;
-            ended: boolean;
-        };
-        ReminderSettingsOut: {
-            waiting: boolean;
-            ended: boolean;
-            enabled: boolean;
-        };
         RepoAccountOut: {
             instance_id: string;
             instance_name: string;
@@ -8102,6 +8876,66 @@ export interface components {
             image?: string;
             /** @enum {string} */
             profile?: "strict" | "bench";
+        };
+        ScheduledTaskCreate: {
+            name: components["schemas"]["TaskName"];
+            /** Format: uuid */
+            agent_id: string;
+            /** @description 本机 CLI 智能体在哪台电脑上跑；空 = 默认的那台 */
+            device_id?: string | null;
+            instructions: components["schemas"]["Instructions"];
+            /** @description 空 = 跟智能体走 */
+            model?: string | null;
+            /** @description 空 = 跟智能体走 */
+            approval_mode?: ("plan" | "manual" | "auto") | null;
+            time: components["schemas"]["AnyRuleInput"];
+            /** @description 空 = 本人的时区 */
+            timezone?: components["schemas"]["Timezone"] | null;
+            notice?: components["schemas"]["NoticeRulesInput"];
+            /** @description 对话里的草稿自带编号：同一份草稿只会建出一个任务 */
+            id?: string | null;
+            enabled?: boolean;
+        };
+        ScheduledTaskIn: {
+            name: components["schemas"]["TaskName"];
+            /** Format: uuid */
+            agent_id: string;
+            /** @description 本机 CLI 智能体在哪台电脑上跑；空 = 默认的那台 */
+            device_id?: string | null;
+            instructions: components["schemas"]["Instructions"];
+            /** @description 空 = 跟智能体走 */
+            model?: string | null;
+            /** @description 空 = 跟智能体走 */
+            approval_mode?: ("plan" | "manual" | "auto") | null;
+            time: components["schemas"]["AnyRuleInput"];
+            /** @description 空 = 本人的时区 */
+            timezone?: components["schemas"]["Timezone"] | null;
+            notice?: components["schemas"]["NoticeRulesInput"];
+        };
+        ScheduledTaskOut: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            agent: components["schemas"]["TaskAgentOut"];
+            device: components["schemas"]["TaskDeviceOut"] | null;
+            workspace_dir: string;
+            instructions: string;
+            model: string | null;
+            approval_mode: ("plan" | "manual" | "auto") | null;
+            time: components["schemas"]["AnyRule"];
+            timezone: string;
+            notice: components["schemas"]["NoticeRules"];
+            enabled: boolean;
+            paused_because: components["schemas"]["PauseReason"] | null;
+            next_at: string | null;
+            /** @description 没完的那次；都完了就是最近一次 */
+            last: components["schemas"]["TaskFireOut"] | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        ScheduledTaskPageOut: {
+            data: components["schemas"]["ScheduledTaskOut"][];
+            total: number;
         };
         ServiceModelIn: {
             client_type: string;
@@ -8362,6 +9196,89 @@ export interface components {
             status: "opened" | "approved" | "rejected";
             login: components["schemas"]["TakeoverLoginOut"] | null;
         };
+        TaskAgentOut: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            avatar_key: string;
+            /** @enum {string} */
+            status: "draft" | "enabled" | "archived";
+        };
+        TaskDeviceOut: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            revoked: boolean;
+        };
+        /** @enum {string} */
+        TaskFilter: "enabled" | "paused" | "attention";
+        /** @description 触发记录：到点一次一条。 */
+        TaskFireOut: {
+            /** Format: uuid */
+            id: string;
+            trigger: components["schemas"]["FireTrigger"];
+            /** Format: date-time */
+            due_at: string;
+            /** @description 停机错过、合进这一次的有几次 */
+            merged: number;
+            status: components["schemas"]["FireStatus"];
+            reason: components["schemas"]["FireReason"] | null;
+            thread_id: string | null;
+            run_id: string | null;
+            notified: number;
+            finished_at: string | null;
+            /** @description 跑了多久 */
+            seconds: number | null;
+            tokens: number | null;
+            /** @description 最后一段回答的开头，或没跑成的原因 */
+            said: string | null;
+        };
+        TaskFirePageOut: {
+            data: components["schemas"]["TaskFireOut"][];
+            total: number;
+        };
+        TaskName: string;
+        TaskTemplateOut: {
+            id: string;
+            group: string;
+            name: string;
+            description: string;
+            task_name: string;
+            instructions: string;
+            time: components["schemas"]["AnyRule"];
+            notice: components["schemas"]["NoticeRules"];
+            /** @description 会以本人的名义往外发消息，新建时要提醒 */
+            acts_for_me: boolean;
+        };
+        TaskTimeIn: {
+            time: components["schemas"]["AnyRuleInput"];
+            timezone?: components["schemas"]["Timezone"] | null;
+        };
+        /** @description 接下来几次。wrong 不为空 = 这个时间用不了，说明为什么。 */
+        TaskTimesOut: {
+            next: string[];
+            timezone: string;
+            wrong: string | null;
+        };
+        /** @description 按还没保存的设置跑一次。通知只显示在对话里，不发出去。 */
+        TaskTrialIn: {
+            name: components["schemas"]["TaskName"];
+            /** Format: uuid */
+            agent_id: string;
+            /** @description 本机 CLI 智能体在哪台电脑上跑；空 = 默认的那台 */
+            device_id?: string | null;
+            instructions: components["schemas"]["Instructions"];
+            /** @description 空 = 跟智能体走 */
+            model?: string | null;
+            /** @description 空 = 跟智能体走 */
+            approval_mode?: ("plan" | "manual" | "auto") | null;
+            time: components["schemas"]["AnyRuleInput"];
+            /** @description 空 = 本人的时区 */
+            timezone?: components["schemas"]["Timezone"] | null;
+            notice?: components["schemas"]["NoticeRulesInput"];
+            /** @description 正在编辑的任务：用它的工作目录；新建时空着 */
+            task_id?: string | null;
+        };
         TemplateDetailOut: {
             /** Format: uuid */
             template_uuid: string;
@@ -8535,6 +9452,8 @@ export interface components {
             source_app: string | null;
             workspace_dir: string;
             device: components["schemas"]["ThreadDeviceOut"] | null;
+            /** @description 哪个定时任务开的；空 = 普通对话；列表里不带 */
+            scheduled_task: components["schemas"]["ThreadTaskOut"] | null;
             subagent_thread_count: number;
             active_run_id: string | null;
             last_run: components["schemas"]["ThreadRunState"] | null;
@@ -8557,11 +9476,18 @@ export interface components {
             waiting: ("subagent" | "approval" | "replay")[];
             needs_approval: boolean;
         };
+        /** @description 开这段对话的定时任务。name 为空 = 任务已经删了。 */
+        ThreadTaskOut: {
+            /** Format: uuid */
+            id: string;
+            name: string | null;
+        };
         /** @description 重命名会把 title_source 置为 manual —— 之后永不被自动生成覆盖（决策 5）。 */
         ThreadUpdate: {
             title?: string | null;
             status?: ("active" | "archived") | null;
         };
+        Timezone: string;
         /** @enum {string} */
         TokenHow: "bearer" | "basic" | "header";
         ToolInfo: {
@@ -8632,6 +9558,11 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        UnreadOut: {
+            unread: number;
+            /** @description 停下来等我处理的定时任务有几个 */
+            tasks_waiting: number;
+        };
         /** @enum {string} */
         UsageBasis: "usage" | "estimate" | "cli";
         UsageOut: {
@@ -8643,6 +9574,9 @@ export interface components {
         UserStatus: "active" | "disabled";
         /** @enum {string} */
         UserType: "human" | "digital";
+        /** @enum {integer} */
+        Weekday: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+        Weekdays: components["schemas"]["Weekday"][];
         WorkspaceDirOut: {
             dir: string;
             dirs: components["schemas"]["WorkspaceFolder"][];
@@ -8730,6 +9664,7 @@ export interface components {
             revision: string | null;
             removed: number[];
         };
+        _Clock: string;
     };
     responses: never;
     parameters: never;
@@ -8770,6 +9705,8 @@ export type AgentUpdate = components['schemas']['AgentUpdate'];
 export type AgentVersionDetailOut = components['schemas']['AgentVersionDetailOut'];
 export type AgentVersionListOut = components['schemas']['AgentVersionListOut'];
 export type AgentVersionOut = components['schemas']['AgentVersionOut'];
+export type AnyRule = components['schemas']['AnyRule'];
+export type AnyRuleInput = components['schemas']['AnyRuleInput'];
 export type AppWorkspaceIn = components['schemas']['AppWorkspaceIn'];
 export type AppWorkspaceOut = components['schemas']['AppWorkspaceOut'];
 export type AppWorkspaceReleaseIn = components['schemas']['AppWorkspaceReleaseIn'];
@@ -8793,6 +9730,8 @@ export type BrowserLoginList = components['schemas']['BrowserLoginList'];
 export type BrowserLoginOut = components['schemas']['BrowserLoginOut'];
 export type BrowserStatusOut = components['schemas']['BrowserStatusOut'];
 export type BuiltinToolOut = components['schemas']['BuiltinToolOut'];
+export type CalendarTime = components['schemas']['CalendarTime'];
+export type CalendarTimeInput = components['schemas']['CalendarTimeInput'];
 export type CapacityOut = components['schemas']['CapacityOut'];
 export type CatalogPreviewIn = components['schemas']['CatalogPreviewIn'];
 export type CatalogPreviewOut = components['schemas']['CatalogPreviewOut'];
@@ -8800,8 +9739,10 @@ export type CatalogPreviewSet = components['schemas']['CatalogPreviewSet'];
 export type ChangeEntry = components['schemas']['ChangeEntry'];
 export type ChangeList = components['schemas']['ChangeList'];
 export type ChangeStatus = components['schemas']['ChangeStatus'];
+export type Channel = components['schemas']['Channel'];
 export type CliSpecIn = components['schemas']['CliSpecIn'];
 export type CliSpecInInput = components['schemas']['CliSpecInInput'];
+export type Clock = components['schemas']['Clock'];
 export type CompactIn = components['schemas']['CompactIn'];
 export type CompactedOut = components['schemas']['CompactedOut'];
 export type CompactionSpecIn = components['schemas']['CompactionSpecIn'];
@@ -8820,8 +9761,12 @@ export type CredentialPatchIn = components['schemas']['CredentialPatchIn'];
 export type CredentialRegistrationOut = components['schemas']['CredentialRegistrationOut'];
 export type CredentialSiteOut = components['schemas']['CredentialSiteOut'];
 export type CredentialSummaryOut = components['schemas']['CredentialSummaryOut'];
+export type CronTime = components['schemas']['CronTime'];
+export type CronTimeInput = components['schemas']['CronTimeInput'];
 export type DefaultAgentIn = components['schemas']['DefaultAgentIn'];
 export type DefaultAgentOut = components['schemas']['DefaultAgentOut'];
+export type DeliveryReason = components['schemas']['DeliveryReason'];
+export type DeliveryStatus = components['schemas']['DeliveryStatus'];
 export type DeviceChoiceOut = components['schemas']['DeviceChoiceOut'];
 export type DeviceListOut = components['schemas']['DeviceListOut'];
 export type DeviceOut = components['schemas']['DeviceOut'];
@@ -8840,9 +9785,15 @@ export type EntryRestoreIn = components['schemas']['EntryRestoreIn'];
 export type EntryStatus = components['schemas']['EntryStatus'];
 export type EntryUpdate = components['schemas']['EntryUpdate'];
 export type EventType = components['schemas']['EventType'];
+export type EveryInterval = components['schemas']['EveryInterval'];
+export type EveryIntervalInput = components['schemas']['EveryIntervalInput'];
 export type FeedbackIn = components['schemas']['FeedbackIn'];
 export type FeedbackListOut = components['schemas']['FeedbackListOut'];
 export type FeedbackOut = components['schemas']['FeedbackOut'];
+export type FireFilter = components['schemas']['FireFilter'];
+export type FireReason = components['schemas']['FireReason'];
+export type FireStatus = components['schemas']['FireStatus'];
+export type FireTrigger = components['schemas']['FireTrigger'];
 export type GeneralAgentIn = components['schemas']['GeneralAgentIn'];
 export type GeneralAgentOut = components['schemas']['GeneralAgentOut'];
 export type GeneralAgentTemplate = components['schemas']['GeneralAgentTemplate'];
@@ -8859,6 +9810,7 @@ export type InstanceOut = components['schemas']['InstanceOut'];
 export type InstructionIn = components['schemas']['InstructionIn'];
 export type InstructionOut = components['schemas']['InstructionOut'];
 export type InstructionScope = components['schemas']['InstructionScope'];
+export type Instructions = components['schemas']['Instructions'];
 export type JobsOut = components['schemas']['JobsOut'];
 export type KeyOrigin = components['schemas']['KeyOrigin'];
 export type KnowledgeAccessOut = components['schemas']['KnowledgeAccessOut'];
@@ -8900,11 +9852,24 @@ export type ModelParamInfo = components['schemas']['ModelParamInfo'];
 export type ModelSpecIn = components['schemas']['ModelSpecIn'];
 export type ModelSpecInInput = components['schemas']['ModelSpecInInput'];
 export type MoveIn = components['schemas']['MoveIn'];
+export type NoticeRules = components['schemas']['NoticeRules'];
+export type NoticeRulesInput = components['schemas']['NoticeRulesInput'];
+export type NotificationDeliveryOut = components['schemas']['NotificationDeliveryOut'];
+export type NotificationItemOut = components['schemas']['NotificationItemOut'];
+export type NotificationKind = components['schemas']['NotificationKind'];
+export type NotificationOut = components['schemas']['NotificationOut'];
+export type NotificationPageOut = components['schemas']['NotificationPageOut'];
+export type NotificationSettingsIn = components['schemas']['NotificationSettingsIn'];
+export type NotificationSettingsOut = components['schemas']['NotificationSettingsOut'];
+export type NotificationsReadIn = components['schemas']['NotificationsReadIn'];
+export type Once = components['schemas']['Once'];
+export type OnceInput = components['schemas']['OnceInput'];
 export type OwnQuotaOut = components['schemas']['OwnQuotaOut'];
 export type OwnerSettingIn = components['schemas']['OwnerSettingIn'];
 export type PairingCodeOut = components['schemas']['PairingCodeOut'];
 export type ParamType = components['schemas']['ParamType'];
 export type ParamValue = components['schemas']['ParamValue'];
+export type PauseReason = components['schemas']['PauseReason'];
 export type PendingApproval = components['schemas']['PendingApproval'];
 export type PendingApprovalList = components['schemas']['PendingApprovalList'];
 export type PerPersonOut = components['schemas']['PerPersonOut'];
@@ -8914,14 +9879,13 @@ export type ProjectList = components['schemas']['ProjectList'];
 export type ProjectRoot = components['schemas']['ProjectRoot'];
 export type PurgeOut = components['schemas']['PurgeOut'];
 export type QuestionAnswerIn = components['schemas']['QuestionAnswerIn'];
+export type QuietHours = components['schemas']['QuietHours'];
 export type QuotaIn = components['schemas']['QuotaIn'];
 export type QuotaOut = components['schemas']['QuotaOut'];
 export type QuotasOut = components['schemas']['QuotasOut'];
 export type Reference = components['schemas']['Reference'];
 export type RegisterIn = components['schemas']['RegisterIn'];
 export type RegistrationState = components['schemas']['RegistrationState'];
-export type ReminderSettingsIn = components['schemas']['ReminderSettingsIn'];
-export type ReminderSettingsOut = components['schemas']['ReminderSettingsOut'];
 export type RepoAccountOut = components['schemas']['RepoAccountOut'];
 export type RepoAccountState = components['schemas']['RepoAccountState'];
 export type RepoInstanceOut = components['schemas']['RepoInstanceOut'];
@@ -8939,6 +9903,10 @@ export type SandboxExecOut = components['schemas']['SandboxExecOut'];
 export type SandboxFileIn = components['schemas']['SandboxFileIn'];
 export type SandboxSpecIn = components['schemas']['SandboxSpecIn'];
 export type SandboxSpecInInput = components['schemas']['SandboxSpecInInput'];
+export type ScheduledTaskCreate = components['schemas']['ScheduledTaskCreate'];
+export type ScheduledTaskIn = components['schemas']['ScheduledTaskIn'];
+export type ScheduledTaskOut = components['schemas']['ScheduledTaskOut'];
+export type ScheduledTaskPageOut = components['schemas']['ScheduledTaskPageOut'];
 export type ServiceModelIn = components['schemas']['ServiceModelIn'];
 export type ServiceModelOut = components['schemas']['ServiceModelOut'];
 export type SetIn = components['schemas']['SetIn'];
@@ -8972,6 +9940,16 @@ export type SubjectType = components['schemas']['SubjectType'];
 export type TakeoverLoginOut = components['schemas']['TakeoverLoginOut'];
 export type TakeoverNote = components['schemas']['TakeoverNote'];
 export type TakeoverOut = components['schemas']['TakeoverOut'];
+export type TaskAgentOut = components['schemas']['TaskAgentOut'];
+export type TaskDeviceOut = components['schemas']['TaskDeviceOut'];
+export type TaskFilter = components['schemas']['TaskFilter'];
+export type TaskFireOut = components['schemas']['TaskFireOut'];
+export type TaskFirePageOut = components['schemas']['TaskFirePageOut'];
+export type TaskName = components['schemas']['TaskName'];
+export type TaskTemplateOut = components['schemas']['TaskTemplateOut'];
+export type TaskTimeIn = components['schemas']['TaskTimeIn'];
+export type TaskTimesOut = components['schemas']['TaskTimesOut'];
+export type TaskTrialIn = components['schemas']['TaskTrialIn'];
 export type TemplateDetailOut = components['schemas']['TemplateDetailOut'];
 export type TemplateIn = components['schemas']['TemplateIn'];
 export type TemplateOut = components['schemas']['TemplateOut'];
@@ -8992,7 +9970,9 @@ export type ThreadListOut = components['schemas']['ThreadListOut'];
 export type ThreadModelOut = components['schemas']['ThreadModelOut'];
 export type ThreadOut = components['schemas']['ThreadOut'];
 export type ThreadRunState = components['schemas']['ThreadRunState'];
+export type ThreadTaskOut = components['schemas']['ThreadTaskOut'];
 export type ThreadUpdate = components['schemas']['ThreadUpdate'];
+export type Timezone = components['schemas']['Timezone'];
 export type TokenHow = components['schemas']['TokenHow'];
 export type ToolInfo = components['schemas']['ToolInfo'];
 export type ToolListResponse = components['schemas']['ToolListResponse'];
@@ -9003,10 +9983,13 @@ export type TopicListOut = components['schemas']['TopicListOut'];
 export type TopicOut = components['schemas']['TopicOut'];
 export type TopicPatch = components['schemas']['TopicPatch'];
 export type TraceEvent = components['schemas']['TraceEvent'];
+export type UnreadOut = components['schemas']['UnreadOut'];
 export type UsageBasis = components['schemas']['UsageBasis'];
 export type UsageOut = components['schemas']['UsageOut'];
 export type UserStatus = components['schemas']['UserStatus'];
 export type UserType = components['schemas']['UserType'];
+export type Weekday = components['schemas']['Weekday'];
+export type Weekdays = components['schemas']['Weekdays'];
 export type WorkspaceDirOut = components['schemas']['WorkspaceDirOut'];
 export type WorkspaceDirsIn = components['schemas']['WorkspaceDirsIn'];
 export type WorkspaceEntryFile = components['schemas']['WorkspaceEntryFile'];
@@ -9024,5 +10007,6 @@ export type WorkspaceRefsOut = components['schemas']['WorkspaceRefsOut'];
 export type WorkspaceSearchFolder = components['schemas']['WorkspaceSearchFolder'];
 export type WorkspaceSearchOut = components['schemas']['WorkspaceSearchOut'];
 export type WriteOut = components['schemas']['WriteOut'];
+export type _Clock = components['schemas']['_Clock'];
 export type $defs = Record<string, never>;
 export type operations = Record<string, never>;

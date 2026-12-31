@@ -1,0 +1,32 @@
+order: 20
+time: {kind: calendar, at: ["10:00", "14:00", "18:00"], weekdays: [1, 2, 3, 4, 5]}
+zh-CN:
+  group: BOSS 直聘
+  name: 起草回复，发送前问我
+  description: 按你的规则起草回复，一次给你确认，你点了才发
+  task_name: BOSS 直聘起草回复
+  instructions: |
+    打开 BOSS 直聘的消息页 https://www.zhipin.com/web/geek/chat ，找出有未读消息的会话，逐个读完最新消息，按下面的规则起草回复：
+    - 约面试、约电话：回复我方便的时间——【填时间，例如工作日 14:00–18:00】；
+    - 问期望薪资：回复【填你的说法】；
+    - 其他：起草一条礼貌、简短的回复。
+
+    起草完用「问我」把草稿给我确认：每个会话一题，写清对方说了什么、草稿是什么，选项是「发送」和「不回复」；我想改就会直接写新的内容。
+    我确认后再逐条发出去，最后用「通知我」告诉我发了哪几条。
+    没有未读：直接结束，不通知。
+    页面要求登录：用「请我接管」。
+en-US:
+  group: BOSS Zhipin
+  name: Draft replies, ask before sending
+  description: Drafts replies by your rules and shows them to you. Nothing is sent until you confirm
+  task_name: BOSS Zhipin draft replies
+  instructions: |
+    Open the BOSS Zhipin messages page https://www.zhipin.com/web/geek/chat , find the conversations with unread messages, read the latest messages in each, and draft a reply by these rules:
+    - They want an interview or a call: reply with the times I’m free: [your times, such as weekdays 14:00–18:00];
+    - They ask about salary: reply [your answer];
+    - Anything else: draft a short, polite reply.
+
+    When the drafts are ready, ask me to confirm them: one question per conversation, with what they said and your draft, and the options “Send” and “Don’t reply”. If I want changes, I’ll type the new text.
+    Send only what I confirm, one by one, then notify me which replies went out.
+    If nothing is unread, just finish without notifying me.
+    If the page asks you to sign in, ask me to take over.

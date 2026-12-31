@@ -262,6 +262,15 @@ async def test_what_is_never_told(
     assert (world.outcomes, world.message.sent) == ([], {})
 
 
+async def test_scheduled_conversations_have_their_own_notices(world: World) -> None:
+    await world.add_bot(world.agent)
+    thread = await world.thread(scheduled_task_uuid=uuid4())
+    await world.run(thread, "succeeded")
+    await world.ask(await world.run(thread, "suspended"))
+    await world.tick()
+    assert world.outcomes == []
+
+
 async def test_whoever_is_watching_is_left_alone(world: World) -> None:
     await world.add_bot(world.agent)
     thread = await world.thread()
@@ -304,8 +313,14 @@ async def test_no_bot_is_recorded(world: World) -> None:
 
 async def test_each_kind_can_be_turned_off(world: World) -> None:
     await world.add_bot(world.agent)
-    url = "/v1/reminders/settings"
-    assert (await world.http.get(url)).json() == {"waiting": True, "ended": True, "enabled": True}
+    url = "/v1/notifications/settings"
+    assert (await world.http.get(url)).json() == {
+        "waiting": True,
+        "ended": True,
+        "default_channels": None,
+        "quiet_hours": None,
+        "enabled": True,
+    }
     for ended in (True, False):
         r = await world.http.put(url, json={"waiting": True, "ended": ended})
         assert r.status_code == 200, r.text
@@ -314,6 +329,19 @@ async def test_each_kind_can_be_turned_off(world: World) -> None:
     await world.ask(await world.run(await world.thread("要批准的"), "suspended"))
     await world.tick()
     assert world.message.titles == ["待批准：要批准的"]
+
+
+async def test_quiet_hours_put_reminders_off(world: World) -> None:
+    await world.add_bot(world.agent)
+    url = "/v1/notifications/settings"
+    quiet = {"start": "00:00", "end": "23:59"}
+    r = await world.http.put(url, json={"waiting": True, "ended": True, "quiet_hours": quiet})
+    assert r.json()["quiet_hours"] == quiet
+    await world.run(await world.thread(), "succeeded")
+    await world.tick()
+    assert (world.message.titles, world.outcomes) == ([], [("pending", None)])
+    [row] = mock_pg.rows(Reminder)
+    assert row["next_at"] > utcnow()
 
 
 async def test_message_service_down_is_retried_then_dropped(world: World) -> None:

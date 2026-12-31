@@ -1,0 +1,96 @@
+- id: SCH-A01
+  title: 别人的定时任务和通知
+  p: P0
+  kind: 反向
+  goal: 知道编号也看不到、改不了、运行不了，管理员也一样
+  who: 甲成员二、甲管理员、乙管理员，任务和通知是甲成员一的
+  given: 甲成员一有一个启用的任务，运行过 1 次，有 1 条未读通知
+  steps:
+    - GET /atlas/v1/scheduled-tasks/{task_id}: 404
+    - GET /atlas/v1/scheduled-tasks/{task_id}/fires: 404
+    - GET /atlas/v1/scheduled-tasks/{task_id}/notifications: 404
+    - PUT /atlas/v1/scheduled-tasks/{task_id} 改名称: 404
+    - POST /atlas/v1/scheduled-tasks/{task_id}/pause: 404
+    - POST /atlas/v1/scheduled-tasks/{task_id}/enable: 404
+    - POST /atlas/v1/scheduled-tasks/{task_id}/run: 404
+    - POST /atlas/v1/scheduled-tasks/{task_id}/copy: 404
+    - DELETE /atlas/v1/scheduled-tasks/{task_id}: 404
+    - POST /atlas/v1/scheduled-tasks/try 带着甲成员一的任务编号: 404
+    - GET /atlas/v1/scheduled-tasks: 没有甲成员一的任务
+    - POST /atlas/v1/notifications/read 带着甲成员一的通知编号: 204，甲成员一的那条仍然是未读
+    - GET /atlas/v1/notifications: 没有甲成员一的通知
+  data:
+    - agent.scheduled_task 甲成员一的那个: {行数: 1, enabled: true, name: 没变}
+    - agent.scheduled_task_fire 甲成员一的那个任务: {行数: 1}
+    - agent.notification 甲成员一的那条: {行数: 1, read_at: 空}
+- id: SCH-A02
+  title: 用不该用的智能体、电脑和渠道创建
+  p: P0
+  kind: 反向
+  goal: 定时任务不能绕过智能体和电脑的权限
+  who: 甲成员二
+  given: 一个只共享给甲成员一的智能体；一个共享给所有人的本机 CLI 智能体；甲成员二没有配对过电脑
+  steps:
+    - POST /atlas/v1/scheduled-tasks 用只共享给甲成员一的智能体: 404
+    - POST /atlas/v1/scheduled-tasks/try 用只共享给甲成员一的智能体: 404，没有开始运行
+    - POST /atlas/v1/scheduled-tasks 用本机 CLI 智能体，电脑填一个不是自己的编号: 400 INVALID_PLACEMENT
+    - POST /atlas/v1/scheduled-tasks 时区填不存在的: 422
+    - POST /atlas/v1/scheduled-tasks 通知渠道填「../x」: 422
+  data:
+    - agent.scheduled_task 甲成员二，这条用例的名称: {行数: 0}
+    - agent.scheduled_task_fire 甲成员二，这条用例期间: {行数: 0}
+- id: SCH-A03
+  title: 同一份草稿同时创建两次
+  p: P0
+  kind: 边界
+  goal: 连点、断线重发都只建出一个任务
+  who: 甲成员一、甲成员二
+  steps:
+    - POST /atlas/v1/scheduled-tasks 甲成员一带同一个编号同时发两次: 至少一次返回 201；另一次返回同一个任务，或者 409 CONFLICT
+    - POST /atlas/v1/scheduled-tasks 甲成员一用同一个编号、别的名称再发一次: 201，返回原来那个任务，名称没变
+    - POST /atlas/v1/scheduled-tasks 甲成员二用同一个编号: 409 CONFLICT，看不到甲成员一的任务内容
+  data:
+    - agent.scheduled_task 这个编号: {行数: 1, user_uuid: 甲成员一}
+- id: SCH-A04
+  title: 同时点两次立即运行
+  p: P0
+  kind: 边界
+  goal: 只运行一次
+  who: 甲成员一
+  given: 一个空闲的定时任务
+  model: 回答「收到」
+  steps:
+    - POST /atlas/v1/scheduled-tasks/{task_id}/run 同时发两次: 一次 200，一次 409 TASK_STILL_RUNNING
+    - GET /atlas/v1/scheduled-tasks/{task_id}/fires: 只有 1 条，最后是 done
+  data:
+    - agent.scheduled_task_fire 这个任务: {行数: 1, status: done}
+    - agent.thread 这个任务的对话: {行数: 1}
+- id: SCH-A05
+  title: 任务的主人被停用
+  p: P0
+  kind: 反向
+  goal: 人离职以后，他的定时任务不再用他的身份运行
+  who: 甲管理员，任务是临时建的一个人的
+  given: 新建一个人，用他的账号建一个 3 分钟以后运行的任务
+  steps:
+    - POST /uc/api/v1/users/{user_id}/disable 停用这个人: 成功
+    - 等到那个时间过去: 没有开始运行，没有建对话
+  data:
+    - agent.scheduled_task_fire 这个任务: {行数: 1, status: skipped, reason: no_access, thread_uuid: 空, run_uuid: 空}
+    - agent.thread 这个人: {行数: 0}
+- id: SCH-A06
+  title: 停机错过的时间
+  p: P0
+  round: 3
+  hold: 要停 Agent 服务 12 分钟，服务器上所有人都不能对话
+  kind: 异常
+  goal: 恢复以后只补一次，不会一下子跑很多次
+  who: 甲成员一
+  given: 一个每 5 分钟运行的任务
+  model: 回答「收到」
+  steps:
+    - 停掉 Agent 服务 12 分钟再起来: 起来后 1 分钟内补跑 1 次
+    - GET /atlas/v1/scheduled-tasks/{task_id}/fires: 最新 1 条的 merged 是 1 或 2，状态是 done
+    - 等下一个 5 分钟: 照常运行，merged 是 0
+  data:
+    - agent.scheduled_task_fire 停机以后: {行数: 2, status: done}

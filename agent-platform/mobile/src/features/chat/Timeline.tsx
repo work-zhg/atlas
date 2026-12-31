@@ -114,6 +114,7 @@ export function TurnTimeline({ state, root = state, streaming }: { state: RunSta
       {timelineEntries(state, root).map((e) => {
         if (e.kind === "steps") return <Steps key={e.key} calls={e.calls} live={streaming} />;
         if (e.kind === "chart") return <ChartRow key={e.key} chart={e.chart} />;
+        if (e.kind === "taskNotice" || e.kind === "taskDraft") return <Steps key={e.key} calls={[e.call]} live={false} />;
         if (e.kind === "orphan") return <SubAgentCard key={e.key} run={e.run} subId={e.run.runId} sub={e.sub} root={root} />;
         return <LiveItem key={e.key} item={e.item} live={state} root={root} isLast={e.isLast} streaming={streaming} />;
       })}

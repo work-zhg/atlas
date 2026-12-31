@@ -2,8 +2,7 @@ import type { ChatRef } from "@atlas/web-core";
 
 import { t } from "../i18n";
 import type { Message } from "../api/types";
-import { chartOf } from "./chart";
-import type { ChartSnapshot } from "./events";
+import { cardOf, type ToolCard } from "./cards";
 import { isStreamDone, orphanSubRuns, type RunState, type SubagentRun, type TimelineItem, type ToolCall } from "./run-reducer";
 
 export function blocksOf(content: Message["content"]): string[] {
@@ -96,7 +95,7 @@ export function planConversation(
 
 export type TimelineEntry =
   | { kind: "steps"; key: string; calls: ToolCall[] }
-  | { kind: "chart"; key: string; call: ToolCall; chart: ChartSnapshot }
+  | ({ key: string; call: ToolCall } & ToolCard)
   | { kind: "item"; key: string; item: TimelineItem; isLast: boolean }
   | { kind: "orphan"; key: string; run: SubagentRun; sub: RunState };
 
@@ -124,10 +123,10 @@ export function timelineEntries(state: RunState, root: RunState = state): Timeli
       if (state.approvals.some((a) => CARD_KINDS.has(a.kind) && a.toolCallId === item.callId)) return;
       const call = state.toolCalls.find((c) => c.callId === item.callId);
       if (!call) return;
-      const chart = chartOf(call);
-      if (chart) {
+      const card = cardOf(call);
+      if (card) {
         flush();
-        out.push({ kind: "chart", key: `chart:${call.callId}`, call, chart });
+        out.push({ ...card, key: `${card.kind}:${call.callId}`, call });
         return;
       }
       group.push(call);
@@ -179,7 +178,7 @@ export function itemKey(item: TimelineItem): string {
 export function endedWithoutAnswer(state: RunState): boolean {
   if (state.status !== "succeeded") return false;
   if (state.text.trim() || state.blocks.some((b) => b.trim())) return false;
-  return !state.toolCalls.some((c) => chartOf(c));
+  return !state.toolCalls.some((c) => cardOf(c));
 }
 
 export function waitingSince(live: RunState): number | undefined {

@@ -1,0 +1,287 @@
+.faint {
+  color: var(--fg-3);
+  font-size: 12.5px;
+}
+
+.banner {
+  margin-bottom: 14px;
+}
+
+.bannerActions {
+  display: flex;
+  gap: 8px;
+}
+
+.enable {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 6px;
+  color: var(--fg-2);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.said {
+  max-width: 460px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.noticeCell {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.templates h4 {
+  margin: 14px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg-3);
+}
+
+.templates > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.templateNote,
+.templateRule {
+  display: block;
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: var(--fg-3);
+}
+
+.templateRule {
+  color: var(--fg-2);
+}
+
+.rule {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.rule > * {
+  max-width: 100%;
+}
+
+.ruleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.clock {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.weekdays {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.weekdays button {
+  min-width: 34px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: var(--bg-1);
+  color: var(--fg-2);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.weekdays button[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-text);
+  font-weight: 600;
+}
+
+.upcoming {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 13px;
+  color: var(--fg-2);
+}
+
+.checks {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.quiet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--fg-2);
+}
+
+.quiet :global(.ant-tag) {
+  margin-inline-end: 0;
+}
+
+.interactions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 16px;
+  margin: 14px 0 0;
+  font-size: 13px;
+}
+
+.facts dt {
+  color: var(--fg-3);
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+  margin-bottom: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-1);
+}
+
+.fact {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.fact b {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.settings {
+  max-width: 860px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.settings h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.settings .facts {
+  margin-top: 0;
+}
+
+.instructions {
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-1);
+  overflow-wrap: anywhere;
+}
+
+.draft {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--warning);
+  border-radius: 12px;
+  background: var(--bg-1);
+  font-size: 13.5px;
+}
+
+.draft[data-settled] {
+  border-color: var(--line);
+}
+
+.draft header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.draft header > :last-child {
+  margin-left: auto;
+  margin-inline-end: 0;
+  flex: none;
+}
+
+.draft footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.draftText {
+  max-height: 220px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+.given {
+  width: min(560px, 100%);
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #f1f3f9;
+  overflow-wrap: anywhere;
+}
+
+.given > div > :last-child,
+.instructions > div > :last-child {
+  margin-bottom: 0;
+}
+
+.instructions > div > :first-child {
+  margin-top: 0;
+}
+
+.given button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--fg-2);
+  font: inherit;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.given button svg:last-child {
+  margin-left: auto;
+}

@@ -3,7 +3,7 @@
 import { copyText, errorText, Icon, Rich } from "@atlas/ui";
 import type { ChatRef } from "@atlas/web-core";
 import { Alert, App, Button, Skeleton, Tag } from "antd";
-import { Fragment, useEffect, useRef, type ReactNode } from "react";
+import { Fragment, useContext, useEffect, useRef, type ReactNode } from "react";
 
 import { t } from "../i18n";
 import { useRunTrace } from "../api/runs";
@@ -11,7 +11,7 @@ import type { Message } from "../api/types";
 import { Markdown } from "../components/Markdown";
 import { relativeTime } from "../lib/format";
 import { endedWithoutAnswer, planConversation, timelineEntries, waitingSince, type ConversationEntry } from "../lib/conversation";
-import type { AgentModeData, ApprovalMode } from "../lib/events";
+import type { AgentModeData, ApprovalMode, TaskDraft } from "../lib/events";
 import { byTurn, LIVE_TURN } from "../lib/turns";
 import { APPROVAL_MODE_LABEL, cliModeLabel, mcpDriftText } from "../lib/labels";
 import {
@@ -20,6 +20,7 @@ import {
   type RunState,
   type SubagentRun,
   type TimelineItem,
+  type ToolCall,
 } from "../lib/run-reducer";
 import { avatarBackground, avatarLetter } from "../lib/avatar";
 import { ReferenceChip } from "../references/ReferenceChip";
@@ -33,6 +34,8 @@ import { TakeoverCard } from "./TakeoverCard";
 import { SubAgentCard } from "./SubAgentCard";
 import { MessageActions } from "./MessageActions";
 import { Steps } from "./Steps";
+import { TaskDraftCard } from "./taskDraft";
+import { TaskNoticeCard } from "./TaskNoticeCard";
 import { ThinkingBlock, ThinkingWait } from "./ThinkingBlock";
 import { TodoCard } from "./TodoCard";
 
@@ -280,6 +283,11 @@ function SubRun({
   );
 }
 
+function DraftSlot({ draft, call }: { draft: TaskDraft; call: ToolCall }) {
+  const render = useContext(TaskDraftCard);
+  return render ? render(draft) : <Steps calls={[call]} live={false} />;
+}
+
 function TurnTimeline({
   state,
   root = state,
@@ -294,6 +302,8 @@ function TurnTimeline({
       {timelineEntries(state, root).map((e): ReactNode => {
         if (e.kind === "steps") return <Steps key={e.key} calls={e.calls} live={streaming} />;
         if (e.kind === "chart") return <ChartCard key={e.key} chart={e.chart} />;
+        if (e.kind === "taskNotice") return <TaskNoticeCard key={e.key} notice={e.notice} />;
+        if (e.kind === "taskDraft") return <DraftSlot key={e.key} draft={e.draft} call={e.call} />;
         if (e.kind === "orphan") return <SubRun key={e.key} run={e.run} sub={e.sub} root={root} streaming={streaming} />;
         return <LiveItem key={e.key} item={e.item} live={state} root={root} isLast={e.isLast} streaming={streaming} />;
       })}

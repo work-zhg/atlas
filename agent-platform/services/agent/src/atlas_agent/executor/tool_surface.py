@@ -31,6 +31,7 @@ from ..providers.filesystem.skill_copy import (
     skill_refs_for,
 )
 from ..sandbox.base.execution.values import agent_env
+from ..schedules.tools import ScheduleTools
 from ..settings import Settings
 from ..skills import skill_directory
 from ..stream.relay import EventRelay, RedisCancelToken
@@ -71,6 +72,7 @@ class ToolSurface:
             else None
         )
         self._charts = ChartTool()
+        self._schedules = ScheduleTools(sessions, settings) if sessions is not None else None
         self._catalog = ToolCatalog(settings)
 
     async def contribute(
@@ -102,6 +104,9 @@ class ToolSurface:
         if CHART_TOOL in segment.spec.tool_names:
             ctx = ChartContext(thread_id=segment.thread_id, run_id=run_id, files=workspace)
             extra_tools = [*extra_tools, self._charts.for_segment(ctx)]
+
+        if self._schedules is not None:
+            extra_tools = [*extra_tools, *await self._schedules.for_segment(segment)]
 
         shell = None
         secrets: TurnCredentials | None = None

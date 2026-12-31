@@ -1,0 +1,36 @@
+order: 10
+time: {kind: interval, minutes: 15, start: "09:00", end: "21:00", weekdays: [1, 2, 3, 4, 5]}
+zh-CN:
+  group: BOSS 直聘
+  name: 新消息提醒
+  description: 定时看消息列表，有未读就整理好发给你；不替你回复
+  task_name: BOSS 直聘新消息提醒
+  instructions: |
+    打开 BOSS 直聘的消息页 https://www.zhipin.com/web/geek/chat ，看左侧会话列表里有没有未读消息（头像右上角带红色数字的）。
+
+    有未读时，每个有未读的会话发一条「通知我」：
+    - 标题：对方名字 · 公司 · 职位
+    - 正文：对方说了什么（原话），你建议怎么回
+    - 标识：对方名字 + 最后一条消息的时间（提醒过的不会重复发）
+
+    先看列表里的预览，看不全再点开会话。点开后 BOSS 直聘会把它标成已读，所以正文要写全。
+    没有未读：不发通知，直接结束。
+    页面要求登录：用「请我接管」，等我登录好再继续。
+    不要替我回复任何消息，也不要点「不感兴趣」。
+en-US:
+  group: BOSS Zhipin
+  name: New message alerts
+  description: Checks your message list and sends you a summary of anything unread. Never replies for you
+  task_name: BOSS Zhipin new messages
+  instructions: |
+    Open the BOSS Zhipin messages page https://www.zhipin.com/web/geek/chat and check the conversation list on the left for unread messages (a red number on the avatar).
+
+    For each conversation with unread messages, notify me once:
+    - Title: name · company · job title
+    - Body: what they said, word for word, and how you suggest I reply
+    - Key: their name + the time of the last message (so I’m never told twice)
+
+    Read the preview in the list first, and open the conversation only if the preview is cut off. Opening it marks it as read on BOSS Zhipin, so write the whole message in the body.
+    If nothing is unread, don’t notify me. Just finish.
+    If the page asks you to sign in, ask me to take over, wait until I’ve signed in, then continue.
+    Don’t reply to anyone for me, and don’t choose “Not interested”.

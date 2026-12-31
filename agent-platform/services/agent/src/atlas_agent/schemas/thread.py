@@ -64,6 +64,13 @@ class ThreadModelOut(BaseModel):
     switchable: bool
 
 
+class ThreadTaskOut(BaseModel):
+    """开这段对话的定时任务。name 为空 = 任务已经删了。"""
+
+    id: UUID
+    name: str | None
+
+
 class ThreadOut(BaseModel):
     id: UUID
     agent_id: UUID
@@ -89,6 +96,9 @@ class ThreadOut(BaseModel):
     source_app: str | None = None
     workspace_dir: str = ""
     device: ThreadDeviceOut | None = None
+    scheduled_task: ThreadTaskOut | None = Field(
+        default=None, description="哪个定时任务开的；空 = 普通对话；列表里不带"
+    )
     subagent_thread_count: int = 0
     active_run_id: UUID | None = None
     last_run: ThreadRunState | None = None

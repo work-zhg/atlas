@@ -11,7 +11,10 @@ import redis.asyncio as aioredis
 from atlas_agent.api.app import create_app
 from atlas_agent.db.session import fetch_one, get_sessionmaker
 from atlas_agent.executor.compose import build_executor
+from atlas_agent.executor.segment import SegmentExecution
+from atlas_agent.redisx import shared_events_redis
 from atlas_agent.settings import get_settings
+from atlas_agent.stream.relay import EventRelay
 from atlas_jobs import JobContext, NoParams
 from httpx import ASGITransport
 from langchain_core.messages import AIMessageChunk
@@ -58,7 +61,7 @@ async def redis() -> aioredis.Redis:
     await client.aclose()
 
 
-async def _start_guarded_run(client: httpx.AsyncClient) -> tuple[str, str]:
+async def _open_guarded_run(client: httpx.AsyncClient) -> str:
     agent = await client.post(
         "/v1/agents", json={"slug": "guarded", "name": "受管控", "spec": GUARDED_SPEC}
     )
@@ -68,8 +71,11 @@ async def _start_guarded_run(client: httpx.AsyncClient) -> tuple[str, str]:
         f"/v1/threads/{thread.json()['id']}/runs",
         json={"content": [{"type": "text", "text": "记个待办"}]},
     )
-    run_id = res.json()["run_id"]
+    return str(res.json()["run_id"])
 
+
+async def _start_guarded_run(client: httpx.AsyncClient) -> tuple[str, str]:
+    run_id = await _open_guarded_run(client)
     for _ in range(60):
         pending = (await client.get(f"/v1/runs/{run_id}/approvals")).json()["data"]
         if pending:
@@ -356,6 +362,21 @@ async def test_cancelling_a_suspended_run_expires_its_approvals(client: httpx.As
 
     late = await client.post(f"/v1/runs/{run_id}/approvals/{approval_id}", json=APPROVE)
     assert late.status_code == 409, late.text
+
+
+async def test_stopping_just_as_it_suspends_still_cancels(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    persist = SegmentExecution._persist
+
+    async def stopped_meanwhile(self: SegmentExecution, *, run_id: UUID, **rest: Any) -> None:
+        await persist(self, run_id=run_id, **rest)
+        await EventRelay(shared_events_redis()).request_cancel(run_id)
+
+    monkeypatch.setattr(SegmentExecution, "_persist", stopped_meanwhile)
+    run_id = await _open_guarded_run(client)
+    assert (await wait_for_status(client, run_id))["status"] == "cancelled"
+    assert (await client.get(f"/v1/runs/{run_id}/approvals")).json()["data"] == []
 
 
 async def _recover(executor: Any) -> None:

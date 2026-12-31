@@ -266,7 +266,8 @@ class RunWorker:
             if outcome.kind == "handed_off":
                 await self._hand_off(run_id)
             elif outcome.kind == "suspended":
-                await self.resume_if_ready(run_id)
+                if not await self._continuation.settle_if_cancelled(run_id):
+                    await self.resume_if_ready(run_id)
             elif outcome.parent_to_resume is not None:
                 await self.resume_if_ready(outcome.parent_to_resume)
         except asyncio.CancelledError:

@@ -630,6 +630,7 @@ dependencies = [
     { name = "atlas-ucclient" },
     { name = "bcrypt" },
     { name = "boto3" },
+    { name = "cronsim" },
     { name = "cryptography" },
     { name = "fastapi" },
     { name = "fastmcp-slim", extra = ["client"] },
@@ -674,6 +675,7 @@ requires-dist = [
     { name = "atlas-ucclient", editable = "infra-platform/libs/ucclient" },
     { name = "bcrypt", specifier = ">=4.2" },
     { name = "boto3", specifier = ">=1.35" },
+    { name = "cronsim", specifier = ">=2.6" },
     { name = "cryptography", specifier = ">=44" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "fastmcp-slim", extras = ["client"], specifier = ">=4.0.11,<5" },
@@ -2751,6 +2753,14 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/d4/9a/11a8ebd72d650102bd644ed9f7511cc38572e6686ba51a03c2899867d02c/cramjam-2.13.0-cp315-cp315t-win32.whl", hash = "sha256:edabee2136624faa79bfc9ef8aecc7e45ea96ebbaa711ca5a938784448c39313", size = 1660288, upload-time = "2026-09-29T14:28:34.65Z" },
     { url = "https://files.pythonhosted.org/packages/9b/c6/60b10c9ae4ef6f8a259925ea3404abc8a532c483c462570202ec1d8f06c6/cramjam-2.13.0-cp315-cp315t-win_amd64.whl", hash = "sha256:9117f8af08671134345e2a2d2e518af298e8827636c7934eed526720624286e1", size = 1780783, upload-time = "2026-09-29T14:28:36.761Z" },
     { url = "https://files.pythonhosted.org/packages/6d/51/8dae62bff80f44e30862ee563c9e4f4adb51f4c4a7a5b680ec17c0c4a82c/cramjam-2.13.0-cp315-cp315t-win_arm64.whl", hash = "sha256:7e4f44706488854f14264b9bdf45eb059f86dfa069a20b27938782d5d4652318", size = 1686547, upload-time = "2026-09-29T14:28:38.776Z" },
+]
+
+[[package]]
+name = "cronsim"
+version = "2.9"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/84/8e/954a8bfd82ce74157bbcf9f5510152f0f3d3927eed7923e016b97eee6099/cronsim-2.9-py3-none-any.whl", hash = "sha256:fcee664c9a206ac06913d8fc4b41b5fc1bd9c38b8242b0d5cb14d21f142b8bda", size = 14605, upload-time = "2026-11-23T08:30:36.143Z" },
 ]
 
 [[package]]

@@ -1,0 +1,32 @@
+order: 40
+time: {kind: calendar, at: ["10:00", "16:00"], weekdays: [1, 2, 3, 4, 5, 6, 7]}
+zh-CN:
+  group: 通用
+  name: 网页变化监控
+  description: 盯几个网页（价格、公告、库存），有变化才通知你
+  task_name: 网页变化监控
+  instructions: |
+    打开下面几个页面，看【价格、公告、库存……】有没有变化：
+    - https://example.com/pricing
+    - https://example.org/plans
+
+    和工作目录里的 last.json（上次看到的结果）比较：
+    - 有变化：用「通知我」告诉我哪个页面、什么变了（变化前 → 变化后），标识用「页面 + 变化后的内容」；
+    - 没变化，或者还没有 last.json：不通知。
+
+    最后把这次看到的结果写回 last.json。
+en-US:
+  group: General
+  name: Watch web pages
+  description: Keeps an eye on a few pages (prices, announcements, stock) and tells you only when something changes
+  task_name: Watch web pages
+  instructions: |
+    Open the pages below and check whether [prices, announcements, stock…] have changed:
+    - https://example.com/pricing
+    - https://example.org/plans
+
+    Compare them with last.json in the working folder, which holds what you saw last time:
+    - Something changed: notify me which page and what changed (before → after). Use “page + the new content” as the key;
+    - Nothing changed, or there is no last.json yet: don’t notify me.
+
+    Finally, write what you saw this time back to last.json.

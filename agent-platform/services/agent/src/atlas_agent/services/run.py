@@ -113,7 +113,7 @@ class RunService:
         approval_mode = ApprovalModePolicy.resolve(
             version.spec, thread.approval_mode, payload.approval_mode
         )
-        model = _model_for(version.spec, payload.model)
+        model = ModelPolicy.resolve(version.spec, payload.model)
 
         run_id = uuid4()
         await self._serial.occupy(thread_id, owner=run_id)
@@ -202,18 +202,20 @@ class RunService:
         return cancelled
 
 
-__all__ = ["ApprovalModePolicy", "RunService"]
+__all__ = ["ApprovalModePolicy", "ModelPolicy", "RunService"]
 
 
-def _model_for(spec: dict, requested: str | None) -> str | None:
-    if requested is None:
-        return None
-    from ..schemas.agent import AgentSpecIn
+class ModelPolicy:
+    @staticmethod
+    def resolve(spec: dict, requested: str | None) -> str | None:
+        if requested is None:
+            return None
+        from ..schemas.agent import AgentSpecIn
 
-    parsed = AgentSpecIn.model_validate(spec)
-    if parsed.kind != "native":
-        raise InvalidModelChoice(t("run.cliModel"), model=requested)
-    return None if requested == parsed.model.model else requested
+        parsed = AgentSpecIn.model_validate(spec)
+        if parsed.kind != "native":
+            raise InvalidModelChoice(t("run.cliModel"), model=requested)
+        return None if requested == parsed.model.model else requested
 
 
 class ApprovalModePolicy:

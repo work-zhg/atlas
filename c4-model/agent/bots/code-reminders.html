@@ -81,7 +81,7 @@
       ],
       "stereotype": "应用服务",
       "source": "reminders/delivery.py",
-      "responsibility": "发之前再看一眼：关了这一类、已经处理、已经看过的不发；没发成的隔一会儿再试，满 1 天不再试。",
+      "responsibility": "发之前再看一眼：关了这一类、已经处理、已经看过的不发；在免打扰时段的，等时段过了再看；没发成的隔一会儿再试，满 1 天不再试。",
       "methods": [
         [
           "+",
@@ -103,7 +103,7 @@
       ],
       "stereotype": "策略",
       "source": "reminders/wording.py",
-      "responsibility": "标题和正文：什么事、哪个智能体、在等什么、一个链接。不带回答的内容。",
+      "responsibility": "标题和正文：什么事、哪个智能体、在等什么、一个链接。不带回答的内容。「在等什么」这一句（Wait）定时任务的通知也用。",
       "methods": [
         [
           "+",
@@ -140,22 +140,26 @@
     {
       "id": "p",
       "kind": "class",
-      "name": "ReminderPreferences",
+      "name": "NotificationSettings",
       "at": [
         2.2,
         0.4
       ],
       "stereotype": "仓储",
-      "source": "reminders/preferences.py",
-      "responsibility": "每个人收哪几类，没设过就是都收。",
+      "source": "notifications/preferences.py",
+      "responsibility": "一个人的通知设置，和定时任务的通知共用一份：主动提醒收哪几类、免打扰时段。没设过就是都收。",
       "methods": [
         [
           "+",
-          "of(uid)"
+          "of(uid): Preferences"
         ],
         [
           "+",
-          "save(uid, wanted)"
+          "timezone_of(uid)"
+        ],
+        [
+          "+",
+          "save(uid, preferences)"
         ]
       ]
     },
@@ -191,7 +195,7 @@
       ],
       "stereotype": "实体",
       "source": "db/models.py",
-      "responsibility": "收不收「等我处理」、收不收「运行结束」。",
+      "responsibility": "收不收「等我处理」、收不收「运行结束」、新任务默认勾的渠道、免打扰时段。",
       "attributes": [
         [
           "+",
@@ -236,6 +240,28 @@
         [
           "+",
           "notify(notice, bot, uid, title, text, button)"
+        ],
+        [
+          "+",
+          "delivered(ids)"
+        ]
+      ]
+    },
+    {
+      "id": "bot",
+      "kind": "class",
+      "name": "SenderBot",
+      "at": [
+        4.4,
+        -1.2
+      ],
+      "stereotype": "领域服务",
+      "source": "bots/sender.py",
+      "responsibility": "由哪个机器人发：先用这个智能体的，没有可用的就用默认智能体的。定时任务的通知也用它。",
+      "methods": [
+        [
+          "+",
+          "of(agent, channel)"
         ]
       ]
     }
@@ -288,6 +314,18 @@
       "to": "cli",
       "type": "uses",
       "description": "发"
+    },
+    {
+      "from": "de",
+      "to": "bot",
+      "type": "uses",
+      "description": "谁来发"
+    },
+    {
+      "from": "bot",
+      "to": "cli",
+      "type": "uses",
+      "description": "机器人能用吗"
     }
   ],
   "capabilities": [
@@ -304,10 +342,10 @@
       "description": "网页和手机 App 显示着这段对话时报"
     },
     {
-      "name": "收哪几类",
-      "entry": "ReminderPreferences.save",
-      "callers": "PUT /v1/reminders/settings",
-      "description": "个性化页的「通知」"
+      "name": "收哪几类、免打扰",
+      "entry": "NotificationSettings.save",
+      "callers": "PUT /v1/notifications/settings",
+      "description": "个性化页的「通知方式」"
     }
   ],
   "decisions": [
@@ -326,6 +364,10 @@
     {
       "decision": "智能体没有可用的机器人，由默认智能体的机器人发",
       "reason": "不另设「默认机器人」：默认智能体在企业设置里已经有，直接跟这个机器人说话的也正好由它来答。"
+    },
+    {
+      "decision": "定时任务开的对话不在这里提醒",
+      "reason": "定时任务有自己的通知设置和「等你处理」通知，两边都发就收到两遍。选机器人的规则、免打扰和个人设置和它共用，见 ../schedule/code-schedule-notice.html。"
     },
     {
       "decision": "用提醒的编号当消息编号",
@@ -469,7 +511,7 @@
     },
     {
       "name": "reminder_setting",
-      "description": "每个人收哪几类（ReminderSetting）。",
+      "description": "个人的通知设置（ReminderSetting），定时任务的通知也用它。",
       "at": [
         1.6,
         0
@@ -495,6 +537,18 @@
           "name": "ended",
           "type": "boolean",
           "description": "收不收「运行结束」"
+        },
+        {
+          "name": "default_channels",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "新建定时任务时默认勾哪些渠道；空 = 没设过"
+        },
+        {
+          "name": "quiet_hours",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "免打扰从几点到几点；空 = 没开"
         },
         {
           "name": "tenant_uuid",

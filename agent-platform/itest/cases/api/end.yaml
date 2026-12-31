@@ -20,6 +20,8 @@
     - agent.thread 这个企业: {行数: 0}
     - agent.run_event 这个企业: {行数: 0}
     - agent.credential 这个企业: {行数: 0}
+    - agent.scheduled_task 这个企业: {行数: 0}
+    - agent.notification 这个企业: {行数: 0}
     - knowledge.kb_document 这个企业: {行数: 0}
     - knowledge.kb_child_chunk 这个企业: {行数: 0}
     - memory.mem_entry 这个企业: {行数: 0}

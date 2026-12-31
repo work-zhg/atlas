@@ -676,6 +676,25 @@ class Settings(ServiceSettings):
         ge=0,
         description=t("param.remindAfter"),
     )
+    schedule_min_interval_minutes: int = param(
+        5,
+        name="schedule.min_interval_minutes",
+        ge=1,
+        le=1440,
+        description=t("param.scheduleInterval"),
+    )
+    schedule_max_enabled_per_user: int = param(
+        20,
+        name="schedule.max_enabled_per_user",
+        ge=1,
+        description=t("param.scheduleMax"),
+    )
+    schedule_keep_days: int = param(
+        90,
+        name="schedule.keep_days",
+        ge=1,
+        description=t("param.scheduleKeep"),
+    )
     reminder_min_run_s: int = param(
         180,
         name="reminder.min_run_s",

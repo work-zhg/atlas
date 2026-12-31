@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from atlas_base import InvalidCursor, decode_cursor, encode_cursor, said
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..app_workspaces import AppWorkspaces
@@ -14,7 +16,7 @@ from ..auth.principal import Principal
 from ..auth.subject import AuthSubjectPolicy
 from ..auth.uc import UCClient
 from ..browser.component import BrowserComponent
-from ..db.models import Agent, AgentVersion, Device, Thread
+from ..db.models import Agent, AgentVersion, Device, ScheduledTask, Thread
 from ..db.session import fetch_one, get_sessionmaker
 from ..device.gateway import DeviceGateway, GatewayUnavailable
 from ..device.sessions import DeviceSessions, PlacementPolicy
@@ -44,6 +46,7 @@ from ..schemas.thread import (
     ThreadModelOut,
     ThreadOut,
     ThreadRunState,
+    ThreadTaskOut,
     ThreadUpdate,
 )
 from ..settings import Settings
@@ -68,6 +71,7 @@ def _to_out(
     acts_as: UUID | None = None,
     compact_count: int = 0,
     device: ThreadDeviceOut | None = None,
+    scheduled_task: ThreadTaskOut | None = None,
 ) -> ThreadOut:
     return ThreadOut(
         id=thread.thread_uuid,
@@ -91,6 +95,7 @@ def _to_out(
         source_app=thread.source_app,
         workspace_dir=thread.workspace_dir,
         device=device,
+        scheduled_task=scheduled_task,
         subagent_thread_count=subagent_thread_count,
         active_run_id=active_run_id,
         last_run=ThreadRunState(**last_run) if last_run is not None else None,
@@ -149,6 +154,12 @@ def _parse_cursor(cursor: str | None):
 
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class TaskOrigin:
+    task_uuid: UUID | None
+    trial: bool = False
 
 
 class ThreadService:
@@ -231,7 +242,16 @@ class ThreadService:
             acts_as=agent.digital_employee_uid if agent.acts_as_itself else None,
             compact_count=await self._compact_count(thread_id),
             device=await self._device_status(thread),
+            scheduled_task=await self._task_of(thread),
         )
+
+    async def _task_of(self, thread: Thread) -> ThreadTaskOut | None:
+        if thread.scheduled_task_uuid is None:
+            return None
+        name = await self._session.scalar(
+            select(ScheduledTask.name).where(ScheduledTask.task_uuid == thread.scheduled_task_uuid)
+        )
+        return ThreadTaskOut(id=thread.scheduled_task_uuid, name=name)
 
     async def _device_status(self, thread: Thread) -> ThreadDeviceOut | None:
         if thread.device_uuid is None:
@@ -241,7 +261,7 @@ class ThreadService:
         status: DeviceState = "unknown"
         if device is not None and device.status == "active" and gateway.configured:
             try:
-                online = await gateway.presence(str(thread.device_uuid)) is not None
+                online = await gateway.online(thread.device_uuid)
                 status = "online" if online else "offline"
             except GatewayUnavailable as exc:
                 logger.warning(
@@ -284,6 +304,7 @@ class ThreadService:
         principal: Principal | None = None,
         user_id: UUID | None = None,
         preview: bool = False,
+        origin: TaskOrigin | None = None,
     ) -> ThreadOut:
         if principal is None:
             if user_id is None:
@@ -323,11 +344,12 @@ class ThreadService:
             created_by=user_id,
             source_app=principal.app,
             memory=memory,
-            status="preview" if preview else "active",
+            status="preview" if preview or (origin is not None and origin.trial) else "active",
             workspace_dir=workspace_dir,
             owner=owner,
             app_workspace=app_workspace,
             platform_services=list(dict.fromkeys(payload.platform_services)),
+            scheduled_task=origin.task_uuid if origin is not None else None,
         )
         on_device = await self._place_on_device(
             thread, self._spec_of(agent, version, preview=preview), payload, preview=preview

@@ -486,6 +486,10 @@
       "reason": "摘要、覆盖边界、压缩次数和熔断计数归原生运行时的 thread_context；CLI 的会话 id 归 CLI 运行时的 cli_session；git_profile 和凭据档案列表删掉（凭据只看主体，不按会话选）；latest_state 没有写入方也没有读取方，删掉。"
     },
     {
+      "decision": "定时任务开的对话，记下是哪个任务",
+      "reason": "记在 scheduled_task_uuid 这一列。「最近对话」不列它们，对话页顶上写来自哪个任务。不用 source_app：那表示别的系统开的对话，用户自己不能再发消息；定时开的要能点进来接着聊。见 ../schedule/design-schedule.html。"
+    },
+    {
       "decision": "标题生成不写库",
       "reason": "生成发生在一轮收尾之前（之后事件流就送不出去了），写库由执行器在收尾时和别的收尾一起做；标题生成失败只是标题难看一点，不该影响这一轮。"
     }
@@ -587,6 +591,12 @@
           "type": "varchar(1024)",
           "nullable": true,
           "description": "本机 CLI：电脑上的项目目录，可含 ~（在电脑上展开）；建时定、不改"
+        },
+        {
+          "name": "scheduled_task_uuid",
+          "type": "uuid",
+          "nullable": true,
+          "description": "哪个定时任务开的，试运行的也算；空 = 不是定时任务开的"
         },
         {
           "name": "message_count",

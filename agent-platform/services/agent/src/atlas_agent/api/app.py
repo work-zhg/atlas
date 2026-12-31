@@ -26,6 +26,7 @@ from ..executor.compose import build_executor, register_jobs
 from ..instance import instance_id
 from ..maintainer import Maintainer
 from ..memory import Backfiller, make_memory_runtime
+from ..notifications import NotificationCleanupJob, NotificationJob, NotificationSender
 from ..ops import mount_ops
 from ..ops.setup import SetupStore
 from ..outbound import IdentityScopeMiddleware
@@ -40,9 +41,14 @@ from ..reminders import (
 )
 from ..sandbox.base.lifecycle.templates import template_publisher
 from ..sandbox.component import SandboxComponent
+from ..schedules.conversation import TaskConversations
+from ..schedules.due import DueTasks
+from ..schedules.following import FireFollower
+from ..schedules.jobs import ScheduleCleanupJob, SchedulesJob
+from ..schedules.starting import FireStarter
 from ..services.service_models import follow_changes as follow_service_models
 from ..services.tenant_settings import TenantSettings
-from ..settings import get_settings
+from ..settings import Settings, get_settings
 from ..stream.gate import StreamGate, affordable_streams
 from ..stream.relay import EventRelay
 from ..telemetry import setup_telemetry, shutdown_telemetry
@@ -115,6 +121,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             every=5.0,
         )
         jobs.register(ReminderCleanupJob(get_sessionmaker()), scope="instance", every=3600.0)
+    if executes:
+        _register_schedules(app, jobs, settings)
     jobs.start()
     watch_jobs(jobs)
 
@@ -169,6 +177,22 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             await get_redis_component().aclose()
         get_redis_component.cache_clear()
         shutdown_telemetry()
+
+
+def _register_schedules(app: FastAPI, jobs: JobScheduler, settings: Settings) -> None:
+    sessions, state = get_sessionmaker(), app.state
+    conversations = TaskConversations(settings, state.uc, state.executor, state.memory)
+    jobs.register(
+        SchedulesJob(
+            DueTasks(sessions), FireStarter(sessions, conversations), FireFollower(sessions)
+        ),
+        scope="instance",
+        every=5.0,
+    )
+    jobs.register(ScheduleCleanupJob(sessions, settings), scope="instance", every=3600.0)
+    sender = NotificationSender(sessions, settings, state.runtime_config)
+    jobs.register(NotificationJob(sessions, sender), scope="instance", every=5.0)
+    jobs.register(NotificationCleanupJob(sessions, settings), scope="instance", every=3600.0)
 
 
 def create_app() -> FastAPI:

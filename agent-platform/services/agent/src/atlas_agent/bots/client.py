@@ -127,6 +127,12 @@ class MessageClient:
         }
         await self._call("POST", "/messages", {"messages": [message]})
 
+    async def delivered(self, notices: Collection[UUID]) -> dict[str, dict[str, Any]]:
+        if not notices:
+            return {}
+        found = await self._call("POST", "/notices/batch", {"ids": [str(n) for n in notices]})
+        return {n["id"]: n for n in found}
+
     async def notify(
         self,
         notice: UUID,

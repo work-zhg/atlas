@@ -976,6 +976,38 @@ button.thinkingHead:hover {
   font-size: 12.5px;
 }
 
+.taskNotice {
+  margin-bottom: var(--s-3);
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg-1);
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+
+.taskNotice header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.taskNotice header svg {
+  color: var(--primary-text);
+  flex: none;
+}
+
+.taskNotice header span {
+  margin-left: auto;
+  flex: none;
+  color: var(--fg-3);
+  font-size: 12px;
+}
+
+.taskNotice > div > * {
+  margin-block: 6px 0;
+}
+
 .memoryIcon {
   color: var(--primary-text);
   flex: none;

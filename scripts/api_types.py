@@ -154,13 +154,19 @@ def _unhyphened(document: Schema) -> dict[str, Schema]:
     }
     assert len(set(names.values())) == len(names), "有结构自己就叫 XInput，和分出来的重名"
 
+    def moved(ref: str) -> str:
+        head, name = ref.rsplit("/", 1)
+        return f"{head}/{names[name]}"
+
     def renamed(node: Any) -> Any:
         if isinstance(node, dict):
-            ref = node.get("$ref")
-            if isinstance(ref, str):
-                head, name = ref.rsplit("/", 1)
-                return {**node, "$ref": f"{head}/{names[name]}"}
-            return {k: renamed(v) for k, v in node.items()}
+            if isinstance(ref := node.get("$ref"), str):
+                return {**node, "$ref": moved(ref)}
+            found = {k: renamed(v) for k, v in node.items()}
+            if isinstance(kinds := node.get("discriminator"), dict) and "mapping" in kinds:
+                mapping = {kind: moved(ref) for kind, ref in kinds["mapping"].items()}
+                found["discriminator"] = {**kinds, "mapping": mapping}
+            return found
         if isinstance(node, list):
             return [renamed(v) for v in node]
         return node

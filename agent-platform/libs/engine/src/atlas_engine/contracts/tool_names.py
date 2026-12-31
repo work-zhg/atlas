@@ -5,6 +5,8 @@ __all__ = [
     "CHART_TOOL",
     "CLI_BUILTIN_TOOLS",
     "INSPECT_SCREENSHOT",
+    "NOTIFY_ME",
+    "PROPOSE_TASK",
     "RENDER_CHART",
     "REQUEST_TAKEOVER",
     "SUBAGENT_TOOL",
@@ -17,6 +19,9 @@ SUBAGENT_TOOL = "task"
 REQUEST_TAKEOVER = "request_takeover"
 
 INSPECT_SCREENSHOT = "inspect_screenshot"
+
+NOTIFY_ME = "notify_me"
+PROPOSE_TASK = "propose_task"
 
 CHART_TOOL = "chart"
 RENDER_CHART = "render_chart"

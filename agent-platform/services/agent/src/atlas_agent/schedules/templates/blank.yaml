@@ -1,0 +1,14 @@
+order: 60
+time: {kind: calendar, at: ["09:00"], weekdays: [1, 2, 3, 4, 5, 6, 7]}
+zh-CN:
+  group: 通用
+  name: 空白任务
+  description: 自己写指令、选时间
+  task_name: ""
+  instructions: ""
+en-US:
+  group: General
+  name: Blank task
+  description: Write your own instructions and pick a time
+  task_name: ""
+  instructions: ""

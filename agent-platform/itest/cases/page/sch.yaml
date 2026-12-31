@@ -1,0 +1,304 @@
+- id: SCH-P01
+  title: 到点自动运行，有结果就通知
+  p: P0
+  kind: 正向
+  goal: 人不在也会按时运行，结果送到人手里，点通知能看到过程
+  who: 甲成员一
+  given: 有一个能用的智能体，没有别的定时任务
+  model: 第 1 次调用「通知我」，标题「今天有 2 条待办」；第 2 次回答「已通知」
+  steps:
+    - 在「定时任务」点「新建定时任务」，选「空白任务」: 进入新建页，智能体和执行方式有默认值
+    - 填名称、指令，运行时间选「仅一次」，时间是 3 分钟以后: 「接下来」只列出这一个时间
+    - 点「保存并启用」: 提示已创建，转到任务详情，写着下次运行的时间
+    - 关掉页面，过了那个时间再打开平台: 1 分钟内铃铛有 1 条未读，点开第一条是「今天有 2 条待办」和任务名
+    - 点这条通知: 打开这次运行的对话，标题栏有「定时任务：任务名」，指令是收起的，通知卡片写着「运行结束后发送」
+    - 看左侧的最近对话: 没有这次运行的对话
+    - 点标题栏的「定时任务：任务名」: 回到任务详情，运行记录有 1 条「已通知 1 条」，开关是关的
+  api:
+    - GET /atlas/v1/notifications/unread: 点开以后 unread 是 0
+  data:
+    - agent.scheduled_task 这个任务: {行数: 1, user_uuid: 甲成员一, enabled: false, paused_because: once_done, next_at: 空}
+    - agent.scheduled_task_fire 这个任务: {行数: 1, trigger: due, status: done, notified: 1, merged: 0}
+    - agent.notification 这次运行: {行数: 1, kind: result, user_uuid: 甲成员一, sent_at: 有值, read_at: 有值}
+    - agent.run 这次运行: {行数: 1, status: succeeded, created_by_uuid: 甲成员一}
+- id: SCH-P02
+  title: 保存之前先试运行
+  p: P0
+  kind: 正向
+  goal: 看得到真实效果，又不会发出通知、不会留下任务
+  who: 甲成员一
+  given: 有一个能用的智能体
+  model: 每次都先调用「通知我」，再回答「已通知」
+  steps:
+    - 新建页填好名称和指令，点「开始试运行」: 右侧出现对话，通知卡片写着「试运行，不发送」
+    - 看铃铛和「通知」页面: 没有新的通知
+    - 改一处指令，点「再次试运行」: 右侧换成一段新的对话，按改过的指令运行
+    - 点「取消」: 提醒还没保存；确认离开以后，列表里没有这个任务
+    - 看左侧的最近对话: 没有这两段对话
+  data:
+    - agent.scheduled_task 这个名称: {行数: 0}
+    - agent.scheduled_task_fire 这两次: {行数: 2, trigger: try, status: done, task_uuid: 空, notified: 0}
+    - agent.thread 这两次: {行数: 2, status: preview}
+    - agent.notification 甲成员一，试运行以后: {行数: 0}
+- id: SCH-P03
+  title: 运行中停下来等人
+  p: P0
+  kind: 正向
+  goal: 需要批准时马上通知，处理完接着跑，提醒自己消失
+  who: 甲成员一
+  given: 一个执行方式是「手动」的定时任务，指令是写一个文件
+  model: 第 1 次调用写文件；批准后回答「写好了」
+  steps:
+    - 在任务详情点「立即运行」: 提示已开始运行，运行没结束时按钮不能点
+    - 等它停下来: 出现提示条「运行待处理」，左侧「定时任务」标着 1，铃铛多 1 条「待处理」的通知
+    - 点提示条的「处理」: 打开那段对话，有确认卡片
+    - 点「批准执行」: 接着做完，出现「写好了」
+    - 再看任务详情和「通知」: 提示条和左侧的 1 都没有了，运行记录是「已通知 1 条」，那条通知标着「已处理」
+  data:
+    - agent.scheduled_task_fire 这个任务: {行数: 1, trigger: manual, status: done}
+    - agent.approval 这一条: {行数: 1, status: approved, decided_by_uuid: 甲成员一}
+    - agent.notification 这次运行: {行数: 1, kind: waiting, settled_at: 有值}
+- id: SCH-P04
+  title: 上一次没处理完又到点了
+  p: P1
+  kind: 边界
+  goal: 不会同时跑两次，跳过的看得到原因，取消以后能重新开始
+  who: 甲成员一
+  given: SCH-P03 那样的任务，停在等批准；下一次运行在 3 分钟以后
+  model: 调用写文件
+  steps:
+    - 等下一次的时间过去: 运行记录多 1 条「已跳过」，原因是「上一次运行待处理」
+    - 点提示条的「取消这次运行」并确认: 停着的那次变成已取消，提示条消失
+    - 点「立即运行」: 能开始新的一次
+  data:
+    - agent.scheduled_task_fire 这个任务: {行数: 3, status: 一条 cancelled 一条 skipped，最后一条停在 waiting}
+    - agent.scheduled_task_fire 跳过的那条: {行数: 1, reason: waiting, thread_uuid: 空, run_uuid: 空}
+    - agent.run 取消的那次: {行数: 1, status: cancelled}
+    - agent.notification 取消的那次: {行数: 1, kind: waiting, settled_at: 有值}
+- id: SCH-P05
+  title: 同一件事只通知一次
+  p: P0
+  kind: 边界
+  goal: 每次运行都看到同一件事，不会反复打扰
+  who: 甲成员一
+  given: 一个定时任务，指令里写明标识是「订单 1001」
+  model: 每次都调用「通知我」，标识都是「订单 1001」，再回答「看过了」
+  steps:
+    - 点「立即运行」，等它结束: 运行记录是「已通知 1 条」
+    - 再点一次「立即运行」，等它结束: 运行记录是「已完成」，没有新的通知
+    - 打开第二次的对话: 通知卡片写着「已通知过，不重复发送」
+    - 运行记录筛「有通知」: 只剩第一次
+  data:
+    - agent.scheduled_task_fire 这个任务: {行数: 2, status: done, notified: 第一次是 1 第二次是 0}
+    - agent.scheduled_task_told 这个任务: {行数: 1, key: 订单 1001}
+    - agent.notification 这个任务: {行数: 1, kind: result}
+- id: SCH-P06
+  title: 在对话里创建定时任务
+  p: P0
+  kind: 正向
+  goal: 说一句话就能拟好，本人点了才生效，不会重复创建
+  who: 甲成员一
+  given: 和智能体的一段普通对话
+  model: 调用拟定时任务的工具，名称「整理邮件」，每个工作日 09:00；然后回答「已拟好」
+  steps:
+    - 发「以后每个工作日早上 9 点帮我整理昨天的邮件」: 出现草稿卡片，有运行时间、指令、智能体和通知渠道，标着「待确认」
+    - 点「暂不创建」: 卡片变成「未创建定时任务」；点「重新打开」又回到草稿
+    - 点「创建」: 卡片变成「已创建定时任务」，写着下次运行的时间
+    - 刷新页面: 仍然是「已创建定时任务」，没有「创建」按钮
+    - 点「查看任务」: 打开任务详情，运行时间是工作日 09:00，指令和草稿一致
+  data:
+    - agent.scheduled_task 这个任务: {行数: 1, task_uuid: 草稿的编号, enabled: true, agent_uuid: 对话的智能体, next_at: 有值}
+- id: SCH-P07
+  title: 把已有的对话设为定时任务
+  p: P1
+  kind: 正向
+  goal: 不用重写指令；草稿改一改再创建也可以
+  who: 甲成员一
+  given: 一段已有的普通对话，第一条消息是「只回复收到」
+  steps:
+    - 点对话右上角「更多」里的「设为定时任务」: 打开新建页，指令是「只回复收到」，智能体是这段对话的
+    - 改名称，点「保存并启用」: 创建成功，任务详情里是改过的名称
+    - 换一个浏览器打开刚才新建页的地址: 说明草稿已失效，不是白屏
+    - 打开定时任务运行出来的对话，看「更多」: 没有「设为定时任务」
+  data:
+    - agent.scheduled_task 这个任务: {行数: 1, instructions: 只回复收到, enabled: true}
+- id: SCH-P08
+  title: 各种运行时间
+  p: P1
+  kind: 边界
+  goal: 选的和实际运行的一致，不合适的时间存不下来
+  who: 甲成员一
+  steps:
+    - 新建页依次选「按间隔」「每天」「每周」「每月」「仅一次」「Cron」: 「接下来」最多列 5 个时间，每个都符合所选
+    - 按间隔填 1 分钟: 说明最短每 5 分钟运行一次
+    - 点「保存并启用」: 不成功，提示同样的原因，填的内容还在
+    - Cron 表达式只填 3 段: 说明要写成五段
+    - 仅一次选今天已经过去的时间: 提示所选时间已过
+  api:
+    - POST /atlas/v1/scheduled-tasks/preview: 不合适的时间返回 200，wrong 里是原因
+    - POST /atlas/v1/scheduled-tasks: 不合适的时间返回 400 INVALID_TASK_TIME
+  data:
+    - agent.scheduled_task 这个名称: {行数: 0}
+- id: SCH-P09
+  title: 编辑、暂停、复制、删除
+  p: P0
+  kind: 正向
+  goal: 改了就按新的来，删除以后不再运行，跑过的都留着
+  who: 甲成员一
+  given: 一个每天运行的任务，已经运行过 1 次，发过 1 条通知
+  steps:
+    - 点「编辑」，改名称和时间，保存: 任务详情是新的名称和时间，下次运行也变了，工作目录没变
+    - 关掉「启用」: 没有下次运行；再打开又有了
+    - 点「复制」: 打开复制出来的任务，名称带「副本」，没有启用，工作目录是新的
+    - 删除原来的任务: 说明对话、通知和文件保留；确认后列表里没有它
+    - 打开它以前运行的对话: 内容还在，标题栏写着「定时任务（已删除）」
+    - 打开「通知」: 以前那条还在
+  data:
+    - agent.scheduled_task 原来的: {行数: 0}
+    - agent.scheduled_task 复制出来的: {行数: 1, enabled: false, paused_because: owner, next_at: 空}
+    - agent.thread 以前运行的对话: {行数: 1, status: active}
+    - agent.notification 以前那条: {行数: 1}
+- id: SCH-P10
+  title: 连续失败只通知一次
+  p: P1
+  kind: 异常
+  goal: 出了问题知道原因，不被反复打扰，好了以后标出来
+  who: 甲成员一
+  given: 任务用的模型，供应商账号的密钥是错的；另有一个能用的模型
+  model: 密钥错误时返回 401；换成能用的模型后回答「收到」
+  steps:
+    - 点「立即运行」，等它结束: 运行记录是「失败」，说明原因，没有原始报错
+    - 再运行一次，等它结束: 又是「失败」，「通知」里仍然只有 1 条
+    - 编辑任务，换成能用的模型，再运行一次: 运行记录是「已完成」，那条失败通知标着「已恢复」
+  data:
+    - agent.scheduled_task_fire 这个任务: {行数: 3, status: 前两条 failed 最后一条 done}
+    - agent.notification 这个任务: {行数: 1, kind: failed, settled_at: 有值}
+    - agent.scheduled_task 这个任务: {行数: 1, failed_notice_uuid: 空}
+- id: SCH-P11
+  title: 智能体被归档
+  p: P1
+  kind: 异常
+  goal: 自动暂停并说明原因，不会每次到点都失败
+  who: 甲成员一、甲构建者
+  given: 甲成员一有一个每天运行的任务，智能体是甲构建者的
+  steps:
+    - 甲构建者归档这个智能体，甲成员一点「立即运行」: 运行记录是「未能开始」
+    - 看任务详情: 提示任务已暂停，原因是智能体已停用或删除；开关是关的，没有下次运行
+    - 打开「通知」，点「查看任务」: 有 1 条「已暂停」，点开是这个任务
+    - 打开「启用」: 提示用不了，开关还是关的
+  data:
+    - agent.scheduled_task 这个任务: {行数: 1, enabled: false, paused_because: agent_gone, next_at: 空}
+    - agent.scheduled_task_fire 这个任务: {行数: 1, status: not_started, reason: agent_gone, run_uuid: 空}
+    - agent.notification 这次: {行数: 1, kind: paused, thread_uuid: 空}
+- id: SCH-P12
+  title: 查看和处理通知
+  p: P1
+  kind: 正向
+  goal: 筛选、已读和铃铛上的数字对得上
+  who: 甲成员二
+  given: 有 2 条未读的结果通知和 1 条未处理的待处理通知
+  steps:
+    - 看铃铛和「通知」页面: 铃铛是 3，页面有 3 条
+    - 筛「待处理」: 只有 1 条，按钮是「处理」
+    - 筛「未读」，点其中一条的「标为已读」: 这条不见了，铃铛变成 2
+    - 点「全部标为已读」: 铃铛上没有数字，筛「未读」是空的
+    - 刷新页面: 仍然全部已读
+  data:
+    - agent.notification 甲成员二的这 3 条: {行数: 3, read_at: 都有值}
+- id: SCH-P13
+  title: 设置通知方式
+  p: P1
+  kind: 正向
+  goal: 改了就生效，新建任务时看得到
+  who: 甲成员二
+  given: 没有绑定钉钉
+  steps:
+    - 打开「个性化 › 通知方式」: 站内写着「始终开启」；没有绑定的渠道写着「未绑定」，有「绑定」
+    - 打开「免打扰」，刷新: 仍然开着，时段是 22:00 到 08:00
+    - 打开新建定时任务的页面，看「通知」: 站内不能取消，写着免打扰 22:00–08:00
+    - 回去关掉「免打扰」，刷新: 仍然关着
+  data:
+    - agent.reminder_setting 甲成员二，打开以后: {行数: 1, quiet_hours: 22:00 到 08:00}
+    - agent.reminder_setting 甲成员二，关掉以后: {行数: 1, quiet_hours: 空}
+- id: SCH-P14
+  title: 每次运行都发摘要
+  p: P1
+  kind: 正向
+  goal: 日报这类任务，智能体没有主动通知也能收到结果
+  who: 甲成员一
+  given: 一个勾了「每次运行结束后发送摘要」的任务
+  model: 不调用工具，直接回答「今天一切正常」
+  steps:
+    - 点「立即运行」，等它结束: 运行记录是「已通知 1 条」
+    - 打开「通知」: 有 1 条「结果」，正文是「今天一切正常」
+  data:
+    - agent.notification 这次运行: {行数: 1, kind: result, sent_at: 有值}
+- id: SCH-P15
+  title: 启用的任务到了上限
+  p: P2
+  kind: 边界
+  goal: 说清楚上限是多少，暂停一个就能再启用
+  who: 甲成员二
+  given: 已经启用了 20 个定时任务，还有 1 个暂停的
+  steps:
+    - 打开暂停的那个的开关: 提示最多同时启用 20 个，开关还是关的
+    - 暂停另外一个，再打开它: 启用成功
+  api:
+    - POST /atlas/v1/scheduled-tasks/{task_id}/enable: 到了上限返回 409 TOO_MANY_TASKS
+  data:
+    - agent.scheduled_task 甲成员二启用的: {行数: 20}
+- id: SCH-P16
+  title: 通知发到钉钉
+  p: P1
+  round: 3
+  hold: 要真实的钉钉测试机器人和钉钉账号，由你提供
+  kind: 正向
+  goal: 手机上能收到结果，也能处理待处理的；免打扰时不响，过后合成一条
+  who: 甲成员一
+  given: 通用助手接了钉钉测试机器人，甲成员一已绑定；任务的通知渠道勾了钉钉
+  model: 第一个任务调用「通知我」；第二个任务写文件，要批准
+  steps:
+    - 运行第一个任务: 1 分钟内钉钉里收到一条，标题和正文与「通知」页面一致，点按钮打开那段对话
+    - 运行第二个任务: 钉钉里收到「待处理」，点按钮打开对话并批准，接着跑完
+    - 看「通知」页面的送达情况: 站内和钉钉都是「已送达」
+    - 把免打扰设成从现在到 5 分钟以后，运行第一个任务两次，每次的标识不同: 5 分钟内钉钉里没有收到，时段结束后收到合并的 1 条
+  upstream: 消息服务、钉钉
+  data:
+    - agent.notification_delivery 前两次: {行数: 2, channel: dingtalk, status: delivered}
+    - agent.notification_delivery 免打扰里的两次: {行数: 2, status: 一条 delivered 一条 merged}
+- id: SCH-P17
+  title: 在自己的电脑上定时运行
+  p: P1
+  round: 3
+  hold: 要一台装了连接器的电脑，中途要断网再连上
+  kind: 异常
+  goal: 电脑不在线时说清楚，回来以后照常运行
+  who: 甲成员一
+  given: 任务用的是本机 CLI 智能体，电脑已经配对
+  model: 在当前目录写 a.txt，然后回答「写好了」
+  steps:
+    - 点「立即运行」: 在电脑上跑完，文件在这个任务自己的目录里
+    - 断开电脑，到时间: 运行记录是「未能开始」，原因是电脑不在线，有 1 条通知
+    - 新建页选这台电脑，点「开始试运行」: 说明电脑不在线，没有开始
+    - 接上电脑，等下一次到时间: 照常跑完，上面那条通知标着「已恢复」
+  data:
+    - agent.scheduled_task_fire 断开时那次: {行数: 1, status: not_started, reason: device_offline}
+    - agent.scheduled_task_fire 接上以后那次: {行数: 1, status: done}
+- id: SCH-P18
+  title: BOSS 直聘新消息提醒
+  p: P1
+  round: 3
+  hold: 要一个真实的 BOSS 直聘账号，由你登录
+  kind: 正向
+  goal: 有新消息就通知本人，要登录时请本人接管，不替人回复
+  who: 甲成员一
+  given: 通用助手用本机浏览器或沙箱浏览器，能打开 BOSS 直聘；用另一个账号发 1 条新消息
+  steps:
+    - 用「新消息提醒」模板新建并启用，还没有登录时运行: 停下来，通知里是「请我接管」；点进去登录、交还，接着跑完
+    - 运行结束: 收到 1 条通知，写着谁、哪家公司、说了什么和建议的回复
+    - 没有新消息时再运行一次: 没有通知
+    - 打开 BOSS 直聘看这个会话: 没有替本人发过消息
+  upstream: 真实模型、BOSS 直聘
+  data:
+    - agent.scheduled_task_fire 这个任务: {行数: 2, status: done, notified: 第二次是 0}
+    - agent.notification 第一次运行: {行数: 2, kind: 一条 waiting 一条 result}

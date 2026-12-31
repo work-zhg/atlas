@@ -76,6 +76,7 @@ class Backfiller:
                 Thread.memory == "on",
                 Thread.parent_thread_uuid.is_(None),
                 Thread.status != "preview",
+                Thread.scheduled_task_uuid.is_(None),
                 Thread.updated_at > now - timedelta(days=_HORIZON_DAYS),
                 or_(
                     Thread.status == "archived",

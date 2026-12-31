@@ -42,6 +42,7 @@ modules:
   - {code: MDL, name: 模型平台与模型网关, scope: 供应商账号、模型、Key、限额、用量}
   - {code: CRD, name: 智能体凭据, scope: 保存访问外部网站的凭据，不泄露}
   - {code: BOT, name: 钉钉机器人, scope: 给智能体选机器人，在钉钉里对话}
+  - {code: SCH, name: 定时任务与通知, scope: 到点自动运行智能体，结果和要本人处理的事通知到人}
   - {code: DEV, name: 我的设备, scope: 连接自己的电脑}
   - {code: UIX, name: 页面通用检查, scope: 每个页面都要过的检查，和跨页面的共同行为}
   - {code: ISO, name: 企业之间隔离, scope: 知道别的企业的编号也拿不到东西}
