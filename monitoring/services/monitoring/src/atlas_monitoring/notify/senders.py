@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import smtplib
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from email.message import EmailMessage
 from typing import Any, Protocol
@@ -11,13 +11,12 @@ from uuid import UUID
 
 import httpx
 from atlas_base import joined
-from atlas_kmsclient import KmsClient, KmsError
 from atlas_servicekit import observed_transport
 
-from ..configs import Message
 from ..errors import MonitoringError, Unavailable
 from ..i18n import t
 from ..settings import MonitoringSettings
+from .message import Words
 from .messenger import MessengerService, NoticeResult
 from .model import BotFormat, Channel, ChannelKind
 
@@ -50,7 +49,7 @@ class SendFailed(Exception):
 
 
 class Sender(Protocol):
-    async def send(self, channel: Channel, message: Message, key: str) -> None: ...
+    async def send(self, channel: Channel, message: Words, key: str) -> None: ...
 
     async def aclose(self) -> None: ...
 
@@ -67,10 +66,12 @@ class BotSender:
         self._ask_every_s = ask_every_s
 
     async def send(
-        self, messengers: MessengerService, to: Recipients, message: Message, key: str
+        self, messengers: MessengerService, to: Recipients, message: Words, key: str
     ) -> None:
         try:
-            groups = await messengers.by_language([*to.names], to.locale)
+            groups, gone = await messengers.by_language([*to.names], to.locale)
+            if to.names and not groups:
+                raise SendFailed(_gone(gone, to.names), final=True)
             notices = {
                 f"{key}:{locale}": (uids, message.to(locale), locale)
                 for locale, uids in groups.items()
@@ -87,22 +88,24 @@ class BotSender:
             raise SendFailed(exc.message) from exc
         except MonitoringError as exc:
             raise SendFailed(exc.message, final=True) from exc
-        _conclude(result, to.names)
+        _conclude(result, {u: n for u, n in to.names.items() if u not in gone})
+        if gone:
+            raise SendFailed(_gone(gone, to.names), partial=True)
 
 
 class ChannelSender:
     def __init__(
         self,
         settings: MonitoringSettings,
-        kms: KmsClient,
         messengers: MessengerService,
+        platform: Callable[[], Awaitable[UUID | None]],
         *,
         transport: httpx.AsyncBaseTransport | None = None,
         ask_every_s: float = ASK_EVERY_S,
     ) -> None:
         self._settings = settings
-        self._kms = kms
         self._messengers = messengers
+        self._platform = platform
         self._bots = BotSender(ask_every_s)
         self._http = httpx.AsyncClient(
             timeout=TIMEOUT_S, transport=observed_transport("bot", transport)
@@ -111,40 +114,28 @@ class ChannelSender:
     async def aclose(self) -> None:
         await self._http.aclose()
 
-    async def send(self, channel: Channel, message: Message, key: str) -> None:
-        if channel.kind == ChannelKind.MAIL.value:
-            await asyncio.to_thread(
-                self._mail, channel.addresses, message.to(self._locale(channel))
-            )
-        elif channel.bot_uuid is not None:
+    async def send(self, channel: Channel, message: Words, key: str) -> None:
+        if channel.fixed:
+            await self._webhook(message.to(self._settings.ops_locale))
+        elif channel.kind == ChannelKind.MAIL.value:
+            if await self._platform() != channel.tenant_uuid:
+                raise SendFailed(t("channel.mailPlatformOnly"), final=True)
+            await asyncio.to_thread(self._mail, channel.addresses, message.to(channel.locale))
+        elif channel.bot_uuid is None:
+            raise SendFailed(t("delivery.noBot"), final=True)
+        else:
             names = {p["uid"]: p["name"] for p in channel.people}
             to = Recipients(channel.bot_uuid, names, channel.locale)
             await self._bots.send(self._messengers, to, message, key)
-        elif channel.kind == ChannelKind.PERSON.value:
-            raise SendFailed(t("delivery.noBot"), final=True)
-        else:
-            await self._webhook(channel, message.to(self._locale(channel)))
 
-    def _locale(self, channel: Channel) -> str:
-        return self._settings.ops_locale if channel.fixed else channel.locale
-
-    async def _url(self, channel: Channel) -> str:
-        if channel.fixed:
-            url = self._settings.ops_bot_url
-            if url is None:
-                raise SendFailed(t("delivery.noOpsBot"))
-            return url.get_secret_value()
-        try:
-            return (await self._kms.decrypt(channel.url_kms or "")).get_secret_value()
-        except KmsError as exc:
-            raise SendFailed(t("delivery.noBotUrl", message=exc.message)) from exc
-
-    async def _webhook(self, channel: Channel, message: Message) -> None:
-        url = await self._url(channel)
-        kind = self._settings.ops_bot_format if channel.fixed else channel.bot_format
+    async def _webhook(self, message: Words) -> None:
+        if self._settings.ops_bot_url is None:
+            raise SendFailed(t("delivery.noOpsBot"))
+        url = self._settings.ops_bot_url.get_secret_value()
+        kind = BotFormat(self._settings.ops_bot_format)
         text = f"{message.title}\n{message.body}"
         try:
-            response = await self._http.post(url, json=_payload(BotFormat(kind or ""), text))
+            response = await self._http.post(url, json=_payload(kind, text))
         except httpx.HTTPError as exc:
             logger.warning("群机器人连接失败：%s", type(exc).__name__)
             raise SendFailed(t("delivery.botUnreachable")) from None
@@ -159,7 +150,7 @@ class ChannelSender:
             said = reply.get("msg") or reply.get("errmsg") or "" if isinstance(reply, dict) else ""
             raise SendFailed(t("delivery.refused", said=said, code=code))
 
-    def _mail(self, addresses: list[str], message: Message) -> None:
+    def _mail(self, addresses: list[str], message: Words) -> None:
         s = self._settings
         if not s.smtp_host or not s.smtp_sender:
             raise SendFailed(t("delivery.noMailServer"))
@@ -196,6 +187,10 @@ class ChannelSender:
         if s.smtp_tls == "starttls":
             smtp.starttls()
         return smtp
+
+
+def _gone(gone: Sequence[str], names: Mapping[str, str]) -> str:
+    return t("channel.peopleGone", gone=[names.get(u, u) for u in gone[:3]])
 
 
 def _unfinished(result: NoticeResult) -> bool:

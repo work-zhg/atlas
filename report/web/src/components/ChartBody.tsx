@@ -26,17 +26,23 @@ function loadPlots(): Promise<Plots> {
   return loading;
 }
 
-export function ChartBody({
-  view,
-  result,
-  spark,
-  height,
-}: {
+interface ChartBodyProps {
   view: ChartViewSpec;
   result: QueryResult;
   spark?: QueryResult | null;
   height: number;
-}) {
+}
+
+export function ChartBody(props: ChartBodyProps) {
+  return (
+    <>
+      {props.result.unpriced && <div className="rp-note">{t("chart.unpriced")}</div>}
+      <Shown {...props} />
+    </>
+  );
+}
+
+function Shown({ view, result, spark, height }: ChartBodyProps) {
   if (!result.rows.length) {
     return (
       <div className="rp-msg" style={{ height: view.type === "Kpi" ? undefined : height }}>
@@ -107,7 +113,7 @@ function KpiView({ view, result, spark }: { view: ChartViewSpec; result: QueryRe
   const col = result.columns.find((c) => c.kind === "metric");
   const idx = col ? result.columns.indexOf(col) : -1;
   if (!col || idx < 0) return <div className="rp-msg">{t("chart.noMetric")}</div>;
-  const look = metricLook(view.metric_props, col.metric, col.label, col.data_type);
+  const look = metricLook(view.metric_props, col.metric, col.label, col.data_type, col.unit);
   const value = result.rows[0]?.[idx];
   const prev = result.compare_rows?.[0]?.[idx];
   const compare = view.options?.compare;
@@ -186,9 +192,15 @@ function Spark({ result }: { result: QueryResult }) {
   );
 }
 
+function headLook(props: ChartViewSpec["metric_props"], c: QueryResult["columns"][number]) {
+  const look = metricLook(props, c.metric, c.label, c.data_type);
+  const given = c.metric && props?.[c.metric]?.fmt;
+  return c.unit && !given && look.fmt.type === "number" ? { ...look, label: t("field.withUnit", { title: look.label, unit: c.unit }) } : look;
+}
+
 function TableView({ view, result, height }: { view: ChartViewSpec; result: QueryResult; height: number }) {
   const looks = result.columns.map((c) =>
-    c.kind === "metric" ? metricLook(view.metric_props, c.metric, c.label, c.data_type) : null,
+    c.kind === "metric" ? headLook(view.metric_props, c) : null,
   );
   const rows = useMemo(() => result.rows.map((row, i) => ({ row, i })), [result.rows]);
   return (

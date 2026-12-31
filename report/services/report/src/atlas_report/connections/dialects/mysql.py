@@ -9,6 +9,7 @@ from typing import Any, ClassVar
 
 import aiomysql
 import pymysql
+from pymysql.constants import FIELD_TYPE
 
 from ...i18n import t
 from ..model import ConnectionSpec, SslMode
@@ -22,6 +23,22 @@ BUCKETS = {
     "month": "DATE_FORMAT({c}, '%%Y-%%m')",
     "quarter": "CONCAT(YEAR({c}), '-Q', QUARTER({c}))",
     "year": "DATE_FORMAT({c}, '%%Y')",
+}
+
+_TYPES = {
+    FIELD_TYPE.DECIMAL: "decimal",
+    FIELD_TYPE.NEWDECIMAL: "decimal",
+    FIELD_TYPE.TINY: "int",
+    FIELD_TYPE.SHORT: "int",
+    FIELD_TYPE.INT24: "int",
+    FIELD_TYPE.LONG: "int",
+    FIELD_TYPE.LONGLONG: "bigint",
+    FIELD_TYPE.FLOAT: "float",
+    FIELD_TYPE.DOUBLE: "double",
+    FIELD_TYPE.DATE: "date",
+    FIELD_TYPE.NEWDATE: "date",
+    FIELD_TYPE.DATETIME: "datetime",
+    FIELD_TYPE.TIMESTAMP: "datetime",
 }
 
 _UNKNOWN_COLUMN = re.compile(r"Unknown column '([^']+)'", re.IGNORECASE)
@@ -49,9 +66,6 @@ class MySqlWriter(SqlWriter):
     def in_values(self, col: str, values: Sequence[Any]) -> str:
         return f"{col} IN ({', '.join(self.param(v) for v in values)})"
 
-    def literal_text(self, text: str) -> str:
-        return "'" + text.replace("\\", "\\\\").replace("'", "''").replace("%", "%%") + "'"
-
 
 Translate = Callable[[BaseException], DbError]
 
@@ -66,10 +80,14 @@ class _Session:
             async with self.conn.cursor() as cur:
                 await cur.execute(sql, tuple(params))
                 records = await cur.fetchall()
-                cols = [d[0] for d in cur.description or ()]
+                given = cur.description or ()
         except Exception as exc:
             raise self._translate(exc) from exc
-        return Rows(cols, [tuple(r) for r in records or ()])
+        return Rows(
+            [d[0] for d in given],
+            [tuple(r) for r in records or ()],
+            [_TYPES.get(d[1], "text") for d in given],
+        )
 
 
 class _Pool:
@@ -184,8 +202,8 @@ class MySqlProtocolDialect(Dialect):
     def writer(self) -> SqlWriter:
         return MySqlWriter()
 
-    def table_ref(self, spec: ConnectionSpec, table: str) -> str:
-        return self.writer().quote(table)
+    def embedded(self, sql: str) -> str:
+        return sql.replace("%", "%%")
 
     def translate(self, exc: BaseException) -> DbError:
         if isinstance(exc, DbError):

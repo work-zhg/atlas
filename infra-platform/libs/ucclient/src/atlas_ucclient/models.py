@@ -102,6 +102,7 @@ class TenantInfo(TypedDict):
     name: str
     status: TenantStatus
     is_system: bool
+    admin_id: str | None
 
 
 class DigitalEmployeeInfo(TypedDict):

@@ -1,10 +1,10 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import TypedDict
 from uuid import UUID
 
 from atlas_base import uuid7
@@ -17,16 +17,15 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from ..access import DatasetRef, Visibility
 from ..db.base import Base, Timestamps, pk
 from ..naming import PRESETS
+from ..sources import Language, Origin
 from .expr import ExprError, FieldLike, MetricExpr
 from .promql import PromExpr, Rollup
 
 __all__ = [
-    "ColumnSnapshot",
     "DataType",
     "Dataset",
     "DatasetDef",
     "DatasetField",
-    "DatasetSource",
     "FieldDef",
     "FieldKind",
     "Metric",
@@ -34,13 +33,6 @@ __all__ = [
     "TimeGrain",
     "kind_of",
 ]
-
-
-class DatasetSource(StrEnum):
-    """数从哪来，决定指标怎么写、怎么查。"""
-
-    TABLE = "table"
-    PROMQL = "promql"
 
 
 class FieldKind(StrEnum):
@@ -66,24 +58,32 @@ class DataType(StrEnum):
     BYTES = "bytes"
 
 
+_NUMBER = re.compile(
+    r"((tiny|small|medium|big|large)?int(eger|[0-9]+)?|numeric|decimal\w*|double|float[48]?|real"
+    r"|money|number|(small|big)?serial)\b"
+)
+_TIME = re.compile(r"(date(time)?(v2)?|timestamp\w*)\b")
+
+
 def kind_of(db_type: str) -> FieldKind:
-    t = db_type.lower()
-    if t.startswith(("date", "timestamp")) or t in ("datetime", "datev2", "datetimev2"):
+    said = db_type.lower()
+    if _TIME.match(said):
         return FieldKind.TIME
-    if any(k in t for k in ("int", "numeric", "decimal", "double", "float", "real", "money")):
-        return FieldKind.NUMBER
-    return FieldKind.DIMENSION
+    return FieldKind.NUMBER if _NUMBER.match(said) else FieldKind.DIMENSION
 
 
-class ColumnSnapshot(TypedDict):
-    """上一次核对时表里的一列。"""
+class _OldVersionColumns:
+    table_name: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    schema_snapshot: Mapped[list[dict[str, str]]] = mapped_column(
+        JSONB, nullable=False, default=list
+    )
+    schema_missing: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    schema_added: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    schema_ignored: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    schema_checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
-    name: str
-    db_type: str
-    comment: str
 
-
-class Dataset(TenantOwned, Timestamps, Base):
+class Dataset(TenantOwned, Timestamps, _OldVersionColumns, Base):
     __tablename__ = "rp_dataset"
     __table_args__ = (
         Index("uk_rp_dataset_name", "tenant_uuid", "name", unique=True),
@@ -95,28 +95,28 @@ class Dataset(TenantOwned, Timestamps, Base):
             "time_grain IS NULL OR time_grain IN ('minute','day','month')", name="grain_enum"
         ),
         CheckConstraint("source IN ('table','promql')", name="source_enum"),
+        CheckConstraint("origin IN ('view','own','metrics')", name="origin_enum"),
     )
 
     id: Mapped[int] = pk()
     dataset_uuid: Mapped[UUID] = mapped_column(UUIDType, unique=True, default=uuid7, nullable=False)
-    conn_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
-    source: Mapped[str] = mapped_column(
-        String(16), nullable=False, default=DatasetSource.TABLE.value, server_default="table"
+    origin: Mapped[str] = mapped_column(
+        String(16), nullable=False, default=Origin.OWN.value, server_default="own"
+    )
+    conn_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
+    lang: Mapped[str] = mapped_column(
+        "source", String(16), nullable=False, default=Language.SQL.value, server_default="table"
+    )
+    query_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    views: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
     )
     preset: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    table_name: Mapped[str] = mapped_column(Text, nullable=False)
     name: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     visibility: Mapped[str] = mapped_column(Text, nullable=False, default=Visibility.PRIVATE.value)
     time_field: Mapped[str | None] = mapped_column(Text, nullable=True)
     time_grain: Mapped[str | None] = mapped_column(Text, nullable=True)
-    schema_snapshot: Mapped[list[ColumnSnapshot]] = mapped_column(
-        JSONB, nullable=False, default=list
-    )
-    schema_missing: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
-    schema_added: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
-    schema_ignored: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
-    schema_checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     row_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_by: Mapped[str] = mapped_column(Text, nullable=False)
 
@@ -153,7 +153,13 @@ class Dataset(TenantOwned, Timestamps, Base):
 
     @property
     def from_promql(self) -> bool:
-        return self.source == DatasetSource.PROMQL.value
+        return self.lang == Language.PROMQL.value
+
+    @property
+    def sql(self) -> str:
+        if self.from_promql:
+            return ""
+        return self.query_text or f"SELECT * FROM {self.table_name}"
 
     def ref(self) -> DatasetRef:
         return DatasetRef(self.dataset_uuid, self.shown, Visibility(self.visibility))
@@ -191,6 +197,7 @@ class Metric(TenantOwned, Timestamps, Base):
     name: Mapped[str] = mapped_column(Text, nullable=False)
     data_type: Mapped[str] = mapped_column(Text, nullable=False)
     expr_text: Mapped[str] = mapped_column("expr", Text, nullable=False)
+    unit: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
     rollup: Mapped[str | None] = mapped_column(String(8), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -216,6 +223,7 @@ class MetricDef:
     metric_uuid: UUID
     name: str
     data_type: DataType
+    unit: str
     description: str | None
     expr: MetricExpr | PromExpr | None
     error: str | None = None
@@ -224,9 +232,11 @@ class MetricDef:
 @dataclass(frozen=True)
 class DatasetDef:
     dataset_uuid: UUID
-    conn_uuid: UUID
-    source: DatasetSource
-    table: str
+    origin: Origin
+    lang: Language
+    conn_uuid: UUID | None
+    sql: str
+    views: tuple[str, ...]
     name: str
     visibility: Visibility
     version: int
@@ -234,7 +244,6 @@ class DatasetDef:
     time_grain: TimeGrain | None
     fields: dict[str, FieldDef]
     metrics: dict[UUID, MetricDef]
-    missing: frozenset[str]
 
     def ref(self) -> DatasetRef:
         return DatasetRef(self.dataset_uuid, self.name, self.visibility)
@@ -267,15 +276,18 @@ class DatasetDef:
                 m.metric_uuid,
                 PRESETS.shown(m.name, ds.preset),
                 DataType(m.data_type),
+                m.unit,
                 PRESETS.shown(m.description, ds.preset),
                 expr,
                 error,
             )
         return cls(
             dataset_uuid=ds.dataset_uuid,
+            origin=Origin(ds.origin),
+            lang=Language(ds.lang),
             conn_uuid=ds.conn_uuid,
-            source=DatasetSource(ds.source),
-            table=ds.table_name,
+            sql=ds.sql,
+            views=tuple(ds.views or ()),
             name=ds.shown,
             visibility=Visibility(ds.visibility),
             version=ds.row_version,
@@ -283,5 +295,4 @@ class DatasetDef:
             time_grain=TimeGrain(ds.time_grain) if ds.time_grain else None,
             fields=fields,
             metrics=metrics,
-            missing=frozenset(ds.schema_missing or ()),
         )

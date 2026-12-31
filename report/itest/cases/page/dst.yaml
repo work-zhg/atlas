@@ -1,63 +1,101 @@
 - id: DST-P01
-  title: 从订单表建数据集
+  title: 用自有数据源建数据集
   p: P0
   kind: 正向
-  goal: 字段含义自动从表的注释来，常用的求和指标一次建好
+  goal: 选一张表就有一句能跑的查询，字段的名称从表的注释来，存之前就看到算出来的数
   who: 甲报表管理员
+  given: 建好了测试数据库的数据源，没有看任何数据视图的权限
   steps:
-    - 点「新建数据集」，选数据源，搜表名并选订单表: 有字段、猜好的类型和显示名
-    - 选要生成求和指标的列，时间粒度按日，名称「订单」，可见范围「私有」: 能保存
-    - 保存: 进到数据集，字段和指标都在
-    - 再建一个同名的: 说明名称已被占用，填的内容还在
+    - 点「新建数据集」: 数据来源停在「自有数据源」，「数据视图」不能选，鼠标放上去写着找谁授权
+    - 选数据源，选订单表: 自动写好 SELECT，并跑出前 100 行；下面的「字段」里显示名称是表的注释
+    - 指标写「销售额」SUM(amount) 单位「元」、「订单数」COUNT(*): 右边马上有结果，和直接在数据库里查的一样
+    - 名称填「订单」，可见范围「私有」，保存: 进到数据集，「数据」「字段」「指标」三个标签都有内容
+    - 再建一个同名的: 说明名称已存在，填的内容还在
   api:
+    - POST /report/v1/datasets/run: 200，返回列、行和用了多久
+    - POST /report/v1/datasets/measure: 200，两个指标的值和数据库里查的一样
     - POST /report/v1/datasets: 201；同名 409 NAME_TAKEN
   data:
-    - report.rp_dataset 「订单」: {行数: 1, source: table, visibility: private, time_grain: day, created_by: 甲报表管理员}
-    - report.rp_dataset_field 这个数据集: {行数: 等于表的列数}
+    - report.rp_dataset 「订单」: {行数: 1, origin: own, visibility: private, time_grain: day, created_by: 甲报表管理员}
+    - report.rp_dataset_field 这个数据集: {行数: 等于查询的列数}
+    - report.rp_dataset_metric 这个数据集: {行数: 2}
     - usercenter.uc_data_object 这个数据集: {行数: 1}
 - id: DST-P02
-  title: 改显示名、隐藏字段
+  title: 改显示名称
   p: P1
   kind: 正向
-  goal: 改了显示名，用到它的图和指标都跟着变
+  goal: 改了显示名称，用到它的图跟着变，数不变
   who: 甲报表管理员
-  given: 看板上有一张按「区域」分组的图
+  given: 看板上有一张按「大区」分组的图
   steps:
-    - 把「区域」改成「大区」: 提示有未保存的修改
-    - 改成和另一个字段一样的名字并保存: 说明显示名重复
-    - 改回「大区」并保存: 成功
-    - 打开看板: 图例和表头是「大区」，数没有变
-    - 隐藏一个字段: 图表编辑器里选不到它
+    - 点「编辑」，把「大区」的显示名称改成和另一个字段一样并保存: 说明字段显示名重复，填的内容还在
+    - 改成「区域」并保存: 成功
+    - 打开看板: 图例和表头是「区域」，数没有变
+  api:
+    - PUT /report/v1/datasets/{dataset_uuid}: 重名时 422 DUPLICATE_LABEL；改对以后 200
   data:
-    - report.rp_dataset_field 区域: {label: 大区, hidden: false}
+    - report.rp_dataset_field 大区: {label: 区域}
 - id: DST-P03
-  title: 数据库的表结构变了
+  title: 表里少了一列
   p: P1
   kind: 异常
-  goal: 少了的列说清楚影响哪些图；新的列由管理员决定要不要
+  goal: 图上说清楚少了哪一列；改完查询，看板自己好
   who: 甲报表管理员
-  given: 用多列表建了数据集和两张图；在数据库里删一列、加一列
+  given: 用多列表建了数据集和两张图，只有一张用到「渠道」；在数据库里删掉「渠道」这一列
   steps:
-    - 刷新用到被删列的图: 写着字段已不存在，另一张图正常
-    - 打开数据集: 被删的列标着已不存在；新的列可以「加入」或「忽略」
-    - 点「加入」: 字段里多了它，图表编辑器里能选
-    - 删除不存在的字段: 先列出哪些指标和图会受影响，确定后删掉
+    - 刷新看板: 两张图都写着数据集的查询有误和缺的是哪一列，页面别的部分正常
+    - 编辑数据集，从查询里去掉「渠道」，运行并保存: 成功，「字段」里没有它了
+    - 打开看板: 没用「渠道」的图出来了；用了的写着字段已从数据集删除
   api:
-    - GET /report/v1/datasets/{dataset_uuid}/fields/{code}/impact: 200，列出用到它的指标和图
+    - POST /report/v1/query: 改之前 200，ok 为 false，failure 里有「渠道」这一列的名称
   data:
-    - report.rp_dataset 这个数据集: {schema_missing: 空的, schema_added: 空的}
-    - report.rp_dataset_field 新加的列: {行数: 1}
+    - report.rp_dataset_field 渠道: {行数: 0}
 - id: DST-P04
   title: 删除数据集
   p: P1
-  kind: 反向
-  goal: 有图在用时删不掉，说清楚几张图
+  kind: 边界
+  goal: 删之前说清楚几张图在用；删了以后图上说明原因，不是一直转圈
   who: 甲报表管理员
+  given: 看板上有 2 张图用私有的「订单」
   steps:
-    - 有图在用时删除: 说明正被几个图表使用
-    - 删掉图以后再删: 说明无法恢复、授权一并删除，确定后消失
+    - 点「删除」: 写着 2 张图表正在使用，删除后不再显示数据
+    - 确定: 从列表里消失
+    - 打开看板: 这 2 张图写着数据集已删除，别的图正常
   api:
-    - DELETE /report/v1/datasets/{dataset_uuid}: 有图时 409 DATASET_IN_USE；之后 204
+    - DELETE /report/v1/datasets/{dataset_uuid}: 204
   data:
     - report.rp_dataset 这个数据集: {行数: 0}
     - usercenter.uc_data_object 这个数据集: {行数: 0}
+    - report.rp_chart 用它的图: {行数: 2}
+- id: DST-P05
+  title: 用数据视图建数据集
+  p: P0
+  kind: 正向
+  goal: 有视图权限的人能用平台里的数据，看到的只有自己企业的
+  who: 甲报表管理员
+  given: 甲企业前一天有过对话，数据平台昨天的批次跑完了；给甲报表管理员授了「模型用量日汇总」的只读
+  steps:
+    - 点「新建数据集」: 数据来源停在「数据视图」，左边列着这张视图的字段，企业编号上有一把锁
+    - 看结果: 有数，写着数据截至什么时候
+    - 点「执行语句」: 语句里有按本企业筛选的条件
+    - 把字段名写错一个并运行: 写着第几行、没有这个字段，那一行的行号变红
+    - 改对，名称填「模型用量」，保存: 成功
+  api:
+    - POST /report/v1/datasets/run: 200，data_until 有值，sent 里有甲企业的编号；写错时 400 VIEW_SQL_REFUSED，details.line 是那一行
+  data:
+    - report.rp_dataset 「模型用量」: {行数: 1, origin: view, conn_uuid: 空}
+- id: DST-P06
+  title: 两个人同时改一个数据集
+  p: P1
+  kind: 边界
+  goal: 后保存的人知道别人改过，不会悄悄盖掉
+  who: 甲报表管理员、另一个报表管理员
+  given: 两个人都打开了同一个公开数据集的编辑页
+  steps:
+    - 甲报表管理员改指标的单位并保存: 成功
+    - 另一个报表管理员改名称并保存: 说明数据集已被其他人修改，填的内容还在
+    - 刷新后再改: 能保存，单位是甲报表管理员改的
+  api:
+    - PUT /report/v1/datasets/{dataset_uuid}: 后保存的 409 VERSION_CONFLICT
+  data:
+    - report.rp_dataset_metric 这个指标: {unit: 甲报表管理员改的}

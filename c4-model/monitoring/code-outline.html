@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>代码图：监控告警平台 - 监控告警服务 - 业务告警（按名称读写）</title>
+<title>代码图：监控告警平台 - 监控告警服务 - 按名称读写</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -29,11 +29,11 @@
 -->
 <script type="application/json" id="c4-model">
 {
-  "title": "代码图：监控告警平台 - 监控告警服务 - 业务告警（按名称读写）",
-  "description": "用名称、不用编号读写业务告警的规则；智能平台的对话经 MCP 网关用它；规则和判断见 code-business.html，方案见 monitoring-tenant-design.html 第 12 节",
+  "title": "代码图：监控告警平台 - 监控告警服务 - 按名称读写",
+  "description": "用名称、不用编号读写告警规则；智能平台的对话经 MCP 网关用它。规则见 code-rules.html，告警见 code-evaluation.html。整体设计见 design-monitoring.html，方案见 data-views-design.html",
   "component": "按名称读写",
-  "package": "atlas_monitoring.business.outline",
-  "overview": "页面上选指标、选部门、选渠道，存下来的都是编号。这一层让调用方只写名称：「模型费用」「按部门」「财务群」，编号由这里对上。对不上就列出有哪些，重名就请用户说清，不猜。\n\n改规则只写要改的部分，没提到的原样保留。返回里写明存没存下来、没存下来为什么，规则还有什么问题，用现有的数算一遍会怎样，以及页面的链接。\n\n它不另立规则：能看、能管哪几类问 Member，存草稿、发布、启停都调 RuleService，试算用 Previewer，和页面上点的是同一套。它自己只管三件事：名称和编号互换；把试算的结果说成「上月哪天会响、这样发布马上会通知谁」；不能做的时候给出原因，而不是一句报错。",
+  "package": "atlas_monitoring.outline",
+  "overview": "页面上选渠道，存下来的是编号。这一层让调用方只写名称：「财务群」「模型用量日汇总」，编号由这里对上。对不上就列出有哪些，不猜。\n\n改规则只写要改的部分，没提到的原样保留。返回里写明存没存下来、没存下来为什么，规则还有什么问题，用现有的数试运行一遍会怎样，以及页面的链接。\n\n它不另立规则：能看哪些问 Sight，存草稿、发布、启停都调 RuleService，试运行用 TrialService，和页面上点的是同一套。它自己只管三件事：名称和编号互换；把试运行的结果说成「现在谁到了、发布以后马上会通知谁」；不能做的时候给出原因，而不是一句报错。",
   "elements": [
     {
       "id": "api",
@@ -46,11 +46,11 @@
       "methods": [
         [
           "+",
-          "/v1/outlines：查找、能盯哪些数"
+          "/v1/outlines：查找、能用哪些视图"
         ],
         [
           "+",
-          "读、试算、建、改、发布、启停"
+          "读、试运行、建、改、发布、启停"
         ],
         [
           "+",
@@ -76,10 +76,11 @@
         ],
         [
           "+",
-          "metrics(metric, by, q) -> MetricsOut"
+          "views(name) -> ViewsFoundOut"
         ]
       ],
-      "responsibility": "列出这个人能看的规则、全部通知渠道、能管哪几类；说明能盯哪些数、单位、能按什么分，数据截至哪天。看不到的类别不出现，连数量也没有。规则最多给 20 条，多了注明还有。"
+      "responsibility": "列出这个人看得到的规则、全部通知渠道；能用哪些数据视图、每个字段是什么意思和单位、数据截至几点。没有权限的视图也列出名称，写明找谁授权。规则最多给 20 条，多了注明还有。",
+      "source": "outline/search.py"
     },
     {
       "id": "rules",
@@ -97,7 +98,7 @@
         ],
         [
           "+",
-          "trial(about, tries) -> TrialOut"
+          "trial(given) -> TrialOut"
         ],
         [
           "+",
@@ -108,7 +109,8 @@
           "publish(ref, rev) · switch(ref, on)"
         ]
       ],
-      "responsibility": "规则的读、试算、建、改、发布、启停。改和发布都要带读到的 rev，对不上就不动，把最新内容一起返回。有问题照样存成草稿；发布之前有问题、算不成，都不发布并写明原因。"
+      "responsibility": "规则的读、试运行、建、改、发布、启停。改和发布都要带读到的 rev，对不上就不动，把最新内容一起返回。查询没跑成的不保存；发布之前有问题、查不成，都不发布并写明原因。",
+      "source": "outline/rules.py"
     },
     {
       "id": "trials",
@@ -122,15 +124,20 @@
       "methods": [
         [
           "+",
-          "of(who, names, d, bars) -> TrialOut"
+          "of(engine, d, rule_uuid) -> TrialOut"
+        ],
+        [
+          "+",
+          "tolerant(…) · shown(…)"
         ]
       ],
-      "responsibility": "用现有的数算一遍：现在多少、上月多少、平时和最高多少，每个阈值在过去哪天会响，照这样发布马上会通知谁、几点通知。没算成就写原因，不说成「没有超」。"
+      "responsibility": "用现有的数试运行：每个对象现在是多少、到没到条件，照这样发布马上会通知谁。没查成就写原因，不说成「没有超」。",
+      "source": "outline/trial.py"
     },
     {
       "id": "names",
       "kind": "class",
-      "name": "Names",
+      "name": "ChannelNames",
       "at": [
         -0.99,
         2.03
@@ -139,22 +146,15 @@
       "methods": [
         [
           "+",
-          "metric(said) -> Found"
+          "uuids(said) -> [渠道编号]"
         ],
         [
           "+",
-          "dimension(table, said) -> Breakdown"
-        ],
-        [
-          "+",
-          "channel_uuids(said) · channel_names(uuids)"
-        ],
-        [
-          "+",
-          "objects(table, by, said, held)"
+          "names(uuids)"
         ]
       ],
-      "responsibility": "名称和编号互换：指标、分组、通知渠道、部门和模型这些对象。中文、英文名称都认，不分大小写和空格。对不上的列出相近的；两个部门同名就报出来。只认这个人能看的指标。"
+      "responsibility": "渠道的名称和编号互换。中文、英文名称都认，不分大小写和空格。对不上就列出有哪些。",
+      "source": "outline/names.py"
     },
     {
       "id": "edit",
@@ -168,18 +168,19 @@
       "attributes": [
         [
           "+",
-          "metric · span · group · within · only"
+          "name · query"
         ],
         [
           "+",
-          "levels: [LevelEditIn] · remove_levels"
+          "conditions: [ConditionEditIn]"
         ],
         [
           "+",
-          "clear: [group, only]"
+          "columns: 名称和单位"
         ]
       ],
-      "responsibility": "要改什么。没写的保持原样；去掉分组、去掉筛选写在 clear 里，不靠传空字符串：MCP 网关转发时会丢掉空值。"
+      "responsibility": "要改什么。没写的保持原样。",
+      "source": "outline/shapes.py"
     },
     {
       "id": "links",
@@ -196,12 +197,13 @@
           "rule · alerts · channels"
         ]
       ],
-      "responsibility": "拼出完整网址：规则、告警列表、通知渠道。对外地址是系统参数，没配就不给链接。"
+      "responsibility": "拼出完整网址：规则、告警列表、通知渠道。对外地址是系统参数，没配就不给链接。",
+      "source": "outline/links.py"
     },
     {
       "id": "acl",
       "kind": "class",
-      "name": "Member",
+      "name": "Sight",
       "at": [
         -3.1,
         0.23
@@ -209,20 +211,20 @@
       "methods": [
         [
           "+",
-          "sees · manages"
+          "where(engine, views)"
         ],
         [
           "+",
-          "must_manage(*categories)"
+          "sees(rule) -> bool"
         ]
       ],
-      "source": "业务告警（规则和判断）",
+      "source": "身份与权限（sight.py）",
       "external": true
     },
     {
       "id": "read",
       "kind": "class",
-      "name": "Readings",
+      "name": "ViewDesk",
       "at": [
         -3.1,
         2.03
@@ -230,16 +232,16 @@
       "methods": [
         [
           "+",
-          "open(source) -> TenantReader"
+          "listed(asker) -> [SeenView]"
         ]
       ],
-      "source": "业务告警（规则和判断）",
+      "source": "共享库 atlas_dataviews",
       "external": true
     },
     {
       "id": "cat",
       "kind": "class",
-      "name": "Catalog",
+      "name": "ChannelService",
       "at": [
         -1.61,
         3.74
@@ -247,10 +249,10 @@
       "methods": [
         [
           "+",
-          "find(metric) · categories · tables"
+          "all() -> [ChannelView]"
         ]
       ],
-      "source": "业务告警（规则和判断）",
+      "source": "通知",
       "external": true
     },
     {
@@ -264,24 +266,24 @@
       "methods": [
         [
           "+",
-          "named(who, name)"
+          "named、get(sight, …)"
         ],
         [
           "+",
-          "create · save（带 revision）"
+          "save（带 revision）"
         ],
         [
           "+",
-          "switch(who, rule_uuid, on)"
+          "switch(who, sight, rule_uuid, on)"
         ]
       ],
-      "source": "业务告警（规则和判断）",
+      "source": "告警规则",
       "external": true
     },
     {
       "id": "prev",
       "kind": "class",
-      "name": "Previewer",
+      "name": "TrialService",
       "at": [
         3.04,
         0.23
@@ -289,10 +291,14 @@
       "methods": [
         [
           "+",
-          "of(who, definition, last_month) -> Preview"
+          "run(who, engine, query)"
+        ],
+        [
+          "+",
+          "judge(…) -> Judged"
         ]
       ],
-      "source": "业务告警（规则和判断）",
+      "source": "告警规则",
       "external": true
     },
     {
@@ -306,10 +312,10 @@
       "methods": [
         [
           "+",
-          "of_rule(rule_uuid, since, limit)"
+          "page(sight, rule_uuid)"
         ]
       ],
-      "source": "业务告警（通知）",
+      "source": "计算和告警",
       "external": true
     }
   ],
@@ -327,12 +333,12 @@
     {
       "from": "search",
       "to": "acl",
-      "description": "能看、能管哪几类"
+      "description": "看得到哪些规则"
     },
     {
       "from": "search",
-      "to": "names",
-      "description": "能盯的数"
+      "to": "read",
+      "description": "有哪些视图和字段"
     },
     {
       "from": "rules",
@@ -347,7 +353,7 @@
     {
       "from": "rules",
       "to": "trials",
-      "description": "算一遍"
+      "description": "试运行"
     },
     {
       "from": "rules",
@@ -370,17 +376,12 @@
     {
       "from": "trials",
       "to": "prev",
-      "description": "查数、逐日算"
-    },
-    {
-      "from": "names",
-      "to": "read",
-      "description": "按名称找对象"
+      "description": "真的查一次"
     },
     {
       "from": "names",
       "to": "cat",
-      "description": "指标、分组"
+      "description": "有哪些渠道"
     }
   ],
   "capabilities": [
@@ -388,31 +389,31 @@
       "name": "查找",
       "entry": "OutlineSearch.search(q)",
       "callers": "名称接口（工具 alert_find）",
-      "description": "规则名称、指标、通知渠道都会找，几个词要同时出现；一起返回能管哪几类、有哪些通知渠道、渠道还能不能用"
+      "description": "规则名称、通知渠道都会找，几个词要同时出现；一起返回有哪些通知渠道、渠道还能不能用"
     },
     {
-      "name": "能盯哪些数",
-      "entry": "OutlineSearch.metrics",
-      "callers": "名称接口（工具 alert_metrics）",
-      "description": "指标、单位、能按什么分，数据截至哪天、到点了还没更新的是哪天；写了指标和分组，再列出有哪些对象，最多 50 个"
+      "name": "能用哪些视图",
+      "entry": "OutlineSearch.views",
+      "callers": "名称接口（工具 alert_views）",
+      "description": "视图、字段的含义和单位、数据截至几点；没有权限的写明找谁授权"
     },
     {
       "name": "读规则",
       "entry": "RuleOutlines.read(ref)",
       "callers": "名称接口（工具 alert_read_rule）",
-      "description": "ref 是规则名称或页面链接；草稿内容、rev、和正在用的那一版差在哪、问题、正在触发的、用现有的数算一遍"
+      "description": "ref 是规则名称或页面链接；草稿内容、rev、问题、正在触发的，用现有的数试运行一遍"
     },
     {
-      "name": "试算",
+      "name": "试运行",
       "entry": "RuleOutlines.trial",
       "callers": "名称接口（工具 alert_try）",
-      "description": "不保存、不通知；一次试几个阈值，每个写明过去哪天会响"
+      "description": "不保存、不通知；写一条 SQL 和几个条件，看现在谁到了"
     },
     {
       "name": "新建、改",
       "entry": "RuleOutlines.create · update",
       "callers": "名称接口（工具 alert_create_rule、alert_update_rule）",
-      "description": "只存草稿；草稿被别人改过、名称被用了就不保存，返回原因和那一份的内容"
+      "description": "只存草稿；查询没跑成、草稿被别人改过、名称被用了就不保存，返回原因和那一份的内容"
     },
     {
       "name": "发布",
@@ -429,8 +430,8 @@
   ],
   "decisions": [
     {
-      "decision": "名称和编号由这里换，不让调用方写编号",
-      "reason": "模型抄编号会抄错。写错一个部门编号，规则照样能存，只是永远不会响，谁也看不出来。"
+      "decision": "渠道名换编号在这里做，不让调用方写编号",
+      "reason": "模型抄编号会抄错。写错一个渠道编号，规则照样能存，只是通知发不到该去的地方，谁也看不出来。"
     },
     {
       "decision": "对话里取不到数就不发布，页面上可以",
@@ -446,7 +447,7 @@
     },
     {
       "decision": "只接以人为权限的调用",
-      "reason": "「能看、能管哪几类」是按人的角色判的。以数字员工为权限的调用，X-Auth-Uid 和 X-Uid 不一样，直接说明原因，不接。"
+      "reason": "能看哪些视图是按人判的。以数字员工为权限的调用，X-Auth-Uid 和 X-Uid 不一样，直接说明原因，不接。"
     },
     {
       "decision": "不给建渠道、静默、回滚、删除的工具",

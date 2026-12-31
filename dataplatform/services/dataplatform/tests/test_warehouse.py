@@ -15,7 +15,7 @@ from atlas_dataplatform.warehouse import (
     ColumnSpec,
     FixedAccounts,
     LoadState,
-    ReaderLimits,
+    ReaderAccount,
     ReaderRole,
     Slice,
     Span,
@@ -31,7 +31,7 @@ from atlas_dataplatform.warehouse import (
 )
 from atlas_dataplatform.warehouse import client as client_module
 from atlas_dataplatform.warehouse.client import WarehouseClient, translate
-from atlas_dataplatform.warehouse.roles import ResourceGroups, bootstrap, join_nodes
+from atlas_dataplatform.warehouse.roles import ResourceGroups, ViewReaders, bootstrap, join_nodes
 
 A = UUID("0193aaaa-0000-7000-8000-000000000001")
 D = date(2026, 12, 22)
@@ -294,27 +294,58 @@ async def test_upsert_escapes_values(db: FakeStarRocks, warehouse: StarRocksWare
     ]
 
 
-async def test_reader_only_gets_its_own_views(
-    db: FakeStarRocks, warehouse: StarRocksWarehouse
+async def test_readers_only_see_the_two_view_databases(
+    db: FakeStarRocks, client: WarehouseClient
 ) -> None:
-    await warehouse.create_database("mart_a")
-    await warehouse.upsert_reader("rpt_a", "p'w", "mart_a", ReaderLimits(5))
+    readers = ViewReaders(client, ["tenant_views", "platform_views"])
+    report = ReaderAccount(ReaderRole.REPORT, "p'w", 5)
+    await readers.ensure([report])
     assert db.statements("dp_admin") == [
-        "CREATE DATABASE IF NOT EXISTS `mart_a`",
-        "CREATE ROLE IF NOT EXISTS `report_reader`",
-        "CREATE USER IF NOT EXISTS 'rpt_a' IDENTIFIED BY 'p\\'w'",
-        "ALTER USER 'rpt_a' IDENTIFIED BY 'p\\'w'",
-        "GRANT SELECT ON ALL VIEWS IN DATABASE `mart_a` TO USER 'rpt_a'",
-        "GRANT `report_reader` TO USER 'rpt_a'",
-        "SET DEFAULT ROLE `report_reader` TO 'rpt_a'",
-        "ALTER USER 'rpt_a' SET PROPERTIES ('max_user_connections' = '5')",
+        "CREATE DATABASE IF NOT EXISTS `tenant_views`",
+        "CREATE DATABASE IF NOT EXISTS `platform_views`",
+        "CREATE USER IF NOT EXISTS 'view_report' IDENTIFIED BY 'p\\'w'",
+        "ALTER USER 'view_report' IDENTIFIED BY 'p\\'w'",
+        "GRANT SELECT ON ALL VIEWS IN DATABASE `tenant_views` TO USER 'view_report'",
+        "GRANT SELECT ON ALL VIEWS IN DATABASE `platform_views` TO USER 'view_report'",
+        "GRANT `report_reader` TO USER 'view_report'",
+        "SET DEFAULT ROLE `report_reader` TO 'view_report'",
+        "ALTER USER 'view_report' SET PROPERTIES ('max_user_connections' = '5')",
     ]
     db.sent.clear()
-    await warehouse.upsert_reader("alt_a", "pw", "mart_a", ReaderLimits(2, ReaderRole.ALERT))
+    alert = ReaderAccount(ReaderRole.ALERT, "pw", 2)
+    await readers.ensure([report, alert])
     said = db.statements("dp_admin")
-    assert "SET DEFAULT ROLE `alert_reader` TO 'alt_a'" in said
-    assert "GRANT SELECT ON ALL VIEWS IN DATABASE `mart_a` TO USER 'alt_a'" in said
-    assert not any("report_reader" in s for s in said)
+    assert "SET DEFAULT ROLE `alert_reader` TO 'view_alert'" in said
+    assert not any("view_report" in s or "report_reader" in s for s in said), "没改过的不重设"
+    assert "pw" not in repr(alert)
+
+
+async def test_rows_of_a_closed_tenant_are_absorbed_once(
+    db: FakeStarRocks, warehouse: StarRocksWarehouse
+) -> None:
+    db.answers = {"information_schema.loads": [], "information_schema.tables": [{"n": 1}]}
+    await warehouse.absorb(CALLS, A, {"tenant_uuid": "0"}, "closed_1")
+    (said,) = [s for s in db.statements() if s.startswith("INSERT")]
+    assert "WITH LABEL `closed_1`" in said
+    assert ") SELECT `biz_date`, '0', `call_uuid`, `cost` FROM" in said
+    assert said.endswith(f"FROM {T} WHERE `tenant_uuid` = '{A}'")
+    db.sent.clear()
+    db.answers["information_schema.loads"] = [
+        {"STATE": "FINISHED", "SINK_ROWS": 1, "SCAN_ROWS": 1, "ERROR_MSG": None}
+    ]
+    await warehouse.absorb(CALLS, A, {"tenant_uuid": "0"}, "closed_1")
+    assert not any(s.startswith("INSERT") for s in db.statements()), "做过一次就不再并"
+
+
+async def test_a_missing_view_has_no_rows(db: FakeStarRocks, warehouse: StarRocksWarehouse) -> None:
+    db.answers = {"information_schema.columns": [{"n": 1}]}
+    assert await warehouse.view_rows("tenant_views", "view_catalog", ["view_name", "version"]) == []
+    db.answers = {
+        "information_schema.columns": [{"n": 2}],
+        "`tenant_views`.`view_catalog`": [{"view_name": "a", "version": "1"}],
+    }
+    found = await warehouse.view_rows("tenant_views", "view_catalog", ["view_name", "version"])
+    assert found == [("a", "1")]
 
 
 async def test_views_are_replaced_as_a_set(

@@ -48,7 +48,10 @@ def create_app(
     key = settings.ops_api_key.get_secret_value() if settings.ops_api_key else None
     guard = OpsGuard(key)
     ops = OpsRoutes(
-        guard, DataTenantLifecycle(dp.sessions, dp.outlets), config=dp.config, jobs=dp.jobs
+        guard,
+        DataTenantLifecycle(dp.sessions, dp.views, dp.retired),
+        config=dp.config,
+        jobs=dp.jobs,
     )
     ops.router.include_router(PipelineRoutes(dp, ops.dependency()).router)
     app.include_router(ops.router)

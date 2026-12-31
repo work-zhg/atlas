@@ -147,6 +147,7 @@ Pages for the platform operator live in each product's `ops-web/` directory and 
 | `atlas_servicekit` | `infra-platform/libs/servicekit` | Foundation of every backend service: configuration, logging, metrics, error responses, database access, startup and the command line |
 | `atlas_base` | `infra-platform/libs/base` | The lowest layer: IDs, time, request context and base errors |
 | `atlas_tenancy` | `infra-platform/libs/tenancy` | Filters every query by the current tenant, and fails when there is none |
+| `atlas_dataviews` | `infra-platform/libs/dataviews` | Runs SQL written by people against the Data Platform's views and limits it to the current tenant. Used by monitoring and reports |
 | `atlas_ucclient`, `atlas_kmsclient`, `atlas_opsapi` | `infra-platform/libs/` | Clients for the User Center and Key Management, and the interface to the Operations Center |
 | `atlas_appconfig`, `atlas_jobs` | `infra-platform/libs/` | System parameters and scheduled jobs, embedded in each service with their management APIs |
 | `atlas_redis`, `atlas_redislock`, `atlas_notices` | `infra-platform/libs/` | Redis client, distributed locks and notifications between replicas |
@@ -155,6 +156,7 @@ Pages for the platform operator live in each product's `ops-web/` directory and 
 | `@atlas/web-core`, `@atlas/api-types` | `packages/` | Requests and sign-in for all frontends and the mobile app; API types generated from the backends |
 | `@atlas/ui`, `@atlas/shell-ui`, `@atlas/ops-ui`, `@atlas/site` | `packages/` | Page layout and tables; application shell; operator pages; shared Next.js configuration |
 | `@atlas/chat-ui` | `packages/` | Chat components |
+| `@atlas/views-ui` | `packages/` | SQL editor, field list and result table for data views, shared by monitoring and reports |
 | `@atlas/appconfig-ui`, `@atlas/jobs-ui`, `@atlas/mcp-forms-ui`, `@atlas/model-params-ui` | `packages/` | Management pages and forms embedded in several applications |
 
 ## How it works

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date
 from decimal import Decimal
 from uuid import UUID
@@ -11,7 +11,6 @@ from .layout import TableLayout
 from .model import (
     LoadState,
     LoadStatus,
-    ReaderLimits,
     Slice,
     Staging,
     TableSpec,
@@ -135,6 +134,14 @@ class StarRocksWarehouse:
         )
         return Decimal(str(value or 0))
 
+    async def totals(self, piece: Slice, column: str, by: str) -> dict[str, Decimal]:
+        rows = await self._db.query(
+            piece.table.zone.owner,
+            f"SELECT `{identifier(by)}` AS k, COALESCE(SUM(`{identifier(column)}`), 0) AS v "
+            f"FROM {piece.ref} GROUP BY `{by}`",
+        )
+        return {str(r["k"]): Decimal(str(r["v"])) for r in rows}
+
     async def missing(self, piece: Slice, columns: Sequence[str]) -> int:
         empty = " OR ".join(
             f"`{identifier(c)}` IS NULL OR CAST(`{c}` AS STRING) = ''" for c in columns
@@ -232,33 +239,48 @@ class StarRocksWarehouse:
         ]
         await self._db.execute(WarehouseRole.ADMIN, *statements)
 
-    async def upsert_reader(
-        self, account: str, password: str, database: str, limits: ReaderLimits
-    ) -> None:
-        who, db, pwd = identifier(account), identifier(database), literal(password)
-        await self._db.execute(
+    async def view_rows(
+        self, database: str, view: str, columns: Sequence[str]
+    ) -> list[tuple[object, ...]]:
+        db, name = identifier(database), identifier(view)
+        found = await self._db.scalar(
             WarehouseRole.ADMIN,
-            f"CREATE ROLE IF NOT EXISTS `{limits.role.value}`",
-            f"CREATE USER IF NOT EXISTS '{who}' IDENTIFIED BY {pwd}",
-            f"ALTER USER '{who}' IDENTIFIED BY {pwd}",
-            f"GRANT SELECT ON ALL VIEWS IN DATABASE `{db}` TO USER '{who}'",
-            f"GRANT `{limits.role.value}` TO USER '{who}'",
-            f"SET DEFAULT ROLE `{limits.role.value}` TO '{who}'",
-            f"ALTER USER '{who}' SET PROPERTIES "
-            f"('max_user_connections' = '{int(limits.max_connections)}')",
+            "SELECT COUNT(*) FROM information_schema.columns "
+            f"WHERE TABLE_SCHEMA = '{db}' AND TABLE_NAME = '{name}' "
+            f"AND COLUMN_NAME IN ({', '.join(literal(c) for c in columns)})",
         )
+        if int(found or 0) < len(columns):
+            return []
+        listed = ", ".join(f"`{identifier(c)}`" for c in columns)
+        rows = await self._db.query(WarehouseRole.ADMIN, f"SELECT {listed} FROM `{db}`.`{name}`")
+        return [tuple(r[c] for c in columns) for r in rows]
 
     async def drop_reader(self, account: str) -> None:
         who = identifier(account)
         await self._db.execute(WarehouseRole.ADMIN, f"DROP USER IF EXISTS '{who}'")
         rows = await self._db.query(WarehouseRole.ADMIN, "SHOW FULL PROCESSLIST")
-        # 逐个：一个企业的连接数有上限（ReaderLimits）
+        # 逐个：旧版本每家企业一个账号，建的时候就限了最多几个连接
         for conn_id in [int(r["Id"]) for r in rows if r.get("User") == who]:
             try:
                 await self._db.execute(WarehouseRole.ADMIN, f"KILL {conn_id}")
             except WarehouseError as exc:
                 if exc.kind is not WarehouseErrorKind.REJECTED:
                     raise
+
+    async def absorb(
+        self, table: TableSpec, tenant_uuid: UUID, identity: Mapping[str, str], label: str
+    ) -> None:
+        if (await self.status(label)).state is LoadState.FINISHED or not await self._has(table):
+            return
+        cols = ", ".join(f"`{c}`" for c in table.column_names)
+        values = ", ".join(
+            literal(identity[c]) if c in identity else f"`{c}`" for c in table.column_names
+        )
+        await self._db.execute(
+            table.zone.owner,
+            f"INSERT INTO {table.ref} WITH LABEL `{identifier(label)}` ({cols}) "
+            f"SELECT {values} FROM {table.ref} WHERE `tenant_uuid` = '{tenant_uuid}'",
+        )
 
     async def delete_tenant_rows(self, table: TableSpec, tenant_uuid: UUID) -> None:
         try:

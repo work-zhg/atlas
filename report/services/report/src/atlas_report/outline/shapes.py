@@ -29,7 +29,7 @@ __all__ = [
     "FilterOutlineOut",
     "FoundOut",
     "Given",
-    "MetricOut",
+    "MetricOutlineOut",
     "NotPublished",
     "NotSaved",
     "Period",
@@ -226,13 +226,14 @@ class FoundOut(TypedDict):
     datasets_link: str | None
 
 
-class MetricOut(TypedDict):
-    """一个指标：formula 是怎么算的，type 是什么数。"""
+class MetricOutlineOut(TypedDict):
+    """一个指标：formula 是怎么算的，type 是什么数，unit 是单位。"""
 
     name: str
     about: str | None
     formula: str
     type: DataType
+    unit: str
 
 
 class RangeOut(TypedDict):
@@ -259,7 +260,7 @@ class DatasetOutlineOut(TypedDict):
 
     name: str
     about: str | None
-    metrics: list[MetricOut]
+    metrics: list[MetricOutlineOut]
     dims: list[str]
     time: NotRequired[TimeOut]
     values: NotRequired[list[Scalar]]
@@ -271,6 +272,8 @@ class SampleOut(TypedDict):
 
     rows 是一共几行，sample 是其中的前几行，cut 为 true 是还有更多行没取。
     period 是取的哪段时间，没有就是全部。before 是指标卡对比的那一期的数。
+    data_until 是数据截至几点，late 为 true 是比平时晚了；unpriced 为 true 是有的模型没设单价，
+    费用按 0 算。
     """
 
     tried: bool
@@ -282,6 +285,9 @@ class SampleOut(TypedDict):
     cut: NotRequired[bool]
     before: NotRequired[list[list[Scalar]]]
     note: NotRequired[str]
+    data_until: NotRequired[str]
+    late: NotRequired[bool]
+    unpriced: NotRequired[bool]
 
 
 class WhereOut(TypedDict):

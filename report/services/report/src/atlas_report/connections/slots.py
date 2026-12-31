@@ -17,8 +17,8 @@ class QuerySlots:
     def __init__(self, redis: RedisClient | None, *, service: str) -> None:
         self._slots = SharedSlots(redis, RedisKeys(service).slots)
 
-    async def acquire(self, tenant: UUID, conn_uuid: UUID, limit: int, *, wait_s: float) -> Slot:
+    async def acquire(self, tenant: UUID, key: UUID | str, limit: int, *, wait_s: float) -> Slot:
         try:
-            return await self._slots.acquire(conn_uuid, tenant=tenant, limit=limit, wait_s=wait_s)
+            return await self._slots.acquire(key, tenant=tenant, limit=limit, wait_s=wait_s)
         except SlotsFull as exc:
             raise Busy() from exc

@@ -1,0 +1,20 @@
+[project]
+name = "atlas-dataviews"
+version = "0.1.0"
+description = "查数据视图的唯一入口 —— 解析、查权限、加企业条件、复核、只读执行；监控告警和报表平台各装一份。"
+requires-python = ">=3.13"
+dependencies = [
+  "atlas-base",
+  "atlas-ucclient",
+  "aiomysql>=0.2",
+  "fastapi>=0.115",
+  "prometheus-client>=0.21",
+  "sqlglot>=26",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/atlas_dataviews"]

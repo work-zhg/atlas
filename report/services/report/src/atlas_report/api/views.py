@@ -5,19 +5,20 @@ from typing import Any, TypedDict
 from atlas_base import iso
 
 from ..access import Caller, Visibility
-from ..connections import KIND_TEXT, Connection, ConnSource, ConnStatus, DbKind, SslMode
+from ..connections import KIND_TEXT, Connection, ConnStatus, DbKind, SslMode
 from ..dashboards import Chart, Dashboard, FilterKind, Status
 from ..datasets import (
-    ColumnSnapshot,
     Dataset,
     DatasetDef,
-    DatasetSource,
     DataType,
     FieldKind,
+    Language,
+    Locked,
+    Origin,
     Rollup,
     TimeGrain,
 )
-from ..datasets.expr import ExprError
+from ..i18n import t
 from ..naming import PRESETS
 from ..query import StructuredQuery
 
@@ -38,13 +39,12 @@ class ConnectionOut(TypedDict):
     description: str | None
     kind: DbKind
     kind_text: str
-    source: ConnSource
-    host: str | None
-    port: int | None
-    database: str | None
+    host: str
+    port: int
+    database: str
     schema: str | None
     ssl_mode: SslMode
-    account: str | None
+    account: str
     timeout_s: int
     max_concurrent: int
     server_version: str | None
@@ -54,25 +54,24 @@ class ConnectionOut(TypedDict):
     checked_at: str | None
     created_by: str
     created_at: str
+    updated_at: str
     version: int
     datasets: int | None
 
 
 def connection_view(c: Connection, datasets: int | None = None) -> ConnectionOut:
-    hidden = c.provided
     return {
         "conn_uuid": str(c.conn_uuid),
         "name": c.shown,
         "description": c.about,
         "kind": DbKind(c.kind),
         "kind_text": KIND_TEXT[DbKind(c.kind)],
-        "source": ConnSource(c.source),
-        "host": None if hidden else c.host,
-        "port": None if hidden else c.port,
-        "database": None if hidden else c.database_name,
+        "host": c.host,
+        "port": c.port,
+        "database": c.database_name,
         "schema": c.schema_name,
         "ssl_mode": SslMode(c.ssl_mode),
-        "account": None if hidden else c.account,
+        "account": c.account,
         "timeout_s": c.timeout_s,
         "max_concurrent": c.max_concurrent,
         "server_version": c.server_version,
@@ -82,25 +81,33 @@ def connection_view(c: Connection, datasets: int | None = None) -> ConnectionOut
         "checked_at": iso(c.checked_at),
         "created_by": c.created_by,
         "created_at": iso(c.created_at),
+        "updated_at": iso(c.updated_at),
         "version": c.row_version,
         "datasets": datasets,
     }
 
 
 class DatasetHead(TypedDict):
+    """origin 是数据从哪来，source_names 是用到的数据视图的名称，或那个数据源的名称。
+
+    locked 是不能编辑的原因，空就是能编辑。owned 是我能给别人授权。
+    """
+
     dataset_uuid: str
     name: str
     description: str | None
-    conn_uuid: str
-    conn_name: str | None
-    source: DatasetSource
-    table: str
+    origin: Origin
+    promql: bool
+    conn_uuid: str | None
+    source_names: list[str]
     preset: bool
     visibility: Visibility
     readable: bool
-    drifted: bool
+    owned: bool
+    locked: str | None
+    removable: bool
     created_by: str
-    owner_name: str | None
+    owner_name: str
     updated_at: str
     version: int
 
@@ -111,32 +118,36 @@ class DatasetBriefOut(DatasetHead):
 
 
 def _dataset_head(
-    d: Dataset, caller: Caller, conn_name: str | None, owner_name: str | None
+    d: Dataset, caller: Caller, source_names: list[str], owner_name: str, locked: Locked | None
 ) -> DatasetHead:
+    ref = d.ref()
+    own = d.origin == Origin.OWN.value
     return {
         "dataset_uuid": str(d.dataset_uuid),
         "name": d.shown,
         "description": PRESETS.shown(d.description, d.preset),
-        "conn_uuid": str(d.conn_uuid),
-        "conn_name": conn_name,
-        "source": DatasetSource(d.source),
-        "table": d.table_name,
+        "origin": Origin(d.origin),
+        "promql": d.from_promql,
+        "conn_uuid": str(d.conn_uuid) if own and d.conn_uuid else None,
+        "source_names": source_names,
         "preset": d.preset is not None,
-        "visibility": Visibility(d.visibility),
-        "readable": caller.readable(d.ref()),
-        "drifted": bool(d.schema_missing),
+        "visibility": ref.visibility,
+        "readable": caller.readable(ref),
+        "owned": caller.snapshot.owns(ref),
+        "locked": locked.message if locked is not None else None,
+        "removable": caller.manager and d.preset is None and caller.readable(ref),
         "created_by": d.created_by,
-        "owner_name": owner_name,
+        "owner_name": t("dataset.system") if d.preset is not None else owner_name,
         "updated_at": iso(d.updated_at),
         "version": d.row_version,
     }
 
 
 def dataset_brief(
-    d: Dataset, caller: Caller, *, conn_name: str | None = None, owner_name: str | None = None
+    d: Dataset, caller: Caller, source_names: list[str], owner_name: str, locked: Locked | None
 ) -> DatasetBriefOut:
     return {
-        **_dataset_head(d, caller, conn_name, owner_name),
+        **_dataset_head(d, caller, source_names, owner_name, locked),
         "fields": len(d.fields),
         "metrics": len(d.metrics),
     }
@@ -147,94 +158,70 @@ class DatasetMetric(TypedDict):
     name: str
     data_type: DataType
     expr: str
-    display: str
+    unit: str
     rollup: Rollup | None
     description: str | None
-    cols: list[str]
     error: str | None
-    warnings: list[str]
 
 
 class DatasetFieldOut(TypedDict):
     code: str
     label: str
     kind: FieldKind
-    hidden: bool
-    order_by: str | None
     db_type: str
-    missing: bool
-
-
-class TableDrift(TypedDict):
-    missing: list[str]
-    added: list[str]
-    ignored: list[str]
-    checked_at: str | None
-    snapshot: list[ColumnSnapshot]
+    hidden: bool
 
 
 class DatasetOut(DatasetHead):
+    """query 是数据集的 SQL，PromQL 的为空。charts 是有几张图表在用。"""
+
+    query: str
     time_field: str | None
     time_grain: TimeGrain | None
     fields: list[DatasetFieldOut]
     metrics: list[DatasetMetric]
-    schema: TableDrift
+    charts: int
 
 
 def dataset_view(
-    d: Dataset, caller: Caller, *, conn_name: str | None = None, owner_name: str | None = None
+    d: Dataset,
+    caller: Caller,
+    source_names: list[str],
+    owner_name: str,
+    locked: Locked | None,
+    *,
+    charts: int,
 ) -> DatasetOut:
-    labels = {f.code: PRESETS.shown(f.label, d.preset) for f in d.fields}
-    metrics: list[DatasetMetric] = []
-    for m in d.metrics:
-        try:
-            expr = m.expr(d.fields)
-            display, error, cols, warnings = (
-                expr.display(labels),
-                None,
-                list(expr.cols),
-                list(expr.warnings),
-            )
-        except ExprError as exc:
-            display, error, cols, warnings = m.expr_text, exc.message, [], []
-        metrics.append(
-            {
-                "metric_uuid": str(m.metric_uuid),
-                "name": PRESETS.shown(m.name, d.preset),
-                "data_type": DataType(m.data_type),
-                "expr": m.expr_text,
-                "display": display,
-                "rollup": Rollup(m.rollup) if m.rollup else None,
-                "description": PRESETS.shown(m.description, d.preset),
-                "cols": cols,
-                "error": error,
-                "warnings": warnings,
-            }
-        )
+    defn = DatasetDef.of(d)
     return {
-        **_dataset_head(d, caller, conn_name, owner_name),
-        "time_field": d.time_field,
-        "time_grain": TimeGrain(d.time_grain) if d.time_grain else None,
+        **_dataset_head(d, caller, source_names, owner_name, locked),
+        "query": defn.sql,
+        "time_field": defn.time_field,
+        "time_grain": defn.time_grain,
         "fields": [
             {
                 "code": f.code,
-                "label": labels[f.code],
-                "kind": FieldKind(f.kind),
-                "hidden": f.hidden,
-                "order_by": f.order_by,
+                "label": f.label,
+                "kind": f.kind,
                 "db_type": f.db_type,
-                "missing": f.code in (d.schema_missing or []),
+                "hidden": f.hidden,
             }
-            for f in d.fields
+            for f in defn.fields.values()
         ],
-        "metrics": metrics,
-        "schema": {
-            "missing": list(d.schema_missing or []),
-            "added": list(d.schema_added or []),
-            "ignored": list(d.schema_ignored or []),
-            "checked_at": iso(d.schema_checked_at),
-            "snapshot": list(d.schema_snapshot or []),
-        },
+        "metrics": [
+            {
+                "metric_uuid": str(m.metric_uuid),
+                "name": defn.metrics[m.metric_uuid].name,
+                "data_type": DataType(m.data_type),
+                "expr": m.expr_text,
+                "unit": m.unit,
+                "rollup": Rollup(m.rollup) if m.rollup else None,
+                "description": defn.metrics[m.metric_uuid].description,
+                "error": defn.metrics[m.metric_uuid].error,
+            }
+            for m in d.metrics
+        ],
+        "charts": charts,
     }
 
 
@@ -249,35 +236,36 @@ class DefinitionMetric(TypedDict):
     metric_uuid: str
     name: str
     data_type: DataType
+    unit: str
     description: str | None
     display: str | None
-    cols: list[str]
     error: str | None
 
 
 class DefinitionOut(TypedDict):
     dataset_uuid: str
     name: str
-    source: DatasetSource
+    origin: Origin
+    promql: bool
     visibility: Visibility
     readable: bool
     time_field: str | None
     time_grain: TimeGrain | None
-    missing: list[str]
     fields: list[DefinitionField]
     metrics: list[DefinitionMetric]
 
 
 def definition_view(defn: DatasetDef, readable: bool) -> DefinitionOut:
+    labels = {c: f.label for c, f in defn.fields.items()}
     return {
         "dataset_uuid": str(defn.dataset_uuid),
         "name": defn.name,
-        "source": defn.source,
+        "origin": defn.origin,
+        "promql": defn.lang is Language.PROMQL,
         "visibility": defn.visibility,
         "readable": readable,
         "time_field": defn.time_field,
         "time_grain": defn.time_grain,
-        "missing": sorted(defn.missing),
         "fields": [
             {"code": f.code, "label": f.label, "kind": f.kind, "hidden": f.hidden}
             for f in defn.fields.values()
@@ -287,11 +275,9 @@ def definition_view(defn: DatasetDef, readable: bool) -> DefinitionOut:
                 "metric_uuid": str(m.metric_uuid),
                 "name": m.name,
                 "data_type": m.data_type,
+                "unit": m.unit,
                 "description": m.description,
-                "display": m.expr.display({c: f.label for c, f in defn.fields.items()})
-                if m.expr
-                else None,
-                "cols": list(m.expr.cols) if m.expr else [],
+                "display": m.expr.display(labels) if m.expr else None,
                 "error": m.error,
             }
             for m in defn.metrics.values()

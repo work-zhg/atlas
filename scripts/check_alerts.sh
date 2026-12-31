@@ -8,7 +8,10 @@ run() { docker run --rm --network none -v "$FILES:/files:ro" -v "$work:/work:ro"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 chmod 755 "$work"
 
-run promtool "$(image prometheus)" test rules base-rules.test.yaml
+uv run --quiet python scripts/alert_rules.py "$work"
+chmod 644 "$work"/*
+run promtool "$(image prometheus)" check rules /work/builtin-rules.yaml /work/example-rules.yaml
+run promtool "$(image prometheus)" test rules /work/builtin-rules.test.yaml
 
 uv run --quiet python scripts/board_promql.py > "$work/board.test.yaml"
 chmod 644 "$work/board.test.yaml"
@@ -33,8 +36,16 @@ expect() {
     --template.data="/work/$1.json" --template.text="{{ template \"ops.text.$2\" . }}")"
   [ "$text" = "$3" ] || { printf '消息和预期不一样（%s，%s）：\n%s\n' "$1" "$2" "$text" >&2; exit 1; }
 }
-expect firing zh-CN $'【平台告警·严重】服务不可用\n带"引号"的说明（从 01-01 08:00 起）'
-expect resolved zh-CN $'【平台告警·已恢复】服务不可用\n带"引号"的说明（08:00 起，共 6m35s）'
-expect firing en-US $'[Platform alert · Critical] Service unavailable\nHas "quotes" (since 01-01 08:00)'
-expect resolved en-US $'[Platform alert · Resolved] Service unavailable\nHas "quotes" (since 08:00, lasted 6m35s)'
-echo "✓ 基础告警、看板的 PromQL、消息模板、Alertmanager 配置都对"
+expect firing zh-CN $'【监控告警·严重】服务不可用\n带"引号"的说明（从 01-01 08:00 起）'
+expect resolved zh-CN $'【监控告警·已恢复】服务不可用\n带"引号"的说明（08:00 起，共 6m35s）'
+expect firing en-US $'[Alert · Critical] Service unavailable\nHas "quotes" (since 01-01 08:00)'
+expect resolved en-US $'[Alert · Resolved] Service unavailable\nHas "quotes" (since 08:00, lasted 6m35s)'
+route() { run amtool "$(image alertmanager)" config routes test --config.file=/work/alertmanager.yaml "$@"; }
+goes() {
+  local where; where="$(route "${@:2}")"
+  [ "$where" = "$1" ] || { printf '告警应该发到 %s，实际发到 %s：%s\n' "$1" "$where" "${*:2}" >&2; exit 1; }
+}
+goes platform,ops origin=business builtin=service_down severity=critical
+goes platform,ops origin=business builtin=disk_usage severity=warning
+goes platform origin=business severity=critical
+echo "✓ 内置告警规则、页面上的示例、看板的 PromQL、消息模板、Alertmanager 配置都对"

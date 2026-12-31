@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..catalog.type_access import TypeAccess
 from ..db.models import App, DataObject, DataType
 from ..errors import Forbidden, NotFound
 from ..i18n import t
@@ -24,7 +25,7 @@ class DataObjects:
                 select(DataType).where(DataType.code.in_(set(data_codes)))
             )
         }
-        if any(t.app_uuid != app.uuid for t in rows.values()):
+        if not await TypeAccess(self.session).may_read(app, rows.values()):
             raise Forbidden("DATA_TYPE_NOT_OWNED", t("dataType.notOwned"))
         return rows
 
@@ -32,6 +33,12 @@ class DataObjects:
         dt = (await self.types_of(app, [data_code])).get(data_code)
         if dt is None:
             raise NotFound("DATA_TYPE_NOT_FOUND", t("dataType.notFound"))
+        return dt
+
+    async def own_type(self, app: App, data_code: str) -> DataType:
+        dt = await self.type_of(app, data_code)
+        if not TypeAccess.may_write(app, dt):
+            raise Forbidden("DATA_TYPE_READ_ONLY", t("dataType.readOnly"))
         return dt
 
     async def many(self, dt: DataType, data_ids: Iterable[str]) -> dict[str, DataObject]:
@@ -46,7 +53,12 @@ class DataObjects:
         return (await self.many(dt, [data_id])).get(data_id)
 
     async def require(self, app: App, data_code: str, data_id: str) -> DataObject:
-        dt = await self.type_of(app, data_code)
+        return await self._found(await self.type_of(app, data_code), data_id)
+
+    async def require_own(self, app: App, data_code: str, data_id: str) -> DataObject:
+        return await self._found(await self.own_type(app, data_code), data_id)
+
+    async def _found(self, dt: DataType, data_id: str) -> DataObject:
         obj = await self.one(dt, data_id)
         if obj is None:
             raise NotFound("DATA_NOT_FOUND", t("data.notFound"))

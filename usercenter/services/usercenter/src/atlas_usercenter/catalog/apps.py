@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import builtins
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import Any, TypedDict
 from uuid import UUID
 
@@ -36,6 +36,7 @@ from .codes import (
     op_text,
 )
 from .platform import PLATFORM_APPS
+from .type_access import TypeAccess
 
 __all__ = ["AppCatalog"]
 
@@ -232,7 +233,10 @@ class AppCatalog:
             return None
         ok = await self.session.scalar(
             select(Role.uuid).where(
-                Role.uuid == role_uuid, Role.app_uuid == app.uuid, Role.tenant_uuid.is_(None)
+                Role.uuid == role_uuid,
+                Role.app_uuid == app.uuid,
+                Role.tenant_uuid.is_(None),
+                Role.system_only.in_((False, app.system_only)),
             )
         )
         if ok is None:
@@ -600,6 +604,7 @@ class AppCatalog:
         name: str,
         description: str | None,
         translations: codes.Names | None = None,
+        readers: Sequence[str] = (),
     ) -> DataType:
         app = await self.get(app_uuid)
         self.mutable(app)
@@ -615,6 +620,7 @@ class AppCatalog:
         )
         self.session.add(dt)
         await self.session.flush()
+        await TypeAccess(self.session).set_readers({dt.uuid: readers})
         record(
             self.session,
             self.actor,
@@ -641,6 +647,8 @@ class AppCatalog:
             dt.description = describe(data["description"])
         if "translations" in data:
             dt.translations = codes.translations(data["translations"], "name", "description")
+        if data.get("readers") is not None:
+            await TypeAccess(self.session).set_readers({dt.uuid: data["readers"]})
         await self.session.flush()
         return dt
 

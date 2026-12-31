@@ -1,0 +1,38 @@
+{
+  "name": "@atlas/views-ui",
+  "version": "0.1.0",
+  "private": true,
+  "description": "数据视图：列表和预览页、写 SQL / PromQL 的查询编辑器，监控告警和报表平台共用（以源码形式被消费方转译）",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "sideEffects": [
+    "*.css"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@atlas/api-types": "workspace:*",
+    "@atlas/shell-ui": "workspace:*",
+    "@atlas/ui": "workspace:*",
+    "@atlas/web-core": "workspace:*"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "^5.62.0",
+    "antd": "^5.22.0",
+    "next": "^15.1.0",
+    "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tanstack/react-query": "^5.62.0",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "antd": "^5.22.0",
+    "next": "^15.5.31",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.2.7"
+  }
+}

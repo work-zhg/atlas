@@ -1,0 +1,14 @@
+{
+  "dws_tenant_usage_day": {
+    "query": "SELECT biz_date,\n       tenant_name,\n       model,\n       call_count,\n       success_count,\n       cost\nFROM dws_tenant_usage_day",
+    "metrics": { "cost": "SUM(cost)", "calls": "SUM(call_count)" }
+  },
+  "dws_model_usage_day": {
+    "query": "SELECT biz_date,\n       model,\n       dept_name,\n       agent_name,\n       call_count,\n       success_count,\n       cost\nFROM dws_model_usage_day",
+    "metrics": { "cost": "SUM(cost)", "calls": "SUM(call_count)" }
+  },
+  "dwd_model_call": {
+    "query": "SELECT biz_date,\n       model,\n       user_name,\n       agent_name,\n       status,\n       duration_ms,\n       cost\nFROM dwd_model_call",
+    "metrics": { "cost": "SUM(cost)", "calls": "COUNT(*)" }
+  }
+}

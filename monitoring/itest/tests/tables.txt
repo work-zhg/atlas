@@ -1,6 +1,0 @@
-atlas_monitoring.mon_alert
-atlas_monitoring.mon_channel(channel_uuid, name, kind, bot_uuid, system_alerts, failures, last_error)
-atlas_monitoring.mon_config
-atlas_monitoring.mon_config_version
-atlas_monitoring.mon_message
-atlas_monitoring.mon_release

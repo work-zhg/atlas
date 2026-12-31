@@ -47,6 +47,7 @@ class ColumnInfo:
 class Rows:
     columns: list[str]
     rows: list[tuple[Any, ...]] = field(default_factory=list)
+    types: list[str] = field(default_factory=list)
 
 
 class DbErrorKind(StrEnum):
@@ -56,7 +57,6 @@ class DbErrorKind(StrEnum):
     TIMEOUT = "timeout"
     MISSING_COLUMN = "missing_column"
     MISSING_TABLE = "missing_table"
-    REVOKED = "revoked"
     BAD_QUERY = "bad_query"
     TOO_LARGE = "too_large"
     FAILED = "failed"
@@ -101,9 +101,6 @@ class SqlWriter(ABC):
 
     @abstractmethod
     def in_values(self, col: str, values: Sequence[Any]) -> str: ...
-
-    @abstractmethod
-    def literal_text(self, text: str) -> str: ...
 
 
 @dataclass(frozen=True)
@@ -162,8 +159,8 @@ class Dialect(Driver[DbSession]):
     @abstractmethod
     def writer(self) -> SqlWriter: ...
 
-    @abstractmethod
-    def table_ref(self, spec: ConnectionSpec, table: str) -> str: ...
+    def embedded(self, sql: str) -> str:
+        return sql
 
 
 _COMMENT_UNIT = re.compile(r"[（(].*?[）)]")

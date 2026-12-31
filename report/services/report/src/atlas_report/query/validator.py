@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ..datasets import DatasetDef, DatasetSource, FieldKind, TimeGrain
+from ..datasets import DatasetDef, FieldKind, Language, TimeGrain
 from ..i18n import t
 from .model import Condition, FailureCode, Grain, QueryFailure, StructuredQuery
 
@@ -13,7 +13,7 @@ MAX_METRICS = 8
 class QueryValidator:
     @staticmethod
     def allowed_grains(defn: DatasetDef, code: str) -> tuple[Grain, ...]:
-        if defn.source is DatasetSource.PROMQL:
+        if defn.lang is Language.PROMQL:
             return ()
         if code == defn.time_field and defn.time_grain == TimeGrain.MONTH.value:
             return ("month", "quarter", "year")
@@ -36,13 +36,12 @@ class QueryValidator:
             )
         if q.limit > row_limit:
             raise QueryFailure(FailureCode.BAD_QUERY, t("query.tooManyRows", count=row_limit))
-        if defn.source is DatasetSource.PROMQL:
+        if defn.lang is Language.PROMQL:
             times = sum(d.field == defn.time_field for d in q.dims)
             if times > 1 or (times and not q.metrics):
                 raise QueryFailure(FailureCode.BAD_QUERY, t("query.timeAlone"))
         elif q.top is not None:
             raise QueryFailure(FailureCode.BAD_QUERY, t("query.topPromqlOnly"))
-        used: list[str] = []
         for d in q.dims:
             f = defn.fields.get(d.field)
             if f is None:
@@ -63,12 +62,9 @@ class QueryValidator:
                 raise QueryFailure(
                     FailureCode.BAD_QUERY,
                     t("query.grainFixed", field=f.label)
-                    if defn.source is DatasetSource.PROMQL
+                    if defn.lang is Language.PROMQL
                     else t("query.monthOnly", field=f.label),
                 )
-            used.append(f.code)
-            if f.order_by:
-                used.append(f.order_by)
         for m in q.metrics:
             md = defn.metrics.get(m)
             if md is None:
@@ -79,7 +75,6 @@ class QueryValidator:
                     t("query.metricBroken", metric=md.name, problem=md.error),
                     metric=str(m),
                 )
-            used.extend(md.expr.cols)
         for c in [*q.filters, *conditions]:
             f = defn.fields.get(c.field)
             if f is None:
@@ -89,17 +84,9 @@ class QueryValidator:
                     fields=[c.field],
                 )
             if c.op == "range" and f.kind != FieldKind.TIME.value:
-                raise QueryFailure(
-                    FailureCode.BAD_QUERY,
-                    t("query.notTime", field=f.label),
-                )
-            used.append(f.code)
+                raise QueryFailure(FailureCode.BAD_QUERY, t("query.notTime", field=f.label))
         if q.sort is not None:
             kind, idx = q.sort.by[:1], q.sort.by[1:]
             size = len(q.dims) if kind == "d" else len(q.metrics) if kind == "m" else 0
             if not idx.isdigit() or int(idx) >= size:
                 raise QueryFailure(FailureCode.BAD_QUERY, t("query.badSort", by=q.sort.by))
-        lost = sorted({c for c in used if c in defn.missing})
-        if lost:
-            gone = t("query.fieldsGone", fields=[defn.label(c) for c in lost])
-            raise QueryFailure(FailureCode.FIELD_CHANGED, gone, fields=lost)

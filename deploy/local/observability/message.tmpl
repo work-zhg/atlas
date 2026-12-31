@@ -1,12 +1,12 @@
 {{ define "ops.text.zh-CN" -}}
-{{ if eq .Status "resolved" }}【平台告警·已恢复】{{ else if eq .CommonLabels.severity "critical" }}【平台告警·严重】{{ else }}【平台告警·警告】{{ end }}{{ .CommonLabels.alertname }}
+{{ if eq .Status "resolved" }}【监控告警·已恢复】{{ else if eq .CommonLabels.severity "critical" }}【监控告警·严重】{{ else }}【监控告警·警告】{{ end }}{{ .CommonLabels.alertname }}
 {{- range .Alerts }}
 {{ .Annotations.summary }}
 {{- if eq .Status "resolved" }}（{{ (tz "Asia/Shanghai" .StartsAt).Format "15:04" }} 起，共 {{ (.EndsAt.Sub .StartsAt).Round 1000000000 }}）{{ else }}（从 {{ (tz "Asia/Shanghai" .StartsAt).Format "01-02 15:04" }} 起）{{ end }}
 {{- end }}
 {{- end }}
 {{ define "ops.text.en-US" -}}
-{{ if eq .Status "resolved" }}[Platform alert · Resolved]{{ else if eq .CommonLabels.severity "critical" }}[Platform alert · Critical]{{ else }}[Platform alert · Warning]{{ end }} {{ or .CommonAnnotations.title_en .CommonLabels.alertname }}
+{{ if eq .Status "resolved" }}[Alert · Resolved]{{ else if eq .CommonLabels.severity "critical" }}[Alert · Critical]{{ else }}[Alert · Warning]{{ end }} {{ or .CommonAnnotations.title_en .CommonLabels.alertname }}
 {{- range .Alerts }}
 {{ or .Annotations.summary_en .Annotations.summary }}
 {{- if eq .Status "resolved" }} (since {{ (tz "Asia/Shanghai" .StartsAt).Format "15:04" }}, lasted {{ (.EndsAt.Sub .StartsAt).Round 1000000000 }}){{ else }} (since {{ (tz "Asia/Shanghai" .StartsAt).Format "01-02 15:04" }}){{ end }}

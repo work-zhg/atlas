@@ -245,6 +245,7 @@ class OpenTenantOut(TypedDict):
     name: str
     status: TenantStatus
     is_system: bool
+    admin_id: str | None
 
 
 @router.get("/tenants")
@@ -252,7 +253,8 @@ async def tenants(app: CallingAppDep, session: SessionDep) -> list[OpenTenantOut
     """能用本应用的租户 —— 多租户应用据此知道要服务哪些租户（租户设计 §09）。
 
     默认都能用，停用了本应用的不在里面。
-    is_system 标出系统租户。
+    is_system 标出系统租户。admin_id 是超级管理员：替每个租户登记数据的应用拿它当 Owner；
+    还没设的是空。
 
     ★ 不用带租户：后台任务、部署命令就是来问有哪些租户的，手上还没有。
     ★ 只返回能用**本应用**的；租户内的任何数据都不在这里。
@@ -264,6 +266,7 @@ async def tenants(app: CallingAppDep, session: SessionDep) -> list[OpenTenantOut
             "name": t.name,
             "status": TenantStatus(t.status),
             "is_system": t.is_system,
+            "admin_id": str(t.admin_uuid) if t.admin_uuid else None,
         }
         for t in await AppEnablement.on(session).tenants_of(app)
     ]

@@ -5,7 +5,8 @@ global:
   scrape_timeout: 10s
   evaluation_interval: 30s
 
-# base 随部署更新；business 由监控告警平台写（ConfigMap atlas-business-rules），两边互相碰不到
+# business 由监控告警服务写（ConfigMap atlas-business-rules）：内置规则和在页面上建的都在里面。base 是上一版随部署更新的
+# 内置规则，新的发布好以后 apply.sh 删掉那个 ConfigMap；下一版把这一行去掉
 rule_files:
   - /etc/prometheus/rules/base/*.yaml
   - /etc/prometheus/rules/business/*.yaml

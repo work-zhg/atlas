@@ -68,6 +68,17 @@ class PromSession:
             if "values" in r
         ]
 
+    async def metrics(self) -> dict[str, tuple[str, str]]:
+        data = await self._send("GET", "metadata", None, None)
+        return {
+            str(name): (str(found[0].get("type") or ""), str(found[0].get("help") or ""))
+            for name, found in data.items()
+            if found
+        }
+
+    async def aclose(self) -> None:
+        await self._http.aclose()
+
     async def version(self) -> str:
         try:
             info = await self._send("GET", "status/buildinfo", None, None)
@@ -126,7 +137,6 @@ def _translate(answer: dict[str, Any]) -> DbError:
 
 class _Pool:
     def __init__(self, http: httpx.AsyncClient) -> None:
-        self._http = http
         self._session = PromSession(http)
 
     @asynccontextmanager
@@ -134,7 +144,7 @@ class _Pool:
         yield self._session
 
     async def close(self) -> None:
-        await self._http.aclose()
+        await self._session.aclose()
 
 
 class PrometheusDriver(Driver[PromSession]):

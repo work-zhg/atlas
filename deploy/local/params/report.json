@@ -1,5 +1,7 @@
 {
   "uc.base_url": "http://atlas-usercenter.atlas-system.svc.cluster.local:8080",
   "kms.url": "http://atlas-kms.atlas-system.svc.cluster.local:8080",
+  "views.host": "atlas-starrocks-fe.atlas-warehouse.svc.cluster.local",
+  "prometheus.base_url": "http://atlas-prometheus.atlas-observability.svc.cluster.local:9090",
   "web.base_url": "__PUBLIC_ORIGIN__/report-ui"
 }

@@ -124,7 +124,7 @@ class DataGrants:
         app, operator = self._app(by), by.person
         if not objects or any(not o.grants for o in objects):
             raise Invalid("VALIDATION_FAILED", t("dataGrant.empty"))
-        dt = await self.objects.type_of(app, data_code)
+        dt = await self.objects.own_type(app, data_code)
         want: dict[str, ObjectGrants] = {}
         for o in objects:
             data_id = (o.data_id or "").strip()
@@ -335,7 +335,7 @@ class DataGrants:
             )
 
     async def rename(self, app: App, *, data_code: str, data_id: str, data_name: str) -> None:
-        obj = await self.objects.require(app, data_code, data_id)
+        obj = await self.objects.require_own(app, data_code, data_id)
         name = (data_name or "").strip()[:100]
         if not name:
             raise Invalid("VALIDATION_FAILED", t("data.nameEmpty"))
@@ -347,7 +347,7 @@ class DataGrants:
             await self.session.flush()
 
     async def remove(self, app: App, *, data_code: str, data_ids: Sequence[str]) -> dict[str, int]:
-        dt = await self.objects.type_of(app, data_code)
+        dt = await self.objects.own_type(app, data_code)
         objects = list((await self.objects.many(dt, data_ids)).values())
         if not objects:
             return {"deleted_acls": 0}

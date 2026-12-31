@@ -4,7 +4,7 @@ import logging
 
 from atlas_jobs import Job, JobContext, NoParams
 
-from ..errors import Unavailable
+from ..errors import MonitoringError, Unavailable
 from ..i18n import t
 from .service import ReleaseService
 
@@ -36,3 +36,5 @@ class RulesKeeper(Job):
             await self._releases.keep()
         except Unavailable as exc:
             logger.warning("这次没对成：%s", exc.message)
+        except MonitoringError as exc:
+            logger.error("规则文件没写出去，Prometheus 上还是上一版：%s", exc.message)

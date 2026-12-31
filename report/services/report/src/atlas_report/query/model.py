@@ -73,15 +73,24 @@ class ResultColumn(BaseModel):
     field: str | None = None
     metric: UUID | None = None
     data_type: DataType | None = None
+    unit: str = ""
 
 
 class QueryResult(BaseModel):
+    """data_until 是数据视图的数据截至时间，自己的库和监控指标没有；late 是它比该到的晚。
+
+    unpriced 是图里有费用，而有的模型没有设置单价，费用按 0 计算。
+    """
+
     columns: list[ResultColumn]
     rows: list[list[Scalar]]
     truncated: bool = False
     limit: int
     cached: bool = False
     fetched_at: str
+    data_until: str | None = None
+    late: bool = False
+    unpriced: bool = False
     compare_rows: list[list[Scalar]] | None = None
     compare_note: Said | None = None
 
@@ -94,7 +103,6 @@ class FailureCode(StrEnum):
     METRIC_BROKEN = "METRIC_BROKEN"
     BAD_QUERY = "BAD_QUERY"
     CONNECTION_DELETED = "CONNECTION_DELETED"
-    CONNECTION_REVOKED = "CONNECTION_REVOKED"
     TIMEOUT = "TIMEOUT"
     BUSY = "BUSY"
     UNREACHABLE = "UNREACHABLE"

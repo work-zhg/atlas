@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from atlas_appconfig import code_default, param
 from atlas_base import LOCALES, SOURCE_LOCALE
 from atlas_servicekit import ServiceSettings
-from pydantic import AfterValidator, Field, SecretStr
+from pydantic import AfterValidator, SecretStr
 from pydantic_settings import SettingsConfigDict
 
 from .i18n import t
@@ -59,23 +59,20 @@ class MonitoringSettings(ServiceSettings):
     ops_bot_url: SecretStr | None = None
     #: 发邮件用的口令；不要口令的邮件服务器不配
     smtp_password: SecretStr | None = None
-    #: 按企业登记数据进来的系统：系统编码 → 它签名用的密钥。现在只有数据平台。空 = 没有业务告警
-    provider_keys: dict[str, SecretStr] = Field(default_factory=dict)
+    #: 数据视图的只读账号（告警用的那一个）的口令。空 = 没有分析库，只能用监控指标建规则
+    view_password: SecretStr | None = None
     #: promtool 在哪：检查规则文件用，版本要和 Prometheus 的一致（镜像里自带）
     promtool: str = "promtool"
 
-    #: 调 KMS 时的调用方编码
-    kms_caller: str = code_default("monitoring")
-    #: 分析库账号的口令用 KMS 的哪把密钥加密
-    kms_key: str = code_default("monitoring.analytics-password")
     #: 规则文件在 ConfigMap 里叫什么
     rules_file: str = code_default("business.yaml")
 
-    kms_url: str = param(
-        "http://127.0.0.1:8110",
-        name="kms.url",
-        restart=True,
-        description=t("param.kmsUrl"),
+    views_host: str = param("", name="views.host", description=t("param.viewsHost"))
+    views_port: int = param(
+        9030, name="views.port", ge=1, le=65535, description=t("param.viewsPort")
+    )
+    views_account: str = param(
+        "view_alert", name="views.account", description=t("param.viewsAccount")
     )
     prometheus_url: str = param(
         "http://127.0.0.1:9090",
@@ -128,11 +125,6 @@ class MonitoringSettings(ServiceSettings):
         name="notify.ops_locale",
         description=t("param.opsLocale"),
     )
-    page_url: str = param(
-        "",
-        name="notify.page_url",
-        description=t("param.pageUrl"),
-    )
     message_url: str = param(
         "",
         name="message.base_url",
@@ -149,7 +141,7 @@ class MonitoringSettings(ServiceSettings):
         restart=True,
         description=t("param.ucAppCode"),
     )
-    authz_ttl_s: int = param(60, name="authz.ttl_s", ge=0, le=3600, description=t("param.authzTtl"))
+    authz_ttl_s: int = param(30, name="authz.ttl_s", ge=0, le=3600, description=t("param.authzTtl"))
     biz_page_url: str = param(
         "",
         name="biz.page_url",
@@ -177,6 +169,13 @@ class MonitoringSettings(ServiceSettings):
         le=100,
         restart=True,
         description=t("param.bizQueryParallel"),
+    )
+    biz_tenant_parallel: int = param(
+        2,
+        name="biz.tenant_parallel",
+        ge=1,
+        le=100,
+        description=t("param.bizTenantParallel"),
     )
     history_keep_days: int = param(
         180, name="history.keep_days", ge=30, description=t("param.historyKeepDays")

@@ -6,7 +6,7 @@
 #   图形、权限、取数只在报表平台里有一份，和页面用的是同一套。
 #   智能体启用「报表看板」技能（report/skill）就自动带上这七个工具，哪个技能带哪个平台服务是
 #   Agent 服务的系统参数 skill.platform_services。
-# ★ 只用已经建好的数据集。数据源、数据集、指标怎么算、授权给谁，都在页面上由报表管理员管，这里不开。
+# ★ 只用已经建好的数据集。数据源、数据集、指标怎么算、授权给谁，都在页面上由有「报表配置」角色的人管，这里不开，也不能写 SQL。
 # ★ 传递调用者身份：网关写 X-Uid（谁在用）、X-Auth-Uid（按谁的权限判）、X-Tenant-Id。只给以人为权限的
 #   智能体用，以数字员工为权限的调了会说明原因。
 # ★ 数据集、指标、维度、图、筛选器都写名称，编号由报表平台对上。
@@ -38,7 +38,7 @@ tools:
       limit_kb: 64
   - name: report_read_dataset
     description: >-
-      看一个数据集能画什么：metrics 是指标和它怎么算（formula），dims 是维度，time 是时间这一列，grains 能按什么看，ranges 是现成的时间范围，latest 是最新的数据到哪天。
+      看一个数据集能画什么：metrics 是指标，formula 是怎么算的，unit 是单位；dims 是维度，time 是时间这一列，grains 能按什么看，ranges 是现成的时间范围，latest 是最新的数据到哪天。
       画图、取数之前先读。写了 field，再返回 values：那个维度里有哪些值，最多 200 个，用 q 按文字找。只读。
     effect: read
     mapping:
@@ -53,7 +53,8 @@ tools:
     description: >-
       试取数：不保存，照这样真的取一次数，最多返回 100 行。建图之前用它看看有没有数、好不好看；用户只是问一个数，也用它。
       tried 为假是没取到，why_not 写原因，不等于没有数；rows 为 0 才是没有数。period 是取的哪段时间，没有就是全部。
-      cut 为真是还有更多行没取。写了 compare，before 是对比的那一期的数。只读。
+      cut 为真是还有更多行没取。data_until 是数据截至什么时候，late 为真是比平时晚了；unpriced 为真是有的模型没设单价，费用按 0 算。
+      写了 compare，before 是对比的那一期的数。只读。
     effect: read
     mapping:
       method: POST

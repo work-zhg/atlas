@@ -21,310 +21,344 @@
 <script type="application/json" id="c4-model">
 {
   "title": "组件图：监控告警平台 - 监控告警服务",
-  "description": "上半部分是平台告警：左边配置怎么生效，右边响了怎么通知。下半部分是业务告警：企业自己配，自己查数、判断、通知，和上半部分不共用规则、渠道和表。可观测性平台在这里拆成指标库和 Alertmanager 两个画。各组件读写监控告警库里自己的表，图上不画；系统参数由公共库提供，也不画。整体设计见 design-monitoring.html，平台告警的方案见 observability-design.html，业务告警的见 monitoring-tenant-design.html；在对话里配走名称接口，见 code-outline.html",
+  "description": "一种规则、一份渠道、一张告警表，差别只在「谁来判断」。接口直接读告警和渠道、规则读写库的线没有画，免得太乱。查询组件是和报表平台共用的库，不是另外一个服务。升级时把旧配置换成新规则的那一段见 code-adoption.html。整体设计见 design-monitoring.html，方案见 data-views-design.html",
   "system": "监控告警平台",
   "container": "监控告警服务",
   "elements": [
     {
-      "id": "oc",
-      "kind": "system",
-      "name": "运营中心",
-      "color": "#8a6d00",
+      "id": "web",
+      "kind": "container",
+      "shape": "browser",
+      "name": "监控告警前端",
+      "technology": "Next.js / React（antd）",
+      "description": "告警列表、告警规则、数据视图、通知渠道。",
       "at": [
         0.7,
-        -0.2
-      ],
-      "description": "管平台本身的独立系统。运营接口都由它转发：登录、权限（只读能看，读写能静默，Owner 能改配置）、审计都在它那里做；系统参数也经它改；关闭企业时通知这里删数据。"
+        -0.1
+      ]
     },
     {
       "id": "api",
       "kind": "component",
-      "name": "管理接口",
+      "name": "接口",
       "technology": "FastAPI Router",
+      "description": "/v1：规则、预览、视图列表、告警、静默、渠道。企业只从登录身份里取。",
       "at": [
         0.7,
         1.2
-      ],
-      "description": "平台告警的增改、试跑、发布、退回；当前和历史告警、静默；通知渠道和发送记录；每家企业业务告警的用量。先验运营中心的签名，再调领域。权限运营中心已经判过。"
-    },
-    {
-      "id": "config",
-      "kind": "component",
-      "name": "告警配置",
-      "technology": "SQLAlchemy 异步",
-      "at": [
-        0,
-        2.5
-      ],
-      "description": "一条配置包含指标、规则、路由三块。管草稿和每一版：一起试跑、一起发布、一起退回。"
-    },
-    {
-      "id": "metrics",
-      "kind": "component",
-      "name": "指标",
-      "technology": "httpx",
-      "at": [
-        -0.7,
-        3.8
-      ],
-      "description": "问指标库：试跑一条 PromQL、重算过去 7 天、现在加载的是哪些规则、现在的数是多少。"
-    },
-    {
-      "id": "rules",
-      "kind": "component",
-      "name": "规则",
-      "technology": "Python",
-      "at": [
-        0.7,
-        3.8
-      ],
-      "description": "把条件解析成语法树：翻成中文、翻成 PromQL（按全部维度对齐，除数为 0 不响）；用试跑的结果算出现在会响哪些。"
-    },
-    {
-      "id": "publish",
-      "kind": "component",
-      "name": "下发",
-      "technology": "K8s 客户端 + promtool",
-      "at": [
-        0,
-        5.1
-      ],
-      "description": "检查过了，把全部自定义规则写成一份文件；回头问指标库算的是哪一版，3 分钟没对上就放回上一版。"
-    },
-    {
-      "id": "alerts",
-      "kind": "component",
-      "name": "告警",
-      "technology": "FastAPI Router + SQLAlchemy",
-      "at": [
-        2.1,
-        2.5
-      ],
-      "description": "接收 Alertmanager 转来的告警，记历史。判断「这一次」有没有完：数断了、自己停过，都不算恢复。管静默。"
-    },
-    {
-      "id": "notify",
-      "kind": "component",
-      "name": "通知",
-      "technology": "SQLAlchemy + httpx + SMTP",
-      "at": [
-        2.1,
-        3.8
-      ],
-      "description": "定时看一遍正在触发的，逐条对路由，对上几条发几条，都没对上发运维群。先存下来再发，失败了再试，同一次只发一条。管通知渠道。"
-    },
-    {
-      "id": "dp",
-      "kind": "system",
-      "name": "数据平台",
-      "color": "#0b7285",
-      "at": [
-        4.8,
-        9.0
-      ],
-      "description": "每天把前一天的业务数据加工好，发布到每家企业自己的库。给每家企业单独开一个告警用的只读账号，只读得到这一家的库；算力单独限量。"
-    },
-    {
-      "id": "prom",
-      "kind": "system",
-      "name": "指标库 Prometheus",
-      "color": "#5b6770",
-      "at": [
-        -3.0,
-        3.2
-      ],
-      "description": "可观测性平台里的：按规则算平台告警超没超。",
-      "tag": "可观测性平台"
-    },
-    {
-      "id": "k8s",
-      "kind": "system",
-      "name": "K8s 集群",
-      "color": "#6d4c41",
-      "at": [
-        -3.0,
-        5.1
-      ],
-      "description": "平台告警的自定义规则写成一份配置放在这里，指标库发现变了就重新加载。"
-    },
-    {
-      "id": "am",
-      "kind": "system",
-      "name": "Alertmanager",
-      "color": "#5b6770",
-      "at": [
-        4.8,
-        2.5
-      ],
-      "description": "可观测性平台里的：合并、压住、静默，再把自定义告警转过来。",
-      "tag": "可观测性平台"
-    },
-    {
-      "id": "chan",
-      "kind": "system",
-      "name": "群机器人、邮件",
-      "color": "#ed8609",
-      "at": [
-        4.8,
-        3.8
-      ],
-      "description": "平台自己发的渠道：运维群、财务组邮箱。收的人不用登录任何系统。"
-    },
-    {
-      "id": "kms",
-      "kind": "system",
-      "name": "密钥管理服务（KMS）",
-      "color": "#8411bd",
-      "at": [
-        4.8,
-        5.1
-      ],
-      "description": "加密、解密要取回原文的机密：每家企业的分析库账号，以前直接填的群机器人地址。"
-    },
-    {
-      "kind": "system",
-      "id": "msg",
-      "name": "消息服务",
-      "at": [
-        4.8,
-        6.4
-      ],
-      "description": "机器人在它那里创建，通知渠道只选用：发到机器人所在的群，或按手机号找到员工、逐人给结果。机器人按企业分开，凭据由它保管。"
-    },
-    {
-      "kind": "system",
-      "id": "uc",
-      "name": "用户中心",
-      "at": [
-        4.8,
-        7.7
-      ],
-      "description": "企业、员工、角色：这个人能看、能管哪几类告警；选要通知的人。"
-    },
-    {
-      "id": "bizweb",
-      "kind": "container",
-      "shape": "browser",
-      "name": "业务告警前端",
-      "technology": "Next.js / React（antd）",
-      "at": [
-        -0.7,
-        10.0
-      ],
-      "description": "给企业的页面：告警列表、告警规则、通知渠道。"
-    },
-    {
-      "id": "bizapi",
-      "kind": "component",
-      "name": "企业接口",
-      "technology": "FastAPI Router",
-      "at": [
-        -0.7,
-        7.1
-      ],
-      "description": "规则、告警、渠道、预览。企业只从登录身份里取；每个接口先问这个人能看、能管哪几类。"
-    },
-    {
-      "id": "business",
-      "kind": "component",
-      "name": "业务告警",
-      "technology": "SQLAlchemy + aiomysql",
-      "at": [
-        2.1,
-        7.1
-      ],
-      "description": "企业的规则和每一版、渠道。数据更新了就算一次：同一个数只查一次，和上次比出新超的、恢复的；到了时段发通知，没恢复最多再提醒 7 次。"
+      ]
     },
     {
       "id": "named",
       "kind": "component",
       "name": "名称接口",
       "technology": "FastAPI Router",
+      "description": "/v1/outlines：给智能体用，全部写名称不写编号；登记成 MCP 工具。以数字员工为权限的不接。",
+      "at": [
+        -0.7,
+        1.2
+      ]
+    },
+    {
+      "id": "opsapi",
+      "kind": "component",
+      "name": "运营接口",
+      "technology": "atlas_opsapi",
+      "description": "/ops/v1：系统参数、系统任务；关闭企业时删掉它的规则、告警、渠道。",
+      "at": [
+        2.1,
+        1.2
+      ]
+    },
+    {
+      "id": "access",
+      "kind": "component",
+      "name": "身份与权限",
+      "technology": "FastAPI 依赖 + atlas_ucclient",
+      "description": "认人，有没有「告警配置」「平台告警配置」；平台的角色再核对一次是不是平台企业；一条规则用到的视图这个人能不能看，不能就当不存在。",
+      "at": [
+        2.1,
+        2.45
+      ]
+    },
+    {
+      "id": "rules",
+      "kind": "component",
+      "name": "告警规则",
+      "technology": "SQLAlchemy 异步",
+      "description": "规则、草稿和每一版，试运行。查询有两种写法：SQL 查数据视图，PromQL 查监控指标；条件、级别、通知对象是一样的。13 条内置规则能改、能停、能恢复默认，不能删。",
       "at": [
         0.7,
-        8.5
-      ],
-      "description": "/v1/outlines：用名称查找，读、试算、建、改、发布、启停规则；在 MCP 网关登记成八个工具，智能平台的对话里用。"
+        2.45
+      ]
     },
     {
       "id": "outline",
       "kind": "component",
       "name": "按名称读写",
       "technology": "Python",
+      "description": "名称和编号互换；试运行没成功的不能存；改和发布都带看过的版本；没说发布就只存草稿。",
       "at": [
-        2.1,
-        8.5
+        -0.7,
+        2.45
+      ]
+    },
+    {
+      "id": "evaluate",
+      "kind": "component",
+      "name": "计算",
+      "technology": "atlas_jobs + SQLAlchemy",
+      "description": "每半分钟看一次「数据截至」，更新了就领规则来算：查一次，和上次比，出新响的、升级的、恢复的。没算成不当恢复。",
+      "at": [
+        0,
+        3.75
+      ]
+    },
+    {
+      "id": "publish",
+      "kind": "component",
+      "name": "下发",
+      "technology": "K8s 客户端 + promtool",
+      "description": "检查写法，把全部 PromQL 规则写成一份文件；回头问指标库换上了没有，3 分钟没换上就放回上一版。",
+      "at": [
+        1.4,
+        3.75
+      ]
+    },
+    {
+      "id": "alerts",
+      "kind": "component",
+      "name": "告警",
+      "technology": "SQLAlchemy + httpx",
+      "description": "一个对象从响到恢复是一条。两种来源写进同一张表：计算出来的，和向 Alertmanager 问来的。管静默、触发以来的趋势。",
+      "at": [
+        0,
+        5.05
+      ]
+    },
+    {
+      "id": "notify",
+      "kind": "component",
+      "name": "通知",
+      "technology": "atlas_jobs + httpx + SMTP",
+      "description": "先存再发，发到一半重启接着发；一次响几十个合成一条；没恢复每天上午 9 点提醒，最多 7 次。管渠道。",
+      "at": [
+        1.4,
+        5.05
+      ]
+    },
+    {
+      "id": "dv",
+      "kind": "component",
+      "name": "查询组件",
+      "technology": "Python + SQL 解析器",
+      "description": "共享库 atlas_dataviews，和报表平台是同一份代码：解析、查权限、换视图、复核、执行。",
+      "at": [
+        -1.4,
+        3.75
       ],
-      "description": "名称和编号互换；只写要改的，合进草稿；用现有的数试算，说清发布以后马上会通知谁；没存、没发布写明原因。规则、权限、上限都在业务告警里，和页面同一套。"
+      "tag": "共享库",
+      "color": "#5b6770"
+    },
+    {
+      "id": "db",
+      "kind": "container",
+      "shape": "database",
+      "name": "监控告警库",
+      "technology": "PostgreSQL",
+      "description": "规则和每一版、算到哪了、告警、渠道、要发的通知。",
+      "at": [
+        0.7,
+        6.4
+      ]
     },
     {
       "id": "mcpgw",
       "kind": "system",
       "name": "MCP 网关",
+      "description": "把名称接口登记成工具给智能体用；转发时写上使用者和企业。",
       "at": [
-        -3.0,
-        8.5
+        -3.1,
+        1.2
       ],
-      "description": "Agent 平台的 MCP 网关：认使用者、判权，把登记的接口当成 MCP 工具给智能体调；转发时写上使用者（X-Uid）和企业。"
+      "color": "#5b6770"
+    },
+    {
+      "id": "wh",
+      "kind": "system",
+      "name": "数据平台（分析库）",
+      "description": "发布数据视图。企业视图所有企业共用，每行带企业编号；平台视图是各企业的合计。视图目录和「数据截至」也在里面，用告警只读账号读。",
+      "at": [
+        -3.1,
+        3.75
+      ],
+      "color": "#0b7285"
+    },
+    {
+      "id": "oc",
+      "kind": "system",
+      "name": "运营中心",
+      "description": "管平台本身的独立系统：开通、关闭企业，改系统参数。监控告警的页面不经过它。",
+      "at": [
+        4.0,
+        1.2
+      ],
+      "color": "#8a6d00"
+    },
+    {
+      "id": "uc",
+      "kind": "system",
+      "name": "用户中心",
+      "description": "企业、员工、角色「告警配置」「平台告警配置」；这个人能用哪些数据视图；选要通知的人。",
+      "at": [
+        4.0,
+        2.45
+      ],
+      "color": "#bf101d"
+    },
+    {
+      "id": "k8s",
+      "kind": "system",
+      "name": "K8s 集群",
+      "description": "PromQL 规则写成一份配置放在这里，指标库发现变了就重新加载。",
+      "at": [
+        4.0,
+        3.45
+      ],
+      "color": "#6d4c41"
+    },
+    {
+      "id": "prom",
+      "kind": "system",
+      "name": "指标库 Prometheus",
+      "description": "可观测性平台里的：每 30 秒算一次 PromQL 规则。",
+      "at": [
+        4.0,
+        4.4
+      ],
+      "color": "#5b6770"
+    },
+    {
+      "id": "am",
+      "kind": "system",
+      "name": "Alertmanager",
+      "description": "可观测性平台里的：合并、压住、静默；内置规则直接发到平台运维群。",
+      "at": [
+        -3.1,
+        5.05
+      ],
+      "color": "#5b6770"
+    },
+    {
+      "id": "msg",
+      "kind": "system",
+      "name": "消息服务",
+      "description": "机器人在它那里创建，通知渠道只选用：发到机器人所在的群，或逐个发给员工。机器人按企业分开，凭据由它保管。",
+      "at": [
+        4.0,
+        5.35
+      ],
+      "color": "#b8336a"
+    },
+    {
+      "id": "mail",
+      "kind": "system",
+      "name": "邮件",
+      "description": "平台的邮箱发出，只有平台企业的渠道能用。",
+      "at": [
+        4.0,
+        6.3
+      ],
+      "color": "#ed8609"
     }
   ],
   "relationships": [
     {
-      "from": "oc",
+      "from": "web",
       "to": "api",
-      "description": "转发页面的请求",
-      "technology": "JSON/HTTP（运营接口 /ops/v1，签名）"
+      "description": "调接口",
+      "technology": "JSON/HTTPS（经 API 网关）"
+    },
+    {
+      "from": "mcpgw",
+      "to": "named",
+      "description": "对话里的智能体用的工具",
+      "technology": "JSON/HTTP（X-Uid = 使用者）"
+    },
+    {
+      "from": "oc",
+      "to": "opsapi",
+      "description": "系统参数、关闭企业",
+      "technology": "JSON/HTTP（签名）"
     },
     {
       "from": "api",
-      "to": "config",
-      "description": "改、试跑、发布"
+      "to": "access",
+      "description": "认人、判角色"
     },
     {
       "from": "api",
-      "to": "alerts",
-      "description": "看告警、静默"
-    },
-    {
-      "from": "api",
-      "to": "notify",
-      "description": "渠道、发送记录",
-      "labelAt": 0.72
-    },
-    {
-      "from": "config",
-      "to": "metrics",
-      "description": "试跑"
-    },
-    {
-      "from": "config",
       "to": "rules",
-      "description": "翻译、试算"
+      "description": "建、改、预览、发布"
     },
     {
-      "from": "config",
-      "to": "publish",
-      "description": "发布、退回",
+      "from": "named",
+      "to": "outline",
+      "description": "一次操作"
+    },
+    {
+      "from": "opsapi",
+      "to": "rules",
+      "description": "关闭企业时删除",
+      "labelAt": 0.3
+    },
+    {
+      "from": "outline",
+      "to": "rules",
+      "description": "存草稿、试运行、发布"
+    },
+    {
+      "from": "access",
+      "to": "uc",
+      "description": "角色、能用哪些视图",
+      "technology": "JSON/HTTP（开放接口）"
+    },
+    {
+      "from": "rules",
+      "to": "dv",
+      "description": "预览、试运行 SQL",
       "labelAt": 0.6
     },
     {
-      "from": "publish",
+      "from": "rules",
+      "to": "publish",
+      "description": "发布 PromQL 规则"
+    },
+    {
+      "from": "evaluate",
       "to": "rules",
-      "description": "取全部规则的 PromQL"
+      "description": "取要算的规则"
     },
     {
-      "from": "metrics",
-      "to": "prom",
-      "description": "PromQL 试跑、重算过去 7 天",
-      "technology": "PromQL/HTTP",
-      "labelAt": 0.4
+      "from": "evaluate",
+      "to": "dv",
+      "description": "算 SQL 规则"
     },
     {
-      "from": "publish",
-      "to": "prom",
-      "description": "问现在算的是哪一版",
-      "technology": "HTTP",
-      "labelAt": 0.55
+      "from": "evaluate",
+      "to": "alerts",
+      "description": "新响的、恢复的"
+    },
+    {
+      "from": "notify",
+      "to": "alerts",
+      "description": "领该说的，写通知记录"
+    },
+    {
+      "from": "dv",
+      "to": "wh",
+      "description": "读视图目录、只读查询",
+      "technology": "MySQL 协议（告警只读账号）"
     },
     {
       "from": "publish",
@@ -333,126 +367,48 @@
       "technology": "K8s API"
     },
     {
+      "from": "publish",
+      "to": "prom",
+      "description": "问换上了没有",
+      "technology": "HTTP"
+    },
+    {
       "from": "am",
       "to": "alerts",
-      "description": "转自定义告警；系统告警抄一份",
+      "description": "有变化时说一声",
       "technology": "HTTP（webhook）",
       "labelAt": 0.4
     },
     {
       "from": "alerts",
       "to": "am",
-      "description": "静默、查正在响的",
+      "description": "问响着的，静默",
       "technology": "HTTP",
       "labelAt": 0.4
     },
     {
       "from": "notify",
-      "to": "alerts",
-      "description": "读正在触发的、恢复的"
-    },
-    {
-      "from": "alerts",
-      "to": "metrics",
-      "description": "现在的数是多少",
-      "labelAt": 0.35
-    },
-    {
-      "from": "notify",
-      "to": "config",
-      "description": "取这条的路由",
-      "labelAt": 0.4
-    },
-    {
-      "from": "notify",
-      "to": "chan",
-      "description": "发消息",
-      "technology": "HTTPS / SMTP"
-    },
-    {
-      "from": "notify",
-      "to": "kms",
-      "description": "解密以前填的群机器人地址",
-      "technology": "JSON/HTTP"
-    },
-    {
-      "from": "notify",
-      "to": "msg",
-      "description": "列机器人，发到群、发给个人，查结果",
-      "technology": "JSON/HTTP（集群内）"
-    },
-    {
-      "from": "notify",
-      "to": "uc",
-      "description": "选要通知的人",
-      "technology": "JSON/HTTP（集群内）"
-    },
-    {
-      "from": "bizweb",
-      "to": "bizapi",
-      "description": "调接口",
-      "technology": "JSON/HTTPS（经 API 网关，/v1）",
-      "labelAt": 0.25
-    },
-    {
-      "from": "bizapi",
-      "to": "business",
-      "description": "配规则、看告警、静默"
-    },
-    {
-      "from": "dp",
-      "to": "business",
-      "description": "登记每家企业的账号、能告警的指标",
-      "technology": "JSON/HTTP（集群内，签名）",
-      "labelAt": 0.25
-    },
-    {
-      "from": "business",
-      "to": "dp",
-      "description": "用这家企业的账号查它的库",
-      "technology": "MySQL 协议（只读账号）",
-      "labelAt": 0.3
-    },
-    {
-      "from": "business",
-      "to": "kms",
-      "description": "解密分析库账号",
-      "technology": "JSON/HTTP（集群内）",
-      "labelAt": 0.6
-    },
-    {
-      "from": "business",
       "to": "msg",
       "description": "发到群、发给个人",
       "technology": "JSON/HTTP（集群内）"
     },
     {
-      "from": "business",
-      "to": "uc",
-      "description": "问能做什么，选要通知的人",
-      "technology": "JSON/HTTP（集群内）"
+      "from": "notify",
+      "to": "mail",
+      "description": "平台企业的邮件",
+      "technology": "SMTP"
     },
     {
-      "from": "business",
-      "to": "notify",
-      "description": "平台有要发的，先让它发"
+      "from": "alerts",
+      "to": "db",
+      "description": "读写告警",
+      "technology": "SQL/TCP（asyncpg）"
     },
     {
-      "from": "mcpgw",
-      "to": "named",
-      "description": "对话里的智能体试算、建、改、发布规则",
-      "technology": "JSON/HTTP（X-Uid = 使用者，X-Tenant-Id）",
-      "labelAt": 0.3
-    },
-    {
-      "from": "named",
-      "to": "outline",
-      "description": "一次操作"
-    },
-    {
-      "from": "outline",
-      "to": "business",
-      "description": "按编号存草稿、发布、试算"
+      "from": "notify",
+      "to": "db",
+      "description": "先存再发",
+      "technology": "SQL/TCP（asyncpg）"
     }
   ]
 }

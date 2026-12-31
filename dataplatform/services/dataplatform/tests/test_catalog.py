@@ -58,32 +58,35 @@ GOOD = (
 def test_repo_definitions_pass() -> None:
     topics = load_topics()
     assert {f.code for f in topics.files} == {
-        "dim_agent", "dim_thread", "dim_user", "dwd_model_call", "dws_model_usage_day",
+        "dim_agent", "dim_tenant", "dim_thread", "dim_user", "dwd_model_call",
+        "dws_model_usage_day", "dws_tenant_usage_day",
     }  # fmt: skip
     assert [str(v) for f in topics.files for v in SqlInspector(f).check()] == []
 
 
-ALERTS = """alerts:
-  metrics:
-    total: {category: calls, add: [n]}
-  dimensions:
-    day: {id: biz_date, name: biz_date}
-columns:"""
+VIEW = """view:
+  kind: tenant
+  about: 每天一行 | One row per day
+"""
 
 
 @pytest.mark.parametrize(
     ("before", "after", "why"),
     [
-        ("add: [n]", "add: [m]", "告警用的列不在表里 .'m'."),
-        ("id: biz_date", "id: gone", "告警用的列不在表里 .'gone'."),
-        ("add: [n]", "add: [n], gap: {dimension: x, happened: [n]}", "分组 x 没有写"),
-        ("publish: true\n", "", "没有发布给企业"),
+        ("每天一行 | One row per day", "每天一行", "about 应为"),
+        ("kind: tenant", "kind: everyone", "everyone"),
+        ("  about", "  every: hour\n  about", "hour"),
     ],
 )
-def test_alert_marks_must_match_the_table(before: str, after: str, why: str) -> None:
-    head = HEAD.replace("layer: dwd\n", "layer: dwd\npublish: true\n").replace("columns:", ALERTS)
-    marks = parse("dwd_test", head + GOOD, topic=None).alerts
-    assert marks is not None and set(marks.metrics) == {"total"}
+def test_view_marks_are_complete(before: str, after: str, why: str) -> None:
+    head = HEAD.replace("layer: dwd\n", "layer: dwd\n" + VIEW)
+    marks = parse("dwd_test", head + GOOD, topic=None).view
+    assert marks is not None
+    assert (marks.kind.value, marks.every.value, marks.about["en-US"]) == (
+        "tenant",
+        "day",
+        "One row per day",
+    )
     with pytest.raises(ValueError, match=why):
         parse("dwd_test", head.replace(before, after) + GOOD, topic=None)
 
@@ -146,7 +149,7 @@ def test_column_policy() -> None:
 
 async def test_manifest_becomes_tables_and_tasks(world: Any) -> None:
     graph = await world.dp.catalog.graph()
-    assert len(graph) == 11
+    assert len(graph) == 14
     call = graph.by_code("ods_model_call")
     assert (call.kind, call.read_mode, call.time_column) == (
         TaskKind.SYNC,
@@ -165,7 +168,9 @@ async def test_manifest_becomes_tables_and_tasks(world: Any) -> None:
         "ods_model_call", "ods_api_key", "dim_user", "dim_agent", "dim_thread",
     }  # fmt: skip
     down = {graph.tasks[u].code for u in graph.downstreams([user.task_uuid])}
-    assert down == {"dim_user", "dwd_model_call", "dws_model_usage_day"}
+    assert down == {
+        "dim_user", "dwd_model_call", "dws_model_usage_day", "dws_tenant_usage_day",
+    }  # fmt: skip
 
 
 async def test_password_is_only_kept_encrypted(world: Any) -> None:
@@ -213,7 +218,7 @@ async def test_unreachable_source_keeps_last_definition(world: Any) -> None:
     notes = await world.dp.catalog.refresh_sources()
     world.dp.catalog.reader = good
     assert [n.message for n in notes] == ["连不上"]
-    assert len(await world.dp.catalog.graph()) == 11
+    assert len(await world.dp.catalog.graph()) == 14
     (row,) = await world.dp.catalog.sources()
     assert (row.status, row.status_reason) == ("unreachable", "连不上")
 

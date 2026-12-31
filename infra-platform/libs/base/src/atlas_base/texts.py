@@ -71,7 +71,7 @@ class Text(str):
 
     def to(self, locale: str) -> str:
         found = _find(self.package, locale, self.key, self.params)
-        return _fill(found, self.params, locale) if found else str(self)
+        return str(self) if found is None else _fill(found, self.params, locale)
 
     def dump(self) -> dict[str, Any]:
         return {
@@ -105,7 +105,7 @@ class Versions(Text):
         return self
 
     def to(self, locale: str) -> str:
-        return self.others.get(locale) or str(self)
+        return self.others.get(locale, str(self))
 
     def dump(self) -> dict[str, Any]:
         return {"said": str(self), "others": dict(self.others)}

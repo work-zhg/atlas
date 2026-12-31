@@ -13,7 +13,7 @@
   data:
     - report.rp_connection 这几个地址: {行数: 0}
 - id: ISO-A02
-  title: 在筛选值和表达式里夹带 SQL
+  title: 在筛选值、表达式和查询里夹带 SQL
   p: P0
   kind: 反向
   goal: 只当成一个普通的值，查不到别的表
@@ -21,8 +21,10 @@
   steps:
     - POST /report/v1/query 筛选值写成带单引号的 OR 1=1: 200，0 行，不是全部
     - POST /report/v1/query 字段写成不存在的名字: 不返回数据，说明字段不存在
-    - POST /report/v1/query/trial 甲报表管理员在表达式里写子查询: 200，ok 为 false，说明哪里不支持
-  data: 只读，在测试数据库的日志里看不到拼进去的语句
+    - POST /report/v1/datasets/measure 甲报表管理员在表达式里写子查询: 200，这个指标有 error，没有 value
+    - POST /report/v1/datasets/run 自有数据源写两条语句，后一条是 DELETE: 422 SQL_REFUSED
+    - POST /report/v1/datasets/run 用有写权限的数据源写 WITH 里带 DELETE … RETURNING: 不成功，订单表行数不变
+  data: 不写平台的数据库；测试数据库里订单表还是 10,000 行
 - id: ISO-A03
   title: 别的企业的看板、数据集和数据源
   p: P0
@@ -38,7 +40,7 @@
     - POST /report/v1/connections/{conn_uuid}/test: 404 CONNECTION_NOT_FOUND
   data: 不写数据库
 - id: ISO-A04
-  title: 不是报表管理员的人调管理接口
+  title: 没有「报表配置」角色的人调管理接口
   p: P0
   kind: 反向
   goal: 页面上没有的，直接调接口也不行
@@ -47,8 +49,37 @@
     - GET /report/v1/connections: 403 MANAGER_ONLY
     - POST /report/v1/connections: 403 MANAGER_ONLY
     - POST /report/v1/datasets: 403 MANAGER_ONLY
-    - PUT /report/v1/datasets/{dataset_uuid}/visibility: 403 MANAGER_ONLY
+    - PUT /report/v1/datasets/{dataset_uuid}: 403 MANAGER_ONLY
     - DELETE /report/v1/datasets/{dataset_uuid}: 403 MANAGER_ONLY
-    - POST /report/v1/query/trial: 403 MANAGER_ONLY
+    - POST /report/v1/datasets/run: 403 MANAGER_ONLY
+    - GET /report/v1/views: 403 MANAGER_ONLY
   data:
     - report.rp_dataset 「订单」: {行数: 1, visibility: private}
+- id: ISO-A05
+  title: 在数据视图的查询里找别家企业的数
+  p: P0
+  kind: 反向
+  goal: 不管 SQL 怎么写，都只有本企业的行
+  who: 甲报表管理员，有「模型用量日汇总」的只读
+  given: 乙企业前一天也有用量
+  steps:
+    - POST /report/v1/datasets/run WHERE 里写乙企业的编号: 200，0 行
+    - POST /report/v1/datasets/run WHERE 里写 OR 1 = 1: 200，结果和不写一样
+    - POST /report/v1/datasets/run 用 UNION ALL、WITH、子查询各把同一张视图查一遍: 200，都只有甲企业的数
+    - POST /report/v1/datasets/run 写上库名 tenant_views: 400 VIEW_SQL_REFUSED
+    - POST /report/v1/datasets/run 查 information_schema.tables: 400 VIEW_SQL_REFUSED
+    - POST /report/v1/datasets/run 查各企业用量日汇总: 400 VIEW_SQL_REFUSED，说明没有这张视图，不说它是平台视图
+  data: 只读，不写数据库
+- id: ISO-A06
+  title: 企业的人用平台才有的数据来源
+  p: P0
+  kind: 反向
+  goal: 平台的监控指标和平台视图，企业的人直接调接口也用不了
+  who: 甲报表管理员
+  steps:
+    - POST /report/v1/datasets/run 数据来源写监控指标: 403 PLATFORM_ONLY
+    - POST /report/v1/datasets 数据来源写监控指标: 403 PLATFORM_ONLY
+    - GET /report/v1/metrics: 403 PLATFORM_ONLY
+    - GET /report/v1/views/{name} 平台视图: 404 VIEW_NOT_FOUND
+  data:
+    - report.rp_dataset 甲报表管理员的: {行数: 不变}

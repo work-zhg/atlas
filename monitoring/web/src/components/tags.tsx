@@ -1,4 +1,4 @@
-import type { AlertState, BizAlertRow, EndReason, Level, NoticeKind, NoticeState, RuleRow, RuleState, Span } from "@atlas/api-types/monitoring";
+import type { AlertState, EndReason, Engine, Level, NoticeKind, NoticeState, RuleRow, RuleState } from "@atlas/api-types/monitoring";
 import { Tag } from "antd";
 
 import { t } from "@/i18n";
@@ -6,9 +6,7 @@ import { t } from "@/i18n";
 import styles from "./biz.module.css";
 
 export const LEVEL: Record<Level, string> = { critical: t("level.critical"), warning: t("level.warning") };
-
-export const SPAN: Record<Span, string> = { month: t("span.month"), day: t("common.yesterday") };
-export const OVER: Record<Span, string> = { month: t("alert.overMonth"), day: t("alert.overDay") };
+export const SOURCE: Record<Engine, string> = { sql: t("rule.fromViews"), promql: t("rule.fromMetrics") };
 
 export function LevelTag({ level }: { level: Level }) {
   return <Tag color={level === "critical" ? "error" : "warning"}>{LEVEL[level]}</Tag>;
@@ -27,7 +25,6 @@ export function AlertTag({ state }: { state: AlertState }) {
 
 export const END: Record<EndReason, string> = {
   back: t("end.back"),
-  new_period: t("end.newPeriod"),
   changed: t("end.changed"),
   stopped: t("end.stopped"),
 };
@@ -75,4 +72,4 @@ export function SentTag({ status, error }: { status: NoticeState; error: string 
   );
 }
 
-export const objectOf = (alert: Pick<BizAlertRow, "object">) => alert.object || t("alert.whole");
+export const sourceOf = ({ engine, views }: Pick<RuleRow, "engine" | "views">) => (engine === "promql" ? t("rule.fromMetrics") : views.join(t("common.listSeparator")));

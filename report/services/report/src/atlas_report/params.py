@@ -44,13 +44,6 @@ ALLOWED_NETWORKS: ConfigKey[list[str]] = ConfigKey(
     default=[],
     description=(t("param.allowNets")),
 )
-SCHEMA_DUE_MINUTES = ConfigKey(
-    "schema_check.due_minutes",
-    int,
-    default=60,
-    description=t("param.schemaCheck"),
-)
-
 _SOURCE_KEYS = [
     ROW_LIMIT,
     DEFAULT_TIMEOUT_S,
@@ -59,7 +52,6 @@ _SOURCE_KEYS = [
     SLOT_WAIT_S,
     DENIED_NETWORKS,
     ALLOWED_NETWORKS,
-    SCHEMA_DUE_MINUTES,
 ]
 CONFIG_KEYS = [*_SOURCE_KEYS, *param_keys(ReportSettings)]
 
@@ -73,7 +65,6 @@ class Params:
     slot_wait_s: int = 3
     denied_networks: tuple[str, ...] = tuple(DENIED_NETWORKS.default)
     allowed_networks: tuple[str, ...] = ()
-    schema_due_minutes: int = 60
 
 
 class ParamSource:
@@ -86,6 +77,10 @@ class ParamSource:
         self._value: Params | None = None
         self._expires = 0.0
         self._lock = asyncio.Lock()
+
+    @property
+    def latest(self) -> Params:
+        return self.fixed or self._value or Params()
 
     async def load(self) -> Params:
         if self.fixed is not None or self.config is None:
@@ -101,7 +96,7 @@ class ParamSource:
     @staticmethod
     async def _read(config: AppConfig) -> Params:
         values = await config.get_many(*_SOURCE_KEYS)
-        row, timeout, conc, ttl, wait, denied, allowed, due = values
+        row, timeout, conc, ttl, wait, denied, allowed = values
         return Params(
             row_limit=max(1, int(row)),
             default_timeout_s=max(1, int(timeout)),
@@ -110,5 +105,4 @@ class ParamSource:
             slot_wait_s=max(0, int(wait)),
             denied_networks=tuple(str(n) for n in denied),
             allowed_networks=tuple(str(n) for n in allowed),
-            schema_due_minutes=max(1, int(due)),
         )

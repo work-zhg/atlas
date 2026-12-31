@@ -1,26 +1,29 @@
-# 告警的合并、压住、分发（observability-design.html 第 5、6 节）。由 observability.sh 放进 Secret。
+# 告警的合并、压住、分发（data-views-design.html 第 7 节）。由 observability.sh 放进 Secret。
 #
-# ★ 两条路：基础告警直接发到运维群，不经过别的服务（监控告警平台、数据库坏了也发得出去）；业务告警（标签
-#   origin="business"）只转给监控告警平台，由它按路由发。基础告警同时抄一份给平台：以后能翻，也由它发给选了接收系统告警的渠道（如个人）。
+# ★ 规则都由监控告警服务写（标签 origin="business"）。内置规则（带 builtin）直接发到平台运维群，不经过别的服务：
+#   监控告警、数据库坏了也发得出去；同时抄一份给监控告警，由它记下来、发给规则里另选的渠道。
+#   自己建的规则只交给监控告警，由它按规则里选的渠道发。
 global:
   resolve_timeout: 5m
 
 route:
   receiver: ops
-  group_by: [alertname, service]
+  group_by: [rule, severity, service]
   group_wait: 30s
   group_interval: 1m
   repeat_interval: 1h
   routes:
-    # 平台只记一笔，隔多久再提醒由它自己定：这里催得勤没有用
-    - matchers: ['origin="business"']
+    # 监控告警只记一笔，隔多久再提醒由它自己定：这里催得勤没有用
+    - matchers: ['origin="business"', 'builtin=""']
       receiver: platform
-      group_by: [config]
+      group_by: [rule]
       group_wait: 5s
       group_interval: 30s
       repeat_interval: 4h
     - receiver: platform
+      group_by: [rule]
       group_wait: 5s
+      group_interval: 30s
       repeat_interval: 4h
       continue: true
     - matchers: ['severity="critical"']
@@ -38,16 +41,17 @@ time_intervals:
 
 inhibit_rules:
   # 靠它的服务跟着报错：起因已经在响，就不再响一遍
-  - source_matchers: ['alertname="服务不可用"']
-    target_matchers: ['alertname="请求出错多"']
+  - source_matchers: ['builtin="service_down"']
+    target_matchers: ['builtin="requests_failing"']
     equal: [cause]
-  - source_matchers: ['alertname="磁盘快满"']
-    target_matchers: ['alertname="磁盘偏满"']
-    equal: [node]
   # 服务都没了，不用再说它的指标取不到
-  - source_matchers: ['alertname="服务不可用"']
-    target_matchers: ['alertname="指标取不到"']
+  - source_matchers: ['builtin="service_down"']
+    target_matchers: ['builtin="metrics_missing"']
     equal: [service]
+  # 同一条规则、同一个对象，到了「严重」就不再说「警告」
+  - source_matchers: ['builtin!=""', 'severity="critical"']
+    target_matchers: ['builtin!=""', 'severity="warning"']
+    equal: [rule, same_object]
 
 templates: [/etc/alertmanager/message.tmpl]
 

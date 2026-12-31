@@ -1,12 +1,23 @@
 from .definitions import Topics, TotalRule, TransformFile, load_topics
 from .graph import CatalogProblem, TaskDef, TaskGraph
 from .inspector import SqlInspector, Violation
-from .model import Column, Layer, ReadMode, SourceStatus, TableInfo, TaskKind
+from .model import (
+    CLOSED_NAME,
+    CLOSED_TENANT,
+    Column,
+    Layer,
+    ReadMode,
+    SourceStatus,
+    TableInfo,
+    TaskKind,
+)
 from .policy import ColumnPolicy, SchemaChange
 from .reader import ExportManifest, SourceError, SourceReader, SourceSpec
 from .service import CatalogService
 
 __all__ = [
+    "CLOSED_NAME",
+    "CLOSED_TENANT",
     "CatalogProblem",
     "CatalogService",
     "Column",

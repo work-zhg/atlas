@@ -9,17 +9,19 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from atlas_base import SOURCE_LOCALE
 from atlas_dataexport import split_comment
+from atlas_dataviews import Every, ViewKind
 
 from ..warehouse import Span
 from .model import Column, Layer
 
 __all__ = [
-    "AlertMarks",
     "TopicDef",
     "Topics",
     "TotalRule",
     "TransformFile",
+    "ViewMarks",
     "load_topics",
     "parse",
 ]
@@ -27,6 +29,7 @@ __all__ = [
 TOPICS_DIR = Path(__file__).resolve().parent.parent / "topics"
 
 _FILE = re.compile(r"^\s*/\*(?P<head>.*?)\*/(?P<sql>.*)$", re.S)
+_ENGLISH = re.compile(r"^(?P<title>.*?)(?: \((?P<unit>[^()]+)\))?$")
 SNAPSHOT_THIN_AFTER_DAYS = 90
 
 
@@ -35,12 +38,14 @@ class TotalRule:
     column: str
     upstream: str
     upstream_column: str | None
+    by: str | None = None
 
 
 @dataclass(frozen=True)
-class AlertMarks:
-    metrics: Mapping[str, dict[str, Any]]
-    dimensions: Mapping[str, dict[str, str]]
+class ViewMarks:
+    kind: ViewKind
+    every: Every
+    about: Mapping[str, str]
 
 
 @dataclass(frozen=True)
@@ -50,7 +55,7 @@ class TransformFile:
     topic: str | None
     title: str
     description: str
-    published: bool
+    view: ViewMarks | None
     span: Span
     date_column: str
     primary_key: tuple[str, ...]
@@ -58,7 +63,6 @@ class TransformFile:
     totals: tuple[TotalRule, ...]
     retention_months: int | None
     thin_after_days: int | None
-    alerts: AlertMarks | None
     sql: str
 
     @property
@@ -81,33 +85,36 @@ class Topics:
 
 def _column(line: str) -> Column:
     parts = [p.strip() for p in line.split("|")]
-    if len(parts) != 3:
-        raise ValueError(f"列格式应为「名称 | 类型 | 说明」：{line}")
+    if len(parts) not in (3, 4):
+        raise ValueError(f"列格式应为「名称 | 类型 | 说明 | 英文说明」：{line}")
     title, unit = split_comment(parts[2])
-    return Column(parts[0], parts[1].replace(" ", ""), title, unit)
+    english = _ENGLISH.match(parts[3]) if len(parts) == 4 else None
+    return Column(
+        parts[0],
+        parts[1].replace(" ", ""),
+        title,
+        unit,
+        english["title"] if english else "",
+        (english["unit"] or "") if english else "",
+    )
 
 
 def _total(column: str, rule: dict[str, str]) -> TotalRule:
-    return TotalRule(column, rule["table"], rule.get("column"))
+    return TotalRule(column, rule["table"], rule.get("column"), rule.get("by"))
 
 
-def _alerts(code: str, head: dict[str, Any], names: Iterable[str]) -> AlertMarks | None:
-    marks = head.get("alerts")
-    if not marks:
+def _view(code: str, head: dict[str, Any]) -> ViewMarks | None:
+    marks = head.get("view")
+    if marks is None:
         return None
-    if not head.get("publish"):
-        raise ValueError(f"{code}：没有发布给企业的表不能用来告警")
-    metrics, dimensions = marks["metrics"], marks["dimensions"]
-    used = {c for d in dimensions.values() for c in (d["id"], d["name"])}
-    for metric in metrics.values():
-        gap = metric.get("gap") or {}
-        used |= {*metric["add"], *metric.get("subtract", ()), *metric.get("per", ())}
-        used |= {*gap.get("happened", ())}
-        if gap and gap["dimension"] not in dimensions:
-            raise ValueError(f"{code}：告警用的分组 {gap['dimension']} 没有写")
-    if lost := used - {*names}:
-        raise ValueError(f"{code}：告警用的列不在表里 {sorted(lost)}")
-    return AlertMarks(metrics, dimensions)
+    about = [p.strip() for p in str(marks.get("about", "")).split("|")]
+    if len(about) != 2 or not all(about):
+        raise ValueError(f"{code}：视图的 about 应为「中文 | 英文」")
+    return ViewMarks(
+        ViewKind(marks["kind"]),
+        Every(marks.get("every", Every.DAY)),
+        {SOURCE_LOCALE: about[0], "en-US": about[1]},
+    )
 
 
 def parse(code: str, text: str, *, topic: str | None) -> TransformFile:
@@ -116,8 +123,8 @@ def parse(code: str, text: str, *, topic: str | None) -> TransformFile:
         raise ValueError(f"{code}：文件开头缺少表说明注释")
     head: dict[str, Any] = yaml.safe_load(m["head"]) or {}
     known = {
-        "title", "description", "layer", "publish", "whole_table_by", "primary_key", "columns",
-        "totals", "retention_months", "snapshot", "alerts",
+        "title", "description", "layer", "view", "whole_table_by", "primary_key", "columns",
+        "totals", "retention_months", "snapshot",
     }  # fmt: skip
     unknown = set(head) - known
     if unknown:
@@ -137,7 +144,7 @@ def parse(code: str, text: str, *, topic: str | None) -> TransformFile:
         topic=topic,
         title=head["title"],
         description=head["description"],
-        published=bool(head.get("publish", False)),
+        view=_view(code, head),
         span=Span.WHOLE if whole else Span.DAILY,
         date_column=date_column,
         primary_key=key,
@@ -145,7 +152,6 @@ def parse(code: str, text: str, *, topic: str | None) -> TransformFile:
         totals=tuple(_total(c, r) for c, r in (head.get("totals") or {}).items()),
         retention_months=head.get("retention_months"),
         thin_after_days=SNAPSHOT_THIN_AFTER_DAYS if head.get("snapshot") else None,
-        alerts=_alerts(code, head, names),
         sql=m["sql"].strip().rstrip(";").strip(),
     )
 

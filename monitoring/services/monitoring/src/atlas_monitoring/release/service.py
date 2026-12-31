@@ -2,23 +2,27 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Collection
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from atlas_base import dump_text, utcnow
-from sqlalchemy import ColumnElement, delete, select, update
+from atlas_base import utcnow
+from atlas_tenancy import SystemReason, TenantScope
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..configs import Config, ConfigService, ConfigState, ConfigVersion, Definition
-from ..configs.definition import changes, problems
+from ..alerts.model import EndReason, end_alerts
 from ..db.session import Sessions
-from ..errors import Conflict, Invalid, MonitoringError, NotFound
+from ..errors import Conflict, MonitoringError, NotFound
 from ..i18n import t
 from ..metrics import PrometheusClient
+from ..rules import Engine, Rule, RuleDef, RuleState
+from ..rules.live import LiveRule, live_rules
+from ..rules.versions import Author, Edition, put_live, version_of
 from ..settings import MonitoringSettings
 from .model import IN_PROGRESS, Release, ReleaseAction, ReleaseStatus
-from .rulefile import REVISION_RULE, RuleFile, render
+from .rulefile import REVISION_RULE, BuiltinWords, RuleFile, render
 from .store import RuleChecker, RuleStore
 
 __all__ = ["ReleaseService"]
@@ -26,91 +30,59 @@ __all__ = ["ReleaseService"]
 logger = logging.getLogger(__name__)
 
 
+@dataclass(frozen=True)
+class _Wanted:
+    edition: Edition | None
+    fresh: bool
+
+
 class ReleaseService:
     def __init__(
         self,
         sessions: Sessions,
         *,
-        configs: ConfigService,
         prometheus: PrometheusClient,
         checker: RuleChecker,
         store: RuleStore,
         settings: MonitoringSettings,
+        builtin: BuiltinWords,
         clock: Callable[[], datetime] = utcnow,
     ) -> None:
         self._sessions = sessions
-        self._configs = configs
         self._prometheus = prometheus
         self._checker = checker
         self._store = store
         self._settings = settings
+        self._builtin = builtin
         self._clock = clock
 
-    async def publish(self, config_uuid: UUID, channels: Collection[UUID], who: str) -> Release:
-        config = await self._configs.get(config_uuid)
-        draft = config.draft_definition
-        if draft is None:
-            raise Conflict("CONFIG_STATE", t("release.nothing"))
-        await self._ready(config_uuid, draft, channels)
-        live = (await self._configs.live([config_uuid])).get(config_uuid)
-        return await self._apply(
-            config, ReleaseAction.PUBLISH, who, draft, summary=changes(live, draft)
-        )
-
-    async def rollback(
-        self, config_uuid: UUID, version: int, channels: Collection[UUID], who: str
+    async def publish(
+        self, rule_uuid: UUID, edition: Edition, who: Author, *, rollback: bool = False
     ) -> Release:
-        config = await self._configs.get(config_uuid)
-        if config.live_version == version and config.state == ConfigState.ON.value:
-            raise Conflict("CONFIG_STATE", t("release.already", version=version))
-        old = (await self._configs.version(config_uuid, version)).read()
-        await self._ready(config_uuid, old, channels)
-        summary = t("change.rolledBack", version=version)
-        return await self._apply(config, ReleaseAction.ROLLBACK, who, old, summary=summary)
+        action = ReleaseAction.ROLLBACK if rollback else ReleaseAction.PUBLISH
+        return await self._apply(rule_uuid, action, who, _Wanted(edition, fresh=True))
 
-    async def enable(self, config_uuid: UUID, channels: Collection[UUID], who: str) -> Release:
-        config = await self._configs.get(config_uuid)
-        live = (await self._configs.live([config_uuid])).get(config_uuid)
-        if config.state != ConfigState.OFF.value or live is None:
-            raise Conflict("CONFIG_STATE", t("release.enableDisabledOnly"))
-        await self._ready(config_uuid, live, channels)
-        return await self._apply(config, ReleaseAction.ENABLE, who, live)
-
-    async def disable(self, config_uuid: UUID, who: str) -> Release:
-        config = await self._configs.get(config_uuid)
-        if config.state != ConfigState.ON.value:
-            raise Conflict("CONFIG_STATE", t("release.disableEnabledOnly"))
-        return await self._apply(config, ReleaseAction.DISABLE, who, None)
-
-    async def _ready(
-        self, config_uuid: UUID, definition: Definition, channels: Collection[UUID]
-    ) -> None:
-        if found := problems(definition, channels):
-            raise Invalid(
-                "CONFIG_INVALID",
-                found[0].message,
-                problems=[{"field": p.field, "message": p.message} for p in found],
-            )
-        value = definition.values[0].column
-        result = await self._prometheus.table(definition.query, value)
-        if result.rows:
-            result.shape([d.column for d in definition.dimensions], value)
+    async def switch(self, rule_uuid: UUID, *, on: bool, who: Author) -> Release:
+        async with self._sessions() as s:
+            live = (await live_rules(s, [rule_uuid])).get(rule_uuid)
+        if live is None:
+            raise Conflict("RULE_STATE", t("rule.publishFirst"))
+        if not on:
+            return await self._apply(rule_uuid, ReleaseAction.DISABLE, who, _Wanted(None, False))
+        edition = Edition(live.definition, live.views, "")
+        return await self._apply(rule_uuid, ReleaseAction.ENABLE, who, _Wanted(edition, False))
 
     async def _apply(
-        self,
-        config: Config,
-        action: ReleaseAction,
-        who: str,
-        definition: Definition | None,
-        *,
-        summary: str | None = None,
+        self, rule_uuid: UUID, action: ReleaseAction, who: Author, wanted: _Wanted
     ) -> Release:
-        release = await self._hold(config, action, who)
+        rule = await self._rule(rule_uuid)
+        release = await self._hold(rule, action, who)
         try:
-            file = await self._file_with(config.config_uuid, definition)
+            d = wanted.edition.definition if wanted.edition else None
+            file = await self._file_with(rule, d)
             await self._checker.check(file.text)
             async with self._sessions() as s, s.begin():
-                await self._switch(s, config.config_uuid, definition, who, summary)
+                await self._switch(s, rule_uuid, wanted, who)
                 await s.execute(
                     update(Release)
                     .where(Release.release_uuid == release.release_uuid)
@@ -129,18 +101,26 @@ class ReleaseService:
             raise
         return await self._get(release.release_uuid)
 
-    async def _hold(self, config: Config, action: ReleaseAction, who: str) -> Release:
+    async def _rule(self, rule_uuid: UUID) -> Rule:
+        async with self._sessions() as s:
+            rule = await s.scalar(select(Rule).where(Rule.rule_uuid == rule_uuid))
+        if rule is None:
+            raise NotFound("RULE_NOT_FOUND", t("rule.missing"))
+        return rule
+
+    async def _hold(self, rule: Rule, action: ReleaseAction, who: Author) -> Release:
         release = Release(
-            config_uuid=config.config_uuid,
+            config_uuid=rule.rule_uuid,
             action=action.value,
             status=ReleaseStatus.APPLYING.value,
             before={
-                "state": config.state,
-                "live_version": config.live_version,
-                "name": config.name,
+                "state": rule.state,
+                "live_version": rule.live_version,
+                "name": rule.name,
             },
-            author=who,
+            author=who.name,
             lock=IN_PROGRESS,
+            created_at=self._clock(),
         )
         try:
             async with self._sessions() as s, s.begin():
@@ -153,59 +133,41 @@ class ReleaseService:
         async with self._sessions() as s, s.begin():
             await s.execute(delete(Release).where(Release.release_uuid == release_uuid))
 
-    async def _file_with(self, config_uuid: UUID, definition: Definition | None) -> RuleFile:
-        everything = await self._configs.live()
-        everything.pop(config_uuid, None)
-        if definition is not None:
-            everything[config_uuid] = definition
-        return render(everything)
+    async def _live(self) -> dict[UUID, LiveRule]:
+        with TenantScope.system(SystemReason.SWEEP):
+            async with self._sessions() as s:
+                return await live_rules(s, engine=Engine.PROMQL)
 
-    async def _switch(
-        self,
-        s: AsyncSession,
-        config_uuid: UUID,
-        definition: Definition | None,
-        who: str,
-        summary: str | None,
-    ) -> None:
-        row = await s.scalar(
-            select(Config).where(Config.config_uuid == config_uuid).with_for_update()
-        )
-        if row is None:
-            raise NotFound("CONFIG_NOT_FOUND", t("rule.missing"))
-        row.updated_by = who
-        if definition is None:
-            row.state = ConfigState.OFF.value
-            return
-        if summary is not None:
-            row.live_version = await self._next_version(s, config_uuid)
-            s.add(
-                ConfigVersion(
-                    config_uuid=config_uuid,
-                    version=row.live_version,
-                    definition=definition.model_dump(mode="json"),
-                    summary=summary,
-                    summary_text=dump_text(summary),
-                    author=who,
-                )
+    async def _file_with(self, rule: Rule, d: RuleDef | None) -> RuleFile:
+        everything = await self._live()
+        everything.pop(rule.rule_uuid, None)
+        if d is not None:
+            code, tenant = rule.builtin_code, rule.tenant_uuid
+            everything[rule.rule_uuid] = LiveRule(
+                rule.rule_uuid, tenant, d.name, code, True, 0, "", d
             )
-            if row.draft == definition.model_dump(mode="json"):
-                row.draft = None
-            if row.draft is None:
-                row.name = definition.name
-        row.state = ConfigState.ON.value
+        return render(everything.values(), self._builtin)
 
-    @staticmethod
-    async def _next_version(s: AsyncSession, config_uuid: UUID) -> int:
-        last = await s.scalar(
-            select(ConfigVersion.version)
-            .where(ConfigVersion.config_uuid == config_uuid)
-            .order_by(ConfigVersion.version.desc())
-            .limit(1)
-        )
-        return (last or 0) + 1
+    async def _switch(self, s: AsyncSession, rule_uuid: UUID, wanted: _Wanted, who: Author) -> None:
+        rule = await s.scalar(select(Rule).where(Rule.rule_uuid == rule_uuid).with_for_update())
+        if rule is None:
+            raise NotFound("RULE_NOT_FOUND", t("rule.missing"))
+        now = self._clock()
+        rule.updated_by, rule.updated_by_uid, rule.edited_at = who.name, who.uid, now
+        rule.revision += 1
+        if wanted.edition is None:
+            rule.state = RuleState.OFF.value
+            await end_alerts(s, rule_uuid, EndReason.STOPPED, now)
+        elif wanted.fresh:
+            await put_live(s, rule, wanted.edition, who, now)
+        else:
+            rule.state = RuleState.ON.value
 
     async def watch(self) -> None:
+        with TenantScope.system(SystemReason.SWEEP):
+            await self._watch()
+
+    async def _watch(self) -> None:
         async with self._sessions() as s:
             release = await s.scalar(select(Release).where(Release.lock == IN_PROGRESS))
         if release is None:
@@ -223,7 +185,7 @@ class ReleaseService:
         else:
             why = t("release.notLoaded")
         if loaded == release.revision:
-            await self._finish(release.release_uuid, ReleaseStatus.LIVE, None)
+            await self._finish(release.release_uuid)
         elif overdue:
             await self._revert(release, why)
 
@@ -235,12 +197,13 @@ class ReleaseService:
         return None
 
     async def _revert(self, release: Release, why: str) -> None:
-        before = release.before
+        before, rule = release.before, await self._rule(release.config_uuid)
         old = None
-        if before["state"] == ConfigState.ON.value:
-            version = await self._configs.version(release.config_uuid, before["live_version"])
-            old = version.read()
-        file = await self._file_with(release.config_uuid, old)
+        if before["state"] == RuleState.ON.value:
+            async with self._sessions() as s:
+                version = await version_of(s, rule.rule_uuid, before["live_version"])
+            old = version.read() if version else None
+        file = await self._file_with(rule, old)
         await self._store.write(file.text)
         await self._restore(release.release_uuid, why)
         logger.error("告警规则没有生效，已放回上一版：%s", why)
@@ -252,50 +215,45 @@ class ReleaseService:
             )
             if release is None or release.lock is None:
                 return
-            config_uuid, before = release.config_uuid, release.before
-            row = await s.scalar(
-                select(Config).where(Config.config_uuid == config_uuid).with_for_update()
+            rule = await s.scalar(
+                select(Rule).where(Rule.rule_uuid == release.config_uuid).with_for_update()
             )
-            if row is not None:
-                attempted = row.live_version
-                row.state, row.live_version = before["state"], before["live_version"]
-                if attempted != row.live_version and attempted is not None:
-                    this = _is_version(config_uuid, attempted)
-                    failed = await s.scalar(select(ConfigVersion).where(*this))
-                    if failed is not None:
-                        if release.action == ReleaseAction.PUBLISH.value and row.draft is None:
-                            row.draft = failed.definition
-                        await s.delete(failed)
-                if row.draft is None and not await _name_taken(s, before["name"], config_uuid):
-                    row.name = before["name"]
+            if rule is not None:
+                await self._put_back(s, rule, release)
             release.status, release.why = ReleaseStatus.REVERTED.value, why
-            release.lock, release.finished_at = None, utcnow()
+            release.lock, release.finished_at = None, self._clock()
 
-    async def _finish(self, release_uuid: UUID, status: ReleaseStatus, why: str | None) -> None:
+    async def _put_back(self, s: AsyncSession, rule: Rule, release: Release) -> None:
+        before, attempted = release.before, rule.live_version
+        rule.state, rule.live_version = before["state"], before["live_version"]
+        if attempted != rule.live_version and attempted is not None:
+            failed = await version_of(s, rule.rule_uuid, attempted)
+            if failed is not None:
+                if release.action == ReleaseAction.PUBLISH.value and rule.draft is None:
+                    rule.draft = failed.definition
+                await s.delete(failed)
+        if rule.draft is None and not await _name_taken(s, before["name"], rule):
+            rule.name = before["name"]
+
+    async def _finish(self, release_uuid: UUID) -> None:
         async with self._sessions() as s, s.begin():
             await s.execute(
                 update(Release)
                 .where(Release.release_uuid == release_uuid)
-                .values(
-                    status=status.value,
-                    reason=why,
-                    reason_text=dump_text(why),
-                    lock=None,
-                    finished_at=utcnow(),
-                )
+                .values(status=ReleaseStatus.LIVE.value, lock=None, finished_at=self._clock())
             )
 
     async def _get(self, release_uuid: UUID) -> Release:
         async with self._sessions() as s:
             row = await s.scalar(select(Release).where(Release.release_uuid == release_uuid))
         if row is None:
-            raise NotFound("CONFIG_NOT_FOUND", t("release.missing"))
+            raise NotFound("RULE_NOT_FOUND", t("release.missing"))
         return row
 
-    async def latest(self, config_uuids: Collection[UUID]) -> dict[UUID, Release]:
+    async def latest(self, rule_uuids: Collection[UUID]) -> dict[UUID, Release]:
         newest = (
             select(Release.id)
-            .where(Release.config_uuid.in_(config_uuids))
+            .where(Release.config_uuid.in_(rule_uuids))
             .distinct(Release.config_uuid)
             .order_by(Release.config_uuid, Release.id.desc())
         )
@@ -303,20 +261,22 @@ class ReleaseService:
             rows = await s.scalars(select(Release).where(Release.id.in_(newest)))
             return {r.config_uuid: r for r in rows}
 
+    async def text(self) -> str:
+        return render((await self._live()).values(), self._builtin).text
+
     async def keep(self) -> None:
         async with self._sessions() as s:
             if await s.scalar(select(Release.id).where(Release.lock == IN_PROGRESS)):
                 return
-        file = render(await self._configs.live())
+        file = render((await self._live()).values(), self._builtin)
         if await self.loaded_revision() != file.revision:
-            logger.warning("Prometheus 上的业务规则不是现在这一版，重写一遍")
+            logger.warning("Prometheus 上的规则不是现在这一版，重写一遍")
+            await self._checker.check(file.text)
             await self._store.write(file.text)
 
 
-def _is_version(config_uuid: UUID, version: int) -> tuple[ColumnElement[bool], ...]:
-    return ConfigVersion.config_uuid == config_uuid, ConfigVersion.version == version
-
-
-async def _name_taken(s: AsyncSession, name: str, config_uuid: UUID) -> bool:
-    other = select(Config.id).where(Config.name == name, Config.config_uuid != config_uuid)
+async def _name_taken(s: AsyncSession, name: str, rule: Rule) -> bool:
+    other = select(Rule.id).where(
+        Rule.tenant_uuid == rule.tenant_uuid, Rule.name == name, Rule.id != rule.id
+    )
     return await s.scalar(other.limit(1)) is not None

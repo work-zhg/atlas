@@ -109,7 +109,6 @@ services:
   - {name: modelgateway-ops-ui, kind: ui}
   - {name: memory-ops-ui, kind: ui}
   - {name: dataplatform-ops-ui, kind: ui}
-  - {name: monitoring-ops-ui, kind: ui}
   - {name: logquery-ops-ui, kind: ui}
   - {name: kms-ops-ui, kind: ui}
 
@@ -128,7 +127,7 @@ services:
       - {subpath: /v1/}
   - {name: report-ui, kind: ui}
 
-  # ── 监控告警（c4-model/monitoring/container.html）：企业的业务告警只有 /v1/。平台告警在运营中心里（/ops/v1），
+  # ── 监控告警（c4-model/monitoring/container.html）：页面用的只有 /v1/。运营接口 /ops/v1 由运营中心转，
   #    Alertmanager 的 /internal/ 只在集群内，都不在网关上
   - name: monitoring
     kind: api

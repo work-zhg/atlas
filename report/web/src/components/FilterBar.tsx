@@ -23,7 +23,7 @@ export function valueSource(board: Pick<Dashboard, "charts" | "datasets">, field
   if (!field) return null;
   for (const c of board.charts) {
     const ds = board.datasets[c.query.dataset];
-    if (ds?.readable && ds.fields.some((f) => f.code === field && !ds.missing.includes(field))) return ds.dataset_uuid;
+    if (ds?.readable && ds.fields.some((f) => f.code === field)) return ds.dataset_uuid;
   }
   return null;
 }

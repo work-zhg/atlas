@@ -37,6 +37,7 @@ from .codes import (
 )
 from .roles import RoleService
 from .spec import CatalogSpec, DataTypeSpec, OperationSpec, RoleSpec
+from .type_access import TypeAccess
 
 __all__ = ["CatalogSync", "sync_builtin"]
 
@@ -186,6 +187,7 @@ class CatalogSync:
                     translations=said,
                 )
                 self.session.add(row)
+                rows[d.code] = row
                 self._record(
                     spec, "data_type.create", "data_type", row.uuid, f"{app.name} · {d.code}"
                 )
@@ -193,6 +195,10 @@ class CatalogSync:
                 raise Conflict("DATA_TYPE_EXISTS", t("dataType.ownedByOther", d_code=d.code))
             else:
                 row.name, row.description, row.translations = name, describe(d.description), said
+        await self.session.flush()
+        await TypeAccess(self.session).set_readers(
+            {rows[d.code].uuid: d.readers for d in spec.data_types if d.readers is not None}
+        )
 
     async def _existing_roles(self, app: App, spec: CatalogSpec) -> dict[str, Role]:
         stmt = select(Role).where(Role.code.in_([role_code(r.code) for r in spec.roles]))
@@ -223,16 +229,23 @@ class CatalogSync:
                     name=name,
                     description=description,
                     translations=said,
+                    system_only=r.system_only,
                     is_builtin=spec.builtin,
                     created_by=self.actor.user_uuid,
                     updated_by=self.actor.user_uuid,
                 )
                 self.session.add(row)
                 action = "role.create"
-            elif (row.name, row.description, row.translations) != (name, description, said):
+            elif (row.name, row.description, row.translations, row.system_only) != (
+                name,
+                description,
+                said,
+                r.system_only,
+            ):
                 if not spec.builtin:
                     self.roles.mutable(row)
                 row.name, row.description, row.translations = name, description, said
+                row.system_only = r.system_only
                 row.version += 1
                 action = "role.update"
             else:

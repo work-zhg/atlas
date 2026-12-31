@@ -16,7 +16,7 @@ from .guard import AddressGuard, UnresolvableAddress, UnsafeAddress
 from .model import Connection, DbKind
 from .slots import QuerySlots
 
-__all__ = ["QueryRunner", "hide_address"]
+__all__ = ["QueryRunner"]
 
 logger = logging.getLogger(__name__)
 
@@ -24,21 +24,6 @@ T = TypeVar("T")
 
 CONNECT_TIMEOUT_S = 10.0
 SCHEMA_TTL_S = 60.0
-
-
-_TELLS_ADDRESS = frozenset(
-    {DbErrorKind.UNREACHABLE, DbErrorKind.AUTH_FAILED, DbErrorKind.NO_DATABASE, DbErrorKind.FAILED}
-)
-
-
-def hide_address(conn: Connection, exc: DbError) -> DbError:
-    if not conn.provided or exc.kind not in _TELLS_ADDRESS:
-        return exc
-    logger.warning("平台提供的数据源 %s 出错（%s）：%s", conn.conn_uuid, exc.kind, exc.message)
-    return DbError(
-        exc.kind,
-        t("db.failed") if exc.kind is DbErrorKind.FAILED else t("source.willRecover"),
-    )
 
 
 class QueryRunner:
@@ -98,8 +83,6 @@ class QueryRunner:
                     )
         except TimeoutError as exc:
             raise DbError(DbErrorKind.TIMEOUT, t("db.queryTimeout")) from exc
-        except DbError as exc:
-            raise hide_address(conn, exc) from exc
 
     async def metadata(
         self,
@@ -120,8 +103,6 @@ class QueryRunner:
                 value = await asyncio.wait_for(fn(dialect, session), timeout=CONNECT_TIMEOUT_S * 3)
         except TimeoutError as exc:
             raise DbError(DbErrorKind.TIMEOUT, t("db.schemaTimeout")) from exc
-        except DbError as exc:
-            raise hide_address(conn, exc) from exc
         if cache_key is not None:
             if len(self._schema) > 5_000:
                 self._schema.clear()
@@ -136,9 +117,6 @@ class QueryRunner:
             self._schema.pop(key, None)
 
     async def _pool(self, conn: Connection, system: Params) -> Pool[Any]:
-        if conn.revoked:
-            await self.drop(conn.conn_uuid)
-            raise DbError(DbErrorKind.REVOKED, t("source.disabled"))
         key = (conn.conn_uuid, conn.row_version)
         pool = self._pools.get(key)
         if pool is not None:
@@ -167,8 +145,6 @@ class QueryRunner:
 
     async def pinned(self, conn: Connection, system: Params) -> str:
         try:
-            if conn.provided:
-                return await self._guard.resolved(conn.host)
             return await self._guard.pinned(
                 conn.host, system.denied_networks, system.allowed_networks
             )

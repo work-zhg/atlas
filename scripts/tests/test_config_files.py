@@ -61,7 +61,7 @@ def test_what_we_deploy_is_right() -> None:
         ("local/config/report.yaml", "database_url:", "databse_url:", "是不是 database_url"),
         ("local/params/logquery.json", '": ', 'x": ', "这个系统参数"),
         ("local/params/agent.json", '_running_runs": 20', '_running_runs": "多"', "running_runs"),
-        ("services/report.yaml", "  provider_keys:", "  provider_keyz:", "不对应任何设置"),
+        ("services/report.yaml", "  view_password:", "  view_passwort:", "不对应任何设置"),
         ("services/report.yaml", "service: report", "service: report\nservice: report", "重复的键"),
         (POD, "runAsNonRoot: true, ", "", "普通用户"),
         (POD, "readOnlyRootFilesystem: true, ", "", "根目录只读"),

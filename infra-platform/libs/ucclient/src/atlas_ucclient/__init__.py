@@ -1,5 +1,6 @@
 from .cache import BatchCache
 from .client import UserCenterClient, identity_headers
+from .company import PlatformCompany
 from .faults import FORWARDED_CODES, Fault, UserCenterFault
 from .models import (
     Accessible,
@@ -51,6 +52,7 @@ __all__ = [
     "LevelName",
     "ManagerInfo",
     "ManagerSource",
+    "PlatformCompany",
     "Snapshots",
     "SubjectType",
     "TenantInfo",

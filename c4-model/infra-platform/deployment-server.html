@@ -279,7 +279,7 @@
         2.5,
         0.3
       ],
-      "description": "跑 SQL、下发业务规则、按路由发通知。停一会儿业务告警先攒着，基础告警照样响。",
+      "description": "跑 SQL 规则、把 PromQL 规则写给指标库、按规则上选的发通知。它停着的时候，内置规则照样算、照样发到运维群。",
       "in": "pmon"
     },
     {
@@ -383,7 +383,7 @@
     {
       "from": "prom",
       "to": "mon",
-      "description": "取 SQL 的结果；转业务告警",
+      "description": "取规则文件；转告警",
       "technology": "HTTP",
       "labelAt": 0.25
     },

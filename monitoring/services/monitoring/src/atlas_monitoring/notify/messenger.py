@@ -1,22 +1,22 @@
 from __future__ import annotations
 
-import copy
 import logging
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Self
+from typing import Any
 from urllib.parse import urlencode
 from uuid import UUID
 
 import httpx
 from atlas_base import localize
 from atlas_servicekit import ErrorBody, internal_client
-from atlas_ucclient import UserCenterClient, UserCenterFault, identity_headers
+from atlas_tenancy import TenantScope
+from atlas_ucclient import UserCenterClient, identity_headers
 
-from ..configs import Message, split_link
 from ..errors import Conflict, MonitoringError, Unavailable
 from ..i18n import t
 from ..settings import MonitoringSettings
+from .message import Words, split_link
 from .model import ChannelKind
 
 __all__ = ["BotView", "MessengerService", "Notice", "NoticeResult", "Person", "PersonResult"]
@@ -58,7 +58,7 @@ class BotView:
     reason: str | None = None
 
 
-type Notice = tuple[Sequence[str], Message, str]
+type Notice = tuple[Sequence[str], Words, str]
 
 _KINDS = {ChannelKind.BOT: "group", ChannelKind.PERSON: "app"}
 
@@ -73,29 +73,16 @@ class MessengerService:
     def __init__(
         self,
         settings: MonitoringSettings,
+        uc: UserCenterClient,
         *,
         message_transport: httpx.AsyncBaseTransport | None = None,
-        uc_transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._settings = settings
         self._http = internal_client("message", timeout=TIMEOUT_S, transport=message_transport)
-        self._uc = UserCenterClient(
-            lambda: settings.uc_base_url,
-            app_name="监控告警",
-            identity=lambda: {"X-Caller-App": settings.uc_app_code},
-            to_error=_uc_error,
-            transport=uc_transport,
-        )
-        self._tenant: UUID | None = None
+        self._uc = uc
 
     async def aclose(self) -> None:
         await self._http.aclose()
-        await self._uc.aclose()
-
-    def acting(self, tenant: UUID) -> Self:
-        other = copy.copy(self)
-        other._tenant = tenant
-        return other
 
     @property
     def open(self) -> bool:
@@ -129,18 +116,16 @@ class MessengerService:
         rows = await self._call("POST", "/bots/batch", {"ids": [str(b) for b in bots]})
         return {v.uuid: v for v in map(_view, rows)}
 
-    async def by_language(self, uids: Sequence[str], otherwise: str) -> dict[str, list[str]]:
+    async def by_language(
+        self, uids: Sequence[str], otherwise: str
+    ) -> tuple[dict[str, list[str]], list[str]]:
         if not uids:
-            return {otherwise: []}
-        try:
-            found = await (await self._directory()).users(uids)
-        except Unavailable:
-            return {otherwise: [*uids]}
+            return {otherwise: []}, []
+        found = await self._directory().users(uids)
         groups: dict[str, list[str]] = {}
-        for uid in uids:
-            locale = found[uid]["locale"] if uid in found else otherwise
-            groups.setdefault(locale, []).append(uid)
-        return groups
+        for uid in (u for u in uids if u in found):
+            groups.setdefault(found[uid]["locale"], []).append(uid)
+        return groups, [u for u in uids if u not in found]
 
     async def notify(self, bot: UUID, notices: Mapping[str, Notice]) -> None:
         rows = [_notice(bot, key, *notice) for key, notice in notices.items()]
@@ -156,37 +141,28 @@ class MessengerService:
         return NoticeResult(found[0]["status"], found[0]["reason"], people)
 
     async def search(self, q: str) -> list[Person]:
-        uc = await self._directory()
+        uc = self._directory()
         rows = await uc.search_users(q, size=FOUND_MAX)
         return [Person(u["id"], u["name"], u["account"]) for u in rows]
 
     async def people(self, uids: Collection[str]) -> dict[str, Person]:
-        uc = await self._directory()
+        uc = self._directory()
         return {
             uid: Person(uid, u["name"], u["account"])
             for uid, u in (await uc.users(uids)).items()
             if u["status"] == "active"
         }
 
-    async def _directory(self) -> UserCenterClient:
-        headers = identity_headers(self._settings.uc_app_code, await self._company())
-        return self._uc.acting(headers)
+    def _directory(self) -> UserCenterClient:
+        return self._uc.acting(identity_headers(self._settings.uc_app_code, self._company()))
 
-    async def _company(self) -> UUID:
-        if self._tenant is None:
-            own = next((t for t in await self._uc.tenants() if t["is_system"]), None)
-            if own is None:
-                raise Conflict(
-                    "COMPANY_MISSING",
-                    t("messaging.noOrganization"),
-                )
-            self._tenant = UUID(own["id"])
-        return self._tenant
+    def _company(self) -> UUID:
+        return TenantScope.require()
 
     async def _call(self, method: str, path: str, body: Any = None) -> Any:
         self._require()
         url = f"{self._settings.message_url.rstrip('/')}/v1{path}"
-        headers = identity_headers(self._settings.uc_app_code, await self._company())
+        headers = identity_headers(self._settings.uc_app_code, self._company())
         try:
             r = await self._http.request(method, url, json=body, headers=headers)
         except httpx.HTTPError as exc:
@@ -201,7 +177,7 @@ class MessengerService:
 
 
 def _notice(
-    bot: UUID, key: str, uids: Sequence[str], message: Message, locale: str
+    bot: UUID, key: str, uids: Sequence[str], message: Words, locale: str
 ) -> dict[str, Any]:
     body, link = split_link(message.body)
     return {
@@ -212,10 +188,6 @@ def _notice(
         "text": body.replace("\n", "  \n")[:TEXT_MAX],
         "button": {"text": localize(t("message.view"), locale), "url": link} if link else None,
     }
-
-
-def _uc_error(fault: UserCenterFault) -> MonitoringError:
-    return Unavailable("UC_UNAVAILABLE", fault.message)
 
 
 def _view(bot: dict[str, Any]) -> BotView:

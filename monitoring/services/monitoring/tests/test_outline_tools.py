@@ -13,10 +13,10 @@ from atlas_mcpgateway.invocation.grant import IdentityGrant
 from atlas_mcpgateway.invocation.service import CallerIdentity
 from atlas_mcpgateway.upstream import rest
 from atlas_monitoring.api.app import create_app
-from atlas_monitoring.business.outline.shapes import NotPublished, NotSaved, NotSwitched
+from atlas_monitoring.outline.shapes import NotPublished, NotSaved, NotSwitched
 from atlas_skill.check.package import Limits
 from atlas_skill.check.service import PackageCheck
-from business_kit import ALL, City, two_months
+from kit import City
 
 ROOT = Path(__file__).resolve().parents[4]
 PACKAGE = ROOT / "monitoring/skill/package"
@@ -53,7 +53,7 @@ def test_the_registered_tools_say_what_the_api_takes() -> None:
 
 def test_only_what_changes_a_rule_asks_the_user_first() -> None:
     effects = {name: tool["effect"] for name, tool in TOOLS.items()}
-    reads = {"alert_find", "alert_metrics", "alert_read_rule", "alert_try"}
+    reads = {"alert_find", "alert_views", "alert_read_rule", "alert_try"}
     assert {name for name, effect in effects.items() if effect == "read"} == reads
     assert set(effects.values()) == {"read", "write"}
 
@@ -76,12 +76,11 @@ def test_the_skill_names_every_tool_and_every_answer() -> None:
 
 
 async def test_every_tool_works_through_the_gateway(city: City) -> None:
-    company = await city.company("企业甲")
-    two_months(city.warehouse, company.database)
-    admin = city.person(company, "赵六", *ALL)
-    await admin.channel("财务群")
-    grant = IdentityGrant("t-1", admin.uid, admin.uid, company.uuid)
-    identity = CallerIdentity(key_uid=admin.uid, grant=grant, tenant=company.uuid).headers()
+    lin = city.lin()
+    await lin.channel("财务群")
+    company = lin.company.uuid
+    grant = IdentityGrant("t-1", lin.uid, lin.uid, company)
+    identity = CallerIdentity(key_uid=lin.uid, grant=grant, tenant=company).headers()
 
     async def use(tool: str, **arguments: Any) -> dict[str, Any]:
         jsonschema.validate(arguments, _schema(TOOLS[tool]))
@@ -93,20 +92,17 @@ async def test_every_tool_works_through_the_gateway(city: City) -> None:
         return dict(out["structuredContent"])
 
     assert (await use("alert_find", q="费用"))["rules"] == []
-    assert (await use("alert_metrics", metric="模型费用", by="部门"))["objects"] == ["研发部"]
-    about = {"metric": "模型费用", "group": "部门", "within": "部门", "only": ["研发部"]}
-    assert (await use("alert_try", **about, tries=[{"value": 5000}]))["bars"][0]["now"] == 1
-    name = "部门费用超限"
-    levels = [{"value": 5000, "channels": ["财务群"]}]
-    made = await use("alert_create_rule", name=name, **about, levels=levels)
-    changed = await use(
-        "alert_update_rule",
-        rule=name,
-        rev=made["rev"],
-        clear=["group", "only"],
-        tell_recovery=False,
+    (view,) = (await use("alert_views", view="模型用量日汇总"))["views"]
+    query = (
+        f"SELECT dept_name, SUM(cost) AS cost FROM {view['name']} "
+        f"WHERE {view['date_column']} = CURDATE() GROUP BY dept_name"
     )
-    assert "group" not in changed and "only" not in changed
+    tried = await use("alert_try", query=query, conditions=[{"when": "cost > 50"}])
+    assert tried["would_ring"]["count"] == 1
+    name = "部门费用超限"
+    conditions = [{"when": "cost > 50", "channels": ["财务群"]}]
+    made = await use("alert_create_rule", name=name, query=query, conditions=conditions)
+    changed = await use("alert_update_rule", rule=name, rev=made["rev"], tell_recovery=False)
     assert (changed["saved"], changed["tell_recovery"]) == (True, False)
     out = await use("alert_publish_rule", rule=made["link"], rev=changed["rev"])
     assert (out["published"], out["ringing_count"]) == (True, 1)
@@ -116,30 +112,21 @@ async def test_every_tool_works_through_the_gateway(city: City) -> None:
 
 
 async def test_the_examples_in_the_skill_are_true(city: City) -> None:
-    company = await city.company("企业甲")
-    two_months(city.warehouse, company.database)
-    admin = city.person(company, "赵六", *ALL)
+    lin = city.lin()
     for channel in ("财务群", "总经理"):
-        await admin.channel(channel)
+        await lin.channel(channel)
 
     [example] = re.findall(r"```json\n(.+?)```", GUIDE, re.S)
     args = json.loads(example)
     jsonschema.validate(args, _schema(TOOLS["alert_create_rule"]))
-    made = await admin("POST", "/outlines/rules", args)
+    made = await lin("POST", "/outlines/rules", args)
     assert (made["saved"], made["problems"]) == (True, [])
+    assert made["trial"]["would_ring"]["objects"][0]["value"] == "2,700 元"
 
-    rows = re.findall(r"^\| ([\d,]+) \| (.+?) \|", GUIDE, re.M)
-    tries = [{"value": float(value.replace(",", ""))} for value, _ in rows]
-    body = {"metric": args["metric"], "tries": tries}
-    jsonschema.validate(body, _schema(TOOLS["alert_try"]))
-    tried = await admin("POST", "/outlines/trial", body)
-    days = [b["last_month_on"] for b in tried["bars"]]
-    said = [re.match(r"(\d+) 日就到了", text) for _, text in rows]
-    assert [int(d[-2:]) if d else None for d in days] == [int(m[1]) if m else None for m in said]
-    month, until = (
-        round(float(tried["figures"][k].split()[0].replace(",", "")))
-        if k == "now"
-        else round(float(tried["figures"]["history"][k].split()[0].replace(",", "")))
-        for k in ("last_month", "now")
-    )
-    assert f"上月整月 {month:,} 元、本月到 22 日 {until:,} 元" in GUIDE
+    [query] = re.findall(r"```sql\n(.+?)```", GUIDE, re.S)
+    [when] = re.findall(r"^条件写 `(.+?)`", GUIDE, re.M)
+    trial = {"query": query, "conditions": [{"when": when}]}
+    tried = await lin("POST", "/outlines/trial", trial)
+    assert "problems" not in tried
+    assert {c["name"] for c in tried["columns"]} == {"model", "failure_rate", "calls"}
+    assert tried["count"] == 2

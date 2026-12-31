@@ -726,7 +726,7 @@
 - **怎么复现**：打开「告警规则 → 系统告警」，看「磁盘快满」的说明。
 - **应该**：一句人能读的话，比如「机器的磁盘用量超过 80%」。
 - **实际**：「机器 {{ .Labels.node }} 的磁盘用了 {{ humanizePercentage .Value }}」。告警真的触发以后，告警列表里的文字是正常的。
-- **原因**：页面直接显示规则文件里的通知模板，见 [base-rules.yaml](../../deploy/local/observability/base-rules.yaml)。
+- **原因**：页面直接显示规则文件里的通知模板，见当时的 `base-rules.yaml`。
 - **改法**：每条规则另外写一句固定的说明 `description`，规则列表显示它；告警响了以后仍用原来的文字。本机没有 promtool，规则测试没有跑。
 
 ### 82. 几处小问题
@@ -817,7 +817,7 @@
 - **怎么复现**：有一条系统告警（比如「磁盘偏满」）在响，停掉 Prometheus 6 分钟再启动。
 - **应该**：查不到数的时候保持原样。
 - **实际**：约 5 分钟后记成「已恢复」；启动以后又新开一条。
-- **原因**：系统告警的恢复时间由 Alertmanager 给，收到就直接关掉，不核实。见 [service.py](../../monitoring/services/monitoring/src/atlas_monitoring/alerts/service.py) 的 `settle`。
+- **原因**：系统告警的恢复时间由 Alertmanager 给，收到就直接关掉，不核实。见当时的 `alerts/service.py` 的 `settle`。
 - **改法**：收到「已恢复」以后，先向 Prometheus 核实这条告警真的不在响了再关；连不上时保持原样。
 
 ### 91. Prometheus 刚启动时误报「已恢复」
@@ -864,7 +864,7 @@
 - **怎么复现**：停掉 Prometheus，改一条告警规则后点「发布」，提示连接失败；启动 Prometheus 后再点。
 - **应该**：能直接再发布一次。
 - **实际**：「发布」和「保存草稿」都是灰的，刷新页面以后才能点。
-- **原因**：发布失败时草稿其实已经存下来了，但页面没有重新取这条规则，以为没有改动。见 [page.tsx](../../monitoring/ops-web/src/app/configs/edit/page.tsx) 的 `publish`。
+- **原因**：发布失败时草稿其实已经存下来了，但页面没有重新取这条规则，以为没有改动。见当时运营页面的 `configs/edit/page.tsx` 的 `publish`。
 - **改法**：发布失败以后重新取这条规则，按钮按已经存下来的草稿判断。
 
 ### 97. 抽屉里的表格被切掉

@@ -53,15 +53,18 @@ def _transforms(world: World) -> None:
     def key(name: str) -> Any:
         return lambda day: [{"tenant_uuid": str(T1), "biz_date": day, name: "x"}]
 
+    def usage(day: date) -> list[dict[str, Any]]:
+        who = {"model": "m", "dept_uuid": "d", "user_uuid": "u", "agent_uuid": "a"}
+        return [r | who for r in calls(day)]
+
     world.warehouse.results = {
+        "dim_tenant": key("tenant_name"),
+        "dws_tenant_usage_day": usage,
         "dim_user": key("user_uuid"),
         "dim_agent": key("agent_uuid"),
         "dim_thread": key("thread_uuid"),
         "dwd_model_call": calls,
-        "dws_model_usage_day": lambda day: [
-            r | {"model": "m", "dept_uuid": "d", "user_uuid": "u", "agent_uuid": "a"}
-            for r in calls(day)
-        ],
+        "dws_model_usage_day": usage,
     }
 
 

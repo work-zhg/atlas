@@ -35,6 +35,8 @@
   "dataType.new": "New data type",
   "dataType.none": "No data types yet",
   "dataType.one": "Data type",
+  "dataType.readers": "Apps that can look up permissions",
+  "dataType.readersHint": "These apps can look up who has access. Only this app can register or change data",
   "dataType.usedByPlatform": "Used by a built-in platform app, so it can't be deleted",
   "field.code": "Code",
   "field.created": "Created",
@@ -81,6 +83,7 @@
   "role.confirmNotAdmin": "Stop using “{name}” as the organization administrator role?",
   "role.deleteEffect": "This also deletes its grants in organizations ({grants}) and removes it from the default roles of positions ({positions}). This can't be undone.",
   "role.edit": "Edit role",
+  "role.everyOrg": "Every organization",
   "role.menus": "Menu access",
   "role.new": "New role",
   "role.noMenus": "No menus are controlled by role",
@@ -91,5 +94,8 @@
   "role.saved": "Saved. Applies to all organizations.",
   "role.setAdmin": "Set as administrator role",
   "role.systemFixed": "Built-in system roles can't be changed",
-  "role.unsetAdmin": "Unset as administrator role"
+  "role.systemOnly": "Platform only",
+  "role.systemOnlyHint": "Other organizations can’t see or assign it",
+  "role.unsetAdmin": "Unset as administrator role",
+  "role.whoCanAssign": "Assignable by"
 }

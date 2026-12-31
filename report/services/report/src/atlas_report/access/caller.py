@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from uuid import UUID
 
-from .catalog import ReportCatalog
+from atlas_dataviews import Asker
+from atlas_ucclient import Level
 
 __all__ = ["Caller", "DatasetRef", "GrantSnapshot", "Visibility"]
 
@@ -27,14 +29,23 @@ class GrantSnapshot:
     name: str = ""
     account: str = ""
     can_access: bool = False
-    operations: frozenset[str] = frozenset()
-    all_datasets: bool = False
-    datasets: frozenset[UUID] = field(default_factory=frozenset)
+    manager: bool = False
+    platform: bool = False
+    every: Level = Level.NONE
+    levels: Mapping[UUID, Level] = field(default_factory=dict)
+
+    @property
+    def datasets(self) -> list[UUID]:
+        return [u for u, level in self.levels.items() if level >= Level.READ]
+
+    def level(self, ref: DatasetRef) -> Level:
+        return max(self.every, self.levels.get(ref.dataset_uuid, Level.NONE))
 
     def readable(self, ref: DatasetRef) -> bool:
-        if ref.visibility is Visibility.PUBLIC:
-            return True
-        return self.all_datasets or ref.dataset_uuid in self.datasets
+        return ref.visibility is Visibility.PUBLIC or self.level(ref) >= Level.READ
+
+    def owns(self, ref: DatasetRef) -> bool:
+        return ref.visibility is Visibility.PRIVATE and self.level(ref) >= Level.OWNER
 
 
 @dataclass(frozen=True)
@@ -43,11 +54,18 @@ class Caller:
     auth_uid: str
     operator_uid: str
     snapshot: GrantSnapshot
-    manage_operation: str = ReportCatalog.OP_MANAGE
 
     @property
     def manager(self) -> bool:
-        return self.manage_operation in self.snapshot.operations
+        return self.snapshot.manager
+
+    @property
+    def platform(self) -> bool:
+        return self.snapshot.platform
+
+    @property
+    def asker(self) -> Asker:
+        return Asker(self.tenant_uuid, self.auth_uid, self.platform)
 
     @property
     def name(self) -> str:

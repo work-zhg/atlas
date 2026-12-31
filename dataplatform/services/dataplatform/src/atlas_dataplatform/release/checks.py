@@ -9,7 +9,7 @@ from typing import ClassVar
 
 from atlas_base import joined
 
-from ..catalog import TableInfo, TotalRule
+from ..catalog import CLOSED_TENANT, TableInfo, TotalRule
 from ..catalog.names import title_of
 from ..i18n import t
 from ..warehouse import Slice, Staging, Warehouse
@@ -183,6 +183,9 @@ class TotalMatch(Check):
         out = []
         # 逐个：加工文件头部写明的几条对账规则，每条是分析库里的一次加总
         for rule, upstream in ctx.totals:
+            if rule.by is not None:
+                out.append(await self._each(ctx, rule, rule.by, upstream))
+                continue
             source = Slice(upstream.spec(), ctx.staging.biz_date)
             want = (
                 Decimal(await ctx.warehouse.rows(source))
@@ -206,6 +209,29 @@ class TotalMatch(Check):
                 )
             )
         return out
+
+    async def _each(
+        self, ctx: CheckContext, rule: TotalRule, by: str, upstream: TableInfo
+    ) -> CheckResult:
+        source = Slice(upstream.spec(), ctx.staging.biz_date)
+        column = rule.upstream_column or rule.column
+        want = await ctx.warehouse.totals(source, column, by)
+        got = await ctx.warehouse.totals(ctx.staging.slice, rule.column, by)
+        got.pop(CLOSED_TENANT, None)
+        wrong = sorted(k for k in want.keys() | got.keys() if want.get(k) != got.get(k))
+        return self.result(
+            not wrong,
+            ok=t("check.eachMatch", column=rule.column, upstream=rule.upstream, count=len(got)),
+            bad=t(
+                "check.eachDiffers",
+                column=rule.column,
+                upstream=rule.upstream,
+                count=len(wrong),
+                first=wrong[0] if wrong else "",
+            ),
+            expected=sum(want.values(), Decimal(0)),
+            actual=sum(got.values(), Decimal(0)),
+        )
 
 
 class Documented(Check):

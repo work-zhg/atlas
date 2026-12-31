@@ -1,9 +1,9 @@
 # 数据平台（dataplatform）
 
-每天凌晨把各业务系统前一天的数据搬进分析库 StarRocks，加工成主题表，发布到**每个企业自己的发布库**；报表平台用平台
-登记好的只读连接读，监控告警用另一个只读账号读。只有平台方用，企业看不到它。
+每天凌晨把各业务系统前一天的数据搬进分析库 StarRocks，加工成主题表，发布成**各企业共用的数据视图**；报表平台、监控告警各用一个只读账号直接从分析库读，查的时候由查询组件
+`atlas_dataviews` 加上企业条件。只有平台方用，企业看不到它。
 
-方案见 `agent-platform/doc/design/data-platform-design.html`，C4 图见 `c4-model/dataplatform/design-dataplatform.html`。
+方案见 `agent-platform/doc/design/data-platform-design.html`，数据视图见 `data-views-design.html`，C4 图见 `c4-model/dataplatform/design-dataplatform.html`。
 
 | 部分 | 位置 |
 |---|---|
@@ -31,7 +31,7 @@ uv run python -m atlas_dataplatform worker     # 另开一个终端：执行器
 |---|---|
 | 启动配置（库的地址、端口） | 本机 `config/dataplatform.yaml`，照 `config/dataplatform.example.yaml` 写；集群里 `deploy/local/config/dataplatform.yaml` |
 | 系统参数（见下面的「系统参数」） | 本机 `python -m atlas_dataplatform params list` 看有哪些，`params seed -` 从标准输入写；部署后在运营中心「系统 → 系统参数」改。初始值 `deploy/local/params/dataplatform.json` |
-| 机密 | 数据库账号、往报表平台登记连接、往监控告警登记账号的签名密钥：`deploy/services/dataplatform.yaml` 的 `secrets`。业务库、分析库的密码交 KMS 加密存库 |
+| 机密 | 数据库账号、报表平台和监控告警两个只读账号的密码（Secret `atlas-view-readers`，`secrets.sh` 建）：`deploy/services/dataplatform.yaml` 的 `secrets`。业务库、分析库的密码交 KMS 加密存库 |
 
 业务库的地址和只读账号用 `sources register` 登记，`warehouse.sh init` 会做。
 
@@ -47,8 +47,9 @@ uv run python -m atlas_dataplatform worker     # 另开一个终端：执行器
 | 任务被判「卡住」停掉 | 一直没有新写入的行。业务库慢就把 `worker.stall_after_s` 调大 |
 | 检查没通过 | 详情里写了是哪条；这时报表看到的还是上一版，数不会错，只是旧 |
 | 任务都在排队 | 执行器在不在：`kubectl -n atlas-system get pods -l app=atlas-dataplatform-worker` |
-| 新开的企业没有平台数据 | 运营中心「企业列表」的「…」里点「补建系统数据」，选数据平台；`REPORT_REFUSED` 是报表平台不接受登记，看两边的签名密钥 |
-| 企业的「业务告警」显示未接入分析库 | 本服务日志里的「告警账号没登记好」。监控告警连不上不影响开通企业，每 5 分钟自动再登记一次；`MONITORING_REFUSED` 看两边的签名密钥 |
+| 企业看不到数据视图，或「没有权限」 | 表 `dp_view_registration` 里这家企业的行：`waiting` 是还没登记到用户中心，`error` 写着原因，每 5 分钟再试。用户中心里没登记应用 `dataplatform` 或数据编码 `DataView` 也会这样 |
+| 新加的视图选不到 | 定时任务 `dataplatform.publish-views` 的日志；没通过检查的视图服务起不来，线上还是上一版 |
+| 报表、告警连不上分析库 | 定时任务 `dataplatform.warehouse-settings` 建两个只读账号；三边的密码是同一个 Secret `atlas-view-readers` |
 
 ## 一天的数据怎么走
 
@@ -60,7 +61,7 @@ uv run python -m atlas_dataplatform worker     # 另开一个终端：执行器
 | 2. 加工 | 执行器给 StarRocks 发 SQL，数据不出分析库 | 加工库 `dw`：维度 `dim_*` → 明细 `dwd_*` → 汇总 `dws_*` |
 | 3. 检查 | 行数和业务库对得上、主键不重复、汇总和明细对得上 | 不过就不换，报表看到的还是上一版 |
 | 4. 换上 | 临时块和正式块整块对调，一瞬间的事 | 重跑、补数多少次，结果都一样 |
-| 5. 企业看到 | 每个企业一个库，里面只有视图，企业编号写死在视图里 | `mart_<企业编号>`，报表平台、监控告警各用一个只读账号连 |
+| 5. 开放给人查 | 视图只挑字段，不搬数据。旁边放着视图目录 `view_catalog` 和数据更新情况 `data_freshness` | 企业视图在 `tenant_views`，平台视图在 `platform_views` |
 
 任务之间的先后不用配：加工 SQL 里读了哪张表，就等哪张表。
 
@@ -74,23 +75,21 @@ uv run python -m atlas_dataplatform worker     # 另开一个终端：执行器
 
 - 每个 `JOIN` 的条件里都要带 `tenant_uuid`，不然会把别家的行连进来；
 - 只读一天的数据：`WHERE biz_date = :biz_date`；
-- `publish: true` 的才会给企业看，它必须有 `tenant_uuid` 列。
+- 每列写「名称 | 类型 | 中文说明（单位） | 英文说明 (unit)」；不开放给人查的表可以不写英文。
 
-**让一列可以用来告警**：在发布表（`publish: true`）的文件头写 `alerts:`，企业就能在「业务告警」里选到它，监控告警不用改：
+**把一张加工表开放给人查**：在文件头写 `view:`，随版本发布，企业的告警和报表里就能选到，那两边不用改：
 
 ```yaml
-alerts:
-  metrics:
-    model_cost: {category: cost, add: [cost], digits: 2}
-    model_failures: {category: calls, add: [call_count], subtract: [success_count], per: [call_count], times: 100, digits: 1}
-  dimensions:
-    dept: {id: dept_uuid, name: dept_name}
+view:
+  kind: tenant        # tenant 企业视图，platform 平台视图
+  every: day          # 多久更新一次：day 或 minutes，不写是 day
+  about: 每天按模型、部门、人员、智能体合计 | Daily totals by model, department, person, and agent
 ```
 
-- 数 =（`add` 几列之和 − `subtract` 几列之和）÷ `per` 几列之和 × `times`；这些列先在时间范围里求和，再相除。
-- `category` 是类别，对应用户中心的操作 `<类别>_alert:view`、`:manage`。加一个新类别，要先在用户中心录入这两个操作。
-- `gap` 找出「有发生、数却是 0」的对象提醒用户，例如没填单价的模型。
-- 指标、类别、维度的中英文名称和单位写在 `outlet/alerting.py` 和词条里。
+- 企业视图必须有 `tenant_uuid` 列；平台视图不能有人员、部门、智能体、会话这几类列。字段的中英文没写全也发布不出去。
+- 视图和目录由定时任务 `dataplatform.publish-views` 换上，内容没变就不动。目录的格式定在 `infra-platform/libs/dataviews`。
+- 新视图会登记到用户中心，给每家企业各一条，Owner 是超级管理员；平台视图只登记给平台企业。没登记上的每 5 分钟再试。
+- 平台视图的 `totals` 里写 `by: tenant_uuid`，换上之前逐家和企业视图核对，差一分都不换。
 - 数据到点没更新，由主题的 `deadline` 判断，通知平台运维；企业的规则这时不算，不会误发恢复。
 
 **口径改了**：改 SQL 发版，然后在运营中心「数据任务」点「补数」，选要重算的日期。
@@ -101,7 +100,7 @@ alerts:
 
 | 路径 | 内容 |
 |---|---|
-| `/tenants/{企业}` | 开通：建发布库、视图、两个只读账号，登记到报表平台、监控告警。关闭：先撤连接、删账号和库，再分批清它的行 |
+| `/tenants/{企业}` | 开通：把每张企业视图登记到用户中心，分析库里什么都不用建。关闭：把它的合计并进「已关闭的企业」，再分批清它的行 |
 | `/pipeline/…` | 批次、运行、重跑、补数、表、业务库、告警（`api/pipeline.py`） |
 | `/settings`、`/jobs` | 系统参数、系统任务 |
 
@@ -109,11 +108,9 @@ alerts:
 
 - 运营中心：系统 `dataplatform`，能力 `lifecycle`、`settings`、`jobs`、`data_pipeline`，模块数据编码 `OpsDataPlatform`。
   它是**可选**系统：地址（系统参数 `systems.dataplatform.base_url`）留空就当没部署，开通企业时跳过。
-- 已有的企业：第一次装上之后，在运营中心「企业列表」右上角的「…」里点「补建系统数据」，选数据平台，给每个企业开发布库。
+- 用户中心（运营中心「系统 → 应用管理」）：应用 `dataplatform`（数据平台，Data Platform，不进菜单），数据编码 `DataView`
+  （数据视图，Data views），允许 `monitoring`、`report` 两个应用来查。视图由本服务登记，已有的企业、新开的企业都会自动补上。
 - KMS：密钥 `dataplatform.account-password`，调用方 `dataplatform`（`deploy/local/kms-keys.json`）。
-- 报表平台：提供方编码 `dataplatform`，签名密钥在 Secret `atlas-report-providers`（`apply.sh` 建，两边同一把）。
-- 监控告警：来源编码 `dataplatform`，签名密钥在 Secret `atlas-alert-providers`（`secrets.sh` 建，两边同一把）。系统参数
-  `monitoring.base_url` 留空就当没装监控告警：不建告警账号，不推指标目录。指标目录每 5 分钟推一次，重复推没有影响。
 
 ## 系统参数
 
@@ -127,9 +124,10 @@ alerts:
 | `sync.memory_mb` | 1024 | 一个同步 Pod 的内存 |
 | `warehouse.report_cores` | 0 | 每个计算节点给报表留几个专用的核。0 = 不专用，按权重分；8 核以上的机器建议留一半 |
 | `warehouse.pipeline_cpu_percent` | 25 | 没有专用的核时，加工的算力权重是报表的百分之几 |
-| `warehouse.alert_cpu_percent` | 10 | 没有专用的核时，业务告警查询的算力权重是报表的百分之几 |
+| `warehouse.alert_cpu_percent` | 10 | 没有专用的核时，告警查询的算力权重是报表的百分之几 |
 | `warehouse.report_query_mem_mb` | 1024 | 一条报表、告警查询最多用多少内存，超了只停这一条 |
-| `outlet.alert_max_connections` | 5 | 每家企业的告警账号最多几个连接 |
+| `views.report_connections` | 100 | 报表平台的只读账号最多几个连接 |
+| `views.alert_connections` | 40 | 监控告警的只读账号最多几个连接 |
 
 ## 运维命令（`kubectl -n atlas-system exec -i deploy/atlas-dataplatform -- …`）
 

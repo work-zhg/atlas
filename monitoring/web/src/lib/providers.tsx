@@ -22,7 +22,7 @@ export function Providers({ children }: { children: ReactNode }) {
   );
   return (
     <AntdRegistry>
-      <LocalizedConfig title={t("app.title")} button={{ autoInsertSpace: false }}>
+      <LocalizedConfig title={t("common.monitoring")} button={{ autoInsertSpace: false }}>
         <QueryClientProvider client={client}>
           <AntdApp>{children}</AntdApp>
         </QueryClientProvider>

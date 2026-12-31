@@ -1,4 +1,4 @@
-import type { ChannelKind, Level, RuleDef, RuleState } from "@atlas/api-types/monitoring";
+import type { ChannelKind, Engine, Level, RuleDef, RuleRunOut, RuleState } from "@atlas/api-types/monitoring";
 import { PAGE_SIZE } from "@atlas/ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
@@ -7,31 +7,27 @@ import { api } from "./api";
 export interface AlertFilter {
   ended: boolean;
   search?: string;
-  category?: string;
   level?: Level;
 }
 
 export interface RuleFilter {
   search?: string;
-  category?: string;
+  engine?: Engine;
   state?: RuleState;
 }
 
-export interface PreviewAsk {
+export interface JudgeAsk {
+  askedAt: string;
+  engine: Engine;
   definition: RuleDef;
+  result: RuleRunOut;
   rule_uuid: string | null;
-  chosen: string;
-  offset: number;
 }
 
 const from = (page: number) => ({ limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE });
 
 export function useMe() {
   return useQuery({ queryKey: ["me"], queryFn: () => api.get("/me"), retry: false, staleTime: 30_000 });
-}
-
-export function useCatalog() {
-  return useQuery({ queryKey: ["catalog"], queryFn: () => api.get("/catalog") });
 }
 
 export function useAlerts(filter: AlertFilter, page: number) {
@@ -84,20 +80,17 @@ export function useVersions(id: string, page: number) {
   });
 }
 
-export function usePreview(ask: PreviewAsk) {
+export const judge = ({ engine, definition, result, rule_uuid }: Omit<JudgeAsk, "askedAt">) =>
+  api.post("/rules/judge", { engine, definition, rule_uuid, columns: result.columns, rows: result.rows, more: result.more, data_until: result.data_until });
+
+export function useJudged(ask: JudgeAsk | null) {
   return useQuery({
-    queryKey: ["preview", ask],
-    queryFn: () => api.post("/rules/preview", ask),
+    queryKey: ["judge", ask && [ask.askedAt, ask.engine, ask.definition, ask.rule_uuid]],
+    queryFn: () => judge(ask!),
+    enabled: ask !== null,
     placeholderData: keepPreviousData,
     staleTime: 60_000,
-  });
-}
-
-export function useOptions(metric: string, dimension: string, q: string) {
-  return useQuery({
-    queryKey: ["options", metric, dimension, q],
-    queryFn: () => api.get("/options", { metric, dimension, q }),
-    staleTime: 60_000,
+    gcTime: 10_000,
   });
 }
 
@@ -109,8 +102,8 @@ export function useChannels() {
   return useQuery({ queryKey: ["channels"], queryFn: () => api.get("/channels") });
 }
 
-export function useBots(kind: ChannelKind, q: string) {
-  return useQuery({ queryKey: ["bots", kind, q], queryFn: () => api.get("/bots", { kind, q }), placeholderData: keepPreviousData });
+export function useBots(kind: ChannelKind, q: string, enabled = true) {
+  return useQuery({ queryKey: ["bots", kind, q], queryFn: () => api.get("/bots", { kind, q }), enabled, placeholderData: keepPreviousData });
 }
 
 export function usePeople(q: string) {

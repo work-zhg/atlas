@@ -629,7 +629,7 @@ def test_model_market_proxy_lets_param_styles_through() -> None:
     assert owner_only(entry, "DELETE", "/param-styles/kimi")
 
 
-def test_data_platform_is_registered_after_report() -> None:
+def test_data_platform_is_optional_and_its_pages_can_only_read_and_run() -> None:
     from atlas_opscenter.gateway import Capability, proxy_rule
     from atlas_opscenter.settings import OpsSettings
     from atlas_opscenter.systems import system_registry
@@ -640,10 +640,7 @@ def test_data_platform_is_registered_after_report() -> None:
     assert entry is not None and entry.has(Capability.DATA_PIPELINE)
     assert not registry.with_capability(Capability.DATA_PIPELINE)
     settings.dataplatform_url = "http://dp:8140"
-    codes = [e.code for e in registry.with_capability(Capability.LIFECYCLE)]
-    assert codes.index("dataplatform") > codes.index("report")
-    assert entry.after == ("report", "monitoring")
-    assert registry.order.for_create(["dataplatform", "report"]) == ["report", "dataplatform"]
+    assert "dataplatform" in [e.code for e in registry.with_capability(Capability.LIFECYCLE)]
     assert proxy_rule(entry, "GET", "/pipeline/overview")
     assert proxy_rule(entry, "POST", "/pipeline/runs/x/rerun")
     assert not proxy_rule(entry, "DELETE", "/pipeline/batches/x")
@@ -654,8 +651,8 @@ def test_data_platform_is_registered_after_report() -> None:
     assert "report" in [e.code for e in registry.with_capability(Capability.LIFECYCLE)]
 
 
-def test_monitoring_is_optional_and_only_owners_change_what_it_queries() -> None:
-    from atlas_opscenter.gateway import Capability, owner_only, proxy_rule
+def test_monitoring_is_optional_and_its_pages_do_not_go_through_here() -> None:
+    from atlas_opscenter.gateway import Capability, proxy_rule
     from atlas_opscenter.settings import OpsSettings
     from atlas_opscenter.systems import system_registry
 
@@ -663,30 +660,11 @@ def test_monitoring_is_optional_and_only_owners_change_what_it_queries() -> None
     registry = system_registry(settings)
     entry = registry.get("monitoring")
     assert entry is not None and entry.has(Capability.LIFECYCLE)
-    assert not registry.with_capability(Capability.ALERTING)
     assert "monitoring" not in [e.code for e in registry.with_capability(Capability.LIFECYCLE)]
     settings.monitoring_url = "http://monitoring:8150"
-    opened = registry.order.for_create(["dataplatform", "monitoring", "report"])
-    assert opened == ["report", "monitoring", "dataplatform"], "数据平台要往它们两个那里登记账号"
-    assert [e.code for e in registry.with_capability(Capability.ALERTING)] == ["monitoring"]
-
-    on_duty = [
-        ("GET", "/monitoring/configs"),
-        ("GET", "/monitoring/business/usage"),
-        ("POST", "/monitoring/alerts/silence"),
-        ("POST", "/monitoring/messages/x/retry"),
-    ]
-    owners = [
-        ("POST", "/monitoring/configs"),
-        ("PUT", "/monitoring/configs/x"),
-        ("POST", "/monitoring/configs/x/publish"),
-        ("DELETE", "/monitoring/channels/x"),
-        ("POST", "/monitoring/preview"),
-        ("POST", "/monitoring/check"),
-    ]
-    for method, path in on_duty + owners:
-        assert proxy_rule(entry, method, path), path
-        assert owner_only(entry, method, path) == ((method, path) in owners), path
+    assert "monitoring" in [e.code for e in registry.with_capability(Capability.LIFECYCLE)]
+    for method, path in [("GET", "/monitoring/configs"), ("POST", "/monitoring/alerts/silence")]:
+        assert not proxy_rule(entry, method, path), path
 
 
 def test_log_query_is_read_only() -> None:

@@ -97,9 +97,6 @@ sites:
   dataplatform-ops-web:
     path: dataplatform/ops-web
     env: {NEXT_PUBLIC_BASE_PATH: /dataplatform-ops-ui, NEXT_PUBLIC_API_BASE: /opscenter}
-  monitoring-ops-web:
-    path: monitoring/ops-web
-    env: {NEXT_PUBLIC_BASE_PATH: /monitoring-ops-ui, NEXT_PUBLIC_API_BASE: /opscenter}
   logquery-ops-web:
     path: logquery/ops-web
     env: {NEXT_PUBLIC_BASE_PATH: /logquery-ops-ui, NEXT_PUBLIC_API_BASE: /opscenter}

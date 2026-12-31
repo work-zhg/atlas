@@ -35,6 +35,8 @@
   "dataType.new": "新建数据编码",
   "dataType.none": "暂无数据编码",
   "dataType.one": "数据编码",
+  "dataType.readers": "允许来查权限的应用",
+  "dataType.readersHint": "这些应用能查谁有权限；登记和修改仍然只有本应用能做",
   "dataType.usedByPlatform": "平台自带的应用在用，不能删",
   "field.code": "编码",
   "field.created": "已新建",
@@ -81,6 +83,7 @@
   "role.confirmNotAdmin": "取消「{name}」的企业管理员角色？",
   "role.deleteEffect": "将同时删除各企业的 {grants} 条授权和 {positions} 个岗位的默认角色，且不可恢复。",
   "role.edit": "编辑角色",
+  "role.everyOrg": "每家企业",
   "role.menus": "菜单权限",
   "role.new": "新建角色",
   "role.noMenus": "暂无按角色控制的菜单",
@@ -91,5 +94,8 @@
   "role.saved": "已保存，对所有企业生效",
   "role.setAdmin": "设为企业管理员角色",
   "role.systemFixed": "系统内置角色不可修改",
-  "role.unsetAdmin": "取消企业管理员角色"
+  "role.systemOnly": "只给平台企业",
+  "role.systemOnlyHint": "别的企业看不到，也分配不了",
+  "role.unsetAdmin": "取消企业管理员角色",
+  "role.whoCanAssign": "谁能分配"
 }

@@ -79,7 +79,6 @@ READS: dict[str, tuple[str, ...]] = {
         "monitoring/skill/package",
     ),
     "report/services/report/tests": (
-        "deploy/local/observability/base-rules.yaml",
         "deploy/server/mcp-report-dashboards.yaml",
         "report/skill/package",
         "report/testdata",

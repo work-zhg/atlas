@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import io
 from typing import Any
+from uuid import UUID
 
+from atlas_tenancy import TenantScope
 from conftest import Env
 from fake_dw import FakeWarehouse
+from fakes import TENANT
 from openpyxl import load_workbook
 
 
@@ -12,17 +15,6 @@ async def _board(env: Env) -> dict[str, Any]:
     conn = await env.add_dw()
     sales = await env.add_dataset(conn["conn_uuid"], name="销售月汇总", visibility="public")
     hr = await env.add_dataset(conn["conn_uuid"], table="dws_hr_cost_m", name="人力成本")
-    r = await env.http.post(
-        f"/v1/datasets/{sales['dataset_uuid']}/metrics",
-        json={
-            "name": "毛利率",
-            "data_type": "percent",
-            "expr": "SUM([毛利]) / SUM([销售额])",
-            "version": sales["version"],
-        },
-        headers=env.as_(env.lina),
-    )
-    sales = r.json()
     d = (
         await env.http.post("/v1/dashboards", json={"name": "经营看板"}, headers=env.as_(env.lina))
     ).json()
@@ -163,90 +155,35 @@ async def test_draft_preview_and_skipped_filters(env: Env) -> None:
     assert {r[0] for r in out["result"]["rows"]} == {"研发中心", "销售部"}
 
 
-async def test_field_changed_does_not_query(env: Env, dw: FakeWarehouse) -> None:
-    s = await _board(env)
-    sales = s["sales"]
+async def test_a_column_that_is_gone_says_which_one(env: Env, dw: FakeWarehouse) -> None:
+    sales = (await _board(env))["sales"]
     dw.tables["dws_sales_m"].rename_column("amount", "amount_tax")
-    out = await _q(
-        env,
-        env.lina,
-        query={"dataset": sales["dataset_uuid"], "metrics": [env.metric(sales, "销售额")]},
-    )
+    out = await env.ask(env.lina, sales, "销售额")
     assert out["failure"]["code"] == "FIELD_CHANGED"
-    assert "销售额" in out["failure"]["message"]
-    detail = (
-        await env.http.get(f"/v1/datasets/{sales['dataset_uuid']}", headers=env.as_(env.lina))
-    ).json()
-    assert detail["schema"]["missing"] == ["amount"]
-    out = await _q(
-        env,
-        env.lina,
-        query={"dataset": sales["dataset_uuid"], "metrics": [env.metric(sales, "订单数")]},
-    )
-    assert out["ok"] is True
+    assert out["failure"]["details"]["fields"] == ["amount"]
+    assert "数据集的查询有误" in out["failure"]["message"]
 
 
-async def test_trial_and_values_and_preview(env: Env) -> None:
-    s = await _board(env)
-    sales = s["sales"]
-    r = await env.http.post(
-        "/v1/query/trial",
-        json={
-            "dataset": sales["dataset_uuid"],
-            "expr": "SUM([毛利]) / SUM([销售额])",
-            "by": "region",
-        },
-        headers=env.as_(env.lina),
-    )
-    out = r.json()
-    assert out["ok"], out
-    assert abs(out["value"] - 0.3) < 1e-6
-    assert out["suggested_type"] == "percent"
-    assert {g[0] for g in out["groups"]} == {"华东", "华南"}
-    r = await env.http.post(
-        "/v1/query/trial",
-        json={"dataset": sales["dataset_uuid"], "expr": "SUM([大区])"},
-        headers=env.as_(env.lina),
-    )
-    assert r.json()["ok"] is False and "不是数值" in r.json()["error"]
-    r = await env.http.post(
-        "/v1/query/values",
-        json={"dataset": sales["dataset_uuid"], "field": "channel"},
-        headers=env.as_(env.wang),
-    )
-    assert sorted(r.json()["values"]) == ["电商", "直销"]
-    r = await env.http.post(
-        "/v1/query/preview", json={"dataset": sales["dataset_uuid"]}, headers=env.as_(env.wang)
-    )
-    assert r.json()["ok"] and len(r.json()["rows"]) == 50
-    assert r.json()["rows"][0][0] == "2026-11-01"
+async def test_values_of_a_dimension(env: Env) -> None:
+    sales = (await _board(env))["sales"]
+    body = {"dataset": sales["dataset_uuid"], "field": "channel"}
+    out = await env.call(env.wang, "POST", "/query/values", body)
+    assert sorted(out["values"]) == ["电商", "直销"]
+    out = await env.call(env.wang, "POST", "/query/values", {**body, "q": "电"})
+    assert out["values"] == ["电商"]
 
 
 async def test_ordered_dimension(env: Env) -> None:
     conn = await env.add_dw()
     ds = await env.add_dataset(conn["conn_uuid"], table="ads_lead_funnel_m", visibility="public")
-    fields = [
-        {
-            "code": f["code"],
-            "label": f["label"],
-            "kind": f["kind"],
-            "hidden": f["code"] == "stage_no",
-            "order_by": "stage_no" if f["code"] == "stage" else None,
-        }
-        for f in ds["fields"]
-    ]
-    r = await env.http.put(
-        f"/v1/datasets/{ds['dataset_uuid']}",
-        json={
-            "name": ds["name"],
-            "time_field": "stat_month",
-            "time_grain": "month",
-            "fields": fields,
-            "version": ds["version"],
-        },
-        headers=env.as_(env.lina),
-    )
-    ds = r.json()
+    with TenantScope.enter(TENANT):
+        async with env.rp.sessions() as session:
+            row = await env.rp.datasets(session).get(UUID(ds["dataset_uuid"]))
+            row.field("stage").order_by = "stage_no"
+            row.field("stage_no").hidden = True
+            await session.commit()
+    kept = await env.change(ds, env.lina, name="漏斗")
+    assert kept["name"] == "漏斗"
     out = await _q(
         env,
         env.wang,
@@ -278,10 +215,6 @@ async def test_busy_when_slots_full(env: Env) -> None:
         headers=env.as_(env.lina),
     )
     assert r.status_code == 200, r.text
-    from uuid import UUID
-
-    from fakes import TENANT
-
     async with await env.rp.runner._slots.acquire(TENANT, UUID(conn["conn_uuid"]), 1, wait_s=0):
         out = await _q(
             env,
@@ -310,7 +243,8 @@ async def test_export_workbook(env: Env) -> None:
         "渠道",
         "销售额",
     )
-    assert "无数据集「人力成本」的查看权限" in next(wb["人力成本"].iter_rows(values_only=True))[0]
+    told = next(wb["人力成本"].iter_rows(values_only=True))[0]
+    assert "没有数据权限，请联系 李娜 授权" in told
 
 
 async def test_waiting_for_the_source_holds_no_connection_of_our_own(
@@ -324,13 +258,16 @@ async def test_waiting_for_the_source_holds_no_connection_of_our_own(
     board = s["board"]
     out = await _q(env, env.lina, dashboard=board["dashboard_uuid"], chart=_chart(board, "销售额"))
     assert out["ok"] is True
-    sales = s["sales"]["dataset_uuid"]
-    for url, body in (
-        ("/v1/query/trial", {"dataset": sales, "expr": "SUM([销售额])"}),
-        ("/v1/query/preview", {"dataset": sales}),
-    ):
-        r = await env.http.post(url, json=body, headers=env.as_(env.lina))
-        assert r.json()["ok"] is True, r.text
+    sales = s["sales"]
+    assert (await env.call(env.lina, "GET", f"/datasets/{sales['dataset_uuid']}/rows"))["ok"]
+    where = {"origin": "own", "conn_uuid": sales["conn_uuid"], "query": sales["query"]}
+    measured = {
+        "columns": [{"name": "amount", "type": "number"}],
+        "metrics": [{"expr": "SUM(amount)"}],
+    }
+    assert (await env.call(env.lina, "POST", "/datasets/run", where))["rows"]
+    await env.call(env.lina, "POST", "/datasets/measure", where | measured)
+    await env.change(sales, env.lina, name="改过名")
     assert held and set(held) == {0}
 
 

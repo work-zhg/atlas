@@ -31,9 +31,9 @@
 <body>
 <main>
 <svg width="0" height="0" style="position:absolute"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#555"/></marker></defs></svg>
-<h1>数据平台设计：每天把业务数据搬进分析库，对上账，再按企业分开</h1>
-<p class="lead">一句话：<b>数据平台每天凌晨从业务系统的导出视图读走前一天的数据，在 StarRocks 里一层层整理成主题表，检查通过才整天换上去，再给每个企业开一个只读的出口，登记到报表平台。它归平台方管，企业的人只用报表平台。</b></p>
-<p>这一页是 C4 图的总入口，讲各部分怎么配合。业务上的规则和分期见 <a href="../../agent-platform/doc/design/data-platform-design.html" target="_blank" rel="noopener">概要设计 data-platform-design.html</a>；报表平台的图见 <a href="../report/design-report.html" target="_blank" rel="noopener">design-report.html</a>。这里画的是<b>第一期</b>，都已经实现；类名、表名和代码里的一样。</p>
+<h1>数据平台设计：每天把业务数据搬进分析库，对上账，再发布成数据视图</h1>
+<p class="lead">一句话：<b>数据平台每天凌晨从业务系统的导出视图读走前一天的数据，在 StarRocks 里一层层整理成主题表，检查通过才整天换上去，再发布成数据视图。报表平台和监控告警平台用它做看板、配告警。它归平台方管，企业的人看不到它。</b></p>
+<p>这一页是 C4 图的总入口，讲各部分怎么配合。业务上的规则和分期见 <a href="../../agent-platform/doc/design/data-platform-design.html" target="_blank" rel="noopener">概要设计 data-platform-design.html</a>；数据视图和企业隔离的方案见 <a href="../../agent-platform/doc/design/data-views-design.html" target="_blank" rel="noopener">data-views-design.html</a>，几个系统怎么配合见 <a href="../infra-platform/data-views/design-data-views.html" target="_blank" rel="noopener">数据视图与企业隔离</a>。这里画的是<b>第一期</b>，都已经实现；类名、表名和代码里的一样。</p>
 
 <h2>先认识几个词</h2>
 <table>
@@ -45,7 +45,8 @@
   <tr><td>上游</td><td>一个任务要用的数据由谁产出，谁就是它的上游</td><td>「人员同步」是「人 + 部门」的上游</td></tr>
   <tr><td>日期块、临时块</td><td>一张表按天切成一块一块；临时块是写在旁边、读的人看不到的那一块</td><td>先写 12-22 的临时块，检查过了再换掉正式的 12-22</td></tr>
   <tr><td>租约、尝试号</td><td>领走任务时写上「归我，60 秒内有效」，干活时不断续；每领一次，尝试号加一</td><td>甲领走是 1，甲挂了乙领走是 2</td></tr>
-  <tr><td>发布库</td><td>一个企业的出口：一个只有视图的库，加两个只读账号：给报表的、给告警的</td><td>北辰制造的发布库</td></tr>
+  <tr><td>数据视图</td><td>开放给人查的窗口。企业视图所有企业共用，每一行带企业编号；平台视图是各企业的合计，没有人名和部门</td><td>「模型用量日汇总」是企业视图，「各企业用量日汇总」是平台视图</td></tr>
+  <tr><td>视图目录</td><td>和视图放在一起的一张说明表：每个字段叫什么、单位、多久更新一次、数据到几点</td><td>告警和报表直接读它，不用问数据平台</td></tr>
 </table>
 
 <h2>原理 1　指挥和搬数据分开</h2>
@@ -87,12 +88,13 @@
   <text x="683.0" y="275" text-anchor="middle" class="s">维度 → 明细 → 汇总</text>
   <text x="683.0" y="294" text-anchor="middle" class="s">所有企业一起</text>
   <rect x="816" y="226" width="150" height="90" rx="8" class="y"/>
-  <text x="891.0" y="256" text-anchor="middle" class="b">企业发布库</text>
-  <text x="891.0" y="275" text-anchor="middle" class="s">每企业一个</text>
+  <text x="891.0" y="256" text-anchor="middle" class="b">数据视图</text>
+  <text x="891.0" y="275" text-anchor="middle" class="s">所有企业共用</text>
   <text x="891.0" y="294" text-anchor="middle" class="s">只有视图</text>
   <rect x="1004" y="226" width="140" height="90" rx="8" class="g"/>
-  <text x="1074.0" y="266" text-anchor="middle" class="b">报表平台</text>
-  <text x="1074.0" y="284" text-anchor="middle" class="s">画图、授权</text>
+  <text x="1074.0" y="256" text-anchor="middle" class="b">报表平台</text>
+  <text x="1074.0" y="275" text-anchor="middle" class="s">监控告警平台</text>
+  <text x="1074.0" y="294" text-anchor="middle" class="s">看板、告警</text>
   <path class="ln" d="M184 271H216" marker-end="url(#ar)"/>
   <path class="ln" d="M362 271H394" marker-end="url(#ar)"/>
   <path class="ln" d="M550 271H582" marker-end="url(#ar)"/>
@@ -154,7 +156,7 @@
   <path class="ln" d="M250 323L614 274" marker-end="url(#ar)"/>
   <path class="ln" d="M250 383L640 298" marker-end="url(#ar)"/>
   <path class="ln" d="M830 262H904" marker-end="url(#ar)"/>
-  <text x="1015" y="330" text-anchor="middle" class="s">明细、汇总都发布给企业</text>
+  <text x="1015" y="330" text-anchor="middle" class="s">明细、汇总都发布成视图</text>
   <text x="1015" y="348" text-anchor="middle" class="s">维度和原始不发布</text>
 </svg>
 </div>
@@ -285,7 +287,7 @@
   <path class="ln" d="M850 52H884" marker-end="url(#ar)"/>
   <rect x="600" y="140" width="250" height="60" rx="8" class="o"/>
   <text x="725.0" y="164" text-anchor="middle" class="b">对不上：丢掉临时块</text>
-  <text x="725.0" y="184" text-anchor="middle" class="s">发布库还是上一版；下游都不跑；报警</text>
+  <text x="725.0" y="184" text-anchor="middle" class="s">视图里还是上一版；下游都不跑；报警</text>
   <path class="lr" d="M725 84V134" marker-end="url(#ar)"/>
   <rect x="890" y="140" width="250" height="60" rx="8" class="g"/>
   <text x="1015.0" y="164" text-anchor="middle" class="b">更新「数据更新情况」</text>
@@ -318,75 +320,76 @@
 </div>
 <p class="cap">图 6　旧的那个就算活过来，拿着过期的尝试号，也换不上去。同步任务更省：Pod 还在跑，乙就接着等它。</p>
 
-<h2>原理 7　中间混着算，出口分开</h2>
-<p>所有企业的数据在原始层、加工层放在一起，只算一遍。到发布库才分开：每个企业一个库，视图里写死自己的企业编号；每个企业两个只读账号，一个登记到报表平台、一个登记到监控告警，都只有自己那个库的权限。</p>
-<p>中间这段最怕关联写错：漏掉一个企业编号，就可能把乙的人名带进甲的数据，后面的视图拦不住。所以平台解析每个加工 SQL，关联和分组里没带企业编号的直接不收。</p>
+<h2>原理 7　中间混着算，查的时候再分开</h2>
+<p>所有企业的数据在原始层、加工层放在一起，只算一遍，发布出来的视图也是所有企业共用一张，每一行带企业编号。企业再多，也只有两个视图库、两个只读账号。</p>
+<p>分开这一步放在查的时候：报表和告警执行任何一条 SQL 之前，由查询组件换成「只有本企业的行」，见 <a href="../infra-platform/data-views/design-data-views.html" target="_blank" rel="noopener">数据视图与企业隔离</a>。数据平台只管一件事：发布出去的每一行都写对了是哪家的。</p>
+<p>中间这段最怕关联写错：漏掉一个企业编号，就可能把乙的人名带进甲的数据，后面拦不住。所以平台解析每个加工 SQL，关联和分组里没带企业编号的直接不收。</p>
 <div class="fig">
 <svg viewBox="0 0 1180 250" width="100%" role="img" aria-label="从业务库到看图，每一段靠什么分企业">
   <rect x="20" y="54" width="270" height="120" rx="8" class="o"/>
-  <text x="155.0" y="80" text-anchor="middle" class="b">原始、加工</text>
-  <text x="155.0" y="99" text-anchor="middle" class="s">所有企业混在一起</text>
-  <text x="155.0" y="118" text-anchor="middle" class="s">每行必须有企业编号，</text>
+  <text x="155.0" y="83" text-anchor="middle" class="b">原始、加工</text>
+  <text x="155.0" y="101" text-anchor="middle" class="s">所有企业混在一起</text>
+  <text x="155.0" y="119" text-anchor="middle" class="s">每行必须有企业编号，</text>
   <text x="155.0" y="137" text-anchor="middle" class="s">没有就不许发布</text>
-  <text x="155.0" y="156" text-anchor="middle" class="s">每个关联都带企业编号</text>
+  <text x="155.0" y="155" text-anchor="middle" class="s">每个关联都带企业编号</text>
   <rect x="310" y="54" width="270" height="120" rx="8" class="y"/>
-  <text x="445.0" y="90" text-anchor="middle" class="b">发布库</text>
-  <text x="445.0" y="108" text-anchor="middle" class="s">每企业一个</text>
-  <text x="445.0" y="128" text-anchor="middle" class="s">视图里写死</text>
-  <text x="445.0" y="146" text-anchor="middle" class="s">企业 = 甲</text>
+  <text x="445.0" y="92" text-anchor="middle" class="b">企业视图</text>
+  <text x="445.0" y="110" text-anchor="middle" class="s">所有企业共用一张</text>
+  <text x="445.0" y="128" text-anchor="middle" class="s">每一行带企业编号</text>
+  <text x="445.0" y="146" text-anchor="middle" class="s">没有这一列就不许发布</text>
   <rect x="600" y="54" width="270" height="120" rx="8" class="y"/>
-  <text x="735.0" y="90" text-anchor="middle" class="b">只读账号</text>
-  <text x="735.0" y="108" text-anchor="middle" class="s">每企业一个</text>
-  <text x="735.0" y="128" text-anchor="middle" class="s">只有自己那个库的权限</text>
-  <text x="735.0" y="146" text-anchor="middle" class="s">由 StarRocks 拦</text>
+  <text x="735.0" y="92" text-anchor="middle" class="b">两个只读账号</text>
+  <text x="735.0" y="110" text-anchor="middle" class="s">一个给报表、一个给告警</text>
+  <text x="735.0" y="128" text-anchor="middle" class="s">只读得到两个视图库</text>
+  <text x="735.0" y="146" text-anchor="middle" class="s">读不到原始和加工</text>
   <rect x="890" y="54" width="270" height="120" rx="8" class="g"/>
-  <text x="1025.0" y="90" text-anchor="middle" class="b">报表平台</text>
-  <text x="1025.0" y="108" text-anchor="middle" class="s">按企业、按人</text>
-  <text x="1025.0" y="128" text-anchor="middle" class="s">连接、数据集按企业过滤</text>
-  <text x="1025.0" y="146" text-anchor="middle" class="s">私有数据集要授权</text>
+  <text x="1025.0" y="92" text-anchor="middle" class="b">查询组件</text>
+  <text x="1025.0" y="110" text-anchor="middle" class="s">报表和告警各装一份</text>
+  <text x="1025.0" y="128" text-anchor="middle" class="s">执行前加上企业条件</text>
+  <text x="1025.0" y="146" text-anchor="middle" class="s">另一段代码再复核一遍</text>
   <path class="ln" d="M290 114H306" marker-end="url(#ar)"/>
   <path class="ln" d="M580 114H596" marker-end="url(#ar)"/>
   <path class="ln" d="M870 114H886" marker-end="url(#ar)"/>
   <text x="300" y="34" text-anchor="middle" class="h">数据平台的防线</text>
-  <text x="1025" y="34" text-anchor="middle" class="h">报表平台的防线</text>
-  <path class="ld" d="M875 20V200"/>
-  <text x="590" y="216" text-anchor="middle" class="s">中间混着算（只算一遍），出口分开。报表平台填错了库名，账号仍然读不到别家的库。</text>
+  <text x="1025" y="34" text-anchor="middle" class="h">报表、告警的防线</text>
+  <path class="ld" d="M880 20V200"/>
+  <text x="590" y="216" text-anchor="middle" class="s">账号读得到所有企业的行，所以右边那一段错了，后面没有人拦。它因此写成两段：一段加条件，一段复核。</text>
 </svg>
 </div>
-<p class="cap">图 7　两个平台各有防线。有一种错只能靠报表平台自己挡：把别家的整条连接（连同账号）拿来用。它的连接按企业自动过滤，就是防这个。</p>
+<p class="cap">图 7　以前每家企业一个库、一个账号，越界时由分析库自己拒绝。现在换成共用一张，多出来的风险由复核那一段兜住。</p>
 
-<h2>原理 8　连接由平台登记，企业不填地址</h2>
-<p>开通企业时，数据平台生成账号密码，调报表平台的「登记连接」接口交过去，自己不留。企业的报表管理员进报表平台，就能看到这个分析库，直接建数据集。报表平台那一侧怎么收下、怎么不让企业看到地址，见 <a href="../report/dynamic/dynamic-provided-connection.html" target="_blank" rel="noopener">平台登记一个连接</a>。</p>
-<p>为什么不让企业自己填：那样报表平台就得放行 StarRocks 的内网地址，而放行对所有企业生效。自助注册已经开放，外面的人注册一个企业，就能拿这个地址去试默认的空密码、猜别家的账号。</p>
+<h2>原理 8　发布一张新视图，两边不用改代码</h2>
+<p>有哪些视图、每个字段叫什么、数据到几点，都写在分析库里，和数据放在一起。报表和告警直接读，不调数据平台；数据平台停了，已经发布的照常能查。</p>
+<p>谁能看在用户中心授权。发布以后，数据平台给每家企业登记一条，Owner 是这家的超级管理员，由他再授给别人；开通新企业时把已有的企业视图补登记一遍。没登记成的每 5 分钟再试，没补上之前没有人有权限，不会多看到什么。</p>
 <div class="fig">
-<svg viewBox="0 0 1180 220" width="100%" role="img" aria-label="报表平台里的两种连接">
-  <rect x="20" y="20" width="540" height="180" rx="8" class="f"/>
-  <rect x="620" y="20" width="540" height="180" rx="8" class="f"/>
-  <text x="290" y="46" text-anchor="middle" class="b">平台提供的连接</text>
-  <text x="890" y="46" text-anchor="middle" class="b">企业自己添加的连接</text>
-  <rect x="40" y="70" width="150" height="50" rx="8" class="k"/>
-  <text x="115.0" y="90" text-anchor="middle" class="b">数据平台</text>
-  <text x="115.0" y="108" text-anchor="middle" class="s">开通时登记</text>
-  <rect x="240" y="70" width="130" height="50" rx="8" class="k"/>
-  <text x="305.0" y="99" text-anchor="middle" class="b">报表平台</text>
-  <rect x="420" y="70" width="120" height="50" rx="8" class="y"/>
-  <text x="480.0" y="99" text-anchor="middle" class="b">企业发布库</text>
-  <path class="ln" d="M190 95H234" marker-end="url(#ar)"/>
-  <path class="ln" d="M370 95H414" marker-end="url(#ar)"/>
-  <text x="290" y="150" text-anchor="middle" class="s">企业看不到地址和密码，改不了；只有它能连平台内网</text>
-  <rect x="640" y="70" width="150" height="50" rx="8" class="g"/>
-  <text x="715.0" y="90" text-anchor="middle" class="b">企业管理员</text>
-  <text x="715.0" y="108" text-anchor="middle" class="s">自己填</text>
-  <rect x="840" y="70" width="130" height="50" rx="8" class="k"/>
-  <text x="905.0" y="99" text-anchor="middle" class="b">报表平台</text>
-  <rect x="1020" y="70" width="120" height="50" rx="8" class="g"/>
-  <text x="1080.0" y="99" text-anchor="middle" class="b">企业自己的库</text>
-  <path class="ln" d="M790 95H834" marker-end="url(#ar)"/>
-  <path class="ln" d="M970 95H1014" marker-end="url(#ar)"/>
-  <text x="890" y="150" text-anchor="middle" class="s">地址落在平台内网的，一律拒绝，不开例外</text>
+<svg viewBox="0 0 1180 230" width="100%" role="img" aria-label="新视图怎么到人手里">
+  <rect x="20" y="30" width="190" height="80" rx="8" class="k"/>
+  <text x="115.0" y="66" text-anchor="middle" class="b">数据平台</text>
+  <text x="115.0" y="84" text-anchor="middle" class="s">发布视图，写进目录</text>
+  <rect x="330" y="30" width="200" height="80" rx="8" class="y"/>
+  <text x="430.0" y="66" text-anchor="middle" class="b">分析库</text>
+  <text x="430.0" y="84" text-anchor="middle" class="s">视图和目录放在一起</text>
+  <rect x="650" y="30" width="220" height="80" rx="8" class="k"/>
+  <text x="760.0" y="66" text-anchor="middle" class="b">报表、告警</text>
+  <text x="760.0" y="84" text-anchor="middle" class="s">1 分钟内自己看到</text>
+  <rect x="980" y="30" width="180" height="80" rx="8" class="g"/>
+  <text x="1070.0" y="66" text-anchor="middle" class="b">建看板、配告警</text>
+  <text x="1070.0" y="84" text-anchor="middle" class="s">有权限的人</text>
+  <rect x="330" y="140" width="200" height="70" rx="8" class="g"/>
+  <text x="430.0" y="171" text-anchor="middle" class="b">用户中心</text>
+  <text x="430.0" y="189" text-anchor="middle" class="s">每家企业一条，可以授权</text>
+  <path class="ln" d="M210 70H324" marker-end="url(#ar)"/>
+  <text x="267" y="62" text-anchor="middle" class="s">发布</text>
+  <path class="ln" d="M650 70H536" marker-end="url(#ar)"/>
+  <text x="593" y="62" text-anchor="middle" class="s">读目录</text>
+  <path class="ln" d="M980 70H876" marker-end="url(#ar)"/>
+  <path class="ln" d="M115 110V175H324" marker-end="url(#ar)"/>
+  <text x="224" y="167" text-anchor="middle" class="s">登记，Owner 是超级管理员</text>
+  <path class="ln" d="M760 110V175H536" marker-end="url(#ar)"/>
+  <text x="650" y="167" text-anchor="middle" class="s">这个人能用哪些</text>
 </svg>
 </div>
-<p class="cap">图 8　不用为了连 StarRocks 给所有企业放行内网地址。</p>
+<p class="cap">图 8　平台视图只登记给平台企业，别的企业连名字都看不到。</p>
 
 <h2>画图时补的</h2>
 <p>概要设计没写到这么细，下面这些是画图时定的，待确认。</p>
@@ -398,20 +401,19 @@
   <tr><td>租约 60 秒、20 秒一续；尝试号防止两个执行器都换表</td><td>挂了 1 分钟内有人接手；活过来的旧执行器换不上去</td><td><a href="dynamic/dynamic-takeover.html" target="_blank" rel="noopener">接手</a></td></tr>
   <tr><td>先记 Pod 名和语句标签，再起 Pod、发 SQL</td><td>反过来，中间挂了就没人知道有它</td><td><a href="code-runs.html" target="_blank" rel="noopener">任务运行</a></td></tr>
   <tr><td>连不上时隔 1、5、15 分钟重试；账号不对、少了列、检查不过，不重试</td><td>后几种重试也没用，早点让人看到</td><td><a href="code-runs.html" target="_blank" rel="noopener">任务运行</a></td></tr>
-  <tr><td>表由同步、加工账号自己建；管理账号只在开通和关闭企业时用</td><td>每天的运行里不出现能建账号的权限</td><td><a href="code-warehouse.html" target="_blank" rel="noopener">分析库访问</a></td></tr>
+  <tr><td>表由同步、加工账号自己建；管理账号只用来发布视图、按企业删行</td><td>每天的运行里不出现能建账号的权限</td><td><a href="code-warehouse.html" target="_blank" rel="noopener">分析库访问</a></td></tr>
   <tr><td>表里按企业编号排序，分桶交给 StarRocks</td><td>查一个企业时跳过别家的行；大企业不会撑大某一个桶</td><td><a href="code-warehouse.html" target="_blank" rel="noopener">分析库访问</a></td></tr>
-  <tr><td>企业账号的密码不留，要换就重新生成再登记</td><td>只有报表平台要用，多存一处多一处泄露</td><td><a href="code-outlet.html" target="_blank" rel="noopener">企业发布库</a></td></tr>
-  <tr><td>登记连接用单独一把密钥签名，只能登记、撤销</td><td>运营中心那把密钥能删企业、改参数，不借来用</td><td><a href="../report/code-ops.html" target="_blank" rel="noopener">报表平台 · 运营接口</a></td></tr>
-  <tr><td>运营中心里排在报表平台后面</td><td>开通时先有报表平台再登记连接；关闭时反过来，先撤连接</td><td><a href="../opscenter/code-gateway.html" target="_blank" rel="noopener">运营中心 · 系统接入</a></td></tr>
-  <tr><td>关闭企业先撤权限，再分批删行</td><td>撤权限是一瞬间，删几个月的数据要好几分钟</td><td><a href="dynamic/dynamic-tenant-close.html" target="_blank" rel="noopener">关闭企业</a></td></tr>
+  <tr><td>两个只读账号的密码部署时给，数据平台不存、不登记</td><td>只有报表和告警要用，多存一处多一处泄露</td><td><a href="code-warehouse.html" target="_blank" rel="noopener">分析库访问</a></td></tr>
+  <tr><td>关闭企业时，先把它的数并进「已关闭的企业」再删行</td><td>平台看到的总数不变，也查不出是哪一家</td><td><a href="code-views.html" target="_blank" rel="noopener">数据视图</a></td></tr>
+  <tr><td>关闭的企业记一份名单，同步时按名单滤掉</td><td>业务系统那边可能还没删干净，不滤就会又搬回来</td><td><a href="dynamic/dynamic-tenant-close.html" target="_blank" rel="noopener">关闭企业</a></td></tr>
 </table>
 
 <h2>还没验证、还没定的</h2>
 <table>
   <tr><th>事情</th><th>现在的情况</th></tr>
-  <tr><td>只给视图权限，能不能查到数据又读不到总表</td><td>官方文档同一页里两种说法矛盾。整套企业隔离靠它，写代码前必须在真的 StarRocks 上试</td></tr>
+  <tr><td>只给视图库的权限，能不能查到数据又读不到加工表</td><td>官方文档同一页里两种说法矛盾，要在真的 StarRocks 上试。加企业条件不靠它，但读不到加工表靠它</td></tr>
   <tr><td>SeaTunnel 直接写临时块</td><td>源码里看得到支持，没跑过</td></tr>
-  <tr><td>报表平台连 StarRocks</td><td>报表平台现在只支持 PostgreSQL 和 Doris，要新写一套；视图上的字段说明能不能读出来，没试过</td></tr>
+  <tr><td>改写出来的 SQL</td><td>用解析器和大量写法核对过，还没在真的 StarRocks 上跑过</td></tr>
   <tr><td>通知发到哪</td><td>平台现在没有邮件或群机器人的通道，图上写的是「渠道待定」</td></tr>
   <tr><td>日本服务器放不放得下</td><td>4 核 15G，可用约 8G，磁盘用了 73%，只够验证</td></tr>
 </table>
@@ -420,9 +422,9 @@
 <h3>系统、容器与组件</h3>
 <table>
   <tr><th>图</th><th>看什么</th></tr>
-  <tr><td><a href="system-context.html" target="_blank" rel="noopener">系统上下文</a></td><td>数据平台和业务系统、运营中心、报表平台、KMS 的关系</td></tr>
-  <tr><td><a href="container.html" target="_blank" rel="noopener">容器</a></td><td>服务、执行器、同步 Pod、元数据库、StarRocks 里的三类库</td></tr>
-  <tr><td><a href="component-server.html" target="_blank" rel="noopener">数据平台服务 · 组件</a></td><td>两个接口；目录、调度、企业发布库</td></tr>
+  <tr><td><a href="system-context.html" target="_blank" rel="noopener">系统上下文</a></td><td>数据平台和业务系统、运营中心、用户中心、报表和告警的关系</td></tr>
+  <tr><td><a href="container.html" target="_blank" rel="noopener">容器</a></td><td>服务、执行器、同步 Pod、元数据库、StarRocks 里的四个库</td></tr>
+  <tr><td><a href="component-server.html" target="_blank" rel="noopener">数据平台服务 · 组件</a></td><td>两个接口；目录、调度、数据视图</td></tr>
   <tr><td><a href="component-worker.html" target="_blank" rel="noopener">执行器 · 组件</a></td><td>执行循环；同步、加工；检查与发布</td></tr>
 </table>
 <h3>代码图（按领域，带对外能力、设计决策、表结构）</h3>
@@ -434,7 +436,7 @@
   <tr><td><a href="code-runs.html" target="_blank" rel="noopener">任务运行</a></td><td>状态、租约、尝试号、重试</td></tr>
   <tr><td><a href="code-execution.html" target="_blank" rel="noopener">执行</a></td><td>执行循环、同步、加工、接手</td></tr>
   <tr><td><a href="code-release.html" target="_blank" rel="noopener">检查与发布</a></td><td>临时块、六项检查、换上、更新情况、清理</td></tr>
-  <tr><td><a href="code-outlet.html" target="_blank" rel="noopener">企业发布库</a></td><td>库、视图、账号、登记连接、关闭企业</td></tr>
+  <tr><td><a href="code-views.html" target="_blank" rel="noopener">数据视图</a></td><td>发布前检查什么、视图目录、登记给每家企业、关闭企业</td></tr>
   <tr><td><a href="code-warehouse.html" target="_blank" rel="noopener">分析库访问</a></td><td>三个账号、表怎么摆、资源组</td></tr>
 </table>
 <h3>时序图</h3>
@@ -444,9 +446,9 @@
   <tr><td><a href="dynamic/dynamic-sync-run.html" target="_blank" rel="noopener">同步一天的调用记录</a></td><td>原理 1、5：从业务库到原始库，17 步</td></tr>
   <tr><td><a href="dynamic/dynamic-transform-publish.html" target="_blank" rel="noopener">加工调用明细并发布</a></td><td>原理 3、5：带完整的加工 SQL</td></tr>
   <tr><td><a href="dynamic/dynamic-takeover.html" target="_blank" rel="noopener">执行器挂了，别人接手</a></td><td>原理 6</td></tr>
-  <tr><td><a href="dynamic/dynamic-tenant-open.html" target="_blank" rel="noopener">开通一个企业</a></td><td>原理 7、8：带建视图的 SQL</td></tr>
-  <tr><td><a href="dynamic/dynamic-tenant-close.html" target="_blank" rel="noopener">关闭一个企业</a></td><td>先撤权限，再删数据</td></tr>
-  <tr><td><a href="dynamic/dynamic-read-report.html" target="_blank" rel="noopener">企业的人打开报表</a></td><td>原理 7：两个平台合起来的三道隔离</td></tr>
+  <tr><td><a href="dynamic/dynamic-publish-view.html" target="_blank" rel="noopener">发布一张新视图，给每家企业登记</a></td><td>原理 8：告警和报表怎么发现它，谁先有权限</td></tr>
+  <tr><td><a href="dynamic/dynamic-tenant-open.html" target="_blank" rel="noopener">开通一个企业</a></td><td>原理 8：只登记视图，分析库里什么都不用建</td></tr>
+  <tr><td><a href="dynamic/dynamic-tenant-close.html" target="_blank" rel="noopener">关闭一个企业</a></td><td>先记名单，合计留下，再删行</td></tr>
 </table>
 </main>
 </body>

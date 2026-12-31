@@ -17,6 +17,7 @@ from world import D, World
 
 SYNCS = {
     "ods_model_call", "ods_api_key", "ods_thread", "ods_agent", "ods_user", "ods_dept",
+    "ods_tenant",
 }  # fmt: skip
 T1 = uuid4()
 
@@ -86,10 +87,10 @@ async def test_downstream_waits_for_every_upstream(world: World) -> None:
     st = await world.statuses()
     assert st["ods_dept"] is RunStatus.FAILED
     assert st["dim_user"] is RunStatus.WAITING, "部门没好，人员维度不能拿昨天的部门去拼"
-    assert {st["dim_agent"], st["dim_thread"]} == {RunStatus.QUEUED}
+    assert {st["dim_agent"], st["dim_tenant"], st["dim_thread"]} == {RunStatus.QUEUED}
     batches, _ = await s.batches(kind=None, offset=0, limit=1)
     assert batches[0].status == "running"
-    await _finish(world, "dim_agent", "dim_thread")
+    await _finish(world, "dim_agent", "dim_tenant", "dim_thread")
     await s.advance()
     batches, _ = await s.batches(kind=None, offset=0, limit=1)
     assert batches[0].status == "stuck"
@@ -105,7 +106,8 @@ async def test_downstream_waits_for_every_upstream(world: World) -> None:
     st = await world.statuses()
     assert st["ods_dept"] is RunStatus.QUEUED
     assert st["ods_user"] is RunStatus.SUCCEEDED
-    for codes in (["ods_dept"], ["dim_user"], ["dwd_model_call"], ["dws_model_usage_day"]):
+    for codes in (["ods_dept"], ["dim_user"], ["dwd_model_call"], ["dws_model_usage_day"],
+                  ["dws_tenant_usage_day"]):  # fmt: skip
         await _finish(world, *codes)
         await s.advance()
     batches, _ = await s.batches(kind=None, offset=0, limit=1)
@@ -128,7 +130,7 @@ async def test_duration_counts_from_the_last_rerun(world: World) -> None:
     await s.advance()
     await _finish(world, *SYNCS - {"ods_dept"})
     await s.advance()
-    await _finish(world, "dim_agent", "dim_thread")
+    await _finish(world, "dim_agent", "dim_tenant", "dim_thread")
     await s.advance()
     stuck = await batch()
     assert stuck.finished_at is not None
@@ -200,13 +202,13 @@ async def test_backfill_one_day_at_a_time(world: World) -> None:
     with pytest.raises(Invalid) as missing:
         await s.backfill(plan, now=world.clock(), operator="甲")
     assert set(missing.value.details["tables"]) == {
-        "ods_model_call", "ods_api_key", "dim_user", "dim_agent", "dim_thread",
+        "ods_model_call", "ods_api_key", "dim_user", "dim_agent", "dim_tenant", "dim_thread",
     }  # fmt: skip
     await _release_all(world, first, first + timedelta(days=1), codes={"ods_model_call",
-        "ods_api_key", "dim_user", "dim_agent"})  # fmt: skip
+        "ods_api_key", "dim_user", "dim_agent", "dim_tenant"})  # fmt: skip
     await _release_all(world, D, codes={"dim_thread"})
     backfill, tasks = await s.backfill(plan, now=world.clock(), operator="甲")
-    assert len(tasks) == 2
+    assert len(tasks) == 3
     await s.advance()
     batches, total = await s.batches(kind=BatchKind.BACKFILL, offset=0, limit=10)
     assert (total, batches[0].biz_date, batches[0].priority) == (1, first, 10)
@@ -217,7 +219,9 @@ async def test_backfill_one_day_at_a_time(world: World) -> None:
     await world.dp.queue.give_back(lease)
 
     b = batches[0].batch_uuid
-    assert set(await world.runs(b)) == {"dwd_model_call", "dws_model_usage_day"}
+    assert set(await world.runs(b)) == {
+        "dwd_model_call", "dws_model_usage_day", "dws_tenant_usage_day",
+    }  # fmt: skip
     await _only(world, b)
     await s.advance()
     batches, total = await s.batches(kind=BatchKind.BACKFILL, offset=0, limit=10)
@@ -262,7 +266,7 @@ async def test_cancel_backfill(world: World) -> None:
     await s.cancel(backfill.backfill_uuid)
     await s.advance()
     st = await world.statuses()
-    assert sorted(st.values()) == ["cancelled"] * 5 + ["running"], "正在跑的让它跑完"
+    assert sorted(st.values()) == ["cancelled"] * 6 + ["running"], "正在跑的让它跑完"
     async with world.dp.sessions() as db, db.begin():
         await world.dp.queue.finish(db, leases[0], rows_read=0, rows_written=0)
     await s.advance()
@@ -309,8 +313,10 @@ async def test_recount_ignores_closed_tenants_and_shrinking(world: World) -> Non
 async def test_freshness_moves_only_when_the_whole_topic_is_out(world: World) -> None:
     dp = world.dp
     tables = (await dp.schedule.topic_tables())["model_usage"]
-    assert {t.code for t in tables} == {"dwd_model_call", "dws_model_usage_day"}
-    await _release_all(world, D, codes={"dwd_model_call"})
+    assert {t.code for t in tables} == {
+        "dwd_model_call", "dws_model_usage_day", "dws_tenant_usage_day",
+    }  # fmt: skip
+    await _release_all(world, D, codes={"dwd_model_call", "dws_tenant_usage_day"})
     assert await dp.freshness.refresh(tables) is None
     assert world.warehouse.small == {}
     await _release_all(world, D, codes={"dws_model_usage_day"})

@@ -3,14 +3,12 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlsplit
 from uuid import UUID, uuid5
 
 from atlas_base import SOURCE_LOCALE, localize_all, utcnow
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access import Visibility
-from ..connections import ConnectionDraft, ConnectionService, DbKind, SslMode
 from ..dashboards import BoardFilter, Chart, Dashboard, Status
 from ..dashboards.repository import DashboardRepository
 from ..datasets import (
@@ -18,18 +16,19 @@ from ..datasets import (
     Dataset,
     DatasetField,
     DatasetRepository,
-    DatasetSource,
     FieldKind,
+    Language,
     Metric,
+    Origin,
     TimeGrain,
 )
+from ..db.locks import one_at_a_time
 from ..i18n import t
 from ..query import DimRef, Sort, StructuredQuery
 from .spec import PresetBoard, PresetChart, PresetDataset
 
 __all__ = ["PresetInstaller"]
 
-PROVIDER = "monitoring"
 SYSTEM = "system"
 
 
@@ -45,27 +44,26 @@ class _Ids:
 
 
 class PresetInstaller:
-    def __init__(self, session: AsyncSession, connections: ConnectionService, tenant: UUID) -> None:
+    def __init__(self, session: AsyncSession, tenant: UUID) -> None:
         self._session = session
-        self._connections = connections
         self._datasets = DatasetRepository(session)
         self._dashboards = DashboardRepository(session)
         self._ids = _Ids(tenant)
 
-    async def install(self, prometheus: str, boards: Sequence[PresetBoard]) -> list[str]:
-        conn = await self._connections.register_provided(PROVIDER, _connection(prometheus))
+    async def install(self, boards: Sequence[PresetBoard]) -> list[str]:
+        await one_at_a_time(self._session, "report-presets")
         changed: list[str] = []
         # 逐个：预置的看板和数据集就这几个
         for board in boards:
             # 逐个：同上
             for spec in board.datasets:
-                if await self._dataset(board, spec, conn.conn_uuid):
+                if await self._dataset(board, spec):
                     changed.append(spec.name)
             if await self._board(board):
                 changed.append(board.name)
         return changed
 
-    async def _dataset(self, board: PresetBoard, spec: PresetDataset, conn: UUID) -> bool:
+    async def _dataset(self, board: PresetBoard, spec: PresetDataset) -> bool:
         uid = self._ids.of(board.code, "dataset", spec.code)
         ds = await self._datasets.get(uid)
         if ds is None:
@@ -75,16 +73,11 @@ class PresetInstaller:
                 preset=f"{board.code}/{spec.code}",
                 name=str(t("preset.renamed", name=spec.name) if taken else spec.name),
                 created_by=SYSTEM,
-                schema_snapshot=[],
-                schema_missing=[],
-                schema_added=[],
-                schema_ignored=[],
                 row_version=0,
             )
             ds.fields, ds.metrics = [], []
             self._datasets.add(ds)
-        ds.conn_uuid = conn
-        ds.source, ds.table_name = DatasetSource.PROMQL.value, ""
+        ds.origin, ds.lang = Origin.METRICS.value, Language.PROMQL.value
         ds.description = str(spec.description)
         ds.visibility = Visibility.PUBLIC.value
         ds.time_field, ds.time_grain = TIME_FIELD, TimeGrain.MINUTE.value
@@ -178,17 +171,3 @@ class PresetInstaller:
             root.touch()
             await self._session.flush()
         return changed
-
-
-def _connection(url: str) -> ConnectionDraft:
-    parts = urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise ValueError(t("preset.badAddress", url=url))
-    return ConnectionDraft(
-        name=t("preset.monitoring"),
-        kind=DbKind.PROMETHEUS,
-        host=parts.hostname,
-        port=parts.port,
-        ssl_mode=SslMode.REQUIRE if parts.scheme == "https" else SslMode.DISABLE,
-        description=t("preset.sourceAbout"),
-    )

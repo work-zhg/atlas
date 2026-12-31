@@ -30,17 +30,16 @@ def serve() -> Any:
 
 
 async def _print_rules(settings: MonitoringSettings) -> None:
-    from .release import render
     from .wiring import Monitoring
 
     app = Monitoring.build(settings)
     try:
-        print(render(await app.configs.live()).text, end="")
+        print(await app.releases.text(), end="")
     finally:
         await app.aclose()
 
 
-@service.command("rules", help="打印现在该下发的业务规则文件")
+@service.command("rules", help="打印现在该写给 Prometheus 的规则文件")
 def rules_command(args: argparse.Namespace) -> None:
     asyncio.run(_print_rules(get_settings()))
 

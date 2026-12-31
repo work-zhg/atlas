@@ -41,17 +41,13 @@ PUSH_KEY="$(secret_value atlas-coderepo-push key)"
 put atlas-coderepo-push \
   --from-literal=key="${PUSH_KEY}"
 
-READER_KEY="$(secret_value atlas-report-providers dataplatform)"
-[ -n "$READER_KEY" ] || READER_KEY="$(openssl rand -hex 32)"
-put atlas-report-providers \
-  --from-literal=dataplatform="${READER_KEY}" \
-  --from-literal=provider_keys="{\"dataplatform\":\"${READER_KEY}\"}"
-
-ALERT_KEY="$(secret_value atlas-alert-providers dataplatform)"
-[ -n "$ALERT_KEY" ] || ALERT_KEY="$(openssl rand -hex 32)"
-put atlas-alert-providers \
-  --from-literal=dataplatform="${ALERT_KEY}" \
-  --from-literal=provider_keys="{\"dataplatform\":\"${ALERT_KEY}\"}"
+REPORT_READER="$(secret_value atlas-view-readers report)"
+[ -n "$REPORT_READER" ] || REPORT_READER="$(openssl rand -hex 24)"
+ALERT_READER="$(secret_value atlas-view-readers alert)"
+[ -n "$ALERT_READER" ] || ALERT_READER="$(openssl rand -hex 24)"
+put atlas-view-readers \
+  --from-literal=report="${REPORT_READER}" \
+  --from-literal=alert="${ALERT_READER}"
 
 MODELGW_KEYS="${ATLAS_MODELGW_SECRET_KEYS:-$(secret_value atlas-modelgw-creds secret_keys)}"
 [ -n "$MODELGW_KEYS" ] || MODELGW_KEYS="$(openssl rand -base64 32 | tr '+/' '-_')"

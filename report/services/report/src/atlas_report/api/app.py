@@ -3,51 +3,43 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-import httpx
-from atlas_kmsclient import KmsClient
+from atlas_dataviews.routes import ViewRoutes
 from atlas_lifecycle import Drain
 from atlas_opsapi import OpsGuard, OpsRoutes
-from atlas_redis import RedisClient
 from atlas_servicekit import ServiceParams, install, watch_jobs
 from atlas_tenancy import TenantIsolation
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from ..connections.guard import Resolver
 from ..errors import CATALOG
 from ..ops import ReportTenantLifecycle
 from ..params import Params
 from ..settings import ReportSettings, get_settings
-from ..wiring import Report
-from . import connections, dashboards, datasets, me, outline, provided, query
+from ..wiring import Outside, Report
+from . import connections, dashboards, datasets, me, outline, query
 
 __all__ = ["create_app"]
+
+PRESETS_EVERY_S = 300
 
 
 def create_app(
     *,
     settings: ReportSettings | None = None,
-    uc_transport: httpx.AsyncBaseTransport | None = None,
-    kms: KmsClient | None = None,
-    redis: RedisClient | None = None,
-    resolver: Resolver | None = None,
+    outside: Outside | None = None,
     params: Params | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     drain = Drain()
-    rp = Report.build(
-        settings, uc_transport=uc_transport, kms=kms, redis=redis, resolver=resolver, params=params
-    )
+    rp = Report.build(settings, outside=outside, params=params)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await rp.config.register()
         live = ServiceParams(settings, rp.config)
         await live.start()
-        if settings.schema_check_every_s > 0:
-            rp.jobs.register(
-                rp.schema_job(), scope="instance", every=settings.schema_check_every_s, jitter=60
-            )
+        if rp.metrics.connected:
+            rp.jobs.register(rp.preset_job(), scope="instance", every=PRESETS_EVERY_S, jitter=5)
         rp.jobs.start()
         watch_jobs(rp.jobs)
         try:
@@ -70,8 +62,9 @@ def create_app(
 
     drain.mount(app)
 
-    for module in (me, connections, datasets, dashboards, query, outline, provided):
+    for module in (me, connections, datasets, dashboards, query, outline):
         app.include_router(module.router)
+    app.include_router(ViewRoutes(rp.views, me.ViewReaders(rp), rp.metrics.names).router)
     key = settings.ops_api_key.get_secret_value() if settings.ops_api_key else None
     OpsRoutes.mount(
         app,

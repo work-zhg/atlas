@@ -48,14 +48,10 @@ class Vocabulary:
     def __init__(self, defn: DatasetDef) -> None:
         self.defn = defn
         self.usable = [
-            f
-            for f in defn.fields.values()
-            if f.kind is not FieldKind.NUMBER and not f.hidden and f.code not in defn.missing
+            f for f in defn.fields.values() if f.kind is not FieldKind.NUMBER and not f.hidden
         ]
         self.dims = [f for f in self.usable if f.kind is FieldKind.DIMENSION]
-        self.metrics = [
-            m for m in defn.metrics.values() if m.expr and not defn.missing & {*m.expr.cols}
-        ]
+        self.metrics = [m for m in defn.metrics.values() if m.expr]
         self._labels = Counter(f.label for f in defn.fields.values())
 
     @property

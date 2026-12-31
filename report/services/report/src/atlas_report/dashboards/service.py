@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
-from dataclasses import dataclass
-from datetime import datetime
+from collections.abc import Collection
+from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
@@ -14,12 +13,11 @@ from ..datasets import DatasetDef, DatasetService
 from ..errors import Conflict, Forbidden, Invalid, NotFound
 from ..i18n import t
 from ..naming import PRESETS
-from ..query import Condition, StructuredQuery
+from ..query import Condition, Moments, StructuredQuery
 from .binding import Binding, FilterBinding, SkippedFilter
 from .docs import ChartDoc, DashboardDoc, FilterDoc
 from .model import BoardFilter, Chart, Dashboard, Status
 from .repository import (
-    ChartOn,
     DashboardFilter,
     DashboardRepository,
     DashboardRow,
@@ -29,23 +27,12 @@ from .repository import (
 
 __all__ = [
     "Bound",
-    "ChartUsage",
     "DashboardFilter",
     "DashboardRow",
     "DashboardService",
     "DashboardSummary",
     "DashboardView",
 ]
-
-
-@dataclass(frozen=True)
-class ChartUsage:
-    chart_uuid: UUID
-    title: str
-    dashboard_uuid: UUID
-    dashboard_name: str
-    owner_uid: str
-    status: str
 
 
 @dataclass
@@ -57,16 +44,26 @@ class Bound:
     title: str
 
 
+@dataclass(frozen=True)
+class _Asked:
+    query: StructuredQuery
+    key: str | None = None
+    view: dict[str, Any] = field(default_factory=dict)
+    title: str = ""
+
+
 class DashboardService:
     def __init__(
         self,
         session: AsyncSession,
         datasets: DatasetService,
         access: AccessControl,
+        moments: Moments,
     ) -> None:
         self.repo = DashboardRepository(session)
         self.datasets = datasets
         self.access = access
+        self.moments = moments
 
     async def page(
         self,
@@ -264,42 +261,19 @@ class DashboardService:
             await self.repo.unstar(dashboard_uuid, caller.operator_uid)
 
     async def bind_saved(
-        self,
-        caller: Caller,
-        dashboard_uuid: UUID,
-        chart_uuid: UUID,
-        values: dict[str, Any],
-        now: datetime,
+        self, caller: Caller, dashboard_uuid: UUID, chart_uuid: UUID, values: dict[str, Any]
     ) -> tuple[Bound, DatasetDef | None]:
         d = await self.get(caller, dashboard_uuid)
         chart = d.chart(chart_uuid)
         if chart is None:
             raise NotFound("CHART_NOT_FOUND", t("chart.deleted"))
-        q = StructuredQuery.model_validate(chart.query)
-        title = PRESETS.shown(chart.title, d.preset)
-        return await self._bind(
-            d.filters, q, str(chart_uuid), values, now, chart.view, title, d.preset
-        )
+        return (await self._bound(d.filters, d.preset, values, [_asked(chart, d.preset)]))[0]
 
     async def bind_board(
-        self, d: Dashboard, values: dict[str, Any], now: datetime
+        self, d: Dashboard, values: dict[str, Any]
     ) -> list[tuple[Bound, DatasetDef | None]]:
-        queries = [StructuredQuery.model_validate(c.query) for c in d.charts]
-        defs = await self.datasets.definitions(list({q.dataset for q in queries}))
-        return [
-            self._bound(
-                d.filters,
-                q,
-                str(c.chart_uuid),
-                values,
-                now,
-                c.view,
-                PRESETS.shown(c.title, d.preset),
-                defs.get(q.dataset),
-                d.preset,
-            )
-            for c, q in zip(d.charts, queries, strict=True)
-        ]
+        asked = [_asked(c, d.preset) for c in d.charts]
+        return await self._bound(d.filters, d.preset, values, asked)
 
     async def bind_draft(
         self,
@@ -307,72 +281,34 @@ class DashboardService:
         dashboard_uuid: UUID | None,
         q: StructuredQuery,
         values: dict[str, Any],
-        now: datetime,
         *,
         chart_uuid: UUID | None = None,
     ) -> tuple[Bound, DatasetDef | None]:
         d = await self.get(caller, dashboard_uuid) if dashboard_uuid else None
-        key = str(chart_uuid) if chart_uuid else None
-        return await self._bind(
-            d.filters if d else [], q, key, values, now, {}, "", d.preset if d else None
-        )
+        asked = _Asked(q, str(chart_uuid) if chart_uuid else None)
+        filters, preset = (d.filters, d.preset) if d else ([], None)
+        return (await self._bound(filters, preset, values, [asked]))[0]
 
-    async def _bind(
+    async def _bound(
         self,
         filters: list[BoardFilter],
-        q: StructuredQuery,
-        key: str | None,
-        values: dict[str, Any],
-        now: datetime,
-        view: dict[str, Any],
-        title: str,
         preset: str | None,
-    ) -> tuple[Bound, DatasetDef | None]:
-        defn = await self.datasets.definition(q.dataset)
-        return self._bound(filters, q, key, values, now, view, title, defn, preset)
-
-    @staticmethod
-    def _bound(
-        filters: list[BoardFilter],
-        q: StructuredQuery,
-        key: str | None,
         values: dict[str, Any],
-        now: datetime,
-        view: dict[str, Any],
-        title: str,
-        defn: DatasetDef | None,
-        preset: str | None,
-    ) -> tuple[Bound, DatasetDef | None]:
-        if defn is None:
-            return Bound(q, [], [], view, title), None
-        b: Binding = FilterBinding.bind(filters, values, key, defn, now, preset)
-        return Bound(q, b.conditions, b.skipped, view, title), defn
-
-    async def usage(
-        self,
-        dataset_uuid: UUID,
-        *,
-        metrics: Iterable[UUID],
-        fields: Iterable[str],
-    ) -> list[ChartUsage]:
-        want_metrics = {str(m) for m in metrics}
-        want_fields = set(fields)
-        out = []
-        for row in await self.repo.charts_on(dataset_uuid):
-            q = row.chart.query or {}
-            used_m = {str(m) for m in q.get("metrics") or []}
-            used_f = {x.get("field") for x in q.get("dims") or []} | {
-                x.get("field") for x in q.get("filters") or []
-            }
-            if used_m & want_metrics or used_f & want_fields:
-                out.append(_usage(row))
+        asked: list[_Asked],
+    ) -> list[tuple[Bound, DatasetDef | None]]:
+        defs = await self.datasets.definitions(list({a.query.dataset for a in asked}))
+        at = await self.moments.of(defs.values())
+        out: list[tuple[Bound, DatasetDef | None]] = []
+        for a in asked:
+            defn = defs.get(a.query.dataset)
+            if defn is None:
+                out.append((Bound(a.query, [], [], a.view, a.title), None))
+                continue
+            b: Binding = FilterBinding.bind(
+                filters, values, a.key, defn, at[defn.dataset_uuid], preset
+            )
+            out.append((Bound(a.query, b.conditions, b.skipped, a.view, a.title), defn))
         return out
-
-    async def usage_page(
-        self, dataset_uuid: UUID, *, offset: int, limit: int
-    ) -> tuple[list[ChartUsage], int]:
-        rows = await self.repo.charts_on(dataset_uuid, offset=offset, limit=limit)
-        return [_usage(r) for r in rows], await self.charts_on(dataset_uuid)
 
     async def charts_on(self, dataset_uuid: UUID) -> int:
         return await self.repo.count_charts_on(dataset_uuid)
@@ -440,14 +376,12 @@ def _own(d: Dashboard) -> None:
         raise Forbidden("PRESET_READONLY", t("dashboard.preset", name=d.shown))
 
 
-def _usage(row: ChartOn) -> ChartUsage:
-    return ChartUsage(
-        row.chart.chart_uuid,
-        PRESETS.shown(row.chart.title, row.preset),
-        row.dashboard_uuid,
-        PRESETS.shown(row.dashboard_name, row.preset),
-        row.owner_uid,
-        row.status,
+def _asked(chart: Chart, preset: str | None) -> _Asked:
+    return _Asked(
+        StructuredQuery.model_validate(chart.query),
+        str(chart.chart_uuid),
+        chart.view,
+        PRESETS.shown(chart.title, preset),
     )
 
 

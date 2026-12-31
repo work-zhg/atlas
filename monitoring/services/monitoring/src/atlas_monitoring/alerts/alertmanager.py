@@ -5,61 +5,46 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
+from uuid import UUID
 
 import httpx
-from atlas_base import Versions
 from atlas_servicekit import internal_client
 
 from ..errors import Unavailable
 from ..i18n import t
+from ..rules.table import RESERVED
 
-__all__ = ["AlertmanagerClient", "Incoming", "about", "annotated", "summary_of"]
+__all__ = ["ORIGIN", "AlertmanagerClient", "Incoming"]
 
 logger = logging.getLogger(__name__)
 
-
-_SUFFIXES = {"en-US": "_en"}
-
-
-def annotated(annotations: Mapping[str, Any], name: str, plain: str = "") -> str:
-    words = plain or str(annotations.get(name) or "")
-    others = {
-        locale: str(annotations[name + suffix])
-        for locale, suffix in _SUFFIXES.items()
-        if annotations.get(name + suffix)
-    }
-    return Versions(words, others) if words and others else words
-
-
-def summary_of(annotations: Mapping[str, Any]) -> str:
-    return annotated(annotations, "summary") or annotated(annotations, "description")
-
-
-def about(annotations: Mapping[str, Any]) -> str:
-    return annotated(annotations, "description") or annotated(annotations, "summary")
+ORIGIN = "business"
 
 
 @dataclass(frozen=True)
 class Incoming:
+    rule_uuid: UUID
+    hit: int
     labels: dict[str, str]
-    title: str
-    summary: str
-    firing: bool
     started_at: datetime
     suppressed: bool = False
 
     @classmethod
-    def read(cls, data: Mapping[str, Any], *, firing: bool) -> Incoming:
+    def read(cls, data: Mapping[str, Any]) -> Incoming | None:
+        labels = {str(k): str(v) for k, v in data["labels"].items()}
+        if labels.get("origin") != ORIGIN:
+            return None
+        try:
+            rule_uuid, hit = UUID(labels["rule"]), int(labels["hit"])
+        except (KeyError, ValueError):
+            return None
+        status = data.get("status")
         return cls(
-            labels={str(k): str(v) for k, v in data["labels"].items()},
-            title=annotated(
-                data.get("annotations") or {}, "title", str(data["labels"].get("alertname", ""))
-            ),
-            summary=summary_of(data.get("annotations") or {}),
-            firing=firing,
-            started_at=datetime.fromisoformat(data["startsAt"]),
-            suppressed=isinstance(status := data.get("status"), Mapping)
-            and status.get("state") == "suppressed",
+            rule_uuid,
+            hit,
+            {k: v for k, v in labels.items() if k not in RESERVED},
+            datetime.fromisoformat(data["startsAt"]),
+            isinstance(status, Mapping) and status.get("state") == "suppressed",
         )
 
 
@@ -72,7 +57,7 @@ class AlertmanagerClient:
 
     async def firing(self) -> list[Incoming]:
         found = await self._call("GET", "/api/v2/alerts", params={"active": "true"})
-        return [Incoming.read(a, firing=True) for a in found]
+        return [one for a in found if (one := Incoming.read(a)) is not None]
 
     async def silence(
         self, labels: Mapping[str, str], *, start: datetime, end: datetime, who: str, reason: str

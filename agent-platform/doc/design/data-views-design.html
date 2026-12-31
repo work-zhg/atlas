@@ -73,7 +73,7 @@
 </defs></svg>
 <main>
 <h1>数据视图与企业隔离方案设计</h1>
-<p class="sub">日期：2026-12-31 · 范围：监控告警、报表平台怎么共用分析库里的数据，企业之间、企业和平台之间怎么隔开 · 配套：<a href="data-platform-design.html" target="_blank" rel="noopener">数据平台概要设计</a>、原型<a href="../prototype/business-alerts.html" target="_blank" rel="noopener">监控告警</a>和<a href="../prototype/report-platform.html" target="_blank" rel="noopener">报表平台</a> · 状态：<span class="tag warn">待评审</span></p>
+<p class="sub">日期：2026-12-31 · 范围：监控告警、报表平台怎么共用分析库里的数据，企业之间、企业和平台之间怎么隔开 · 配套：<a href="data-platform-design.html" target="_blank" rel="noopener">数据平台概要设计</a>、原型<a href="../prototype/business-alerts.html" target="_blank" rel="noopener">监控告警</a>和<a href="../prototype/report-platform.html" target="_blank" rel="noopener">报表平台</a>、<a href="../../../c4-model/infra-platform/data-views/design-data-views.html" target="_blank" rel="noopener">C4 图</a> · 状态：<span class="tag warn">代码已写完，还没有部署</span></p>
 
 <p><b>一句话：</b>所有企业的数据放在同一套「数据视图」里，每一行都写着属于哪家企业。企业和平台用同一套页面，照着视图的字段写 SQL 来建告警、做报表。系统执行之前先加上「只看本企业」的条件，所以写得再随意，也只查得到自己的数。</p>
 
@@ -602,13 +602,13 @@ GROUP BY dept_name</pre>
 <h2 id="s7">7. 平台的监控指标和内置规则</h2>
 <p>平台运维除了看业务数据，还要盯平台自己：服务在不在、请求慢不慢、磁盘够不够。这些数存在 Prometheus 里，用 PromQL 来查。PromQL 分不出企业，所以只给「平台告警配置」。规则的写法、触发条件、通知对象和第 6 节一样，多一个「持续几分钟」；每 30 秒算一次，由 Prometheus 来算。</p>
 <h3>内置规则：平台自带，页面上能改</h3>
-<p>装好就有 12 条，比如服务不可用、请求变慢、磁盘使用率偏高。每台机器大小不一样，75% 才叫磁盘偏高还是 60% 就叫，应该由运维在页面上改，不用等一次发布。</p>
+<p>装好就有 13 条，比如服务不可用、请求变慢、磁盘使用率偏高。每台机器大小不一样，75% 才叫磁盘偏高还是 60% 就叫，应该由运维在页面上改，不用等一次发布。</p>
 <div class="fig">
 <svg viewBox="0 0 1080 330" width="100%" style="min-width:860px" role="img" aria-label="内置规则怎么生效，谁坏了还响">
   <rect x="726" y="14" width="350" height="302" rx="10" class="frame"/>
   <rect x="10" y="30" width="190" height="72" rx="8" class="c2"/>
   <text x="105.0" y="62" text-anchor="middle" class="b">部署时的初始值</text>
-  <text x="105.0" y="78" text-anchor="middle" class="s">12 条，只补没有的</text>
+  <text x="105.0" y="78" text-anchor="middle" class="s">13 条，只补没有的</text>
   <rect x="250" y="30" width="190" height="72" rx="8" class="c1"/>
   <text x="345.0" y="62" text-anchor="middle" class="b">监控告警的数据库</text>
   <text x="345.0" y="78" text-anchor="middle" class="s">页面上改的存在这里</text>

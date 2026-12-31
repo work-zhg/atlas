@@ -25,6 +25,7 @@ members = [
     "atlas-connect",
     "atlas-dataexport",
     "atlas-dataplatform",
+    "atlas-dataviews",
     "atlas-devicegw",
     "atlas-devicelink",
     "atlas-doctext",
@@ -448,6 +449,7 @@ dependencies = [
     { name = "atlas-connect" },
     { name = "atlas-dataexport" },
     { name = "atlas-dataplatform" },
+    { name = "atlas-dataviews" },
     { name = "atlas-devicegw" },
     { name = "atlas-devicelink" },
     { name = "atlas-doctext" },
@@ -512,6 +514,7 @@ requires-dist = [
     { name = "atlas-connect", editable = "agent-platform/device/connector" },
     { name = "atlas-dataexport", editable = "infra-platform/libs/dataexport" },
     { name = "atlas-dataplatform", editable = "dataplatform/services/dataplatform" },
+    { name = "atlas-dataviews", editable = "infra-platform/libs/dataviews" },
     { name = "atlas-devicegw", editable = "agent-platform/services/devicegw" },
     { name = "atlas-devicelink", editable = "agent-platform/libs/devicelink" },
     { name = "atlas-doctext", editable = "infra-platform/libs/doctext" },
@@ -863,6 +866,7 @@ dependencies = [
     { name = "atlas-appconfig" },
     { name = "atlas-base" },
     { name = "atlas-dataexport" },
+    { name = "atlas-dataviews" },
     { name = "atlas-jobs" },
     { name = "atlas-kmsclient" },
     { name = "atlas-kube" },
@@ -870,6 +874,7 @@ dependencies = [
     { name = "atlas-opsapi" },
     { name = "atlas-servicekit" },
     { name = "atlas-tenancy" },
+    { name = "atlas-ucclient" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "pydantic-settings" },
@@ -887,6 +892,7 @@ requires-dist = [
     { name = "atlas-appconfig", editable = "infra-platform/libs/appconfig" },
     { name = "atlas-base", editable = "infra-platform/libs/base" },
     { name = "atlas-dataexport", editable = "infra-platform/libs/dataexport" },
+    { name = "atlas-dataviews", editable = "infra-platform/libs/dataviews" },
     { name = "atlas-jobs", editable = "infra-platform/libs/jobs" },
     { name = "atlas-kmsclient", editable = "infra-platform/libs/kmsclient" },
     { name = "atlas-kube", editable = "infra-platform/libs/kube" },
@@ -894,6 +900,7 @@ requires-dist = [
     { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
     { name = "atlas-servicekit", editable = "infra-platform/libs/servicekit" },
     { name = "atlas-tenancy", editable = "infra-platform/libs/tenancy" },
+    { name = "atlas-ucclient", editable = "infra-platform/libs/ucclient" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "pydantic-settings", specifier = ">=2.6" },
@@ -901,6 +908,29 @@ requires-dist = [
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.36" },
     { name = "sqlglot", specifier = ">=26" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
+]
+
+[[package]]
+name = "atlas-dataviews"
+version = "0.1.0"
+source = { editable = "infra-platform/libs/dataviews" }
+dependencies = [
+    { name = "aiomysql" },
+    { name = "atlas-base" },
+    { name = "atlas-ucclient" },
+    { name = "fastapi" },
+    { name = "prometheus-client" },
+    { name = "sqlglot" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aiomysql", specifier = ">=0.2" },
+    { name = "atlas-base", editable = "infra-platform/libs/base" },
+    { name = "atlas-ucclient", editable = "infra-platform/libs/ucclient" },
+    { name = "fastapi", specifier = ">=0.115" },
+    { name = "prometheus-client", specifier = ">=0.21" },
+    { name = "sqlglot", specifier = ">=26" },
 ]
 
 [[package]]
@@ -1473,13 +1503,12 @@ name = "atlas-monitoring"
 version = "0.1.0"
 source = { editable = "monitoring/services/monitoring" }
 dependencies = [
-    { name = "aiomysql" },
     { name = "alembic" },
     { name = "asyncpg" },
     { name = "atlas-appconfig" },
     { name = "atlas-base" },
+    { name = "atlas-dataviews" },
     { name = "atlas-jobs" },
-    { name = "atlas-kmsclient" },
     { name = "atlas-kube" },
     { name = "atlas-lifecycle" },
     { name = "atlas-opsapi" },
@@ -1492,19 +1521,17 @@ dependencies = [
     { name = "pydantic-settings" },
     { name = "pyyaml" },
     { name = "sqlalchemy", extra = ["asyncio"] },
-    { name = "sqlglot" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "aiomysql", specifier = ">=0.2" },
     { name = "alembic", specifier = ">=1.14" },
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "atlas-appconfig", editable = "infra-platform/libs/appconfig" },
     { name = "atlas-base", editable = "infra-platform/libs/base" },
+    { name = "atlas-dataviews", editable = "infra-platform/libs/dataviews" },
     { name = "atlas-jobs", editable = "infra-platform/libs/jobs" },
-    { name = "atlas-kmsclient", editable = "infra-platform/libs/kmsclient" },
     { name = "atlas-kube", editable = "infra-platform/libs/kube" },
     { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
     { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
@@ -1517,7 +1544,6 @@ requires-dist = [
     { name = "pydantic-settings", specifier = ">=2.6" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.36" },
-    { name = "sqlglot", specifier = ">=26" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
 ]
 
@@ -1660,6 +1686,7 @@ dependencies = [
     { name = "asyncpg" },
     { name = "atlas-appconfig" },
     { name = "atlas-base" },
+    { name = "atlas-dataviews" },
     { name = "atlas-jobs" },
     { name = "atlas-kmsclient" },
     { name = "atlas-lifecycle" },
@@ -1674,6 +1701,7 @@ dependencies = [
     { name = "openpyxl" },
     { name = "pydantic-settings" },
     { name = "sqlalchemy", extra = ["asyncio"] },
+    { name = "sqlglot" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -1684,6 +1712,7 @@ requires-dist = [
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "atlas-appconfig", editable = "infra-platform/libs/appconfig" },
     { name = "atlas-base", editable = "infra-platform/libs/base" },
+    { name = "atlas-dataviews", editable = "infra-platform/libs/dataviews" },
     { name = "atlas-jobs", editable = "infra-platform/libs/jobs" },
     { name = "atlas-kmsclient", editable = "infra-platform/libs/kmsclient" },
     { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
@@ -1698,6 +1727,7 @@ requires-dist = [
     { name = "openpyxl", specifier = ">=3.1" },
     { name = "pydantic-settings", specifier = ">=2.6" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.36" },
+    { name = "sqlglot", specifier = ">=26" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
 ]
 

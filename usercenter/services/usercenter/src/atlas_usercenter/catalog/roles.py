@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 from uuid import UUID
 
@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..common import require_text
-from ..db.models import App, Menu, Operation, Role, RoleMenu, RoleOperation
+from ..db.models import App, Menu, Operation, Role, RoleMenu, RoleOperation, Tenant
 from ..errors import Conflict, Forbidden, Invalid, NotFound
 from ..i18n import t
 from ..kernel.audit import Actor, record
@@ -76,6 +76,33 @@ class RoleService:
                 out[rid].add(code)
         return out
 
+    async def reserved_operations(self, op_uuids: Iterable[UUID]) -> set[UUID]:
+        ids = list(op_uuids)
+        if not ids:
+            return set()
+        with platform_scope(self.session):
+            rows = await self.session.execute(
+                select(RoleOperation.operation_uuid, Role.system_only)
+                .join(Role, Role.uuid == RoleOperation.role_uuid)
+                .where(RoleOperation.operation_uuid.in_(ids), Role.tenant_uuid.is_(None))
+            )
+        flags: dict[UUID, set[bool]] = defaultdict(set)
+        for op_uuid, system_only in rows:
+            flags[op_uuid].add(system_only)
+        return {op for op, held in flags.items() if held == {True}}
+
+    async def _is_system(self) -> bool:
+        tenant = current_tenant(self.session)
+        return tenant is not None and bool(
+            await self.session.scalar(select(Tenant.is_system).where(Tenant.uuid == tenant))
+        )
+
+    async def offered(self, ops: Sequence[Operation]) -> list[Operation]:
+        if self.in_catalog or await self._is_system():
+            return list(ops)
+        reserved = await self.reserved_operations(o.uuid for o in ops)
+        return [o for o in ops if o.uuid not in reserved]
+
     @property
     def in_catalog(self) -> bool:
         return current_tenant(self.session) is None
@@ -104,6 +131,7 @@ class RoleService:
         description: str | None,
         copy_from: UUID | None = None,
         translations: Names | None = None,
+        system_only: bool = False,
     ) -> Role:
         app = await self._app(app_uuid)
         name = require_text(name, "name", t("role.name"), 32)
@@ -135,6 +163,7 @@ class RoleService:
             name=name,
             description=describe(description),
             translations=read_translations(translations, "name", "description") if shared else None,
+            system_only=(shared and system_only) or bool(src and src.system_only),
             created_by=self.actor.user_uuid,
             updated_by=self.actor.user_uuid,
         )
@@ -174,11 +203,22 @@ class RoleService:
             role.description = describe(data["description"])
         if "translations" in data and role.shared:
             role.translations = read_translations(data["translations"], "name", "description")
+        if data.get("system_only") is not None and role.shared:
+            await self._mark_system_only(role, bool(data["system_only"]))
         role.version += 1
         role.updated_by = self.actor.user_uuid
         record(self.session, self.actor, "role.update", "role", role.uuid, role.name)
         await self.session.flush()
         return role
+
+    async def _mark_system_only(self, role: Role, system_only: bool) -> None:
+        if system_only and await self.session.scalar(
+            select(App.uuid).where(
+                App.tenant_admin_role_uuid == role.uuid, App.system_only.is_(False)
+            )
+        ):
+            raise Conflict("ADMIN_ROLE_FOR_ALL", t("role.adminRoleForAll"))
+        role.system_only = system_only
 
     async def set_operations(self, uuid: UUID, op_uuids: list[UUID]) -> Role:
         role = await self.get(uuid)
@@ -188,6 +228,10 @@ class RoleService:
         )
         if len(ops) != len(set(op_uuids)) or any(o.app_uuid != role.app_uuid for o in ops):
             raise Invalid("CROSS_APP_REFERENCE", t("role.operationsSameApp"))
+        if not role.shared and await self.reserved_operations(op_uuids):
+            if not await self._is_system():
+                raise Forbidden("SYSTEM_ONLY_OPERATION", t("role.systemOnlyOperation"))
+            role.system_only = True
         before = set(await self.operations(role.uuid))
         after = {o.uuid for o in ops}
         await self.session.execute(

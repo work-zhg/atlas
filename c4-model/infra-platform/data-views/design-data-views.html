@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>数据视图与企业隔离：C4 图总入口</title>
+<style>
+  body { margin: 0; background: #fff; color: #333; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+  main { max-width: 1280px; padding: 24px 32px 64px; }
+  h1 { margin: 8px 0 12px; font-size: 22px; font-weight: 600; color: #222; }
+  h2 { margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e3e3e3; font-size: 17px; font-weight: 600; color: #222; }
+  h3 { margin: 28px 0 8px; font-size: 15px; font-weight: 600; color: #333; }
+  p { max-width: 1100px; margin: 0 0 8px; font-size: 14px; line-height: 1.8; }
+  p.lead { padding: 10px 14px; border-left: 3px solid #1168bd; background: #f4f8fc; }
+  code { padding: 0 3px; background: #f6f8fa; font-family: Menlo, Consolas, monospace; font-size: 12.5px; }
+  a { color: #1168bd; }
+  table { width: 100%; margin: 8px 0 0; border-collapse: collapse; font-size: 13px; line-height: 1.6; }
+  th, td { padding: 6px 10px; border: 1px solid #e3e3e3; text-align: left; vertical-align: top; }
+  th { background: #f6f8fa; font-weight: 600; }
+  ol.steps { margin: 8px 0 0; padding: 0; list-style: none; }
+  ol.steps li { position: relative; margin: 0 0 6px; padding-left: 30px; font-size: 14px; line-height: 1.7; }
+  ol.steps li .n { position: absolute; left: 0; top: 2px; width: 20px; height: 20px; border-radius: 50%; background: #d9480f; color: #fff; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
+  svg { display: block; max-width: 100%; height: auto; margin: 8px 0 4px; }
+  svg text { font-size: 12px; fill: #444; } svg .s { font-size: 11px; fill: #666; } svg .b { font-weight: 700; fill: #222; } svg .h { font-weight: 700; fill: #d9480f; }
+  svg .k { fill: #fff; stroke: #1168bd; stroke-width: 1.5; } svg .g { fill: #f6f6f6; stroke: #bbb; stroke-width: 1.2; } svg .o { fill: #fff6f0; stroke: #d9480f; stroke-width: 1.5; }
+  svg .y { fill: #eef7ee; stroke: #2f9e44; stroke-width: 1.5; } svg .f { fill: none; stroke: #1168bd; stroke-width: 1.3; stroke-dasharray: 6 4; }
+  svg .ln { fill: none; stroke: #555; stroke-width: 1.5; } svg .ld { fill: none; stroke: #999; stroke-width: 1.4; stroke-dasharray: 5 4; } svg .lr { fill: none; stroke: #d9480f; stroke-width: 1.8; }
+  p.cap { color: #888; font-size: 13px; } .fig { max-width: 1180px; } tr.hl td { background: #fff6f0; }
+</style>
+</head>
+<body>
+<main>
+<svg width="0" height="0" style="position:absolute"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#555"/></marker></defs></svg>
+<h1>数据视图与企业隔离：所有企业共用一份视图，查的时候只给自己的</h1>
+<p class="lead">一句话：<b>数据平台把数据发布成数据视图；监控告警平台和报表平台各装一份同样的查询组件，执行任何一条 SQL 之前，先换成「只有本企业的行」，再用另一段代码复核一遍。</b></p>
+<p>这一页是 C4 图的总入口，讲五个部分怎么配合。为什么这么选、规则和数字见 <a href="../../../agent-platform/doc/design/data-views-design.html" target="_blank" rel="noopener">方案 data-views-design.html</a>，页面见原型 <a href="../../../agent-platform/doc/prototype/business-alerts.html" target="_blank" rel="noopener">监控告警</a>、<a href="../../../agent-platform/doc/prototype/report-platform.html" target="_blank" rel="noopener">报表平台</a>。<b>代码已经写完，还没部署。</b>共用的查询组件画在这里，各系统自己的图在各自的目录里。</p>
+
+<h2>原理 1　隔离只有一处实现，装在两个系统里</h2>
+<div class="fig"><svg viewBox="0 0 1180 360" width="100%" role="img" aria-label="一份查询组件装在两个系统里">
+<rect x="20" y="120" width="190" height="84" rx="8" class="g"/><text x="115.0" y="144" text-anchor="middle" class="b">数据平台</text><text x="115.0" y="164" text-anchor="middle" class="s">搬数据、对账</text><text x="115.0" y="181" text-anchor="middle" class="s">发布数据视图</text>
+<rect x="300" y="60" width="220" height="230" rx="8" class="f"/><text x="410" y="82" text-anchor="middle" class="b">分析库</text>
+<rect x="320" y="96" width="180" height="80" rx="8" class="y"/><text x="410.0" y="120" text-anchor="middle" class="b">企业视图</text><text x="410.0" y="140" text-anchor="middle" class="s">所有企业共用一张</text><text x="410.0" y="157" text-anchor="middle" class="s">每行带企业编号</text><rect x="320" y="194" width="180" height="80" rx="8" class="o"/><text x="410.0" y="218" text-anchor="middle" class="b">平台视图</text><text x="410.0" y="238" text-anchor="middle" class="s">各企业的合计</text><text x="410.0" y="255" text-anchor="middle" class="s">没有人名和部门</text>
+<rect x="660" y="40" width="210" height="112" rx="8" class="k"/><text x="765.0" y="64" text-anchor="middle" class="b">监控告警平台</text><text x="765.0" y="84" text-anchor="middle" class="s">查询组件</text><text x="765.0" y="101" text-anchor="middle" class="s">告警只读账号、告警的算力</text><text x="765.0" y="118" text-anchor="middle" class="s">SQL 规则在这里判断</text><rect x="660" y="208" width="210" height="112" rx="8" class="k"/><text x="765.0" y="232" text-anchor="middle" class="b">报表平台</text><text x="765.0" y="252" text-anchor="middle" class="s">查询组件（同一份代码）</text><text x="765.0" y="269" text-anchor="middle" class="s">报表只读账号、报表的算力</text><text x="765.0" y="286" text-anchor="middle" class="s">数据集、看板</text>
+<rect x="970" y="40" width="190" height="84" rx="8" class="g"/><text x="1065.0" y="64" text-anchor="middle" class="b">企业的人</text><text x="1065.0" y="84" text-anchor="middle" class="s">只查得到自己企业的</text><rect x="970" y="236" width="190" height="84" rx="8" class="g"/><text x="1065.0" y="260" text-anchor="middle" class="b">平台运维</text><text x="1065.0" y="280" text-anchor="middle" class="s">多出平台视图、监控指标</text>
+<path class="ln" d="M210 162H294" marker-end="url(#ar)"/><text x="252" y="154" text-anchor="middle" class="s">发布</text><path class="ln" d="M660 96H526" marker-end="url(#ar)"/><text x="592" y="88" text-anchor="middle" class="s">只读</text><path class="ln" d="M660 264H526" marker-end="url(#ar)"/><text x="592" y="256" text-anchor="middle" class="s">只读</text>
+<path class="ln" d="M970 82H876" marker-end="url(#ar)"/><path class="ln" d="M970 106C930 130 920 220 876 238" marker-end="url(#ar)"/><path class="ln" d="M970 278H876" marker-end="url(#ar)"/><path class="ln" d="M970 258C930 230 920 150 876 126" marker-end="url(#ar)"/>
+<text x="735" y="184" text-anchor="middle" class="h">两边都问用户中心：哪家企业、什么角色、能用哪些视图</text>
+</svg></div>
+<p class="cap">图 1　虚线框是分析库里开放出来的两个库。原始数据、加工结果在别的库里，告警和报表的账号读不到</p>
+<p>打个比方：所有企业的记录放在同一间档案室，查询组件是唯一的管理员。告警和报表各有一位，但照的是同一本手册。做成共享库、不做成服务，是因为做成服务以后，它停一下，告警和报表会一起停。</p>
+<p>组件对外只有一个入口，调用时必须说明是哪家企业，不说就报错。分析库的地址和账号只交给组件，系统里别的代码拿不到，也就没有第二条路。</p>
+
+<h2>原理 2　分析库不兜底，所以多一步复核</h2>
+<p>以前每家企业一个账号，越界时分析库自己会拒绝。现在一个账号读得到所有企业的行，查询组件要是错了，后面没有人拦。所以换视图和复核是两段各写各的代码：第一段把视图换掉，第二段把换好的文字当成陌生的 SQL 重新拆一遍，逐处核对。一段漏了，另一段还拦得住；拦下来说明组件有错，这次不执行，同时通知平台运维。</p>
+
+<h2>原理 3　要不要加企业条件看视图，查谁的权限看时候</h2>
+<table>
+  <tr><th>什么时候</th><th>查谁的权限</th><th>例子</th></tr>
+  <tr><td>写规则、建数据集、预览</td><td>这个人有没有每一张视图的权限</td><td>林溪要用「模型用量日汇总」，得先有人授权</td></tr>
+  <tr><td>规则已经发布，定时在算</td><td>不再查人的，只看规则属于哪家企业</td><td>作者后来没权限了，规则照常算、照常通知</td></tr>
+  <tr><td>打开看板看图</td><td>这个人有没有数据集的权限</td><td>部门负责人看得到「各部门费用」，但用不了整张用量视图</td></tr>
+  <tr><td>用到平台视图</td><td>另外还要是平台企业</td><td>别的企业写上它的名字，提示和写错名字一样</td></tr>
+</table>
+<p>不管哪一种时候，企业条件都照加：企业视图对谁都加，平台的人也只查得到平台企业自己的。平台要看各家的合计，用平台视图，不用「去掉条件」的开关。</p>
+
+<h2>原理 4　一种规则，两个地方判断</h2>
+<div class="fig"><svg viewBox="0 0 1180 250" width="100%" role="img" aria-label="一种规则，两个地方判断">
+<rect x="20" y="84" width="200" height="80" rx="8" class="k"/><text x="120.0" y="108" text-anchor="middle" class="b">告警规则</text><text x="120.0" y="128" text-anchor="middle" class="s">一条查询 + 触发条件</text><text x="120.0" y="145" text-anchor="middle" class="s">+ 每个条件通知谁</text>
+<rect x="320" y="20" width="220" height="84" rx="8" class="y"/><text x="430.0" y="44" text-anchor="middle" class="b">SQL 规则</text><text x="430.0" y="64" text-anchor="middle" class="s">数据更新了就算一次</text><text x="430.0" y="81" text-anchor="middle" class="s">监控告警平台判断</text><rect x="320" y="148" width="220" height="84" rx="8" class="o"/><text x="430.0" y="172" text-anchor="middle" class="b">PromQL 规则</text><text x="430.0" y="192" text-anchor="middle" class="s">每 30 秒算一次</text><text x="430.0" y="209" text-anchor="middle" class="s">指标库判断</text>
+<rect x="660" y="20" width="200" height="84" rx="8" class="k"/><text x="760.0" y="44" text-anchor="middle" class="b">告警、通知</text><text x="760.0" y="64" text-anchor="middle" class="s">同一张告警表</text><text x="760.0" y="81" text-anchor="middle" class="s">先存再发</text><rect x="660" y="148" width="200" height="84" rx="8" class="g"/><text x="760.0" y="172" text-anchor="middle" class="b">Alertmanager</text><text x="760.0" y="192" text-anchor="middle" class="s">合并、压住重复的</text>
+<rect x="970" y="20" width="190" height="84" rx="8" class="g"/><text x="1065.0" y="44" text-anchor="middle" class="b">页面上选的渠道</text><text x="1065.0" y="64" text-anchor="middle" class="s">群、个人、邮件</text><rect x="970" y="148" width="190" height="84" rx="8" class="g"/><text x="1065.0" y="172" text-anchor="middle" class="b">平台运维群</text><text x="1065.0" y="192" text-anchor="middle" class="s">页面上去不掉</text>
+<path class="ln" d="M220 108L314 68" marker-end="url(#ar)"/><path class="ln" d="M220 140L314 184" marker-end="url(#ar)"/><path class="ln" d="M540 62H654" marker-end="url(#ar)"/><path class="ln" d="M540 190H654" marker-end="url(#ar)"/><path class="ln" d="M860 62H964" marker-end="url(#ar)"/><path class="ln" d="M860 190H964" marker-end="url(#ar)"/><text x="912" y="182" text-anchor="middle" class="s">内置规则直接发</text><path class="ln" d="M760 148V110" marker-end="url(#ar)"/><text x="790" y="134" text-anchor="middle" class="s">转一份</text>
+</svg></div>
+<p class="cap">图 2　下面那条路发到平台运维群，不经过监控告警平台，所以它自己坏了也有人知道</p>
+<p>企业和平台用同一套页面、同一张规则表，规则长得也一样，差别只有查询怎么写。13 条内置规则也在这张表里，页面上能改；初始值留在代码里，升级时只补没有的，改过的不动。</p>
+
+<h2>原理 5　数据平台停了，已经发布的照常能查</h2>
+<p>有哪些视图、每个字段叫什么、数据截至几点，都写在分析库里，和数据放在一起。告警和报表直接读，不调数据平台。新发布一张视图，两边都不用改代码，差的只是在用户中心授权给谁。</p>
+
+<h2>相关的图</h2>
+<h3>公共库：查询组件</h3>
+<table>
+  <tr><th>图</th><th>看什么</th></tr>
+  <tr><td><a href="code-query.html" target="_blank" rel="noopener">代码：查询组件</a></td><td>五步各是哪个类，查权限的两种策略，为什么做成库</td></tr>
+  <tr><td><a href="code-desk.html" target="_blank" rel="noopener">代码：「数据视图」页面</a></td><td>有哪些视图、谁能看、数据到几点；两个系统共用的接口</td></tr>
+  <tr><td><a href="dynamic-tenant-query.html" target="_blank" rel="noopener">时序：一条 SQL 怎么只查到本企业</a></td><td>从点「运行」到出结果，每一步不过会怎样；改写前后的 SQL</td></tr>
+</table>
+<h3>数据平台：发布视图</h3>
+<p>总入口 <a href="../../dataplatform/design-dataplatform.html" target="_blank" rel="noopener">design-dataplatform.html</a>。</p>
+<table>
+  <tr><th>图</th><th>看什么</th></tr>
+  <tr><td><a href="../../dataplatform/container.html" target="_blank" rel="noopener">容器</a></td><td>两个视图库；告警和报表用什么账号读</td></tr>
+  <tr><td><a href="../../dataplatform/code-views.html" target="_blank" rel="noopener">代码：数据视图</a></td><td>发布前检查什么，登记失败怎么补</td></tr>
+  <tr><td><a href="../../dataplatform/dynamic/dynamic-publish-view.html" target="_blank" rel="noopener">时序：发布一张新视图，给每家企业登记</a></td><td>告警和报表怎么发现它，谁先有权限</td></tr>
+  <tr><td><a href="../../dataplatform/dynamic/dynamic-tenant-open.html" target="_blank" rel="noopener">时序：开通一个企业</a></td><td>只登记视图，分析库里什么都不用建</td></tr>
+</table>
+<h3>监控告警平台：用视图配告警</h3>
+<p>总入口 <a href="../../monitoring/design-monitoring.html" target="_blank" rel="noopener">design-monitoring.html</a>。</p>
+<table>
+  <tr><th>图</th><th>看什么</th></tr>
+  <tr><td><a href="../../monitoring/component-server.html" target="_blank" rel="noopener">组件：监控告警服务</a></td><td>SQL、PromQL 两条路从哪里分开、到哪里合上</td></tr>
+  <tr><td><a href="../../monitoring/code-rules.html" target="_blank" rel="noopener">代码：告警规则</a></td><td>一种规则、两种写法，内置规则怎么升级</td></tr>
+  <tr><td><a href="../../monitoring/code-evaluation.html" target="_blank" rel="noopener">代码：计算和告警</a></td><td>没算成的时候为什么不动告警</td></tr>
+  <tr><td><a href="../../monitoring/dynamic/dynamic-sql-alert.html" target="_blank" rel="noopener">时序：部门费用超了，通知到财务群</a></td><td>从数据更新到群里收到</td></tr>
+  <tr><td><a href="../../monitoring/dynamic/dynamic-builtin-rule.html" target="_blank" rel="noopener">时序：在页面上改一条内置规则</a></td><td>检查写法、确认换上、没换上就退回</td></tr>
+</table>
+<h3>报表平台：用视图建数据集</h3>
+<p>总入口 <a href="../../report/design-report.html" target="_blank" rel="noopener">design-report.html</a>。</p>
+<table>
+  <tr><th>图</th><th>看什么</th></tr>
+  <tr><td><a href="../../report/code-sources.html" target="_blank" rel="noopener">代码：三种来源</a></td><td>数据视图、自有数据源、监控指标怎么合成一个读法</td></tr>
+  <tr><td><a href="../../report/code-datasets.html" target="_blank" rel="noopener">代码：数据集</a></td><td>改数据集为什么要三样都有</td></tr>
+  <tr><td><a href="../../report/dynamic/dynamic-build-dataset.html" target="_blank" rel="noopener">时序：从数据视图建一个数据集，授给部门负责人</a></td><td>建的人要有什么权限，看的人要有什么权限</td></tr>
+  <tr><td><a href="../../report/dynamic/dynamic-open-dashboard.html" target="_blank" rel="noopener">时序：打开看板，取一张图的数</a></td><td>三层 SQL 怎么套；没有权限到哪一步为止</td></tr>
+</table>
+<h3>用户中心：谁能看哪张视图</h3>
+<table>
+  <tr><th>图</th><th>看什么</th></tr>
+  <tr><td><a href="../../usercenter/code-catalog.html" target="_blank" rel="noopener">代码：应用目录</a></td><td>只给平台企业的角色；一类数据允许哪些应用来查</td></tr>
+  <tr><td><a href="../../usercenter/code-dataperm.html" target="_blank" rel="noopener">代码：数据权限</a></td><td>登记、授权、判权</td></tr>
+</table>
+</main>
+</body>
+</html>

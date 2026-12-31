@@ -11,26 +11,29 @@ from ..i18n import t
 from .caller import Caller, DatasetRef, GrantSnapshot
 from .usercenter import UserCenterGateway
 
-__all__ = ["AccessControl", "NoDataPermission"]
+__all__ = ["AccessControl", "NoDataPermission", "whom_to_ask"]
 
 
 class NoDataPermission(Forbidden):
     def __init__(self, dataset_name: str, ask: list[str]) -> None:
         super().__init__(
             "NO_DATA_PERMISSION",
-            t("access.askPeople", dataset=dataset_name, people=ask[:3])
-            if ask
-            else t("access.askAdmin", dataset=dataset_name),
+            whom_to_ask(ask),
             dataset=dataset_name,
             ask=ask,
         )
 
 
+def whom_to_ask(ask: list[str]) -> str:
+    if ask:
+        return t("access.askPeople", people=ask[:3])
+    return t("access.askAdmin")
+
+
 class AccessControl:
-    def __init__(self, uc: UserCenterGateway, *, ttl: float, manage_operation: str) -> None:
+    def __init__(self, uc: UserCenterGateway, *, ttl: float) -> None:
         self.uc = uc
         self._ttl = ttl
-        self._manage = manage_operation
         self._cache: dict[tuple[str, UUID], tuple[float, GrantSnapshot]] = {}
 
     async def caller(self, headers: Mapping[str, str]) -> Caller:
@@ -42,13 +45,7 @@ class AccessControl:
         snap = await self._snapshot(auth_uid, tenant)
         if not snap.can_access:
             raise Forbidden("APP_FORBIDDEN", t("access.noApp"))
-        return Caller(
-            tenant_uuid=tenant,
-            auth_uid=auth_uid,
-            operator_uid=operator,
-            snapshot=snap,
-            manage_operation=self._manage,
-        )
+        return Caller(tenant, auth_uid, operator, snap)
 
     async def _snapshot(self, uid: str, tenant: UUID) -> GrantSnapshot:
         hit = self._cache.get((uid, tenant))
@@ -66,10 +63,12 @@ class AccessControl:
     @staticmethod
     def require_manager(caller: Caller) -> None:
         if not caller.manager:
-            raise Forbidden(
-                "MANAGER_ONLY",
-                t("access.managerOnly"),
-            )
+            raise Forbidden("MANAGER_ONLY", t("access.managerOnly"))
+
+    @staticmethod
+    def require_platform(caller: Caller) -> None:
+        if not caller.platform:
+            raise Forbidden("PLATFORM_ONLY", t("access.platformOnly"))
 
     async def can_read(self, caller: Caller, ref: DatasetRef) -> None:
         if caller.readable(ref):
@@ -78,8 +77,14 @@ class AccessControl:
         fresh = await self._snapshot(caller.auth_uid, caller.tenant_uuid)
         if fresh.readable(ref):
             return
-        ask = await self.uc.owners(caller.tenant_uuid, ref.dataset_uuid)
-        raise NoDataPermission(ref.name, ask)
+        ask = await self.owners(caller, [ref.dataset_uuid])
+        raise NoDataPermission(ref.name, ask.get(ref.dataset_uuid, []))
+
+    async def at_platform(self, caller: Caller) -> bool:
+        return caller.platform or await self.uc.company.find() == caller.tenant_uuid
+
+    async def owners(self, caller: Caller, datasets: list[UUID]) -> dict[UUID, list[str]]:
+        return await self.uc.owners(caller.tenant_uuid, datasets)
 
     async def register(self, caller: Caller, dataset_uuid: UUID, name: str) -> None:
         await self.uc.register(
@@ -92,6 +97,7 @@ class AccessControl:
 
     async def unregister(self, caller: Caller, dataset_uuid: UUID) -> None:
         await self.uc.unregister(caller.tenant_uuid, dataset_uuid)
+        self.forget(caller.auth_uid, caller.tenant_uuid)
 
     async def names(self, caller: Caller, uids: list[str]) -> dict[str, str]:
         return await self.uc.names(caller.tenant_uuid, uids)

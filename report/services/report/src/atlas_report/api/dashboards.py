@@ -318,7 +318,7 @@ async def export(
     dashboard_uuid: UUID, body: ExportIn, c: CallerDep, rp: ReportDep, session: SessionDep
 ) -> Response:
     name, data = await DataExport(rp.dashboards(session), rp.query(session)).workbook(
-        c, dashboard_uuid, body.filters, rp.now()
+        c, dashboard_uuid, body.filters
     )
     return Response(
         content=data,

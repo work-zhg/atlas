@@ -1,0 +1,97 @@
+{
+  "tenantSurge": {
+    "engine": "sql",
+    "query": "SELECT tenant_name,\n       SUM(IF(biz_date = DATE_SUB(CURDATE(), INTERVAL 1 DAY), cost, 0)) AS yesterday,\n       SUM(IF(biz_date < DATE_SUB(CURDATE(), INTERVAL 1 DAY), cost, 0)) / 7 AS average\nFROM dws_tenant_usage_day\nWHERE biz_date >= DATE_SUB(CURDATE(), INTERVAL 8 DAY)\nGROUP BY tenant_name",
+    "when": "yesterday > average * 2 and yesterday > 100"
+  },
+  "tenantStopped": {
+    "engine": "sql",
+    "query": "SELECT tenant_name,\n       SUM(IF(biz_date = DATE_SUB(CURDATE(), INTERVAL 1 DAY), call_count, 0)) AS yesterday,\n       SUM(IF(biz_date < DATE_SUB(CURDATE(), INTERVAL 1 DAY), call_count, 0)) / 7 AS average\nFROM dws_tenant_usage_day\nWHERE biz_date >= DATE_SUB(CURDATE(), INTERVAL 8 DAY)\nGROUP BY tenant_name",
+    "when": "yesterday < average * 0.2 and average > 20"
+  },
+  "tenantCost": {
+    "engine": "sql",
+    "query": "SELECT tenant_name,\n       SUM(cost) AS cost\nFROM dws_tenant_usage_day\nWHERE biz_date = DATE_SUB(CURDATE(), INTERVAL 1 DAY)\nGROUP BY tenant_name",
+    "when": "cost > 500"
+  },
+  "everyoneFailure": {
+    "engine": "sql",
+    "query": "SELECT model,\n       (SUM(call_count) - SUM(success_count)) / SUM(call_count) * 100 AS failure_rate,\n       SUM(call_count) AS calls,\n       COUNT(DISTINCT tenant_uuid) AS companies\nFROM dws_tenant_usage_day\nWHERE biz_date = DATE_SUB(CURDATE(), INTERVAL 1 DAY)\nGROUP BY model",
+    "when": "failure_rate > 5 and calls >= 50"
+  },
+  "everyoneMonth": {
+    "engine": "sql",
+    "query": "SELECT SUM(cost) AS cost\nFROM dws_tenant_usage_day\nWHERE biz_date >= DATE_TRUNC('month', CURDATE())",
+    "when": "cost > 18000"
+  },
+  "deptMonth": {
+    "engine": "sql",
+    "query": "SELECT dept_name,\n       SUM(cost) AS cost\nFROM dws_model_usage_day\nWHERE biz_date >= DATE_TRUNC('month', CURDATE())\nGROUP BY dept_name",
+    "when": "cost > 5000"
+  },
+  "personDay": {
+    "engine": "sql",
+    "query": "SELECT user_name,\n       SUM(cost) AS cost\nFROM dws_model_usage_day\nWHERE biz_date = DATE_SUB(CURDATE(), INTERVAL 1 DAY)\nGROUP BY user_name",
+    "when": "cost > 50"
+  },
+  "callsDay": {
+    "engine": "sql",
+    "query": "SELECT SUM(call_count) AS calls\nFROM dws_model_usage_day\nWHERE biz_date = DATE_SUB(CURDATE(), INTERVAL 1 DAY)",
+    "when": "calls > 3000"
+  },
+  "modelFailure": {
+    "engine": "sql",
+    "query": "SELECT model,\n       (SUM(call_count) - SUM(success_count)) / SUM(call_count) * 100 AS failure_rate,\n       SUM(call_count) AS calls\nFROM dws_model_usage_day\nWHERE biz_date = DATE_SUB(CURDATE(), INTERVAL 1 DAY)\nGROUP BY model",
+    "when": "failure_rate > 5 and calls >= 20"
+  },
+  "modelSeconds": {
+    "engine": "sql",
+    "query": "SELECT model,\n       SUM(duration_ms) / SUM(call_count) / 1000 AS seconds\nFROM dws_model_usage_day\nWHERE biz_date = DATE_SUB(CURDATE(), INTERVAL 1 DAY)\nGROUP BY model",
+    "when": "seconds > 12"
+  },
+  "modelSlowest": {
+    "engine": "sql",
+    "query": "SELECT model,\n       PERCENTILE_APPROX(duration_ms, 0.95) / 1000 AS seconds,\n       COUNT(*) AS calls\nFROM dwd_model_call\nWHERE biz_date = DATE_SUB(CURDATE(), INTERVAL 1 DAY)\nGROUP BY model",
+    "when": "seconds > 15 and calls >= 50"
+  },
+  "agentTokens": {
+    "engine": "sql",
+    "query": "SELECT agent_name,\n       (SUM(input_tokens) + SUM(output_tokens)) / 10000 AS tokens\nFROM dws_model_usage_day\nWHERE biz_date = DATE_SUB(CURDATE(), INTERVAL 1 DAY)\nGROUP BY agent_name",
+    "when": "tokens > 200"
+  },
+  "failureReason": {
+    "engine": "sql",
+    "query": "SELECT error_name,\n       COUNT(*) AS failures,\n       COUNT(DISTINCT user_uuid) AS people\nFROM dwd_model_call\nWHERE biz_date = DATE_SUB(CURDATE(), INTERVAL 1 DAY)\n  AND status <> 'ok'\nGROUP BY error_name",
+    "when": "failures > 50 and people > 5"
+  },
+  "callsFailing": {
+    "engine": "promql",
+    "query": "100 * sum by (service, target) (increase(http_client_requests_total{job=\"services\", outcome=~\"server_error|unreachable\"}[5m]))\n  / sum by (service, target) (increase(http_client_requests_total{job=\"services\"}[5m]))",
+    "when": "value > 5",
+    "hold": 5
+  },
+  "requestsFailing": {
+    "engine": "promql",
+    "query": "100 * sum by (service) (increase(http_requests_total{job=\"services\", status=~\"5..\"}[5m]))\n  / sum by (service) (increase(http_requests_total{job=\"services\"}[5m]))",
+    "when": "value > 5",
+    "hold": 5
+  },
+  "requestsSlow": {
+    "engine": "promql",
+    "query": "histogram_quantile(0.95,\n  sum by (service, le) (rate(http_request_duration_seconds_bucket{job=\"services\"}[10m])))",
+    "when": "value > 2",
+    "hold": 10
+  },
+  "requestsWaiting": {
+    "engine": "promql",
+    "query": "sum by (service) (http_requests_in_progress{job=\"services\"})",
+    "when": "value > 200",
+    "hold": 5
+  },
+  "diskUsed": {
+    "engine": "promql",
+    "query": "100 * max by (node) (1 - node_filesystem_avail_bytes{job=\"node\", mountpoint=\"/\"}\n  / node_filesystem_size_bytes{job=\"node\", mountpoint=\"/\"})",
+    "when": "value > 80",
+    "hold": 0
+  }
+}

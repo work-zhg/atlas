@@ -6,7 +6,7 @@ from atlas_usercenter.exports import EXPORTS
 
 
 def test_views_match_the_declaration() -> None:
-    assert {v.name for v in EXPORTS} == {"user", "dept"}
+    assert {v.name for v in EXPORTS} == {"tenant", "user", "dept"}
     assert export_views.problems(EXPORTS, Base.metadata) == []
     assert all(v.source in Base.metadata.tables for v in EXPORTS)
 

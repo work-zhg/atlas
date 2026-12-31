@@ -2,14 +2,23 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Collection
 from uuid import UUID
 
 import httpx
-from atlas_ucclient import Fault, Level, UserCenterClient, UserCenterFault, identity_headers
+from atlas_ucclient import (
+    Fault,
+    Level,
+    PlatformCompany,
+    UserCenterClient,
+    UserCenterFault,
+    identity_headers,
+)
 
 from ..errors import Forbidden, NotFound, ReportError, Unauthorized, Unavailable
 from ..i18n import t
 from .caller import GrantSnapshot
+from .catalog import ReportCatalog
 
 __all__ = ["UserCenterGateway"]
 
@@ -44,17 +53,18 @@ class UserCenterGateway:
         self._client = UserCenterClient(
             base_url, app_name="报表平台", to_error=_error, timeout=timeout, transport=transport
         )
+        self.company = PlatformCompany(self._client.acting({"X-Caller-App": app_code}))
         self._names: dict[tuple[UUID, str], tuple[float, str]] = {}
+
+    @property
+    def client(self) -> UserCenterClient:
+        return self._client
 
     async def aclose(self) -> None:
         await self._client.aclose()
 
     def _as(self, tenant: UUID, uid: str | None = None) -> UserCenterClient:
         return self._client.acting(identity_headers(self.app_code, tenant, uid))
-
-    async def system_tenant(self) -> UUID | None:
-        tenants = await self._client.acting({"X-Caller-App": self.app_code}).tenants()
-        return next((UUID(t["id"]) for t in tenants if t["is_system"]), None)
 
     async def snapshot(self, uid: str, tenant: UUID) -> GrantSnapshot:
         client = self._as(tenant, uid)
@@ -66,19 +76,21 @@ class UserCenterGateway:
             raise Unauthorized("ACCOUNT_DISABLED", t("common.accountDisabled"))
         if got.tenant != tenant:
             raise Unauthorized("TENANT_MISMATCH", t("uc.otherTenant"))
-        all_datasets, datasets = False, frozenset[UUID]()
-        if got.can_access:
-            found = await client.accessible_by(self.data_code, uid)
-            all_datasets = Level.of(found.type_level) >= Level.READ
-            datasets = frozenset(UUID(i) for i in found.items)
+        if not got.can_access:
+            return GrantSnapshot(tenant, got.name, got.account)
+        platform = (
+            ReportCatalog.OP_PLATFORM in got.operations and await self.company.find() == tenant
+        )
+        found = await client.accessible_by(self.data_code, uid)
         return GrantSnapshot(
             tenant_uuid=tenant,
             name=got.name,
             account=got.account,
-            can_access=got.can_access,
-            operations=got.operations,
-            all_datasets=all_datasets,
-            datasets=datasets,
+            can_access=True,
+            manager=platform or ReportCatalog.OP_MANAGE in got.operations,
+            platform=platform,
+            every=Level.of(found.type_level),
+            levels={UUID(i): Level.of(level) for i, level in found.items.items()},
         )
 
     async def register(
@@ -113,14 +125,17 @@ class UserCenterGateway:
                 "UC_UNREGISTER_FAILED", t("uc.unregisterFailed", message=exc.message)
             ) from exc
 
-    async def owners(self, tenant: UUID, dataset_uuid: UUID) -> list[str]:
+    async def owners(self, tenant: UUID, datasets: Collection[UUID]) -> dict[UUID, list[str]]:
+        if not datasets:
+            return {}
         try:
-            rows = await self._as(tenant).holders(
-                self.data_code, str(dataset_uuid), min_level="OWNER"
-            )
+            acl = await self._as(tenant).acl(self.data_code, [str(u) for u in datasets])
         except ReportError:
-            return []
-        return [h["user"]["name"] or h["user"]["account"] for h in rows]
+            return {}
+        return {
+            UUID(i): [g["subject"]["name"] for g in grants if g["permission"] == "OWNER"]
+            for i, grants in acl.items()
+        }
 
     async def names(self, tenant: UUID, uids: list[str]) -> dict[str, str]:
         now = time.monotonic()

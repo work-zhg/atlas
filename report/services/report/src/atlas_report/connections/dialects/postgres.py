@@ -44,13 +44,11 @@ class _Writer(SqlWriter):
     def in_values(self, col: str, values: Sequence[Any]) -> str:
         return f"{col} = ANY({self.param(list(values))})"
 
-    def literal_text(self, text: str) -> str:
-        return "'" + text.replace("'", "''") + "'"
-
 
 class _Session:
-    def __init__(self, conn: asyncpg.Connection) -> None:
+    def __init__(self, conn: asyncpg.Connection, schema: str | None) -> None:
         self.conn = conn
+        self.schema = schema
 
     async def fetch(self, sql: str, params: Sequence[Any]) -> Rows:
         try:
@@ -58,12 +56,16 @@ class _Session:
             records = await stmt.fetch(*params)
         except Exception as exc:
             raise _translate(exc) from exc
-        return Rows([a.name for a in stmt.get_attributes()], [tuple(r) for r in records])
+        given = stmt.get_attributes()
+        return Rows(
+            [a.name for a in given], [tuple(r) for r in records], [a.type.name for a in given]
+        )
 
 
 class _Pool:
-    def __init__(self, pool: asyncpg.Pool) -> None:
+    def __init__(self, pool: asyncpg.Pool, schema: str | None) -> None:
         self._pool = pool
+        self._schema = schema
 
     @asynccontextmanager
     async def acquire(self) -> AsyncIterator[_Session]:
@@ -72,7 +74,7 @@ class _Pool:
         except Exception as exc:
             raise _translate(exc) from exc
         try:
-            yield _Session(conn)
+            yield _Session(conn, self._schema)
         finally:
             await self._pool.release(conn)
 
@@ -119,7 +121,7 @@ class PostgresDialect(Dialect):
             except Exception as exc:
                 raise _translate(exc) from exc
             try:
-                yield _Session(conn)
+                yield _Session(conn, spec.schema)
             finally:
                 await conn.close(timeout=5)
 
@@ -138,13 +140,16 @@ class PostgresDialect(Dialect):
             )
         except Exception as exc:
             raise _translate(exc) from exc
-        return _Pool(pool)
+        return _Pool(pool, spec.schema)
 
     async def run(self, session: Any, sql: str, params: Sequence[Any], *, timeout_s: int) -> Rows:
         conn: asyncpg.Connection = session.conn
         try:
             async with conn.transaction(readonly=True):
                 await conn.execute(f"SET LOCAL statement_timeout = {int(timeout_s) * 1000}")
+                if session.schema:
+                    named = _Writer().quote(session.schema)
+                    await conn.execute(f"SET LOCAL search_path = {named}, public")
                 return await session.fetch(sql, params)
         except DbError:
             raise
@@ -208,10 +213,6 @@ class PostgresDialect(Dialect):
 
     def writer(self) -> SqlWriter:
         return _Writer()
-
-    def table_ref(self, spec: ConnectionSpec, table: str) -> str:
-        w = _Writer()
-        return f"{w.quote(spec.schema)}.{w.quote(table)}" if spec.schema else w.quote(table)
 
 
 _UNDEFINED_COLUMN = re.compile(r'column "?([^"\s]+)"? does not exist')

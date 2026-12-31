@@ -170,6 +170,8 @@ class Deployment:
             return ""
         params = json.loads(self.fill(path.read_text(encoding="utf-8")))
         absent = [f"//atlas-{n}." for n in self.without]
+        absent += [".atlas-warehouse."] if "dataplatform" in self.without else []
+        absent += [".atlas-observability."] if "monitoring" in self.without else []
         kept = {k: v for k, v in params.items() if not any(a in str(v) for a in absent)}
         return json.dumps(kept, ensure_ascii=False, indent=2)
 

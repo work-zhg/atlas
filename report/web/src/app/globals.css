@@ -359,7 +359,18 @@ a {
   padding: 8px;
 }
 
+.rp-kpi-msg .rp-msg {
+  min-height: 0;
+  padding: 0;
+}
+
 .rp-msg .s {
+  color: var(--fg-3);
+  font-size: 12px;
+}
+
+.rp-note {
+  padding-bottom: 8px;
   color: var(--fg-3);
   font-size: 12px;
 }

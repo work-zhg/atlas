@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>动态图：监控告警平台 - 在对话里配一条费用告警</title>
+<title>动态图：监控告警平台 - 在对话里配一条告警</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -35,11 +35,11 @@
 -->
 <script type="application/json" id="c4-model">
 {
-  "title": "动态图：监控告警平台 - 在对话里配一条费用告警",
-  "description": "财务在智能平台的对话里说「这个月模型花多了告诉我们」，智能体按「业务告警」技能先试算再建草稿，用户说了发布才发布。数都由这家企业自己的账号查。参与者见 component-server.html，类见 code-outline.html；方案见 monitoring-tenant-design.html 第 12 节",
+  "title": "动态图：监控告警平台 - 在对话里配一条告警",
+  "description": "财务部的林溪在智能平台的对话里说「哪个部门这个月模型花超过 4,500 就告诉财务」。平台和企业共用这一组工具、一个技能。网关把结果原样交回智能体，这几条没有画。整体设计见 design-monitoring.html，方案见 data-views-design.html",
   "boundaries": [
     {
-      "id": "monb",
+      "id": "mon",
       "name": "监控告警平台",
       "type": "Software System"
     },
@@ -47,200 +47,191 @@
       "id": "srv",
       "name": "监控告警服务",
       "type": "Container: Python / FastAPI",
-      "in": "monb"
+      "in": "mon"
     }
   ],
   "participants": [
     {
-      "id": "fin",
+      "id": "p",
       "kind": "person",
-      "name": "财务",
-      "color": "#297e06",
-      "tag": "费用告警管理员"
+      "name": "林溪（财务部）",
+      "color": "#1a849c"
     },
     {
-      "id": "atlas",
+      "id": "ag",
       "kind": "system",
-      "name": "Agent 平台",
+      "name": "智能体（Agent 平台）",
       "color": "#ed8609"
     },
     {
       "id": "gw",
       "kind": "system",
-      "name": "MCP 网关"
+      "name": "MCP 网关",
+      "color": "#5b6770"
     },
     {
-      "id": "named",
-      "kind": "component",
-      "name": "名称接口",
-      "technology": "FastAPI Router",
-      "in": "srv"
-    },
-    {
-      "id": "outline",
+      "id": "ol",
       "kind": "component",
       "name": "按名称读写",
-      "technology": "Python",
+      "technology": "FastAPI + Python",
       "in": "srv"
     },
     {
-      "id": "business",
+      "id": "ru",
       "kind": "component",
-      "name": "业务告警",
-      "technology": "SQLAlchemy + aiomysql",
+      "name": "告警规则",
+      "technology": "SQLAlchemy",
       "in": "srv"
     },
     {
-      "id": "dp",
+      "id": "dv",
+      "kind": "component",
+      "name": "查询组件",
+      "technology": "共享库 atlas_dataviews",
+      "in": "srv",
+      "color": "#5b6770"
+    },
+    {
+      "id": "db",
+      "kind": "container",
+      "name": "监控告警库",
+      "technology": "PostgreSQL",
+      "in": "mon",
+      "shape": "database"
+    },
+    {
+      "id": "wh",
       "kind": "system",
-      "name": "数据平台",
+      "name": "数据平台（分析库）",
       "color": "#0b7285"
     }
   ],
   "messages": [
     {
-      "from": "fin",
-      "to": "atlas",
-      "description": "「这个月模型花多了告诉我们」"
+      "from": "p",
+      "to": "ag",
+      "description": "哪个部门这个月模型花超过 4,500 就告诉财务"
     },
     {
-      "from": "atlas",
-      "to": "atlas",
-      "description": "读技能的主说明和「怎么定一条告警」",
-      "details": {
-        "items": [
-          [
-            "技能",
-            "启用了技能就带上工具",
-            "business-alerts → 服务 business-alerts（系统参数 skill.platform_services）"
-          ],
-          [
-            "工具",
-            "MCP 网关登记的平台服务",
-            "八个，见 code-outline.html"
-          ]
-        ]
-      }
-    },
-    {
-      "from": "atlas",
+      "from": "ag",
       "to": "gw",
-      "description": "alert_find()：有没有相近的规则，有哪些通知渠道，能不能管费用",
-      "technology": "MCP（X-Identity-Grant，X-Thread-Id）"
+      "description": "查：相近的规则、通知渠道、能用的视图和字段",
+      "technology": "MCP（HTTP）"
     },
     {
       "from": "gw",
-      "to": "named",
-      "description": "GET /v1/outlines/search",
-      "technology": "JSON/HTTP（X-Uid = 使用者，X-Tenant-Id）",
+      "to": "ol",
+      "description": "同一个请求，写上林溪和北辰制造",
+      "technology": "JSON/HTTP（X-Uid = 林溪）",
       "details": {
-        "note": "网关验过身份凭据才写 X-Uid 和企业；模型写不了、也改不了「我是谁」「哪家企业」。以数字员工为权限的智能体，X-Auth-Uid 和 X-Uid 不一样，说明原因，不接。"
+        "note": "以数字员工为权限的不接：能做什么是按人的角色和数据权限判断的。"
       }
     },
     {
-      "from": "atlas",
-      "to": "named",
-      "description": "alert_try(模型费用, 本月, 试 8,000 和 10,000)",
-      "technology": "经 MCP 网关",
+      "from": "ol",
+      "to": "gw",
+      "description": "没有相近的；渠道有财务群；能用模型用量日汇总",
+      "technology": "JSON/HTTP",
       "details": {
-        "example": "{\n  \"metric\": \"模型费用\",\n  \"span\": \"month\",\n  \"tries\": [{\"value\": 8000}, {\"value\": 10000}]\n}"
+        "note": "全部写名称，不给编号。没权限的视图也列出来，写明找谁授权。"
       }
     },
     {
-      "from": "named",
-      "to": "outline",
-      "description": "trial：先看这个人能不能看费用，再把名称换成编号"
-    },
-    {
-      "from": "outline",
-      "to": "business",
-      "description": "预览：现在多少，过去每天多少"
-    },
-    {
-      "from": "business",
-      "to": "dp",
-      "description": "用这家企业的只读账号查它的库",
-      "technology": "MySQL 协议（只读账号）",
+      "from": "ag",
+      "to": "gw",
+      "description": "试运行：SQL 和条件",
+      "technology": "MCP（HTTP）",
       "details": {
-        "note": "这个账号只读得到这一家的库。取不到数就返回 tried: false 和原因，智能体照实说，不说成「没有超」。"
+        "example": "SELECT dept_name, SUM(cost) AS cost\nFROM dws_model_usage_day\nWHERE biz_date >= DATE_TRUNC('month', CURDATE())\nGROUP BY dept_name"
       }
     },
     {
-      "from": "named",
-      "to": "atlas",
-      "description": "本月到 22 日 7,853，上月整月 7,882；两个数上月都没到，8,000 只差一点",
-      "technology": "经 MCP 网关原样返回"
+      "from": "gw",
+      "to": "ol",
+      "description": "同一个请求",
+      "technology": "JSON/HTTP（X-Uid = 林溪）"
     },
     {
-      "from": "atlas",
-      "to": "fin",
-      "description": "说清两个数的差别，请用户定一个；通知谁也要问清"
+      "from": "ol",
+      "to": "dv",
+      "description": "以林溪的权限查一次"
     },
     {
-      "from": "fin",
-      "to": "atlas",
-      "description": "「就 8,000，发财务群」"
+      "from": "dv",
+      "to": "wh",
+      "description": "走完五步，只读查询",
+      "technology": "MySQL 协议（告警只读账号）"
     },
     {
-      "from": "atlas",
-      "to": "named",
-      "description": "alert_create_rule(名称、指标、一档上限、财务群)",
-      "technology": "经 MCP 网关",
+      "from": "ol",
+      "to": "gw",
+      "description": "研发部 4,909.55，已经超了；发布以后马上通知财务群",
+      "technology": "JSON/HTTP",
       "details": {
-        "example": "{\n  \"name\": \"本月模型费用超限\",\n  \"metric\": \"模型费用\",\n  \"span\": \"month\",\n  \"levels\": [{\"level\": \"warning\", \"value\": 8000, \"channels\": [\"财务群\"]}]\n}"
+        "note": "没查成就写明没查成和原因，不说成没有超。"
       }
     },
     {
-      "from": "outline",
-      "to": "business",
-      "description": "存成草稿：要能管费用这一类，名称不重",
+      "from": "ag",
+      "to": "gw",
+      "description": "建规则，存成草稿",
+      "technology": "MCP（HTTP）"
+    },
+    {
+      "from": "gw",
+      "to": "ol",
+      "description": "同一个请求",
+      "technology": "JSON/HTTP（X-Uid = 林溪）"
+    },
+    {
+      "from": "ol",
+      "to": "ru",
+      "description": "渠道名换成编号，存草稿",
       "details": {
-        "note": "名称被用了：内容一样、又是这个人刚建的，就当作已经建好；不一样就返回那一条，请用户决定改它还是换名称。"
+        "note": "试运行没成功的不能存；名称对不上就列出有哪些。"
       }
     },
     {
-      "from": "named",
-      "to": "atlas",
-      "description": "草稿内容、rev、还有哪些问题、规则页面的链接",
-      "technology": "经 MCP 网关原样返回"
+      "from": "ru",
+      "to": "db",
+      "description": "写一条规则，草稿，第 1 次修改",
+      "technology": "SQL/TCP（asyncpg）"
     },
     {
-      "from": "fin",
-      "to": "atlas",
-      "description": "「发布」"
+      "from": "ag",
+      "to": "p",
+      "description": "说明现在的数、发布以后会通知谁，附上链接"
     },
     {
-      "from": "atlas",
-      "to": "named",
-      "description": "alert_read_rule：发布以后马上会不会响",
-      "technology": "经 MCP 网关",
+      "from": "p",
+      "to": "ag",
+      "description": "发布"
+    },
+    {
+      "from": "ag",
+      "to": "gw",
+      "description": "发布，带上林溪看过的那一版",
+      "technology": "MCP（HTTP）"
+    },
+    {
+      "from": "gw",
+      "to": "ol",
+      "description": "同一个请求",
+      "technology": "JSON/HTTP（X-Uid = 林溪）"
+    },
+    {
+      "from": "ol",
+      "to": "ru",
+      "description": "版本对得上才发布",
       "details": {
-        "note": "已经超了的，先告诉用户会马上通知哪些渠道、几点通知，用户确认了再发布。"
+        "note": "页面上刚有人改过，就不发布，返回最新的内容。取不到数时也不在对话里发布。"
       }
     },
     {
-      "from": "atlas",
-      "to": "named",
-      "description": "alert_publish_rule(规则, 用户看过的 rev)",
-      "technology": "经 MCP 网关"
-    },
-    {
-      "from": "outline",
-      "to": "business",
-      "description": "rev 没变、没有问题、算得成，才发布；留一版",
-      "details": {
-        "note": "对不上：页面上刚有人改过。不发布，返回最新内容，智能体说明改了哪里，用户同意了再发布。"
-      }
-    },
-    {
-      "from": "business",
-      "to": "business",
-      "description": "马上用现有的数算一次，超了就按路由通知"
-    },
-    {
-      "from": "atlas",
-      "to": "fin",
-      "description": "「第 1 版已发布，现在没有触发」，说明数据截至哪天，附链接"
+      "from": "ru",
+      "to": "db",
+      "description": "存成第 1 版，启用",
+      "technology": "SQL/TCP（asyncpg）"
     }
   ]
 }

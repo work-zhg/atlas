@@ -1,10 +1,10 @@
 "use client";
 
-import type { RoleCreate } from "@atlas/api-types/usercenter";
+import type { OpsRoleCreate } from "@atlas/api-types/usercenter";
 import { type AppInfo, NO_WRITE, uc } from "@atlas/ops-ui";
 import { DataTable, errorText, Icon, ListToolbar, LOCAL_PAGING, NameCell, RowActions } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
-import { App, Button, Tag } from "antd";
+import { App, Button, Switch, Tag } from "antd";
 import { useState } from "react";
 
 import { t } from "@/i18n";
@@ -71,6 +71,7 @@ export function Roles({ app, admin }: { app: AppInfo; admin: boolean }) {
         columns={[
           { title: t("common.role"), minWidth: 200, render: (_, r) => <NameCell name={r.name} sub={r.code} mono /> },
           { title: t("common.description"), minWidth: 220, render: (_, r) => r.description || "—" },
+          { title: t("role.whoCanAssign"), width: 130, render: (_, r) => (r.system_only ? <Tag>{t("role.systemOnly")}</Tag> : t("role.everyOrg")) },
           {
             title: t("role.autoGrant"),
             width: 150,
@@ -87,7 +88,7 @@ export function Roles({ app, admin }: { app: AppInfo; admin: boolean }) {
                 <RowActions
                   items={[
                     { key: "edit", label: editable ? t("common.edit") : t("common.view"), primary: true, onClick: () => setOpen(r.id) },
-                    canMark && {
+                    canMark && (marked || !r.system_only) && {
                       key: "mark",
                       label: marked ? t("role.unsetAdmin") : t("role.setAdmin"),
                       onClick: () => mark(r, !marked),
@@ -110,7 +111,7 @@ export function Roles({ app, admin }: { app: AppInfo; admin: boolean }) {
         />
       )}
       {creating && (
-        <FieldsDrawer<RoleCreate>
+        <FieldsDrawer<OpsRoleCreate>
           title={t("role.new")}
           fields={[
             { name: "name", label: t("field.name"), required: true },
@@ -118,6 +119,7 @@ export function Roles({ app, admin }: { app: AppInfo; admin: boolean }) {
             { name: "code", label: t("field.code"), required: true, placeholder: t("role.codeExample"), tooltip: t("common.cantChangeLater") },
             { name: "description", label: t("field.description"), textarea: true },
             { name: english("description"), label: t("field.descriptionEnglish"), textarea: true },
+            { name: "system_only", label: t("role.systemOnly"), tooltip: t("role.systemOnlyHint"), valueProp: "checked", input: <Switch /> },
           ]}
           onClose={() => setCreating(false)}
           onSubmit={(v) => act(async () => setOpen((await uc.post(`/apps/${app.id}/roles`, v)).id), t("field.created"), [key])}

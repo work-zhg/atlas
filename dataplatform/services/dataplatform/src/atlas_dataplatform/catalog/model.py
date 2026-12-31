@@ -17,6 +17,8 @@ from ..db.base import Base, Timestamps, pk
 from ..warehouse import ColumnSpec, Span, TableSpec, Zone
 
 __all__ = [
+    "CLOSED_NAME",
+    "CLOSED_TENANT",
     "Column",
     "DataSource",
     "Layer",
@@ -30,6 +32,10 @@ __all__ = [
     "Topic",
     "WarehouseTable",
 ]
+
+
+CLOSED_TENANT = "00000000-0000-0000-0000-000000000000"
+CLOSED_NAME = "已关闭的企业"
 
 
 class Layer(StrEnum):
@@ -60,6 +66,8 @@ class Column:
     type: str
     title: str
     unit: str | None = None
+    english: str = ""
+    english_unit: str = ""
 
     def spec(self) -> ColumnSpec:
         return ColumnSpec(self.name, self.type, column_comment(self.title, self.unit))

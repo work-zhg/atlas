@@ -33,6 +33,12 @@ def sampled(result: QueryResult, rows: int = _ROWS) -> SampleOut:
         out["before"] = result.compare_rows[:rows]
     if result.compare_note:
         out["note"] = result.compare_note
+    if result.data_until:
+        out["data_until"] = result.data_until
+    if result.late:
+        out["late"] = True
+    if result.unpriced:
+        out["unpriced"] = True
     return out
 
 

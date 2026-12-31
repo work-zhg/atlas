@@ -13,7 +13,6 @@ from ..naming import PRESETS
 from .model import Chart, Dashboard, DashboardStar, Status
 
 __all__ = [
-    "ChartOn",
     "DashboardFilter",
     "DashboardRepository",
     "DashboardRow",
@@ -51,16 +50,6 @@ class DashboardRow:
 class DashboardSummary:
     counts: dict[DashboardView, int]
     groups: list[tuple[str, int, bool]]
-
-
-@dataclass(frozen=True)
-class ChartOn:
-    chart: Chart
-    dashboard_uuid: UUID
-    dashboard_name: str
-    owner_uid: str
-    status: str
-    preset: str | None
 
 
 class DashboardRepository:
@@ -204,26 +193,6 @@ class DashboardRepository:
                 DashboardStar.dashboard_uuid == dashboard_uuid, DashboardStar.uid == uid
             )
         )
-
-    async def charts_on(
-        self, dataset_uuid: UUID, *, offset: int = 0, limit: int | None = None
-    ) -> list[ChartOn]:
-        rows = await self._session.execute(
-            select(
-                Chart,
-                Dashboard.dashboard_uuid,
-                Dashboard.name,
-                Dashboard.owner_uid,
-                Dashboard.status,
-                Dashboard.preset,
-            )
-            .join(Dashboard, Dashboard.dashboard_uuid == Chart.dashboard_uuid)
-            .where(Chart.dataset_uuid == dataset_uuid)
-            .order_by(Dashboard.name, Dashboard.id, Chart.position, Chart.id)
-            .offset(offset)
-            .limit(limit)
-        )
-        return [ChartOn(*r) for r in rows]
 
     async def count_charts_on(self, dataset_uuid: UUID) -> int:
         n = await self._session.scalar(

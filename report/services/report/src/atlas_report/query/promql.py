@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from ..connections import Series
-from ..datasets import TIME_FIELD, DatasetDef, DataType, PromExpr
+from ..datasets import METRIC_TAG, TIME_FIELD, DatasetDef, PromExpr, together
 from ..i18n import t
 from .model import Condition, FailureCode, QueryFailure, ResultColumn, Scalar, StructuredQuery
 
@@ -20,7 +20,6 @@ STEPS = (30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 8640
 MAX_SAMPLES = 45_000
 DEFAULT_SPAN = timedelta(hours=1)
 INSTANT_ALIGN_S = 15
-_TAG = "__metric__"
 
 
 @dataclass(frozen=True)
@@ -87,7 +86,7 @@ class PromPlan:
             line = lines.setdefault(key, [[None] * self.metrics for _ in range(cells)])
             if not self.metrics:
                 continue
-            slot = int(s.labels.get(_TAG, "0"))
+            slot = int(s.labels.get(METRIC_TAG, "0"))
             for at, value in s.points:
                 i = self.grid.index(at) if self.grid else 0
                 if 0 <= i < cells:
@@ -136,8 +135,6 @@ class PromCompiler:
         q: StructuredQuery,
         conditions: Sequence[Condition],
         now: datetime,
-        *,
-        extra: PromExpr | None = None,
     ) -> PromPlan:
         where = [c for c in (*q.filters, *conditions) if c.op != "range"]
         start, end = _window([c for c in (*q.filters, *conditions) if c.op == "range"], now)
@@ -153,32 +150,27 @@ class PromCompiler:
             exprs.append(md.expr)
             columns.append(
                 ResultColumn(
-                    key=f"m{j}", kind="metric", label=md.name, metric=m, data_type=md.data_type
-                )
-            )
-        if extra is not None:
-            exprs.append(extra)
-            columns.append(
-                ResultColumn(
-                    key="m0", kind="metric", label=t("query.trial"), data_type=DataType.DECIMAL
+                    key=f"m{j}",
+                    kind="metric",
+                    label=md.name,
+                    metric=m,
+                    data_type=md.data_type,
+                    unit=md.unit,
                 )
             )
         dims = tuple(None if d.field == TIME_FIELD else d.field for d in q.dims)
         labels = ", ".join(d for d in dims if d is not None)
         grid = Grid.over(start, end) if None in dims else None
         if exprs:
-            parts = [
-                f'label_replace({_metric(e, labels, where, grid)}, "{_TAG}", "{j}", "", "")'
-                for j, e in enumerate(exprs)
-            ]
+            promql = together(_metric(e, labels, where, grid) for e in exprs)
         else:
-            parts = [
+            promql = "\nor\n".join(
                 _seen(e.expr, labels, where)
                 for e in defn.metrics.values()
                 if isinstance(e.expr, PromExpr)
-            ]
+            )
         return PromPlan(
-            promql="\nor\n".join(parts) or "vector(0) < 0",
+            promql=promql or "vector(0) < 0",
             columns=columns,
             dims=dims,
             metrics=len(exprs),

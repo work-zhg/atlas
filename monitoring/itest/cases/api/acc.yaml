@@ -1,27 +1,29 @@
 - id: ACC-A01
-  title: 绕开页面改规则和渠道
+  title: 绕开页面做没有权限的事
   p: P0
   kind: 反向
-  goal: 按钮是灰的不算数。试运行也只有负责人能用
-  who: 监控值班员、监控运营员、甲管理员
+  goal: 按钮不显示不算数，接口也要拒绝
+  who: 甲员工、甲管理员
+  given: 甲企业的一条规则、一个渠道
   steps:
-    - POST /opscenter/api/systems/{system}/proxy/{path} 监控运营员试运行一段查询: 403 MODULE_FORBIDDEN
-    - POST /opscenter/api/systems/{system}/proxy/{path} 监控运营员新建规则: 403 MODULE_FORBIDDEN
-    - DELETE /opscenter/api/systems/{system}/proxy/{path} 监控运营员删一个渠道: 403 MODULE_FORBIDDEN
-    - POST /opscenter/api/systems/{system}/proxy/{path} 监控值班员静默一条告警: 403 MODULE_FORBIDDEN
-    - GET /opscenter/api/systems/{system}/proxy/{path} 甲管理员看告警: 403 NOT_OPERATOR
+    - POST /monitoring/v1/rules/run 甲员工运行一句查询: 403 ALERT_FORBIDDEN
+    - POST /monitoring/v1/rules/{rule_uuid}/disable 甲员工停用规则: 403 ALERT_FORBIDDEN
+    - DELETE /monitoring/v1/channels/{channel_uuid} 甲员工删渠道: 403 ALERT_FORBIDDEN
+    - POST /monitoring/v1/rules/run 甲管理员数据来源写 promql: 403 PLATFORM_ONLY
+    - POST /monitoring/v1/rules 甲管理员数据来源写 promql: 403 PLATFORM_ONLY
+    - GET /monitoring/v1/metrics 甲管理员: 403 PLATFORM_ONLY
   data:
-    - monitoring.mon_config 这段时间新增的: {行数: 0}
-    - monitoring.mon_alert 这条告警: {silenced_until: 空}
+    - monitoring.mon_rule 甲企业的: {行数: 1, state: on, engine: sql}
+    - monitoring.mon_biz_channel 那个渠道: {行数: 1}
 - id: ACC-A02
   title: 伪造一条告警
   p: P1
   kind: 反向
   goal: 只收 Alertmanager 转来的
-  who: 监控负责人，在集群里的一个测试 Pod 里操作
+  who: 平台运维，在集群里的一个测试 Pod 里操作
   steps:
     - 不带令牌，直接给监控告警收告警的地址发一条假的: 401，或者网络就不通
     - 带一个错的令牌再发: 401，或者网络就不通
     - 从公网访问同一个地址: 404
   data:
-    - monitoring.mon_alert 假的那条: {行数: 0}
+    - monitoring.mon_biz_alert 假的那条: {行数: 0}

@@ -4,7 +4,7 @@
 
 | 文件 | 说明 |
 | --- | --- |
-| `nav.ts` | **两个应用（运营中心、监控告警）的全部菜单**：每一页属于哪个系统、谁能看。加一页在这里加一行 |
+| `nav.ts` | **两个应用（运营中心、日志查询）的全部菜单**：每一页属于哪个系统、谁能看。加一页在这里加一行 |
 | `next.mjs` | Next 配置：`export default opsNextConfig()`，在 [@atlas/site](../site/README.md) 的上面加了共用的几样；另外用到的共享包写在参数里 |
 | `document.tsx` | 根布局（服务端组件），从 `@atlas/ops-ui/src/document` 引入 |
 | `console.tsx` | `OpsShell`：登录、是不是运营人员、有没有这一页的权限，都过了才显示 [@atlas/shell-ui](../shell-ui/README.md) 的外壳；`OpsHome` 打开第一个能看的页面 |

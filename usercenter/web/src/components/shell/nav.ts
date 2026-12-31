@@ -15,6 +15,7 @@ export interface NavItem {
   label: string;
   match: (path: string) => boolean;
   visible: (a: Access) => boolean;
+  open?: boolean;
 }
 
 export interface Platform {
@@ -47,7 +48,7 @@ export const PLATFORMS: Platform[] = [
     items: [
       { href: "/perm/roles", icon: "badge", label: t("role.title"), match: under("/perm/roles"), visible: perm("role:view") },
       { href: "/perm/positions", icon: "briefcase", label: t("position.title"), match: under("/perm/positions"), visible: perm("position:view") },
-      { href: "/perm/data", icon: "database", label: t("data.title"), match: under("/perm/data"), visible: perm("data:view") },
+      { href: "/perm/data", icon: "database", label: t("data.title"), match: under("/perm/data"), visible: perm("data:view"), open: true },
       { href: "/perm/grants", icon: "shield", label: t("grant.title"), match: under("/perm/grants"), visible: perm("grant:view") },
     ],
   },
@@ -97,5 +98,5 @@ export function landingPath(me: Me): string {
 
 export function allowed(path: string, a: Access): boolean {
   const hit = itemOf(path);
-  return !hit || hit.item.visible(a);
+  return !hit || !!hit.item.open || hit.item.visible(a);
 }

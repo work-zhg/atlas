@@ -1,26 +1,22 @@
 from __future__ import annotations
 
-from typing import Self, TypedDict
+from typing import Annotated, Self, TypedDict
 from uuid import UUID
 
-from fastapi import APIRouter, Response
+from atlas_dataviews.routes import MetricsOut, metrics_like
+from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, Field, SecretStr, model_validator
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..connections import (
     DEFAULT_PORT,
     KIND_TEXT,
     ConnectionDraft,
-    DbError,
-    DbErrorKind,
     DbKind,
     SslMode,
     label_from_comment,
 )
 from ..connections.tester import TestReportOut
-from ..datasets import Dataset, FieldKind, kind_of, labels_of
-from ..errors import Invalid, SourceUnreachable
+from ..datasets import FieldKind, kind_of
 from ..i18n import t
 from .deps import ManagerDep, ReportDep, SessionDep
 from .views import ConnectionOut, connection_view
@@ -124,13 +120,6 @@ class ConnectionIn(BaseModel):
         )
 
 
-async def _usage(session: AsyncSession) -> dict[UUID, int]:
-    rows = (
-        await session.execute(select(Dataset.conn_uuid, func.count()).group_by(Dataset.conn_uuid))
-    ).all()
-    return {r[0]: int(r[1]) for r in rows}
-
-
 @router.get("/connection-kinds")
 async def kinds(_: ManagerDep) -> list[KindOut]:
     return _KINDS
@@ -140,9 +129,9 @@ async def kinds(_: ManagerDep) -> list[KindOut]:
 async def list_connections(
     _: ManagerDep, rp: ReportDep, session: SessionDep
 ) -> list[ConnectionOut]:
-    usage = await _usage(session)
+    used = await rp.datasets(session).per_connection()
     return [
-        connection_view(c, usage.get(c.conn_uuid, 0)) for c in await rp.connections(session).list()
+        connection_view(c, used.get(c.conn_uuid, 0)) for c in await rp.connections(session).list()
     ]
 
 
@@ -172,7 +161,7 @@ async def get_connection(
     conn_uuid: UUID, _: ManagerDep, rp: ReportDep, session: SessionDep
 ) -> ConnectionOut:
     conn = await rp.connections(session).get(conn_uuid)
-    return connection_view(conn, (await _usage(session)).get(conn_uuid, 0))
+    return connection_view(conn, (await rp.datasets(session).per_connection()).get(conn_uuid, 0))
 
 
 class ConnectionUpdatedOut(TypedDict):
@@ -188,7 +177,9 @@ async def update(
         conn_uuid, body.draft(), expected_version=body.version or 0
     )
     return {
-        "connection": connection_view(conn, (await _usage(session)).get(conn_uuid, 0)),
+        "connection": connection_view(
+            conn, (await rp.datasets(session).per_connection()).get(conn_uuid, 0)
+        ),
         "report": report.view() if report else None,
     }
 
@@ -207,6 +198,7 @@ async def test_saved(
 
 @router.delete("/connections/{conn_uuid}", status_code=204)
 async def remove(conn_uuid: UUID, _: ManagerDep, rp: ReportDep, session: SessionDep) -> Response:
+    """正在用它的数据集不会一起删，会取不到数据。"""
     await rp.connections(session).remove(conn_uuid)
     return Response(status_code=204)
 
@@ -215,27 +207,17 @@ class TableRow(TypedDict):
     name: str
     comment: str
     rows: int | None
-    datasets: list[str]
 
 
 @router.get("/connections/{conn_uuid}/tables")
 async def tables(
     conn_uuid: UUID, _: ManagerDep, rp: ReportDep, session: SessionDep
 ) -> list[TableRow]:
-    used = (
-        await session.execute(
-            select(Dataset.table_name, Dataset.name).where(Dataset.conn_uuid == conn_uuid)
-        )
-    ).all()
-    by_table: dict[str, list[str]] = {}
-    for table, name in used:
-        by_table.setdefault(table, []).append(name)
     return [
         {
             "name": info.name,
             "comment": info.comment,
             "rows": info.rows,
-            "datasets": by_table.get(info.name, []),
         }
         for info in await rp.connections(session).tables(conn_uuid)
     ]
@@ -274,38 +256,13 @@ async def columns(
     }
 
 
-class PromqlIn(BaseModel):
-    expr: str = Field(min_length=1, max_length=4000)
-
-
-class PromqlLabel(TypedDict):
-    name: str
-    examples: list[str]
-
-
-class PromqlOut(TypedDict):
-    series: int
-    labels: list[PromqlLabel]
-
-
-@router.post("/connections/{conn_uuid}/promql")
-async def try_promql(
-    conn_uuid: UUID, body: PromqlIn, _: ManagerDep, rp: ReportDep, session: SessionDep
-) -> PromqlOut:
-    """建数据集、写指标时先看一眼：写得对不对、结果带哪些标签（它们会成为字段）。"""
-    connections = rp.connections(session)
-    conn = await connections.get(conn_uuid)
-    await connections.release_session()
-    try:
-        found = await connections.sample(conn, body.expr)
-    except DbError as exc:
-        if exc.kind is DbErrorKind.BAD_QUERY:
-            raise Invalid("EXPR_INVALID", t("promql.wrong", problem=exc.message), pos=0) from exc
-        raise SourceUnreachable(conn.shown, exc.message) from exc
-    return {
-        "series": len(found),
-        "labels": [
-            {"name": n, "examples": sorted({s.labels[n] for s in found if n in s.labels})[:5]}
-            for n in labels_of(found)
-        ],
-    }
+@router.get("/connections/{conn_uuid}/metrics")
+async def metrics(
+    conn_uuid: UUID,
+    _: ManagerDep,
+    rp: ReportDep,
+    session: SessionDep,
+    q: Annotated[str, Query(max_length=100)] = "",
+) -> MetricsOut:
+    """按名称、说明搜一个 Prometheus 数据源里的指标，最多 50 个。"""
+    return metrics_like(await rp.connections(session).metrics(conn_uuid), q)

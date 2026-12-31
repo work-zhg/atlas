@@ -1,19 +1,20 @@
 "use client";
 
 import { usePathParams } from "@atlas/site";
-import { ErrorBox, errorText, Icon, PageHead, PersonAvatar, RowActions } from "@atlas/ui";
+import { dateTime, ErrorBox, errorText, Icon, PageHead, PersonAvatar, RowActions } from "@atlas/ui";
 import { ApiError, saveFile } from "@atlas/web-core";
 import { useQueryClient } from "@tanstack/react-query";
-import { App, Button, Dropdown, Modal, Result, Spin, Tooltip } from "antd";
+import { Alert, App, Button, Dropdown, Modal, Result, Spin, Tooltip } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { t } from "@/i18n";
 import { ChartBody, preloadCharts } from "@/components/ChartBody";
-import { ChartCard, isLive, useChartData } from "@/components/ChartCard";
+import { ChartCard, isLive, useChartData, useDataUntil } from "@/components/ChartCard";
 import { FailureView } from "@/components/common";
 import { FilterBar, defaultValues, type FilterValues } from "@/components/FilterBar";
+import { useConfirmPublish } from "@/components/useConfirmPublish";
 import { api } from "@/lib/api";
 import { relTime } from "@/lib/format";
 import { useDashboard } from "@/lib/hooks";
@@ -39,7 +40,7 @@ export default function DashboardPage() {
   return (
     <div style={{ background: board.style.bg ?? "var(--bg)", minHeight: "100%" }}>
       <div className="rp-page" style={{ maxWidth: 1440 }}>
-        <Head board={board} values={values} onRefresh={() => setNonce((n) => n + 1)} />
+        <Head board={board} values={values} nonce={nonce} onRefresh={() => setNonce((n) => n + 1)} />
         <FilterBar board={board} values={values} onChange={setValues} />
         {board.charts.length === 0 ? (
           <div className="rp-panel rp-empty">
@@ -64,9 +65,18 @@ export default function DashboardPage() {
                 live={isLive(board, c)}
                 style={{ gridColumn: `span ${c.width}` }}
                 actions={
-                  <Tooltip title={t("chart.enlarge")}>
-                    <Button size="small" type="text" icon={<Icon name="expand" size={13} />} onClick={() => setBig(c)} />
-                  </Tooltip>
+                  <>
+                    {board.datasets[c.query.dataset]?.readable && (
+                      <Tooltip title={t("chart.openDataset")}>
+                        <Link href={`/datasets/${c.query.dataset}`} prefetch={false} aria-label={t("chart.openDataset")}>
+                          <Button size="small" type="text" icon={<Icon name="table" size={13} />} />
+                        </Link>
+                      </Tooltip>
+                    )}
+                    <Tooltip title={t("chart.enlarge")}>
+                      <Button size="small" type="text" icon={<Icon name="expand" size={13} />} aria-label={t("chart.enlarge")} onClick={() => setBig(c)} />
+                    </Tooltip>
+                  </>
                 }
               />
             ))}
@@ -96,8 +106,10 @@ function BigChart({ board, chart, values }: { board: Dashboard; chart: Chart; va
   return <ChartBody view={chart.view} result={out.result} spark={spark} height={520} />;
 }
 
-function Head({ board, values, onRefresh }: { board: Dashboard; values: FilterValues; onRefresh: () => void }) {
+function Head({ board, values, nonce, onRefresh }: { board: Dashboard; values: FilterValues; nonce: number; onRefresh: () => void }) {
   const { message, modal } = App.useApp();
+  const confirmPublish = useConfirmPublish();
+  const { until, late } = useDataUntil(board, values, nonce);
   const qc = useQueryClient();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -139,6 +151,7 @@ function Head({ board, values, onRefresh }: { board: Dashboard; values: FilterVa
     }
   };
   const publish = async (on: boolean) => {
+    if (on && !(await confirmPublish(board, board.charts))) return;
     try {
       await api.post(`/dashboards/${board.dashboard_uuid}/publish`, { published: on, version: board.version });
       await reload();
@@ -188,7 +201,7 @@ function Head({ board, values, onRefresh }: { board: Dashboard; values: FilterVa
           </>
         }
         sub={
-          <span className="rp-row" style={{ gap: 6 }}>
+          <span className="rp-row rp-wrap" style={{ gap: 6 }}>
             {!board.preset && (
               <>
                 <PersonAvatar name={board.owner_name} size={18} />
@@ -199,6 +212,8 @@ function Head({ board, values, onRefresh }: { board: Dashboard; values: FilterVa
             )}
             {live && !board.preset && <span>·</span>}
             {live && <span>{t("dashboard.autoRefresh")}</span>}
+            {until && !late && (live || !board.preset) && <span>·</span>}
+            {until && !late && <span>{t("dashboard.dataUntil", { at: dateTime(until) })}</span>}
           </span>
         }
         extra={
@@ -244,6 +259,7 @@ function Head({ board, values, onRefresh }: { board: Dashboard; values: FilterVa
         }
       />
       <ErrorBox error={err} />
+      {until && late && <Alert type="warning" showIcon style={{ marginBottom: 14 }} message={t("dashboard.dataLate", { at: dateTime(until) })} />}
     </>
   );
 }

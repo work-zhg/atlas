@@ -16,6 +16,11 @@ TENANT = C("tenant_uuid", "企业编号")
 
 VIEWS = (
     ExportView(
+        "tenant", "企业", "企业叫什么。", "tenant",
+        (TENANT, C("tenant_name", "企业"), C("opened_at", "开通时间")),
+        ("tenant_uuid",), ReadMode.SNAPSHOT,
+    ),
+    ExportView(
         "model_call", "模型调用", "每调用一次模型一行。", "model_call",
         (
             TENANT, C("call_uuid", "调用编号"), C("started_at", "开始时间"),
@@ -62,6 +67,9 @@ type Row = dict[str, Any]
 
 _UUID, _TEXT, _INT = "uuid", "text", "integer"
 TABLES: dict[str, dict[str, str]] = {
+    "tenant": {
+        "tenant_uuid": _UUID, "tenant_name": _TEXT, "opened_at": "timestamp with time zone",
+    },
     "model_call": {
         "tenant_uuid": _UUID, "call_uuid": _UUID, "started_at": "timestamp with time zone",
         "key_uuid": _UUID, "session_key": _TEXT, "model": "character varying(128)",

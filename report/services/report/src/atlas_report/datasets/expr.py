@@ -9,6 +9,7 @@ from ..i18n import t
 
 __all__ = [
     "AGG_FNS",
+    "WHOLE",
     "Agg",
     "Bin",
     "Col",
@@ -87,6 +88,7 @@ class _Tok:
 
 
 _NUM = re.compile(r"(\d+(\.\d+)?|\.\d+)")
+WHOLE = re.compile(r"(tiny|small|medium|big|large)?int(eger|[0-9]+)?\b")
 _OPS = {"×": "*", "÷": "/", "（": "(", "）": ")", "−": "-"}
 
 
@@ -413,7 +415,7 @@ def suggest_type(expr: MetricExpr, value: float | None, fields: Sequence[FieldLi
     types = {f.code: f.db_type.lower() for f in fields}
 
     def int_col(code: str) -> bool:
-        return "int" in types.get(code, "")
+        return WHOLE.match(types.get(code, "")) is not None
 
     def whole(a: Agg) -> bool:
         if a.fn in ("COUNT", "COUNTD"):

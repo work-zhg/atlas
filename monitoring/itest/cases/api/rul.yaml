@@ -1,14 +1,13 @@
 - id: RUL-A01
-  title: 两个人同时发布
+  title: 两个人同时发布 PromQL 规则
   p: P1
   kind: 边界
   goal: 一次只发一个，后来的知道要等，两条规则最后都在
-  who: 监控负责人
-  given: 两条写好的草稿
+  who: 平台运维
+  given: 两条写好的 PromQL 草稿
   steps:
-    - POST /opscenter/api/systems/{system}/proxy/{path} 同时发布两条: 一个 200，另一个 409 RELEASE_BUSY
-    - POST /opscenter/api/systems/{system}/proxy/{path} 2 分钟后再发布没成的那条: 200
-    - DELETE /opscenter/api/systems/{system}/proxy/{path} 删一条启用着的: 409 CONFIG_RUNNING
+    - PUT /monitoring/v1/rules/{rule_uuid} 同时发布两条: 一个 200，另一个 409 RELEASE_BUSY
+    - PUT /monitoring/v1/rules/{rule_uuid} 3 分钟后再发布没成的那条: 200
   data:
-    - monitoring.mon_config 这两条规则: {行数: 2, state: on}
+    - monitoring.mon_rule 这两条规则: {行数: 2, state: on}
     - monitoring.mon_release 这两条规则: {行数: 2, status: live}

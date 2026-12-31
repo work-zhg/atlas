@@ -225,7 +225,7 @@ echo "代码仓库  → ${PUBLIC_SCHEME}://${PUBLIC_HOST}/coderepo-ui/（接入�
 echo "报表平台  → ${PUBLIC_SCHEME}://${PUBLIC_HOST}/report-ui/（添加分析库、建数据集要「报表管理员」角色；应用目录见 report README）"
 echo "消息服务  → ${PUBLIC_SCHEME}://${PUBLIC_HOST}/message-ui/（员工验证自己的渠道账号；应用目录见 message README）"
 if [ "${ATLAS_ALERTING:-off}" = on ]; then
-  echo "业务告警  → ${PUBLIC_SCHEME}://${PUBLIC_HOST}/monitoring-ui/（要先装数据平台；应用目录见 monitoring README）"
+  echo "监控告警  → ${PUBLIC_SCHEME}://${PUBLIC_HOST}/monitoring-ui/（装了数据平台才能用数据视图；应用目录见 monitoring README）"
 fi
 echo "Wiki      → ${PUBLIC_SCHEME}://${PUBLIC_HOST}/wiki-ui/（应用目录见 wiki README）"
 echo "密钥管理  → 运营中心「系统 → 密钥管理」（要「密钥管理运营」的权限；根密钥 Secret atlas-kms-root 要离线备份）"

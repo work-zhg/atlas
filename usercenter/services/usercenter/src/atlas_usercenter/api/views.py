@@ -189,6 +189,7 @@ class RoleOut(TypedDict):
     name: str
     description: str | None
     is_builtin: bool
+    system_only: bool
     shared: bool
     version: int
     translations: dict[str, dict[str, str]]
@@ -202,6 +203,7 @@ def role_view(r: Role) -> RoleOut:
         "name": r.said("name"),
         "description": r.said("description") or None,
         "is_builtin": r.is_builtin,
+        "system_only": r.system_only,
         "shared": r.tenant_uuid is None,
         "version": r.version,
         "translations": r.in_every_locale("name", "description"),
@@ -234,4 +236,5 @@ def data_type_view(d: DataType) -> DataTypeOut:
 
 
 class DataTypeRow(DataTypeOut):
+    readers: list[str]
     data_count: int

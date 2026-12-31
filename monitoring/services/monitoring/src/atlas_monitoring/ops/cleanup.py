@@ -8,11 +8,10 @@ from atlas_jobs import Job, JobContext, NoParams
 from atlas_tenancy import SystemReason, TenantScope
 from sqlalchemy import delete, select
 
-from ..alerts import Alert
-from ..business.model import BizAlert, BizMessage, Notice
+from ..alerts import Alert, Notice
 from ..db.session import Sessions
 from ..i18n import t
-from ..notify import Delivery, Outgoing
+from ..notify import Message
 from ..release import Release
 
 __all__ = ["CleanupJob"]
@@ -36,31 +35,19 @@ class CleanupJob(Job):
 
     async def execute(self, ctx: JobContext, params: NoParams) -> None:
         before = self._clock() - timedelta(days=self._keep_days())
-        await self._platform(before)
         with TenantScope.system(SystemReason.SWEEP):
-            await self._business(before)
+            await self._clean(before)
 
-    async def _platform(self, before: datetime) -> None:
+    async def _clean(self, before: datetime) -> None:
         async with self._sessions() as s, s.begin():
             old = [
                 *await s.scalars(
                     select(Alert.alert_uuid).where(Alert.ended_at < before).limit(BATCH)
                 )
             ]
-            await s.execute(delete(Delivery).where(Delivery.alert_uuid.in_(old)))
+            await s.execute(delete(Notice).where(Notice.alert_uuid.in_(old)))
             await s.execute(delete(Alert).where(Alert.alert_uuid.in_(old)))
-            await s.execute(delete(Outgoing).where(Outgoing.created_at < before))
+            await s.execute(delete(Message).where(Message.created_at < before))
             await s.execute(
                 delete(Release).where(Release.created_at < before, Release.lock.is_(None))
             )
-
-    async def _business(self, before: datetime) -> None:
-        async with self._sessions() as s, s.begin():
-            old = [
-                *await s.scalars(
-                    select(BizAlert.alert_uuid).where(BizAlert.ended_at < before).limit(BATCH)
-                )
-            ]
-            await s.execute(delete(Notice).where(Notice.alert_uuid.in_(old)))
-            await s.execute(delete(BizAlert).where(BizAlert.alert_uuid.in_(old)))
-            await s.execute(delete(BizMessage).where(BizMessage.created_at < before))

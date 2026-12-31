@@ -23,14 +23,13 @@ from .model import (
     KIND_TEXT,
     Connection,
     ConnectionSpec,
-    ConnSource,
     ConnStatus,
     DbKind,
     QueryLimits,
     SslMode,
 )
 from .runner import QueryRunner
-from .service import ConnectionDraft, ConnectionService, ConnectionUsage
+from .service import ConnectionDraft, ConnectionService
 from .slots import Busy, QuerySlots
 from .tester import ConnectionTester, TestFailure, TestReport
 
@@ -41,14 +40,12 @@ __all__ = [
     "AddressGuard",
     "Busy",
     "ColumnInfo",
-    "ConnSource",
     "ConnStatus",
     "Connection",
     "ConnectionDraft",
     "ConnectionService",
     "ConnectionSpec",
     "ConnectionTester",
-    "ConnectionUsage",
     "DbError",
     "DbErrorKind",
     "DbKind",

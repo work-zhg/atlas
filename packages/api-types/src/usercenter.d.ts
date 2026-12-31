@@ -2694,7 +2694,8 @@ export interface paths {
          * @description 能用本应用的租户 —— 多租户应用据此知道要服务哪些租户（租户设计 §09）。
          *
          *     默认都能用，停用了本应用的不在里面。
-         *     is_system 标出系统租户。
+         *     is_system 标出系统租户。admin_id 是超级管理员：替每个租户登记数据的应用拿它当 Owner；
+         *     还没设的是空。
          *
          *     ★ 不用带租户：后台任务、部署命令就是来问有哪些租户的，手上还没有。
          *     ★ 只返回能用**本应用**的；租户内的任何数据都不在这里。
@@ -5205,7 +5206,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["RoleCreate"];
+                    "application/json": components["schemas"]["OpsRoleCreate"];
                 };
             };
             responses: {
@@ -5295,7 +5296,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["RoleUpdate"];
+                    "application/json": components["schemas"]["OpsRoleUpdate"];
                 };
             };
             responses: {
@@ -5769,6 +5770,7 @@ export interface components {
             code: string;
             name: string;
             description?: string | null;
+            readers?: string[] | null;
         };
         CatalogIn: {
             translations?: components["schemas"]["Names"] | null;
@@ -5793,6 +5795,7 @@ export interface components {
             name: string;
             description?: string | null;
             operations?: string[];
+            system_only?: boolean;
         };
         /**
          * @description 操作码、菜单是怎么来的：手工加的，或应用内置、随代码同步的。
@@ -5934,6 +5937,7 @@ export interface components {
             code: string;
             name: string;
             description?: string | null;
+            readers?: string[];
         };
         DataTypeOut: {
             id: string;
@@ -5964,12 +5968,14 @@ export interface components {
                     [key: string]: string;
                 };
             };
+            readers: string[];
             data_count: number;
         };
         DataTypeUpdate: {
             translations?: components["schemas"]["Names"] | null;
             name?: string | null;
             description?: string | null;
+            readers?: string[] | null;
         };
         DataWrite: {
             data_code: string;
@@ -6449,6 +6455,7 @@ export interface components {
             name: string;
             status: components["schemas"]["TenantStatus"];
             is_system: boolean;
+            admin_id: string | null;
         };
         OpenUserDept: {
             id: string;
@@ -6544,6 +6551,14 @@ export interface components {
             data_types: number;
             tenants: number;
         };
+        OpsRoleCreate: {
+            name: string;
+            code: string;
+            description?: string | null;
+            copy_from?: string | null;
+            translations?: components["schemas"]["Names"] | null;
+            system_only?: boolean;
+        };
         OpsRoleOut: {
             id: string;
             app_id: string;
@@ -6551,6 +6566,7 @@ export interface components {
             name: string;
             description: string | null;
             is_builtin: boolean;
+            system_only: boolean;
             shared: boolean;
             version: number;
             translations: {
@@ -6559,6 +6575,12 @@ export interface components {
                 };
             };
             operation_count: number;
+        };
+        OpsRoleUpdate: {
+            name?: string | null;
+            description?: string | null;
+            translations?: components["schemas"]["Names"] | null;
+            system_only?: boolean | null;
         };
         PasswordBody: {
             old_password: string;
@@ -6697,6 +6719,7 @@ export interface components {
             name: string;
             description: string | null;
             is_builtin: boolean;
+            system_only: boolean;
             shared: boolean;
             version: number;
             translations: {
@@ -6733,6 +6756,7 @@ export interface components {
             name: string;
             description: string | null;
             is_builtin: boolean;
+            system_only: boolean;
             shared: boolean;
             version: number;
             translations: {
@@ -6753,6 +6777,7 @@ export interface components {
             name: string;
             description: string | null;
             is_builtin: boolean;
+            system_only: boolean;
             shared: boolean;
             version: number;
             translations: {
@@ -7171,7 +7196,9 @@ export type OpenUserPageOut = components['schemas']['OpenUserPageOut'];
 export type OperationOut = components['schemas']['OperationOut'];
 export type OperationRow = components['schemas']['OperationRow'];
 export type OpsAppOut = components['schemas']['OpsAppOut'];
+export type OpsRoleCreate = components['schemas']['OpsRoleCreate'];
 export type OpsRoleOut = components['schemas']['OpsRoleOut'];
+export type OpsRoleUpdate = components['schemas']['OpsRoleUpdate'];
 export type PasswordBody = components['schemas']['PasswordBody'];
 export type PasswordPolicyOut = components['schemas']['PasswordPolicyOut'];
 export type PasswordResetOut = components['schemas']['PasswordResetOut'];

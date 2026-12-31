@@ -30,6 +30,12 @@ class FakePrometheus:
     error: tuple[int, str, str] | None = None
     down: bool = False
     scalar: bool = False
+    metadata: dict[str, list[dict[str, str]]] = field(
+        default_factory=lambda: {
+            "node_load1": [{"type": "gauge", "help": "1m load average", "unit": ""}],
+            "node_memory_MemTotal_bytes": [{"type": "gauge", "help": "Memory", "unit": ""}],
+        }
+    )
 
     def transport(self, ip: str) -> httpx.AsyncBaseTransport:
         return httpx.MockTransport(self._handle)
@@ -51,6 +57,8 @@ class FakePrometheus:
                 return httpx.Response(401, text="Unauthorized")
         if request.url.path == "/api/v1/status/buildinfo":
             return _ok({"version": "3.13.7"})
+        if request.url.path == "/api/v1/metadata":
+            return _ok(self.metadata)
         form = {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
         promql = form["query"]
         if promql == "vector(1)":

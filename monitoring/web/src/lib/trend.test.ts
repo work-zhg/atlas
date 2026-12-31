@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { axis, labelled, line, reached, slots } from "./trend";
+import { axis, line, moment, nearest, timeTicks } from "./trend";
 
 describe("axis", () => {
   it("从 0 开始，取整步长，最多五格", () => {
@@ -25,39 +25,38 @@ describe("axis", () => {
   });
 });
 
-describe("slots", () => {
-  it("本月按几号对齐上月，没到的日子留空", () => {
-    const found = slots("month", [{ day: "2026-02-01", value: 1 }, { day: "2026-02-02", value: 3 }], [{ day: "2026-01-02", value: 2 }, { day: "2026-01-31", value: 9 }]);
-    expect(found).toHaveLength(31);
-    expect(found[1]).toEqual({ day: "2026-02-02", label: "2", now: 3, before: 2 });
-    expect(found[30]).toMatchObject({ now: null, before: 9 });
+const at = (day: number, hour = 0, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
+
+describe("timeTicks", () => {
+  it("两天以内标到点，零点写日期", () => {
+    expect(timeTicks(at(29, 14, 27), at(31, 14, 27), 8).map((x) => x.label)).toEqual(["18:00", "12-30", "06:00", "12:00", "18:00", "12-31", "06:00", "12:00"]);
   });
 
-  it("上月比本月短，按本月的天数画", () => {
-    expect(slots("month", [{ day: "2026-03-01", value: 1 }], [{ day: "2026-02-28", value: 2 }])).toHaveLength(31);
+  it("十几天的只标日期", () => {
+    expect(timeTicks(at(1), at(11), 5).map((x) => x.label)).toEqual(["12-01", "12-03", "12-05", "12-07", "12-09", "12-11"]);
   });
 
-  it("按天看的只有一条线", () => {
-    expect(slots("day", [{ day: "2026-12-29", value: null }], [])).toEqual([{ day: "2026-12-29", label: "12-29", now: null, before: null }]);
-  });
-
-  it("没有数时是空的", () => {
-    expect(slots("month", [], [])).toEqual([]);
+  it("很长的也不会超过太多", () => {
+    expect(timeTicks(at(1), at(1) + 400 * 86_400_000, 6).length).toBeLessThanOrEqual(8);
   });
 });
 
-it("月度标 1 号和 5 的倍数，按天的从最后一天往前数", () => {
-  expect(labelled("month", 31, false)).toEqual([0, 4, 9, 14, 19, 24, 29]);
-  expect(labelled("day", 30, true)).toEqual([9, 19, 29]);
+describe("line", () => {
+  const points = [0, 1, 4, 5].map((n) => ({ at: n, value: n }));
+
+  it("中间缺了几个点就断开", () => {
+    expect(line(points, (x) => x, (v) => v, 1)).toBe("M0.0,0.0L1.0,1.0M4.0,4.0L5.0,5.0");
+  });
+
+  it("不是等间隔记的连着画", () => {
+    expect(line(points, (x) => x, (v) => v)).toBe("M0.0,0.0L1.0,1.0L4.0,4.0L5.0,5.0");
+  });
+
+  it("找最近的一个点", () => {
+    expect(nearest(points, 3)).toBe(2);
+  });
 });
 
-it("没有数的那天断开，不连过去", () => {
-  expect(line([1, null, 2, 3], (i) => i, (v) => v)).toBe("M0.0,1.0M2.0,2.0L3.0,3.0");
-});
-
-it("等于不算达到", () => {
-  expect(reached({ op: "above", value: 10 }, 10)).toBe(false);
-  expect(reached({ op: "above", value: 10 }, 10.01)).toBe(true);
-  expect(reached({ op: "below", value: 10 }, 9)).toBe(true);
-  expect(reached({ op: "below", value: 10 }, null)).toBe(false);
+it("时刻写到分钟", () => {
+  expect(moment(at(9, 8, 5))).toBe("12-09 08:05");
 });

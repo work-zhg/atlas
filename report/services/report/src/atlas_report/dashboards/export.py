@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import io
 import re
-from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -39,13 +38,12 @@ class DataExport:
         caller: Caller,
         dashboard_uuid: UUID,
         values: dict[str, Any],
-        now: datetime,
     ) -> tuple[str, bytes]:
         d = await self._dashboards.get(caller, dashboard_uuid)
         wb = Workbook(write_only=True)
         used: set[str] = set()
         # 逐个：每张图是各自的一条统计 SQL，可能在不同的数据源上
-        for bound, defn in await self._dashboards.bind_board(d, values, now):
+        for bound, defn in await self._dashboards.bind_board(d, values):
             ws = wb.create_sheet(_sheet_name(localize(bound.title or t("chart.chart")), used))
             if defn is None:
                 ws.append([localize(t("dataset.deleted"))])

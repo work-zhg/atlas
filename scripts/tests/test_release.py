@@ -58,6 +58,17 @@ def test_a_service_that_is_not_installed_is_left_out_everywhere() -> None:
     }
     assert "http://atlas-dataplatform." in json.dumps(params[everything])
     assert "atlas-dataplatform" not in json.dumps(params[small])
+    views = {
+        d: "views.host" in json.loads(d.values(d.services["monitoring"])["params"])
+        for d in (small, everything)
+    }
+    assert views == {small: False, everything: True}
+    no_metrics = Deployment(SAMPLES, without=frozenset({"monitoring"}))
+    urls = {
+        d: "prometheus.base_url" in json.loads(d.values(d.services["report"])["params"])
+        for d in (no_metrics, everything)
+    }
+    assert urls == {no_metrics: False, everything: True}
 
 
 def test_an_address_nobody_gave_stops_everything() -> None:

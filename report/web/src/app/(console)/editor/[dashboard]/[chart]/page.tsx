@@ -13,6 +13,7 @@ import { t } from "@/i18n";
 import { ChartBody, preloadCharts } from "@/components/ChartBody";
 import { cardStyle, titleStyle } from "@/components/ChartCard";
 import { FailureView, FieldType } from "@/components/common";
+import { ORIGIN, sourceText } from "@/components/DatasetTag";
 import { useFieldValues } from "@/components/FilterBar";
 import { MetricFormats } from "@/components/MetricFormat";
 import { BG_SWATCHES, Seg, Swatches, TEXT_SWATCHES } from "@/components/StyleControls";
@@ -126,13 +127,13 @@ function queryOf(d: Draft, ds: Dataset | undefined): StructuredQuery | null {
     dataset: d.dataset,
     dims: parts.dims.map((f) => ({
       field: f,
-      grain: timeFields.has(f) && ds?.source === "table" ? (d.grains[f] ?? (ds.time_grain === "day" ? "day" : "month")) : null,
+      grain: timeFields.has(f) && !ds?.promql ? (d.grains[f] ?? (ds?.time_grain === "day" ? "day" : "month")) : null,
     })),
     metrics: parts.metrics,
     filters: d.filters.filter((c) => c.values.length),
     sort: sortOk ? d.sort : null,
     limit: d.limit,
-    top: ds?.source === "promql" ? d.top : null,
+    top: ds?.promql ? d.top : null,
   };
 }
 
@@ -345,11 +346,11 @@ function FieldsColumn({
   const [typed, setTyped] = useState("");
   const dsQ = useDebounced(typed.trim(), 300);
   const { data: found, isFetching } = useDatasets(dsQ ? { ...READABLE, q: dsQ } : READABLE);
-  const candidates: Pick<Dataset, "dataset_uuid" | "name" | "conn_name">[] = found?.items ?? [];
+  const candidates: Pick<Dataset, "dataset_uuid" | "name" | "origin">[] = found?.items ?? [];
   const groups = new Map<string, { value: string; label: string }[]>();
   const current = ds && !candidates.some((d) => d.dataset_uuid === ds.dataset_uuid) ? [ds] : [];
   for (const d of [...current, ...candidates]) {
-    const g = d.conn_name ?? t("source.title");
+    const g = ORIGIN[d.origin];
     groups.set(g, [...(groups.get(g) ?? []), { value: d.dataset_uuid, label: d.name }]);
   }
   const drag = (e: DragEvent, kind: "dim" | "metric", value: string) => {
@@ -377,8 +378,7 @@ function FieldsColumn({
       />
       {ds && (
         <div className="rp-xs rp-muted" style={{ margin: "6px 0 10px" }}>
-          <span className="rp-pill">{ds.visibility === "public" ? t("dataset.public") : t("dataset.private")}</span> {ds.conn_name} ·{" "}
-          <span className="rp-mono">{ds.source === "promql" ? "PromQL" : ds.table}</span>
+          <span className="rp-pill">{ds.visibility === "public" ? t("dataset.public") : t("dataset.private")}</span> {sourceText(ds)}
         </div>
       )}
       <Input size="small" allowClear placeholder={t("chart.searchFields")} value={q} onChange={(e) => setQ(e.target.value)} />
@@ -387,22 +387,20 @@ function FieldsColumn({
         <div
           key={f.code}
           className="rp-field-item"
-          draggable={!f.missing}
-          data-lost={f.missing ? "1" : undefined}
+          draggable
           onDragStart={(e) => drag(e, "dim", f.code)}
-          title={f.missing ? t("chart.fieldGone") : f.code}
+          title={f.code}
         >
           <FieldType kind={f.kind} />
           {f.label}
-          {f.kind === "time" && ds?.source === "table" && <span className="t">{ds.time_grain === "day" ? t("filter.byDay") : t("filter.byMonth")}</span>}
-          {f.missing && <span className="t rp-bad">{t("dataset.changed")}</span>}
+          {f.kind === "time" && !ds?.promql && <span className="t">{ds?.time_grain === "day" ? t("filter.byDay") : t("filter.byMonth")}</span>}
         </div>
       ))}
       <div className="rp-sec-title">{t("dataset.metrics")}</div>
       {metrics.map((m) => {
-        const lost = m.cols.some((c) => ds?.schema.missing.includes(c)) || !!m.error;
+        const lost = !!m.error;
         return (
-          <Tooltip key={m.metric_uuid} title={<>{m.display}{m.description && <div>{m.description}</div>}</>} placement="right">
+          <Tooltip key={m.metric_uuid} title={<>{m.expr}{m.description && <div>{m.description}</div>}</>} placement="right">
             <div
               className="rp-field-item"
               draggable={!lost}
@@ -411,7 +409,7 @@ function FieldsColumn({
             >
               <FieldType kind="metric" />
               {m.name}
-              <span className={`t ${lost ? "rp-bad" : ""}`}>{lost ? t("dataset.changed") : TYPE_TEXT[m.data_type]}</span>
+              <span className={`t ${lost ? "rp-bad" : ""}`}>{lost ? t("problem.metricBroken") : m.unit || TYPE_TEXT[m.data_type]}</span>
             </div>
           </Tooltip>
         );
@@ -436,10 +434,10 @@ function SlotsColumn({
   const [over, setOver] = useState<string | null>(null);
   const info = TYPE_INFO[draft.type];
   const dimOptions = (ds?.fields ?? [])
-    .filter((f) => f.kind !== "number" && !f.hidden && !f.missing)
+    .filter((f) => f.kind !== "number" && !f.hidden)
     .map((f) => ({ value: f.code, label: `${f.label}${f.kind === "time" ? t("chart.timeMark") : ""}` }));
   const metricOptions = (ds?.metrics ?? [])
-    .filter((m) => !m.error && !m.cols.some((c) => ds?.schema.missing.includes(c)))
+    .filter((m) => !m.error)
     .map((m) => ({ value: m.metric_uuid, label: m.name }));
   const put = (slot: string, idx: number, value: string) => {
     const list = [...(draft.slots[slot] ?? [])];
@@ -484,7 +482,7 @@ function SlotsColumn({
               {s.min > 0 && <span style={{ color: "var(--danger)" }}>*</span>}
             </div>
             {rows.map((v, i) => {
-              const isTime = !!v && ds?.source === "table" && ds.fields.find((f) => f.code === v)?.kind === "time";
+              const isTime = !!v && !ds?.promql && ds?.fields.find((f) => f.code === v)?.kind === "time";
               const grains: Grain[] = ds?.time_grain === "month" && v === ds?.time_field ? ["month", "quarter", "year"] : ["day", "week", "month", "quarter", "year"];
               return (
                 <div key={`${v}-${i}`} className="rp-row" style={{ marginTop: i ? 6 : 0 }}>
@@ -555,14 +553,14 @@ function SlotsColumn({
           ]),
         ]}
       />
-      {!(ds?.source === "promql" && parts.dims.some((c) => c === ds.time_field)) && (
+      {!(ds?.promql && parts.dims.some((c) => c === ds.time_field)) && (
         <div className="rp-row" style={{ marginTop: 8 }}>
           <span className="rp-sm">{t("chart.atMost")}</span>
           <InputNumber size="small" min={1} max={5000} value={draft.limit} onChange={(v) => v && set({ limit: v })} />
           <span className="rp-sm">{t("chart.rows")}</span>
         </div>
       )}
-      {ds?.source === "promql" && (
+      {ds?.promql && (
         <div className="rp-row" style={{ marginTop: 8 }}>
           <span className="rp-sm">{t("chart.showFirst")}</span>
           <InputNumber size="small" min={1} max={50} value={draft.top} placeholder={t("common.all")} onChange={(v) => set({ top: v })} />
@@ -628,7 +626,7 @@ function PropsColumn({
   ds: Dataset | undefined;
   set: (p: Partial<Draft>) => void;
   changeType: (t: ChartType) => void;
-  metrics: { metric_uuid: string; name: string; data_type: DataType }[];
+  metrics: Dataset["metrics"];
 }) {
   const cs = draft.cardStyle;
   const setCs = (patch: Partial<CardStyle>) => {

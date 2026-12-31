@@ -72,15 +72,21 @@ if [ -n "${TENANT_BACKFILL_UUID:-}" ]; then
     --from-literal=backfill_uuid="${TENANT_BACKFILL_UUID}" \
     --dry-run=client -o yaml | kubectl apply -f -
 fi
-report_presets() {
-  [ "$ALERTING" = on ] || return 0
-  kubectl -n atlas-system exec deploy/atlas-report -c report -- \
-    python -m atlas_report presets --prometheus http://atlas-prometheus.atlas-observability:9090 \
-    || echo "★ 报表平台的预置看板没装上，原因在上面；修好以后再跑 deploy/local/apply.sh report" >&2
+retire_base_rules() {
+  local ns=atlas-observability
+  kubectl -n $ns get configmap atlas-base-rules >/dev/null 2>&1 || return 0
+  for _ in $(seq 60); do
+    if kubectl -n $ns get configmap atlas-business-rules -o jsonpath='{.data.business\.yaml}' | grep -q 'builtin: '; then
+      kubectl -n $ns delete configmap atlas-base-rules
+      return
+    fi
+    sleep 5
+  done
+  echo "★ 监控告警还没有发布内置规则，先留着上一版的：看 atlas-monitoring 的日志，修好以后再跑 deploy/local/apply.sh monitoring" >&2
 }
 if [ $# -gt 0 ]; then
   release apply "$@"
-  case " $* " in *" report "*) report_presets ;; esac
+  case " $* " in *" monitoring "*) [ "$ALERTING" = off ] || retire_base_rules ;; esac
   exit
 fi
 if [ "$DATAPLATFORM" = on ]; then
@@ -107,7 +113,7 @@ kubectl -n atlas-system exec deploy/atlas-modelgateway -c modelgateway -- \
 kubectl -n atlas-system exec deploy/atlas-mcpgateway -c mcpgateway -- \
   python -m atlas_mcpgateway kms-migrate
 kubectl -n atlas-system exec deploy/atlas-server -c server -- python -m atlas_agent kms-migrate
-report_presets
+[ "$ALERTING" = off ] || retire_base_rules
 [ "$SEAL" = off ] || deploy/local/accounts.sh seal
 echo "后端和页面只经 API 网关对外（infra-platform/gateway，宿主机上的 OpenResty）；"
 echo "运维直连用 kubectl -n atlas-system port-forward svc/<服务> <端口>（评测见 forward.sh）"

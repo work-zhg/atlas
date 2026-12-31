@@ -2,14 +2,14 @@
 
 import { errorText, Icon } from "@atlas/ui";
 import { ApiError } from "@atlas/web-core";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { Tooltip } from "antd";
 import type { CSSProperties, ReactNode } from "react";
 
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { clock } from "@/lib/format";
-import type { BoardStyle, Chart, Dashboard, QueryOut, QueryResult } from "@/lib/types";
+import type { BoardStyle, Chart, Dashboard, Failure, QueryOut, QueryResult } from "@/lib/types";
 
 import { ChartBody } from "./ChartBody";
 import { FailureView } from "./common";
@@ -37,7 +37,33 @@ export function titleStyle(board: BoardStyle, chart: Chart): CSSProperties {
 const LIVE_MS = 30_000;
 
 export function isLive(board: Pick<Dashboard, "datasets">, chart: Chart): boolean {
-  return board.datasets[chart.query.dataset]?.source === "promql";
+  return !!board.datasets[chart.query.dataset]?.promql;
+}
+
+const waiting = (failure: Failure) => failure.code === "BUSY";
+
+function chartQuery(dashboard: string, chart: Chart, filters: Record<string, unknown>, nonce: number, live: boolean) {
+  return {
+    queryKey: ["chart", dashboard, chart.chart_uuid, JSON.stringify(chart.query), JSON.stringify(chart.view.options ?? {}), filters, nonce],
+    queryFn: () =>
+      api.post("/query", {
+        dashboard,
+        chart: chart.chart_uuid,
+        filters,
+        refresh: nonce > 0 && !live,
+      }),
+  };
+}
+
+export function useDataUntil(board: Dashboard, filters: Record<string, unknown>, nonce: number): { until: string | null; late: boolean } {
+  return useQueries({
+    queries: board.charts.map((c) => ({ ...chartQuery(board.dashboard_uuid, c, filters, nonce, isLive(board, c)), enabled: false })),
+    combine: (all) => {
+      const seen = all.flatMap(({ data }) => (data?.ok && data.result?.data_until ? [data.result] : []));
+      const oldest = seen.map((r) => r.data_until!).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+      return { until: oldest ?? null, late: seen.some((r) => r.late) };
+    },
+  });
 }
 
 export function useChartData(
@@ -49,17 +75,9 @@ export function useChartData(
 ) {
   const staleTime = live ? LIVE_MS / 2 : 60_000;
   const main = useQuery({
-    queryKey: ["chart", dashboard, chart.chart_uuid, JSON.stringify(chart.query), JSON.stringify(chart.view.options ?? {}), filters, nonce],
-    queryFn: () =>
-      api.post("/query", {
-        dashboard,
-        chart: chart.chart_uuid,
-        filters,
-        refresh: nonce > 0 && !live,
-      }),
+    ...chartQuery(dashboard, chart, filters, nonce, live),
     staleTime,
-    refetchInterval: (q) =>
-      q.state.data && !q.state.data.ok && q.state.data.failure.code === "BUSY" ? 2000 : live && LIVE_MS,
+    refetchInterval: (q) => (q.state.data && !q.state.data.ok && waiting(q.state.data.failure) ? 2000 : live && LIVE_MS),
   });
   const wantSpark = chart.view.type === "Kpi" && !!chart.view.options?.spark;
   const spark = useQuery({
@@ -190,7 +208,7 @@ function Body({
   }
   if (!out.ok) {
     return (
-      <div style={{ height: h }}>
+      <div className={h === undefined ? "rp-kpi-msg" : undefined} style={{ height: h }}>
         <FailureView
           failure={out.failure}
           small={chart.view.type === "Kpi" && chart.width <= 2}

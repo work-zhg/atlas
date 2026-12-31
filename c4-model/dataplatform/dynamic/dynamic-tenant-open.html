@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：数据平台 - 开通一个企业",
-  "description": "运营中心开通企业「北辰制造」：建发布库、视图、只读账号，登记到报表平台；再开一个告警用的只读账号，登记到监控告警。企业不用填地址和密码，报表管理员进报表平台就能看到这个分析库。每一步都能重复做，断在哪里就从头再来一遍。整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
+  "description": "运营中心开通企业「北辰制造」：把每张企业视图登记给它就行，分析库里什么都不用建。超级管理员再在用户中心授给别人。发布新视图的过程见 dynamic-publish-view.html。整体设计见 design-dataplatform.html，方案见 data-views-design.html",
   "boundaries": [
     {
       "id": "dp",
@@ -67,14 +67,7 @@
     {
       "id": "out",
       "kind": "component",
-      "name": "企业发布库",
-      "technology": "Python",
-      "in": "srv"
-    },
-    {
-      "id": "cat",
-      "kind": "component",
-      "name": "目录",
+      "name": "数据视图",
       "technology": "Python",
       "in": "srv"
     },
@@ -87,24 +80,16 @@
       "shape": "database"
     },
     {
-      "id": "mart",
-      "kind": "container",
-      "name": "企业发布库",
-      "technology": "StarRocks",
-      "in": "dp",
-      "shape": "database"
+      "id": "uc",
+      "kind": "system",
+      "name": "用户中心",
+      "color": "#bf101d"
     },
     {
-      "id": "report",
+      "id": "rd",
       "kind": "system",
-      "name": "报表平台",
+      "name": "监控告警平台、报表平台",
       "color": "#6d4c41"
-    },
-    {
-      "id": "mon",
-      "kind": "system",
-      "name": "监控告警平台",
-      "color": "#0b7285"
     }
   ],
   "messages": [
@@ -122,100 +107,35 @@
     {
       "from": "out",
       "to": "meta",
-      "description": "记下：开通中",
-      "technology": "SQL"
-    },
-    {
-      "from": "out",
-      "to": "cat",
-      "description": "要发布的表和列说明"
-    },
-    {
-      "from": "out",
-      "to": "mart",
-      "description": "建库，建一组视图",
-      "technology": "MySQL 协议（管理账号）",
+      "description": "每张企业视图补一行「待登记」，已经有的不动",
+      "technology": "SQL/TCP（asyncpg）",
       "details": {
-        "example": "CREATE DATABASE IF NOT EXISTS mart_beichen;\nCREATE OR REPLACE VIEW mart_beichen.dws_model_usage_day\n  (biz_date COMMENT '日期', dept_name COMMENT '部门', user_name COMMENT '人',\n   agent_name COMMENT '智能体', model COMMENT '模型',\n   calls COMMENT '次数', cost COMMENT '费用（元）')\nAS SELECT biz_date, dept_name, user_name, agent_name, model, calls, cost\n     FROM dw.dws_model_usage_day\n    WHERE tenant_uuid = '<北辰制造>';"
-      }
-    },
-    {
-      "from": "out",
-      "to": "out",
-      "description": "生成一个随机密码，只在内存里"
-    },
-    {
-      "from": "out",
-      "to": "mart",
-      "description": "建只读账号，只授权这一个库，归到报表资源组",
-      "technology": "MySQL 协议（管理账号）",
-      "details": {
-        "note": "没有总表的权限，也没有别家发布库的权限，库名填什么都没用。账号还有连接数上限，单条查询的内存、时间也有上限。"
-      }
-    },
-    {
-      "from": "out",
-      "to": "report",
-      "description": "登记「平台提供的连接」",
-      "technology": "JSON/HTTP（签名）",
-      "details": {
-        "note": "用数据平台自己的密钥签名，这把密钥只能登记、撤销。报表平台收到后自己先连一次，再用 KMS 加密保存，见 ../../report/dynamic/dynamic-provided-connection.html。只有经这个接口登记的连接，能连平台内网的地址；企业自己添加的一律不行。",
-        "items": [
-          [
-            "企业",
-            "这次开通的",
-            "<北辰制造>"
-          ],
-          [
-            "地址、库名",
-            "平台配置",
-            "StarRocks 入口节点 / mart_beichen"
-          ],
-          [
-            "账号、密码",
-            "刚生成的",
-            "<只读账号> / ***"
-          ],
-          [
-            "能不能改",
-            "报表平台",
-            "企业看不到地址和密码，也改不了、删不掉"
-          ]
-        ]
-      }
-    },
-    {
-      "from": "report",
-      "to": "out",
-      "description": "返回连接编号",
-      "technology": "JSON/HTTP"
-    },
-    {
-      "from": "out",
-      "to": "meta",
-      "description": "记下：已开通；密码丢掉",
-      "technology": "SQL"
-    },
-    {
-      "from": "out",
-      "to": "mart",
-      "description": "再建一个告警用的只读账号，归到告警资源组",
-      "technology": "MySQL 协议（管理账号）"
-    },
-    {
-      "from": "out",
-      "to": "mon",
-      "description": "登记这家企业的告警账号",
-      "technology": "JSON/HTTP（签名）",
-      "details": {
-        "note": "监控告警收到后先连一次，再用 KMS 加密保存。这两步失败不影响开通：记下来，每 5 分钟再登记一次。没装监控告警就跳过。"
+        "note": "平台视图不给它：只有平台企业有那几行。"
       }
     },
     {
       "from": "out",
       "to": "meta",
-      "description": "记下：告警账号已登记",
-      "technology": "SQL"
+      "description": "领这家企业的几行，加行锁",
+      "technology": "SQL/TCP（asyncpg）"
+    },
+    {
+      "from": "out",
+      "to": "uc",
+      "description": "登记：这家企业多了几条数据，Owner 是超级管理员",
+      "technology": "JSON/HTTP（开放接口）",
+      "details": {
+        "note": "一次登记多张。重复登记是覆盖，不会多出一条。"
+      }
+    },
+    {
+      "from": "out",
+      "to": "meta",
+      "description": "标成已登记；没成的写下原因",
+      "technology": "SQL/TCP（asyncpg）",
+      "details": {
+        "note": "登记失败不挡开通：每 5 分钟再试。没补上之前，这家没有人有权限，不会多看到什么。"
+      }
     },
     {
       "from": "api",
@@ -223,8 +143,14 @@
       "description": "完成",
       "technology": "JSON/HTTP",
       "details": {
-        "note": "总表里本来就有它的数据，视图一建好，历史和昨天的都在。已经开通的企业，上线时由运营中心各补做一次「创建」。"
+        "note": "数据本来就在共用的视图里，历史和昨天的都在。"
       }
+    },
+    {
+      "from": "rd",
+      "to": "uc",
+      "description": "北辰制造的人进来写 SQL：问他能用哪些视图",
+      "technology": "JSON/HTTP（开放接口）"
     }
   ]
 }

@@ -139,6 +139,8 @@ class EffectivePermissions:
         out: dict[UUID, EffectiveRole] = {}
 
         def add(role_uuid: UUID, source: RoleSource) -> None:
+            if role_uuid not in loaded.roles:
+                return
             out.setdefault(role_uuid, EffectiveRole(loaded.roles[role_uuid])).sources.append(source)
 
         for g in loaded.hits[user.uuid]:

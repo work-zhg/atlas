@@ -24,25 +24,21 @@ export function FieldType({ kind }: { kind: FieldKind | "metric" }) {
 }
 
 const FAILURE_ICON: Record<string, IconName> = {
-  NO_PERMISSION: "lock",
   FIELD_CHANGED: "warn",
   METRIC_DELETED: "warn",
   METRIC_BROKEN: "warn",
   DATASET_DELETED: "warn",
   CONNECTION_DELETED: "warn",
-  CONNECTION_REVOKED: "warn",
   TIMEOUT: "clock",
   UNREACHABLE: "alert",
 };
 
 const FAILURE_TITLE: Record<string, string> = {
-  NO_PERMISSION: t("dataset.noAccess"),
   FIELD_CHANGED: t("problem.fieldsChanged"),
   METRIC_DELETED: t("problem.metricDeleted"),
   METRIC_BROKEN: t("problem.metricBroken"),
   DATASET_DELETED: t("problem.datasetDeleted"),
   CONNECTION_DELETED: t("problem.sourceDeleted"),
-  CONNECTION_REVOKED: t("problem.sourceDisabled"),
   TIMEOUT: t("source.timeout"),
   UNREACHABLE: t("problem.sourceDown"),
   BUSY: t("common.queued"),
@@ -63,6 +59,16 @@ export function FailureView({
   retrying?: boolean;
 }) {
   const busy = failure.code === "BUSY";
+  if (failure.code === "NO_PERMISSION") {
+    return (
+      <div className="rp-msg" role="status" title={small ? failure.message : undefined}>
+        <span className="rp-row" style={{ gap: 6 }}>
+          <Icon name="lock" size={15} />
+          {small ? t("dataset.noAccess") : failure.message}
+        </span>
+      </div>
+    );
+  }
   return (
     <div className="rp-msg" role="status">
       <span className="rp-row" style={{ gap: 6 }}>

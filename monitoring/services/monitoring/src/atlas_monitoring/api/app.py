@@ -3,21 +3,23 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+from atlas_dataviews.routes import ViewRoutes
 from atlas_lifecycle import Drain
-from atlas_opsapi import PREFIX, OpsGuard, OpsRoutes
+from atlas_opsapi import OpsGuard, OpsRoutes
 from atlas_servicekit import ServiceParams, install, watch_jobs
 from atlas_tenancy import TenantIsolation
-from fastapi import APIRouter, FastAPI
+from fastapi import FastAPI
 
 from ..errors import CATALOG
 from ..ops import MonitoringTenantLifecycle
 from ..settings import MonitoringSettings, get_settings
 from ..wiring import Monitoring
-from . import business
 from .alerts import AlertRoutes
 from .channels import ChannelRoutes
-from .configs import ConfigureRoutes
 from .hooks import AlertHook
+from .me import MeRoutes, ViewReaders
+from .outline import OutlineRoutes
+from .rules import RuleRoutes
 
 __all__ = ["create_app"]
 
@@ -34,7 +36,6 @@ def create_app(
         await m.config.register()
         live = ServiceParams(settings, m.config)
         await live.start()
-        await m.channels.ensure_fixed()
         m.export()
         m.register_jobs()
         m.jobs.start()
@@ -51,25 +52,12 @@ def create_app(
     drain.mount(app)
 
     guard = OpsGuard(settings.ops_api_key.get_secret_value() if settings.ops_api_key else None)
-    app.state.ops_guard = guard
-    app.state.business = m.business
+    app.state.monitoring = m
     OpsRoutes.mount(app, guard, MonitoringTenantLifecycle(m.sessions), config=m.config, jobs=m.jobs)
-    ops = APIRouter(prefix=PREFIX, tags=["ops"])
-    ops.include_router(ConfigureRoutes(m).router)
-    ops.include_router(AlertRoutes(m).router)
-    ops.include_router(ChannelRoutes(m).router)
-    ops.include_router(business.UsageRoutes(m.business).router)
-    app.include_router(ops)
-    app.include_router(AlertHook(m.alerts, settings.alert_token).router)
-    app.include_router(business.ProvidedRoutes(m.business).router)
-    for routes in (
-        business.CatalogRoutes,
-        business.RuleRoutes,
-        business.AlertRoutes,
-        business.ChannelRoutes,
-        business.OutlineRoutes,
-    ):
-        app.include_router(routes(m.business).router)
+    app.include_router(AlertHook(m.intake, settings.alert_token).router)
+    app.include_router(ViewRoutes(m.views, ViewReaders(m), m.prometheus.metrics).router)
+    for routes in (MeRoutes, RuleRoutes, AlertRoutes, ChannelRoutes, OutlineRoutes):
+        app.include_router(routes(m).router)
 
     install(app, catalog=CATALOG)
     app.add_middleware(TenantIsolation)

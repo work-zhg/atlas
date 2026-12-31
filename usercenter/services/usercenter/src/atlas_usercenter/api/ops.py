@@ -16,6 +16,7 @@ from ..catalog.enablement import AppEnablement
 from ..catalog.roles import RoleService
 from ..catalog.spec import CatalogSpec, DataTypeSpec, OperationSpec, RoleSpec
 from ..catalog.sync import CatalogSync
+from ..catalog.type_access import TypeAccess
 from ..dataperm.objects import DataObjects
 from ..db.models import Tenant
 from ..directory.lookup import active_counts
@@ -140,11 +141,13 @@ class DataTypeCreate(Translatable):
     code: str
     name: str
     description: str | None = None
+    readers: list[str] = []
 
 
 class DataTypeUpdate(Translatable):
     name: str | None = None
     description: str | None = None
+    readers: list[str] | None = None
 
 
 class TenantOut(TypedDict):
@@ -474,6 +477,14 @@ async def rotate_secret(app_id: UUID, session: CatalogDep, actor: OpsDep) -> App
     return {"app": app_view(app), "app_secret": secret}
 
 
+class OpsRoleCreate(RoleCreate):
+    system_only: bool = False
+
+
+class OpsRoleUpdate(RoleUpdate):
+    system_only: bool | None = None
+
+
 class CatalogOp(Translatable):
     module: str
     code: str
@@ -484,6 +495,7 @@ class CatalogDataType(Translatable):
     code: str
     name: str
     description: str | None = None
+    readers: list[str] | None = None
 
 
 class CatalogRole(Translatable):
@@ -491,6 +503,7 @@ class CatalogRole(Translatable):
     name: str
     description: str | None = None
     operations: list[str] = []
+    system_only: bool = False
 
 
 class CatalogIn(Translatable):
@@ -524,7 +537,14 @@ async def sync_catalog(
                 OperationSpec(o.module, o.code, o.name, o.translations) for o in body.operations
             ),
             data_types=tuple(
-                DataTypeSpec(d.code, d.name, d.description, d.translations) for d in body.data_types
+                DataTypeSpec(
+                    d.code,
+                    d.name,
+                    d.description,
+                    d.translations,
+                    tuple(d.readers) if d.readers is not None else None,
+                )
+                for d in body.data_types
             ),
             roles=tuple(
                 RoleSpec(
@@ -533,6 +553,7 @@ async def sync_catalog(
                     r.description,
                     tuple(r.operations),
                     translations=r.translations,
+                    system_only=r.system_only,
                 )
                 for r in body.roles
             ),
@@ -625,7 +646,11 @@ async def list_data_types(app_id: UUID, session: CatalogDep, actor: OpsDep) -> l
     types = await svc.data_types(app_id)
     with platform_scope(session):
         counts = await DataObjects(session).counts_by_type(d.uuid for d in types)
-    return [{**data_type_view(d), "data_count": counts.get(d.uuid, 0)} for d in types]
+    readers = await TypeAccess(session).readers(d.uuid for d in types)
+    return [
+        {**data_type_view(d), "data_count": counts.get(d.uuid, 0), "readers": readers[d.uuid]}
+        for d in types
+    ]
 
 
 @router.post("/apps/{app_id}/data-types", status_code=201)
@@ -633,9 +658,9 @@ async def create_data_type(
     app_id: UUID, body: DataTypeCreate, session: CatalogDep, actor: OpsDep
 ) -> DataTypeRow:
     dt = await AppCatalog(session, actor).create_data_type(
-        app_id, body.code, body.name, body.description, body.translations
+        app_id, body.code, body.name, body.description, body.translations, body.readers
     )
-    return {**data_type_view(dt), "data_count": 0}
+    return {**data_type_view(dt), "data_count": 0, "readers": body.readers}
 
 
 @router.patch("/data-types/{dt_id}")
@@ -670,10 +695,16 @@ async def list_roles(app_id: UUID, session: CatalogDep, actor: OpsDep) -> list[O
 
 @router.post("/apps/{app_id}/roles", status_code=201)
 async def create_role(
-    app_id: UUID, body: RoleCreate, session: CatalogDep, actor: OpsDep
+    app_id: UUID, body: OpsRoleCreate, session: CatalogDep, actor: OpsDep
 ) -> RoleOut:
     role = await RoleService(session, actor).create(
-        app_id, body.name, body.code, body.description, body.copy_from, body.translations
+        app_id,
+        body.name,
+        body.code,
+        body.description,
+        body.copy_from,
+        body.translations,
+        body.system_only,
     )
     return role_view(role)
 
@@ -691,7 +722,7 @@ async def get_role(role_id: UUID, session: CatalogDep, actor: OpsDep) -> RoleDet
 
 @router.patch("/roles/{role_id}")
 async def update_role(
-    role_id: UUID, body: RoleUpdate, session: CatalogDep, actor: OpsDep
+    role_id: UUID, body: OpsRoleUpdate, session: CatalogDep, actor: OpsDep
 ) -> RoleOut:
     svc = RoleService(session, actor)
     return role_view(await svc.update(role_id, body.model_dump(exclude_unset=True)))

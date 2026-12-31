@@ -7,6 +7,7 @@ from uuid import UUID
 import pytest
 from atlas_tenancy import TenantScope
 from conftest import Env
+from fake_dw import FakeWarehouse
 from fakes import TENANT, Person
 
 SALES = "销售月汇总"
@@ -89,9 +90,7 @@ async def shop(env: Env) -> Env:
     env.rp.settings.web_base_url = "https://atlas.test/report-ui"
     conn = (await env.add_dw())["conn_uuid"]
     await env.add_dataset(conn, name=SALES, visibility="public")
-    await env.add_dataset(
-        conn, "dws_production_d", name="生产", visibility="public", time_grain="day"
-    )
+    await env.add_dataset(conn, "dws_production_d", name="生产", visibility="public")
     await env.add_dataset(conn, "dws_hr_cost_m", name="人力", visibility="private")
     return env
 
@@ -131,9 +130,14 @@ async def test_every_word_has_to_match_somewhere(wang: Chat) -> None:
 async def test_reading_a_dataset_says_what_it_can_draw(wang: Chat) -> None:
     out = await wang.dataset(field="大区")
     assert out["dims"] == ["大区", "渠道"]
-    assert {"name": "销售额", "about": None, "formula": "SUM([销售额])", "type": "decimal"} in out[
-        "metrics"
-    ]
+    sales = next(m for m in out["metrics"] if m["name"] == "销售额")
+    assert sales == {
+        "name": "销售额",
+        "about": None,
+        "formula": "SUM([销售额])",
+        "type": "decimal",
+        "unit": "",
+    }
     assert out["time"]["grains"] == ["month", "quarter", "year"]
     assert out["time"]["latest"] == "2026-11"
     assert out["values"] == ["华东", "华南"]
@@ -201,17 +205,13 @@ async def test_trial_refuses_what_makes_no_sense(wang: Chat, over: Any, code: st
     assert (await wang.trial(422, **ask))["code"] == code
 
 
-async def test_no_data_is_not_a_failure_and_failure_is_not_no_data(shop: Env, wang: Chat) -> None:
+async def test_no_data_is_not_a_failure_and_failure_is_not_no_data(
+    wang: Chat, dw: FakeWarehouse
+) -> None:
     ask = {"type": "Bar", "dataset": SALES, "metrics": ["销售额"], "dims": ["大区"]}
     empty = await wang.trial(**ask, start="2030-01", end="2030-02")
     assert empty["tried"] is True and empty["rows"] == 0
-    r = await shop.http.get("/v1/connections", headers=shop.as_(shop.lina))
-    conn = r.json()[0]
-    with TenantScope.enter(TENANT):
-        async with shop.rp.sessions() as session:
-            row = await shop.rp.connections(session).repo.get(UUID(conn["conn_uuid"]))
-            row.status = "revoked"
-            await session.commit()
+    dw.down = True
     failed = await wang.trial(**ask, range="lm")
     assert failed["tried"] is False and failed["why_not"] and "rows" not in failed
 
@@ -400,7 +400,7 @@ async def test_a_dashboard_with_problems_is_not_published(shop: Env, wang: Chat)
     with TenantScope.enter(TENANT):
         async with shop.rp.sessions() as session:
             row = await shop.rp.datasets(session).get(UUID(ds["dataset_uuid"]))
-            row.schema_missing = ["channel"]
+            row.fields = [f for f in row.fields if f.code != "channel"]
             await session.commit()
     out = await wang.publish(made["rev"])
     assert out["published"] is False and out["reason"] == "has_problems"
@@ -429,22 +429,14 @@ async def test_private_datasets_are_pointed_out(shop: Env, lina: Chat, wang: Cha
     seen = await wang.read(data=True)
     assert chart(seen, "销售额合计")["data"]["tried"] is True
     assert chart(seen, "人力成本")["data"]["tried"] is False
-    assert "人力" in chart(seen, "人力成本")["data"]["why_not"]
+    assert chart(seen, "人力成本")["data"]["why_not"] == "没有数据权限，请联系 李娜 授权"
 
 
 async def test_filters_follow_the_same_label_in_other_datasets(shop: Env, lina: Chat) -> None:
     conn = (await shop.add_dw(name="另一个"))["conn_uuid"]
     ds = await shop.add_dataset(conn, "dws_hr_cost_m", name="编制", visibility="public")
-    keep = ("code", "label", "kind", "hidden", "order_by")
-    fields = [{k: f[k] for k in keep} for f in ds["fields"]]
-    next(f for f in fields if f["code"] == "dept")["label"] = "大区"
-    head = {k: ds[k] for k in ("name", "version", "time_field", "time_grain")}
-    r = await shop.http.put(
-        f"/v1/datasets/{ds['dataset_uuid']}",
-        json={**head, "fields": fields},
-        headers=shop.as_(shop.lina),
-    )
-    assert r.status_code == 200, r.text
+    fields = [{"code": "dept", "label": "大区"}]
+    await shop.change(ds, shop.lina, fields=fields)
     people = {
         "title": "人数",
         "type": "Bar",

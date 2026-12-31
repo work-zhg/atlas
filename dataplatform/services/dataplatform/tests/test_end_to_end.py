@@ -38,6 +38,8 @@ async def full(sessions: Any, business: Business) -> AsyncIterator[World]:
 
 
 def _seed(b: Business) -> None:
+    for tenant, name in ((A, "甲"), (B, "乙")):
+        b.add("tenant", tenant_uuid=tenant, tenant_name=name, opened_at=beijing("2026-01-05 09:00"))
     b.add("dept", tenant_uuid=A, dept_uuid=DEV, dept_name="研发部")
     b.add("dept", tenant_uuid=A, dept_uuid=OPS_DEPT, dept_name="运维部")
     for tenant, user, name, dept in (
@@ -69,14 +71,22 @@ def _seed(b: Business) -> None:
 
 
 def _read(world: World, tenant: UUID, view: str) -> list[dict[str, Any]]:
-    return world.warehouse.read(world.registry.connections[tenant].database, view)
+    rows = world.warehouse.read("tenant_views", view)
+    return [r for r in rows if r["tenant_uuid"] == str(tenant)]
+
+
+def _totals(world: World, day: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for r in world.warehouse.read("platform_views", "dws_tenant_usage_day"):
+        if str(r["biz_date"]) == day:
+            out[r["tenant_name"]] = out.get(r["tenant_name"], 0) + r["cost"]
+    return out
 
 
 async def test_model_usage_from_source_to_report(full: World) -> None:
     dp = full.dp
     _seed(full.business)
-    for tenant in (A, B):
-        await dp.outlets.open(tenant)
+    await dp.views.publish()
     await dp.schedule.open_daily(full.clock())
     await full.drive()
     failed = {c: r.error for c, r in (await full.runs()).items() if r.status != "succeeded"}
@@ -116,7 +126,8 @@ async def test_model_usage_from_source_to_report(full: World) -> None:
     }
 
     past = D - timedelta(days=1)
-    syncs = ("ods_model_call", "ods_api_key", "ods_thread", "ods_agent", "ods_user", "ods_dept")
+    syncs = ("ods_model_call", "ods_api_key", "ods_thread", "ods_agent", "ods_user", "ods_dept",
+             "ods_tenant")  # fmt: skip
     plan = BackfillPlan(syncs, past, past, True, "补")
     await dp.schedule.backfill(plan, now=full.clock(), operator="甲")
     await full.drive(rounds=20)
@@ -127,12 +138,17 @@ async def test_model_usage_from_source_to_report(full: World) -> None:
     assert user is not None
     assert user.borrowed_from == D
 
-    mine = full.registry.connections[A]
-    await dp.outlets.close(A)
-    assert mine.database not in full.warehouse.databases
-    assert mine.account not in full.warehouse.readers
+    assert _totals(full, "2026-12-22") == {"甲": Decimal("0.900001"), "乙": 9}
+    await dp.views.close(A)
     remaining = True
     while remaining:
-        _, remaining = await dp.outlets.purge(A, tables=4)
+        _, remaining = await dp.views.purge(A, tables=4)
     assert await dp.releases.rows_of(await full.table("dwd_model_call"), D) == 1
     assert len(_read(full, B, "dwd_model_call")) == 1
+    kept = {"已关闭的企业": Decimal("0.900001"), "乙": 9}
+    assert _totals(full, "2026-12-22") == kept
+    full.business.tables["tenant"][1]["tenant_name"] = "乙（改名）"
+    again = BackfillPlan(("dws_tenant_usage_day",), D, D, True, "重算")
+    await dp.schedule.backfill(again, now=full.clock(), operator="甲")
+    await full.drive(rounds=20)
+    assert _totals(full, "2026-12-22") == kept, "关闭以后重算，合计还在"

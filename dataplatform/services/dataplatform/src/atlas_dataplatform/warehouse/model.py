@@ -9,7 +9,8 @@ __all__ = [
     "ColumnSpec",
     "LoadState",
     "LoadStatus",
-    "ReaderLimits",
+    "ReaderAccount",
+    "ReaderRole",
     "Slice",
     "Span",
     "Staging",
@@ -120,11 +121,16 @@ class ReaderRole(StrEnum):
     REPORT = "report_reader"
     ALERT = "alert_reader"
 
+    @property
+    def account(self) -> str:
+        return "view_report" if self is ReaderRole.REPORT else "view_alert"
+
 
 @dataclass(frozen=True)
-class ReaderLimits:
+class ReaderAccount:
+    role: ReaderRole
+    password: str = field(repr=False)
     max_connections: int
-    role: ReaderRole = ReaderRole.REPORT
 
 
 class LoadState(StrEnum):

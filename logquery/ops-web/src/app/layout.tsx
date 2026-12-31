@@ -3,7 +3,7 @@ import { OpsDocument } from "@atlas/ops-ui/src/document";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
-export const metadata: Metadata = { title: "监控告警" };
+export const metadata: Metadata = { title: "日志查询" };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

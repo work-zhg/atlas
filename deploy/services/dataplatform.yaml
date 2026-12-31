@@ -1,12 +1,12 @@
 # 数据平台（c4-model/dataplatform/design-dataplatform.html）：每天凌晨把各业务系统导出视图里前一天的数据搬进分析库、
-# 加工成主题表，发布到每个企业自己的发布库；报表平台、监控告警各用一个平台登记的只读账号读。
+# 加工成主题表，发布成各企业共用的数据视图；报表平台、监控告警各用一个只读账号直接读。
 #
 # ★ ATLAS_DATAPLATFORM=on 时才部署；分析库和初始化见 deploy/local/warehouse.sh，同步 Pod 的网络见 09-sync-network.yaml。
 # ★ 没有自己的页面、不经 API 网关：页面是运营中心的「数据平台」模块，经签名的运营接口 /ops/v1 调它。
-# ★ 密码：业务库只读账号、分析库平台账号都交 KMS 加密存在自己的库里；企业只读账号的密码只登记给报表平台和监控告警，这里不留。
+# ★ 密码：业务库只读账号、分析库平台账号都交 KMS 加密存在自己的库里；两个只读账号的密码在 Secret atlas-view-readers，这边建账号、那边拿它连。
 service: dataplatform
 workloads:
-  # 目录、调度、企业发布库、运维接口
+  # 目录、调度、数据视图、运维接口
   dataplatform:
     port: 8080
     memory: {request: 160Mi, limit: 384Mi}
@@ -30,7 +30,6 @@ workloads:
           - {apiGroups: [""], resources: [secrets], verbs: [create]}
 secrets:
   ops_api_key: {secret: atlas-ops-keys, key: dataplatform}
-  # 往报表平台登记连接时签名用的
-  reader_key: {secret: atlas-report-providers, key: dataplatform}
-  # 往监控告警登记告警专用账号、推指标目录时签名用的
-  alert_key: {secret: atlas-alert-providers, key: dataplatform}
+  # 报表平台、监控告警读数据视图的两个只读账号，由这里建
+  report_reader_password: {secret: atlas-view-readers, key: report}
+  alert_reader_password: {secret: atlas-view-readers, key: alert}

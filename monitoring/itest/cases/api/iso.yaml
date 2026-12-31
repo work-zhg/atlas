@@ -1,0 +1,77 @@
+- id: ISO-A01
+  title: 拿着别家的编号
+  p: P0
+  kind: 反向
+  goal: 别家的规则、告警、渠道，读不到、改不了，和编号写错了一样
+  who: 乙管理员
+  given: 甲企业的一条规则、一条告警、一条通知记录、一个渠道的编号
+  steps:
+    - GET /monitoring/v1/rules/{rule_uuid}: 404 RULE_NOT_FOUND
+    - PUT /monitoring/v1/rules/{rule_uuid}: 404 RULE_NOT_FOUND
+    - DELETE /monitoring/v1/rules/{rule_uuid}: 404 RULE_NOT_FOUND
+    - GET /monitoring/v1/alerts/{alert_uuid}: 404 ALERT_NOT_FOUND
+    - PUT /monitoring/v1/alerts/{alert_uuid}/silence: 404 ALERT_NOT_FOUND
+    - POST /monitoring/v1/notices/{notice_uuid}/resend: 404 NOTICE_NOT_FOUND
+    - PUT /monitoring/v1/channels/{channel_uuid}: 404 CHANNEL_NOT_FOUND
+    - POST /monitoring/v1/rules 自己建一条并发布，通知对象写甲企业的渠道: 422 RULE_INVALID
+    - POST /monitoring/v1/channels 用甲企业的机器人: 409 BOT_UNAVAILABLE
+  data:
+    - monitoring.mon_rule 甲企业那条: {行数: 1, revision: 不变}
+    - monitoring.mon_rule 乙企业的: {行数: 0}
+    - monitoring.mon_biz_channel 乙企业的: {行数: 0}
+- id: ISO-A02
+  title: 在查询里找别家企业的数
+  p: P0
+  kind: 反向
+  goal: 不管 SQL 怎么写，都只有本企业的行
+  who: 甲管理员
+  given: 乙企业昨天也有用量
+  steps:
+    - POST /monitoring/v1/rules/run WHERE 里写乙企业的编号: 200，0 行
+    - POST /monitoring/v1/rules/run WHERE 里写 OR 1 = 1: 200，结果和不写一样
+    - POST /monitoring/v1/rules/run 用 UNION ALL、WITH、子查询各把同一张视图查一遍: 200，都只有甲企业的数
+    - POST /monitoring/v1/rules/run 写上库名 tenant_views: 400 VIEW_SQL_REFUSED
+    - POST /monitoring/v1/rules/run 查 information_schema.tables: 400 VIEW_SQL_REFUSED
+    - POST /monitoring/v1/rules/run 查各企业用量日汇总: 400 VIEW_SQL_REFUSED，说明没有这张视图，不说它是平台视图
+  data: 只读，不改数据
+- id: ISO-A03
+  title: 伪造企业编号
+  p: P0
+  kind: 反向
+  goal: 企业只认登录身份，写在哪里都没用
+  who: 乙管理员
+  steps:
+    - GET /monitoring/v1/rules 请求头里自己加上甲企业的编号: 200，还是乙企业的，一条都没有
+    - GET /monitoring/v1/rules 查询参数里写上甲企业的编号: 200，还是乙企业的
+    - 从公网访问运营接口、收告警的内部接口: 404
+  data: 只读，不改数据
+- id: ISO-A04
+  title: 告警账号能做什么
+  p: P0
+  kind: 反向
+  goal: 就算本服务的代码写错了，也碰不到原始数据，改不了任何东西
+  who: 平台运维，在集群里用账号 view_alert 连分析库
+  steps:
+    - 查平台原始库、加工库: 被拒绝，没有权限
+    - 往两个视图库里写一行、建一张表、改一张视图: 被拒绝，没有权限
+    - 看这个账号归哪个资源组: 告警组，不是报表组
+  data: 只读，不改数据
+- id: ISO-A05
+  title: 关闭企业
+  p: P1
+  round: 2
+  kind: 正向
+  goal: 数据都没了，别家不受影响
+  who: 平台运维
+  given: 两个临时企业都有规则、渠道和告警；关闭其中一家
+  steps:
+    - 在运营中心关闭这家企业: 监控告警、数据平台两步都成功
+    - 看另一家: 规则照常算，照常通知
+  data:
+    - monitoring.mon_rule 关闭的这家: {行数: 0}
+    - monitoring.mon_rule_version 关闭的这家: {行数: 0}
+    - monitoring.mon_biz_alert 关闭的这家: {行数: 0}
+    - monitoring.mon_biz_notice 关闭的这家: {行数: 0}
+    - monitoring.mon_biz_message 关闭的这家: {行数: 0}
+    - monitoring.mon_biz_channel 关闭的这家: {行数: 0}
+    - monitoring.mon_rule 另一家: {行数: 不变}

@@ -3,7 +3,7 @@ from .model import (
     ColumnSpec,
     LoadState,
     LoadStatus,
-    ReaderLimits,
+    ReaderAccount,
     ReaderRole,
     Slice,
     Span,
@@ -18,9 +18,9 @@ from .model import (
 from .ports import (
     Warehouse,
     WarehouseLoads,
-    WarehouseOutlets,
     WarehousePartitions,
     WarehouseTables,
+    WarehouseViews,
 )
 from .starrocks import StarRocksWarehouse
 
@@ -30,7 +30,7 @@ __all__ = [
     "FixedAccounts",
     "LoadState",
     "LoadStatus",
-    "ReaderLimits",
+    "ReaderAccount",
     "ReaderRole",
     "Slice",
     "Span",
@@ -43,9 +43,9 @@ __all__ = [
     "WarehouseError",
     "WarehouseErrorKind",
     "WarehouseLoads",
-    "WarehouseOutlets",
     "WarehousePartitions",
     "WarehouseRole",
     "WarehouseTables",
+    "WarehouseViews",
     "Zone",
 ]

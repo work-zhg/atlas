@@ -48,9 +48,6 @@ class AddressGuard:
     async def pinned(self, host: str, denied: Sequence[str], allowed: Sequence[str] = ()) -> str:
         return await self._pin(host, denied=[*self._platform, *denied], allowed=allowed)
 
-    async def resolved(self, host: str) -> str:
-        return await self._pin(host, denied=(), allowed=())
-
     async def _pin(self, host: str, *, denied: Sequence[str], allowed: Sequence[str]) -> str:
         policy = AddressPolicy.of(public_only=False, denied=denied, allowed=allowed)
         try:

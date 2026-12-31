@@ -30,25 +30,25 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：监控告警平台 - 监控告警服务 - 下发",
-  "description": "组件图见 component-server.html，方案见 observability-design.html",
+  "description": "PromQL 规则（包括内置规则）怎么变成指标库在算的规则。规则本身见 code-rules.html。整体设计见 design-monitoring.html，方案见 data-views-design.html",
   "component": "下发",
   "package": "atlas_monitoring.release",
-  "overview": "让一条配置真正生效。发布、回滚、停用、启用是同一套动作：占位，生成整份规则文件，检查，改库，写文件，等 Prometheus 换上。\n\n3 分钟没换上，就放回上一版，这次的修改留成草稿，写明原因。\n\n改库在写文件之前，所以做到一半服务重启了也不会忘：起来以后接着等。",
+  "overview": "让一条 PromQL 规则真正生效。发布、退回、停用、启用是同一套动作：占位，生成整份规则文件，检查，改库，写文件，等指标库换上。\n\n3 分钟没换上，就放回上一版，这次的修改留成草稿，写明原因。\n\n改库在写文件之前，所以做到一半服务重启了也不会忘：起来以后接着等。SQL 规则不走这里，存下来就算生效。",
   "elements": [
     {
       "id": "api",
       "kind": "class",
-      "name": "ConfigRoutes",
+      "name": "RuleService",
       "at": [
         -0.2,
         -1.5
       ],
-      "source": "管理接口",
+      "source": "告警规则",
       "external": true,
       "methods": [
         [
           "+",
-          "发布、回滚、停用、启用"
+          "发布、退回、停用、启用"
         ]
       ]
     },
@@ -64,15 +64,11 @@
       "methods": [
         [
           "+",
-          "publish(…) -> Release"
+          "publish(rule_uuid, edition, who)"
         ],
         [
           "+",
-          "rollback(…) -> Release"
-        ],
-        [
-          "+",
-          "enable(…) · disable(…)"
+          "switch(rule_uuid, on)"
         ],
         [
           "+",
@@ -87,7 +83,8 @@
           "loaded_revision() -> 版本?"
         ]
       ],
-      "responsibility": "四件事的唯一入口，也负责等结果和放回去。同时只许有一次在进行。"
+      "responsibility": "四件事的唯一入口，也负责等结果和放回去。同时只许有一次在进行。",
+      "source": "release/service.py"
     },
     {
       "id": "watch",
@@ -104,7 +101,8 @@
           "execute()"
         ]
       ],
-      "responsibility": "隔几秒问一次 Prometheus 换上了没有。"
+      "responsibility": "隔几秒问一次 Prometheus 换上了没有。",
+      "source": "release/jobs.py"
     },
     {
       "id": "keep",
@@ -121,7 +119,8 @@
           "execute()"
         ]
       ],
-      "responsibility": "每 5 分钟把该有的规则和 Prometheus 加载的对一遍，不一样就重写。"
+      "responsibility": "每 5 分钟把该有的规则和 Prometheus 加载的对一遍，不一样就重写。",
+      "source": "release/jobs.py"
     },
     {
       "id": "rel",
@@ -167,10 +166,11 @@
       "methods": [
         [
           "+",
-          "render(definitions) -> RuleFile"
+          "render(lives, builtin) -> RuleFile"
         ]
       ],
-      "responsibility": "全部自定义规则写成的一份文件，和它的版本号。版本号是内容算出来的，也作为一条记录规则写在文件里。"
+      "responsibility": "全部 PromQL 规则写成的一份文件，和它的版本号。版本号是内容算出来的，也作为一条记录规则写在文件里。",
+      "source": "release/rulefile.py"
     },
     {
       "id": "chk",
@@ -187,7 +187,8 @@
           "check(text)"
         ]
       ],
-      "responsibility": "文件写得对不对。"
+      "responsibility": "文件写得对不对。",
+      "source": "release/store.py"
     },
     {
       "id": "pt",
@@ -204,7 +205,8 @@
           "check(text)"
         ]
       ],
-      "responsibility": "用和 Prometheus 同一个版本的检查工具过一遍。"
+      "responsibility": "用和 Prometheus 同一个版本的检查工具过一遍。",
+      "source": "release/store.py"
     },
     {
       "id": "st",
@@ -221,7 +223,8 @@
           "write(text)"
         ]
       ],
-      "responsibility": "文件放到哪。"
+      "responsibility": "文件放到哪。",
+      "source": "release/store.py"
     },
     {
       "id": "cm",
@@ -238,22 +241,23 @@
           "write(text)"
         ]
       ],
-      "responsibility": "只改 K8s 里自定义规则那一份配置，碰不到系统告警的规则。"
+      "responsibility": "只改 K8s 里规则那一份配置。",
+      "source": "release/store.py"
     },
     {
       "id": "cfg",
       "kind": "class",
-      "name": "ConfigService",
+      "name": "LiveRule",
       "at": [
         -3.9,
         2.4
       ],
-      "source": "告警配置",
+      "source": "告警规则",
       "external": true,
       "methods": [
         [
           "+",
-          "live() · version(…)"
+          "live_rules(engine) -> 在用的"
         ]
       ]
     },
@@ -265,7 +269,7 @@
         -0.35,
         4.5
       ],
-      "source": "指标",
+      "source": "metrics/prometheus.py",
       "external": true,
       "methods": [
         [
@@ -339,19 +343,19 @@
     {
       "name": "发布",
       "entry": "publish",
-      "callers": "管理接口（Owner）",
+      "callers": "RuleService",
       "description": "先把每一处对一遍；检查没通过，什么都没改"
     },
     {
-      "name": "回滚",
-      "entry": "rollback",
-      "callers": "管理接口（Owner）",
+      "name": "退回",
+      "entry": "publish(rollback=True)",
+      "callers": "RuleService",
       "description": "拿旧的一版再发布一次，版本号往前走，没发布的草稿不动"
     },
     {
       "name": "停用、启用",
-      "entry": "disable / enable",
-      "callers": "管理接口（Owner）",
+      "entry": "switch(on)",
+      "callers": "RuleService",
       "description": "规则从文件里拿掉、放回去"
     },
     {
@@ -371,19 +375,19 @@
       "reason": "文件写进去到它换上要一两分钟，也可能换不上。只有它自己说的才算数。"
     },
     {
-      "decision": "一份文件写全部自定义规则",
+      "decision": "一份文件写全部 PromQL 规则",
       "reason": "一条配置一个文件，停用、改名都要清理旧文件；整份重写，写完就是该有的样子。"
     },
     {
-      "decision": "系统告警的规则是另一份，这里没有权限改",
-      "reason": "平台坏了、写错了，都不能连累「服务不见了」这种告警。"
+      "decision": "写错的一条不能让别的一起停",
+      "reason": "整份文件先用和指标库同一个版本的 promtool 检查，不过就不写。原来那一份照常在算，「服务不见了」这种告警不受影响。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内用；xxx_uuid 是逻辑主键，接口和表间引用都用它。表间不建外键约束，连线是逻辑引用，由代码维护。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内用；xxx_uuid 是逻辑主键，接口和表间引用都用它。表间不建外键约束，连线是逻辑引用。每张表都有 tenant_uuid（下发记录除外）：读写时由 atlas_tenancy 自动加上本企业的条件，漏写也查不到别家；平台的规则和告警就是平台企业的。",
   "tables": [
     {
       "name": "mon_release",
-      "description": "一次发布（聚合根 Release）。",
+      "description": "一次下发（聚合根 Release）。整个平台只有一份规则文件，所以这张表不分企业。",
       "at": [
         0,
         0
@@ -405,7 +409,7 @@
         {
           "name": "config_uuid",
           "type": "uuid",
-          "description": "哪条告警配置（mon_config，在「告警配置」领域）"
+          "description": "哪条规则（mon_rule.rule_uuid）；列名是旧的"
         },
         {
           "name": "action",
@@ -420,7 +424,7 @@
         {
           "name": "revision",
           "type": "text",
-          "description": "写进规则文件里的版本号，拿它问 Prometheus；还没写文件时是空的"
+          "description": "写进规则文件里的版本号，拿它问指标库；还没写文件时是空的"
         },
         {
           "name": "before",
@@ -466,15 +470,6 @@
           "name": "updated_at",
           "type": "timestamptz",
           "description": "每次保存时刷新"
-        }
-      ],
-      "indexes": [
-        {
-          "name": "ix_mon_release_config_uuid",
-          "columns": [
-            "config_uuid"
-          ],
-          "unique": false
         }
       ]
     }

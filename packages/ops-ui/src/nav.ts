@@ -84,20 +84,10 @@ export const CONSOLES: OpsConsole[] = [
     ],
   },
   {
-    id: "monitoring",
-    title: t("common.monitoring"),
-    icon: "alert",
+    id: "logquery",
+    title: t("nav.logSearch"),
+    icon: "scroll",
     menus: [
-      {
-        label: t("nav.alerting"),
-        icon: "alert",
-        pages: [
-          { system: "monitoring", href: "/alerts", label: t("nav.alerts"), icon: "alert" },
-          { system: "monitoring", href: "/configs", label: t("nav.alertRules"), icon: "gauge" },
-          { system: "monitoring", href: "/channels", label: t("nav.channels"), icon: "send" },
-          { system: "monitoring", href: "/usage", label: t("nav.businessAlerts"), icon: "building" },
-        ],
-      },
       {
         label: t("nav.logs"),
         icon: "scroll",

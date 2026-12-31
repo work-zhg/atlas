@@ -1,19 +1,22 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
+from enum import StrEnum
 
 from ..i18n import t
 
 __all__ = [
     "Arith",
     "Column",
+    "ColumnKind",
     "Compare",
     "ExpressionError",
     "Logic",
     "Node",
     "Number",
+    "Text",
     "columns_of",
     "constant",
     "parse",
@@ -22,9 +25,13 @@ __all__ = [
 MAX_LENGTH = 1000
 MAX_DEPTH = 40
 
-_TOKEN = re.compile(r">=|<=|==|!=|[><()+\-*/]|\d+(?:\.\d+)?|[A-Za-z_][A-Za-z0-9_]*|\S")
+_TOKEN = re.compile(
+    r"""'(?:[^']|'')*'|"[^"]*"|>=|<=|==|!=|[><()+\-*/]|\d+(?:\.\d+)?|[^\W\d]\w*|\S"""
+)
 _COMPARE = frozenset({">", ">=", "<", "<=", "==", "!="})
-_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+_EQUALITY = frozenset({"==", "!="})
+_NAME = re.compile(r"[^\W\d]\w*\Z")
+_QUOTED = re.compile(r"""'.*'\Z|".*"\Z""", re.DOTALL)
 _NUMBER = re.compile(r"\d+(?:\.\d+)?\Z")
 
 
@@ -32,9 +39,19 @@ class ExpressionError(ValueError):
     pass
 
 
+class ColumnKind(StrEnum):
+    TEXT = "text"
+    NUMBER = "number"
+
+
 @dataclass(frozen=True)
 class Number:
     value: float
+
+
+@dataclass(frozen=True)
+class Text:
+    value: str
 
 
 @dataclass(frozen=True)
@@ -63,7 +80,7 @@ class Logic:
     right: Node
 
 
-type Node = Number | Column | Arith | Compare | Logic
+type Node = Number | Text | Column | Arith | Compare | Logic
 
 
 def columns_of(node: Node) -> Iterator[str]:
@@ -89,14 +106,14 @@ def constant(node: Node) -> float | None:
     return None
 
 
-def parse(source: str, columns: Collection[str]) -> Node:
+def parse(source: str, columns: Mapping[str, ColumnKind] | None = None) -> Node:
     if len(source) > MAX_LENGTH:
         raise ExpressionError(t("expression.tooLong", count=MAX_LENGTH))
-    return _Parser(_TOKEN.findall(source), frozenset(columns)).run()
+    return _Parser(_TOKEN.findall(source), columns).run()
 
 
 class _Parser:
-    def __init__(self, tokens: list[str], columns: frozenset[str]) -> None:
+    def __init__(self, tokens: list[str], columns: Mapping[str, ColumnKind] | None) -> None:
         self._tokens = tokens
         self._columns = columns
         self._at = 0
@@ -140,11 +157,42 @@ class _Parser:
         if self._peek() not in _COMPARE:
             return left
         op = self._take()
-        node = Compare(op, _amount(left), _amount(self._sum()))
+        right = self._sum()
+        node = self._comparison(op, left, right)
         if self._peek() in _COMPARE:
             raise ExpressionError(t("expression.chained"))
         if not any(columns_of(node)):
             raise ExpressionError(t("expression.noValue"))
+        return node
+
+    def _comparison(self, op: str, left: Node, right: Node) -> Compare:
+        texts = [self._is_text(side) for side in (left, right)]
+        if not any(texts):
+            return Compare(op, self._amount(left), self._amount(right))
+        if op not in _EQUALITY:
+            raise ExpressionError(t("expression.textEqualsOnly"))
+        for side, text in zip((left, right), texts, strict=True):
+            if not text and self._is_number(side):
+                raise ExpressionError(t("expression.textWithNumber"))
+        if all(isinstance(side, Column) for side in (left, right)):
+            raise ExpressionError(t("expression.textWithText"))
+        return Compare(op, left, right)
+
+    def _is_text(self, node: Node) -> bool:
+        if isinstance(node, Column):
+            return (self._columns or {}).get(node.name) is ColumnKind.TEXT
+        return isinstance(node, Text)
+
+    def _is_number(self, node: Node) -> bool:
+        if isinstance(node, Column):
+            return (self._columns or {}).get(node.name) is ColumnKind.NUMBER
+        return True
+
+    def _amount(self, node: Node) -> Node:
+        if isinstance(node, Compare | Logic):
+            raise ExpressionError(t("expression.noMathOnResult"))
+        if self._is_text(node):
+            raise ExpressionError(t("expression.textNoMath"))
         return node
 
     def _sum(self) -> Node:
@@ -154,7 +202,7 @@ class _Parser:
         node = deeper()
         while self._peek() in ops:
             op = self._take()
-            left, right = _amount(node), _amount(deeper())
+            left, right = self._amount(node), self._amount(deeper())
             if op == "/" and not any(columns_of(right)) and not constant(right):
                 raise ExpressionError(t("expression.divideByZero"))
             node = Arith(op, left, right)
@@ -170,8 +218,10 @@ class _Parser:
             return Number(-float(self._take()))
         if _NUMBER.match(token):
             return Number(float(token))
+        if _QUOTED.match(token):
+            return Text(_unquoted(token))
         if _NAME.match(token):
-            if token not in self._columns:
+            if self._columns is not None and token not in self._columns:
                 raise ExpressionError(t("expression.noField", token=token))
             return Column(token)
         if token == "=":
@@ -197,7 +247,5 @@ def _condition(node: Node) -> Node:
     return node
 
 
-def _amount(node: Node) -> Node:
-    if isinstance(node, Compare | Logic):
-        raise ExpressionError(t("expression.noMathOnResult"))
-    return node
+def _unquoted(token: str) -> str:
+    return token[1:-1].replace("''", "'") if token[0] == "'" else token[1:-1]

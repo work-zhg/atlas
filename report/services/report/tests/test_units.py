@@ -6,29 +6,26 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
+import sqlglot
 from atlas_report.access import Visibility
 from atlas_report.connections import (
     AddressGuard,
-    ConnectionSpec,
     DbKind,
     DorisDialect,
     PostgresDialect,
-    SslMode,
     UnsafeAddress,
 )
 from atlas_report.dashboards import BoardFilter, FilterBinding, time_range
 from atlas_report.datasets import (
     DatasetDef,
-    DatasetSource,
     ExprError,
     FieldDef,
+    Language,
     MetricDef,
     MetricExpr,
-    TimeGrain,
+    Origin,
     suggest_type,
 )
-from atlas_report.datasets.service import _grain
-from atlas_report.errors import Invalid
 from atlas_report.query import (
     Compare,
     ComparePeriod,
@@ -38,6 +35,9 @@ from atlas_report.query import (
     SqlCompiler,
     StructuredQuery,
 )
+from atlas_report.sources.own import SqlRefusedHere, one_query
+from atlas_report.sources.writer import ViewWriter
+from sqlglot import exp
 
 
 @dataclass
@@ -56,13 +56,6 @@ FIELDS = [
     F("gross_profit", "毛利", "number"),
     F("cost", "成本", "number"),
 ]
-
-
-def test_a_time_field_needs_a_chosen_grain() -> None:
-    assert _grain("stat_day", TimeGrain.DAY) == "day"
-    assert _grain(None, TimeGrain.DAY) is None
-    with pytest.raises(Invalid, match="时间粒度"):
-        _grain("stat_day", None)
 
 
 def test_expr_ratio_text_and_display() -> None:
@@ -117,6 +110,9 @@ def test_suggest_type() -> None:
     assert suggest_type(MetricExpr.parse("SUM([销售额])", FIELDS), 10.5, FIELDS) == "decimal"
 
 
+INNER = "SELECT * FROM dws_sales_m"
+
+
 def _defn() -> DatasetDef:
     fields = {f.code: FieldDef(f.code, f.label, f.kind, False, None, f.db_type) for f in FIELDS}
     gpm = uuid4()
@@ -124,8 +120,10 @@ def _defn() -> DatasetDef:
     return DatasetDef(
         dataset_uuid=uuid4(),
         conn_uuid=uuid4(),
-        source=DatasetSource.TABLE,
-        table="dws_sales_m",
+        origin=Origin.OWN,
+        lang=Language.SQL,
+        sql=INNER,
+        views=(),
         name="销售月汇总",
         visibility=Visibility.PUBLIC,
         version=3,
@@ -137,20 +135,14 @@ def _defn() -> DatasetDef:
                 gpm,
                 "毛利率",
                 "percent",
+                "",
                 None,
                 MetricExpr.parse("SUM([毛利]) / SUM([销售额])", FIELDS),
             ),
             amount: MetricDef(
-                amount, "销售额", "decimal", None, MetricExpr.parse("SUM([销售额])", FIELDS)
+                amount, "销售额", "decimal", "元", None, MetricExpr.parse("SUM([销售额])", FIELDS)
             ),
         },
-        missing=frozenset(),
-    )
-
-
-def _spec(kind: DbKind) -> ConnectionSpec:
-    return ConnectionSpec(
-        kind, "h", 1, "db", "publish" if kind is DbKind.POSTGRESQL else None, SslMode.DISABLE, "ro"
     )
 
 
@@ -176,11 +168,11 @@ def _query(defn: DatasetDef) -> tuple[StructuredQuery, list[Condition]]:
 def test_postgres_sql() -> None:
     defn = _defn()
     q, conds = _query(defn)
-    c = SqlCompiler.compile(defn, q, conds, PostgresDialect(), _spec(DbKind.POSTGRESQL), limit=100)
+    c = SqlCompiler.compile(defn, q, conds, PostgresDialect().writer(), INNER, limit=100)
     assert c.sql == (
         'SELECT to_char("stat_month", \'YYYY-"Q"Q\') AS "d0", "region" AS "d1", '
         '(CAST(SUM("gross_profit") AS DOUBLE PRECISION) / NULLIF(SUM("amount"), 0)) AS "m0"\n'
-        'FROM "publish"."dws_sales_m"\n'
+        "FROM (\nSELECT * FROM dws_sales_m\n) AS d\n"
         'WHERE NOT ("region" = ANY($1)) AND "stat_month" >= CAST($2 AS DATE) '
         'AND "stat_month" < CAST($3 AS DATE) AND "region" = ANY($4)\n'
         "GROUP BY 1, 2\n"
@@ -194,14 +186,54 @@ def test_doris_sql_escapes_percent_and_uses_driver_params() -> None:
     defn = _defn()
     q, conds = _query(defn)
     q = q.model_copy(update={"dims": [DimRef(field="stat_month", grain="month")]})
-    c = SqlCompiler.compile(defn, q, conds, DorisDialect(), _spec(DbKind.DORIS), limit=100)
+    c = SqlCompiler.compile(defn, q, conds, DorisDialect().writer(), INNER, limit=100)
     assert "DATE_FORMAT(`stat_month`, '%%Y-%%m') AS `d0`" in c.sql
-    assert "FROM `dws_sales_m`" in c.sql
+    assert f"FROM (\n{INNER}\n) AS d" in c.sql
     assert "`region` IN (%s, %s)" in c.sql
     assert "NOT (`region` IN (%s))" in c.sql
     assert "CAST(SUM(`gross_profit`) AS DOUBLE) / NULLIF(SUM(`amount`), 0)" in c.sql
     rendered = c.sql % tuple(repr(str(p)) for p in c.params)
     assert "'%Y-%m'" in rendered
+
+
+def test_the_writer_for_views_writes_values_into_the_text() -> None:
+    defn = _defn()
+    q, conds = _query(defn)
+    q = q.model_copy(update={"filters": [Condition(field="region", op="in", values=["a'b\\"])]})
+    c = SqlCompiler.compile(defn, q, conds, ViewWriter(), INNER, limit=100)
+    assert c.params == []
+    assert "CONCAT(YEAR(`stat_month`), '-Q', QUARTER(`stat_month`)) AS `d0`" in c.sql
+    assert "CAST('2026-01-01' AS DATE)" in c.sql
+    where = c.sql.split("WHERE ")[1]
+    assert sqlglot.parse_one(f"SELECT 1 WHERE {where}", read="starrocks").find(exp.Literal)
+    assert "a'b\\" in [
+        x.this for x in sqlglot.parse_one(c.sql, read="starrocks").find_all(exp.Literal)
+    ]
+
+
+@pytest.mark.parametrize("kind", [DbKind.DORIS, DbKind.STARROCKS, DbKind.POSTGRESQL])
+def test_only_one_select_is_let_through(kind: DbKind) -> None:
+    for good in (
+        "SELECT a FROM t -- 说明",
+        "WITH x AS (SELECT 1 AS a) SELECT a FROM x;",
+        "SELECT ';' AS a UNION ALL SELECT 'DELETE' AS a",
+        "SELECT a FROM t WHERE b LIKE '%;%' ;",
+    ):
+        assert one_query(good, kind) == good.rstrip("; ")
+    for bad in (
+        "UPDATE t SET a = 1",
+        "SELECT 1; DROP TABLE t",
+        "CREATE TABLE x AS SELECT 1",
+        "INSERT INTO t SELECT * FROM u",
+        "SET a = 1",
+        "CALL p()",
+        "SELECT /*+ x */ 1",
+        "SELECT /*! 1 */ 1",
+        "SELECT (",
+        "",
+    ):
+        with pytest.raises(SqlRefusedHere):
+            one_query(bad, kind)
 
 
 def _filters() -> list[BoardFilter]:

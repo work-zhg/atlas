@@ -21,84 +21,95 @@
 <script type="application/json" id="c4-model">
 {
   "title": "系统上下文图：数据平台",
-  "description": "第一期；监控告警现在用前一天的数据，实时同步还没有实现。数据平台归平台方管：企业的人不直接用它，在报表平台看结果；它只有给运维用的一页，在运营中心的「数据任务」（接口经运营中心转发）。企业自己的数据源属于第二期，这里不画。整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
+  "description": "所有企业共用一组数据视图，谁能看在用户中心授权。实时同步还没有实现，现在的数据是前一天的。整体设计见 design-dataplatform.html，方案见 data-views-design.html",
   "elements": [
     {
       "id": "operator",
       "kind": "person",
       "name": "平台数据运维",
-      "color": "#297e06",
-      "description": "系统租户里的人，在运营中心的「数据任务」里看批次、失败原因，重跑、补数。只看得到行数和状态，看不到数据本身。",
+      "description": "平台企业里管任务的人，在运营中心的「数据任务」里看批次、失败原因，重跑、补数。只看得到行数和状态，看不到数据本身。",
       "at": [
         1.35,
         -0.15
-      ]
+      ],
+      "color": "#297e06"
     },
     {
       "id": "dp",
       "kind": "system",
-      "scope": true,
       "name": "数据平台",
+      "description": "把各业务系统的数据搬进分析库，整理成主题表，对上账以后发布成数据视图。企业视图所有企业共用，每一行带企业编号；平台视图是各企业的合计，没有人名和部门。不画图，也不管谁能看。",
       "at": [
         0,
         1.2
       ],
-      "description": "每天凌晨把各业务系统前一天的数据搬进分析库，整理成看得懂的主题表，对上账以后按企业分开发布。首个主题是模型用量与费用。不画图，也不管企业里谁能看哪些数。"
+      "scope": true
     },
     {
       "id": "ops",
       "kind": "system",
       "name": "运营中心",
-      "color": "#8a6d00",
       "description": "管平台本身的独立系统：开通、关闭企业；数据平台的运维页面是它的一个模块，谁能进由它判断。",
       "at": [
         0,
         -0.15
-      ]
+      ],
+      "color": "#8a6d00"
     },
     {
       "id": "biz",
       "kind": "system",
       "name": "平台业务系统",
-      "color": "#ed8609",
       "description": "模型网关（调用记录、Key）、用户中心（人员、部门）、Agent 平台（会话、智能体）。各自在自己的库里开导出视图和导出清单；它们按同一份约定交数据，所以合画成一个。",
       "at": [
         -1.45,
         1.2
-      ]
+      ],
+      "color": "#ed8609"
     },
     {
       "id": "report",
       "kind": "system",
       "name": "报表平台",
-      "color": "#6d4c41",
-      "description": "企业的人在这里建数据集、授权、看报表。用平台登记好的只读连接读本企业的发布库，不知道数据是怎么来的。",
+      "description": "用数据视图写 SQL 建数据集、做看板。装着查询组件，用报表的只读账号查，自己加企业条件。",
       "at": [
         1.45,
         1.2
-      ]
+      ],
+      "color": "#6d4c41"
     },
     {
       "id": "kms",
       "kind": "system",
       "name": "密钥管理服务（KMS）",
-      "color": "#8411bd",
       "description": "加密、解密业务库只读账号和分析库平台账号的密码。",
       "at": [
-        0,
+        -1.45,
         2.5
-      ]
+      ],
+      "color": "#8411bd"
     },
     {
       "id": "mon",
       "kind": "system",
       "name": "监控告警平台",
-      "color": "#0b7285",
+      "description": "用数据视图写 SQL 建告警规则，数据更新了就算一次。装着同一份查询组件，用告警的只读账号查。",
       "at": [
         1.45,
         2.5
       ],
-      "description": "每家企业在它那里配业务告警：用平台登记好的只读账号查本企业的发布库，数超了就通知企业的人。算力单独限量，不拖慢报表。"
+      "color": "#0b7285"
+    },
+    {
+      "id": "uc",
+      "kind": "system",
+      "name": "用户中心",
+      "description": "谁能看哪张视图在这里授权：每张视图是一条数据，Owner 是企业的超级管理员。它也是业务系统之一，导出的人员、部门画在左边那一个里。",
+      "at": [
+        0,
+        2.5
+      ],
+      "color": "#bf101d"
     }
   ],
   "relationships": [
@@ -110,31 +121,27 @@
     {
       "from": "ops",
       "to": "dp",
-      "description": "开通、关闭企业；查批次，重跑、补数；改系统参数",
-      "labelAt": 0.5
+      "description": "开通、关闭企业；查批次，重跑、补数；改系统参数"
     },
     {
       "from": "dp",
       "to": "operator",
-      "description": "批次没按时完成、检查不过时通知",
-      "labelAt": 0.5
+      "description": "没按时完成、检查不过时通知"
     },
     {
       "from": "dp",
       "to": "biz",
-      "description": "每天读一次导出视图里前一天的数据"
-    },
-    {
-      "from": "dp",
-      "to": "report",
-      "description": "开通企业时登记它的只读连接，关闭时撤销",
-      "labelAt": 0.32
+      "description": "每天读一次前一天的数据"
     },
     {
       "from": "report",
       "to": "dp",
-      "description": "用本企业的只读账号读它的发布库",
-      "labelAt": 0.3
+      "description": "读视图目录，查数据视图"
+    },
+    {
+      "from": "mon",
+      "to": "dp",
+      "description": "读视图目录，查数据视图"
     },
     {
       "from": "dp",
@@ -142,9 +149,20 @@
       "description": "加密、解密各库账号的密码"
     },
     {
+      "from": "dp",
+      "to": "uc",
+      "description": "把每张视图登记给每家企业"
+    },
+    {
+      "from": "report",
+      "to": "uc",
+      "description": "问这个人能用哪些视图",
+      "labelAt": 0.28
+    },
+    {
       "from": "mon",
-      "to": "dp",
-      "description": "用企业的告警账号读它的发布库"
+      "to": "uc",
+      "description": "问这个人能用哪些视图"
     }
   ]
 }

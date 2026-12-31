@@ -6,7 +6,6 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from atlas_base import Text as Phrase
 from atlas_base import uuid7
 from atlas_servicekit import SpokenText, UTCDateTime, UUIDType
 from atlas_tenancy import TenantOwned
@@ -15,7 +14,6 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Timestamps, pk
-from ..i18n import t
 
 if TYPE_CHECKING:
     from ..params import Params
@@ -72,7 +70,6 @@ class ConnStatus(StrEnum):
     OK = "ok"
     UNREACHABLE = "unreachable"
     AUTH_FAILED = "auth_failed"
-    REVOKED = "revoked"
 
 
 @dataclass(frozen=True)
@@ -155,14 +152,6 @@ class Connection(TenantOwned, Timestamps, Base):
     __mapper_args__ = {"version_id_col": row_version}  # noqa: RUF012
 
     @property
-    def provided(self) -> bool:
-        return self.source == ConnSource.PROVIDED
-
-    @property
-    def revoked(self) -> bool:
-        return self.status == ConnStatus.REVOKED
-
-    @property
     def sql(self) -> bool:
         return DbKind(self.kind).sql
 
@@ -181,19 +170,10 @@ class Connection(TenantOwned, Timestamps, Base):
         return QueryLimits(self.timeout_s, self.max_concurrent)
 
     def revise(self, *, name: str, description: str | None, spec: ConnectionSpec) -> None:
-        self.shown = name if isinstance(name, Phrase) else name.strip()
-        self.about = description if isinstance(description, Phrase) else _filled(description)
+        self.shown, self.about = name.strip(), (description or "").strip() or None
         self.kind, self.host, self.port = spec.kind.value, spec.host, spec.port
         self.database_name, self.schema_name = spec.database, spec.schema
         self.ssl_mode, self.account = spec.ssl_mode.value, spec.account
 
     def needs_retest(self, spec: ConnectionSpec) -> bool:
         return spec != self.spec()
-
-    def revoke(self) -> None:
-        self.password_kms = None
-        self.status, self.problem = ConnStatus.REVOKED.value, t("source.stopped")
-
-
-def _filled(text: str | None) -> str | None:
-    return (text or "").strip() or None

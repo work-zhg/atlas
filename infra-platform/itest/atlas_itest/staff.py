@@ -11,7 +11,6 @@ ROLES = {"平台值班员": {"opscenter": "OPS_AUDITOR"}}
 LEVELS = {
     "平台运营员": {"OpsTenant": "WRITE"},
     "平台值班员": {EVERY: "READ"},
-    "监控运营员": {"OpsMonitoring": "WRITE"},
     "平台编辑员": {"OpsKms": "WRITE"},
 }
 

@@ -30,6 +30,7 @@ class DataTypeSpec:
     name: str
     description: str | None = None
     translations: Names | None = None
+    readers: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,7 @@ class RoleSpec:
     operations: tuple[str, ...] = ()
     menus: tuple[str, ...] = ()
     translations: Names | None = None
+    system_only: bool = False
 
 
 @dataclass(frozen=True)

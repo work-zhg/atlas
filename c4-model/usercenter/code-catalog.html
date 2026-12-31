@@ -33,7 +33,7 @@
   "description": "每个元素下方的「现状」是承担它的代码（路径相对 atlas_usercenter/）。应用有哪些功能、角色、数据编码，开给了哪些企业；领域总览见 code-domains.html。",
   "component": "应用目录",
   "package": "atlas_usercenter.catalog",
-  "overview": "应用目录登记接入的应用，以及每个应用声明的四样东西：操作码（能做的事）、菜单、数据编码（哪些种类的数据要管权限）、角色。编码写在应用的代码里，建好就不能改。目录归运营中心维护，企业里的人只能看；企业能自己建的只有自定义角色，用的还是应用声明的操作码和菜单。\n\n角色分两级：应用内置的所有企业共用，企业自定义的只有自己看得到。应用要先开给企业才能用，开了就全员可用，能做什么再看角色。用户中心自己也是一个应用，它的目录写在代码里，每次部署同步；运营中心的目录由运营中心启动时推过来，两者走同一个同步。",
+  "overview": "应用目录登记接入的应用，以及每个应用声明的四样东西：操作码（能做的事）、菜单、数据编码（哪些种类的数据要管权限）、角色。编码写在应用的代码里，建好就不能改。目录归运营中心维护，企业里的人只能看；企业能自己建的只有自定义角色，用的还是应用声明的操作码和菜单。\n\n角色分两级：应用内置的所有企业共用，企业自定义的只有自己看得到。应用要先开给企业才能用，开了就全员可用，能做什么再看角色。用户中心自己也是一个应用，它的目录写在代码里，每次部署同步；运营中心的目录由运营中心启动时推过来，两者走同一个同步。\n\n角色能标成「仅系统租户」（system_only）：只有平台企业看得到、分配得了，「平台告警配置」「平台报表配置」就是这样。只有这种角色才带的操作码，别的企业加不进自己的角色。\n\n一类数据归登记它的应用，名单（TypeAccess）里的应用也能来查谁有权限，但不能登记、不能改。数据视图由数据平台登记，监控告警和报表平台来查。",
   "elements": [
     {
       "id": "entry",
@@ -132,7 +132,7 @@
       ],
       "stereotype": "应用服务",
       "source": "catalog/roles.py",
-      "responsibility": "角色的建、改、删，绑操作和菜单。运营接口建的是内置，企业里建的是自定义；内置的企业改不了。被授给了谁由入口向角色授权问。",
+      "responsibility": "角色的建、改、删，绑操作和菜单。运营接口建的是内置，企业里建的是自定义；内置的企业改不了。被授给了谁由入口向角色授权问；只给平台企业的角色和操作码，别的企业看不到也绑不了。",
       "methods": [
         [
           "+",
@@ -145,6 +145,10 @@
         [
           "+",
           "delete(role) · visible(apps)"
+        ],
+        [
+          "+",
+          "offered(ops) -> 能选的操作码"
         ]
       ]
     },
@@ -284,6 +288,10 @@
         ],
         [
           "+",
+          "system_only  # 只给平台企业"
+        ],
+        [
+          "+",
           "operations · menus"
         ]
       ],
@@ -313,25 +321,35 @@
       ]
     },
     {
-      "id": "hook",
+      "id": "tr",
       "kind": "class",
-      "name": "WebhookEndpoint",
-      "at": [
-        3.7,
-        3.9
-      ],
-      "stereotype": "值对象",
-      "source": "还没有实现：uc_app 有 webhook_url、webhook_secret_kms 两列，还没有代码用",
-      "responsibility": "应用收变更通知的地址；签名密钥只存 KMS 密文。",
+      "name": "TypeAccess",
+      "stereotype": "领域服务",
+      "source": "catalog/type_access.py",
+      "responsibility": "一个应用能对一类数据做什么：登记它的应用能登记、能查；名单（DataTypeReader）里的应用只能查",
       "attributes": [
         [
           "+",
-          "url"
+          "readers: {数据编码: [应用]}"
+        ]
+      ],
+      "methods": [
+        [
+          "+",
+          "may_write(app, type) -> bool"
         ],
         [
-          "-",
-          "secret_kms"
+          "+",
+          "may_read(app, types) -> bool"
+        ],
+        [
+          "+",
+          "set_readers(types)"
         ]
+      ],
+      "at": [
+        3.7,
+        3.9
       ]
     }
   ],
@@ -404,18 +422,16 @@
       "multiplicity": "0..*"
     },
     {
-      "from": "app",
-      "to": "hook",
-      "type": "composition",
-      "description": "收通知",
-      "multiplicity": "0..1",
-      "labelAt": 0.6
-    },
-    {
       "from": "role",
       "to": "app",
       "type": "association",
       "description": "属于"
+    },
+    {
+      "from": "tr",
+      "to": "dt",
+      "type": "uses",
+      "description": "归哪个应用"
     }
   ],
   "capabilities": [
@@ -453,6 +469,12 @@
       "callers": "调用身份、角色授权、Git 账号开通",
       "description": "停用了 → 403 APP_NOT_ENABLED",
       "source": "AppEnablement.require、accessible、tenant_can_use"
+    },
+    {
+      "name": "能不能登记、能不能查一类数据",
+      "entry": "TypeAccess.may_write · may_read",
+      "callers": "数据权限",
+      "description": "名单写在应用目录的声明里（readers），运营中心同步目录时一起写"
     }
   ],
   "decisions": [
@@ -483,9 +505,17 @@
     {
       "decision": "不发接口令牌",
       "reason": "App Key 换令牌的接口没有调用方，已经删掉，内网应用按 X-Caller-App 认。App Key、密钥留着，等有外部应用经网关接入时再定怎么用。"
+    },
+    {
+      "decision": "「只给平台企业」记在角色上",
+      "reason": "应用已经有同名的一列，管的是整个应用给不给别的企业看；监控告警、报表平台两种人都用，只能细到角色。平台企业换了一家，旧的那家马上算不出这种角色"
+    },
+    {
+      "decision": "允许谁来查单独一张表",
+      "reason": "以后再有系统要查数据视图的权限，目录里加一个名字就行，不改代码"
     }
   ],
-  "schemaNote": "按现有的库（db/models.py）写，目标模型不改这些表。主键约定：id 自增主键只在库内用；uuid（UUIDv7）是逻辑主键，外键和接口都用它，列名 xxx_uuid。租户表都有 tenant_uuid，表间外键带着它一起（tenant_uuid, xxx_uuid），跨企业的引用在库里就写不进去；这一列和审计列（created_at、created_by、updated_at、updated_by、乐观锁 version）不重复列出，只列唯一索引。ER 图只画本领域内的外键。",
+  "schemaNote": "按现有的库（db/models.py）写，目标模型不改这些表。主键约定：id 自增主键只在库内用；uuid（UUIDv7）是逻辑主键，外键和接口都用它，列名 xxx_uuid。租户表都有 tenant_uuid，表间外键带着它一起（tenant_uuid, xxx_uuid），跨企业的引用在库里就写不进去；这一列和审计列（created_at、created_by、updated_at、updated_by、乐观锁 version）不重复列出，只列唯一索引。ER 图只画本领域内的外键。 uc_app 的 webhook_url、webhook_secret_kms 是留给变更通知的，还没有代码用。",
   "tables": [
     {
       "name": "uc_app",
@@ -747,6 +777,12 @@
           "name": "is_builtin",
           "type": "boolean",
           "default": "false"
+        },
+        {
+          "name": "system_only",
+          "type": "boolean",
+          "default": "false",
+          "description": "只给平台企业：别的企业看不到、分配不了"
         },
         {
           "name": "created_at",
@@ -1103,6 +1139,54 @@
           "name": "description",
           "type": "varchar(200)",
           "nullable": true
+        }
+      ]
+    },
+    {
+      "name": "uc_data_type_reader",
+      "description": "一类数据还允许哪个应用来查（实体 DataTypeReader）。平台的表，不带企业。",
+      "at": [
+        0,
+        7.6
+      ],
+      "columns": [
+        {
+          "name": "data_type_uuid",
+          "type": "uuid",
+          "key": "FK",
+          "references": "uc_data_type.uuid",
+          "description": "哪一类数据"
+        },
+        {
+          "name": "app_uuid",
+          "type": "uuid",
+          "key": "FK",
+          "references": "uc_app.uuid",
+          "description": "允许哪个应用来查"
+        },
+        {
+          "name": "id",
+          "type": "bigint",
+          "key": "PK",
+          "default": "自增",
+          "description": "库内主键"
+        },
+        {
+          "name": "uuid",
+          "type": "uuid",
+          "key": "UK",
+          "description": "逻辑主键"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "uq_uc_data_type_reader",
+          "columns": [
+            "data_type_uuid",
+            "app_uuid"
+          ],
+          "unique": true,
+          "description": "一个应用一行"
         }
       ]
     }

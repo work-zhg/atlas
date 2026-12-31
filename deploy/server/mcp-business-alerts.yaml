@@ -1,20 +1,20 @@
-# 在对话里配业务告警：把监控告警「按名称读写」的接口在 MCP 网关登记成平台服务（REST 转换）。
+# 在对话里配告警：把监控告警「按名称读写」的接口在 MCP 网关登记成平台服务（REST 转换）。
 #
 #   python -m atlas_mcpgateway service --platform add --file - < 本文件
 #
-# ★ 设计见 agent-platform/doc/design/monitoring-tenant-design.html 第 12 节：技能管「怎么问、怎么定」，
+# ★ 设计见 agent-platform/doc/design/data-views-design.html 第 11 节：技能管「怎么问、怎么定」，
 #   工具管「怎么办」，规则、权限、上限只在监控告警里有一份，和页面用的是同一套。
 #   智能体启用「业务告警」技能（monitoring/skill）就自动带上这八个工具，哪个技能带哪个平台服务是
 #   Agent 服务的系统参数 skill.platform_services。
-# ★ 这一组给每家企业盯自己的业务数据，只看得到本企业的数；平台运维盯系统的那一套（PromQL）不在这里。
+# ★ 用数据视图写的规则只看得到本企业的数；监控指标（PromQL）只有平台企业里有「平台告警配置」的人能用。
 # ★ 传递调用者身份：网关写 X-Uid（谁在用）、X-Auth-Uid（按谁的权限判）、X-Tenant-Id。只给以人为权限的
 #   智能体用，以数字员工为权限的调了会说明原因。
-# ★ 指标、分组、对象、通知渠道都写名称，编号由监控告警对上。
+# ★ 视图、字段、通知渠道都写名称，编号由监控告警对上。
 # ★ 工具名和参数写在 monitoring/skill/package 里，要改一起改；test_outline_tools.py 会比。
 kind: rest
 name: business-alerts
 display_name: 业务告警
-description: 在对话里查看、新建、修改、发布业务告警规则，盯本企业的模型费用和调用情况
+description: 在对话里查看、新建、修改、发布告警规则，盯本企业的费用、用量和调用情况
 pass_identity: true
 connection:
   base_url: http://atlas-monitoring.atlas-system.svc.cluster.local:8080
@@ -24,10 +24,10 @@ credential:
 tools:
   - name: alert_find
     description: >-
-      查找业务告警规则和通知渠道，只返回本企业、用户能看的。q 写关键词，几个词用空格隔开，要同时出现，规则名称、指标、通知渠道都会找；
-      不写就全部列出，最多 20 条，more 为真表示没列全。categories 是用户能看哪几类，can_edit 为真才能建、改、发布这一类。
+      查找告警规则和通知渠道，只返回本企业、用户能看的。q 写关键词，几个词用空格隔开，要同时出现，规则名称、查询语句、触发条件、通知渠道都会找；
+      不写就全部列出，最多 20 条，more 为真表示没列全。builtin 为真是系统内置的规则。unreachable 为真是没有一个渠道收得到。
       channels 是全部通知渠道，写规则时用它的 name；only_me 为真是只发给用户本人，usable 为假是机器人停用了、发不出去。
-      can_manage_channels 为真的用户能在 channels_link 的页面上建通知渠道。只读。
+      can_use_metrics 为真的用户还能用监控指标（PromQL）写规则。只读。
     effect: read
     mapping:
       method: GET
@@ -35,18 +35,17 @@ tools:
       params:
         - {name: q, in: query, type: string, required: false, description: 关键词，几个词用空格隔开}
       limit_kb: 64
-  - name: alert_metrics
+  - name: alert_views
     description: >-
-      看能盯哪些数：metrics 是指标的名称、单位（unit），能按什么分开看或筛选（splits）。阈值按 unit 写，例如单位是「万」，120 万写 120。
-      data_until 是数据截至哪天，late 是到点了还没更新的那一天。写了 metric 和 by，再返回 objects：最近两个月有数的对象名称，最多 50 个，用 q 按名称找。只读。
+      看有哪些数据视图，写 SQL 之前先用它。不写 view 列出全部；写了 view 只返回那一张，带上它的字段（columns：名称、类型、含义、单位）。
+      readable 为假是用户没有这张视图的数据权限，不能用，owners 是找谁授权。date_column 是日期字段，按它筛选。
+      data_until 是数据截至什么时候，late 为真是到点了还没更新。max_objects 是一条规则的查询结果最多几行。只读。
     effect: read
     mapping:
       method: GET
-      path: /v1/outlines/metrics
+      path: /v1/outlines/views
       params:
-        - {name: metric, in: query, type: string, required: false, description: 指标的名称，例如 模型费用}
-        - {name: by, in: query, type: string, required: false, description: 列出哪一种对象：splits 里的名称，例如 部门}
-        - {name: q, in: query, type: string, required: false, description: 按名称找对象}
+        - {name: view, in: query, type: string, required: false, description: 数据视图的名称或标题，例如 模型用量日汇总}
       limit_kb: 64
   - name: alert_read_rule
     description: >-
@@ -63,66 +62,63 @@ tools:
       limit_kb: 64
   - name: alert_try
     description: >-
-      试算：不保存、不通知任何人，用本企业现有的数算一遍。定阈值之前先用它，tries 一次写几个候选的数。
-      figures 是现在多少、过去多少：盯本月时 last_month 是上月整月；盯昨天时 usual 是近 30 天平时多少，highest 是最高多少；分组时 top 是排在最前的几个。
-      bars 逐个说明每个阈值：now 是现在有几个达到；this_month_on、last_month_on 是本月、上月哪天达到，null 是没达到；
-      days_in_30 是近 30 天有几天达到；分组时 last_month 是上月整月有几个达到，其余几项说的是 history.of 那一个。只读。
+      试运行：不保存、不通知任何人，用现有的数算一遍。存规则之前先用它。rows 是结果的前 10 行，count 是一共几行，columns 是每一列的名称、类型、含义、单位。
+      写了 conditions 就返回 would_ring：有几个对象达到、分别是多少。problems 是要改的地方。
+      unpriced 是有调用但没有设单价的模型，它们的费用按 0 算，用到费用时要告诉用户。
+      SQL 里只能查 alert_views 列出的视图；企业视图只返回本企业的行，不用写企业条件。CURDATE() 是数据截至的那一天。只读。
     effect: read
     mapping:
       method: POST
       path: /v1/outlines/trial
       params:
-        - &metric {name: metric, in: body, type: string, required: true, description: 指标的名称，从 alert_metrics 里选}
-        - &span {name: span, in: body, type: string, required: false, enum: [day, month], description: "day 盯昨天一天的数，month 盯本月 1 日到现在的累计。默认 month"}
-        - &group {name: group, in: body, type: string, required: false, description: 按什么分开看，每一个单独判断：splits 里的名称，例如 部门。不分开就不写}
-        - &within {name: within, in: body, type: string, required: false, description: 只看其中几个时写：按什么筛选，splits 里的名称，例如 模型}
-        - {name: only, in: body, type: array, required: false, description: 只看哪几个：对象的名称。写了 within 才要写, items: {type: string}}
-        - name: tries
+        - &source {name: source, in: body, type: string, required: false, enum: [sql, promql], description: "sql 用数据视图，promql 用监控指标，后一种只有 can_use_metrics 为真的用户能用。默认 sql"}
+        - &query {name: query, in: body, type: string, required: true, description: "一条 SELECT 语句，或一句 PromQL。返回几行就分几个对象判断，每行要有一列文本认出是谁；PromQL 的数值那一列叫 value"}
+        - name: conditions
           in: body
           type: array
           required: false
-          description: 要试的阈值，最多 5 个
-          items:
+          description: 要试的触发条件，不写就只看查出来的数
+          items: &condition
             type: object
-            required: [value]
+            required: [when]
             properties:
-              op: {type: string, enum: [above, below], description: "above 大于，below 小于。默认 above"}
-              value: {type: number, description: 阈值，按指标的单位写}
+              when: {type: string, description: "用结果里的列写判断，例如 cost > 5000 and calls >= 20；文本列写 部门 == '研发部'"}
+              level: {type: string, enum: [critical, warning], description: "critical 严重，warning 警告。默认 warning"}
+              channels:
+                type: array
+                description: 通知谁：通知渠道的名称，从 alert_find 的 channels 里选。发布之前每一条都要有
+                items: {type: string}
+              hold_minutes: {type: integer, description: 持续多少分钟才算触发，只有监控指标能写，默认 0}
       limit_kb: 64
   - name: alert_create_rule
     description: >-
-      新建一条规则，存成草稿，不通知任何人，同时用现有的数算一遍。返回的 problems 要用 alert_update_rule 改好才能发布。
-      saved 为假、reason 是 name_taken 表示没有新建：这个名称已经被返回的那一条用了，请用户决定改那一条还是换个名称。
-      网络断了、不知道成没成，用同样的参数再调一次：已经建好的会原样返回，already 为真。
+      新建一条规则，存成草稿，不通知任何人。先运行一遍，查不出来就不存，返回错在哪。
+      saved 为真才是存好了；为假时 reason 是 name_taken，表示名称被返回的这一条用了。already 为真是刚才已经建好了同样的一条，没有重复建。
+      problems 是发布之前还要改好的。link 是规则页面的链接。
     effect: write
     mapping:
       method: POST
       path: /v1/outlines/rules
       params:
         - {name: name, in: body, type: string, required: true, description: 规则的名称，本企业内不能重复，最多 60 字。会写在通知的标题里}
-        - *metric
-        - *span
-        - *group
-        - *within
-        - {name: only, in: body, type: array, required: false, description: 只看哪几个：对象的名称。写了 within 才要写, items: {type: string}}
-        - name: levels
+        - *source
+        - *query
+        - &columns
+          name: columns
           in: body
           type: array
-          required: true
-          description: 触发条件，一条警告、一条严重，最多各一条
+          required: false
+          description: 给结果里的列起好认的名称、写上单位，会写在通知里。没写的用视图里的
           items:
             type: object
-            required: [value]
+            required: [name]
             properties:
-              level: {type: string, enum: [critical, warning], description: "critical 严重，warning 警告。默认 warning"}
-              op: {type: string, enum: [above, below], description: "above 大于，below 小于。默认 above"}
-              value: {type: number, description: 阈值，按指标的单位写}
-              channels:
-                type: array
-                description: 通知谁：通知渠道的名称，从 alert_find 的 channels 里选。发布之前每一条都要有
-                items: {type: string}
+              name: {type: string, description: 结果里的列名}
+              title: {type: string, description: 显示名称，例如 今日费用}
+              unit: {type: string, description: 单位，例如 元}
+        - {name: conditions, in: body, type: array, required: true, description: 触发条件，最多 10 条。同时达到几条时按最严重的算，每条选的渠道都通知, items: *condition}
         - &remind {name: remind, in: body, type: string, required: false, enum: [daily, never], description: "一直没有恢复时：daily 每天提醒一次，最多 7 次，never 只通知一次。新建时默认 daily"}
-        - &window {name: window, in: body, type: string, required: false, enum: [daytime, anytime], description: "daytime 只在通知时段里发，夜里的等到第二天；anytime 随时发。新建时默认 daytime"}
+        - &window {name: window, in: body, type: string, required: false, enum: [daytime, anytime], description: "daytime 只在通知时段里发，夜里的等到第二天；anytime 随时发。新建时，用数据视图的默认 daytime，监控指标默认 anytime"}
         - &recovery {name: tell_recovery, in: body, type: boolean, required: false, description: 恢复时要不要通知。新建时默认要}
       limit_kb: 64
   - name: alert_update_rule
@@ -138,33 +134,24 @@ tools:
         - &rule {name: rule, in: body, type: string, required: true, description: 规则的名称，或规则页面的链接}
         - {name: rev, in: body, type: integer, required: true, description: 刚才读到的 rev}
         - {name: name, in: body, type: string, required: false, description: 改名时写：新的名称}
-        - {name: metric, in: body, type: string, required: false, description: 换一个指标时写}
-        - {name: span, in: body, type: string, required: false, enum: [day, month], description: "day 盯昨天，month 盯本月累计"}
-        - {name: group, in: body, type: string, required: false, description: 改成按什么分开看时写}
-        - {name: within, in: body, type: string, required: false, description: 改成按什么筛选时写，要同时写 only}
-        - {name: only, in: body, type: array, required: false, description: 改好以后只看哪几个，写全部的名称, items: {type: string}}
-        - {name: clear, in: body, type: array, required: false, description: "要去掉的：group 不再分开看，only 不再筛选", items: {type: string, enum: [group, only]}}
-        - name: levels
+        - {name: query, in: body, type: string, required: false, description: 改查询时写：改好以后的整条语句。数据来源不能改}
+        - *columns
+        - name: conditions
           in: body
           type: array
           required: false
-          description: 要改的触发条件，按 level 找到它，只写要改的几项；没有这一级就新加一条
+          description: 改触发条件时写：改好以后的全部条件，没写进来的就删掉
           items:
             type: object
-            required: [level]
+            required: [when]
             properties:
-              level: {type: string, enum: [critical, warning], description: "critical 严重，warning 警告"}
-              op: {type: string, enum: [above, below], description: "above 大于，below 小于"}
-              value: {type: number, description: 阈值，按指标的单位写}
-              add_channels:
+              when: {type: string, description: "用结果里的列写判断，例如 cost > 5000"}
+              level: {type: string, enum: [critical, warning], description: "critical 严重，warning 警告。默认 warning"}
+              channels:
                 type: array
-                description: 加上哪几个通知渠道，原来的都留着
+                description: 改好以后的全部通知渠道。不写就沿用原来的
                 items: {type: string}
-              remove_channels:
-                type: array
-                description: 去掉哪几个通知渠道
-                items: {type: string}
-        - {name: remove_levels, in: body, type: array, required: false, description: 要删掉的触发条件, items: {type: string, enum: [critical, warning]}}
+              hold_minutes: {type: integer, description: 持续多少分钟才算触发，只有监控指标能写，默认 0}
         - *remind
         - *window
         - *recovery

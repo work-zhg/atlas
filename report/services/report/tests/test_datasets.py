@@ -1,230 +1,281 @@
 from __future__ import annotations
 
-from conftest import Env
+from typing import Any
+
+import pytest
+from conftest import Env, sql_of
 from fake_dw import FakeWarehouse
+from fakes import Person
 
 
-async def test_create_prefills_from_comments_and_registers_private(env: Env) -> None:
-    conn = await env.add_dw()
-    ds = await env.add_dataset(conn["conn_uuid"], name="销售月汇总")
-    fields = {f["code"]: f for f in ds["fields"]}
-    assert fields["amount"]["label"] == "销售额"
-    assert fields["amount"]["kind"] == "number"
-    assert fields["region"]["kind"] == "dimension"
-    assert ds["time_field"] == "stat_month"
-    assert ds["time_grain"] == "month"
-    names = {m["name"]: m for m in ds["metrics"]}
-    assert names["销售额"]["display"] == "SUM([销售额])"
-    assert names["订单数"]["data_type"] == "integer"
-    assert names["销售额"]["data_type"] == "decimal"
-    assert ds["visibility"] == "private"
-    assert env.uc.objects[ds["dataset_uuid"]][:2] == ("销售月汇总", env.lina.uid)
-    assert ds["readable"] is True
+async def _dw(env: Env) -> str:
+    return (await env.add_dw())["conn_uuid"]
 
 
-async def test_public_not_registered_and_switching(env: Env) -> None:
-    conn = await env.add_dw()
-    ds = await env.add_dataset(conn["conn_uuid"], name="公开的", visibility="public")
-    assert ds["dataset_uuid"] not in env.uc.objects
-    url = f"/v1/datasets/{ds['dataset_uuid']}/visibility"
-    r = await env.http.put(
-        url, json={"visibility": "private", "version": ds["version"]}, headers=env.as_(env.zhang)
-    )
-    assert r.status_code == 200, r.text
-    assert env.uc.objects[ds["dataset_uuid"]][1] == env.zhang.uid
-    env.uc.grant(env.wang, ds["dataset_uuid"])
-    r = await env.http.put(
-        url,
-        json={"visibility": "public", "version": r.json()["version"]},
-        headers=env.as_(env.zhang),
-    )
-    assert r.status_code == 200
-    assert ds["dataset_uuid"] not in env.uc.objects
-    assert ds["dataset_uuid"] not in env.wang.datasets
-
-
-async def test_metric_expression_rules(env: Env) -> None:
-    conn = await env.add_dw()
-    ds = await env.add_dataset(conn["conn_uuid"])
-    url = f"/v1/datasets/{ds['dataset_uuid']}/metrics"
-
-    async def put(expr: str, name: str = "毛利率", **kw: object) -> object:
-        latest = (
-            await env.http.get(f"/v1/datasets/{ds['dataset_uuid']}", headers=env.as_(env.lina))
-        ).json()
-        return await env.http.post(
-            url,
-            json={
-                "name": name,
-                "data_type": "percent",
-                "expr": expr,
-                "version": latest["version"],
-                **kw,
-            },
-            headers=env.as_(env.lina),
-        )
-
-    r = await put("SUM([大区])")
-    assert r.status_code == 422
-    assert "[大区] 不是数值，不能用于 SUM" in r.json()["message"]
-    r = await put("[毛利] / [销售额]")
-    assert "需要使用聚合函数" in r.json()["message"]
-    r = await put("SUM(AVG([毛利]))")
-    assert "函数不能嵌套" in r.json()["message"]
-    r = await put("SUM([毛利]) / SUM([销售额])")
-    assert r.status_code == 201, r.text
-    m = next(x for x in r.json()["metrics"] if x["name"] == "毛利率")
-    assert m["expr"] == "SUM(gross_profit) / SUM(amount)"
-    assert m["display"] == "SUM([毛利]) / SUM([销售额])"
-    r = await put("COUNT(DISTINCT [大区])", name="有销售的大区数")
-    assert r.status_code == 201
-    r = await put("SUM([成本])", name="毛利率")
-    assert r.status_code == 409
-
-
-async def test_non_manager_cannot_edit_but_can_read_definitions(env: Env) -> None:
-    conn = await env.add_dw()
-    ds = await env.add_dataset(conn["conn_uuid"])
-    r = await env.http.get(f"/v1/datasets/{ds['dataset_uuid']}", headers=env.as_(env.wang))
-    assert r.status_code == 200
-    assert r.json()["readable"] is False
-    r = await env.http.post(
-        f"/v1/datasets/{ds['dataset_uuid']}/metrics",
-        json={"name": "x", "data_type": "decimal", "expr": "SUM([成本])", "version": 1},
-        headers=env.as_(env.wang),
-    )
-    assert r.status_code == 403
-
-
-async def test_field_kind_change_cannot_break_metrics(env: Env) -> None:
-    conn = await env.add_dw()
-    ds = await env.add_dataset(conn["conn_uuid"])
-    fields = [
-        {"code": f["code"], "label": f["label"], "kind": f["kind"], "hidden": f["hidden"]}
-        for f in ds["fields"]
+async def test_running_a_query_shows_what_comes_back(env: Env) -> None:
+    conn = await _dw(env)
+    body = {"origin": "own", "conn_uuid": conn, "query": sql_of("dws_sales_m") + ";"}
+    out = await env.call(env.lina, "POST", "/datasets/run", body)
+    assert (len(out["rows"]), out["more"], out["sent"]) == (92, False, None)
+    assert [(c["name"], c["type"]) for c in out["columns"]][:4] == [
+        ("stat_month", "date"),
+        ("region", "text"),
+        ("channel", "text"),
+        ("order_cnt", "number"),
     ]
-    for f in fields:
-        if f["code"] == "amount":
-            f["kind"] = "dimension"
+    twice = f"{sql_of('dws_sales_m')} UNION ALL {sql_of('dws_sales_m')}"
+    out = await env.call(env.lina, "POST", "/datasets/run", {**body, "query": twice})
+    assert (len(out["rows"]), out["more"]) == (100, True)
+
+
+@pytest.mark.parametrize(
+    ("sql", "said"),
+    [
+        ("", "请填写 SQL"),
+        ("  -- 只有注释", "请填写 SQL"),
+        ("SELECT 1; SELECT 2", "只能写一条 SQL"),
+        ("DELETE FROM dws_sales_m", "只能写 SELECT 查询"),
+        ("WITH x AS (DELETE FROM dws_sales_m RETURNING *) SELECT * FROM x", "只能写 SELECT 查询"),
+        ("SELECT * INTO copied FROM dws_sales_m", "只能写 SELECT 查询"),
+        ("SELECT * FROM dws_sales_m FOR UPDATE", "只能写 SELECT 查询"),
+        ("SELECT * FROM dws_sales_m WHERE amount > $1", "不支持参数"),
+        ("SELECT 'a FROM dws_sales_m", "引号或注释没有写完"),
+        ("SELECT * FROM dws_sales_m) AS x, (SELECT 1", "语法错误"),
+        ("SELECT nope FROM dws_sales_m", "字段不存在"),
+        ("SELECT * FROM nope", "数据表不存在"),
+    ],
+)
+async def test_what_cannot_run_says_why(env: Env, dw: FakeWarehouse, sql: str, said: str) -> None:
+    body = {"origin": "own", "conn_uuid": await _dw(env), "query": sql}
+    out = await env.call(env.lina, "POST", "/datasets/run", body, status=422)
+    assert (out["code"], said in out["message"]) == ("SQL_REFUSED", True), out
+    assert dw.sent == [] or "nope" in sql
+
+
+async def test_metrics_are_measured_while_editing(env: Env) -> None:
+    conn = await _dw(env)
+    body = {
+        "origin": "own",
+        "conn_uuid": conn,
+        "query": sql_of("dws_sales_m"),
+        "columns": [
+            {"name": "region", "type": "text"},
+            {"name": "amount", "type": "number"},
+            {"name": "gross_profit", "type": "number"},
+        ],
+        "metrics": [
+            {"name": "毛利率", "expr": "SUM(gross_profit) / SUM(amount)"},
+            {"name": "写错的", "expr": "SUM(region)"},
+            {"name": "大区数", "expr": "COUNT(DISTINCT region)"},
+            {"name": "没写完", "expr": "SUM(amount"},
+        ],
+    }
+    margin, wrong, regions, open_ = await env.call(env.lina, "POST", "/datasets/measure", body)
+    assert margin["value"] == pytest.approx(0.3)
+    assert (margin["data_type"], margin["error"]) == ("percent", None)
+    assert "不是数值" in wrong["error"] and wrong["value"] is None
+    assert (regions["value"], regions["data_type"]) == (2, "integer")
+    assert "缺少右括号" in open_["error"] and open_["pos"] > 0
+
+
+async def test_one_bad_metric_does_not_hide_the_others(env: Env) -> None:
+    body = {
+        "origin": "own",
+        "conn_uuid": await _dw(env),
+        "query": "SELECT region, amount FROM dws_sales_m",
+        "columns": [{"name": n, "type": "number"} for n in ("amount", "gone")],
+        "metrics": [{"name": n, "expr": f"SUM({n})"} for n in ("amount", "gone")],
+    }
+    good, bad = await env.call(env.lina, "POST", "/datasets/measure", body)
+    assert good["value"] > 0 and good["error"] is None
+    assert "gone" in bad["error"]
+
+
+async def test_saving_keeps_the_query_and_registers_private_ones(env: Env) -> None:
+    ds = await env.add_dataset(await _dw(env), name="销售月汇总")
+    fields = {f["code"]: f for f in ds["fields"]}
+    assert (fields["amount"]["label"], fields["amount"]["kind"]) == ("销售额", "number")
+    assert fields["region"]["kind"] == "dimension"
+    assert (ds["time_field"], ds["time_grain"]) == ("stat_month", "month")
+    metrics = {m["name"]: m for m in ds["metrics"]}
+    assert metrics["销售额"]["expr"] == "SUM(amount)"
+    assert (metrics["订单数"]["data_type"], metrics["销售额"]["data_type"]) == (
+        "integer",
+        "decimal",
+    )
+    assert (ds["visibility"], ds["readable"], ds["owned"]) == ("private", True, True)
+    assert (ds["locked"], ds["removable"], ds["owner_name"]) == (None, True, "李娜")
+    assert ds["query"] == sql_of("dws_sales_m") and ds["source_names"] == ["经营数据源"]
+    assert env.uc.objects[ds["dataset_uuid"]][:2] == ("销售月汇总", env.lina.uid)
+    assert await env.call(env.lina, "GET", f"/datasets/{ds['dataset_uuid']}") == ds
+
+
+@pytest.mark.parametrize(
+    ("over", "code", "said"),
+    [
+        ({"name": "  "}, "NAME_REQUIRED", "请填写名称"),
+        ({"conn_uuid": None}, "CONNECTION_REQUIRED", "请选择数据源"),
+        ({"query": "SELECT 1 AS a, 2 AS a"}, "DUPLICATE_COLUMN", "两列都叫 a"),
+        ({"metrics": [{"name": "", "expr": "COUNT(*)"}]}, "NAME_REQUIRED", "请填写指标名称"),
+        ({"metrics": [{"name": "a", "expr": "COUNT(*)"}] * 2}, "DUPLICATE_METRIC", "「a」重复"),
+        ({"metrics": [{"name": "甲", "expr": "amount"}]}, "EXPR_INVALID", "指标「甲」：[amount]"),
+        (
+            {"metrics": [{"name": f"m{i}", "expr": "COUNT(*)"} for i in range(31)]},
+            "TOO_MANY_METRICS",
+            "最多 30 个指标",
+        ),
+    ],
+)
+async def test_what_cannot_be_saved(env: Env, over: dict[str, Any], code: str, said: str) -> None:
+    body = env.own(await _dw(env), fields=[], metrics=[], name="新的") | over
+    out = await env.call(env.lina, "POST", "/datasets", body, status=422)
+    assert (out["code"], said in out["message"]) == (code, True), out
+    assert (await env.call(env.lina, "GET", "/datasets"))["total"] == 0
+
+
+async def test_names_are_not_used_twice(env: Env) -> None:
+    conn = await _dw(env)
+    await env.add_dataset(conn, name="销售")
+    out = await env.call(env.lina, "POST", "/datasets", env.own(conn, name=" 销售 "), status=409)
+    assert (out["code"], out["message"]) == ("NAME_TAKEN", "名称已存在")
+
+
+async def test_a_new_query_keeps_the_fields_and_metrics_that_are_still_there(env: Env) -> None:
+    ds = await env.add_dataset(await _dw(env), name="销售")
+    was = {m["name"]: m["metric_uuid"] for m in ds["metrics"]}
+    kept = [m for m in ds["metrics"] if m["name"] in ("销售额", "成本")]
+    renamed = [
+        {k: m[k] for k in ("metric_uuid", "name", "expr", "unit")} | {"unit": "元"} for m in kept
+    ]
+    sql = "SELECT stat_month, region, amount, cost, amount - cost AS profit FROM dws_sales_m"
+    fields = [{"code": "amount", "label": "金额"}]
+    out = await env.change(ds, env.lina, query=sql, metrics=renamed, fields=fields)
+    assert [(f["code"], f["label"]) for f in out["fields"]] == [
+        ("stat_month", "统计月份"),
+        ("region", "大区"),
+        ("amount", "金额"),
+        ("cost", "成本"),
+        ("profit", "profit"),
+    ]
+    assert {m["name"]: m["metric_uuid"] for m in out["metrics"]} == {
+        n: was[n] for n in ("销售额", "成本")
+    }
+    assert {m["unit"] for m in out["metrics"]} == {"元"}
+    assert out["version"] == ds["version"] + 1
     r = await env.http.put(
         f"/v1/datasets/{ds['dataset_uuid']}",
-        json={
-            "name": ds["name"],
-            "time_field": "stat_month",
-            "time_grain": "month",
-            "fields": fields,
-            "version": ds["version"],
-        },
+        json={**env.own(ds["conn_uuid"]), "version": ds["version"]},
         headers=env.as_(env.lina),
     )
-    assert r.status_code == 422
-    assert r.json()["code"] == "METRICS_BROKEN"
+    assert (r.status_code, r.json()["code"]) == (409, "VERSION_CONFLICT")
 
 
-async def test_schema_drift_marked_then_field_removed(env: Env, dw: FakeWarehouse) -> None:
-    conn = await env.add_dw()
-    ds = await env.add_dataset(conn["conn_uuid"])
-    dw.tables["dws_sales_m"].drop_column("discount_amt")
-    dw.tables["dws_sales_m"].add_column("coupon_amt", "numeric(14,2)", "优惠券金额（元）")
-    r = await env.http.post(f"/v1/datasets/{ds['dataset_uuid']}/check", headers=env.as_(env.lina))
-    detail = r.json()
-    assert detail["schema"]["missing"] == ["discount_amt"]
-    assert detail["schema"]["added"] == ["coupon_amt"]
-    assert detail["drifted"] is True
-    r = await env.http.get(
-        f"/v1/datasets/{ds['dataset_uuid']}/fields/discount_amt/impact",
-        headers=env.as_(env.lina),
+async def test_the_kind_of_source_is_fixed(env: Env) -> None:
+    ds = await env.add_dataset(await _dw(env))
+    body = env.own(ds["conn_uuid"], origin="view", version=ds["version"])
+    url = f"/datasets/{ds['dataset_uuid']}"
+    out = await env.call(env.lina, "PUT", url, body, status=422)
+    assert out["code"] == "ORIGIN_FIXED"
+    other = await env.add_dw(name="另一个库")
+    moved = await env.change(ds, env.lina, conn_uuid=other["conn_uuid"])
+    assert moved["source_names"] == ["另一个库"]
+
+
+async def test_only_an_owner_opens_a_private_dataset(env: Env) -> None:
+    ds = await env.add_dataset(await _dw(env), name="销售")
+    uid = ds["dataset_uuid"]
+    env.uc.grant(env.zhang, uid)
+    env.uc.grant(env.wang, uid)
+    seen = await env.call(env.zhang, "GET", f"/datasets/{uid}")
+    assert (seen["owned"], seen["locked"]) == (False, None)
+    r = await env.http.put(
+        f"/v1/datasets/{uid}",
+        json={**env.own(ds["conn_uuid"]), "visibility": "public", "version": ds["version"]},
+        headers=env.as_(env.zhang),
     )
-    assert [m["name"] for m in r.json()["metrics"]] == ["折扣金额"]
-    r = await env.http.delete(
-        f"/v1/datasets/{ds['dataset_uuid']}/fields/discount_amt",
-        params={"version": detail["version"]},
-        headers=env.as_(env.lina),
-    )
-    assert r.status_code == 200, r.text
-    after = r.json()
-    assert "discount_amt" not in {f["code"] for f in after["fields"]}
-    assert "折扣金额" not in {m["name"] for m in after["metrics"]}
-    assert after["schema"]["missing"] == []
-    r = await env.http.post(
-        f"/v1/datasets/{ds['dataset_uuid']}/columns/coupon_amt/accept",
-        json={"version": after["version"]},
-        headers=env.as_(env.lina),
-    )
-    assert r.status_code == 200, r.text
-    f = next(x for x in r.json()["fields"] if x["code"] == "coupon_amt")
-    assert f["label"] == "优惠券金额"
-    assert r.json()["schema"]["added"] == []
+    assert (r.status_code, r.json()["code"]) == (403, "OWNER_ONLY")
+    opened = await env.change(ds, env.lina, visibility="public")
+    assert (opened["visibility"], opened["owned"]) == ("public", False)
+    assert uid not in env.uc.objects and uid not in env.wang.datasets
+
+    closed = await env.change(opened, env.zhang, visibility="private")
+    assert (closed["readable"], closed["owned"]) == (True, True)
+    assert env.uc.objects[uid][1] == env.zhang.uid
+    out = await env.call(env.lina, "GET", f"/datasets/{uid}", status=403)
+    assert out["message"] == "没有数据权限，请联系 张伟 授权"
 
 
-async def test_dataset_in_use_cannot_be_deleted(env: Env) -> None:
-    conn = await env.add_dw()
-    ds = await env.add_dataset(conn["conn_uuid"])
-    d = (
-        await env.http.post("/v1/dashboards", json={"name": "看板"}, headers=env.as_(env.lina))
-    ).json()
+async def test_who_can_change_a_dataset(env: Env) -> None:
+    ds = await env.add_dataset(await _dw(env), name="销售")
+    uid = ds["dataset_uuid"]
+
+    async def seen(who: Person) -> dict[str, Any]:
+        return (await env.call(who, "GET", "/datasets"))["items"][0]
+
+    for who, said, removable in (
+        (env.wang, "没有「报表配置」角色", False),
+        (env.zhang, "没有数据权限，请联系 李娜 授权", False),
+        (env.lina, None, True),
+    ):
+        one = await seen(who)
+        assert (one["locked"], one["removable"]) == (said, removable)
+    for who, code in ((env.wang, "MANAGER_ONLY"), (env.zhang, "NO_DATA_PERMISSION")):
+        body = {**env.own(ds["conn_uuid"]), "version": ds["version"]}
+        out = await env.call(who, "PUT", f"/datasets/{uid}", body, status=403)
+        assert out["code"] == code
+        out = await env.call(who, "DELETE", f"/datasets/{uid}", status=403)
+        assert out["code"] == code
+
+
+async def test_a_dataset_in_use_can_be_deleted(env: Env) -> None:
+    ds = await env.add_dataset(await _dw(env), visibility="public")
+    d = await env.call(env.lina, "POST", "/dashboards", {"name": "看板"}, status=201)
     chart = {
         "title": "销售额",
         "query": {"dataset": ds["dataset_uuid"], "metrics": [env.metric(ds, "销售额")]},
         "view": {"type": "Kpi"},
         "version": d["version"],
     }
-    r = await env.http.post(
-        f"/v1/dashboards/{d['dashboard_uuid']}/charts", json=chart, headers=env.as_(env.lina)
-    )
-    assert r.status_code == 201, r.text
-    r = await env.http.delete(f"/v1/datasets/{ds['dataset_uuid']}", headers=env.as_(env.lina))
-    assert r.status_code == 409
-    assert r.json()["code"] == "DATASET_IN_USE"
+    url = f"/dashboards/{d['dashboard_uuid']}"
+    await env.call(env.lina, "POST", f"{url}/charts", chart, status=201)
+    (made,) = (await env.call(env.lina, "GET", url))["charts"]
+    assert (await env.call(env.lina, "GET", f"/datasets/{ds['dataset_uuid']}"))["charts"] == 1
+    await env.call(env.lina, "DELETE", f"/datasets/{ds['dataset_uuid']}", status=204)
+    await env.call(env.lina, "GET", f"/datasets/{ds['dataset_uuid']}", status=404)
+    asked = {"dashboard": d["dashboard_uuid"], "chart": made["chart_uuid"]}
+    out = await env.call(env.lina, "POST", "/query", asked)
+    assert out["failure"]["code"] == "DATASET_DELETED"
 
 
-async def test_schema_check_job_claims_across_tenants(env: Env, dw: FakeWarehouse) -> None:
-    from datetime import UTC, datetime
-
-    from atlas_jobs import JobContext, NoParams
-
-    conn = await env.add_dw()
-    ds = await env.add_dataset(conn["conn_uuid"])
-    job = env.rp.schema_job()
-    dw.tables["dws_sales_m"].drop_column("discount_amt")
-    await job.execute(JobContext("report.schema_check", datetime.now(UTC)), NoParams())
-    detail = (
-        await env.http.get(f"/v1/datasets/{ds['dataset_uuid']}", headers=env.as_(env.lina))
-    ).json()
-    assert detail["schema"]["missing"] == ["discount_amt"]
-    assert detail["schema"]["checked_at"] is not None
-    dw.tables["dws_sales_m"].add_column("discount_amt", "numeric(14,2)", "折扣金额（元）")
-    await job.execute(JobContext("report.schema_check", datetime.now(UTC)), NoParams())
-    detail = (
-        await env.http.get(f"/v1/datasets/{ds['dataset_uuid']}", headers=env.as_(env.lina))
-    ).json()
-    assert detail["schema"]["missing"] == ["discount_amt"]
+async def test_rows_follow_the_permission_of_the_dataset(env: Env) -> None:
+    ds = await env.add_dataset(await _dw(env), name="销售")
+    url = f"/datasets/{ds['dataset_uuid']}/rows"
+    out = await env.call(env.wang, "GET", url)
+    assert (out["ok"], out["failure"]["code"]) == (False, "NO_PERMISSION")
+    env.uc.grant(env.wang, ds["dataset_uuid"])
+    out = await env.call(env.wang, "GET", url)
+    assert out["ok"] and [c["title"] for c in out["columns"]][:2] == ["统计月份", "大区"]
+    assert (len(out["rows"]), out["rows"][0][0], out["current"]) == (92, "2026-11-01", [])
 
 
-async def test_list_pages_filters_and_summary(env: Env) -> None:
-    conn = await env.add_dw()
-    pub = await env.add_dataset(conn["conn_uuid"], name="A 公开", visibility="public")
-    shared = await env.add_dataset(conn["conn_uuid"], name="B 授权给王磊")
-    await env.add_dataset(conn["conn_uuid"], name="C 没授权")
+async def test_list_pages_and_filters(env: Env) -> None:
+    conn = await _dw(env)
+    await env.add_dataset(conn, name="A 公开", visibility="public")
+    shared = await env.add_dataset(conn, name="B 授权给王磊")
+    await env.add_dataset(conn, name="C 没授权")
     env.uc.grant(env.wang, shared["dataset_uuid"])
 
     async def ls(**params: object) -> tuple[list[str], int]:
-        r = await env.http.get("/v1/datasets", params=params, headers=env.as_(env.wang))
-        assert r.status_code == 200, r.text
-        return [x["name"] for x in r.json()["items"]], r.json()["total"]
+        out = await env.call(env.wang, "GET", "/datasets", **params)
+        return [x["name"] for x in out["items"]], out["total"]
 
     assert await ls() == (["A 公开", "B 授权给王磊", "C 没授权"], 3)
     assert await ls(size=2, page=2) == (["C 没授权"], 3)
     assert await ls(readable="yes", size=1) == (["A 公开"], 2)
     assert await ls(visibility="private") == (["B 授权给王磊", "C 没授权"], 2)
+    assert await ls(origin="own") == await ls()
+    assert await ls(origin="view") == ([], 0)
     assert await ls(q="授权给") == (["B 授权给王磊"], 1)
-    assert await ls(q="_") != ([], 0)
+    assert await ls(q="_") == ([], 0)
     assert await ls(q="%") == ([], 0)
     assert (await ls(sort="updated"))[0][0] == "C 没授权"
-    assert pub["conn_name"] == conn["name"]
-
-    s = (await env.http.get("/v1/datasets/summary", headers=env.as_(env.wang))).json()
-    assert s["total"] == 3
-    assert s["connections"] == [
-        {"conn_uuid": conn["conn_uuid"], "name": conn["name"], "datasets": 3}
-    ]

@@ -1,16 +1,14 @@
 from __future__ import annotations
 
-import json
 import os
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import httpx
-import mock_pg
 import pytest
 from atlas_kmsclient import KmsClient, LocalKms
 from atlas_redis import RedisConfig, RedisRuntime
@@ -18,6 +16,7 @@ from fake_dw import FakeWarehouse, Table
 from fake_prom import FakePrometheus
 from fakes import TENANT, FakeUserCenter, Person
 from fastapi import FastAPI
+from view_lake import CALLS, PLATFORM, USAGE, Lake
 
 TEST_DB = "atlas_report_test"
 DW_DB = "atlas_report_dw_test"
@@ -26,9 +25,9 @@ DW_URL = f"postgresql+asyncpg://unit-test.invalid/{DW_DB}"
 REDIS_URL = "redis://unit-test.invalid:6379/13"
 REDIS_SERVICE = "report-test"
 OPS_KEY = "ops-test-key"
-PROVIDER_KEY = "provider-test-key"
 RO_PASSWORD = "ro-pass-1"
-NOW = datetime(2026, 12, 9, 10, 0, tzinfo=ZoneInfo("Asia/Shanghai"))
+BEIJING = ZoneInfo("Asia/Shanghai")
+NOW = datetime(2026, 12, 9, 10, 0, tzinfo=BEIJING)
 
 LOCAL_KMS = LocalKms()
 
@@ -146,22 +145,6 @@ def prom(monkeypatch: pytest.MonkeyPatch) -> FakePrometheus:
     return fake
 
 
-def _claim_due(params: dict[str, Any]) -> tuple[list[str], list[Any]]:
-    now = datetime.now(UTC)
-    due = now - timedelta(minutes=params["due"])
-    rows = [
-        r
-        for r in mock_pg.table("rp_dataset", TEST_DB)
-        if r["source"] == "table"
-        and (r["schema_checked_at"] is None or r["schema_checked_at"] < due)
-    ]
-    rows.sort(key=lambda r: (r["schema_checked_at"] is not None, r["schema_checked_at"] or now))
-    for r in rows[: params["batch"]]:
-        r["schema_checked_at"] = now
-    names = ["dataset_uuid", "tenant_uuid"]
-    return names, [tuple(r[n] for n in names) for r in rows[: params["batch"]]]
-
-
 @pytest.fixture(scope="session", autouse=True)
 def _database() -> Iterator[None]:
     overrides = {
@@ -169,7 +152,6 @@ def _database() -> Iterator[None]:
         "ATLAS_REPORT_REDIS_URL": REDIS_URL,
         "ATLAS_REPORT_REDIS_SERVICE": REDIS_SERVICE,
         "ATLAS_REPORT_OPS_API_KEY": OPS_KEY,
-        "ATLAS_REPORT_PROVIDER_KEYS": json.dumps({"dataplatform": PROVIDER_KEY}),
         "ATLAS_REPORT_CORS_ORIGINS": "[]",
     }
     saved = {k: os.environ.get(k) for k in overrides}
@@ -181,7 +163,7 @@ def _database() -> Iterator[None]:
     settings = get_settings()
     settings.uc_base_url = "http://uc"
     settings.kms_url = "http://kms.invalid"
-    settings.schema_check_every_s = 0
+    settings.views_host = "lake.invalid"
     try:
         yield
     finally:
@@ -201,7 +183,6 @@ async def _clean() -> AsyncIterator[None]:
     assert get_settings().database_url.endswith("/" + TEST_DB)
     get_engine.cache_clear()
     get_sessionmaker.cache_clear()
-    mock_pg.on_sql("UPDATE rp_dataset SET schema_checked_at = now()", _claim_due)
     yield
     await get_engine().dispose()
 
@@ -215,11 +196,30 @@ def _params() -> Any:
     )
 
 
+class Clock:
+    def __init__(self) -> None:
+        self.now = NOW
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    def at(self, text: str) -> None:
+        self.now = datetime.fromisoformat(text).replace(tzinfo=BEIJING)
+
+
+def sql_of(table: str) -> str:
+    columns = [c for c, _, _ in _tables()[table].columns]
+    return f"SELECT {', '.join(columns)}\nFROM {table}"
+
+
 @dataclass
 class Env:
     app: FastAPI
     http: httpx.AsyncClient
     uc: FakeUserCenter
+    lake: Lake
+    metrics: FakePrometheus
+    clock: Clock
     lina: Person
     wang: Person
     zhang: Person
@@ -231,6 +231,15 @@ class Env:
     @property
     def rp(self) -> Any:
         return self.app.state.report
+
+    async def call(
+        self, who: Person, method: str, path: str, body: Any = None, *, status: int = 200, **q: Any
+    ) -> Any:
+        r = await self.http.request(
+            method, f"/v1{path}", json=body, params=q, headers=self.as_(who)
+        )
+        assert r.status_code == status, (method, path, r.status_code, r.text)
+        return r.json() if r.content else None
 
     async def add_dw(self, person: Person | None = None, **over: Any) -> dict[str, Any]:
         body = {
@@ -244,60 +253,100 @@ class Env:
             "password": RO_PASSWORD,
             **over,
         }
-        r = await self.http.post(
-            "/v1/connections", json=body, headers=self.as_(person or self.lina)
-        )
-        assert r.status_code == 201, r.text
-        return r.json()["connection"]
+        made = await self.call(person or self.lina, "POST", "/connections", body, status=201)
+        return made["connection"]
+
+    @staticmethod
+    def own(conn: str, table: str = "dws_sales_m", **over: Any) -> dict[str, Any]:
+        columns = [(c, kind, about.split("（")[0]) for c, kind, about in _tables()[table].columns]
+        return {
+            "name": table,
+            "visibility": "private",
+            "origin": "own",
+            "conn_uuid": conn,
+            "query": sql_of(table),
+            "fields": [{"code": c, "label": title} for c, _, title in columns],
+            "metrics": [
+                {"name": title, "expr": f"SUM([{title}])"}
+                for _, kind, title in columns
+                if kind.startswith(("integer", "numeric"))
+            ],
+            **over,
+        }
 
     async def add_dataset(
         self, conn: str, table: str = "dws_sales_m", person: Person | None = None, **over: Any
     ) -> dict[str, Any]:
-        r = await self.http.post(
-            "/v1/datasets",
-            json={"conn_uuid": conn, "table": table, "time_grain": "month", **over},
-            headers=self.as_(person or self.lina),
-        )
-        assert r.status_code == 201, r.text
-        return r.json()
+        body = self.own(conn, table, **over)
+        return await self.call(person or self.lina, "POST", "/datasets", body, status=201)
+
+    async def change(self, ds: dict[str, Any], person: Person, **over: Any) -> dict[str, Any]:
+        wanted = {
+            "metrics": ("metric_uuid", "name", "expr", "unit", "rollup"),
+            "fields": ("code", "label"),
+        }
+        keep = ("name", "visibility", "origin", "conn_uuid", "query", "version")
+        body = {k: ds[k] for k in keep}
+        body |= {k: [{x: one[x] for x in names} for one in ds[k]] for k, names in wanted.items()}
+        return await self.call(person, "PUT", f"/datasets/{ds['dataset_uuid']}", {**body, **over})
+
+    async def ask(self, who: Person, ds: dict[str, Any], *metrics: str, **more: Any) -> Any:
+        chosen = [self.metric(ds, name) for name in metrics]
+        query = {"dataset": ds["dataset_uuid"], "metrics": chosen, **more}
+        return await self.call(who, "POST", "/query", {"query": query})
 
     @staticmethod
     def metric(ds: dict[str, Any], name: str) -> str:
         return next(m["metric_uuid"] for m in ds["metrics"] if m["name"] == name)
 
 
-def make_app(uc: FakeUserCenter) -> FastAPI:
+def make_app(uc: FakeUserCenter, lake: Lake, metrics: FakePrometheus, clock: Clock) -> FastAPI:
     from atlas_report.api.app import create_app
+    from atlas_report.connections import PromSession
     from atlas_report.settings import get_settings
+    from atlas_report.wiring import Outside
 
     rt = RedisRuntime(RedisConfig(url=REDIS_URL, service=REDIS_SERVICE))
+    platform = httpx.AsyncClient(
+        transport=metrics.transport(""), base_url="http://platform.invalid"
+    )
     app = create_app(
         settings=get_settings(),
-        uc_transport=httpx.ASGITransport(app=uc.app()),
-        kms=KmsClient(LOCAL_KMS),
-        redis=rt.commands,
-        resolver=resolver,
+        outside=Outside(
+            uc_transport=httpx.ASGITransport(app=uc.app()),
+            kms=KmsClient(LOCAL_KMS),
+            redis=rt.commands,
+            resolver=resolver,
+            lake=lake,
+            prometheus=PromSession(platform),
+            now=clock,
+        ),
         params=_params(),
     )
     app.state.report.redis_rt = rt
-    app.state.report.now = lambda: NOW
     return app
 
 
 @pytest.fixture
 async def env() -> AsyncIterator[Env]:
-    uc = FakeUserCenter()
+    uc, lake, metrics, clock = FakeUserCenter(), Lake(), FakePrometheus(), Clock()
     lina = uc.add("李娜", "lina", manager=True, uid="00000000-0000-7000-8000-0000000000a1")
     wang = uc.add("王磊", "wang", uid="00000000-0000-7000-8000-0000000000b2")
     zhang = uc.add("张伟", "zhang", manager=True, uid="00000000-0000-7000-8000-0000000000c3")
-    app = make_app(uc)
+    app = make_app(uc, lake, metrics, clock)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://report"
     ) as http:
         try:
-            yield Env(app, http, uc, lina, wang, zhang)
+            yield Env(app, http, uc, lake, metrics, clock, lina, wang, zhang)
         finally:
             await app.state.report.aclose()
+
+
+@pytest.fixture
+def chen(env: Env) -> Person:
+    views = dict.fromkeys((USAGE, CALLS, "dws_tenant_usage_day"), "READ")
+    return env.uc.add("陈默", "chen", tenant=PLATFORM, manager=True, platform=True, views=views)
 
 
 __all__ = ["TENANT", "Env"]

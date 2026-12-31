@@ -126,7 +126,7 @@ def test_sec_p02(logs: Logs, companies, page_as, watch: Watch, screens) -> None:
     company, who = companies["jia"], "甲管理员"
     page = page_as(company, who, UI)
     watch(page, r"/opscenter/api/me 返回 403")
-    expect(page.get_by_text("未开通监控告警")).to_be_visible(timeout=20_000)
+    expect(page.get_by_text("未开通日志查询")).to_be_visible(timeout=20_000)
     screens.take(page, "甲管理员打不开")
     kept = logs.db.rows(
         "atlas_logquery",

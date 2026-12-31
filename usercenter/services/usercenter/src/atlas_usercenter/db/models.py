@@ -366,6 +366,9 @@ class Role(Keys, Audited, Translated, Base):
     name: Mapped[str] = mapped_column(String(32), nullable=False)
     description: Mapped[str | None] = mapped_column(String(200))
     is_builtin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    system_only: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
 
     @property
     def shared(self) -> bool:
@@ -424,6 +427,21 @@ class DataType(Keys, Translated, Base):
     code: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(32), nullable=False)
     description: Mapped[str | None] = mapped_column(String(200))
+
+
+class DataTypeReader(Keys, Base):
+    __tablename__ = "uc_data_type_reader"
+
+    data_type_uuid: Mapped[UUID] = mapped_column(
+        ForeignKey("uc_data_type.uuid", ondelete="CASCADE"), nullable=False
+    )
+    app_uuid: Mapped[UUID] = mapped_column(
+        ForeignKey("uc_app.uuid", ondelete="CASCADE"), nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint("data_type_uuid", "app_uuid", name="uq_uc_data_type_reader"),
+    )
 
 
 class Position(Keys, Audited, TenantOwned, Base):

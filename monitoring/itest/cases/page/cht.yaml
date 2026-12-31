@@ -5,17 +5,17 @@
   goal: 从对话到告警规则，技能、网关、名称接口整条链路是通的，试算的数和页面一致
   who: 甲财务
   given: 用本人权限的智能体「告警助手」，已启用「业务告警」技能，审批模式是「自动」；甲管理员建好了渠道「财务群」；本月和上月都有费用
-  model: 依次读取技能的主说明和「怎么定一条告警」，调用 alert_find、alert_metrics、alert_try（模型费用、本月，一次试三个数），再调用 alert_create_rule（一个警告条件，通知财务群），最后用一张小表说明并附上链接
+  model: 依次读取技能的主说明和「怎么定一条告警」，调用 alert_find、alert_views、alert_try（查本月的模型费用），再调用 alert_create_rule（一个警告条件，通知财务群），最后用一张小表说明并附上链接
   steps:
-    - 在首页选「告警助手」，说「这个月模型花超过」和一个比本月费用大的数，再说「就告诉财务群」，发送: 回答写着上月整月是多少、这个数上月有没有到，说明现在是草稿，附上规则页面的链接
-    - 点链接: 打开这条规则，指标是模型费用，时间范围是本月，条件和通知渠道和说的一样
-    - 看右边的预览: 本月、上月的数和回答里写的一样
+    - 在首页选「告警助手」，说「这个月模型花超过」和一个比本月费用大的数，再说「就告诉财务群」，发送: 回答写着这个月到现在是多少、现在有没有到，说明现在是草稿，附上规则页面的链接
+    - 点链接: 打开这条规则，查的是本月的模型费用，条件和通知渠道和说的一样
+    - 点「运行」: 数和回答里写的一样
     - 看财务群: 没有收到消息
   api:
     - GET /monitoring/v1/rules/{rule_uuid}: 200，state 是 draft，还没发布
   upstream: 发给模型的工具里有 8 个业务告警的工具，alert_create_rule 的参数写明了条件里有哪些项
   data:
-    - monitoring.mon_biz_rule 这个名称的: {行数: 1, state: draft, updated_by_uid: 甲财务}
+    - monitoring.mon_rule 这个名称的: {行数: 1, state: draft, updated_by_uid: 甲财务}
     - monitoring.mon_biz_message 这条规则的: {行数: 0}
 - id: CHT-P02
   title: 说了发布才发布，而且先说会通知谁
@@ -28,11 +28,11 @@
   steps:
     - 说「发布吧」: 回答说明现在已经超过，发布以后会马上通知财务群，问要不要继续
     - 看告警规则: 还是草稿，群里没有消息
-    - 回答「继续」: 说明第 1 版已发布，现在触发了 1 个，数据截至哪天
+    - 回答「继续」: 说明第 1 版已发布，现在触发了 1 个，数据截至什么时候
     - 看群里: 2 分钟内收到一条，数和回答里写的一样
   upstream: 消息服务、钉钉
   data:
-    - monitoring.mon_biz_rule 这条规则: {行数: 1, state: on, live_version: 1}
+    - monitoring.mon_rule 这条规则: {行数: 1, state: on, live_version: 1}
     - monitoring.mon_biz_alert 这条规则的: {行数: 1, open_key: 有值}
     - monitoring.mon_biz_message 这条规则的: {行数: 1, status: sent}
 - id: CHT-P03
@@ -47,7 +47,7 @@
     - 说「严重改成」和一个新的数: 回答说明改了哪里，发布以后才换
     - 打开规则页面: 严重是新的数，警告、通知渠道、发送时段和之前一样，标着有未发布的修改
   data:
-    - monitoring.mon_biz_rule 这条规则: {行数: 1, state: on, live_version: 和之前一样}
+    - monitoring.mon_rule 这条规则: {行数: 1, state: on, live_version: 和之前一样}
 - id: CHT-P04
   title: 对话和页面同时改一条规则
   p: P0
@@ -62,21 +62,21 @@
     - 点保存: 提示规则已被修改，要刷新；对话里改的数还在
     - 在页面上另改一处并保存，再让智能体用之前读到的内容改数值: 回答说明改好了，两处修改都在
   data:
-    - monitoring.mon_biz_rule 这条规则: {行数: 1, state: draft}
+    - monitoring.mon_rule 这条规则: {行数: 1, state: draft}
 - id: CHT-P05
   title: 没有权限时停下来，不硬做
   p: P1
   kind: 反向
   goal: 智能体能做的不会比本人多
-  who: 甲经理、甲财务
-  given: 同一个智能体，甲管理员建好一条费用规则、一条调用规则
-  model: 甲经理问的时候调用 alert_read_rule 和 alert_update_rule，收到没有权限以后说明该找谁；甲财务问的时候调用 alert_metrics
+  who: 甲员工、甲财务
+  given: 同一个智能体，甲管理员建好两条规则，一条查「模型用量日汇总」，一条查「模型调用明细」
+  model: 甲员工问的时候调用 alert_find，收到没有权限以后说明该找谁；甲财务问的时候调用 alert_views、alert_find
   steps:
-    - 甲经理说「把费用的上限调高」: 说明只能看、不能改，该请谁授予什么角色，把想改的内容写在回答里
-    - 甲财务问「失败率能不能告警」: 说明没有这个数可以选，不拿费用代替
-    - 甲财务问「现在有哪些规则」: 只有费用的，没有提到另一条
+    - 甲员工说「把费用的上限调高」: 说明没有访问权限，请企业管理员授予「告警配置」，把想改的内容写在回答里
+    - 甲财务问「每次调用的失败原因能不能告警」: 说明要用「模型调用明细」，没有权限，写着能找谁授权
+    - 甲财务问「现在有哪些规则」: 只有第一条，没有提到另一条
   data:
-    - monitoring.mon_biz_rule 费用规则: {行数: 1, revision: 不变}
+    - monitoring.mon_rule 这两条规则: {行数: 2, revision: 不变}
 - id: CHT-P06
   title: 停用和重新启用
   p: P1
@@ -90,4 +90,4 @@
     - 看告警列表: 这条在「已恢复」里，恢复原因是规则已停用或删除；群里没有恢复的消息
     - 说「再开起来」并确认: 说明启用的是哪一版，没发布的修改还是草稿
   data:
-    - monitoring.mon_biz_rule 这条规则: {行数: 1, state: on, live_version: 和停用之前一样}
+    - monitoring.mon_rule 这条规则: {行数: 1, state: on, live_version: 和停用之前一样}

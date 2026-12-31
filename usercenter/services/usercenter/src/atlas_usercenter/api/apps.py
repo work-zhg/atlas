@@ -12,6 +12,7 @@ from ..catalog.codes import Names
 from ..catalog.enablement import AppEnablement
 from ..catalog.menus import MenuNode, visible_menus
 from ..catalog.roles import RoleService
+from ..catalog.type_access import TypeAccess
 from ..dataperm.objects import DataObjects
 from ..db.models import App
 from ..directory.lookup import get_person
@@ -104,7 +105,7 @@ def _tenant_view(app: App, counts: AppCounts) -> TenantAppOut:
 async def list_ops(app_id: UUID, session: SessionDep, p: PrincipalDep) -> list[OperationRow]:
     _can_view_meta(p)
     svc = AppCatalog(session, p.actor)
-    ops = await svc.operations(app_id)
+    ops = await RoleService(session, p.actor).offered(await svc.operations(app_id))
     roles = await svc.op_roles(o.uuid for o in ops)
     return [{**op_view(o), "roles": roles.get(o.uuid, [])} for o in ops]
 
@@ -257,7 +258,11 @@ async def list_data_types(app_id: UUID, session: SessionDep, p: PrincipalDep) ->
     svc = AppCatalog(session, p.actor)
     types = await svc.data_types(app_id)
     counts = await DataObjects(session).counts_by_type(d.uuid for d in types)
-    return [{**data_type_view(d), "data_count": counts.get(d.uuid, 0)} for d in types]
+    readers = await TypeAccess(session).readers(d.uuid for d in types)
+    return [
+        {**data_type_view(d), "data_count": counts.get(d.uuid, 0), "readers": readers[d.uuid]}
+        for d in types
+    ]
 
 
 class AppDataTypeOut(DataTypeOut):

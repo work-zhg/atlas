@@ -272,7 +272,7 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
   const dims = cols.filter((c) => c.kind !== "metric");
   const metrics = cols.filter((c) => c.kind === "metric");
   const looks = Object.fromEntries(
-    metrics.map((m) => [m.key, metricLook(view.metric_props, m.metric, m.label, m.data_type)]),
+    metrics.map((m) => [m.key, metricLook(view.metric_props, m.metric, m.label, m.data_type, m.unit)]),
   );
   const fmt = (key: string, short = false) => (v: unknown) =>
     looks[key] ? formatValue(v, looks[key]!.fmt, short) : String(v ?? "");

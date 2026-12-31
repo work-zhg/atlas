@@ -4,43 +4,47 @@ import math
 import operator
 from collections.abc import Mapping
 
-from .syntax import Arith, Column, Compare, Logic, Node, Number
+from atlas_dataviews import Cell
+
+from .syntax import Arith, Column, Compare, Logic, Node, Number, Text
 
 __all__ = ["holds"]
 
-_COMPARE = {
-    ">": operator.gt,
-    ">=": operator.ge,
-    "<": operator.lt,
-    "<=": operator.le,
-    "==": operator.eq,
-    "!=": operator.ne,
-}
+_COMPARE = {">": operator.gt, ">=": operator.ge, "<": operator.lt, "<=": operator.le}
 _ARITH = {"+": operator.add, "-": operator.sub, "*": operator.mul}
 
 
-def holds(node: Node, row: Mapping[str, float | None]) -> bool:
+def holds(node: Node, row: Mapping[str, Cell]) -> bool:
     match node:
         case Logic("and", left, right):
             return holds(left, row) and holds(right, row)
         case Logic(_, left, right):
             return holds(left, row) or holds(right, row)
         case Compare(op, left, right):
-            a, b = _value(left, row), _value(right, row)
-            return a is not None and b is not None and bool(_COMPARE[op](a, b))
+            return _compare(op, _value(left, row), _value(right, row))
     raise TypeError(f"不是条件：{node}")
 
 
-def _value(node: Node, row: Mapping[str, float | None]) -> float | None:
+def _compare(op: str, a: Cell, b: Cell) -> bool:
+    if a is None or b is None or isinstance(a, str) is not isinstance(b, str):
+        return False
+    if op in ("==", "!="):
+        return (a == b) is (op == "==")
+    if isinstance(a, str) or isinstance(b, str):
+        return False
+    return bool(_COMPARE[op](a, b))
+
+
+def _value(node: Node, row: Mapping[str, Cell]) -> Cell:
     match node:
-        case Number(value):
+        case Number(value) | Text(value):
             return value
         case Column(name):
-            number = row.get(name)
-            return None if number is None or math.isnan(number) else number
+            found = row.get(name)
+            return None if isinstance(found, float) and math.isnan(found) else found
         case Arith(op, left, right):
             a, b = _value(left, row), _value(right, row)
-            if a is None or b is None:
+            if a is None or b is None or isinstance(a, str) or isinstance(b, str):
                 return None
             if op == "/":
                 return a / b if b else None

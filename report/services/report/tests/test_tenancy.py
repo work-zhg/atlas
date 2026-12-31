@@ -50,11 +50,7 @@ async def test_everything_stays_in_its_tenant(env: Env) -> None:
     assert (await env.http.get("/v1/dashboards", headers=env.as_(boss))).json()["total"] == 0
     r = await env.http.get(f"/v1/datasets/{ds['dataset_uuid']}", headers=env.as_(boss))
     assert r.status_code == 404
-    r = await env.http.post(
-        "/v1/datasets",
-        json={"conn_uuid": conn["conn_uuid"], "table": "dws_sales_m"},
-        headers=env.as_(boss),
-    )
+    r = await env.http.post("/v1/datasets", json=env.own(conn["conn_uuid"]), headers=env.as_(boss))
     assert r.status_code == 404
     r = await env.http.post(
         "/v1/query",

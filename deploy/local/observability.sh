@@ -37,7 +37,6 @@ alertmanager() {
 
 config_map() { kubectl -n "$1" create configmap "$2" --from-file="$3" --dry-run=client -o yaml | kubectl apply -f -; }
 config_map $NS atlas-prometheus "$FILES/prometheus.yaml"
-config_map $NS atlas-base-rules "$FILES/base-rules.yaml"
 config_map $NS-node atlas-log-collector "$FILES/log-collector.yaml"
 umask 077; work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 alertmanager > "$work/alertmanager.yaml"

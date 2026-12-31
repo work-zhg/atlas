@@ -33,7 +33,7 @@
   "description": "给 StarRocks 发语句的唯一入口。领域总览见 code-domains.html，整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
   "component": "分析库访问",
   "package": "atlas_dataplatform.warehouse",
-  "overview": "别的领域说「给这张表开一个 12-22 的临时块」「把它换上去」，这里翻译成 StarRocks 的语句。换版本、换写法只改这里。\n\n接口按用途分成四个，因为用的人不同、权限也不同：建表改列、写入、换块、企业出口。每个接口固定用一个账号：同步账号只管原始库；加工账号能读原始库、管加工库；管理账号能建库、建账号，只在开通和关闭企业时用，不参与每天的运行。\n\n表怎么建也在这里定：每张表都按业务日期一天一块，都带企业编号。按天追加和每天快照的表允许重复行，查重在发布前做；按更新时间合并的表按主键覆盖，先写一张允许重复的落地表，查过再并进去。",
+  "overview": "别的领域说「给这张表开一个 12-22 的临时块」「把它换上去」，这里翻译成 StarRocks 的语句。换版本、换写法只改这里。\n\n接口按用途分成四个，因为用的人不同、权限也不同：建表改列、写入、换块、视图。每个接口固定用一个账号：同步账号只管原始库；加工账号能读原始库、管加工库；管理账号发布视图、建两个只读账号、按企业删行，不参与每天的运行。\n\n表怎么建也在这里定：每张表都按业务日期一天一块，都带企业编号。按天追加和每天快照的表允许重复行，查重在发布前做；按更新时间合并的表按主键覆盖，先写一张允许重复的落地表，查过再并进去。",
   "elements": [
     {
       "id": "exe",
@@ -72,17 +72,17 @@
     {
       "id": "out",
       "kind": "class",
-      "name": "OutletService",
+      "name": "ViewService",
       "at": [
         3.8,
         -1.6
       ],
-      "source": "企业发布库领域",
+      "source": "数据视图领域",
       "external": true,
       "methods": [
         [
           "+",
-          "建库、视图、账号；删行"
+          "发布视图；删行"
         ]
       ]
     },
@@ -101,7 +101,8 @@
           "ensure(table)"
         ]
       ],
-      "responsibility": "建表、加列。只加不删：删列、改类型一律新建一张表。原始库用同步账号，加工库用加工账号，各管各的。"
+      "responsibility": "建表、加列。只加不删：删列、改类型一律新建一张表。原始库用同步账号，加工库用加工账号，各管各的。",
+      "source": "warehouse/ports.py"
     },
     {
       "id": "l",
@@ -126,7 +127,8 @@
           "kill(label)"
         ]
       ],
-      "responsibility": "写入类语句。都带标签，同一个标签 StarRocks 只认一次，重复发不会算两遍。用加工账号。"
+      "responsibility": "写入类语句。都带标签，同一个标签 StarRocks 只认一次，重复发不会算两遍。用加工账号。",
+      "source": "warehouse/ports.py"
     },
     {
       "id": "p",
@@ -151,12 +153,13 @@
           "rows(piece) -> int · total(piece, column) -> Decimal · duplicates"
         ]
       ],
-      "responsibility": "临时块和日期块。检查用的数行、加总、查重也在这里。原始库用同步账号，加工库用加工账号。"
+      "responsibility": "临时块和日期块。检查用的数行、加总、查重也在这里。原始库用同步账号，加工库用加工账号。",
+      "source": "warehouse/ports.py"
     },
     {
       "id": "o",
       "kind": "interface",
-      "name": "WarehouseOutlets",
+      "name": "WarehouseViews",
       "at": [
         3.8,
         0.3
@@ -169,18 +172,19 @@
         ],
         [
           "+",
-          "replace_views(db, list[SQL])"
+          "replace_views(db, [ViewSpec])"
         ],
         [
           "+",
-          "upsert_reader(account, password, db)"
+          "view_rows(db, view, columns)"
         ],
         [
           "+",
-          "drop_reader · delete_tenant_rows"
+          "absorb · delete_tenant_rows"
         ]
       ],
-      "responsibility": "企业的库、视图、只读账号。用管理账号。"
+      "responsibility": "两个视图库里的视图和目录；关闭企业时把它的数并进合计，再删行。用管理账号。",
+      "source": "warehouse/ports.py"
     },
     {
       "id": "sr",
@@ -192,7 +196,8 @@
       ],
       "stereotype": "适配器",
       "methods": null,
-      "responsibility": "四个接口的唯一实现，走 MySQL 协议连 StarRocks 的入口节点。标识符和值都由程序生成、校验，不拼外面来的文字。"
+      "responsibility": "四个接口的唯一实现，走 MySQL 协议连 StarRocks 的入口节点。标识符和值都由程序生成、校验，不拼外面来的文字。",
+      "source": "warehouse/starrocks.py"
     },
     {
       "id": "ddl",
@@ -209,7 +214,8 @@
           "create_sql(table) -> 建表语句"
         ]
       ],
-      "responsibility": "表怎么摆：按业务日期分块，块里按企业编号排好序，查一个企业时跳过别家的行。分桶交给 StarRocks 自动定，免得一个大企业把一个桶撑得特别大。一律允许重复：按主键合并的话，同步写重的行会被悄悄合成一行，发布前就查不出来了。"
+      "responsibility": "表怎么摆：按业务日期分块，块里按企业编号排好序，查一个企业时跳过别家的行。分桶交给 StarRocks 自动定，免得一个大企业把一个桶撑得特别大。一律允许重复：按主键合并的话，同步写重的行会被悄悄合成一行，发布前就查不出来了。",
+      "source": "warehouse/layout.py"
     },
     {
       "id": "role",
@@ -231,15 +237,16 @@
         ],
         [
           "",
-          "ADMIN     # 企业的库、视图、账号"
+          "ADMIN     # 视图、账号"
         ]
       ],
-      "responsibility": "平台自己的三个账号。每个账号各有各的权限，密码由 KMS 加密。"
+      "responsibility": "平台自己的三个账号。每个账号各有各的权限，密码由 KMS 加密。",
+      "source": "warehouse/model.py"
     },
     {
       "id": "rg",
       "kind": "class",
-      "name": "ResourceGroups",
+      "name": "ResourceGroups、ViewReaders",
       "at": [
         4.4,
         2.6
@@ -252,15 +259,11 @@
         ],
         [
           "",
-          "报表组：每家企业的报表账号"
+          "报表组：view_report"
         ],
         [
           "",
-          "告警组：每家企业的告警账号"
-        ],
-        [
-          "",
-          "报表组：专用的核，或按权重分"
+          "告警组：view_alert"
         ]
       ],
       "methods": [
@@ -269,7 +272,8 @@
           "ensure()"
         ]
       ],
-      "responsibility": "定时对一遍资源组和语句黑名单。计算节点核多时，报表有专用的核，加工占不走，闲着时借给加工；核少匀不出来时按权重分。告警的权重最小，查得再多也不会拖慢报表。每个企业的账号还有连接数和单条查询的上限。"
+      "responsibility": "定时对一遍资源组、语句黑名单和两个只读账号（一个给报表、一个给告警，都只读得到两个视图库，密码部署时给）。计算节点核多时，报表有专用的核，加工占不走，闲着时借给加工；核少匀不出来时按权重分。告警的权重最小，查得再多也不会拖慢报表。两个账号都有连接数和单条查询的上限。",
+      "source": "warehouse/roles.py"
     },
     {
       "id": "sr2",
@@ -311,7 +315,8 @@
           "bootstrap(root 密码) -> 三个账号"
         ]
       ],
-      "responsibility": "装好 StarRocks、加了计算节点之后跑一次：改掉 root 空密码、登记计算节点、建两个库、三个平台账号、只读角色、语句黑名单。能重复跑。"
+      "responsibility": "装好 StarRocks、加了计算节点之后跑一次：改掉 root 空密码、登记计算节点、建原始库和加工库、三个平台账号、两个只读角色、语句黑名单。能重复跑。",
+      "source": "warehouse/roles.py"
     },
     {
       "id": "acc",
@@ -332,7 +337,8 @@
           "save(accounts)"
         ]
       ],
-      "responsibility": "三个平台账号。密码由 KMS 加密，用的时候才解密。"
+      "responsibility": "三个平台账号。密码由 KMS 加密，用的时候才解密。",
+      "source": "warehouse/accounts.py"
     }
   ],
   "relationships": [
@@ -354,7 +360,7 @@
     {
       "from": "out",
       "to": "o",
-      "description": "建出口"
+      "description": "换视图、删行"
     },
     {
       "from": "sr",
@@ -427,16 +433,16 @@
       "description": "整块替换；数行、加总、查重"
     },
     {
-      "name": "企业出口",
-      "entry": "WarehouseOutlets",
-      "callers": "企业发布库",
-      "description": "库、视图、只读账号；按企业删行"
+      "name": "视图",
+      "entry": "WarehouseViews",
+      "callers": "数据视图",
+      "description": "换视图、读目录；按企业删行"
     }
   ],
   "decisions": [
     {
       "decision": "一个账号一种用途",
-      "reason": "加工 SQL 写错了，最多弄坏加工库，动不了账号和企业的视图；同步 Pod 里的账号就算泄露，也只碰得到原始库，读不到加工结果和企业的发布库。"
+      "reason": "加工 SQL 写错了，最多弄坏加工库，动不了账号和视图；同步 Pod 里的账号就算泄露，也只碰得到原始库，读不到加工结果和视图。"
     },
     {
       "decision": "写入都带标签",

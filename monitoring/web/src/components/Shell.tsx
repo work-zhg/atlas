@@ -6,16 +6,16 @@ import type { ReactNode } from "react";
 
 import { t } from "@/i18n";
 
-const SEEN: ConsolePage[] = [
+const PAGES: ConsolePage[] = [
   { href: "/alerts", label: t("alert.list"), icon: "bell" },
   { href: "/rules", label: t("rule.list"), icon: "gauge" },
+  { href: "/views", label: t("view.list"), icon: "database" },
+  { href: "/channels", label: t("channel.list"), icon: "send" },
 ];
-const CHANNELS: ConsolePage = { href: "/channels", label: t("channel.list"), icon: "send" };
 
 export function Shell({ me, children }: { me: MeOut; children: ReactNode }) {
-  const pages = [...(me.categories.length ? SEEN : []), ...(me.channels ? [CHANNELS] : [])];
   return (
-    <ConsoleFrame app="monitoring" title={t("app.title")} icon="bell" home={{ href: "/" }} menus={[{ label: t("app.title"), icon: "bell", pages }]} user={{ name: me.name }}>
+    <ConsoleFrame app="monitoring" title={t("common.monitoring")} icon="bell" home={{ href: "/" }} menus={[{ label: t("common.monitoring"), icon: "bell", pages: PAGES }]} user={{ name: me.name }}>
       {children}
     </ConsoleFrame>
   );

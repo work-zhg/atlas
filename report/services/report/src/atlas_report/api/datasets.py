@@ -3,102 +3,144 @@ from __future__ import annotations
 from typing import Literal, TypedDict
 from uuid import UUID
 
+from atlas_base import iso
+from atlas_dataviews import Cell, ColumnType, cell_of
 from fastapi import APIRouter, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access import Caller, Visibility
-from ..dashboards import ChartUsage, Status
 from ..datasets import (
     Dataset,
-    DatasetCreate,
+    DatasetDraft,
     DatasetFilter,
-    DatasetPatch,
     DataType,
     FieldKind,
-    FieldPatch,
+    Locked,
     MetricDraft,
-    PromqlCreate,
+    Origin,
     Rollup,
-    TimeGrain,
+    fields_of,
+    kind_of,
 )
-from ..errors import Conflict
-from ..i18n import t
+from ..query import QueryFailure
+from ..sources import Column
 from ..wiring import Report
 from .deps import CallerDep, ManagerDep, ReportDep, SessionDep
+from .query import FailedOut
 from .views import DatasetBriefOut, DatasetOut, dataset_brief, dataset_view
 
 router = APIRouter(prefix="/v1", tags=["数据集"])
 
-
-class DatasetIn(BaseModel):
-    conn_uuid: UUID
-    table: str = Field(min_length=1, max_length=255)
-    name: str | None = Field(default=None, max_length=100)
-    description: str | None = Field(default=None, max_length=1000)
-    visibility: Visibility = Visibility.PRIVATE
-    time_field: str | None = None
-    time_grain: TimeGrain | None = None
-    metric_columns: list[str] | None = None
+LABELS_MAX = 300
 
 
-class FieldIn(BaseModel):
-    code: str
-    label: str = Field(max_length=100)
-    kind: FieldKind
-    hidden: bool = False
-    order_by: str | None = None
-
-
-class DatasetPatchIn(BaseModel):
-    name: str = Field(min_length=1, max_length=100)
-    description: str | None = Field(default=None, max_length=1000)
-    time_field: str | None = None
-    time_grain: TimeGrain | None = None
-    fields: list[FieldIn] | None = None
-    version: int
-
-
-class VisibilityIn(BaseModel):
-    visibility: Visibility
-    version: int
-
-
-class MetricDef(BaseModel):
-    name: str = Field(min_length=1, max_length=100)
-    data_type: DataType
-    expr: str = Field(min_length=1, max_length=4000)
+class MetricIn(BaseModel):
+    metric_uuid: UUID | None = None
+    name: str = Field(default="", max_length=100)
+    expr: str = Field(default="", max_length=4000)
+    unit: str = Field(default="", max_length=20)
     rollup: Rollup | None = None
-    description: str | None = Field(default=None, max_length=500)
 
-    def draft(self, metric_uuid: UUID | None = None) -> MetricDraft:
-        return MetricDraft(
-            self.name, self.data_type, self.expr, self.description, metric_uuid, self.rollup
+    def draft(self) -> MetricDraft:
+        return MetricDraft(self.name, self.expr, self.unit, self.rollup, self.metric_uuid)
+
+
+class SourceIn(BaseModel):
+    """数据从哪来、怎么查。query 是一条 SQL；PromQL 的查询写在指标上，这里只用来试跑一条。"""
+
+    origin: Origin
+    conn_uuid: UUID | None = None
+    query: str = ""
+
+
+class ColumnIn(BaseModel):
+    name: str = Field(max_length=128)
+    type: ColumnType
+
+
+class MeasureIn(SourceIn):
+    columns: list[ColumnIn] = Field(default_factory=list, max_length=LABELS_MAX)
+    metrics: list[MetricIn]
+
+
+class LabelIn(BaseModel):
+    code: str = Field(max_length=128)
+    label: str = Field(default="", max_length=100)
+
+
+class DatasetIn(SourceIn):
+    name: str = Field(max_length=100)
+    visibility: Visibility = Visibility.PRIVATE
+    fields: list[LabelIn] = Field(default_factory=list, max_length=LABELS_MAX)
+    metrics: list[MetricIn]
+
+    def draft(self) -> DatasetDraft:
+        return DatasetDraft(
+            name=self.name,
+            visibility=self.visibility,
+            origin=self.origin,
+            metrics=[m.draft() for m in self.metrics],
+            conn_uuid=self.conn_uuid,
+            query=self.query,
+            labels={f.code: f.label for f in self.fields},
         )
 
 
-class MetricIn(MetricDef):
+class DatasetPatchIn(DatasetIn):
     version: int
 
 
-class PromqlDatasetIn(BaseModel):
-    conn_uuid: UUID
-    name: str = Field(min_length=1, max_length=100)
-    description: str | None = Field(default=None, max_length=1000)
-    visibility: Visibility = Visibility.PRIVATE
-    metric: MetricDef
+class DatasetColumn(TypedDict):
+    name: str
+    title: str
+    type: ColumnType
+    unit: str
 
 
-class VersionIn(BaseModel):
-    version: int
+class RanOut(TypedDict):
+    """最多 100 行，more 是还有。
+
+    sent 是实际执行的 SQL，data_until 是数据截至时间，只有数据视图的有。
+    """
+
+    columns: list[DatasetColumn]
+    rows: list[list[Cell]]
+    more: bool
+    ms: int
+    sent: str | None
+    data_until: str | None
 
 
-async def _names(
-    rp: Report, caller: Caller, session: AsyncSession, datasets: list[Dataset]
-) -> tuple[dict[UUID, str], dict[str, str]]:
-    conns = await rp.connections(session).names(d.conn_uuid for d in datasets)
-    owners = await rp.access.names(caller, [d.created_by for d in datasets])
-    return conns, owners
+class MeasuredOut(TypedDict):
+    """一个指标现在的值，算不出来时 error 是原因。
+
+    objects 是 PromQL 查到几个对象，只有一个时 value 才有数。
+    """
+
+    value: Cell
+    objects: int | None
+    data_type: DataType | None
+    error: str | None
+    pos: int
+
+
+class CurrentOut(TypedDict):
+    object: str
+    metric: str
+    value: Cell
+    unit: str
+    data_type: DataType
+
+
+class DatasetRowsOut(TypedDict):
+    """最多 100 行。SQL 数据集看 columns 和 rows，PromQL 数据集看 current。"""
+
+    ok: Literal[True]
+    columns: list[DatasetColumn]
+    rows: list[list[Cell]]
+    current: list[CurrentOut]
+    more: bool
 
 
 class DatasetsOut(TypedDict):
@@ -106,12 +148,56 @@ class DatasetsOut(TypedDict):
     total: int
 
 
+_DB_TYPES = {
+    ColumnType.TEXT: "text",
+    ColumnType.NUMBER: "number",
+    ColumnType.DATE: "date",
+    ColumnType.TIME: "datetime",
+}
+
+
+def _column(c: Column) -> DatasetColumn:
+    kind = kind_of(c.db_type)
+    if kind is FieldKind.NUMBER:
+        given = ColumnType.NUMBER
+    elif kind is FieldKind.TIME:
+        whole_day = c.db_type.lower() in ("date", "datev2")
+        given = ColumnType.DATE if whole_day else ColumnType.TIME
+    else:
+        given = ColumnType.TEXT
+    return {"name": c.name, "title": c.title, "type": given, "unit": c.unit}
+
+
+async def _seen(
+    rp: Report, c: Caller, session: AsyncSession, datasets: list[Dataset]
+) -> dict[UUID, tuple[list[str], str, Locked | None]]:
+    own = {
+        d.dataset_uuid: d.conn_uuid
+        for d in datasets
+        if d.origin == Origin.OWN.value and d.conn_uuid is not None
+    }
+    conns = await rp.connections(session).names([*own.values()])
+    titles = await rp.rights.titles() if any(d.views for d in datasets) else {}
+    people = await rp.access.names(c, [d.created_by for d in datasets])
+    locked = await rp.datasets(session).rule.locked(c, datasets)
+    out = {}
+    for d in datasets:
+        conn = own.get(d.dataset_uuid)
+        named = [conns[conn]] if conn in conns else [titles.get(v, v) for v in d.views]
+        out[d.dataset_uuid] = (
+            named,
+            people.get(d.created_by, d.created_by),
+            locked.get(d.dataset_uuid),
+        )
+    return out
+
+
 @router.get("/datasets")
 async def list_datasets(
     c: CallerDep,
     rp: ReportDep,
     session: SessionDep,
-    conn: UUID | None = None,
+    origin: Origin | None = None,
     visibility: Visibility | None = None,
     q: str = "",
     readable: Literal["all", "yes"] = "all",
@@ -121,328 +207,128 @@ async def list_datasets(
 ) -> DatasetsOut:
     items, total = await rp.datasets(session).page(
         DatasetFilter(
-            conn_uuid=conn, visibility=visibility, q=q, readable_by=c if readable == "yes" else None
+            origin=origin, visibility=visibility, q=q, readable_by=c if readable == "yes" else None
         ),
         newest=sort == "updated",
         offset=(page - 1) * size,
         limit=size,
     )
-    conns, owners = await _names(rp, c, session, items)
+    seen = await _seen(rp, c, session, items)
+    return {"items": [dataset_brief(d, c, *seen[d.dataset_uuid]) for d in items], "total": total}
+
+
+@router.post("/datasets/run")
+async def run(body: SourceIn, c: ManagerDep, rp: ReportDep, session: SessionDep) -> RanOut:
+    """试跑一条查询，不保存。写数据视图的，要有用到的每张视图的数据权限。"""
+    datasets = rp.datasets(session)
+    place = await datasets.place(c, body.origin, body.conn_uuid)
+    found = await datasets.run(c, place, body.query)
+    columns = [_column(x) for x in found.columns]
     return {
-        "items": [
-            dataset_brief(
-                d, c, conn_name=conns.get(d.conn_uuid), owner_name=owners.get(d.created_by)
-            )
-            for d in items
+        "columns": columns,
+        "rows": [
+            [cell_of(v, x["type"]) for v, x in zip(r, columns, strict=True)] for r in found.rows
         ],
-        "total": total,
+        "more": found.more,
+        "ms": found.ms,
+        "sent": found.sent or None,
+        "data_until": iso(rp.moments.aware(found.until)) if found.until else None,
     }
 
 
-class ConnectionDatasets(TypedDict):
-    conn_uuid: str
-    name: str
-    datasets: int
-
-
-class DatasetSummaryOut(TypedDict):
-    total: int
-    connections: list[ConnectionDatasets]
-
-
-@router.get("/datasets/summary")
-async def summary(_: CallerDep, rp: ReportDep, session: SessionDep) -> DatasetSummaryOut:
-    counts = await rp.datasets(session).per_connection()
-    names = await rp.connections(session).names(counts)
-    connections: list[ConnectionDatasets] = [
-        {"conn_uuid": str(k), "name": names.get(k, str(k)), "datasets": n}
-        for k, n in counts.items()
+@router.post("/datasets/measure")
+async def measure(
+    body: MeasureIn, c: ManagerDep, rp: ReportDep, session: SessionDep
+) -> list[MeasuredOut]:
+    """算一下这几个指标现在的值，不保存。columns 是刚才试跑出来的列。"""
+    datasets = rp.datasets(session)
+    place = await datasets.place(c, body.origin, body.conn_uuid)
+    fields = fields_of([Column(x.name, _DB_TYPES[x.type]) for x in body.columns], {})
+    drafts = [m.draft() for m in body.metrics]
+    found = await datasets.measure(c, place, body.query, fields, drafts)
+    return [
+        {
+            "value": None if m.value is None else cell_of(m.value, ColumnType.NUMBER),
+            "objects": m.objects,
+            "data_type": m.data_type(given.unit, fields) if m.expr is not None else None,
+            "error": m.error or None,
+            "pos": m.pos,
+        }
+        for given, m in zip(drafts, found, strict=True)
     ]
-    return {
-        "total": sum(counts.values()),
-        "connections": sorted(connections, key=lambda x: x["name"]),
-    }
+
+
+async def _detail(rp: Report, c: Caller, session: AsyncSession, ds: Dataset) -> DatasetOut:
+    seen = await _seen(rp, c, session, [ds])
+    charts = await rp.dashboards(session).charts_on(ds.dataset_uuid)
+    return dataset_view(ds, c, *seen[ds.dataset_uuid], charts=charts)
 
 
 @router.post("/datasets", status_code=201)
 async def create(
     body: DatasetIn, c: ManagerDep, rp: ReportDep, session: SessionDep, request: Request
 ) -> DatasetOut:
-    ds = await rp.datasets(session).create(
-        c,
-        DatasetCreate(
-            conn_uuid=body.conn_uuid,
-            table=body.table,
-            name=body.name,
-            description=body.description,
-            visibility=body.visibility,
-            time_field=body.time_field,
-            time_grain=body.time_grain,
-            metric_columns=body.metric_columns,
-        ),
-    )
-    return await _created(rp, session, request, ds)
-
-
-@router.post("/datasets/promql", status_code=201)
-async def create_from_promql(
-    body: PromqlDatasetIn, c: ManagerDep, rp: ReportDep, session: SessionDep, request: Request
-) -> DatasetOut:
-    ds = await rp.datasets(session).create_from_promql(
-        c,
-        PromqlCreate(
-            conn_uuid=body.conn_uuid,
-            name=body.name,
-            metric=body.metric.draft(),
-            description=body.description,
-            visibility=body.visibility,
-        ),
-    )
-    return await _created(rp, session, request, ds)
-
-
-async def _created(rp: Report, session: AsyncSession, request: Request, ds: Dataset) -> DatasetOut:
-    c = await rp.access.caller(request.headers)
-    conns, owners = await _names(rp, c, session, [ds])
-    return dataset_view(
-        ds, c, conn_name=conns.get(ds.conn_uuid), owner_name=owners.get(ds.created_by)
-    )
-
-
-async def _detail(rp: Report, c: Caller, session: AsyncSession, dataset_uuid: UUID) -> DatasetOut:
-    ds = await rp.datasets(session).get(dataset_uuid)
-    conns, owners = await _names(rp, c, session, [ds])
-    return dataset_view(
-        ds, c, conn_name=conns.get(ds.conn_uuid), owner_name=owners.get(ds.created_by)
-    )
+    ds = await rp.datasets(session).create(c, body.draft())
+    return await _detail(rp, await rp.access.caller(request.headers), session, ds)
 
 
 @router.get("/datasets/{dataset_uuid}")
 async def get_dataset(
     dataset_uuid: UUID, c: CallerDep, rp: ReportDep, session: SessionDep
 ) -> DatasetOut:
-    return await _detail(rp, c, session, dataset_uuid)
+    """看不了的返回 403，details.ask 是找谁授权。"""
+    ds = await rp.datasets(session).get(dataset_uuid)
+    await rp.access.can_read(c, ds.ref())
+    return await _detail(rp, c, session, ds)
 
 
 @router.put("/datasets/{dataset_uuid}")
-async def update(
-    dataset_uuid: UUID, body: DatasetPatchIn, c: ManagerDep, rp: ReportDep, session: SessionDep
-) -> DatasetOut:
-    await rp.datasets(session).update(
-        c,
-        dataset_uuid,
-        DatasetPatch(
-            name=body.name,
-            description=body.description,
-            time_field=body.time_field,
-            time_grain=body.time_grain,
-            fields=[FieldPatch(f.code, f.label, f.kind, f.hidden, f.order_by) for f in body.fields]
-            if body.fields is not None
-            else None,
-        ),
-        expected_version=body.version,
-    )
-    return await _detail(rp, c, session, dataset_uuid)
-
-
-@router.put("/datasets/{dataset_uuid}/visibility")
-async def set_visibility(
+async def replace(
     dataset_uuid: UUID,
-    body: VisibilityIn,
+    body: DatasetPatchIn,
     c: ManagerDep,
     rp: ReportDep,
     session: SessionDep,
     request: Request,
 ) -> DatasetOut:
-    await rp.datasets(session).set_visibility(
-        c, dataset_uuid, body.visibility, expected_version=body.version
+    """整个保存。不能换数据来源；改了可见范围，原来的授权跟着变。"""
+    ds = await rp.datasets(session).replace(
+        c, dataset_uuid, body.draft(), expected_version=body.version
     )
-    return await _detail(rp, await rp.access.caller(request.headers), session, dataset_uuid)
-
-
-@router.post("/datasets/{dataset_uuid}/metrics", status_code=201)
-async def add_metric(
-    dataset_uuid: UUID, body: MetricIn, c: ManagerDep, rp: ReportDep, session: SessionDep
-) -> DatasetOut:
-    await rp.datasets(session).put_metric(dataset_uuid, body.draft(), expected_version=body.version)
-    return await _detail(rp, c, session, dataset_uuid)
-
-
-@router.put("/datasets/{dataset_uuid}/metrics/{metric_uuid}")
-async def update_metric(
-    dataset_uuid: UUID,
-    metric_uuid: UUID,
-    body: MetricIn,
-    c: ManagerDep,
-    rp: ReportDep,
-    session: SessionDep,
-) -> DatasetOut:
-    await rp.datasets(session).put_metric(
-        dataset_uuid, body.draft(metric_uuid), expected_version=body.version
-    )
-    return await _detail(rp, c, session, dataset_uuid)
-
-
-@router.delete("/datasets/{dataset_uuid}/metrics/{metric_uuid}")
-async def remove_metric(
-    dataset_uuid: UUID,
-    metric_uuid: UUID,
-    c: ManagerDep,
-    rp: ReportDep,
-    session: SessionDep,
-    version: int = Query(),
-) -> DatasetOut:
-    await rp.datasets(session).remove_metric(dataset_uuid, metric_uuid, expected_version=version)
-    return await _detail(rp, c, session, dataset_uuid)
-
-
-class DatasetCheckedOut(DatasetOut):
-    checked: bool
-
-
-@router.post("/datasets/{dataset_uuid}/check")
-async def check(
-    dataset_uuid: UUID, c: CallerDep, rp: ReportDep, session: SessionDep
-) -> DatasetCheckedOut:
-    """管理员打开数据集时核对一次表结构（第二个核对时机）。连不上时结果不变。"""
-    result = await rp.datasets(session).check_schema(dataset_uuid, reason="打开数据集")
-    detail = await _detail(rp, c, session, dataset_uuid)
-    return {**detail, "checked": result is not None}
-
-
-class ImpactMetric(TypedDict):
-    metric_uuid: str
-    name: str
-
-
-class ImpactChart(TypedDict):
-    chart_uuid: str
-    title: str
-    dashboard_uuid: str
-    dashboard_name: str
-    owner_name: str
-    status: Status
-
-
-class ImpactOut(TypedDict):
-    metrics: list[ImpactMetric]
-    charts: list[ImpactChart]
-
-
-@router.get("/datasets/{dataset_uuid}/fields/{code}/impact")
-async def impact(
-    dataset_uuid: UUID, code: str, c: ManagerDep, rp: ReportDep, session: SessionDep
-) -> ImpactOut:
-    """删字段前列出影响面：数据集说哪些指标用到了它，看板说哪些图用到了这些指标或这个字段。"""
-    datasets = rp.datasets(session)
-    ds = await datasets.get(dataset_uuid)
-    metrics = datasets.affected_metrics(ds, code)
-    usage = await rp.dashboards(session).usage(
-        dataset_uuid, metrics=[m.metric_uuid for m in metrics], fields=[code]
-    )
-    owners = await rp.access.names(c, [u.owner_uid for u in usage])
-    return {
-        "metrics": [{"metric_uuid": str(m.metric_uuid), "name": m.name} for m in metrics],
-        "charts": [
-            {
-                "chart_uuid": str(u.chart_uuid),
-                "title": u.title,
-                "dashboard_uuid": str(u.dashboard_uuid),
-                "dashboard_name": u.dashboard_name,
-                "owner_name": owners.get(u.owner_uid, u.owner_uid),
-                "status": Status(u.status),
-            }
-            for u in usage
-        ],
-    }
-
-
-@router.delete("/datasets/{dataset_uuid}/fields/{code}")
-async def remove_field(
-    dataset_uuid: UUID,
-    code: str,
-    c: ManagerDep,
-    rp: ReportDep,
-    session: SessionDep,
-    version: int = Query(),
-) -> DatasetOut:
-    await rp.datasets(session).remove_field(dataset_uuid, code, expected_version=version)
-    return await _detail(rp, c, session, dataset_uuid)
-
-
-@router.post("/datasets/{dataset_uuid}/columns/{column}/accept")
-async def accept_column(
-    dataset_uuid: UUID,
-    column: str,
-    body: VersionIn,
-    c: ManagerDep,
-    rp: ReportDep,
-    session: SessionDep,
-) -> DatasetOut:
-    await rp.datasets(session).accept_column(dataset_uuid, column, expected_version=body.version)
-    return await _detail(rp, c, session, dataset_uuid)
-
-
-@router.post("/datasets/{dataset_uuid}/columns/{column}/ignore")
-async def ignore_column(
-    dataset_uuid: UUID,
-    column: str,
-    body: VersionIn,
-    c: ManagerDep,
-    rp: ReportDep,
-    session: SessionDep,
-) -> DatasetOut:
-    await rp.datasets(session).ignore_column(dataset_uuid, column, expected_version=body.version)
-    return await _detail(rp, c, session, dataset_uuid)
-
-
-class DatasetUsageOut(TypedDict):
-    items: list[UsageRow]
-    total: int
-
-
-class UsageRow(TypedDict):
-    chart_uuid: str
-    title: str
-    dashboard_uuid: str | None
-    dashboard_name: str
-    owner_name: str
-    status: Status
-
-
-@router.get("/datasets/{dataset_uuid}/usage")
-async def usage(
-    dataset_uuid: UUID,
-    c: CallerDep,
-    rp: ReportDep,
-    session: SessionDep,
-    page: int = Query(default=1, ge=1),
-    size: int = Query(default=20, ge=1, le=100),
-) -> DatasetUsageOut:
-    await rp.datasets(session).get(dataset_uuid)
-    rows, total = await rp.dashboards(session).usage_page(
-        dataset_uuid, offset=(page - 1) * size, limit=size
-    )
-    owners = await rp.access.names(c, [u.owner_uid for u in rows])
-
-    def view(u: ChartUsage) -> UsageRow:
-        seen = u.status == Status.PUBLISHED.value or u.owner_uid == c.operator_uid
-        return {
-            "chart_uuid": str(u.chart_uuid),
-            "title": u.title if seen else t("usage.draft"),
-            "dashboard_uuid": str(u.dashboard_uuid) if seen else None,
-            "dashboard_name": u.dashboard_name if seen else t("usage.othersDraft"),
-            "owner_name": owners.get(u.owner_uid, u.owner_uid),
-            "status": Status(u.status),
-        }
-
-    return {"items": [view(u) for u in rows], "total": total}
+    return await _detail(rp, await rp.access.caller(request.headers), session, ds)
 
 
 @router.delete("/datasets/{dataset_uuid}", status_code=204)
 async def delete(dataset_uuid: UUID, c: ManagerDep, rp: ReportDep, session: SessionDep) -> Response:
-    used = await rp.dashboards(session).charts_on(dataset_uuid)
-    if used:
-        raise Conflict("DATASET_IN_USE", t("dataset.inUse", count=used), charts=used)
+    """正在用它的图表不会一起删，会显示「数据集已删除」。"""
     await rp.datasets(session).delete(c, dataset_uuid)
     return Response(status_code=204)
+
+
+@router.get("/datasets/{dataset_uuid}/rows")
+async def rows(
+    dataset_uuid: UUID, c: CallerDep, rp: ReportDep, session: SessionDep
+) -> DatasetRowsOut | FailedOut:
+    try:
+        found = await rp.query(session).rows(c, dataset_uuid)
+    except QueryFailure as exc:
+        return {"ok": False, "failure": exc.view()}
+    columns = [_column(x) for x in found.columns]
+    return {
+        "ok": True,
+        "columns": columns,
+        "rows": [
+            [cell_of(v, x["type"]) for v, x in zip(r, columns, strict=True)] for r in found.rows
+        ],
+        "current": [
+            {
+                "object": x.object,
+                "metric": x.metric,
+                "value": x.value,
+                "unit": x.unit,
+                "data_type": x.data_type,
+            }
+            for x in found.current
+        ],
+        "more": found.more,
+    }

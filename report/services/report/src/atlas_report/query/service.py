@@ -2,19 +2,18 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Literal, TypedDict
+from typing import Any, Final, Literal
 from uuid import UUID
 
 from atlas_base import utcnow
+from atlas_dataviews import COST, Asker, GrantedPermit, ModelPrices, ViewError
 
 from ..access import AccessControl, Caller, NoDataPermission
 from ..connections import (
     Busy,
-    Connection,
-    ConnectionService,
     ConnStatus,
     DbError,
     DbErrorKind,
@@ -24,22 +23,21 @@ from ..connections import (
 from ..datasets import (
     DatasetDef,
     DatasetService,
-    DatasetSource,
     DataType,
-    ExprError,
-    FieldDef,
     FieldKind,
-    MetricExpr,
-    PromExpr,
-    Rollup,
+    Language,
+    Origin,
     TimeGrain,
-    suggest_type,
 )
+from ..errors import NotFound
 from ..i18n import t
 from ..params import Params
+from ..sources import Column, Found, Place, SourceReader
 from .cache import ResultCache, jsonable
+from .clock import Moments
 from .compare import ComparePeriod
 from .compiler import Compiled, SqlCompiler
+from .failures import DOWN, of_source, of_views
 from .model import (
     Compare,
     Condition,
@@ -54,15 +52,21 @@ from .model import (
 from .promql import PromCompiler, PromPlan
 from .validator import QueryValidator
 
-__all__ = ["QueryService", "TrialError", "TrialResult", "TrialValue"]
+__all__ = ["DatasetRows", "QueryService"]
 
 logger = logging.getLogger(__name__)
 
-TRIAL_GROUPS = 50
-PREVIEW_ROWS = 50
-PROMQL_TTL_S = 15
+ROWS_SHOWN: Final = 100
+PROMQL_TTL_S: Final = 15
+MINUTES_TTL_S: Final = 60
 
-_Page = tuple[list[list[Scalar]], bool]
+
+@dataclass(frozen=True)
+class _Page:
+    rows: list[list[Scalar]]
+    truncated: bool
+    until: datetime | None = None
+    unpriced: bool = False
 
 
 @dataclass(frozen=True)
@@ -73,27 +77,21 @@ class _Plan:
     fetch: Callable[[], Awaitable[_Page]]
 
 
-class TrialError(TypedDict):
-    """算不了：为什么、错在表达式的第几个字符。"""
-
-    ok: Literal[False]
-    error: str
-    pos: int
-
-
-class TrialValue(TypedDict):
-    """试算结果：整体的值、按一个维度的值、推荐的数据类型、提醒。"""
-
-    ok: Literal[True]
-    value: Scalar
-    groups: list[list[Scalar]]
-    suggested_type: DataType
-    warnings: list[str]
-    expr: str
-    display: str
+@dataclass(frozen=True)
+class CurrentValue:
+    object: str
+    metric: str
+    value: float | None
+    unit: str
+    data_type: DataType
 
 
-TrialResult = TrialError | TrialValue
+@dataclass(frozen=True)
+class DatasetRows:
+    columns: Sequence[Column] = ()
+    rows: Sequence[tuple[Any, ...]] = ()
+    current: Sequence[CurrentValue] = ()
+    more: bool = False
 
 
 class QueryService:
@@ -101,17 +99,21 @@ class QueryService:
         self,
         access: AccessControl,
         datasets: DatasetService,
-        connections: ConnectionService,
+        reader: SourceReader,
         cache: ResultCache,
+        *,
+        prices: ModelPrices,
+        moments: Moments,
         params: Callable[[], Awaitable[Params]],
-        now: Callable[[], datetime],
     ) -> None:
         self.access = access
         self.datasets = datasets
-        self.connections = connections
+        self.reader = reader
         self.cache = cache
+        self.moments = moments
+        self._prices = prices
         self._params = params
-        self._now = now
+        self._permit = GrantedPermit()
 
     async def run(
         self,
@@ -124,9 +126,9 @@ class QueryService:
     ) -> QueryResult:
         conditions = conditions or []
         system = await self._params()
-        defn = await self._readable(caller, q.dataset)
+        defn = await self.definition(caller, q.dataset)
         QueryValidator.check(q, conditions, defn, row_limit=system.row_limit)
-        if defn.source is DatasetSource.PROMQL and any(d.field == defn.time_field for d in q.dims):
+        if defn.lang is Language.PROMQL and any(d.field == defn.time_field for d in q.dims):
             q = q.model_copy(update={"limit": system.row_limit})
         main = await self._fetch(caller, defn, q, conditions, system, refresh=refresh)
         if compare is not None:
@@ -156,9 +158,6 @@ class QueryService:
         )
 
     async def definition(self, caller: Caller, dataset_uuid: UUID) -> DatasetDef:
-        return await self._readable(caller, dataset_uuid)
-
-    async def _readable(self, caller: Caller, dataset_uuid: UUID) -> DatasetDef:
         defn = await self.datasets.definition(dataset_uuid)
         if defn is None:
             raise QueryFailure(FailureCode.DATASET_DELETED, t("dataset.deleted"))
@@ -168,17 +167,59 @@ class QueryService:
             raise QueryFailure(FailureCode.NO_PERMISSION, exc.message, **exc.details) from exc
         return defn
 
-    async def connection(self, defn: DatasetDef) -> Connection:
-        conn = await self.connections.repo.get(defn.conn_uuid)
-        if conn is None:
-            raise QueryFailure(FailureCode.CONNECTION_DELETED, t("source.deleted"))
-        if conn.revoked:
-            raise QueryFailure(
-                FailureCode.CONNECTION_REVOKED,
-                t("query.sourceStopped", name=conn.shown),
-                connection=conn.shown,
-            )
-        return conn
+    async def rows(self, caller: Caller, dataset_uuid: UUID) -> DatasetRows:
+        defn = await self.definition(caller, dataset_uuid)
+        place = await self._place(defn)
+        if place.language is Language.PROMQL:
+            return await self._metric_rows(caller, place, defn)
+        writer = self.reader.writer(place)
+
+        async def read() -> Found:
+            inner = self.reader.inner(place, defn.sql)
+            sql = f"SELECT * FROM (\n{inner}\n) AS d"
+            if defn.time_field:
+                sql += f" ORDER BY {writer.quote(defn.time_field)} DESC"
+            sql += f" LIMIT {ROWS_SHOWN + 1}"
+            who = await self._asker(caller, defn)
+            return await self.reader.rows(place, sql, [], who, self._permit, limit=ROWS_SHOWN)
+
+        found = await self._guarded(place, read)
+        columns = [
+            Column(c.name, c.db_type, defn.label(c.name), c.unit or "") for c in found.columns
+        ]
+        return DatasetRows(columns, found.rows, more=found.more)
+
+    async def _metric_rows(self, caller: Caller, place: Place, defn: DatasetDef) -> DatasetRows:
+        labels = [c for c, f in defn.fields.items() if f.kind is FieldKind.DIMENSION]
+        metrics = [m for m in defn.metrics.values() if m.expr is not None]
+        q = StructuredQuery(
+            dataset=defn.dataset_uuid,
+            dims=[DimRef(field=c) for c in labels],
+            metrics=[m.metric_uuid for m in metrics],
+            limit=ROWS_SHOWN,
+        )
+        plan = PromCompiler.compile(defn, q, [], self.moments.real)
+        page = await self._guarded(place, lambda: self._series(caller, place, plan, q))
+        out = [
+            CurrentValue(_told(row[: len(labels)]), m.name, float(value), m.unit, m.data_type)
+            for i, m in enumerate(metrics, len(labels))
+            for row in page.rows
+            if isinstance(value := row[i], int | float)
+        ]
+        more = page.truncated or len(out) > ROWS_SHOWN
+        return DatasetRows(current=out[:ROWS_SHOWN], more=more)
+
+    async def _place(self, defn: DatasetDef) -> Place:
+        try:
+            return await self.reader.place(defn.origin, defn.conn_uuid)
+        except NotFound as exc:
+            raise QueryFailure(FailureCode.CONNECTION_DELETED, t("source.deleted")) from exc
+
+    async def _asker(self, caller: Caller, defn: DatasetDef) -> Asker:
+        if defn.origin is not Origin.VIEW:
+            return caller.asker
+        platform = await self.access.at_platform(caller)
+        return Asker(caller.tenant_uuid, caller.auth_uid, platform)
 
     async def _fetch(
         self,
@@ -190,13 +231,13 @@ class QueryService:
         *,
         refresh: bool,
     ) -> QueryResult:
-        conn = await self.connection(defn)
-        plan = self._plan(conn, defn, q, conditions, system)
+        place = await self._place(defn)
+        plan = await self._plan(caller, place, defn, q, conditions, system)
 
         async def run() -> QueryResult:
-            return await self._execute(conn, defn, plan, q.limit)
+            return await self._execute(place, defn, plan, q.limit)
 
-        await self.connections.release_session()
+        await self.reader.connections.release_session()
         result, cached = await self.cache.get_or_run(
             caller.tenant_uuid,
             defn.dataset_uuid,
@@ -204,62 +245,55 @@ class QueryService:
             {"q": q.model_dump(mode="json"), **plan.cache_key},
             run,
             ttl_s=plan.ttl_s,
-            wait_s=float(conn.limits().clamp(system).timeout_s + 5),
+            wait_s=float(system.default_timeout_s + 5),
             refresh=refresh,
             dump=lambda r: r.model_dump(mode="json"),
             load=QueryResult.model_validate,
         )
         if cached:
             result = result.model_copy(update={"cached": True, "columns": plan.columns})
+        if defn.views and await self.moments.late(defn.views):
+            result = result.model_copy(update={"late": True})
         return result
 
-    def _plan(
+    async def _plan(
         self,
-        conn: Connection,
+        caller: Caller,
+        place: Place,
         defn: DatasetDef,
         q: StructuredQuery,
         conditions: list[Condition],
         system: Params,
-        *,
-        extra: MetricExpr | PromExpr | None = None,
     ) -> _Plan:
-        if defn.source is DatasetSource.PROMQL:
-            assert extra is None or isinstance(extra, PromExpr)
-            prom = PromCompiler.compile(defn, q, conditions, self._now(), extra=extra)
-            return self._promql(conn, prom, q, system)
-        assert extra is None or isinstance(extra, MetricExpr)
-        sql = SqlCompiler.compile(
-            defn,
-            q,
-            conditions,
-            self.connections.runner.dialect(conn.kind),
-            conn.spec(),
-            limit=q.limit,
-            extra_metrics=[(t("query.trial"), extra)] if extra is not None else [],
-        )
-        return self._sql(conn, sql, q, conditions, system)
-
-    def _sql(
-        self,
-        conn: Connection,
-        compiled: Compiled,
-        q: StructuredQuery,
-        conditions: list[Condition],
-        system: Params,
-    ) -> _Plan:
-        async def fetch() -> _Page:
-            rows = await self.connections.runner.run(
-                conn, compiled.sql, compiled.params, system=system
+        if place.language is Language.PROMQL:
+            prom = PromCompiler.compile(defn, q, conditions, self.moments.real)
+            ttl = min(PROMQL_TTL_S, system.cache_ttl_s)
+            return _Plan(
+                prom.columns, prom.cache_key, ttl, lambda: self._series(caller, place, prom, q)
             )
-            data = [[jsonable(v) for v in r[: compiled.width]] for r in rows.rows]
-            return data[: q.limit], len(data) > q.limit
-
+        writer = self.reader.writer(place)
+        compiled = SqlCompiler.compile(
+            defn, q, conditions, writer, self.reader.inner(place, defn.sql), limit=q.limit
+        )
         key = {"c": [c.model_dump(mode="json") for c in conditions], "limit": q.limit}
-        return _Plan(compiled.columns, key, system.cache_ttl_s, fetch)
+        ttl = system.cache_ttl_s
+        who = await self._asker(caller, defn)
+        if await self.moments.by_minutes(defn.views):
+            ttl = min(MINUTES_TTL_S, ttl)
+        return _Plan(compiled.columns, key, ttl, lambda: self._table(who, place, compiled, q.limit))
 
-    def _promql(
-        self, conn: Connection, plan: PromPlan, q: StructuredQuery, system: Params
-    ) -> _Plan:
+    async def _table(self, who: Asker, place: Place, compiled: Compiled, limit: int) -> _Page:
+        found = await self.reader.rows(
+            place, compiled.sql, compiled.params, who, self._permit, limit=limit
+        )
+        costs = {COST} & {c.field for c in found.columns[: compiled.width]}
+        unpriced = await self._prices.missing(found.views, costs, who, self._permit)
+        rows = [[jsonable(v) for v in r[: compiled.width]] for r in found.rows]
+        return _Page(rows, found.more, found.until, bool(unpriced))
+
+    async def _series(
+        self, caller: Caller, place: Place, plan: PromPlan, q: StructuredQuery
+    ) -> _Page:
         async def ask(session: PromSession, timeout_s: int) -> list[Series]:
             grid = plan.grid
             if grid is None:
@@ -272,177 +306,55 @@ class QueryService:
                 timeout_s=timeout_s,
             )
 
-        async def fetch() -> _Page:
-            series = await self.connections.runner.query(conn, ask, system=system)
-            return plan.rows(series, q)
-
-        return _Plan(plan.columns, plan.cache_key, min(PROMQL_TTL_S, system.cache_ttl_s), fetch)
+        rows, truncated = plan.rows(await self.reader.ask(place, caller.asker, ask), q)
+        return _Page(rows, truncated)
 
     async def _execute(
-        self, conn: Connection, defn: DatasetDef, plan: _Plan, limit: int
+        self, place: Place, defn: DatasetDef, plan: _Plan, limit: int
     ) -> QueryResult:
-        await self.connections.release_session()
         started = time.monotonic()
-        try:
-            rows, truncated = await plan.fetch()
-        except Busy as exc:
-            raise QueryFailure(FailureCode.BUSY, t("query.queued")) from exc
-        except DbError as exc:
-            raise await self._translate(conn, defn, exc) from exc
-        logger.debug("取数 %s 行，%.0f ms", len(rows), (time.monotonic() - started) * 1000)
-        try:
-            await self.connections.mark_reachable(conn)
-        except Exception:
-            logger.warning("记录数据源恢复失败", exc_info=True)
+        page = await self._guarded(place, plan.fetch)
+        logger.debug("取数 %s 行，%.0f ms", len(page.rows), (time.monotonic() - started) * 1000)
+        until = self.moments.aware(page.until) if page.until is not None else None
         return QueryResult(
             columns=plan.columns,
-            rows=rows,
-            truncated=truncated,
+            rows=page.rows,
+            truncated=page.truncated,
             limit=limit,
             cached=False,
             fetched_at=utcnow().isoformat(),
+            data_until=until.isoformat() if until is not None else None,
+            unpriced=page.unpriced,
         )
 
-    async def _translate(self, conn: Any, defn: DatasetDef, exc: DbError) -> QueryFailure:
-        if exc.kind in (DbErrorKind.TIMEOUT, DbErrorKind.TOO_LARGE):
-            return QueryFailure(FailureCode.TIMEOUT, t("query.tooMuch"))
-        if exc.kind is DbErrorKind.BAD_QUERY:
-            return QueryFailure(
-                FailureCode.METRIC_BROKEN, t("query.metricFailed", problem=exc.message)
-            )
-        if exc.kind in (DbErrorKind.MISSING_COLUMN, DbErrorKind.MISSING_TABLE):
-            diff = None
-            try:
-                diff = await self.datasets.check_schema(defn.dataset_uuid, reason="取数报错")
-            except Exception:
-                logger.warning("取数报字段不存在后核对表结构失败", exc_info=True)
-            missing = list(diff.missing) if diff else ([exc.column] if exc.column else [])
-            gone = (
-                t("query.fieldsGone", fields=[defn.label(c) for c in missing])
-                if missing
-                else t("query.allGone")
-            )
-            return QueryFailure(FailureCode.FIELD_CHANGED, gone, fields=missing)
-        if exc.kind in (DbErrorKind.UNREACHABLE, DbErrorKind.AUTH_FAILED, DbErrorKind.NO_DATABASE):
-            status = (
-                ConnStatus.AUTH_FAILED
-                if exc.kind is DbErrorKind.AUTH_FAILED
-                else ConnStatus.UNREACHABLE
-            )
-            try:
-                await self.connections.mark_failure(conn, status, exc.message)
-            except Exception:
-                logger.warning("记录数据源连不上失败", exc_info=True)
-            return QueryFailure(
-                FailureCode.UNREACHABLE,
-                t("query.sourceDown", name=conn.shown),
-                connection=conn.shown,
-            )
-        logger.warning("取数失败（%s）：%s", defn.name, exc.message)
-        return QueryFailure(FailureCode.FAILED, t("query.failed"), reason=exc.message)
-
-    async def trial(
-        self,
-        caller: Caller,
-        dataset_uuid: UUID,
-        expr_text: str,
-        by: str | None = None,
-        *,
-        rollup: Rollup | None = None,
-    ) -> TrialResult:
-        system = await self._params()
-        defn = await self._readable(caller, dataset_uuid)
-        fields = list(defn.fields.values())
+    async def _guarded[T](self, place: Place, read: Callable[[], Awaitable[T]]) -> T:
         try:
-            expr: MetricExpr | PromExpr = (
-                PromExpr.parse(expr_text, rollup or Rollup.MAX)
-                if defn.source is DatasetSource.PROMQL
-                else MetricExpr.parse(expr_text, fields)
-            )
-        except ExprError as exc:
-            return TrialError(ok=False, error=exc.message, pos=exc.pos)
-        lost = [c for c in expr.cols if c in defn.missing]
-        if lost:
-            return TrialError(
-                ok=False,
-                error=t("query.fieldsGone", fields=[defn.label(c) for c in lost]),
-                pos=0,
-            )
-        if by:
-            f = defn.fields.get(by)
-            if f is None or f.kind is FieldKind.NUMBER or by in defn.missing:
-                return TrialError(ok=False, error=t("query.badGroup", field=by), pos=0)
-        conn = await self.connection(defn)
+            found = await read()
+        except Busy as exc:
+            raise QueryFailure(FailureCode.BUSY, t("query.queued")) from exc
+        except ViewError as exc:
+            raise of_views(exc) from exc
+        except DbError as exc:
+            await self._mark(place, exc)
+            shown = place.conn.shown if place.conn is not None else t("source.metrics")
+            raise of_source(exc, shown) from exc
+        await self._mark(place, None)
+        return found
 
-        async def values(q: StructuredQuery) -> list[list[Scalar]]:
-            plan = self._plan(conn, defn, q, [], system, extra=expr)
-            return (await self._execute(conn, defn, plan, q.limit)).rows
-
+    async def _mark(self, place: Place, exc: DbError | None) -> None:
+        if place.conn is None or (exc is not None and exc.kind not in DOWN):
+            return
+        connections = self.reader.connections
         try:
-            total = await values(StructuredQuery(dataset=dataset_uuid, limit=1))
-            groups = (
-                await values(
-                    StructuredQuery(
-                        dataset=dataset_uuid, dims=[DimRef(field=by)], limit=TRIAL_GROUPS
-                    )
-                )
-                if by
-                else []
-            )
-        except QueryFailure as exc:
-            if exc.code is FailureCode.METRIC_BROKEN:
-                return TrialError(ok=False, error=exc.message, pos=0)
-            raise
-        value = total[0][0] if total else None
-        number = float(value) if isinstance(value, int | float) else None
-        return TrialValue(
-            ok=True,
-            value=value,
-            groups=groups,
-            suggested_type=_suggest(expr, number, fields),
-            warnings=list(expr.warnings),
-            expr=expr.text(),
-            display=expr.display({c: f.label for c, f in defn.fields.items()}),
-        )
-
-    async def preview(
-        self, caller: Caller, dataset_uuid: UUID
-    ) -> tuple[list[str], list[list[Scalar]]]:
-        defn = await self._readable(caller, dataset_uuid)
-        conn = await self.connection(defn)
-        system = await self._params()
-        if defn.source is DatasetSource.PROMQL:
-            q = StructuredQuery(
-                dataset=dataset_uuid,
-                dims=[DimRef(field=c) for c in defn.fields if c != defn.time_field],
-                metrics=[m for m, d in defn.metrics.items() if d.expr is not None],
-                limit=PREVIEW_ROWS,
-            )
-            result = await self._execute(
-                conn, defn, self._plan(conn, defn, q, [], system), PREVIEW_ROWS
-            )
-            return [c.field or c.label for c in result.columns], result.rows
-        dialect = self.connections.runner.dialect(conn.kind)
-        w = dialect.writer()
-        cols = [code for code in defn.fields if code not in defn.missing]
-        if not cols:
-            raise QueryFailure(FailureCode.FIELD_CHANGED, t("query.allGone"))
-        order = f" ORDER BY {w.quote(defn.time_field)} DESC" if defn.time_field in cols else ""
-        sql = (
-            f"SELECT {', '.join(w.quote(c) for c in cols)} "
-            f"FROM {dialect.table_ref(conn.spec(), defn.table)}{order} LIMIT {PREVIEW_ROWS}"
-        )
-
-        async def fetch() -> _Page:
-            rows = await self.connections.runner.run(conn, sql, w.params, system=system)
-            return [[jsonable(v) for v in r] for r in rows.rows], False
-
-        plan = _Plan([], {}, 0, fetch)
-        return cols, (await self._execute(conn, defn, plan, PREVIEW_ROWS)).rows
+            if exc is None:
+                await connections.mark_reachable(place.conn)
+            else:
+                refused = exc.kind is DbErrorKind.AUTH_FAILED
+                status = ConnStatus.AUTH_FAILED if refused else ConnStatus.UNREACHABLE
+                await connections.mark_failure(place.conn, status, exc.message)
+        except Exception:
+            logger.warning("记录数据源的连接状态失败", exc_info=True)
 
 
-def _suggest(expr: MetricExpr | PromExpr, value: float | None, fields: list[FieldDef]) -> DataType:
-    if isinstance(expr, MetricExpr):
-        return DataType(suggest_type(expr, value, fields))
-    ratio = value is not None and 0 < value < 1
-    return DataType.PERCENT if ratio else DataType.DECIMAL
+def _told(labels: Sequence[Scalar]) -> str:
+    return " · ".join(str(v) for v in labels if v is not None)

@@ -47,7 +47,6 @@ class Capability(StrEnum):
     MODEL_MARKET = "model_market"
     MEMORY_SCOPES = "memory_scopes"
     DATA_PIPELINE = "data_pipeline"
-    ALERTING = "alerting"
     LOG_QUERY = "log_query"
     KEYS = "keys"
 
@@ -305,7 +304,6 @@ _RULES: dict[Capability, list[ProxyRule]] = {
     ],
     Capability.MEMORY_SCOPES: [_rule(_ANY, r"^/scopes(/.*)?$")],
     Capability.DATA_PIPELINE: [_rule(frozenset({"GET", "POST"}), r"^/pipeline(/.*)?$")],
-    Capability.ALERTING: [_rule(_ANY, r"^/monitoring/.+$")],
     Capability.LOG_QUERY: [_rule(_READ, r"^/logs/[a-z]+$")],
     Capability.KEYS: [_rule(_ANY, r"^/(keys|root)(/.*)?$")],
 }
@@ -319,12 +317,6 @@ _OWNER_RULES: dict[Capability, list[tuple[frozenset[str], re.Pattern[str]]]] = {
     Capability.MODEL_MARKET: [
         (frozenset({"DELETE"}), re.compile(rf"^/market/models/{_UUID}$")),
         (frozenset({"DELETE"}), re.compile(r"^/param-styles/[a-z0-9_-]+$")),
-    ],
-    Capability.ALERTING: [
-        (
-            frozenset({"POST", "PUT", "DELETE"}),
-            re.compile(r"^/monitoring/(configs|channels|messengers|preview|check)(/.*)?$"),
-        )
     ],
     Capability.KEYS: [
         (frozenset({"POST"}), re.compile(rf"^/keys/{_UUID}/(enable|disable)$")),

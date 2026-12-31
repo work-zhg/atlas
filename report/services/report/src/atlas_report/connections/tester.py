@@ -73,14 +73,9 @@ class ConnectionTester:
         *,
         denied: tuple[str, ...],
         allowed: tuple[str, ...] = (),
-        trusted: bool = False,
     ) -> TestReport:
         try:
-            ip = (
-                await self._guard.resolved(spec.host)
-                if trusted
-                else await self._guard.pinned(spec.host, denied, allowed)
-            )
+            ip = await self._guard.pinned(spec.host, denied, allowed)
         except UnsafeAddress as exc:
             return TestReport(False, failure=TestFailure.UNSAFE_ADDRESS, message=said(exc))
         except UnresolvableAddress as exc:

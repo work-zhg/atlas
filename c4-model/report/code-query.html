@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：报表平台 - 报表服务 - 取数</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：报表平台 - 报表服务 - 取数",
-  "description": "结构化查询 → SQL（指标库是 PromQL）→ 数据源：先问权限、再核对字段、再查缓存，最后才碰数据源；看板、编辑器预览、导出、智能体都走这一条路。不建表，缓存在 Redis。领域总览见 code-domains.html，整体设计见 design-report.html，方案见 report-design.html",
+  "description": "一张图取一次数：先查权限，再看缓存，最后才查库。看板、编辑器、导出、对话都走这一条路。不建表，缓存在 Redis。整条查询交给谁执行见 code-sources.html，领域总览见 code-domains.html。整体设计见 design-report.html，方案见 data-views-design.html",
   "component": "取数",
   "package": "atlas_report.query",
-  "overview": "取数把一份结构化查询（StructuredQuery：数据集、维度、指标、图表筛选、排序、条数）加上看板筛选落下来的条件（Condition），变成一条 SQL 去数据集所属的数据源取数。它不认识看板：看板上的图由看板领域先绑定好筛选再交过来；编辑器里没保存的图、指标试算、智能体试取数直接交定义。\n\n一次取数分五步：① 问身份与权限这个人能不能看这个数据集（公开的不用问）；② 拿数据集带版本的定义，核对用到的字段、指标还在不在——失效的直接回「字段已变」或「指标已删除」，不碰库；③ 生成 SQL：表名、字段名只来自数据集定义，指标从语法树生成（除法自动包 NULLIF），时间分组和参数写法按库类型，筛选值一律作为参数，LIMIT 比要的多一行；④ 按「企业 + 数据集 + 数据集版本 + 定义 + 条件」查缓存，同一条查询同时只查一次；⑤ 交给数据源只读执行，结果存 5 分钟。\n\n第一期没有行级权限，能看这个数据集的人用同样的条件查出来的数一定一样，所以结果可以本企业里能看的人共用（键以企业打头，不会跨企业）；缓存只在第 ① 步判过之后才用。100 个人早上 9 点打开同一个看板，每张图只真正查一次数据源。\n\n取不到数时回一个原因而不是报错：没有权限（找谁申请）、字段已变、指标已删除、超时、排队中、数据源连不上；行数超了不算失败，只用前面的并标出来。每张图一个请求，一张图失败不影响别的图。\n\n指标库（Prometheus）只有第 ③ 步和结果怎么摆不一样：PromCompiler 把同一份结构化查询变成一句 PromQL，时间范围切成最多 300 个格子（Grid），看得越久一格越宽，格子里取什么按指标的汇总方式；几个指标合成一次查询。结果最多缓存 15 秒，看板开着每 30 秒刷新一次才看得到新数。后面的排队、只读、超时、报错和关系库走同一段。",
+  "overview": "取数把一份结构化查询（StructuredQuery：数据集、维度、指标、筛选、排序、条数）加上看板筛选（Condition）变成一次查询。它不认识看板，也不管数从哪种来源来。\n\n一次取数分五步：\n① 这个人能不能看这个数据集。不能就到此为止，不查库也不看缓存，图上一把锁，写明找谁。\n② 核对用到的字段、指标还在不在。不在就直接说哪个没了。\n③ 把图上选的套在数据集的查询外面：SELECT 维度, 指标 FROM (数据集的查询) AS d WHERE 条件 GROUP BY 维度。指标从语法树生成，表名、字段名只来自数据集。\n④ 看缓存。同一条查询同时只查一次，其他人等它的结果。\n⑤ 按来源执行，多取一行，好知道有没有放不下的。\n\n结果可以给本企业里能看这个数据集的人共用，因为第 ① 步在缓存前面。留多久看数据多久更新一次：几分钟更新的留 1 分钟，其他留 5 分钟，监控指标留 15 秒。\n\n「今天」「本月」按数据截至的那一刻算，不按现在的钟。数据是每天凌晨更新的，早上打开「今天」不会是空的。数据比该到的晚了，图上写明。\n\n写 PromQL 的只有第 ③ 步不一样：时间范围切成最多 300 格（Grid），看得越久一格越宽，格子里取什么按指标的汇总方式；几个指标合成一次查询。\n\n取不到数时回一个原因，不报错。每张图一个请求，一张图失败不影响别的图。",
   "elements": [
     {
       "id": "entry",
@@ -44,7 +44,7 @@
       "methods": [
         [
           "+",
-          "取数接口：看板上的图、预览、试算"
+          "取数接口：看板上的图、没保存的图、筛选器的可选项"
         ]
       ],
       "at": [
@@ -61,7 +61,7 @@
       "methods": [
         [
           "+",
-          "export：逐张图 run"
+          "导出：逐张图 run"
         ]
       ],
       "at": [
@@ -96,10 +96,6 @@
         [
           "+",
           "definition(dataset) -> DatasetDef"
-        ],
-        [
-          "+",
-          "report_missing(dataset)"
         ]
       ],
       "at": [
@@ -110,13 +106,21 @@
     {
       "id": "runner",
       "kind": "class",
-      "name": "QueryRunner",
+      "name": "SourceReader",
       "external": true,
-      "source": "数据源领域",
+      "source": "三种来源",
       "methods": [
         [
           "+",
-          "dialect(conn) · run(conn, sql) · query(conn, 怎么查)"
+          "inner · writer"
+        ],
+        [
+          "+",
+          "rows(place, sql, params, …)"
+        ],
+        [
+          "+",
+          "ask(place, who, fn)"
         ]
       ],
       "at": [
@@ -133,7 +137,7 @@
         1.6,
         0.4
       ],
-      "responsibility": "取数的唯一入口：按五步走（权限 → 核对 → 生成 SQL 或 PromQL → 缓存与合并 → 只读执行），把数据源的错误翻译成给人看的原因；指标卡对比再查一次；试算只给报表管理员、不缓存。两种来源各准备一份 _Plan（列、缓存键、留多久、怎么取），往后走同一段。",
+      "responsibility": "取数的唯一入口，按五步走。两种写法各准备一份计划（列、缓存键、留多久、怎么取），往后走同一段。指标卡要对比，再取一次。",
       "methods": [
         [
           "+",
@@ -141,53 +145,33 @@
         ],
         [
           "+",
-          "  -> QueryResult | QueryFailure"
+          "  -> QueryResult"
         ],
         [
           "+",
-          "trial(caller, dataset, expr_text, by_dim?, rollup?)"
+          "rows(caller, dataset) -> DatasetRows  # 前 100 行"
         ],
         [
           "+",
-          "preview(caller, dataset) -> 前 50 行"
+          "definition(caller, dataset) -> DatasetDef"
+        ],
+        [
+          "+",
+          "spark(query, def) -> StructuredQuery?  # 指标卡的小折线"
         ]
-      ]
+      ],
+      "source": "query/service.py"
     },
     {
       "id": "fail",
       "kind": "enum",
-      "name": "QueryFailure",
+      "name": "QueryResult、QueryFailure",
       "stereotype": "值对象",
       "at": [
         -0.9,
         0.4
       ],
-      "responsibility": "取不到数的原因，界面按它出一句话：没有权限（带找谁申请）、字段已变（带字段名）、指标已删除、数据太多加个筛选（超时）、排队中（浏览器稍后重发）、数据源连不上（带库名）。",
-      "attributes": [
-        [
-          "",
-          "NO_PERMISSION · FIELD_CHANGED · METRIC_DELETED"
-        ],
-        [
-          "",
-          "TIMEOUT · BUSY · UNREACHABLE"
-        ],
-        [
-          "",
-          "METRIC_BROKEN  # PromQL 算不出来，带原话"
-        ]
-      ]
-    },
-    {
-      "id": "res",
-      "kind": "class",
-      "name": "QueryResult",
-      "stereotype": "值对象",
-      "at": [
-        4.1,
-        0.4
-      ],
-      "responsibility": "结果行和取数说明：是否超过行数上限（超了只给前面的）、是否命中缓存、什么时候查的；指标卡还带对比期的值和变化。",
+      "responsibility": "取到了：结果行，和图上要说明的几件事，有没有放不下的、数据截至几点、是不是晚了、有没有模型没设单价。取不到：一个原因，页面按它说一句话，比如没有权限（带找谁）、字段变了、太多查不完、排队中。",
       "attributes": [
         [
           "+",
@@ -199,9 +183,26 @@
         ],
         [
           "+",
-          "compare?: 对比期的值、变化"
+          "data_until? · late · unpriced"
+        ],
+        [
+          "+",
+          "compare_rows? · compare_note?"
+        ],
+        [
+          "",
+          "NO_PERMISSION · DATASET_DELETED · CONNECTION_DELETED"
+        ],
+        [
+          "",
+          "FIELD_CHANGED · METRIC_DELETED · METRIC_BROKEN"
+        ],
+        [
+          "",
+          "TIMEOUT · BUSY · UNREACHABLE · FAILED"
         ]
-      ]
+      ],
+      "source": "query/model.py"
     },
     {
       "id": "val",
@@ -212,17 +213,18 @@
         -2.6,
         2.65
       ],
-      "responsibility": "拿数据集定义核对一份查询：字段在不在、有没有失效，指标在不在，维度和时间放对了没有，粒度合不合法（指标库的不能选，一格多宽自动定），条数不超过系统上限。",
+      "responsibility": "核对一份查询：字段、指标在不在，维度和时间放对了没有，粒度合不合法，条数不超过系统参数。",
       "methods": [
         [
           "+",
-          "check(query, conditions, def) -> 过 | QueryFailure"
+          "check(query, conditions, def, row_limit)"
         ],
         [
           "+",
           "allowed_grains(def, 字段)"
         ]
-      ]
+      ],
+      "source": "query/validator.py"
     },
     {
       "id": "sqlc",
@@ -233,17 +235,14 @@
         -0.9,
         2.65
       ],
-      "responsibility": "定义 → SQL：FROM 和列名只来自数据集定义；指标语法树 → 聚合表达式（除法包 NULLIF）；时间分组、参数写法、引号按方言；条件值全部作为参数；GROUP BY、ORDER BY；LIMIT 条数 + 1。",
+      "responsibility": "把图上选的套在数据集的查询外面。指标从语法树生成，除法自动防止除以 0；时间分组、引号、参数按来源的写法。",
       "methods": [
         [
           "+",
-          "compile(def, query, conditions, dialect) -> Compiled"
-        ],
-        [
-          "+",
-          "metric_sql(语法树)"
+          "compile(def, query, conditions, writer, inner, limit) -> Compiled"
         ]
-      ]
+      ],
+      "source": "query/compiler.py"
     },
     {
       "id": "cache",
@@ -254,17 +253,14 @@
         2.6,
         2.65
       ],
-      "responsibility": "Redis 里的结果缓存和查询合并。键按 atlas_redis 的约定带企业：atlas:report:t:{企业}:q:{数据集}:v{版本}:{定义和条件的摘要}；结果留 5 分钟，指标库的最多 15 秒；同一个键同时只有一个人去查，其余的等他的结果。删企业时不用清，到点自己过期。",
+      "responsibility": "Redis 里的结果和查询合并。键带企业、数据集和它的版本：atlas:report:t:{企业}:q:{数据集}:v{版本}:{摘要}。删企业时不用清，到点自己过期。",
       "methods": [
         [
           "+",
-          "get(key) · put(key, result, ttl=300)"
-        ],
-        [
-          "+",
-          "get_or_run(tenant, dataset, version, key_payload, run, *, ttl_s, wait_s, refresh, dump, load) -> tuple[T, bool]"
+          "get_or_run(tenant, dataset, version, key, run, *, ttl_s, wait_s, refresh, …)"
         ]
-      ]
+      ],
+      "source": "query/cache.py"
     },
     {
       "id": "cmp",
@@ -275,7 +271,7 @@
         4.3,
         2.65
       ],
-      "responsibility": "指标卡和去年同期或上一段时间比：把时间条件往前挪 12 个月或挪一个同样长的区间，再取一次；没有完整的时间范围就说明原因，不给一个误导的数。差多少由前端算：金额、数量显示百分比，比率显示百分点。",
+      "responsibility": "指标卡和去年同期、上一段时间比：把时间条件往前挪，再取一次。没有完整的时间范围就说明原因，不给一个误导的数。",
       "attributes": [
         [
           "+",
@@ -285,9 +281,10 @@
       "methods": [
         [
           "+",
-          "shifted(conditions, def) -> (conditions, 不能比的原因)"
+          "shifted(conditions, def) -> (conditions?, 原因)"
         ]
-      ]
+      ],
+      "source": "query/compare.py"
     },
     {
       "id": "sq",
@@ -324,7 +321,8 @@
           "+",
           "top?  # 只留最高的几条线，指标库的才有"
         ]
-      ]
+      ],
+      "source": "query/model.py"
     },
     {
       "id": "cond",
@@ -335,7 +333,7 @@
         -0.9,
         4.75
       ],
-      "responsibility": "一个筛选条件：某个字段属于 / 不属于哪些值，或时间在某个范围；来自图表自己或看板筛选。值永远作为参数传给库。",
+      "responsibility": "一个筛选条件：某个字段属于、不属于哪些值，或时间在某个范围。值不拼进语句，走参数或按类型转义。",
       "attributes": [
         [
           "+",
@@ -353,7 +351,8 @@
           "+",
           "source: CHART · BOARD"
         ]
-      ]
+      ],
+      "source": "query/model.py"
     },
     {
       "id": "promc",
@@ -364,7 +363,7 @@
         0.8,
         2.65
       ],
-      "responsibility": "定义 → 一句 PromQL。按时间分组：时间范围切成格子（Grid，最多 300 格，最窄 30 秒，按平台时区对齐），每条线每格一个数，没有数的补空；不按时间分组：最后一刻的值；没有指标：最近一天出现过的取值。筛选值放在 label_replace 的参数里。",
+      "responsibility": "写 PromQL 的：几个指标拼成一次查询。按时间看就切成最多 300 格，最窄 30 秒；不按时间看就取最后一刻的值。筛选值放在 label_replace 的参数里。",
       "methods": [
         [
           "+",
@@ -374,14 +373,41 @@
           "+",
           "PromPlan.rows(序列, query) -> (行, 有没有截掉)"
         ]
-      ]
+      ],
+      "source": "query/promql.py"
+    },
+    {
+      "id": "mom",
+      "kind": "class",
+      "name": "Moments",
+      "stereotype": "领域服务",
+      "responsibility": "「今天」是哪天，从视图目录（查询组件的 DataClock）算：数据集用到的视图里，数据截至最早的那一刻。没有用数据视图的就是现在。目录读不到时按现在算",
+      "methods": [
+        [
+          "+",
+          "of(defs) -> {数据集: 那一刻}"
+        ],
+        [
+          "+",
+          "late(views) -> bool"
+        ],
+        [
+          "+",
+          "by_minutes(views) -> bool"
+        ]
+      ],
+      "at": [
+        4.1,
+        0.4
+      ],
+      "source": "query/clock.py"
     }
   ],
   "relationships": [
     {
       "from": "entry",
       "to": "qs",
-      "description": "run、trial"
+      "description": "run"
     },
     {
       "from": "dash",
@@ -396,7 +422,7 @@
     {
       "from": "qs",
       "to": "dss",
-      "description": "② 定义；字段不存在时通知"
+      "description": "② 定义"
     },
     {
       "from": "qs",
@@ -406,7 +432,7 @@
     {
       "from": "qs",
       "to": "sqlc",
-      "description": "③ 生成 SQL"
+      "description": "③ 套一层"
     },
     {
       "from": "qs",
@@ -421,13 +447,8 @@
     {
       "from": "qs",
       "to": "runner",
-      "description": "⑤ 方言、只读执行",
+      "description": "⑤ 执行",
       "labelAt": 0.7
-    },
-    {
-      "from": "qs",
-      "to": "res",
-      "description": "creates"
     },
     {
       "from": "qs",
@@ -465,88 +486,87 @@
       "from": "promc",
       "to": "cond",
       "description": "值 → 参数"
+    },
+    {
+      "from": "qs",
+      "to": "mom",
+      "type": "uses",
+      "description": "现在是哪一刻；晚没晚",
+      "labelAt": 0.6
     }
   ],
   "capabilities": [
     {
       "name": "取一张图的数",
       "entry": "QueryService.run",
-      "callers": "取数接口（看板上的图：看板领域先 bind；编辑器里没保存的图）",
-      "description": "五步走；结果所有能看的人共用 5 分钟；「刷新」跳过缓存"
+      "callers": "取数接口（看板上的图先由看板绑定筛选）",
+      "description": "五步走；点「刷新」跳过缓存"
     },
     {
       "name": "指标卡对比",
-      "entry": "run(…, compare=YOY | POP)",
+      "entry": "run(…, compare=yoy | pop)",
       "callers": "取数接口",
       "description": "同一条查询挪时间再取一次，两次各自缓存"
     },
     {
-      "name": "指标试算",
-      "entry": "trial",
-      "callers": "取数接口（指标编辑器，报表管理员）",
-      "description": "用还没保存的表达式算整体值和按一个维度的值，不缓存"
+      "name": "看数据集的数据",
+      "entry": "QueryService.rows",
+      "callers": "管理接口（数据集详情）",
+      "description": "前 100 行；写 PromQL 的列出每个指标现在的值"
     },
     {
       "name": "导出用的取数",
       "entry": "run",
       "callers": "看板（导出数据）",
-      "description": "按导出人的权限和筛选；行数上限一样"
+      "description": "按导出的人的权限和筛选，条数上限一样"
     },
     {
       "name": "智能体问数",
       "entry": "run",
-      "callers": "按名称读写（试取数、核对筛选值、建好看板以后每张图取一次）",
+      "callers": "按名称读写",
       "description": "只能交结构化查询，不能写 SQL；权限、口径、上限和人一样"
     }
   ],
   "decisions": [
     {
-      "decision": "先权限、再核对、再缓存，最后才碰库",
-      "reason": "缓存是所有人共用的，只有判过「这个人能看」之后才能用；失效字段在核对时就挡下，不为一张注定画错的图去压企业的库。"
+      "decision": "先权限、再核对、再缓存，最后才查库",
+      "reason": "缓存是大家共用的，只有查过「这个人能看」之后才能用"
     },
     {
-      "decision": "缓存键里带数据集版本",
-      "reason": "改了口径（比如毛利率的表达式），下一次取数就换了键，不会在 5 分钟里读到旧口径的数；设计稿写的键是「企业 + 数据集 + 定义 + 筛选」，这里多了版本。"
+      "decision": "看图用数据集的权限，不再查视图的权限",
+      "reason": "交给查询组件的是 GrantedPermit，意思是权限已经查过。企业条件照样加，平台视图照样只有平台企业能查"
     },
     {
-      "decision": "同一条查询同时只查一次（查询合并）",
-      "reason": "光有缓存挡不住同时到达的请求：9 点 100 人一起打开，大家同时没命中，会一起打到数据源。合并锁的键就是缓存键：第一个人去查，其余的等他的结果；等到超时还没结果就自己查。"
+      "decision": "图上选的套在外面，不改数据集的查询",
+      "reason": "同一个数据集到哪张图上都是一个口径；企业条件在最里面，外面怎么套都绕不过去"
     },
     {
-      "decision": "表名、字段名只来自数据集定义，值一律作为参数",
-      "reason": "用户没有写 SQL 的入口；表达式也是从语法树生成，管理员写的文字不原样进查询。这一条和只读账号、只读事务一起，挡住改数和越权读表。"
+      "decision": "缓存键里带数据集版本和企业",
+      "reason": "改了口径，下一次取数就是新的；不同企业不会读到同一份"
     },
     {
-      "decision": "缓存键以企业打头",
-      "reason": "数据集 uuid 本身不会撞，但企业打头，排查时一眼看出是谁的键；同时查询槽位同样按企业分。"
+      "decision": "同一条查询同时只查一次",
+      "reason": "早上 9 点 100 人一起打开，大家同时没有缓存，会一起打到库上"
     },
     {
-      "decision": "多取一行判断是否超上限",
-      "reason": "不用再发一条 COUNT(*)：取 limit + 1 行，多出来就说明超了，只用前面的并在图上提示。"
+      "decision": "「今天」按数据截至的那一刻",
+      "reason": "数据凌晨更新，按钟点算「今天」永远是空的，「昨天」要到第二天才有"
     },
     {
-      "decision": "库里报「字段不存在」时立刻通知数据集核对",
-      "reason": "这是表结构核对的第三个时机：定时核对有间隔，取数先撞上了就马上核对、标出失效字段，这一次回「字段已变」。"
+      "decision": "多取一行，看有没有放不下的",
+      "reason": "不用再查一次总数；放不下就只用前面的，图上写明"
     },
     {
-      "decision": "看板、预览、试算、导出、智能体都走 run",
-      "reason": "同一套权限、口径、行数上限和超时，不会出现「编辑器里能看、看板上看不了」或「智能体能看到人看不到的」。"
+      "decision": "费用里有模型没设单价时，图上写明",
+      "reason": "没设单价的按 0 算，不说清楚，看的人会以为没花钱"
     },
     {
-      "decision": "排队时回 BUSY，由浏览器稍后重发",
-      "reason": "数据源的同时查询槽位满了就不在服务端长时间挂着请求；重发时前面的人多半已经把结果放进缓存。"
-    },
-    {
-      "decision": "一格里取什么按指标的汇总方式，不是取格子边上那一刻",
-      "reason": "15 天一格 2 小时，只看边上那一刻，两格之间冲到上限的尖峰就漏了。最大就是这一格里每 30 秒的采样中最大的那个。"
+      "decision": "排队时直接说「排队中」，由页面稍后重发",
+      "reason": "请求不长时间挂着；重发时前面的人多半已经把结果放进缓存"
     },
     {
       "decision": "线太多时整条线一起去掉，留最高的",
-      "reason": "按行数截会剩半条线，看着像数据断了。自己要的「最高 5 个」不算截掉；放不下才标出来。"
-    },
-    {
-      "decision": "PromQL 只有报表管理员能写，看的人只能选筛选值",
-      "reason": "和表达式一样，口径在数据集里定一次。筛选值经 label_replace 造成一条序列再去匹配，里面写什么都只是一个字符串。"
+      "reason": "按行数截会剩半条线，看着像数据断了"
     }
   ]
 }

@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "组件图：报表平台 - 报表服务",
-  "description": "组件按领域拆：身份与权限、数据源、数据集、看板、取数；前面是按功能分的四个接口（管理、取数、给智能体用的名称接口，运营接口由 atlas_opsapi 提供）。所有入口都先经身份与权限认人：请求头的企业和用户中心的授权快照核对后进入企业作用域，之后各领域的表由 atlas_tenancy 按企业自动过滤，图上只画管理接口这一条。元数据库 atlas_report 由数据源、数据集、看板三个领域各自读写自己的表（图中不画）；删企业时 atlas_opsapi 按顺序删本企业的行。依赖只往一个方向：入口 → 看板 → 取数 → 数据集 → 数据源；身份与权限不依赖别的领域（类级依赖见 code-domains.html）。名称接口认人的办法和管理接口一样，另外只接以人为权限的调用。整体设计见 design-report.html，方案见 report-design.html，在对话里建看板的见 report-chat-design.html",
+  "description": "所有入口都先认人、进入企业，图上只画管理接口这一条；元数据库由数据源、数据集、看板各自读写自己的表，线没有画。「查询组件」是和监控告警共用的库，不是另外一个服务。智能体用的名称接口见 code-outline.html，运营接口和内置看板见 code-ops.html。整体设计见 design-report.html，方案见 data-views-design.html",
   "system": "报表平台",
   "container": "报表服务",
   "elements": [
@@ -31,32 +31,10 @@
       "shape": "browser",
       "name": "报表前端（report-ui）",
       "technology": "Next.js / React",
+      "description": "看板、编辑器、数据集、数据源、数据视图几页；看板上每张图各发一次取数。",
       "at": [
         0.7,
         -0.1
-      ],
-      "description": "看板、编辑器、数据集、数据源几页；看板上每张图各发一次取数，浏览器并行。"
-    },
-    {
-      "id": "mcpgw",
-      "kind": "system",
-      "name": "MCP 网关",
-      "color": "#5b6770",
-      "description": "智能体用现成的数据集取数、建看板；调名称接口，X-Uid 是提问的人。",
-      "at": [
-        -3.0,
-        1.2
-      ]
-    },
-    {
-      "id": "ops",
-      "kind": "system",
-      "name": "运营中心",
-      "color": "#8a6d00",
-      "description": "开通、关闭企业时调运营接口；改系统参数。",
-      "at": [
-        -3.0,
-        4.5
       ]
     },
     {
@@ -64,110 +42,134 @@
       "kind": "component",
       "name": "名称接口",
       "technology": "FastAPI Router",
+      "description": "/report/v1/outlines：给智能体用，全部写名称。只用现成的数据集。",
       "at": [
         -1.4,
         1.2
-      ],
-      "description": "/report/v1/outlines：给智能体用，全部写名称不写编号。找看板和数据集、看数据集、试取数，读、建、改、发布看板。以数字员工为权限的调用不接。"
-    },
-    {
-      "id": "outline",
-      "kind": "component",
-      "name": "按名称读写",
-      "technology": "Python",
-      "at": [
-        -1.4,
-        2.5
-      ],
-      "description": "名称换成编号，核对筛选值真的有；只改说到的部分，再交给看板保存；存完每张图取一次数，写明取没取到、为什么；还有问题、版本对不上时不发布，说明原因。"
+      ]
     },
     {
       "id": "queryapi",
       "kind": "component",
       "name": "取数接口",
       "technology": "FastAPI Router",
+      "description": "看板上的一张图，或编辑器里没保存的一份定义；筛选器的可选项。取不到时带原因。",
       "at": [
         0,
         1.2
-      ],
-      "description": "POST /report/v1/query：看板上的一张图（带筛选值），或一份取数定义（编辑器预览）；/query/trial 指标试算，/query/values 维度取值（筛选器的可选项），/query/preview 数据集前 50 行。回结果行、是否超上限、是否命中缓存，取不到时带原因。"
+      ]
     },
     {
       "id": "adminapi",
       "kind": "component",
       "name": "管理接口",
       "technology": "FastAPI Router",
+      "description": "数据集、自有数据源、看板的增删改；试跑一条查询；列出数据视图。",
       "at": [
         1.4,
         1.2
-      ],
-      "description": "/report/v1/connections、datasets、dashboards：数据源、数据集、看板与图表的增删改，发布、复制、收藏、导出数据。先判角色，再调领域。"
+      ]
     },
     {
       "id": "opsapi",
       "kind": "component",
       "name": "运营接口",
       "technology": "atlas_opsapi",
+      "description": "/ops/v1：关闭企业时分批删它的数据；系统参数、系统任务。",
+      "at": [
+        2.8,
+        1.2
+      ]
+    },
+    {
+      "id": "outline",
+      "kind": "component",
+      "name": "按名称读写",
+      "technology": "Python",
+      "description": "名称换成编号，建、改、发布看板；存好以后每张图取一次数。",
       "at": [
         -1.4,
-        5.1
-      ],
-      "description": "/ops/v1：企业创建（什么都不准备）、删除（按顺序分批删本企业的行）；平台提供的连接：登记、撤销，验另一把密钥；系统参数（atlas_appconfig）、系统任务（atlas_jobs）。"
+        2.5
+      ]
     },
     {
       "id": "dashboards",
       "kind": "component",
       "name": "看板",
       "technology": "SQLAlchemy 异步",
+      "description": "看板和它的图表、筛选器；把看板筛选绑定到每张图；导出数据；内置看板「主机与容器」随版本更新。",
       "at": [
         0.7,
         2.5
-      ],
-      "description": "看板和它的图表、筛选器（一张图只属于一个看板）：草稿 / 发布、排版样式、复制、收藏；把看板筛选绑定到每张图；导出数据；回答「哪些图用到了它」。部署命令装进来的预置看板不能改。"
+      ]
     },
     {
       "id": "access",
       "kind": "component",
       "name": "身份与权限",
-      "technology": "FastAPI 依赖 + httpx",
+      "technology": "FastAPI 依赖 + atlas_ucclient",
+      "description": "认人；有没有「报表配置」「平台报表配置」；能看哪些私有数据集。平台的角色再核对一次是不是平台企业。",
       "at": [
         2.8,
         2.5
-      ],
-      "description": "企业经授权快照核对后进入作用域；认人（按 X-Auth-Uid 判）；角色「报表管理员」；公开数据集本地判，私有的看「报表数据集」数据权限；登记、注销私有数据集。"
+      ]
     },
     {
       "id": "query",
       "kind": "component",
       "name": "取数",
       "technology": "Python + Redis",
+      "description": "先查数据集的权限，再看缓存；把图上选的维度、指标、时间套在数据集的查询外面，按来源取数。",
       "at": [
         0,
         3.8
-      ],
-      "description": "结构化查询 → SQL：核对字段、合并条件、按库类型出写法、筛选值走参数；指标库生成 PromQL，按时间范围自动定一格多宽；按企业 + 数据集版本 + 定义 + 筛选缓存 5 分钟（指标库的 15 秒），同一查询合并；指标卡对比。"
+      ]
     },
     {
       "id": "datasets",
       "kind": "component",
       "name": "数据集",
-      "technology": "SQLAlchemy 异步 + atlas_jobs",
+      "technology": "SQLAlchemy 异步",
+      "description": "一句查询 + 字段 + 指标 + 公开或私有。来源建好以后不能换。改它要三样都有：角色、看得到它、用到的每张视图的权限。",
       "at": [
         1.4,
         3.8
+      ]
+    },
+    {
+      "id": "sources",
+      "kind": "component",
+      "name": "三种来源",
+      "technology": "Python",
+      "description": "数据视图、自有数据源、监控指标合成一个读法：给一句查询，拿回列和行。",
+      "at": [
+        0.7,
+        5.05
+      ]
+    },
+    {
+      "id": "dv",
+      "kind": "component",
+      "name": "查询组件",
+      "technology": "Python + SQL 解析器",
+      "description": "共享库 atlas_dataviews，和监控告警是同一份代码：解析、查权限、换视图、复核、执行。",
+      "at": [
+        -0.35,
+        6.35
       ],
-      "description": "表（或几句 PromQL）+ 字段（时间 / 维度 / 数值）+ 指标（函数 + 字段的表达式，解析成语法树）+ 公开 / 私有；记表结构快照，定时、打开时、取数报错时核对。"
+      "tag": "共享库",
+      "color": "#5b6770"
     },
     {
       "id": "conns",
       "kind": "component",
-      "name": "数据源",
+      "name": "自有数据源",
       "technology": "asyncpg / aiomysql + atlas_kmsclient",
+      "description": "登记企业自己的库：检查地址、版本、账号能不能写；只读查询；每类库的写法。",
       "at": [
-        0.7,
-        5.1
-      ],
-      "description": "两种连接：平台登记的，企业只能用；企业添加的，先测试（地址检查、版本、能读的表、账号能不能写）、读表结构、每类库的方言，指标库发 PromQL；只读执行：企业填的地址连前查 IP，超时、同时查询槽位、多取一行。"
+        1.75,
+        6.35
+      ]
     },
     {
       "id": "cache",
@@ -175,68 +177,101 @@
       "shape": "database",
       "name": "报表缓存",
       "technology": "Redis",
+      "description": "取数结果、查询合并的锁、同时几条。键都带企业。",
       "at": [
-        2.8,
-        6.4
+        -1.7,
+        7.65
+      ]
+    },
+    {
+      "id": "mcpgw",
+      "kind": "system",
+      "name": "MCP 网关",
+      "description": "把报表平台的名称接口登记成七个工具给智能体用：找数据集、试取数，建、改、发布看板。只用现成的数据集，不写 SQL。",
+      "at": [
+        -3.5,
+        1.2
       ],
-      "description": "取数结果（5 分钟）、查询合并的锁、每个数据源的同时查询槽位、表结构。键都带企业。"
+      "color": "#5b6770"
+    },
+    {
+      "id": "wh",
+      "kind": "system",
+      "name": "数据平台（分析库）",
+      "description": "发布数据视图。企业视图所有企业共用，每行带企业编号；平台视图是各企业的合计。用报表只读账号读，企业在页面上看不到地址。",
+      "at": [
+        -3.5,
+        6.35
+      ],
+      "color": "#0b7285"
+    },
+    {
+      "id": "ops",
+      "kind": "system",
+      "name": "运营中心",
+      "description": "管平台本身的独立系统：开通、关闭企业；改系统参数。",
+      "at": [
+        4.5,
+        1.2
+      ],
+      "color": "#8a6d00"
     },
     {
       "id": "uc",
       "kind": "system",
       "name": "用户中心",
-      "color": "#bf101d",
-      "description": "授权快照（所属企业、角色、「报表数据集」数据权限）；私有数据集登记为数据对象。",
+      "description": "企业、角色「报表配置」「平台报表配置」；这个人能用哪些数据视图、能看哪些私有数据集；私有数据集登记在这里。",
       "at": [
-        5.6,
+        4.5,
         2.5
-      ]
+      ],
+      "color": "#bf101d"
     },
     {
       "id": "kms",
       "kind": "system",
       "name": "密钥管理服务（KMS）",
-      "color": "#8411bd",
-      "description": "加密、解密数据源的密码。",
+      "description": "替各应用加密、解密要取回原文的机密；本系统用它保管自有数据源的密码。",
       "at": [
-        5.6,
-        4.15
-      ]
+        4.5,
+        5.35
+      ],
+      "color": "#8411bd"
     },
     {
-      "id": "dw",
+      "id": "own",
       "kind": "system",
-      "name": "数据源",
-      "color": "#6d4c41",
-      "description": "平台的 StarRocks 发布库，或企业的 PostgreSQL、Doris、StarRocks，都用只读账号；指标库 Prometheus 只用查询接口。",
+      "name": "自有数据源的库",
+      "description": "企业自己登记的库：PostgreSQL、Doris、StarRocks、Prometheus。里面只有自己的数，不用加企业条件。不许填平台内网的地址。",
       "at": [
-        5.6,
-        5.45
-      ]
+        4.5,
+        6.6
+      ],
+      "color": "#6d4c41"
     },
     {
-      "id": "dp",
+      "id": "prom",
       "kind": "system",
-      "name": "数据平台",
-      "color": "#0b7285",
-      "description": "开通企业时登记这个企业的只读连接，关闭时撤销。",
+      "name": "可观测性平台",
+      "description": "平台的服务和机器的运行数据，没有企业之分，只有平台企业能用。",
       "at": [
-        -3.0,
-        5.8
-      ]
+        4.5,
+        3.95
+      ],
+      "color": "#5b6770"
     }
   ],
   "relationships": [
     {
       "from": "web",
       "to": "queryapi",
-      "description": "每张图取数；预览、试算",
+      "description": "每张图取数",
       "technology": "JSON/HTTPS"
     },
     {
       "from": "web",
       "to": "adminapi",
-      "description": "增删改；导出数据",
+      "description": "增删改；试跑；列出数据视图",
       "technology": "JSON/HTTPS"
     },
     {
@@ -254,25 +289,24 @@
       "from": "outline",
       "to": "dashboards",
       "description": "存草稿、发布",
-      "labelAt": 0.5
+      "labelAt": 0.4
     },
     {
       "from": "outline",
       "to": "query",
-      "description": "试取数、核对筛选值",
-      "labelAt": 0.45
+      "description": "试取数"
     },
     {
       "from": "ops",
       "to": "opsapi",
-      "description": "创建、删除企业；系统参数",
+      "description": "关闭企业；系统参数",
       "technology": "JSON/HTTP（签名）"
     },
     {
       "from": "queryapi",
       "to": "dashboards",
-      "description": "取图表定义、绑定看板筛选",
-      "labelAt": 0.45
+      "description": "取图表定义、绑定筛选",
+      "labelAt": 0.5
     },
     {
       "from": "queryapi",
@@ -283,13 +317,13 @@
     {
       "from": "adminapi",
       "to": "access",
-      "description": "认人、判报表管理员"
+      "description": "认人、判角色"
     },
     {
       "from": "adminapi",
       "to": "dashboards",
-      "description": "看板、图表、筛选器",
-      "labelAt": 0.4
+      "description": "看板、图表",
+      "labelAt": 0.5
     },
     {
       "from": "adminapi",
@@ -298,71 +332,59 @@
       "labelAt": 0.3
     },
     {
-      "from": "adminapi",
-      "to": "conns",
-      "description": "添加、测试、看表",
-      "labelAt": 0.82
-    },
-    {
-      "from": "dashboards",
-      "to": "query",
-      "description": "导出：逐张图取数",
-      "labelAt": 0.5
-    },
-    {
-      "from": "dashboards",
-      "to": "datasets",
-      "description": "数据集有哪些字段",
-      "labelAt": 0.5
-    },
-    {
       "from": "query",
       "to": "access",
       "description": "能看这个数据集吗",
-      "labelAt": 0.62
+      "labelAt": 0.68
     },
     {
       "from": "query",
       "to": "datasets",
-      "description": "取定义、核对字段",
-      "labelAt": 0.5
+      "description": "取查询和指标"
     },
     {
       "from": "query",
+      "to": "sources",
+      "description": "套好的整条查询"
+    },
+    {
+      "from": "datasets",
+      "to": "sources",
+      "description": "检查查询、列出字段"
+    },
+    {
+      "from": "sources",
+      "to": "dv",
+      "description": "来源是数据视图"
+    },
+    {
+      "from": "sources",
       "to": "conns",
-      "description": "方言；只读执行",
-      "labelAt": 0.5
+      "description": "来源是自有数据源"
+    },
+    {
+      "from": "sources",
+      "to": "prom",
+      "description": "来源是监控指标",
+      "technology": "PromQL/HTTP",
+      "labelAt": 0.6
     },
     {
       "from": "query",
       "to": "cache",
       "description": "结果缓存、查询合并",
-      "technology": "Redis",
-      "labelAt": 0.7
+      "technology": "Redis"
     },
     {
-      "from": "datasets",
-      "to": "access",
-      "description": "登记、注销私有数据集",
-      "labelAt": 0.5
-    },
-    {
-      "from": "datasets",
-      "to": "conns",
-      "description": "读表结构",
-      "labelAt": 0.5
-    },
-    {
-      "from": "conns",
-      "to": "cache",
-      "description": "并发槽位、表结构",
-      "technology": "Redis",
-      "labelAt": 0.5
+      "from": "dv",
+      "to": "wh",
+      "description": "读视图目录、只读查询",
+      "technology": "MySQL 协议（报表只读账号）"
     },
     {
       "from": "access",
       "to": "uc",
-      "description": "授权快照（核对企业，缓存 30 秒）；登记、注销私有数据集",
+      "description": "角色、视图和数据集的权限",
       "technology": "JSON/HTTP（开放接口）"
     },
     {
@@ -370,25 +392,14 @@
       "to": "kms",
       "description": "加密、解密密码",
       "technology": "JSON/HTTP",
-      "labelAt": 0.75
+      "labelAt": 0.6
     },
     {
       "from": "conns",
-      "to": "dw",
-      "description": "只读查询、读表结构；用检查过的 IP 连",
+      "to": "own",
+      "description": "只读查询",
       "technology": "PostgreSQL / MySQL 协议、HTTP",
-      "labelAt": 0.72
-    },
-    {
-      "from": "dp",
-      "to": "opsapi",
-      "description": "登记、撤销平台提供的连接",
-      "technology": "JSON/HTTP（签名）"
-    },
-    {
-      "from": "opsapi",
-      "to": "conns",
-      "description": "登记、撤销平台提供的连接"
+      "labelAt": 0.6
     }
   ]
 }

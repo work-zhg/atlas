@@ -7,12 +7,12 @@ from typing import Any
 from uuid import UUID
 
 import sqlalchemy as sa
-from sqlalchemy import event, or_
+from sqlalchemy import and_, event, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import ORMExecuteState, Session, with_loader_criteria
 from sqlalchemy.sql import visitors
 
-from ..db.models import AuditEvent, Base, Role, TenantOwned
+from ..db.models import AuditEvent, Base, Role, Tenant, TenantOwned
 
 __all__ = [
     "MissingTenant",
@@ -110,7 +110,18 @@ def _condition(table: Any, name: str, scope: Any) -> Any:
     col = table.c.tenant_uuid
     if name != Role.__tablename__:
         return col == scope
-    return col.is_(None) if scope == _CATALOG else or_(col.is_(None), col == scope)
+    if scope == _CATALOG:
+        return col.is_(None)
+    return _role_seen_by(table.c, scope)
+
+
+def _role_seen_by(role: Any, tenant_uuid: UUID) -> Any:
+    tenant = Tenant.table()
+    is_system = sa.exists().where(tenant.c.uuid == tenant_uuid, tenant.c.is_system.is_(True))
+    return and_(
+        or_(role.tenant_uuid.is_(None), role.tenant_uuid == tenant_uuid),
+        or_(role.system_only.is_(False), is_system),
+    )
 
 
 def _tenant_from(fc: Any, names: frozenset[str]) -> tuple[Any, str] | None:
@@ -201,13 +212,7 @@ def _filter_by_tenant(state: ORMExecuteState) -> None:
             with_loader_criteria(Role, lambda cls: cls.tenant_uuid.is_(None), include_aliases=True)
         ]
     else:
-        options = [
-            with_loader_criteria(
-                Role,
-                lambda cls: or_(cls.tenant_uuid.is_(None), cls.tenant_uuid == scope),
-                include_aliases=True,
-            )
-        ]
+        options = [with_loader_criteria(Role, _role_seen_by(Role, scope), include_aliases=True)]
         options.append(
             with_loader_criteria(
                 TenantOwned, lambda cls: cls.tenant_uuid == scope, include_aliases=True

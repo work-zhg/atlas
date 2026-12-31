@@ -1,19 +1,19 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date
 from decimal import Decimal
 from typing import Protocol
 from uuid import UUID
 
-from .model import LoadStatus, ReaderLimits, Slice, Staging, TableSpec, ViewSpec, Zone
+from .model import LoadStatus, Slice, Staging, TableSpec, ViewSpec, Zone
 
 __all__ = [
     "Warehouse",
     "WarehouseLoads",
-    "WarehouseOutlets",
     "WarehousePartitions",
     "WarehouseTables",
+    "WarehouseViews",
 ]
 
 
@@ -40,6 +40,8 @@ class WarehousePartitions(Protocol):
 
     async def total(self, piece: Slice, column: str) -> Decimal: ...
 
+    async def totals(self, piece: Slice, column: str, by: str) -> dict[str, Decimal]: ...
+
     async def missing(self, piece: Slice, columns: Sequence[str]) -> int: ...
 
     async def duplicates(self, piece: Slice, key: Sequence[str]) -> int: ...
@@ -59,21 +61,25 @@ class WarehouseLoads(Protocol):
     async def kill(self, zone: Zone, label: str) -> None: ...
 
 
-class WarehouseOutlets(Protocol):
+class WarehouseViews(Protocol):
     async def create_database(self, database: str) -> None: ...
 
     async def drop_database(self, database: str) -> None: ...
 
     async def replace_views(self, database: str, views: Sequence[ViewSpec]) -> None: ...
 
-    async def upsert_reader(
-        self, account: str, password: str, database: str, limits: ReaderLimits
-    ) -> None: ...
+    async def view_rows(
+        self, database: str, view: str, columns: Sequence[str]
+    ) -> list[tuple[object, ...]]: ...
 
     async def drop_reader(self, account: str) -> None: ...
+
+    async def absorb(
+        self, table: TableSpec, tenant_uuid: UUID, identity: Mapping[str, str], label: str
+    ) -> None: ...
 
     async def delete_tenant_rows(self, table: TableSpec, tenant_uuid: UUID) -> None: ...
 
 
-class Warehouse(WarehouseTables, WarehousePartitions, WarehouseLoads, WarehouseOutlets, Protocol):
+class Warehouse(WarehouseTables, WarehousePartitions, WarehouseLoads, WarehouseViews, Protocol):
     async def aclose(self) -> None: ...

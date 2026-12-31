@@ -47,5 +47,5 @@ database_url: "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_monitoring"
 # 发邮件用的口令；不要口令的邮件服务器不配
 # smtp_password:
 
-# 按企业登记数据进来的系统：系统编码 → 它签名用的密钥。现在只有数据平台。空 = 没有业务告警
-# provider_keys: {}
+# 数据视图的只读账号（告警用的那一个）的口令。空 = 没有分析库，只能用监控指标建规则
+# view_password:

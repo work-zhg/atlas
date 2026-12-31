@@ -80,11 +80,12 @@ spec:
             - {name: data, mountPath: /data}
       volumes:
         - name: config
-          # 合成一个目录：以后两份规则各自更新，互不影响
+          # 合成一个目录：配置随部署更新，规则由监控告警服务更新，互不影响
           projected:
             sources:
               - configMap: {name: atlas-prometheus}
-              - configMap: {name: atlas-base-rules, items: [{key: base-rules.yaml, path: rules/base/base-rules.yaml}]}
+              # 上一版的内置规则，新装的没有（见 prometheus.yaml 的 rule_files）
+              - configMap: {name: atlas-base-rules, optional: true, items: [{key: base-rules.yaml, path: rules/base/base-rules.yaml}]}
               # 刚装好时里面还没有 business.yaml
               - configMap: {name: atlas-business-rules, optional: true, items: [{key: business.yaml, path: rules/business/business.yaml}]}
         - {name: data, persistentVolumeClaim: {claimName: atlas-prometheus}}

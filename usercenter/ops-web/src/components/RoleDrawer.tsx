@@ -3,7 +3,7 @@
 import { uc } from "@atlas/ops-ui";
 import { ErrorBox, FormDrawer } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Checkbox, Form, Input, Skeleton, Tabs } from "antd";
+import { Checkbox, Form, Input, Skeleton, Switch, Tabs } from "antd";
 import { useState } from "react";
 
 import { t } from "@/i18n";
@@ -15,6 +15,7 @@ interface RoleForm {
   name: string;
   description?: string | null;
   translations?: RoleInfo["translations"];
+  system_only: boolean;
   operation_ids: string[];
   menu_ids: string[];
 }
@@ -42,7 +43,12 @@ export function RoleDrawer({ appId, role, editable, hint, onClose }: { appId: st
     setBusy(true);
     const ok = await act(
       async () => {
-        await uc.patch(`/roles/${role.id}`, { name: v.name, description: v.description, translations: v.translations });
+        await uc.patch(`/roles/${role.id}`, {
+          name: v.name,
+          description: v.description,
+          translations: v.translations,
+          system_only: v.system_only,
+        });
         await uc.put(`/roles/${role.id}/operations`, { ids: v.operation_ids });
         await uc.put(`/roles/${role.id}/menus`, { ids: v.menu_ids });
       },
@@ -75,6 +81,7 @@ export function RoleDrawer({ appId, role, editable, hint, onClose }: { appId: st
             name,
             description,
             translations,
+            system_only: role.system_only,
             operation_ids: detail.data.operation_ids,
             menu_ids: detail.data.menu_ids,
           }}
@@ -96,6 +103,9 @@ export function RoleDrawer({ appId, role, editable, hint, onClose }: { appId: st
           </div>
           <Form.Item label={t("field.code")}>
             <Input className="ops-mono" disabled value={role.code} />
+          </Form.Item>
+          <Form.Item name="system_only" label={t("role.systemOnly")} tooltip={t("role.systemOnlyHint")} valuePropName="checked">
+            <Switch />
           </Form.Item>
           <Tabs
             items={[

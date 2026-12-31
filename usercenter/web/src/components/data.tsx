@@ -3,6 +3,7 @@
 import { DataTable, errorText, Icon, PAGE_SIZE, RowActions, SearchInput, useDebounced, usePaging } from "@atlas/ui";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Drawer, Modal, Radio, Select, Space, Tag } from "antd";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 
 import { t } from "@/i18n";
@@ -18,16 +19,17 @@ const srcText = (s: GrantSource) =>
   });
 const LEVEL_OPTS = (["READ", "WRITE", "OWNER"] as const).map((l) => ({ value: l, label: LEVEL[l].label }));
 
-export function DataList() {
-  const [code, setCode] = useState<string>();
-  const [typed, setTyped] = useState("");
+export function DataList({ all }: { all: boolean }) {
+  const asked = useSearchParams();
+  const [code, setCode] = useState(asked.get("type") ?? undefined);
+  const [typed, setTyped] = useState(asked.get("q") ?? "");
   const q = useDebounced(typed.trim(), 300);
   const { page, pagination } = usePaging(`${code} ${q}`);
   const [open, setOpen] = useState<string>();
   const types = useQuery({ queryKey: ["data-types"], queryFn: () => api.get("/data-types") });
   const list = useQuery({
-    queryKey: ["data", "all", code, q, page],
-    queryFn: () => api.get("/data", { scope: "all", data_code: code, q, page, size: PAGE_SIZE }),
+    queryKey: ["data", all, code, q, page],
+    queryFn: () => api.get("/data", { scope: all ? "all" : "mine", data_code: code, q, page, size: PAGE_SIZE }),
   });
   return (
     <>

@@ -14,8 +14,8 @@ SH = ZoneInfo("Asia/Shanghai")
 PROM = {"name": "机房监控", "kind": "prometheus", "host": "prom.test", "port": 9090}
 MEMORY = {
     "name": "内存使用率",
-    "data_type": "percent",
     "expr": "container_memory_ratio",
+    "unit": "",
     "rollup": "max",
 }
 
@@ -30,27 +30,27 @@ async def add_conn(env: Env, **over: Any) -> dict[str, Any]:
     return r.json()["connection"]
 
 
-async def add_dataset(env: Env, prom: FakePrometheus, **over: Any) -> dict[str, Any]:
+def draft(conn: str, *metrics: dict[str, Any], **over: Any) -> dict[str, Any]:
+    return {
+        "name": "容器",
+        "visibility": "public",
+        "origin": "own",
+        "conn_uuid": conn,
+        "metrics": list(metrics or (MEMORY,)),
+        **over,
+    }
+
+
+async def add_dataset(env: Env, prom: FakePrometheus, *metrics: dict[str, Any]) -> dict[str, Any]:
     if not prom.lines:
         prom.lines = [
             ({"__name__": "x", "service": "report", "pod": "report-1"}, const(0.4)),
             ({"service": "agent", "pod": "agent-1"}, const(0.9)),
         ]
-    conn = await add_conn(env)
-    r = await env.http.post(
-        "/v1/datasets/promql",
-        json={
-            "conn_uuid": conn["conn_uuid"],
-            "name": "容器",
-            "visibility": "public",
-            "metric": MEMORY,
-            **over,
-        },
-        headers=env.as_(env.lina),
-    )
-    assert r.status_code == 201, r.text
+    body = draft((await add_conn(env))["conn_uuid"], *metrics)
+    ds = await env.call(env.lina, "POST", "/datasets", body, status=201)
     prom.asked.clear()
-    return r.json()
+    return ds
 
 
 async def run(env: Env, ds: dict[str, Any], **query: Any) -> dict[str, Any]:
@@ -111,22 +111,23 @@ async def test_sql_kinds_still_need_database_and_account(env: Env) -> None:
     assert r.status_code == 422
 
 
-async def test_metrics_store_has_no_tables(env: Env) -> None:
-    headers = env.as_(env.lina)
-    prom_conn, sql_conn = await add_conn(env), await env.add_dw()
-    r = await env.http.get(f"/v1/connections/{prom_conn['conn_uuid']}/tables", headers=headers)
-    assert r.json()["code"] == "CONNECTION_KIND_MISMATCH"
-    r = await env.http.post(
-        f"/v1/connections/{sql_conn['conn_uuid']}/promql", json={"expr": "up"}, headers=headers
-    )
-    assert r.json()["code"] == "CONNECTION_KIND_MISMATCH"
+async def test_each_kind_of_source_lists_what_it_has(env: Env) -> None:
+    prom_conn, sql_conn = (await add_conn(env))["conn_uuid"], (await env.add_dw())["conn_uuid"]
+    for path in (f"/connections/{prom_conn}/tables", f"/connections/{sql_conn}/metrics"):
+        out = await env.call(env.lina, "GET", path, status=422)
+        assert out["code"] == "CONNECTION_KIND_MISMATCH"
+    found = await env.call(env.lina, "GET", f"/connections/{prom_conn}/metrics", q="memory")
+    assert found == {
+        "data": [{"name": "node_memory_MemTotal_bytes", "type": "gauge", "help": "Memory"}],
+        "total": 1,
+    }
 
 
 async def test_dataset_fields_are_labels(env: Env, prom: FakePrometheus) -> None:
     ds = await add_dataset(env, prom)
-    assert (ds["source"], ds["table"], ds["time_grain"]) == ("promql", "", "minute")
-    fields = [(f["code"], f["label"], f["kind"]) for f in ds["fields"]]
-    assert fields == [
+    assert (ds["origin"], ds["promql"], ds["query"]) == ("own", True, "")
+    assert (ds["time_grain"], ds["source_names"]) == ("minute", ["机房监控"])
+    assert [(f["code"], f["label"], f["kind"]) for f in ds["fields"]] == [
         ("__time__", "时间", "time"),
         ("pod", "pod", "dimension"),
         ("service", "service", "dimension"),
@@ -135,86 +136,70 @@ async def test_dataset_fields_are_labels(env: Env, prom: FakePrometheus) -> None
     assert (m["expr"], m["rollup"]) == ("container_memory_ratio", "max")
 
 
-async def test_new_labels_join_and_removed_ones_stay_out(env: Env, prom: FakePrometheus) -> None:
+async def test_new_labels_join_and_old_ones_stay(env: Env, prom: FakePrometheus) -> None:
     ds = await add_dataset(env, prom)
-    url, headers = f"/v1/datasets/{ds['dataset_uuid']}", env.as_(env.lina)
-    r = await env.http.delete(f"{url}/fields/pod?version={ds['version']}", headers=headers)
-    ds = r.json()
-    prom.lines = [({"service": "agent", "pod": "agent-1", "node": "n1"}, const(1))]
-    body = {**MEMORY, "name": "CPU", "version": ds["version"]}
-    ds = (await env.http.post(f"{url}/metrics", json=body, headers=headers)).json()
-    assert [f["code"] for f in ds["fields"]] == ["__time__", "service", "node"]
-    assert ds["schema"]["ignored"] == ["pod"]
-    r = await env.http.post(
-        f"{url}/columns/pod/accept", json={"version": ds["version"]}, headers=headers
-    )
-    assert [f["code"] for f in r.json()["fields"]] == ["__time__", "service", "node", "pod"]
+    prom.lines = [({"service": "agent", "node": "n1"}, const(1))]
+    (kept,) = ds["metrics"]
+    known = {k: kept[k] for k in ("metric_uuid", "name", "expr", "unit", "rollup")}
+    out = await env.change(ds, env.lina, metrics=[known, {**MEMORY, "name": "CPU"}])
+    assert [f["code"] for f in out["fields"]] == ["__time__", "pod", "service", "node"]
+    assert out["metrics"][0]["metric_uuid"] == kept["metric_uuid"]
+
+
+async def test_trying_a_query_shows_what_it_finds(env: Env, prom: FakePrometheus) -> None:
+    prom.lines = [({"service": f"s{i:03}"}, const(i)) for i in range(120)]
+    conn = (await add_conn(env))["conn_uuid"]
+    body = {"origin": "own", "conn_uuid": conn, "query": "up"}
+    out = await env.call(env.lina, "POST", "/datasets/run", body)
+    assert [(c["name"], c["type"]) for c in out["columns"]] == [
+        ("service", "text"),
+        ("value", "number"),
+    ]
+    assert (len(out["rows"]), out["more"]) == (100, True)
+    prom.error = (400, "bad_data", 'invalid parameter "query": 1:5: parse error: unclosed (')
+    out = await env.call(env.lina, "POST", "/datasets/run", body, status=422)
+    assert (out["code"], "unclosed (" in out["message"]) == ("SQL_REFUSED", True)
+    out = await env.call(env.lina, "POST", "/datasets/run", {**body, "query": " "}, status=422)
+    assert out["message"] == "请填写 PromQL"
+
+
+async def test_measuring_says_how_many_objects(env: Env, prom: FakePrometheus) -> None:
+    prom.lines = [
+        ({"service": "a", "__metric__": "0"}, const(3)),
+        ({"service": "b", "__metric__": "0"}, const(4)),
+        ({"__metric__": "1"}, const(7)),
+    ]
+    conn = (await add_conn(env))["conn_uuid"]
+    body = draft(conn, MEMORY, {**MEMORY, "name": "合计"}, {**MEMORY, "expr": " "})
+    many, one, empty = await env.call(env.lina, "POST", "/datasets/measure", body)
+    assert (many["objects"], many["value"]) == (2, None)
+    assert (one["objects"], one["value"]) == (1, 7)
+    assert empty["error"] == "请填写 PromQL"
 
 
 @pytest.mark.parametrize(
-    ("change", "code"),
+    ("metrics", "code", "said"),
     [
-        ({"expr": "sum("}, "EXPR_INVALID"),
-        ({"rollup": None}, "ROLLUP_REQUIRED"),
-        ({"expr": "   "}, "EXPR_INVALID"),
+        ([], "METRIC_REQUIRED", "至少需要一个指标"),
+        ([{**MEMORY, "expr": "  "}], "EXPR_INVALID", "指标「内存使用率」：请填写 PromQL"),
+        ([{**MEMORY, "expr": "sum("}], "EXPR_INVALID", "PromQL 错误：1:5: parse error"),
     ],
 )
 async def test_bad_metric_is_refused(
-    env: Env, prom: FakePrometheus, change: dict[str, Any], code: str
+    env: Env, prom: FakePrometheus, metrics: list[dict[str, Any]], code: str, said: str
 ) -> None:
-    ds = await add_dataset(env, prom)
-    if change.get("expr") == "sum(":
-        prom.error = (
-            400,
-            "bad_data",
-            'invalid parameter "query": 1:5: parse error: unclosed left parenthesis',
-        )
-    body = {**MEMORY, "name": "另一个", **change, "version": ds["version"]}
-    r = await env.http.post(
-        f"/v1/datasets/{ds['dataset_uuid']}/metrics", json=body, headers=env.as_(env.lina)
-    )
-    assert (r.status_code, r.json()["code"]) == (422, code)
-    if prom.error:
-        assert r.json()["message"] == "PromQL 错误：1:5: parse error: unclosed left parenthesis"
+    conn = (await add_conn(env))["conn_uuid"]
+    prom.error = (400, "bad_data", 'invalid parameter "query": 1:5: parse error: unclosed (')
+    body = draft(conn, metrics=metrics)
+    out = await env.call(env.lina, "POST", "/datasets", body, status=422)
+    assert (out["code"], said in out["message"]) == (code, True), out
 
 
 async def test_scalar_result_is_refused(env: Env, prom: FakePrometheus) -> None:
-    conn = await add_conn(env)
+    conn = (await add_conn(env))["conn_uuid"]
     prom.scalar = True
-    r = await env.http.post(
-        f"/v1/connections/{conn['conn_uuid']}/promql",
-        json={"expr": "1"},
-        headers=env.as_(env.lina),
-    )
-    assert r.json()["code"] == "EXPR_INVALID"
-
-
-async def test_field_kind_and_time_are_fixed(env: Env, prom: FakePrometheus) -> None:
-    ds = await add_dataset(env, prom)
-    url, headers = f"/v1/datasets/{ds['dataset_uuid']}", env.as_(env.lina)
-    base = {
-        "name": "容器",
-        "time_field": "__time__",
-        "time_grain": "minute",
-        "version": ds["version"],
-    }
-    field = {"code": "service", "label": "服务", "kind": "number"}
-    r = await env.http.put(url, json={**base, "fields": [field]}, headers=headers)
-    assert r.json()["code"] == "FIELD_KIND_FIXED"
-    r = await env.http.put(url, json={**base, "time_field": None}, headers=headers)
-    assert r.json()["code"] == "BAD_TIME_FIELD"
-    r = await env.http.delete(f"{url}/fields/__time__?version={ds['version']}", headers=headers)
-    assert r.json()["code"] == "BAD_TIME_FIELD"
-    field["kind"] = "dimension"
-    r = await env.http.put(url, json={**base, "fields": [field]}, headers=headers)
-    assert r.status_code == 200, r.text
-
-
-async def test_schema_check_skips_metrics_datasets(env: Env, prom: FakePrometheus) -> None:
-    ds = await add_dataset(env, prom)
-    url = f"/v1/datasets/{ds['dataset_uuid']}"
-    r = await env.http.post(f"{url}/check", headers=env.as_(env.lina))
-    assert (r.json()["checked"], r.json()["drifted"]) == (False, False)
+    out = await env.call(env.lina, "POST", "/datasets", draft(conn), status=422)
+    assert (out["code"], "带标签的序列" in out["message"]) == ("EXPR_INVALID", True)
 
 
 async def test_line_over_the_last_hour(env: Env, prom: FakePrometheus) -> None:
@@ -288,18 +273,9 @@ async def test_current_values_sorted(env: Env, prom: FakePrometheus) -> None:
 
 
 async def test_metrics_share_one_request(env: Env, prom: FakePrometheus) -> None:
-    ds = await add_dataset(env, prom)
-    body = {
-        "name": "用量",
-        "data_type": "bytes",
-        "expr": "used  # 注释",
-        "rollup": "sum",
-        "version": ds["version"],
-    }
-    r = await env.http.post(
-        f"/v1/datasets/{ds['dataset_uuid']}/metrics", json=body, headers=env.as_(env.lina)
-    )
-    ds = r.json()
+    used = {"name": "用量", "expr": "used  # 注释", "unit": "字节", "rollup": "sum"}
+    ds = await add_dataset(env, prom, MEMORY, used)
+    assert [m["data_type"] for m in ds["metrics"]] == ["decimal", "bytes"]
     prom.asked.clear()
     prom.lines = [
         ({"service": "a", "__metric__": "0"}, const(0.5)),
@@ -363,26 +339,17 @@ async def test_query_rules(env: Env, prom: FakePrometheus) -> None:
     assert out["failure"]["code"] == "BAD_QUERY"
 
 
-async def test_values_preview_and_trial(env: Env, prom: FakePrometheus) -> None:
+async def test_values_and_current_rows(env: Env, prom: FakePrometheus) -> None:
     ds = await add_dataset(env, prom)
-    headers, uid = env.as_(env.lina), ds["dataset_uuid"]
-    r = await env.http.post(
-        "/v1/query/values", json={"dataset": uid, "field": "service"}, headers=headers
-    )
-    assert r.json()["values"] == ["agent", "report"]
+    body = {"dataset": ds["dataset_uuid"], "field": "service"}
+    out = await env.call(env.lina, "POST", "/query/values", body)
+    assert out["values"] == ["agent", "report"]
     assert "[1d:30m]" in prom.asked[-1].promql
-
-    r = await env.http.post("/v1/query/preview", json={"dataset": uid}, headers=headers)
-    assert [c["key"] for c in r.json()["columns"]] == ["pod", "service", "内存使用率"]
-    assert r.json()["rows"] == [["agent-1", "agent", 0.9], ["report-1", "report", 0.4]]
-
-    trial = {"dataset": uid, "expr": "up", "rollup": "avg", "by": "service"}
-    r = await env.http.post("/v1/query/trial", json=trial, headers=headers)
-    assert (r.json()["suggested_type"], r.json()["groups"][0]) == ("percent", ["agent", 0.9])
-    assert "avg by (service)" in prom.asked[-1].promql
-    prom.error = (400, "bad_data", "1:1: parse error")
-    r = await env.http.post("/v1/query/trial", json=trial, headers=headers)
-    assert (r.json()["ok"], r.json()["error"]) == (False, "指标计算失败：1:1: parse error")
+    out = await env.call(env.lina, "GET", f"/datasets/{ds['dataset_uuid']}/rows")
+    assert [(x["object"], x["metric"], x["value"]) for x in out["current"]] == [
+        ("agent-1 · agent", "内存使用率", 0.9),
+        ("report-1 · report", "内存使用率", 0.4),
+    ]
 
 
 async def test_board_time_filter(env: Env, prom: FakePrometheus) -> None:

@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：数据平台 - 关闭一个企业",
-  "description": "先让人读不到，再慢慢删数据。业务系统那边可能还没删干净，所以要留一份「已关闭名单」，以后同步遇到它的行直接丢掉。整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
+  "description": "企业在用户中心停用以后，它的人已经进不来、查不了；这里删数据。业务系统那边可能还没删干净，所以要留一份「已关闭名单」，以后同步遇到它的行直接丢掉。整体设计见 design-dataplatform.html，方案见 data-views-design.html",
   "boundaries": [
     {
       "id": "dp",
@@ -67,7 +67,7 @@
     {
       "id": "out",
       "kind": "component",
-      "name": "企业发布库",
+      "name": "数据视图",
       "technology": "Python",
       "in": "srv"
     },
@@ -76,14 +76,6 @@
       "kind": "container",
       "name": "元数据库",
       "technology": "PostgreSQL",
-      "in": "dp",
-      "shape": "database"
-    },
-    {
-      "id": "mart",
-      "kind": "container",
-      "name": "企业发布库",
-      "technology": "StarRocks",
       "in": "dp",
       "shape": "database"
     },
@@ -102,18 +94,6 @@
       "technology": "StarRocks",
       "in": "dp",
       "shape": "database"
-    },
-    {
-      "id": "report",
-      "kind": "system",
-      "name": "报表平台",
-      "color": "#6d4c41"
-    },
-    {
-      "id": "mon",
-      "kind": "system",
-      "name": "监控告警平台",
-      "color": "#0b7285"
     }
   ],
   "messages": [
@@ -121,7 +101,10 @@
       "from": "ops",
       "to": "api",
       "description": "删除企业「北辰制造」",
-      "technology": "JSON/HTTP（签名）"
+      "technology": "JSON/HTTP（签名）",
+      "details": {
+        "note": "它在监控告警、报表平台里的规则、看板，由那两个系统在自己的「删除」里删。"
+      }
     },
     {
       "from": "api",
@@ -130,72 +113,60 @@
     },
     {
       "from": "out",
-      "to": "report",
-      "description": "撤销它的连接",
-      "technology": "JSON/HTTP（签名）",
-      "details": {
-        "note": "报表平台清掉密码、标成已撤销。数据平台排在报表平台前面删，所以这时它的数据集还在，稍后随报表平台自己的删除一起清掉。"
-      }
-    },
-    {
-      "from": "out",
-      "to": "mon",
-      "description": "收回它的告警账号",
-      "technology": "JSON/HTTP（签名）",
-      "details": {
-        "note": "规则、告警记录由监控告警在自己的「关闭企业」里删。"
-      }
-    },
-    {
-      "from": "out",
-      "to": "mart",
-      "description": "删两个只读账号，删发布库",
-      "technology": "MySQL 协议（管理账号）",
-      "details": {
-        "note": "到这一步，谁也读不到它的数据了。"
-      }
-    },
-    {
-      "from": "out",
       "to": "meta",
       "description": "记进已关闭名单",
-      "technology": "SQL",
+      "technology": "SQL/TCP（asyncpg）",
       "details": {
         "note": "名单不随企业删掉。同步时按名单滤掉它的行，行数对账两边都不算它。"
       }
     },
     {
       "from": "out",
-      "to": "ods",
-      "description": "按企业删一部分日期的行",
-      "technology": "MySQL 协议（管理账号）"
+      "to": "dw",
+      "description": "把它的数并进「已关闭的企业」，再按企业删行",
+      "technology": "MySQL 协议（管理账号）",
+      "details": {
+        "note": "只有平台视图用到的汇总表要并。平台看到的总数不变，也查不出是哪一家。"
+      }
     },
     {
       "from": "out",
-      "to": "dw",
-      "description": "按企业删一部分日期的行",
-      "technology": "MySQL 协议（管理账号）"
+      "to": "ods",
+      "description": "按企业删行",
+      "technology": "MySQL 协议（管理账号）",
+      "details": {
+        "note": "一次几张表，删到哪张记在名单里，断了接着删。"
+      }
     },
     {
       "from": "api",
       "to": "ops",
-      "description": "还剩多少",
+      "description": "还剩没剩",
       "technology": "JSON/HTTP",
       "details": {
-        "note": "每次只删一部分，避免一次调用跑很久。运营中心接着调，直到剩 0。"
+        "note": "每次只删一部分，避免一次调用跑很久。运营中心接着调，直到删完。"
       }
     },
     {
       "from": "ops",
       "to": "api",
-      "description": "再调，直到剩 0",
+      "description": "再调，直到删完",
       "technology": "JSON/HTTP（签名）"
     },
     {
       "from": "out",
       "to": "meta",
-      "description": "标成已删干净，删掉这个企业的登记",
-      "technology": "SQL"
+      "description": "标成已删干净，删掉它的视图登记",
+      "technology": "SQL/TCP（asyncpg）"
+    },
+    {
+      "from": "out",
+      "to": "dw",
+      "description": "过一天再清一遍",
+      "technology": "MySQL 协议（管理账号）",
+      "details": {
+        "note": "关闭那一刻正在跑的任务可能又写进来几行。"
+      }
     }
   ]
 }

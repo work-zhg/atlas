@@ -4,13 +4,14 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID, uuid4
 
+from atlas_dataviews import DATA_TYPE as VIEW_CODE
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from view_lake import CLOUD, NAMES, NORTH, PLATFORM
 
-TENANT = UUID("00000000-0000-0000-0000-0000000e0001")
-OTHER_TENANT = UUID("00000000-0000-0000-0000-0000000e0002")
+TENANT, OTHER_TENANT = NORTH, CLOUD
 DATA_CODE = "ReportDataset"
-MANAGE = "report:manage"
+MANAGE, MANAGE_PLATFORM = "report:manage", "platform_report:manage"
 
 
 @dataclass
@@ -22,8 +23,10 @@ class Person:
     status: str = "active"
     can_access: bool = True
     manager: bool = False
+    platform: bool = False
     all_datasets: bool = False
-    datasets: set[str] = field(default_factory=set)
+    datasets: dict[str, str] = field(default_factory=dict)
+    views: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -31,6 +34,8 @@ class FakeUserCenter:
     people: dict[str, Person] = field(default_factory=dict)
     objects: dict[str, tuple[str, str, UUID]] = field(default_factory=dict)
     calls: list[tuple[str, str]] = field(default_factory=list)
+    view_owner: str = "林溪"
+    has_platform: bool = True
     down: bool = False
 
     def add(self, name: str, account: str, **kw: Any) -> Person:
@@ -39,17 +44,26 @@ class FakeUserCenter:
         self.people[uid] = p
         return p
 
-    def grant(self, person: Person, dataset_uuid: str) -> None:
-        person.datasets.add(str(dataset_uuid))
+    def grant(self, person: Person, dataset_uuid: str, level: str = "READ") -> None:
+        person.datasets[str(dataset_uuid)] = level
 
-    def readable(self, person: Person) -> set[str]:
+    def held(self, person: Person) -> dict[str, str]:
+        granted = {d: level for d, level in person.datasets.items() if d in self.objects}
         owned = {
-            d
+            d: "OWNER"
             for d, (_, owner, t) in self.objects.items()
             if owner == person.uid and t == person.tenant
         }
-        granted = {d for d in person.datasets if d in self.objects}
-        return owned | granted
+        return granted | owned
+
+    def owners(self, data_id: str) -> list[str]:
+        _, owner, tenant = self.objects[data_id]
+        also = [
+            p.name
+            for p in self.people.values()
+            if p.tenant == tenant and p.datasets.get(data_id) == "OWNER"
+        ]
+        return [self.people[owner].name, *also]
 
     def app(self) -> FastAPI:
         api = FastAPI()
@@ -65,11 +79,20 @@ class FakeUserCenter:
         def tenant_of(request: Request) -> UUID:
             return UUID(request.headers["x-tenant-id"])
 
+        @api.get("/open/v1/tenants")
+        async def tenants() -> Any:
+            return [
+                {"id": str(u), "name": n, "is_system": u == PLATFORM}
+                for u, n in NAMES.items()
+                if u != PLATFORM or uc.has_platform
+            ]
+
         @api.get("/open/v1/users/{uid}/authz")
         async def authz(uid: str) -> Any:
             p = uc.people.get(uid)
             if p is None:
                 return JSONResponse({"message": "no user"}, status_code=404)
+            held = [MANAGE] * p.manager + [MANAGE_PLATFORM] * p.platform
             return {
                 "user": {
                     "id": p.uid,
@@ -79,8 +102,8 @@ class FakeUserCenter:
                     "tenant_id": str(p.tenant),
                 },
                 "can_access": p.can_access,
-                "roles": ["report_admin"] if p.manager else [],
-                "permissions": [MANAGE] if p.manager else [],
+                "roles": [],
+                "permissions": held,
             }
 
         @api.post("/open/v1/users/batch")
@@ -102,11 +125,36 @@ class FakeUserCenter:
                 "users": {
                     p.uid: {
                         DATA_CODE: {
-                            "items": dict.fromkeys(sorted(uc.readable(p)), "READ"),
+                            "items": uc.held(p),
                             "type_permission": "READ" if p.all_datasets else "NONE",
                         }
                     }
                     for p in people
+                }
+            }
+
+        @api.post("/open/v1/data-permissions/check/batch")
+        async def check(request: Request) -> Any:
+            body = await request.json()
+            assert body["data_code"] == VIEW_CODE
+            p = uc.people[body["user_id"]]
+            assert p.tenant == tenant_of(request)
+            return {"levels": {i: p.views.get(i, "NONE") for i in body["data_ids"]}}
+
+        @api.post("/open/v1/data-permissions/acl/batch")
+        async def acl(request: Request) -> Any:
+            body, tenant = await request.json(), tenant_of(request)
+
+            def owned(data_id: str) -> list[str]:
+                if body["data_code"] == VIEW_CODE:
+                    return [uc.view_owner] if uc.view_owner else []
+                known = data_id in uc.objects and uc.objects[data_id][2] == tenant
+                return uc.owners(data_id) if known else []
+
+            return {
+                "items": {
+                    i: [{"permission": "OWNER", "subject": {"name": n}} for n in owned(i)]
+                    for i in body["data_ids"]
                 }
             }
 
@@ -131,21 +179,7 @@ class FakeUserCenter:
             for data_id in (await request.json())["data_ids"]:
                 uc.objects.pop(data_id, None)
                 for p in uc.people.values():
-                    p.datasets.discard(data_id)
+                    p.datasets.pop(data_id, None)
             return {"deleted_acls": 1}
-
-        @api.get("/open/v1/data-permissions/holders")
-        async def holders(data_code: str, data_id: str) -> Any:
-            obj = uc.objects.get(data_id)
-            if obj is None:
-                return JSONResponse({"message": "no object"}, status_code=404)
-            owner = uc.people[obj[1]]
-            return [
-                {
-                    "user": {"id": owner.uid, "account": owner.account, "name": owner.name},
-                    "permission": "OWNER",
-                    "sources": [],
-                }
-            ]
 
         return api

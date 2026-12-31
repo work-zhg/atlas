@@ -34,21 +34,19 @@ class PlatformSettings(ServiceSettings):
 
     http_port: int = 8140
 
-    #: 元数据库：目录、批次、运行、发布记录、企业发布库的登记
+    #: 元数据库：目录、批次、运行、发布记录、视图登记到了哪几家
     database_url: str = "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_dataplatform"
     #: 运营接口（/ops/v1）的签名密钥，和运营中心里登记本服务时的一致。空 = 没启用（一律 403）
     ops_api_key: SecretStr | None = None
-    #: 往报表平台登记连接的签名密钥：只能登记、撤销，和运营接口的不是同一把
-    reader_key: SecretStr | None = None
-    #: 往监控告警登记告警账号、推指标目录的签名密钥，和上面那把不是同一把
-    alert_key: SecretStr | None = None
+    #: 报表平台读数据视图的只读账号的密码，报表平台那边配同一个。空 = 不建这个账号
+    report_reader_password: SecretStr | None = None
+    #: 监控告警读数据视图的只读账号的密码，监控告警那边配同一个。空 = 不建这个账号
+    alert_reader_password: SecretStr | None = None
 
     #: 调 KMS 时的调用方编码
     kms_caller: str = code_default("dataplatform")
     #: 业务库只读账号、分析库平台账号的密码（deploy/local/kms-keys.json 建）
     kms_key: str = code_default("dataplatform.account-password")
-    #: 本平台在报表平台、监控告警里的提供方编码
-    provider_code: str = code_default("dataplatform")
 
     kms_url: str = param(
         "http://127.0.0.1:8110",
@@ -56,17 +54,11 @@ class PlatformSettings(ServiceSettings):
         restart=True,
         description=t("params.kmsUrl"),
     )
-    report_url: str = param(
-        "http://127.0.0.1:8130",
-        name="report.base_url",
+    uc_base_url: str = param(
+        "http://127.0.0.1:8030",
+        name="uc.base_url",
         restart=True,
-        description=t("params.reportUrl"),
-    )
-    monitoring_url: str = param(
-        "",
-        name="monitoring.base_url",
-        restart=True,
-        description=t("params.monitoringUrl"),
+        description=t("params.usercenterUrl"),
     )
 
     warehouse_host: str = param(
@@ -113,15 +105,15 @@ class PlatformSettings(ServiceSettings):
         ge=1,
         description=t("params.queryCpu"),
     )
-    reader_connections: int = param(
-        20,
-        name="outlet.max_connections",
+    report_connections: int = param(
+        100,
+        name="views.report_connections",
         ge=1,
-        description=t("params.readerConnections"),
+        description=t("params.reportConnections"),
     )
     alert_connections: int = param(
-        5,
-        name="outlet.alert_max_connections",
+        40,
+        name="views.alert_connections",
         ge=1,
         description=t("params.alertConnections"),
     )

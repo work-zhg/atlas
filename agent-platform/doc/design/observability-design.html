@@ -67,7 +67,7 @@
 </defs></svg>
 <main>
 <h1>监控告警方案设计</h1>
-<p class="sub">日期：2026-12-31 · 范围：指标、日志、告警、图表、追踪、发布后自动退回，以及监控告警平台和日志查询两个系统 · 配套：<a href="data-views-design.html" target="_blank" rel="noopener">数据视图与企业隔离</a>（企业怎么用自己的业务数据建告警）、<a href="../../../c4-model/monitoring/design-monitoring.html" target="_blank" rel="noopener">C4 总入口</a>、<a href="../../../c4-model/infra-platform/observability/container.html" target="_blank" rel="noopener">容器图</a>、<a href="../../../c4-model/infra-platform/dynamic/dynamic-alert.html" target="_blank" rel="noopener">从出错到找到原因</a>、<a href="../../../c4-model/infra-platform/dynamic/dynamic-release.html" target="_blank" rel="noopener">一次发布</a>、<a href="service-foundation-design.html" target="_blank" rel="noopener">服务底座方案</a> · 状态：<span class="tag warn">部分上线</span>：指标、日志、监控告警平台、日志查询和「主机与容器」看板已经在用；写 SQL 建规则、在页面上改内置规则、企业和平台共用一套页面还没有写代码；外部探测、追踪、发布后自动退回还没有做</p>
+<p class="sub">日期：2026-12-31 · 范围：指标、日志、告警、图表、追踪、发布后自动退回，以及监控告警平台和日志查询两个系统 · 配套：<a href="data-views-design.html" target="_blank" rel="noopener">数据视图与企业隔离</a>（企业怎么用自己的业务数据建告警）、<a href="../../../c4-model/monitoring/design-monitoring.html" target="_blank" rel="noopener">C4 总入口</a>、<a href="../../../c4-model/infra-platform/observability/container.html" target="_blank" rel="noopener">容器图</a>、<a href="../../../c4-model/infra-platform/dynamic/dynamic-alert.html" target="_blank" rel="noopener">从出错到找到原因</a>、<a href="../../../c4-model/infra-platform/dynamic/dynamic-release.html" target="_blank" rel="noopener">一次发布</a>、<a href="service-foundation-design.html" target="_blank" rel="noopener">服务底座方案</a> · 状态：<span class="tag warn">部分上线</span>：指标、日志、监控告警平台、日志查询和「主机与容器」看板已经在用；写 SQL 建规则、在页面上改内置规则、企业和平台共用一套页面，代码已写完、还没有部署；外部探测、追踪、发布后自动退回还没有做</p>
 <ol class="toc" start="0">
   <li><a href="#s0">方案概览</a></li>
   <li><a href="#s1">现状与目标</a></li>
@@ -332,7 +332,7 @@
 <tr><td><b>警告</b>：今天处理</td><td>现在还没事，不管会变成上一级</td><td>只在 9 点到 21 点发，一天提醒一次</td></tr>
 </table>
 <p>级别写在触发条件上，每个条件选一个：磁盘用到 75% 是警告，用到 80% 是严重。费用、次数这类业务上的规则由企业自己建，也是这两级，见第 6 节。</p>
-<h3>内置规则：装好就有的 12 条</h3>
+<h3>内置规则：装好就有的 13 条</h3>
 <p>盯的是平台自己坏没坏，都发到平台运维群。表里是初始的数，装好以后可以在页面上改：每台机器大小不一样，多满才算满，运维自己最清楚。</p>
 <table>
 <tr><th>规则</th><th>什么条件</th><th>多久算数</th><th>级别</th></tr>
@@ -348,6 +348,7 @@
 <tr><td>后台任务连续失败</td><td>连着失败 3 次</td><td>马上</td><td>警告</td></tr>
 <tr><td>通知渠道发送失败</td><td>平台的一个通知渠道连着 3 次没发出去</td><td>马上</td><td>警告</td></tr>
 <tr><td>业务告警失灵</td><td>有企业的规则连着 3 次没算成：分析库连不上，或者数据没有按时更新</td><td>马上</td><td>警告</td></tr>
+<tr><td>数据隔离复核不通过</td><td>10 分钟内有一条查询加完企业条件以后，复核时发现漏了；这条查询已经拦下，没有执行</td><td>马上</td><td>严重</td></tr>
 </table>
 <h3>以后补的内置规则</h3>
 <table>
@@ -870,7 +871,7 @@
 <tr><th>范围</th><th>做什么</th><th>做完以后</th><th>状态</th></tr>
 <tr><td rowspan="5">当前做</td><td>指标库、告警、取数的小程序；内置规则发到平台运维群；「主机与容器」看板</td><td>坏了手机会响；看得到内存、CPU、磁盘的曲线</td><td>已上线</td></tr>
 <tr><td>采集器、日志库、日志查询</td><td>贴编号搜出全部日志</td><td>已上线</td></tr>
-<tr><td>监控告警平台：两种写法、一套页面、两个角色；内置规则在页面上改</td><td>企业用自己的业务数据建告警；平台改一条规则不用发布</td><td>还没有写代码</td></tr>
+<tr><td>监控告警平台：两种写法、一套页面、两个角色；内置规则在页面上改</td><td>企业用自己的业务数据建告警；平台改一条规则不用发布</td><td>代码已写完，还没有部署</td></tr>
 <tr><td>外部探测、报平安</td><td>整台机器没了也有人知道</td><td>还没有做</td></tr>
 <tr><td>发布后盯 10 分钟</td><td>坏版本自己下线</td><td>还没有做</td></tr>
 <tr><td rowspan="2">以后做</td><td>智能体、模型网关、知识库的指标；用到它们的内置规则和两张看板</td><td>任务为什么失败、哪家供应商用不了，不用翻日志</td><td>—</td></tr>

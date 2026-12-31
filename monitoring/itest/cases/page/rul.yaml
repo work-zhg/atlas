@@ -1,81 +1,99 @@
 - id: RUL-P01
-  title: 新建一条规则并发布
+  title: 本月费用超过上限，通知到自己的群
   p: P0
   kind: 正向
-  goal: 发布以前就知道会不会响、响了发什么；发布后 2 分钟内生效
-  who: 监控负责人
-  given: itest-target 是 3 个副本，已有测试群的通知渠道
+  goal: 从写查询到群里收到消息整条是通的，数和报表平台一致
+  who: 甲财务
+  given: 本月已经有费用；甲管理员建好了渠道「财务群」；先在报表平台记下甲企业本月截至昨天的模型费用。在 9 点到 21 点之间做
   steps:
-    - 点「新建规则」，查询语句写错一个括号并「试运行」: 说明 PromQL 哪里错，填的内容还在
-    - 改对，按 deployment 分组，数值叫「副本数」，条件写大于 2，接收对象选测试群并「试运行」: 查询结果有 1 行，写着触发；有最近 7 天模拟触发次数；通知预览和要发的一样
-    - 把条件改成大于 5 再「试运行」: 写着未触发，当前无触发，不发送通知
-    - 改回大于 2，点「发布」: 提示预计 1～2 分钟生效，列表里先是发布中，2 分钟内变成启用
+    - 新建规则，示例选「本月各部门费用」，点「运行」: 结果里每个部门一行，加起来和报表平台一致，写着数据截至什么时候
+    - 查询改成只查一个总数，加一个条件，警告，数值填得比现在的费用小，通知「财务群」: 结果下面写着 1 行达到触发条件，通知预览里是现在的费用
+    - 点「发布规则」: 先说明将立即触发 1 条告警、通知谁，确认后提示已发布
+    - 看告警列表: 有这一条，触发中，当前值和结果里一样
+    - 看群里: 2 分钟内收到一条，数和页面一样，链接打开的是这条告警
+    - 把数值改到比现在的费用大再发布: 1 分钟内这条告警到「已恢复」里，恢复原因是规则已修改，群里没有恢复的消息
   api:
-    - POST /opscenter/api/systems/{system}/proxy/{path}: 写错时 422 PROMQL_REFUSED，写对时 200
-  upstream: Prometheus
+    - POST /monitoring/v1/rules/run: 200，data_until 有值
+  upstream: 消息服务、钉钉
   data:
-    - monitoring.mon_config 这条规则: {行数: 1, state: on, live_version: 1, draft: 空}
-    - monitoring.mon_release 这次发布: {行数: 1, action: publish, status: live}
+    - monitoring.mon_rule 这条规则: {行数: 1, engine: sql, state: on, live_version: 2}
+    - monitoring.mon_biz_alert 这条规则的: {行数: 1, end_reason: changed, open_key: 空}
+    - monitoring.mon_biz_message 这条规则的: {行数: 1, status: sent}
 - id: RUL-P02
+  title: 查询写错了
+  p: P0
+  kind: 反向
+  goal: 说清楚第几行、错在哪，填的内容不丢；没跑通的发布不了
+  who: 甲财务
+  steps:
+    - 字段名写错一个，点「运行」: 写着第几行、没有这个字段，那一行的行号变红
+    - 写 DELETE 开头的语句，点「运行」: 说明只支持 SELECT 查询
+    - 查「模型调用明细」，点「运行」: 说明没有这张视图的数据权限
+    - 触发条件里写一个结果里没有的列: 输入框下面说明哪里不对
+    - 点「发布规则」: 不能发布，说明哪里没填好
+  api:
+    - POST /monitoring/v1/rules/run: 写错时 400 VIEW_SQL_REFUSED，details.line 是那一行；没有权限时 403 VIEW_DENIED
+  data:
+    - monitoring.mon_rule 这段时间新增的: {行数: 0}
+- id: RUL-P03
+  title: 规则没填全，两个人同时改
+  p: P1
+  kind: 反向
+  goal: 每一处都说清楚缺什么；草稿不影响在用的；谁也不会悄悄盖掉谁
+  who: 甲财务、甲管理员
+  given: 一条已启用的规则
+  steps:
+    - 新建规则，不填名称、不选通知对象就发布: 对应的位置各有提示
+    - 名称和已有的一样: 说明已存在，填的内容还在
+    - 编辑已启用的规则，改数值，点「保存草稿」: 列表里标着有未发布的修改，触发的还是原来的数值
+    - 甲财务和甲管理员同时打开编辑页，先后保存: 后保存的被告知规则已被其他人修改
+    - 改了没保存就离开: 先问一句
+  api:
+    - PUT /monitoring/v1/rules/{rule_uuid}: 后保存的 409 RULE_CHANGED
+  data:
+    - monitoring.mon_rule 这条规则: {live_version: 1, draft: 有值}
+    - monitoring.mon_rule_version 这条规则: {行数: 1}
+- id: RUL-P04
   title: 修改、看版本、回滚
   p: P1
   kind: 正向
-  goal: 没发布的修改不影响正在用的；改坏了能回去
-  who: 监控负责人
-  given: 有一条已启用的测试规则
+  goal: 每次改了什么、谁改的都查得到；改坏了能回去
+  who: 甲财务
+  given: 一条已启用的规则
   steps:
-    - 改条件并「保存草稿」: 标着有未发布的修改，告警还按原来的条件算
-    - 点「放弃修改」: 先问，确定后回到已发布的内容
-    - 再改条件并「发布」: 版本记录里多一版，写着条件从什么改成什么、谁发布的
-    - 在版本记录里回滚到第 1 版: 先说明会以该版本重新发布；之后多出第 3 版，条件是原来的
+    - 改条件并发布: 版本记录里多一版，写着条件从什么改成什么、谁发布的
+    - 在版本记录里回滚到第 1 版: 先说明将按该版本的内容重新发布；之后多出第 3 版，条件是原来的
   data:
-    - monitoring.mon_config_version 这条规则: {行数: 3}
-    - monitoring.mon_config 这条规则: {live_version: 3, state: on}
-- id: RUL-P03
-  title: 停用、启用、删除
+    - monitoring.mon_rule_version 这条规则: {行数: 3}
+    - monitoring.mon_rule 这条规则: {live_version: 3, state: on}
+- id: RUL-P05
+  title: 停用、启用、复制、删除
   p: P1
   kind: 正向
-  goal: 停用后马上不响；启用着的不能直接删
-  who: 监控负责人
-  given: 测试规则正在触发
+  goal: 停用后马上不响，也不误报恢复；删除之前说清后果
+  who: 甲财务
+  given: 一条正在触发的规则，通知时段是全天
   steps:
-    - 看「…」里的菜单: 启用着的规则没有「删除」
-    - 点「停用」: 先说明触发中的告警同时结束；1 分钟内告警列表里没有它，也没有发「已恢复」
-    - 点「启用」: 2 分钟内重新触发，群里又收到一条
-    - 停用后点「删除」: 先说明规则和全部版本不可恢复，确定后消失；已恢复里的旧告警还在
+    - 点「停用」: 先说明未恢复的告警将同时关闭、不发送恢复通知；确认后告警到「已恢复」里，群里没有消息
+    - 点「启用」: 1 分钟内重新触发，群里又收到一条
+    - 点「复制」: 多一条草稿，内容一样，不会响
+    - 点「删除」: 先说明未恢复的告警将同时关闭，删除后不能恢复；确定后消失，「已恢复」里的旧告警还在
   data:
-    - monitoring.mon_config 这条规则: {行数: 0}
-    - monitoring.mon_config_version 这条规则: {行数: 0}
-    - monitoring.mon_alert 这条规则的告警: {行数: 不变}
-- id: RUL-P04
-  title: 规则没填全
+    - monitoring.mon_rule 这条规则: {行数: 0}
+    - monitoring.mon_rule_version 这条规则: {行数: 0}
+    - monitoring.mon_biz_alert 这条规则的: {行数: 2, open_key: 空}
+- id: RUL-P06
+  title: 按部门分，几个部门一起超
   p: P1
-  kind: 反向
-  goal: 每一处都说清楚缺什么，不会发布一半
-  who: 监控负责人
+  kind: 正向
+  goal: 每个对象单独算，消息合成一条
+  who: 甲财务
+  given: 昨天至少有两个部门用过模型
   steps:
-    - 不填名称就保存: 说明请输入规则名称
-    - 删掉数值字段和触发条件再发布: 对应的位置各有提示
-    - 触发条件里用一个没有的字段: 输入框下面说明哪里不对
-    - 接收对象不选渠道就发布: 说明请选择通知渠道
-    - 名称和别的规则一样: 说明已存在，填的内容还在
+    - 新建规则，查每个部门昨天的费用，点「运行」: 每个部门一行，条件填大于 0 以后写着几行达到触发条件
+    - 通知财务群，发布: 告警列表里每个用过的部门一条
+    - 看群里: 只收到一条，里面列出每个部门
+    - 查询里加上只看一个部门的条件再发布: 只剩这个部门在触发，原来的都到「已恢复」，恢复原因是规则已修改，不发恢复的消息
   data:
-    - monitoring.mon_release 这段时间新增的: {行数: 0}
-    - monitoring.mon_config 这条规则: {state: draft, live_version: 空}
-- id: RUL-P05
-  title: 发布以后 Prometheus 没换上新规则
-  p: P1
-  round: 3
-  hold: 要停 Prometheus 5 分钟，这段时间所有告警都不响
-  kind: 异常
-  goal: 自己放回上一版，说清楚原因，改的内容不丢
-  who: 监控负责人
-  given: 测试规则已启用；把 Prometheus 缩到 0 个
-  steps:
-    - 改条件并发布: 试着查数就失败，说明 Prometheus 连接失败，规则没有变
-    - 恢复 Prometheus，发布后立刻再缩到 0 个: 列表里是发布中
-    - 等 4 分钟: 变成发布失败，写着原因；规则还是启用、还是原来的版本，改的内容在草稿里
-    - 恢复 Prometheus 再发布: 成功
-  data:
-    - monitoring.mon_release 失败的那次: {行数: 1, status: reverted, reason: 有值}
-    - monitoring.mon_config 这条规则: {state: on, draft: 空}
+    - monitoring.mon_biz_alert 这条规则没恢复的: {行数: 1, object_key: 留下的那个部门}
+    - monitoring.mon_biz_message 这条规则的第一条: {行数: 1, objects: 部门的个数}

@@ -3,20 +3,23 @@ from __future__ import annotations
 from dataclasses import dataclass
 from uuid import UUID
 
-from atlas_base import utcnow
-from sqlalchemy import ColumnElement, func, or_, select, update
+from atlas_ucclient import Level
+from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access import Caller, Visibility
 from ..naming import PRESETS
+from ..sources import Origin
 from .model import Dataset, DatasetField, Metric
 
-__all__ = ["DatasetFilter", "DatasetRepository", "DatasetUsage"]
+__all__ = ["DatasetFilter", "DatasetRepository"]
+
+_ON_OWN = Dataset.origin == Origin.OWN.value
 
 
 @dataclass(frozen=True)
 class DatasetFilter:
-    conn_uuid: UUID | None = None
+    origin: Origin | None = None
     visibility: Visibility | None = None
     q: str = ""
     readable_by: Caller | None = None
@@ -24,8 +27,8 @@ class DatasetFilter:
 
     def where(self) -> list[ColumnElement[bool]]:
         out: list[ColumnElement[bool]] = []
-        if self.conn_uuid is not None:
-            out.append(Dataset.conn_uuid == self.conn_uuid)
+        if self.origin is not None:
+            out.append(Dataset.origin == self.origin.value)
         if self.visibility is not None:
             out.append(Dataset.visibility == self.visibility.value)
         if needle := self.q.strip():
@@ -33,12 +36,11 @@ class DatasetFilter:
                 or_(
                     Dataset.name.icontains(needle, autoescape=True),
                     Dataset.description.icontains(needle, autoescape=True),
-                    Dataset.table_name.icontains(needle, autoescape=True),
                     Dataset.preset.is_not(None) & Dataset.name.in_(PRESETS.like(needle)),
                 )
             )
         out += [_mentions(word) for word in self.words]
-        if self.readable_by is not None and not self.readable_by.snapshot.all_datasets:
+        if self.readable_by is not None and self.readable_by.snapshot.every < Level.READ:
             out.append(
                 or_(
                     Dataset.visibility == Visibility.PUBLIC.value,
@@ -106,9 +108,9 @@ class DatasetRepository:
 
     async def per_connection(self) -> dict[UUID, int]:
         rows = await self.session.execute(
-            select(Dataset.conn_uuid, func.count()).group_by(Dataset.conn_uuid)
+            select(Dataset.conn_uuid, func.count()).where(_ON_OWN).group_by(Dataset.conn_uuid)
         )
-        return {conn_uuid: n for conn_uuid, n in rows}
+        return {conn_uuid: n for conn_uuid, n in rows if conn_uuid is not None}
 
     async def by_name(self, name: str) -> Dataset | None:
         return await self.session.scalar(select(Dataset).where(Dataset.name == name))
@@ -122,24 +124,3 @@ class DatasetRepository:
     async def delete(self, ds: Dataset) -> None:
         await self.session.delete(ds)
         await self.session.flush()
-
-    async def record_schema(self, dataset_uuid: UUID, missing: list[str], added: list[str]) -> None:
-        await self.session.execute(
-            update(Dataset)
-            .where(Dataset.dataset_uuid == dataset_uuid)
-            .values(schema_missing=missing, schema_added=added, schema_checked_at=utcnow())
-            .execution_options(synchronize_session=False)
-        )
-
-    async def count_on(self, conn_uuid: UUID) -> int:
-        return int(
-            await self.session.scalar(
-                select(func.count()).select_from(Dataset).where(Dataset.conn_uuid == conn_uuid)
-            )
-            or 0
-        )
-
-
-class DatasetUsage:
-    async def datasets_on(self, session: AsyncSession, conn_uuid: UUID) -> int:
-        return await DatasetRepository(session).count_on(conn_uuid)

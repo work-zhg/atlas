@@ -7,9 +7,17 @@ from collections.abc import Mapping, Sequence
 from ..i18n import t
 from .accounts import FixedAccounts, WarehouseAccount
 from .client import WarehouseClient, literal
-from .model import ReaderRole, WarehouseError, WarehouseErrorKind, WarehouseRole, Zone
+from .model import (
+    ReaderAccount,
+    ReaderRole,
+    WarehouseError,
+    WarehouseErrorKind,
+    WarehouseRole,
+    Zone,
+    identifier,
+)
 
-__all__ = ["ResourceGroups", "bootstrap", "join_nodes", "new_password"]
+__all__ = ["ResourceGroups", "ViewReaders", "bootstrap", "join_nodes", "new_password"]
 
 REPORT_GROUP = "rg_report"
 ALERT_GROUP = "rg_alert"
@@ -70,6 +78,35 @@ class ResourceGroups:
             f"ALTER RESOURCE GROUP `{PIPELINE_GROUP}` WITH ({pipeline})",
             "ADMIN SET FRONTEND CONFIG ('enable_sql_blacklist' = 'true')",
         )
+
+
+class ViewReaders:
+    def __init__(self, client: WarehouseClient, databases: Sequence[str]) -> None:
+        self._db = client
+        self._databases = [identifier(d) for d in databases]
+        self._applied: dict[ReaderRole, ReaderAccount] = {}
+
+    async def ensure(self, readers: Sequence[ReaderAccount]) -> None:
+        # 逐个：报表和告警两个账号，改过才重设
+        for reader in readers:
+            if self._applied.get(reader.role) == reader:
+                continue
+            who, pwd, role = reader.role.account, literal(reader.password), reader.role.value
+            await self._db.execute(
+                WarehouseRole.ADMIN,
+                *(f"CREATE DATABASE IF NOT EXISTS `{d}`" for d in self._databases),
+                f"CREATE USER IF NOT EXISTS '{who}' IDENTIFIED BY {pwd}",
+                f"ALTER USER '{who}' IDENTIFIED BY {pwd}",
+                *(
+                    f"GRANT SELECT ON ALL VIEWS IN DATABASE `{d}` TO USER '{who}'"
+                    for d in self._databases
+                ),
+                f"GRANT `{role}` TO USER '{who}'",
+                f"SET DEFAULT ROLE `{role}` TO '{who}'",
+                f"ALTER USER '{who}' SET PROPERTIES "
+                f"('max_user_connections' = '{int(reader.max_connections)}')",
+            )
+            self._applied[reader.role] = reader
 
 
 def _properties(**values: int) -> str:

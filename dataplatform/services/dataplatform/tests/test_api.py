@@ -4,15 +4,17 @@ import json
 from collections.abc import AsyncIterator
 from datetime import timedelta
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import httpx
 import pytest
 from atlas_dataplatform.api.app import create_app
 from atlas_dataplatform.runs import FailureKind, TaskRun
+from atlas_dataplatform.views import ViewRegistration
 from atlas_opsapi import OperatorStamp, sign
+from atlas_tenancy import SystemReason, TenantScope
 from conftest import OPS_KEY
-from sqlalchemy import update
+from sqlalchemy import select, update
 from world import D, World
 
 A = uuid4()
@@ -52,12 +54,14 @@ async def test_signature_is_required(ops: Ops) -> None:
 
 async def test_tenant_create_and_delete(ops: Ops, world: World) -> None:
     await ops("PUT", f"/tenants/{A}", {"params": {}})
-    assert world.registry.connections[A]
+    async with world.dp.sessions() as s:
+        with TenantScope.system(SystemReason.SWEEP):
+            rows = [*await s.scalars(select(ViewRegistration))]
+    assert {r.view_name for r in rows} == {"dwd_model_call", "dws_model_usage_day"}
     rounds = 0
     while (await ops("DELETE", f"/tenants/{A}"))["remaining"]:
         rounds += 1
         assert rounds < 20
-    assert A not in world.registry.connections
     assert {t for _, t in world.warehouse.purged} == {A}
     assert (await ops("DELETE", f"/tenants/{A}"))["remaining"] is False
     await ops("PUT", f"/tenants/{A}", {"params": {}}, status=409)
@@ -75,7 +79,7 @@ async def test_overview_and_batches(ops: Ops, world: World) -> None:
     world.clock.forward(hours=6)
     overview = await ops("GET", "/pipeline/overview")
     assert overview["topics"][0]["late"] is True
-    assert (overview["latest"]["total"], overview["latest"]["failed"]) == (11, 1)
+    assert (overview["latest"]["total"], overview["latest"]["failed"]) == (14, 1)
 
     page = await ops("GET", "/pipeline/batches?limit=5")
     assert page["total"] == 1
@@ -162,10 +166,3 @@ async def test_service_and_worker_start_and_stop(world: World) -> None:
         httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as http,
     ):
         assert (await http.get("/readyz")).status_code == 200
-
-
-def test_tenant_ids_are_uuid_only(world: World) -> None:
-    from atlas_dataplatform.outlet.views import ViewTemplate
-
-    views = ViewTemplate([])
-    assert [v.name for v in views.render(UUID(int=1))] == ["data_freshness"]

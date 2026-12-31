@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -11,11 +11,10 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
-from atlas_dataplatform.outlet import ReaderConnection
+from atlas_dataplatform.views import Tenant
 from atlas_dataplatform.warehouse import (
     LoadState,
     LoadStatus,
-    ReaderLimits,
     Slice,
     Span,
     Staging,
@@ -25,6 +24,7 @@ from atlas_dataplatform.warehouse import (
     WarehouseErrorKind,
     Zone,
 )
+from sqlglot import exp, parse_one
 
 Row = dict[str, Any]
 
@@ -53,8 +53,8 @@ class FakeWarehouse:
         self.labels: dict[str, LoadState] = {}
         self.killed: list[str] = []
         self.databases: dict[str, list[ViewSpec]] = {}
-        self.readers: dict[str, tuple[str, str]] = {}
-        self.limits: dict[str, ReaderLimits] = {}
+        self.dropped: list[str] = []
+        self.published: list[str] = []
         self.small: dict[str, dict[str, tuple[object, ...]]] = {}
         self.ensured: set[str] = set()
         self.purged: list[tuple[str, UUID]] = []
@@ -116,6 +116,12 @@ class FakeWarehouse:
     async def total(self, piece: Slice, column: str) -> Decimal:
         return sum((Decimal(str(r.get(column) or 0)) for r in self._rows(piece)), Decimal(0))
 
+    async def totals(self, piece: Slice, column: str, by: str) -> dict[str, Decimal]:
+        out: dict[str, Decimal] = {}
+        for r in self._rows(piece):
+            out[str(r[by])] = out.get(str(r[by]), Decimal(0)) + Decimal(str(r.get(column) or 0))
+        return out
+
     async def missing(self, piece: Slice, columns: Sequence[str]) -> int:
         return sum(any(r.get(c) in (None, "") for c in columns) for r in self._rows(piece))
 
@@ -164,16 +170,33 @@ class FakeWarehouse:
         self.databases.pop(database, None)
 
     async def replace_views(self, database: str, views: Sequence[ViewSpec]) -> None:
+        assert database in self.databases, "先建库，再建视图"
+        self.published.append(database)
         self.databases[database] = list(views)
 
-    async def upsert_reader(
-        self, account: str, password: str, database: str, limits: ReaderLimits
-    ) -> None:
-        self.readers[account] = (password, database)
-        self.limits[account] = limits
+    async def view_rows(
+        self, database: str, view: str, columns: Sequence[str]
+    ) -> list[tuple[object, ...]]:
+        found = next((v for v in self.databases.get(database, ()) if v.name == view), None)
+        if found is None:
+            return []
+        assert [c.name for c in found.columns] == list(columns)
+        tree = parse_one(found.select, read="starrocks")
+        return [tuple(e.name for e in s.expressions) for s in tree.find_all(exp.Select)]
 
     async def drop_reader(self, account: str) -> None:
-        self.readers.pop(account, None)
+        self.dropped.append(account)
+
+    async def absorb(
+        self, table: TableSpec, tenant_uuid: UUID, identity: Mapping[str, str], label: str
+    ) -> None:
+        if self.labels.get(label) is LoadState.FINISHED:
+            return
+        self.labels[label] = LoadState.FINISHED
+        for (name, _), rows in self.live.items():
+            if name == table.name:
+                mine = [r for r in rows if r.get("tenant_uuid") == str(tenant_uuid)]
+                rows += [{**r, **identity} for r in mine]
 
     async def delete_tenant_rows(self, table: TableSpec, tenant_uuid: UUID) -> None:
         self.purged.append((table.name, tenant_uuid))
@@ -252,42 +275,27 @@ class FakeKube:
         return httpx.Response(201, json={})
 
 
-class FakeRegistry:
+class FakeGrants:
     def __init__(self) -> None:
-        self.connections: dict[UUID, ReaderConnection] = {}
-        self.ids: dict[UUID, UUID] = {}
+        self.companies: list[Tenant] = []
+        self.registered: dict[tuple[UUID, str], tuple[str, str]] = {}
         self.fail: Exception | None = None
 
-    async def register(self, tenant_uuid: UUID, connection: ReaderConnection) -> UUID:
+    def add(self, tenant_uuid: UUID, *, platform: bool = False, admin: str | None = "boss") -> None:
+        self.companies.append(Tenant(tenant_uuid, platform, admin))
+
+    async def tenants(self) -> list[Tenant]:
         if self.fail is not None:
             raise self.fail
-        self.connections[tenant_uuid] = connection
-        return self.ids.setdefault(tenant_uuid, uuid4())
+        return list(self.companies)
 
-    async def revoke(self, tenant_uuid: UUID) -> None:
+    async def register(self, tenant: Tenant, views: Mapping[str, str]) -> None:
         if self.fail is not None:
             raise self.fail
-        self.connections.pop(tenant_uuid, None)
+        if tenant.admin is None:
+            raise RuntimeError("没有超级管理员")
+        for name, title in views.items():
+            self.registered[tenant.tenant_uuid, name] = (title, tenant.admin)
 
-
-class FakeAlertRegistry:
-    def __init__(self, *, installed: bool = True) -> None:
-        self.installed = installed
-        self.sources: dict[UUID, ReaderConnection] = {}
-        self.catalog: dict[str, Any] = {}
-        self.fail: Exception | None = None
-
-    async def publish(self, catalog: dict[str, Any]) -> None:
-        if self.fail is not None:
-            raise self.fail
-        self.catalog = catalog
-
-    async def register(self, tenant_uuid: UUID, connection: ReaderConnection) -> None:
-        if self.fail is not None:
-            raise self.fail
-        self.sources[tenant_uuid] = connection
-
-    async def revoke(self, tenant_uuid: UUID) -> None:
-        if self.fail is not None:
-            raise self.fail
-        self.sources.pop(tenant_uuid, None)
+    def of(self, tenant_uuid: UUID) -> set[str]:
+        return {view for tenant, view in self.registered if tenant == tenant_uuid}

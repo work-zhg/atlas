@@ -5,23 +5,29 @@ from uuid import UUID
 
 from atlas_opsapi import TenantLifecycle
 
-from ..business.model import (
-    BizAlert,
-    BizChannel,
-    BizMessage,
-    Notice,
-    Rule,
-    RuleVersion,
-    Source,
-)
+from ..adoption.old import OldRule, OldRuleVersion, OldSource
+from ..alerts import Alert, Notice
 from ..db.base import Base
 from ..db.session import Sessions
+from ..notify import Channel, Message
+from ..rules import Rule, RuleProgress, RuleVersion
 
 __all__ = ["MonitoringTenantLifecycle"]
 
 
 class MonitoringTenantLifecycle(TenantLifecycle):
-    purge_order = (Notice, BizMessage, BizAlert, RuleVersion, Rule, BizChannel, Source)
+    purge_order = (
+        Notice,
+        Message,
+        Alert,
+        RuleProgress,
+        RuleVersion,
+        Rule,
+        Channel,
+        OldRuleVersion,
+        OldRule,
+        OldSource,
+    )
 
     def __init__(self, sessions: Sessions) -> None:
         super().__init__(sessions, base=Base)

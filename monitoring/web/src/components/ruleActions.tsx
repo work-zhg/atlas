@@ -8,7 +8,7 @@ import { t } from "@/i18n";
 import { useAct } from "@/lib/act";
 import { api } from "@/lib/api";
 
-export type ManagedRule = Pick<RuleRow, "rule_uuid" | "name" | "state">;
+export type ManagedRule = Pick<RuleRow, "rule_uuid" | "name" | "state" | "builtin" | "customized"> & { revision?: number };
 
 export function useRuleActions() {
   const { modal } = App.useApp();
@@ -17,9 +17,21 @@ export function useRuleActions() {
   const disable = (rule: ManagedRule) =>
     modal.confirm({
       title: t("common.confirmDisable", { name: rule.name }),
-      content: t("rule.disableEffect"),
+      content: rule.builtin ? t("rule.disableBuiltinEffect") : t("rule.disableEffect"),
       okText: t("common.disable"),
       onOk: () => act(() => api.post(`/rules/${rule.rule_uuid}/disable`), t("common.disabled")),
+    });
+
+  const restore = (rule: ManagedRule) =>
+    modal.confirm({
+      title: t("rule.confirmRestore", { name: rule.name }),
+      content: t("rule.restoreEffect"),
+      okText: t("rule.restore"),
+      onOk: () =>
+        act(async () => {
+          const revision = rule.revision ?? (await api.get(`/rules/${rule.rule_uuid}`)).revision;
+          await api.post(`/rules/${rule.rule_uuid}/restore`, { revision });
+        }, t("rule.restored")),
     });
 
   const remove = (rule: ManagedRule, gone?: () => void) =>
@@ -38,6 +50,7 @@ export function useRuleActions() {
     { key: "copy", label: t("common.copy"), disabled: !!full, hint: full, onClick: () => void act(() => api.post(`/rules/${rule.rule_uuid}/copy`), t("rule.copied")) },
     rule.state === "on" && { key: "disable", label: t("common.disable"), onClick: () => void disable(rule) },
     rule.state === "off" && { key: "enable", label: t("common.enable"), onClick: () => void act(() => api.post(`/rules/${rule.rule_uuid}/enable`), t("common.enabled")) },
-    { key: "delete", label: t("common.delete"), danger: true, onClick: () => void remove(rule, gone) },
+    rule.builtin && rule.customized && { key: "restore", label: t("rule.restore"), onClick: () => void restore(rule) },
+    !rule.builtin && { key: "delete", label: t("common.delete"), danger: true, onClick: () => void remove(rule, gone) },
   ];
 }

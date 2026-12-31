@@ -8,7 +8,7 @@ from uuid import UUID
 from atlas_base import listed
 
 from ..dashboards import Chart, ChartDoc
-from ..datasets import DatasetDef, DatasetSource, FieldDef, FieldKind, TimeGrain
+from ..datasets import DatasetDef, FieldDef, FieldKind, Language, TimeGrain
 from ..errors import Invalid
 from ..i18n import t
 from ..query import Condition, DimRef, Grain, QueryFailure, QueryValidator, Sort, StructuredQuery
@@ -234,7 +234,7 @@ def _grain(v: Vocabulary, f: FieldDef, given: Grain | None, held: Grain | None) 
         return None
     if given or held:
         return given or held
-    if v.defn.source is DatasetSource.PROMQL:
+    if v.defn.lang is Language.PROMQL:
         return None
     return "day" if v.defn.time_grain is TimeGrain.DAY else "month"
 

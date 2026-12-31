@@ -18,7 +18,7 @@ from .shapes import (
     DatasetFoundOut,
     DatasetOutlineOut,
     FoundOut,
-    MetricOut,
+    MetricOutlineOut,
     TimeOut,
 )
 from .values import Values
@@ -134,10 +134,11 @@ def _dataset(d: Dataset) -> DatasetFoundOut:
     }
 
 
-def _metric(m: MetricDef, labels: dict[str, str]) -> MetricOut:
+def _metric(m: MetricDef, labels: dict[str, str]) -> MetricOutlineOut:
     return {
         "name": m.name,
         "about": m.description,
         "formula": m.expr.display(labels) if m.expr is not None else "",
         "type": DataType(m.data_type),
+        "unit": m.unit,
     }

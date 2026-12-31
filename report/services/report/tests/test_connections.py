@@ -134,13 +134,32 @@ async def test_only_manager(env: Env) -> None:
     assert r.json()["code"] == "MANAGER_ONLY"
 
 
-async def test_in_use_cannot_be_deleted(env: Env) -> None:
+async def test_datasets_stay_when_their_source_is_deleted(env: Env) -> None:
     conn = await env.add_dw()
-    await env.add_dataset(conn["conn_uuid"])
-    url = f"/v1/connections/{conn['conn_uuid']}"
-    r = await env.http.delete(url, headers=env.as_(env.lina))
-    assert r.status_code == 409
-    assert r.json()["code"] == "CONNECTION_IN_USE"
+    ds = await env.add_dataset(conn["conn_uuid"])
+    await env.call(env.lina, "DELETE", f"/connections/{conn['conn_uuid']}", status=204)
+    left = await env.call(env.lina, "GET", f"/datasets/{ds['dataset_uuid']}")
+    assert (left["name"], left["source_names"]) == (ds["name"], [])
+    out = await env.call(env.lina, "GET", f"/datasets/{ds['dataset_uuid']}/rows")
+    assert (out["ok"], out["failure"]["code"]) == (False, "CONNECTION_DELETED")
+
+
+async def test_checking_a_source_is_not_changing_it(env: Env) -> None:
+    conn = await env.add_dw()
+    url = f"/connections/{conn['conn_uuid']}"
+    await env.call(env.lina, "POST", f"{url}/test")
+    seen = await env.call(env.lina, "GET", url)
+    assert seen["checked_at"] > conn["checked_at"]
+    assert seen["updated_at"] == conn["updated_at"]
+    out = await env.call(env.lina, "PUT", url, _saved(conn, description="订单"))
+    assert out["connection"]["updated_at"] > conn["updated_at"]
+
+
+async def test_the_list_counts_the_datasets_of_each_source(env: Env) -> None:
+    used, idle = await env.add_dw(), await env.add_dw(name="没人用的")
+    await env.add_dataset(used["conn_uuid"])
+    rows = await env.call(env.lina, "GET", "/connections")
+    assert {c["name"]: c["datasets"] for c in rows} == {used["name"]: 1, idle["name"]: 0}
 
 
 async def _status(env: Env, conn: dict[str, Any]) -> str:

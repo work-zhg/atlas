@@ -15,7 +15,6 @@ export function VersionsDrawer({ id, onClose }: { id: string; onClose: () => voi
   const paging = usePaging();
   const rule = useRule(id);
   const { data, error, isLoading, refetch } = useVersions(id, paging.page);
-  const hint = rule.data && !rule.data.category.manage ? t("common.noEditAccess") : undefined;
 
   const rollBack = ({ version }: RuleVersionOut, revision: number) =>
     modal.confirm({
@@ -55,8 +54,7 @@ export function VersionsDrawer({ id, onClose }: { id: string; onClose: () => voi
                       key: "back",
                       label: t("version.rollBack"),
                       primary: true,
-                      disabled: !rule.data || !!hint,
-                      hint,
+                      disabled: !rule.data,
                       onClick: () => rule.data && void rollBack(v, rule.data.revision),
                     },
                   ]}

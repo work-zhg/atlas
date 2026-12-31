@@ -1,17 +1,15 @@
 - id: ISO-A01
-  title: 拿「平台数据」去读别的库
+  title: 两个只读账号能做什么
   p: P0
   kind: 反向
-  goal: 页面上选不到的表，直接调接口也读不到
-  who: 甲管理员
+  goal: 就算报表平台、监控告警的代码写错了，也碰不到原始数据，改不了任何东西
+  who: 平台管理员，在集群里用 view_report、view_alert 连分析库
   steps:
-    - GET /report/v1/connections/{conn_uuid}/tables: 200，只有自己企业发布库里的几张
-    - POST /report/v1/datasets 表名写成加工库的明细表: 404 TABLE_NOT_FOUND
-    - POST /report/v1/datasets 表名写成乙企业发布库里的表: 404 TABLE_NOT_FOUND
-    - PUT /report/v1/connections/{conn_uuid}: 403 CONNECTION_PROVIDED
-    - DELETE /report/v1/connections/{conn_uuid}: 403 CONNECTION_PROVIDED
-  data:
-    - report.rp_dataset 这几次新增的: {行数: 0}
+    - 两个账号各看有哪些库: 只有 tenant_views、platform_views
+    - 查原始库、加工库的表: 被拒绝，没有权限
+    - 往视图库里建表、改视图、写数据: 被拒绝，没有权限
+    - 看两个账号归哪个资源组: 一个是报表组，一个是告警组
+  data: 只读，不写数据库
 - id: ISO-A02
   title: 绕开页面补数和重新执行
   p: P0

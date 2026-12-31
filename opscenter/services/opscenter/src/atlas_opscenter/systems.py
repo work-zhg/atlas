@@ -60,7 +60,6 @@ SYSTEMS: tuple[SystemSpec, ...] = (
         t("system.dataplatform"),
         (C.LIFECYCLE, C.SETTINGS, C.JOBS, C.DATA_PIPELINE),
         "OpsDataPlatform",
-        after=("report", "monitoring"),
         optional=True,
     ),
     SystemSpec("devicegw", t("system.devicegw"), (C.SETTINGS,), "OpsDevice"),
@@ -68,7 +67,7 @@ SYSTEMS: tuple[SystemSpec, ...] = (
     SystemSpec(
         "monitoring",
         t("system.monitoring"),
-        (C.LIFECYCLE, C.SETTINGS, C.JOBS, C.ALERTING),
+        (C.LIFECYCLE, C.SETTINGS, C.JOBS),
         "OpsMonitoring",
         optional=True,
     ),

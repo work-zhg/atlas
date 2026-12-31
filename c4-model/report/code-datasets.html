@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：报表平台 - 报表服务 - 数据集</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -30,285 +30,351 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：报表平台 - 报表服务 - 数据集",
-  "description": "一张表（或指标库的几句 PromQL）+ 字段含义 + 指标表达式 + 谁能看，以及表结构变了怎么办；报表平台里唯一管口径的地方。领域总览见 code-domains.html，整体设计见 design-report.html，方案见 report-design.html",
+  "description": "一句查询 + 字段含义 + 指标表达式 + 谁能看；报表平台里唯一管口径的地方。查询怎么跑见 code-sources.html，领域总览见 code-domains.html。整体设计见 design-report.html，方案见 data-views-design.html",
+  "system": "报表平台",
+  "container": "报表服务",
   "component": "数据集",
   "package": "atlas_report.datasets",
-  "overview": "数据集是本企业添加的数据源里的一张表，加上每个字段是什么意思、指标怎么算、谁能看。它是报表平台里唯一管口径、管权限的地方：图表只能从数据集取数，用的指标都在这里定一次。一个数据集只对应一张表，需要几张表关联的，先在库里做成宽表。读表结构时已经在本企业的作用域里，别的企业的连接找不到，所以数据集只能建在本企业的数据源上。\n\n谁能看分公开和私有，记在数据集上：公开的本企业里人人能看，不进用户中心；私有的在用户中心登记成「报表数据集」的一个数据对象，谁能看由用户中心的数据权限决定。新建默认私有，口径确认没问题再公开；改成私有时登记，改成公开时注销。\n\n字段分三类：时间（按日、周、月、季、年分组，看板的时间筛选作用在它上面）、维度（分组、筛选、分颜色）、数值（不能直接出图，只能经指标聚合）。建数据集时按库里的类型和注释预填：日期类是时间、数字类是数值、其余是维度，注释去掉括号里的单位当显示名。\n\n指标只有三样：名称、数据类型（整数、小数、百分比，只决定图表里的默认格式）、表达式。表达式是「函数 + 字段」，函数之间可以加减乘除，比如 SUM([毛利]) / SUM([销售额])。库里存的是文本，字段写编码；每次用时解析成语法树（MetricExpr），取数领域从语法树生成 SQL，管理员写的文字不会原样进查询。\n\n表不归报表平台管，可能被删字段、改名、加字段。数据集记着建的时候的表结构（SchemaSnapshot），在三个时候和库核对：定时任务、管理员打开数据集、取数时库里报「字段不存在」。少了的字段标「字段已变」，用到它的图不出图；多了的字段提示管理员加入或忽略；库里改回来，下次核对自动恢复。每次改口径，数据集的版本号加一，取数的缓存跟着换。\n\n指标库（Prometheus）没有表，数据集是几句 PromQL：每个指标一句，再选「汇总方式」（最大、平均、求和）——按服务看时几个副本合成一个数，一格时间里几十个采样合成一个数，都按它来。字段不用管理员定，就是查询结果带的标签，加上采样时间；保存指标前到指标库里真的查一次，写错了当场说出是哪里。这种数据集没有表结构可核对。\n\n系统预置的数据集（preset 有值）由部署命令装进平台企业，页面上不能改、不能删，见 code-ops.html。",
+  "overview": "数据集 = 一句查询 + 每个字段叫什么 + 指标怎么算 + 谁能看。图表只能从数据集取数，用的指标都在这里定一次。\n\n像一扇窗口：开窗口的人要有里面的权限，来窗口看的人只要有这扇窗口的权限。\n\n来源有三种，建好以后不能换。写 SQL 的，字段就是查询结果的列；写 PromQL 的，查询写在每个指标上，字段是结果带的标签，加上采样时间。\n\n保存之前一定真的查一次：查询写错了、指标算不出来，当场说出是哪里，不会存一个打不开的数据集。时间字段和它的粒度从结果里认出来，不用人填。\n\n新建默认私有：在用户中心登记成一条数据，Owner 是建的人，由他授给别人。改成公开就是授权给本企业所有人，只有 Owner 能改。\n\n内置的数据集（preset 有值）由定时任务装进平台企业，谁都不能改、不能删，见 code-ops.html。",
   "elements": [
     {
       "id": "entry",
       "kind": "class",
-      "name": "入口组件",
-      "external": true,
-      "source": "入口组件",
+      "name": "入口组件、QueryService",
+      "source": "入口组件、取数领域",
       "methods": [
         [
           "+",
-          "管理接口：建数据集、字段、指标、谁能看、核对"
-        ]
-      ],
-      "at": [
-        -1.1,
-        -1.8
-      ]
-    },
-    {
-      "id": "qs",
-      "kind": "class",
-      "name": "QueryService",
-      "external": true,
-      "source": "取数领域",
-      "methods": [
+          "管理接口：试跑、试算、建、改、删"
+        ],
         [
           "+",
-          "取定义；库里报字段不存在时通知核对"
+          "取数：要带版本的定义"
         ]
       ],
       "at": [
-        0.8,
-        -1.8
-      ]
+        0.35,
+        -1.5
+      ],
+      "external": true
     },
     {
       "id": "acc",
       "kind": "class",
       "name": "AccessControl",
-      "external": true,
       "source": "身份与权限领域",
       "methods": [
+        [
+          "+",
+          "require_manager · require_platform"
+        ],
         [
           "+",
           "register · rename · unregister"
         ]
       ],
       "at": [
-        2.7,
-        -1.8
-      ]
+        2.2,
+        -1.5
+      ],
+      "external": true
     },
     {
-      "id": "cs",
+      "id": "vr",
       "kind": "class",
-      "name": "ConnectionService",
-      "external": true,
-      "source": "数据源领域",
+      "name": "ViewRights",
+      "source": "共享库 atlas_dataviews",
       "methods": [
         [
           "+",
-          "describe(conn_uuid, table)"
+          "levels(who, views)"
         ],
         [
           "+",
-          "sample(conn, promql)"
+          "owners_of(who, views)"
         ]
       ],
       "at": [
-        4.5,
-        -1.8
-      ]
+        4.1,
+        -1.5
+      ],
+      "external": true
     },
     {
       "id": "svc",
       "kind": "class",
       "name": "DatasetService",
       "stereotype": "应用服务",
-      "at": [
-        0.8,
-        0.35
-      ],
-      "responsibility": "数据集的唯一入口：从表建（预填、默认私有、登记用户中心）、从 PromQL 建（先真的查一次）、改字段、定指标、设公开私有（私有登记、公开注销）、删字段（连同指标）、核对表结构、给取数一份带版本的定义。系统预置的不许改。",
+      "responsibility": "数据集的唯一入口。建和改走同一段：检查草稿 → 试跑查询 → 试算每个指标 → 换掉字段和指标 → 按版本号存 → 私有的登记到用户中心",
       "methods": [
         [
           "+",
-          "create(conn_uuid, table, actor) -> Dataset"
+          "run(caller, place, query) -> Found"
         ],
         [
           "+",
-          "create_from_promql(caller, req) -> Dataset"
+          "measure(caller, place, query, fields, metrics)"
         ],
         [
           "+",
-          "update(dataset_uuid, patch, actor)"
+          "create(caller, draft) -> Dataset"
         ],
         [
           "+",
-          "put_metric(dataset_uuid, draft, actor) -> Metric"
+          "replace(caller, dataset_uuid, draft, expected_version)"
         ],
         [
           "+",
-          "set_visibility(dataset_uuid, visibility, actor)"
+          "delete(caller, dataset_uuid)"
         ],
         [
           "+",
-          "affected_metrics(dataset_uuid, code)"
-        ],
-        [
-          "+",
-          "remove_field(dataset_uuid, code, actor)"
-        ],
-        [
-          "+",
-          "check_schema(dataset_uuid, reason) -> SchemaDiff"
-        ],
-        [
-          "+",
-          "accept_column · ignore_column"
-        ],
-        [
-          "+",
-          "definition(dataset_uuid) -> DatasetDef"
-        ],
-        [
-          "+",
-          "delete"
+          "definition(dataset_uuid) -> DatasetDef?"
         ]
-      ]
+      ],
+      "at": [
+        0.35,
+        0.55
+      ],
+      "source": "datasets/service.py"
     },
     {
-      "id": "job",
+      "id": "draft",
       "kind": "class",
-      "name": "SchemaCheckJob",
-      "stereotype": "领域服务",
-      "at": [
-        -1.75,
-        0.35
+      "name": "DatasetDraft、MetricDraft",
+      "stereotype": "值对象",
+      "responsibility": "页面交上来的一份。先查写没写全、有没有重名、指标是不是太多",
+      "attributes": [
+        [
+          "+",
+          "origin · conn_uuid? · query"
+        ],
+        [
+          "+",
+          "name · visibility"
+        ],
+        [
+          "+",
+          "labels: {字段: 名称}"
+        ],
+        [
+          "+",
+          "metrics: [名称、写法、单位]"
+        ]
       ],
-      "responsibility": "定时核对：atlas_jobs 实例任务，每个副本每 10 分钟一轮。先用一条 UPDATE … SKIP LOCKED 把一小时没核对过的数据集（每批 50 个）的核对时间推后、提交，再逐个进入所属企业 check_schema，不在事务里等数据源。只核对从表建的。抢活跨企业，用 atlas_tenancy 的系统作用域（TenantSweep）。",
       "methods": [
         [
           "+",
-          "execute(ctx)  # report.schema_check"
+          "checked(language)"
         ]
-      ]
+      ],
+      "at": [
+        -1.7,
+        0.55
+      ],
+      "source": "datasets/draft.py"
+    },
+    {
+      "id": "rule",
+      "kind": "class",
+      "name": "EditRule",
+      "stereotype": "领域服务",
+      "responsibility": "改数据集要三样都有：「报表配置」角色、看得到这个数据集、用到的每张视图的权限。缺哪样就说缺哪样、找谁。删只要前两样",
+      "methods": [
+        [
+          "+",
+          "check(caller, ds)"
+        ],
+        [
+          "+",
+          "removable(caller, ds)"
+        ],
+        [
+          "+",
+          "locked(caller, [ds]) -> {ds: Locked}"
+        ]
+      ],
+      "at": [
+        3.6,
+        0.55
+      ],
+      "source": "datasets/rights.py"
     },
     {
       "id": "ds",
       "kind": "class",
       "name": "Dataset",
       "stereotype": "聚合根",
-      "at": [
-        0.8,
-        2.75
-      ],
-      "responsibility": "一张表（或几句 PromQL）的口径和权限：字段、指标、公开 / 私有、时间字段和粒度、表结构快照和失效字段。改口径（字段、指标、时间字段）时版本号 + 1。有时间字段就必须选粒度，平台不替人猜。",
+      "responsibility": "一个数据集。内容变了版本号加一，取数的缓存跟着换",
       "attributes": [
         [
           "+",
-          "dataset_uuid · conn_uuid"
+          "dataset_uuid · name"
         ],
         [
           "+",
-          "source: TABLE（table_name）· PROMQL"
+          "origin: view · own · metrics"
         ],
         [
           "+",
-          "preset?  # 系统预置的编码"
+          "conn_uuid?  # 自有数据源才有"
         ],
         [
           "+",
-          "name · description"
+          "query_text? · views"
         ],
         [
           "+",
-          "visibility: PUBLIC · PRIVATE"
+          "visibility: public · private"
         ],
         [
           "+",
-          "time_field · time_grain: MINUTE · DAY · MONTH"
+          "time_field? · time_grain?"
         ],
         [
           "+",
-          "missing · added: list[列名]"
+          "preset?"
         ],
         [
           "+",
-          "row_version  # 口径版本"
+          "row_version"
         ]
       ],
-      "methods": null
+      "methods": [
+        [
+          "+",
+          "ref() -> DatasetRef"
+        ]
+      ],
+      "at": [
+        0.35,
+        2.9
+      ],
+      "source": "datasets/model.py"
+    },
+    {
+      "id": "bench",
+      "kind": "class",
+      "name": "Workbench",
+      "stereotype": "领域服务",
+      "responsibility": "真的去查一次。几个指标合在一条查询里算，查不出来才分开，好指出是哪一个写错了",
+      "methods": [
+        [
+          "+",
+          "run(who, place, query) -> Found"
+        ],
+        [
+          "+",
+          "measure(who, place, query, fields, metrics) -> [Measured]"
+        ]
+      ],
+      "at": [
+        -1.7,
+        2.9
+      ],
+      "source": "datasets/workbench.py"
     },
     {
       "id": "repo",
       "kind": "class",
       "name": "DatasetRepository",
       "stereotype": "仓储",
-      "at": [
-        3.1,
-        2.75
-      ],
-      "responsibility": "读写 rp_dataset、rp_dataset_field、rp_dataset_metric，整个聚合一起存，按 row_version 比对；给定时核对抢活；回答某个数据源上有几个数据集。",
+      "responsibility": "数据集连同字段、指标一起存，按版本号比对",
       "methods": [
         [
           "+",
-          "get · save(CAS) · delete"
+          "get · many · by_name"
         ],
         [
           "+",
-          "page(filter, offset, limit) -> 一页 + 总数"
+          "page(filter, offset, limit)"
         ],
         [
           "+",
-          "count_on(conn_uuid) -> int"
+          "per_connection() -> {数据源: 几个}"
+        ],
+        [
+          "+",
+          "add · save · delete"
         ]
-      ]
+      ],
+      "at": [
+        2.6,
+        2.9
+      ],
+      "source": "datasets/repository.py"
     },
     {
-      "id": "usage",
-      "kind": "interface",
-      "name": "ConnectionUsage",
-      "stereotype": "扩展点",
-      "external": true,
-      "source": "数据源领域",
+      "id": "defn",
+      "kind": "class",
+      "name": "DatasetDef",
+      "stereotype": "值对象",
+      "responsibility": "给取数和看板用的一份：查询、字段、解析好的指标、公开还是私有、版本号",
       "methods": [
         [
           "+",
-          "datasets_on(conn_uuid) -> int"
+          "of(ds) -> DatasetDef"
+        ],
+        [
+          "+",
+          "label(field)"
         ]
       ],
       "at": [
-        5.0,
-        2.75
-      ]
+        4.5,
+        2.9
+      ],
+      "source": "datasets/model.py"
+    },
+    {
+      "id": "reader",
+      "kind": "class",
+      "name": "SourceReader",
+      "source": "三种来源",
+      "methods": [
+        [
+          "+",
+          "all · rows · ask"
+        ]
+      ],
+      "at": [
+        -3.6,
+        2.9
+      ],
+      "external": true
     },
     {
       "id": "field",
       "kind": "class",
       "name": "DatasetField",
       "stereotype": "实体",
-      "at": [
-        -0.75,
-        5.0
-      ],
-      "responsibility": "一个字段：编码就是库里的列名，指标库的是标签名；显示名默认取注释；类型决定能放在哪；隐藏的不能直接出图，但能在指标里用。",
+      "responsibility": "一个字段。时间、维度、数值按类型认；名称默认取视图目录里的",
       "attributes": [
         [
           "+",
-          "code  # 库里的列名"
+          "code  # 查询结果里的列名"
         ],
         [
           "+",
-          "label · kind: TIME · DIMENSION · NUMBER"
+          "label · kind"
         ],
         [
           "+",
-          "hidden · order_by?  # 阶段按序号排"
-        ],
-        [
-          "+",
-          "db_type"
+          "hidden · order_by?"
         ]
-      ]
+      ],
+      "at": [
+        -0.6,
+        5.1
+      ],
+      "source": "datasets/model.py"
     },
     {
       "id": "metric",
       "kind": "class",
       "name": "Metric",
       "stereotype": "实体",
-      "at": [
-        0.8,
-        5.0
-      ],
-      "responsibility": "一个指标：名称、数据类型、表达式文本（字段写编码）。不带显示格式；图表里按数据类型给默认格式，可以逐张改。",
+      "responsibility": "一个指标：名称、怎么算、单位",
       "attributes": [
         [
           "+",
@@ -316,19 +382,15 @@
         ],
         [
           "+",
+          "expr_text · unit"
+        ],
+        [
+          "+",
           "data_type: INTEGER · DECIMAL · PERCENT · BYTES"
         ],
         [
           "+",
-          "expr_text  # SUM(gross_profit) / SUM(amount)"
-        ],
-        [
-          "+",
-          "rollup?: MAX · AVG · SUM  # 指标库的才有"
-        ],
-        [
-          "+",
-          "description"
+          "rollup?: MAX · AVG · SUM"
         ]
       ],
       "methods": [
@@ -336,167 +398,128 @@
           "+",
           "expr(fields) -> MetricExpr | PromExpr"
         ]
-      ]
-    },
-    {
-      "id": "snap",
-      "kind": "class",
-      "name": "SchemaSnapshot",
-      "stereotype": "值对象",
+      ],
       "at": [
-        2.5,
-        5.0
+        1.4,
+        5.1
       ],
-      "responsibility": "某一时刻的表结构。建数据集（或加入新列）时记下一份；核对时把库里现在的那份和数据集在用的字段比，标出缺了、多了的列。",
-      "attributes": [
-        [
-          "+",
-          "columns: [(name, db_type, comment)]"
-        ]
-      ],
-      "methods": [
-        [
-          "+",
-          "of(库里的列) · with_column(列)"
-        ],
-        [
-          "+",
-          "diff(数据集的字段, 忽略的列) -> SchemaDiff"
-        ]
-      ]
+      "source": "datasets/model.py"
     },
     {
       "id": "expr",
       "kind": "class",
       "name": "MetricExpr",
       "stereotype": "值对象",
-      "at": [
-        0.8,
-        7.0
-      ],
-      "responsibility": "表达式解析出的语法树，以及用到的字段、提醒。错时给出位置和一句话说明，比如「[大区] 不是数值，不能求和」。取数领域从 ast 生成 SQL。",
+      "responsibility": "SQL 数据集的指标：带汇总函数的式子，存文本，用时解析成语法树，取数从语法树生成 SQL。规矩在 ExprRules：只有 SUM、AVG、MIN、MAX、COUNT，字段必须在函数里，函数不嵌套；写错了指得到第几个字",
       "attributes": [
         [
           "+",
-          "ast: Agg · Bin · Neg · Col · Num"
-        ],
-        [
-          "+",
-          "cols: set[code] · warnings"
+          "ast · cols · warnings"
         ]
       ],
       "methods": [
         [
           "+",
-          "parse(text, fields) -> MetricExpr | ExprError"
+          "parse(text, fields) -> MetricExpr"
         ],
         [
           "+",
-          "display(labels)  # SUM([毛利]) / SUM([销售额])"
+          "display(labels)  # SUM([费用])"
         ]
-      ]
-    },
-    {
-      "id": "rules",
-      "kind": "class",
-      "name": "ExprRules",
-      "stereotype": "策略",
+      ],
       "at": [
-        -1.4,
-        7.0
+        0.4,
+        7.1
       ],
-      "responsibility": "表达式的规矩，保证它永远是「一组行聚合出来的一个数」：五个函数；字段必须在函数里、函数不嵌套；只认本数据集字段（隐藏的也认）；SUM / AVG / MIN / MAX 只收数值，COUNT(DISTINCT) 收维度；AVG(a / b) 只提醒不拦。解析到哪儿就核对到哪儿，错误才指得到具体位置。",
-      "attributes": [
-        [
-          "+",
-          "FUNCS = SUM · AVG · MIN · MAX · COUNT"
-        ]
-      ],
-      "methods": [
-        [
-          "+",
-          "function(词) · inside_function(词) · field(词)"
-        ],
-        [
-          "+",
-          "check(函数, 参数) -> [提醒] | ExprError"
-        ]
-      ]
+      "source": "datasets/expr.py"
     },
     {
       "id": "prom",
       "kind": "class",
       "name": "PromExpr",
       "stereotype": "值对象",
-      "at": [
-        2.7,
-        7.0
-      ],
-      "responsibility": "指标库的一个指标：一句 PromQL 加汇总方式。这里只管写没写，写得对不对由 Prometheus 说（保存前真的查一次）。内存这类要用「最大」：取平均会把冲到上限的那一下抹平。",
+      "responsibility": "PromQL 数据集的指标：一句 PromQL 加汇总方式。内存这类要用「最大」，取平均会把冲到上限的那一下抹平",
       "attributes": [
         [
           "+",
-          "promql · rollup: MAX · AVG · SUM"
-        ],
-        [
-          "+",
-          "TIME_FIELD = __time__  # 采样时间"
+          "promql · rollup"
         ]
       ],
       "methods": [
         [
           "+",
-          "parse(text, rollup) -> PromExpr"
-        ],
-        [
-          "+",
-          "labels_of(结果) -> 标签名"
+          "parse(text, rollup)"
         ]
-      ]
+      ],
+      "at": [
+        2.5,
+        7.1
+      ],
+      "source": "datasets/promql.py"
     }
   ],
   "relationships": [
     {
       "from": "entry",
       "to": "svc",
-      "description": "建、改、定指标、核对"
-    },
-    {
-      "from": "qs",
-      "to": "svc",
-      "description": "definition、report_missing"
+      "type": "uses",
+      "description": "试跑、建、改、删；取定义"
     },
     {
       "from": "svc",
       "to": "acc",
-      "description": "登记、改名、注销",
-      "labelAt": 0.55
+      "type": "uses",
+      "description": "判角色；登记私有的",
+      "labelAt": 0.6
     },
     {
       "from": "svc",
-      "to": "cs",
-      "description": "读表结构；试一句 PromQL",
-      "labelAt": 0.7
+      "to": "draft",
+      "type": "uses",
+      "description": "检查"
     },
     {
-      "from": "job",
-      "to": "svc",
-      "description": "check_schema"
+      "from": "svc",
+      "to": "rule",
+      "type": "uses",
+      "description": "能不能改"
     },
     {
-      "from": "job",
-      "to": "repo",
-      "description": "抢到期的",
-      "labelAt": 0.25
+      "from": "rule",
+      "to": "vr",
+      "type": "uses",
+      "description": "视图的权限、Owner"
+    },
+    {
+      "from": "rule",
+      "to": "acc",
+      "type": "uses",
+      "description": "看得到吗",
+      "labelAt": 0.6
+    },
+    {
+      "from": "svc",
+      "to": "bench",
+      "type": "uses",
+      "description": "试跑、试算",
+      "labelAt": 0.55
+    },
+    {
+      "from": "bench",
+      "to": "reader",
+      "type": "uses",
+      "description": "查一次"
     },
     {
       "from": "svc",
       "to": "ds",
+      "type": "uses",
       "description": "creates、改"
     },
     {
       "from": "svc",
       "to": "repo",
+      "type": "uses",
       "description": "存取",
       "labelAt": 0.6
     },
@@ -507,159 +530,112 @@
       "description": "persists"
     },
     {
-      "from": "repo",
-      "to": "usage",
-      "type": "implements"
+      "from": "svc",
+      "to": "defn",
+      "type": "uses",
+      "description": "creates",
+      "labelAt": 0.7
     },
     {
       "from": "ds",
       "to": "field",
       "type": "composition",
-      "description": "字段",
-      "multiplicity": "1..*"
+      "description": "字段"
     },
     {
       "from": "ds",
       "to": "metric",
       "type": "composition",
-      "description": "指标",
-      "multiplicity": "0..*"
-    },
-    {
-      "from": "ds",
-      "to": "snap",
-      "type": "composition",
-      "description": "表结构快照"
+      "description": "指标"
     },
     {
       "from": "metric",
       "to": "expr",
-      "description": "解析成"
-    },
-    {
-      "from": "expr",
-      "to": "rules",
-      "description": "按规矩校验"
+      "type": "uses",
+      "description": "写 SQL 的"
     },
     {
       "from": "metric",
       "to": "prom",
-      "description": "指标库的"
+      "type": "uses",
+      "description": "写 PromQL 的"
     }
   ],
   "capabilities": [
     {
-      "name": "从表建数据集",
+      "name": "试跑一条查询",
+      "entry": "DatasetService.run",
+      "callers": "管理接口",
+      "description": "不保存；最多 100 行，带回字段、数据截至、实际执行的语句"
+    },
+    {
+      "name": "试算指标",
+      "entry": "DatasetService.measure",
+      "callers": "管理接口",
+      "description": "每个指标现在的值；写错的说出第几个字"
+    },
+    {
+      "name": "建数据集",
       "entry": "DatasetService.create",
-      "callers": "管理接口（报表管理员）",
-      "description": "按库里的类型和注释预填字段；默认私有；登记到用户中心"
+      "callers": "管理接口",
+      "description": "默认私有，登记到用户中心"
     },
     {
-      "name": "从指标库建数据集",
-      "entry": "DatasetService.create_from_promql",
-      "callers": "管理接口（报表管理员）",
-      "description": "一句 PromQL 加汇总方式；先查一次，结果带的标签就是字段；默认私有"
-    },
-    {
-      "name": "改字段",
-      "entry": "update",
-      "callers": "管理接口（报表管理员）",
-      "description": "显示名、隐藏、类型、时间字段与粒度；改显示名不影响表达式（存的是编码）"
-    },
-    {
-      "name": "定指标",
-      "entry": "put_metric",
-      "callers": "管理接口（报表管理员）",
-      "description": "解析校验；按表达式和试算值推荐数据类型；试算本身走取数"
-    },
-    {
-      "name": "设谁能看",
-      "entry": "set_visibility",
-      "callers": "管理接口（报表管理员）",
-      "description": "改成私有：在用户中心登记数据对象，所有者是操作的人；改成公开：注销，授权随之删掉（界面先提示）"
-    },
-    {
-      "name": "删字段",
-      "entry": "affected_metrics → remove_field",
-      "callers": "管理接口（报表管理员）",
-      "description": "连同用到它的指标；受影响的图表由看板领域列出"
+      "name": "改数据集",
+      "entry": "DatasetService.replace",
+      "callers": "管理接口",
+      "description": "整份换掉，带版本号；别人先改过就不存。私有改公开只有 Owner 能做"
     },
     {
       "name": "删数据集",
-      "entry": "delete",
-      "callers": "管理接口（报表管理员）",
-      "description": "还有图在用就拒绝（看板领域回答有几张），先删掉或换掉这些图；私有的同时注销用户中心的数据对象"
-    },
-    {
-      "name": "核对表结构",
-      "entry": "check_schema",
-      "callers": "定时任务、管理接口（打开数据集）、取数（库里报字段不存在）",
-      "description": "缺的标「字段已变」，新的提示加入或忽略，改回来自动恢复"
+      "entry": "DatasetService.delete",
+      "callers": "管理接口",
+      "description": "正在用也能删，用到它的图显示「数据集已删除」；页面先列出有几张图"
     },
     {
       "name": "给取数的定义",
-      "entry": "definition",
-      "callers": "取数、看板（筛选自动关联）",
-      "description": "表、字段、指标语法树、失效字段、公开 / 私有和版本号"
+      "entry": "DatasetService.definition",
+      "callers": "取数、看板、按名称读写",
+      "description": "带版本号"
     }
   ],
   "decisions": [
     {
-      "decision": "公开、私有记在数据集上，只有私有的进用户中心",
-      "reason": "公开的本企业里人人能看，本地判就够了，取数不用问用户中心；私有的才需要逐个授权，登记成用户中心的数据对象，授权都在用户中心做。"
+      "decision": "看图只查数据集的权限，不查视图的",
+      "reason": "经理不用给全员开放整张用量视图，做一个「各部门费用」授给部门负责人就行；没选的字段，看图的人查不到"
     },
     {
-      "decision": "数据集只能建在本企业的数据源上",
-      "reason": "读连接和表结构都在当前企业的作用域里，别的企业的连接按企业过滤后根本查不到；取数也只用数据集所属的连接，企业 A 读不到 B 的库。"
+      "decision": "改数据集要有用到的每张视图的权限",
+      "reason": "改查询就能看到数据。没有这一条，拿到别人数据集的编辑权就等于拿到视图"
     },
     {
-      "decision": "一个数据集只对应一张表",
-      "reason": "报表平台不跨表关联、不加工；需要关联的在库里做成宽表。这样生成的 SQL 只有单表聚合，表名、字段名都能逐个和库核对。"
+      "decision": "默认私有，公开只有 Owner 能改",
+      "reason": "公开等于授权给所有人，要由担责任的人点头"
     },
     {
-      "decision": "数值字段只能经指标用",
-      "reason": "同一个字段有好几种算法（加起来还是取平均），让做图的人自己选，全企业就会有好几个「订单数」。"
+      "decision": "来源建好以后不能换",
+      "reason": "换了来源，字段、指标、权限全对不上，等于另一个数据集"
     },
     {
-      "decision": "表达式存文本、字段写编码，用时解析成语法树",
-      "reason": "改显示名不影响表达式；SQL 只从语法树生成，管理员写的文字不原样进查询；换库类型只换写法，指标不用改。"
+      "decision": "指标的式子存文本、字段写编码",
+      "reason": "改字段的名称不影响式子；SQL 只从语法树生成，写的文字不会原样进查询"
     },
     {
-      "decision": "指标只有名称、数据类型、表达式",
-      "reason": "单位、小数位、¥ 前缀每张图的需要不一样，放在图表里；数据集只说「这是什么数」。"
+      "decision": "时间字段和粒度自己认，不让人填",
+      "reason": "填错了，时间筛选会悄悄筛不到东西。看结果里的日期就知道是按天还是按月"
     },
     {
-      "decision": "改口径时版本号 + 1",
-      "reason": "取数的缓存键带数据集版本，改完下一次取数就是新口径，不会在 5 分钟里读到旧口径的数。"
-    },
-    {
-      "decision": "表结构变了只标出来，不自动改",
-      "reason": "字段可能只是库里暂时改了名，也可能该换成别的指标，只有人知道；宁可不出图，也不画一张少了一部分数的图。"
-    },
-    {
-      "decision": "定时核对是每个副本都跑的实例任务，按行抢活",
-      "reason": "atlas_jobs 只有实例任务；用 SKIP LOCKED 分批抢、按上次核对时间排，副本多了不重复核对，也不用选主。"
-    },
-    {
-      "decision": "受影响的图表由看板领域回答",
-      "reason": "数据集只知道哪些指标用到了某个字段；哪些图用到这些指标，问看板。数据集因此不依赖看板。"
-    },
-    {
-      "decision": "指标库的数据集也是「字段 + 指标 + 谁能看」，不另设一种对象",
-      "reason": "看板、图表编辑器、权限、导出都只认数据集，多一种对象每处都要写两遍。不一样的只有指标怎么写、怎么查，分别在 PromExpr 和取数的 PromCompiler 里。"
-    },
-    {
-      "decision": "汇总方式和指标一起定，做图的人不选",
-      "reason": "内存取平均，冲到上限又落下来的那一分钟就看不出来；这是口径，和「毛利率怎么算」一样只该定一次。"
+      "decision": "字段变了不再定时核对",
+      "reason": "数据视图的字段由数据平台管，删字段有流程；自有数据源的字段没了，取数时图上直接说清是哪个数据集、什么问题"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用；xxx_uuid 是逻辑主键（Python 侧生成 uuid7），接口和表间引用都用它。表间不建外键约束，连线是逻辑引用，由代码维护；引用别的领域的表时只写列说明，不画连线。整个聚合在一个事务里存，版本号只在 rp_dataset 上。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用；xxx_uuid 是逻辑主键（Python 侧生成 uuid7），接口和表间引用都用它。表间不建外键约束，连线是逻辑引用。每张表都有 tenant_uuid，由 atlas_tenancy 自动加企业条件。整个聚合在一个事务里存，版本号只在 rp_dataset 上。table_name 和四个 schema_ 开头的列是以前「选一张表」时用的，已经不读不写，下一版删掉。",
   "tables": [
     {
       "name": "rp_dataset",
       "description": "数据集（聚合根 Dataset）。",
       "at": [
-        0,
+        1,
         0
       ],
       "columns": [
@@ -677,25 +653,37 @@
           "description": "逻辑主键；也是用户中心里数据对象的 id"
         },
         {
-          "name": "tenant_uuid",
-          "type": "uuid",
-          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+          "name": "origin",
+          "type": "varchar(16)",
+          "description": "从哪来：view、own、metrics，建好以后不能换"
         },
         {
           "name": "conn_uuid",
           "type": "uuid",
-          "description": "所属数据源（数据源领域 rp_connection.conn_uuid）"
+          "nullable": true,
+          "description": "自有数据源才有，是哪一个"
         },
         {
           "name": "source",
           "type": "varchar(16)",
-          "default": "'table'",
-          "description": "table：从一张表建 / promql：从指标库建"
+          "description": "拿什么查：table 是 SQL，promql 是 PromQL"
         },
         {
-          "name": "table_name",
+          "name": "query_text",
           "type": "text",
-          "description": "库里的表名；指标库没有表，存空串"
+          "nullable": true,
+          "description": "写的 SQL；写 PromQL 的没有，查询在指标上"
+        },
+        {
+          "name": "views",
+          "type": "jsonb",
+          "description": "用到哪几张数据视图，改的时候逐张查权限"
+        },
+        {
+          "name": "preset",
+          "type": "varchar(64)",
+          "nullable": true,
+          "description": "内置数据集的编码，如 host-container/containers；自己建的为空"
         },
         {
           "name": "name",
@@ -711,20 +699,13 @@
         {
           "name": "visibility",
           "type": "text",
-          "default": "'private'",
           "description": "public / private；新建默认私有；private 的才在用户中心有数据对象（id = dataset_uuid）"
-        },
-        {
-          "name": "preset",
-          "type": "varchar(64)",
-          "nullable": true,
-          "description": "系统预置的编码，如 host-container/containers；自己建的为空"
         },
         {
           "name": "time_field",
           "type": "text",
           "nullable": true,
-          "description": "时间字段的编码；指标库的固定是 __time__"
+          "description": "哪个字段是时间，保存时从结果里认出来；写 PromQL 的固定是 __time__"
         },
         {
           "name": "time_grain",
@@ -733,55 +714,60 @@
           "description": "minute / day / month：数据按什么粒度更新"
         },
         {
-          "name": "schema_snapshot",
-          "type": "jsonb",
-          "description": "[{name, db_type, comment}]"
-        },
-        {
-          "name": "schema_missing",
-          "type": "jsonb",
-          "default": "'[]'",
-          "description": "库里找不到的列"
-        },
-        {
-          "name": "schema_added",
-          "type": "jsonb",
-          "default": "'[]'",
-          "description": "库里新出现、还没加入的列"
-        },
-        {
-          "name": "schema_ignored",
-          "type": "jsonb",
-          "default": "'[]'",
-          "description": "管理员选了「忽略」的列"
-        },
-        {
-          "name": "schema_checked_at",
-          "type": "timestamptz",
-          "nullable": true,
-          "description": "上次核对时间；定时任务按它抢活"
-        },
-        {
           "name": "row_version",
           "type": "integer",
-          "default": "1",
           "description": "乐观锁，也是口径版本（取数缓存键用）"
         },
         {
           "name": "created_by",
           "type": "text",
-          "description": "建的人"
+          "description": "谁建的"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
         },
         {
           "name": "created_at",
           "type": "timestamptz",
-          "default": "now()"
+          "description": "什么时候建的"
         },
         {
           "name": "updated_at",
           "type": "timestamptz",
-          "default": "now()",
           "description": "每次保存时刷新"
+        },
+        {
+          "name": "table_name",
+          "type": "text",
+          "description": "不再用，下一版删"
+        },
+        {
+          "name": "schema_snapshot",
+          "type": "jsonb",
+          "description": "不再用，下一版删"
+        },
+        {
+          "name": "schema_missing",
+          "type": "jsonb",
+          "description": "不再用，下一版删"
+        },
+        {
+          "name": "schema_added",
+          "type": "jsonb",
+          "description": "不再用，下一版删"
+        },
+        {
+          "name": "schema_ignored",
+          "type": "jsonb",
+          "description": "不再用，下一版删"
+        },
+        {
+          "name": "schema_checked_at",
+          "type": "timestamptz",
+          "nullable": true,
+          "description": "不再用，下一版删"
         }
       ],
       "indexes": [
@@ -792,14 +778,7 @@
             "name"
           ],
           "unique": true,
-          "description": "企业内名字不重复"
-        },
-        {
-          "name": "ix_rp_dataset_checked",
-          "columns": [
-            "schema_checked_at"
-          ],
-          "description": "定时核对抢活"
+          "description": "一家企业里不重名"
         },
         {
           "name": "uk_rp_dataset_preset",
@@ -808,7 +787,15 @@
             "preset"
           ],
           "unique": true,
-          "description": "一个预置在一家企业里只装一份"
+          "description": "每个内置的只有一份"
+        },
+        {
+          "name": "ix_rp_dataset_conn",
+          "columns": [
+            "conn_uuid"
+          ],
+          "unique": false,
+          "description": "这个数据源上有几个数据集"
         }
       ]
     },
@@ -816,8 +803,8 @@
       "name": "rp_dataset_field",
       "description": "字段（实体 DatasetField）。",
       "at": [
-        1.75,
-        -0.3
+        0,
+        0
       ],
       "columns": [
         {
@@ -828,20 +815,16 @@
           "description": "库内主键"
         },
         {
-          "name": "tenant_uuid",
-          "type": "uuid",
-          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
-        },
-        {
           "name": "dataset_uuid",
           "type": "uuid",
+          "key": "FK",
           "references": "rp_dataset.dataset_uuid",
           "description": "所属数据集"
         },
         {
           "name": "code",
           "type": "text",
-          "description": "库里的列名；指标库的是标签名"
+          "description": "查询结果里的列名；写 PromQL 的是标签名"
         },
         {
           "name": "label",
@@ -856,19 +839,18 @@
         {
           "name": "hidden",
           "type": "boolean",
-          "default": "false",
           "description": "隐藏：不能直接出图，能在指标里用"
         },
         {
           "name": "order_by",
           "type": "text",
           "nullable": true,
-          "description": "按另一个字段排序（阶段按阶段序号）"
+          "description": "按另一个字段排序"
         },
         {
           "name": "db_type",
           "type": "text",
-          "description": "库里的类型"
+          "description": "查询结果里的类型"
         },
         {
           "name": "position",
@@ -876,14 +858,18 @@
           "description": "显示顺序"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "created_at",
           "type": "timestamptz",
-          "default": "now()"
+          "description": "记下的时间"
         },
         {
           "name": "updated_at",
           "type": "timestamptz",
-          "default": "now()",
           "description": "每次保存时刷新"
         }
       ],
@@ -895,7 +881,7 @@
             "code"
           ],
           "unique": true,
-          "description": "一列一个字段"
+          "description": "一个数据集里不重复"
         }
       ]
     },
@@ -903,8 +889,8 @@
       "name": "rp_dataset_metric",
       "description": "指标（实体 Metric）。",
       "at": [
-        1.75,
-        1.75
+        2,
+        0
       ],
       "columns": [
         {
@@ -921,13 +907,9 @@
           "description": "逻辑主键；图表按它引用指标"
         },
         {
-          "name": "tenant_uuid",
-          "type": "uuid",
-          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
-        },
-        {
           "name": "dataset_uuid",
           "type": "uuid",
+          "key": "FK",
           "references": "rp_dataset.dataset_uuid",
           "description": "所属数据集"
         },
@@ -944,7 +926,12 @@
         {
           "name": "expr",
           "type": "text",
-          "description": "表达式，字段写编码；指标库的是一句 PromQL"
+          "description": "怎么算：SUM(cost)；写 PromQL 的是一整句"
+        },
+        {
+          "name": "unit",
+          "type": "text",
+          "description": "单位，跟着数一起显示"
         },
         {
           "name": "rollup",
@@ -964,14 +951,18 @@
           "description": "显示顺序"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "created_at",
           "type": "timestamptz",
-          "default": "now()"
+          "description": "记下的时间"
         },
         {
           "name": "updated_at",
           "type": "timestamptz",
-          "default": "now()",
           "description": "每次保存时刷新"
         }
       ],
@@ -983,7 +974,7 @@
             "name"
           ],
           "unique": true,
-          "description": "同一数据集里名字不重复"
+          "description": "一个数据集里不重名"
         }
       ]
     }

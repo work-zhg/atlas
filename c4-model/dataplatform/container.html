@@ -21,63 +21,85 @@
 <script type="application/json" id="c4-model">
 {
   "title": "容器图：数据平台",
-  "description": "第一期；「实时同步」还没有实现，先画上。三个 StarRocks 库在同一套分析库里（4.1.7 以上，存算分离：入口节点接请求，计算节点干活，数据在对象存储里只存一份），加工和报表用资源组分开算力。服务只管定义和调度，执行器只指挥，数据由同步 Pod 搬、由 StarRocks 自己算。所有接口只在集群内，不经 API 网关。关闭企业时，服务还会用管理账号删原始库、加工库里它的行，图上不画。整体设计见 design-dataplatform.html，方案见 data-platform-design.html。启动配置、日志与请求号、指标、错误格式、数据库账号都由服务底座统一，见 ../infra-platform/design-service-foundation.html",
+  "description": "企业再多也只有右边两个视图库。四个 StarRocks 库在同一套分析库里（4.1.7 以上，存算分离），加工、报表、告警用资源组分开算力。「实时同步」还没有实现，先画上。整体设计见 design-dataplatform.html，方案见 data-views-design.html",
   "system": "数据平台",
   "elements": [
     {
       "id": "operator",
       "kind": "person",
       "name": "平台数据运维",
-      "color": "#297e06",
-      "description": "系统租户里的人，在运营中心的「数据任务」里看批次、失败原因，重跑、补数。只看得到行数和状态，看不到数据本身。",
+      "description": "平台企业里管任务的人，在运营中心的「数据任务」里看批次、失败原因，重跑、补数。只看得到行数和状态，看不到数据本身。",
       "at": [
         -0.75,
         -1.45
-      ]
+      ],
+      "color": "#297e06"
     },
     {
       "id": "ops",
       "kind": "system",
       "name": "运营中心",
-      "color": "#8a6d00",
       "description": "管平台本身的独立系统：开通、关闭企业；数据平台的运维页面是它的一个模块，谁能进由它判断。",
       "at": [
         0.7,
         -1.45
-      ]
-    },
-    {
-      "id": "biz",
-      "kind": "system",
-      "name": "平台业务系统",
-      "color": "#ed8609",
-      "description": "模型网关（调用记录、Key）、用户中心（人员、部门）、Agent 平台（会话、智能体）。各自在自己的库里开导出视图和导出清单；它们按同一份约定交数据，所以合画成一个。",
-      "at": [
-        -2.35,
-        2.65
-      ]
-    },
-    {
-      "id": "report",
-      "kind": "system",
-      "name": "报表平台",
-      "color": "#6d4c41",
-      "description": "企业的人在这里建数据集、授权、看报表。用平台登记好的只读连接读本企业的发布库，不知道数据是怎么来的。",
-      "at": [
-        5.0,
-        1.25
-      ]
+      ],
+      "color": "#8a6d00"
     },
     {
       "id": "kms",
       "kind": "system",
       "name": "密钥管理服务（KMS）",
-      "color": "#8411bd",
       "description": "加密、解密业务库只读账号和分析库平台账号的密码。",
       "at": [
         2.35,
         -1.45
-      ]
+      ],
+      "color": "#8411bd"
+    },
+    {
+      "id": "biz",
+      "kind": "system",
+      "name": "平台业务系统",
+      "description": "模型网关（调用记录、Key）、用户中心（人员、部门）、Agent 平台（会话、智能体）。各自在自己的库里开导出视图和导出清单；它们按同一份约定交数据，所以合画成一个。",
+      "at": [
+        -2.35,
+        2.65
+      ],
+      "color": "#ed8609"
+    },
+    {
+      "id": "uc",
+      "kind": "system",
+      "name": "用户中心",
+      "description": "谁能看哪张视图在这里授权：每张视图是一条数据，Owner 是企业的超级管理员。它也是业务系统之一，导出的人员、部门画在左边那一个里。",
+      "at": [
+        5.1,
+        0
+      ],
+      "color": "#bf101d"
+    },
+    {
+      "id": "mon",
+      "kind": "system",
+      "name": "监控告警平台",
+      "description": "用数据视图写 SQL 建告警规则，数据更新了就算一次。装着同一份查询组件，用告警的只读账号查。",
+      "at": [
+        5.1,
+        3.3
+      ],
+      "color": "#0b7285"
+    },
+    {
+      "id": "report",
+      "kind": "system",
+      "name": "报表平台",
+      "description": "用数据视图写 SQL 建数据集、做看板。装着查询组件，用报表的只读账号查，自己加企业条件。",
+      "at": [
+        5.1,
+        2.0
+      ],
+      "color": "#6d4c41"
     },
     {
       "id": "server",
@@ -85,11 +107,11 @@
       "shape": "server",
       "name": "数据平台服务",
       "technology": "Python / FastAPI（无状态，多副本）",
+      "description": "读导出清单、管表和加工 SQL 的定义；开批次，上游齐了就把任务放进队列；发布视图和视图目录，把视图登记到用户中心；关闭企业时删它的行，并把合计留下。不搬数据。",
       "at": [
         0.7,
         0
-      ],
-      "description": "读导出清单、管表和加工 SQL 的定义；凌晨开批次，上游齐了就把任务放进队列；开通企业时建发布库、两个只读账号，登记到报表平台、监控告警平台。不搬数据。"
+      ]
     },
     {
       "id": "meta",
@@ -97,11 +119,11 @@
       "shape": "database",
       "name": "元数据库",
       "technology": "PostgreSQL（独立库 atlas_dataplatform）",
+      "description": "数据源、表和字段说明、任务和上下游、批次、运行（兼作任务队列）、检查结果、视图登记到了哪几家。不存业务数据。",
       "at": [
         -0.75,
         0.65
-      ],
-      "description": "数据源、表和字段说明、任务和上下游、批次、运行（兼作任务队列）、检查结果、企业发布库的登记。不存业务数据。"
+      ]
     },
     {
       "id": "worker",
@@ -109,11 +131,11 @@
       "shape": "server",
       "name": "执行器",
       "technology": "Python（常驻进程，多副本）",
+      "description": "从队列领任务，带租约：同步就起一个 Pod，加工就给 StarRocks 发 SQL；然后检查，通过才换上新的一版，登记数据截至几点。挂了由别的副本接手。",
       "at": [
         0.7,
         1.3
-      ],
-      "description": "从队列领任务，带租约：同步就起一个 Pod，加工就给 StarRocks 发 SQL；然后检查，通过才换上那一天，登记更新情况。挂了由别的副本接手。"
+      ]
     },
     {
       "id": "pod",
@@ -121,11 +143,23 @@
       "shape": "server",
       "name": "同步 Pod",
       "technology": "SeaTunnel，K8s 一次性 Pod",
+      "description": "一次同步起一个：读一张导出视图里一天的行，写进原始库的临时块，跑完就删。只连得到业务库和分析库。",
       "at": [
         -0.75,
         2.65
-      ],
-      "description": "一次同步起一个：读一张导出视图里一天的行，写进原始库的临时块，跑完就删。只连得到业务库和分析库。"
+      ]
+    },
+    {
+      "id": "rt",
+      "kind": "container",
+      "shape": "server",
+      "name": "实时同步",
+      "technology": "SeaTunnel，常驻",
+      "description": "还没有实现。一直开着，跟着业务库的变更日志，把当天的行写进原始库的当天表。停了只影响当天的数，第二天凌晨重算一遍，以那一遍为准。",
+      "at": [
+        -0.75,
+        3.95
+      ]
     },
     {
       "id": "ods",
@@ -133,11 +167,11 @@
       "shape": "database",
       "name": "平台原始库",
       "technology": "StarRocks 数据库",
+      "description": "原始层 ODS：从导出视图搬来的原样数据。所有企业在一起，每行带企业编号。告警和报表读不到。",
       "at": [
         0.75,
         2.65
-      ],
-      "description": "原始层 ODS：从导出视图搬来的原样数据。所有企业在一起，每行带企业编号，一天一块。"
+      ]
     },
     {
       "id": "dw",
@@ -145,46 +179,35 @@
       "shape": "database",
       "name": "平台加工库",
       "technology": "StarRocks 数据库",
+      "description": "维度层 DIM、明细层 DWD、汇总层 DWS。同样每行带企业编号。告警和报表读不到。",
       "at": [
         2.2,
         2.65
-      ],
-      "description": "维度层 DIM（人、会话、智能体）、明细层 DWD、汇总层 DWS，以及数据更新情况。同样每行带企业编号。"
+      ]
     },
     {
-      "id": "mart",
+      "id": "tviews",
       "kind": "container",
       "shape": "database",
-      "name": "企业发布库（每个企业一个）",
+      "name": "企业视图库",
       "technology": "StarRocks 数据库，只含视图",
+      "description": "所有企业共用的视图，每一行带企业编号：模型调用明细、模型用量日汇总。同一个库里有视图目录和「数据更新情况」。",
       "at": [
         3.65,
-        2.65
-      ],
-      "description": "一组只含本企业行的视图，企业编号写死在视图里。每个企业两个只读账号，给报表的和给告警的，都只能读自己这个库。"
+        2.0
+      ]
     },
     {
-      "id": "rt",
+      "id": "pviews",
       "kind": "container",
-      "shape": "server",
-      "name": "实时同步（还没有实现）",
-      "technology": "SeaTunnel，常驻",
+      "shape": "database",
+      "name": "平台视图库",
+      "technology": "StarRocks 数据库，只含视图",
+      "description": "各企业的合计：各企业用量日汇总。没有人名、部门、智能体；目录单独一份。",
       "at": [
-        -0.75,
-        3.95
-      ],
-      "description": "第二期。一直开着，跟着业务库的变更日志，把当天的行写进原始库，业务告警就能盯「今天」。第二天凌晨那一批重算一遍，以它为准。停了不影响业务。"
-    },
-    {
-      "id": "mon",
-      "kind": "system",
-      "name": "监控告警平台",
-      "color": "#0b7285",
-      "at": [
-        5.0,
-        -0.05
-      ],
-      "description": "每家企业在它那里配业务告警：用平台登记好的只读账号查本企业的发布库，数超了就通知企业的人。算力单独限量，不拖慢报表。"
+        3.65,
+        3.3
+      ]
     }
   ],
   "relationships": [
@@ -202,7 +225,7 @@
     {
       "from": "server",
       "to": "operator",
-      "description": "迟到、检查不过时通知",
+      "description": "没按时完成、检查不过时通知",
       "technology": "渠道待定：邮件或群机器人",
       "labelAt": 0.55
     },
@@ -227,13 +250,6 @@
     },
     {
       "from": "worker",
-      "to": "biz",
-      "description": "数那一天有多少行，用来对账",
-      "technology": "SQL/TCP（只读账号）",
-      "labelAt": 0.62
-    },
-    {
-      "from": "worker",
       "to": "pod",
       "description": "起 Pod、看进度、删 Pod",
       "technology": "Kubernetes API"
@@ -245,9 +261,21 @@
       "technology": "JDBC（只到导出视图）"
     },
     {
+      "from": "rt",
+      "to": "biz",
+      "description": "读变更日志",
+      "technology": "PostgreSQL 逻辑复制（专用账号）"
+    },
+    {
       "from": "pod",
       "to": "ods",
       "description": "写进临时块",
+      "technology": "Stream Load（HTTP，同步账号）"
+    },
+    {
+      "from": "rt",
+      "to": "ods",
+      "description": "写当天的行",
       "technology": "Stream Load（HTTP，同步账号）"
     },
     {
@@ -260,9 +288,9 @@
     {
       "from": "worker",
       "to": "dw",
-      "description": "发加工 SQL，检查，换上那一天",
+      "description": "发加工 SQL，检查，换上新的一版",
       "technology": "MySQL 协议（加工账号）",
-      "labelAt": 0.6
+      "labelAt": 0.55
     },
     {
       "from": "dw",
@@ -271,68 +299,68 @@
       "technology": "StarRocks 内部查询"
     },
     {
-      "from": "mart",
+      "from": "tviews",
       "to": "dw",
-      "description": "视图透过它读本企业的行",
+      "description": "视图透过它读所有企业的行",
+      "technology": "StarRocks 视图"
+    },
+    {
+      "from": "pviews",
+      "to": "dw",
+      "description": "视图透过它读各企业的合计",
       "technology": "StarRocks 视图"
     },
     {
       "from": "server",
-      "to": "mart",
-      "description": "建库、建视图、建两个只读账号",
+      "to": "tviews",
+      "description": "发布视图、视图目录，建两个只读账号",
       "technology": "MySQL 协议（管理账号）",
-      "labelAt": 0.6
+      "labelAt": 0.42
     },
     {
       "from": "server",
-      "to": "report",
-      "description": "登记、撤销企业的只读连接",
-      "technology": "JSON/HTTP（集群内，签名）",
-      "labelAt": 0.55
+      "to": "pviews",
+      "description": "发布视图和它的目录",
+      "technology": "MySQL 协议（管理账号）",
+      "labelAt": 0.62
+    },
+    {
+      "from": "server",
+      "to": "uc",
+      "description": "把每张视图登记给每家企业，Owner 是超级管理员",
+      "technology": "JSON/HTTP（开放接口）"
+    },
+    {
+      "from": "server",
+      "to": "kms",
+      "description": "加密、解密各库账号的密码",
+      "technology": "JSON/HTTP（集群内）"
     },
     {
       "from": "report",
-      "to": "mart",
-      "description": "只读查询",
-      "technology": "MySQL 协议（企业只读账号）"
-    },
-    {
-      "from": "server",
-      "to": "kms",
-      "description": "登记业务库时加密密码，用时解密",
-      "technology": "JSON/HTTP（集群内）",
-      "labelAt": 0.6
-    },
-    {
-      "from": "worker",
-      "to": "kms",
-      "description": "干活时解密密码",
-      "technology": "JSON/HTTP（集群内）",
-      "labelAt": 0.68
-    },
-    {
-      "from": "rt",
-      "to": "biz",
-      "description": "读变更日志",
-      "technology": "PostgreSQL 逻辑复制（专用账号）"
-    },
-    {
-      "from": "rt",
-      "to": "ods",
-      "description": "写当天的行",
-      "technology": "Stream Load（HTTP，同步账号）"
+      "to": "tviews",
+      "description": "只读查询，读视图目录",
+      "technology": "MySQL 协议（报表只读账号）"
     },
     {
       "from": "mon",
-      "to": "mart",
-      "description": "只读查询",
-      "technology": "MySQL 协议（企业的告警账号）"
+      "to": "pviews",
+      "description": "只读查询，读视图目录",
+      "technology": "MySQL 协议（告警只读账号）"
     },
     {
-      "from": "server",
-      "to": "mon",
-      "description": "登记、撤销企业的告警账号，推指标目录",
-      "technology": "JSON/HTTP（集群内，签名）"
+      "from": "report",
+      "to": "pviews",
+      "description": "只有平台企业的人",
+      "technology": "MySQL 协议（报表只读账号）",
+      "labelAt": 0.22
+    },
+    {
+      "from": "mon",
+      "to": "tviews",
+      "description": "只读查询，读视图目录",
+      "technology": "MySQL 协议（告警只读账号）",
+      "labelAt": 0.22
     }
   ]
 }

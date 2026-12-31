@@ -6,9 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from ..access import AccessControl
 from ..dashboards import SkippedFilter
-from ..datasets import Rollup
 from ..i18n import t
 from ..query import (
     Compare,
@@ -19,8 +17,6 @@ from ..query import (
     QueryResult,
     Scalar,
     StructuredQuery,
-    TrialError,
-    TrialValue,
 )
 from .deps import CallerDep, ReportDep, SessionDep
 
@@ -39,21 +35,10 @@ class QueryIn(BaseModel):
     refresh: bool = False
 
 
-class TrialIn(BaseModel):
-    dataset: UUID
-    expr: str = Field(max_length=4000)
-    by: str | None = None
-    rollup: Rollup | None = None
-
-
 class ValuesIn(BaseModel):
     dataset: UUID
     field: str
     q: str | None = None
-
-
-class PreviewIn(BaseModel):
-    dataset: UUID
 
 
 class FailedOut(TypedDict):
@@ -79,37 +64,23 @@ class ValuesOut(TypedDict):
     truncated: bool
 
 
-class PreviewColumn(TypedDict):
-    key: str
-    label: str
-
-
-class PreviewOut(TypedDict):
-    ok: Literal[True]
-    columns: list[PreviewColumn]
-    rows: list[list[Scalar]]
-
-
 @router.post("/query")
 async def run_query(
     body: QueryIn, c: CallerDep, rp: ReportDep, session: SessionDep
 ) -> ChartDataOut | ChartFailedOut:
     dashboards = rp.dashboards(session)
     service = rp.query(session)
-    now = rp.now()
     skipped: list[SkippedFilter] = []
     try:
         if body.query is None:
             if body.dashboard is None or body.chart is None:
                 raise QueryFailure(FailureCode.BAD_QUERY, t("query.empty"))
-            bound, defn = await dashboards.bind_saved(
-                c, body.dashboard, body.chart, body.filters, now
-            )
+            bound, defn = await dashboards.bind_saved(c, body.dashboard, body.chart, body.filters)
             view_compare = (bound.view.get("options") or {}).get("compare")
             compare = Compare(view_compare) if view_compare in ("yoy", "pop") else None
         else:
             bound, defn = await dashboards.bind_draft(
-                c, body.dashboard, body.query, body.filters, now, chart_uuid=body.chart
+                c, body.dashboard, body.query, body.filters, chart_uuid=body.chart
             )
             compare = body.compare
         skipped = bound.skipped
@@ -133,19 +104,6 @@ async def run_query(
     return {"ok": True, "result": result, "skipped": skipped}
 
 
-@router.post("/query/trial")
-async def trial(
-    body: TrialIn, c: CallerDep, rp: ReportDep, session: SessionDep
-) -> TrialValue | TrialError | FailedOut:
-    AccessControl.require_manager(c)
-    try:
-        return await rp.query(session).trial(
-            c, body.dataset, body.expr, body.by, rollup=body.rollup
-        )
-    except QueryFailure as exc:
-        return {"ok": False, "failure": exc.view()}
-
-
 @router.post("/query/values")
 async def values(
     body: ValuesIn, c: CallerDep, rp: ReportDep, session: SessionDep
@@ -160,16 +118,3 @@ async def values(
     if body.q:
         vals = [v for v in vals if body.q.strip().lower() in str(v).lower()]
     return {"ok": True, "values": vals, "truncated": result.truncated}
-
-
-@router.post("/query/preview")
-async def preview(
-    body: PreviewIn, c: CallerDep, rp: ReportDep, session: SessionDep
-) -> PreviewOut | FailedOut:
-    try:
-        cols, rows = await rp.query(session).preview(c, body.dataset)
-        defn = await rp.datasets(session).definition(body.dataset)
-    except QueryFailure as exc:
-        return {"ok": False, "failure": exc.view()}
-    label = defn.label if defn is not None else str
-    return {"ok": True, "columns": [{"key": k, "label": label(k)} for k in cols], "rows": rows}

@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：报表平台 - 企业添加一个数据源",
-  "description": "报表管理员李娜添加生产部的 Doris「生产数仓」：先测试连接（地址检查 → 连上 → 版本、表、账号能不能写），通过后保存；保存时服务端再测一次，密码交 KMS 加密后只存密文。平台提供的连接不走这里，见 dynamic-provided-connection.html。参与者见 component-server.html；整体设计见 design-report.html，方案见 report-design.html",
+  "description": "有「报表配置」的人李娜添加生产部的 Doris「生产数仓」：先测试连接（地址检查 → 连上 → 版本、表、账号能不能写），通过后保存；保存时服务端再测一次，密码交 KMS 加密后只存密文。平台自己的数据不用登记，走数据视图。参与者见 component-server.html；整体设计见 design-report.html，方案见 data-views-design.html",
   "boundaries": [
     {
       "id": "rp",
@@ -54,9 +54,9 @@
     {
       "id": "admin",
       "kind": "person",
-      "name": "报表管理员",
+      "name": "有「报表配置」的人",
       "color": "#297e06",
-      "tag": "报表管理员"
+      "tag": "有「报表配置」的人"
     },
     {
       "id": "web",
@@ -129,7 +129,7 @@
       "to": "access",
       "description": "require_manager(李娜) ✓",
       "details": {
-        "note": "先核对企业、进入企业作用域（同 dynamic-query.html 第 3、4 步），再看授权快照里有 report:manage（角色「报表管理员」）。快照 30 秒内已经取过，这次不问用户中心。新连接属于北辰制造，别的企业看不到。"
+        "note": "先核对企业、进入企业作用域（同 dynamic-open-dashboard.html），再看授权快照里有 report:manage（角色「有「报表配置」的人」）。快照 30 秒内已经取过，这次不问用户中心。新连接属于北辰制造，别的企业看不到。"
       }
     },
     {
@@ -146,7 +146,7 @@
         "items": [
           [
             "集群 Pod / Service 网段",
-            "系统参数 report.denied_networks",
+            "系统参数 conn.denied_networks",
             "10.42.0.0/16、10.43.0.0/16"
           ],
           [

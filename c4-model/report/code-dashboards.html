@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：报表平台 - 报表服务 - 看板</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：报表平台 - 报表服务 - 看板",
-  "description": "看板是聚合根，图表、筛选器是它的实体（一张图只属于一个看板）；看板筛选在服务端绑定到每张图。领域总览见 code-domains.html，整体设计见 design-report.html，方案见 report-design.html",
+  "description": "看板是聚合根，图表、筛选器是它的实体（一张图只属于一个看板）；看板筛选在服务端绑定到每张图。领域总览见 code-domains.html，整体设计见 design-report.html，方案见 report-design.html、data-views-design.html",
   "component": "看板",
   "package": "atlas_report.dashboards",
-  "overview": "看板是一组图表、它们的排版和样式，加上最上面一排筛选器。图表只属于一个看板，是看板的一部分：改图只影响这一个看板，删看板就删掉它的图，「复制到其他看板」就是拷一份。所以 Dashboard 是聚合根，Chart 和 BoardFilter 是它的实体，整个看板一起存、按版本号比对，两个人同时编辑时后保存的会收到冲突提示。\n\n一张图表 = 取什么数（StructuredQuery，取数领域的值对象）+ 怎么画（ChartView：12 种形式、每个位置放什么、显示选项、每个指标在这张图里的名字和格式、标题和卡片样式）。库里存的只是这份定义，从不存 SQL；12 种形式里的 10 种统计图沿用 Atlas 图表工具的组件名和字段映射，所以以后对话里的图能原样存成一张图。\n\n看板不单独授权：新建是草稿，只有主人看得到；发布后企业里所有人能打开；能改的是主人和报表管理员。每张图出不出数，由取数领域按看的人对数据集的权限判断，看板不管。没有编辑权的人可以「复制一份」到自己名下。\n\n筛选器的值怎么落到每张图（FilterBinding）放在服务端：时间筛选作用在每张图所用数据集的时间字段上，粒度对不上的图不受影响（指标库的只认选到分钟的时间）；维度筛选默认按字段编码自动关联，哪张图的数据集有这个字段就给它加条件，也可以逐张改成别的字段或不关联。看的人改了筛选只在这次请求里生效，不存。导出数据（每张图一个工作表）也在这个领域，逐张图交给取数。\n\n系统预置的看板（preset 有值）由部署命令装进平台企业：已发布、主人是 system，谁都不能改、不能删，要改就复制一份。用指标库的看板开着时，前端每 30 秒重新取一次数。",
+  "overview": "看板是一组图表、它们的排版和样式，加上最上面一排筛选器。图表只属于一个看板，是看板的一部分：改图只影响这一个看板，删看板就删掉它的图，「复制到其他看板」就是拷一份。所以 Dashboard 是聚合根，Chart 和 BoardFilter 是它的实体，整个看板一起存、按版本号比对，两个人同时编辑时后保存的会收到冲突提示。\n\n一张图表 = 取什么数（StructuredQuery，取数领域的值对象）+ 怎么画（ChartView：12 种形式、每个位置放什么、显示选项、每个指标在这张图里的名字和格式、标题和卡片样式）。库里存的只是这份定义，从不存 SQL；12 种形式里的 10 种统计图沿用 Atlas 图表工具的组件名和字段映射，所以以后对话里的图能原样存成一张图。\n\n看板不单独授权：新建是草稿，只有主人看得到；发布后企业里所有人能打开；能改的是主人和有「报表配置」的人。每张图出不出数，由取数领域按看的人对数据集的权限判断，看板不管。没有编辑权的人可以「复制一份」到自己名下。\n\n筛选器的值怎么落到每张图（FilterBinding）放在服务端：时间筛选作用在每张图所用数据集的时间字段上，粒度对不上的图不受影响（指标库的只认选到分钟的时间）；维度筛选默认按字段编码自动关联，哪张图的数据集有这个字段就给它加条件，也可以逐张改成别的字段或不关联。看的人改了筛选只在这次请求里生效，不存。导出数据（每张图一个工作表）也在这个领域，逐张图交给取数。\n\n内置的看板（preset 有值）由定时任务装进平台企业：已发布、主人是 system，谁都不能改、不能删，要改就复制一份。用指标库的看板开着时，前端每 30 秒重新取一次数。",
   "elements": [
     {
       "id": "entry",
@@ -82,7 +82,7 @@
       "methods": [
         [
           "+",
-          "definition(dataset) → 字段、时间粒度"
+          "definitions(datasets) → 字段、时间粒度"
         ]
       ],
       "at": [
@@ -99,7 +99,7 @@
         0.6,
         0.35
       ],
-      "responsibility": "看板的唯一入口：建、改排版和样式、存图（编辑器保存）、筛选器、发布、复制、收藏、删；判能不能看（草稿只有主人）、能不能改（主人或报表管理员，系统预置的谁都不行）；给取数接口绑定筛选；回答影响面；导出数据。",
+      "responsibility": "看板的唯一入口：建、改排版和样式、存图（编辑器保存）、筛选器、发布、复制、收藏、删；判能不能看（草稿只有主人）、能不能改（主人或有「报表配置」的人，内置的谁都不行）；给取数接口绑定筛选；回答有几张图在用；导出数据。",
       "methods": [
         [
           "+",
@@ -127,21 +127,18 @@
         ],
         [
           "+",
-          "bind(d, chart | draft, values) -> (StructuredQuery, [Condition])"
-        ],
-        [
-          "+",
-          "usage(dataset, fields, metrics) -> [ChartUsage]"
-        ],
-        [
-          "+",
-          "usage_page(dataset, offset, limit) -> 一页 + 总数"
-        ],
-        [
-          "+",
           "must_edit(caller, d)"
+        ],
+        [
+          "+",
+          "bind_saved · bind_board · bind_draft -> 条件"
+        ],
+        [
+          "+",
+          "charts_on(dataset) -> 几张图"
         ]
-      ]
+      ],
+      "source": "dashboards/service.py"
     },
     {
       "id": "dash",
@@ -168,7 +165,7 @@
         ],
         [
           "+",
-          "preset?  # 系统预置的编码"
+          "preset?  # 内置的编码"
         ],
         [
           "+",
@@ -188,7 +185,8 @@
           "+",
           "editable_by(caller) -> bool"
         ]
-      ]
+      ],
+      "source": "dashboards/model.py"
     },
     {
       "id": "repo",
@@ -221,7 +219,8 @@
           "+",
           "star · unstar"
         ]
-      ]
+      ],
+      "source": "dashboards/repository.py"
     },
     {
       "id": "bind",
@@ -232,13 +231,14 @@
         -1.8,
         3.0
       ],
-      "responsibility": "把看板当前的筛选值变成一张图的条件：时间 → 这张图数据集的时间字段（粒度对不上就不受影响）；维度 → 按 links 的设置，没设就看数据集有没有同编码的字段；没关联上的在结果里标出来，图标题旁提示。",
+      "responsibility": "把看板当前的筛选值变成一张图的条件：时间 → 这张图数据集的时间字段（粒度对不上就不受影响）；维度 → 按 links 的设置，没设就看数据集有没有同编码的字段；没关联上的在结果里标出来，图标题旁提示。「今天」按这张图数据集的数据截至算。",
       "methods": [
         [
           "+",
           "bind(filters, values, 图, 数据集定义, 现在) -> Binding"
         ]
-      ]
+      ],
+      "source": "dashboards/binding.py"
     },
     {
       "id": "export",
@@ -249,13 +249,14 @@
         3.0,
         0.35
       ],
-      "responsibility": "导出数据：按导出人当前的筛选和权限逐张图取数，每张图一个工作表；没权限、字段已变的图那一页写一句说明；行数上限和取数一样。PDF、图片在浏览器里导出。",
+      "responsibility": "导出数据：按导出人当前的筛选和权限逐张图取数，每张图一个工作表；没权限、字段变了的图那一页写一句说明；行数上限和取数一样。PDF、图片在浏览器里导出。",
       "methods": [
         [
           "+",
           "workbook(caller, 看板, values, 现在) -> (文件名, bytes)"
         ]
-      ]
+      ],
+      "source": "dashboards/export.py"
     },
     {
       "id": "chart",
@@ -288,7 +289,8 @@
           "+",
           "card_style（覆盖看板样式）"
         ]
-      ]
+      ],
+      "source": "dashboards/model.py"
     },
     {
       "id": "filter",
@@ -317,7 +319,8 @@
           "+",
           "links: {chart_uuid: 字段编码 | NONE}"
         ]
-      ]
+      ],
+      "source": "dashboards/model.py"
     },
     {
       "id": "sq",
@@ -419,8 +422,8 @@
   "capabilities": [
     {
       "name": "建、改、删看板",
-      "entry": "DashboardService.create · put_layout · put_style · delete",
-      "callers": "管理接口（任何成员建；主人、报表管理员改删）",
+      "entry": "DashboardService.create · save · delete",
+      "callers": "管理接口（任何成员建；主人、有「报表配置」的人改删）",
       "description": "新建是草稿；排版 12 栏；样式卡片可覆盖"
     },
     {
@@ -431,7 +434,7 @@
     },
     {
       "name": "筛选器",
-      "entry": "put_filter",
+      "entry": "save",
       "callers": "管理接口",
       "description": "时间或维度；默认值、可选项、关联的卡片"
     },
@@ -443,25 +446,25 @@
     },
     {
       "name": "看板列表、收藏",
-      "entry": "list · star",
+      "entry": "page · summary · star",
       "callers": "管理接口",
       "description": "按分组列；草稿只列自己的"
     },
     {
       "name": "绑定筛选",
-      "entry": "bind",
+      "entry": "bind_saved · bind_board · bind_draft",
       "callers": "取数接口（看板上的图、编辑器里没保存的图）",
       "description": "把筛选值变成这张图的条件，标出不受影响的筛选器"
     },
     {
-      "name": "影响面",
-      "entry": "usage",
-      "callers": "管理接口（数据集的使用情况、删字段确认）",
-      "description": "哪些图用到了某些字段或指标：在哪个看板、谁的"
+      "name": "有几张图在用",
+      "entry": "charts_on",
+      "callers": "管理接口（数据集详情、删除前的确认）",
+      "description": "这个数据集有几张图在用"
     },
     {
       "name": "导出数据",
-      "entry": "export",
+      "entry": "DataExport.workbook",
       "callers": "管理接口",
       "description": "每张图一个工作表，按导出人的筛选和权限出数"
     }
@@ -492,8 +495,12 @@
       "reason": "浏览器里已经按导出人的权限和筛选取好了数、画好了图，服务端不用再起一个渲染浏览器；导出数据要每张图完整的行，才在服务端逐张取。"
     },
     {
-      "decision": "系统预置的看板页面上不能改，改代码再部署",
+      "decision": "内置的看板页面上不能改，改代码再发版",
       "reason": "改乱了没人知道原来是什么样，下次部署也会盖掉。复制一份就能随便改，和原来的再无关系。"
+    },
+    {
+      "decision": "「今天」「本月」按每张图的数据截至算",
+      "reason": "数据视图每天凌晨才更新，按钟点算「今天」永远是空的。同一个看板上监控指标的图按现在算，数据视图的图按数据截至的那天算"
     }
   ],
   "schemaNote": "主键约定：id 是自增主键，只在库内使用；xxx_uuid 是逻辑主键（Python 侧生成 uuid7），接口和表间引用都用它。表间不建外键约束，连线是逻辑引用，由代码维护；引用别的领域的表时只写列说明，不画连线。整个看板在一个事务里存，版本号只在 rp_dashboard 上。",
@@ -544,7 +551,7 @@
         {
           "name": "owner_uid",
           "type": "text",
-          "description": "主人；系统预置的是 system"
+          "description": "主人；内置的是 system"
         },
         {
           "name": "status",
@@ -567,7 +574,7 @@
           "name": "preset",
           "type": "varchar(64)",
           "nullable": true,
-          "description": "系统预置的编码，如 host-container；自己建的为空"
+          "description": "内置的编码，如 host-container；自己建的为空"
         },
         {
           "name": "published_at",
@@ -649,7 +656,7 @@
         {
           "name": "dataset_uuid",
           "type": "uuid",
-          "description": "用的数据集（数据集领域 rp_dataset.dataset_uuid）；冗余出来好查影响面"
+          "description": "用的数据集（数据集领域 rp_dataset.dataset_uuid）；单独存一列，好查有几张图在用"
         },
         {
           "name": "title",
@@ -705,7 +712,7 @@
           "columns": [
             "dataset_uuid"
           ],
-          "description": "影响面：哪些图用到这个数据集"
+          "description": "哪些图用到这个数据集"
         }
       ]
     },

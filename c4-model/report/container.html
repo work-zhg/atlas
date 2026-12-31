@@ -21,44 +21,42 @@
 <script type="application/json" id="c4-model">
 {
   "title": "容器图：报表平台",
-  "description": "report-ui 和接口经 API 网关（/report-ui/、/report/v1），登录由网关统一验；运营接口 /ops/v1 只在集群内。报表服务无状态、可加副本，表结构核对是每个副本都跑的实例任务（atlas_jobs），按行抢活、不选主。数据源里的业务数据不复制进元数据库；缓存丢了只会多查一次数据源。服务的网络策略放行集群外的地址，平台自己的网段里只通平台分析库这一个。整体设计见 design-report.html，方案见 report-design.html。启动配置、日志与请求号、指标、错误格式、数据库账号都由服务底座统一，见 ../infra-platform/design-service-foundation.html",
+  "description": "report-ui 和接口经 API 网关（/report-ui/、/report/v1），登录由网关统一验；运营接口 /ops/v1 只在集群内。报表服务无状态、可加副本。业务数据不复制进元数据库；缓存丢了只会多查一次。整体设计见 design-report.html，方案见 data-views-design.html。启动配置、日志、指标、错误格式、数据库账号由服务底座统一，见 ../infra-platform/design-service-foundation.html",
   "system": "报表平台",
   "elements": [
     {
       "id": "admin",
       "kind": "person",
-      "tag": "报表管理员",
-      "name": "报表管理员",
-      "color": "#297e06",
-      "description": "企业里有「报表管理员」角色的人：用平台登记好的数据源，或添加企业自己的；从表建数据集、定字段和指标、设公开或私有；能改企业里所有看板。看私有数据集的数据仍要数据权限。",
+      "name": "建数据集的人",
+      "description": "企业里有「报表配置」角色的人：写查询建数据集、定指标和谁能看，登记企业自己的数据源，改企业里任何看板。平台企业的「平台报表配置」还能用监控指标、平台视图。",
       "at": [
-        0.0,
+        0,
         -1.25
-      ]
+      ],
+      "color": "#297e06"
     },
     {
       "id": "member",
       "kind": "person",
-      "tag": "业务人员",
       "name": "业务人员",
-      "color": "#1a849c",
-      "description": "企业里的成员：打开已发布的看板、改筛选看数、导出；在自己能看的数据集上做图表、排看板、发布或复制一份。",
+      "description": "企业里的成员：打开已发布的看板、改筛选、导出；在自己能看的数据集上做图表、排看板。不写 SQL。",
       "at": [
         1.1,
         -1.25
-      ]
+      ],
+      "color": "#1a849c"
     },
     {
       "id": "web",
       "kind": "container",
       "shape": "browser",
       "name": "报表前端（report-ui）",
-      "technology": "Next.js / React（antd），basePath /report-ui；共享图表组件",
+      "technology": "Next.js / React（antd）",
+      "description": "看板、看板编辑、图表编辑器、数据集（写查询、预览、执行语句、指标、谁能看）、数据源（只列企业自己的）、数据视图。用监控指标的看板每 30 秒自动刷新。",
       "at": [
         0.55,
-        0.0
-      ],
-      "description": "看板（筛选、导出 PDF / 图片；用指标库的每 30 秒自动刷新）、看板编辑（排版、样式、筛选器）、图表编辑器（四栏）、数据集（字段、指标表达式编辑器、谁能看）、数据源（平台提供的只能看表；自己的可以添加、测试）。图表卡片和 Atlas 对话用同一个组件。"
+        0
+      ]
     },
     {
       "id": "server",
@@ -66,11 +64,11 @@
       "shape": "server",
       "name": "报表服务",
       "technology": "Python / FastAPI（无状态，多副本）",
+      "description": "建数据集：检查查询，查视图的权限；看图：查数据集的权限，把维度、指标、时间套在数据集外面再取数。数据视图一律走查询组件。",
       "at": [
         0.55,
         1.25
-      ],
-      "description": "管理接口：数据源、数据集、看板与图表、导出数据；取数接口：权限 → 核对字段 → 合并筛选 → 按库类型生成 SQL 或 PromQL → 缓存 → 只读执行；运营接口：企业创建、删除，登记平台提供的连接，系统参数。请求头的企业经用户中心核对后进入企业作用域，所有读写按企业自动过滤（atlas_tenancy）。"
+      ]
     },
     {
       "id": "db",
@@ -78,11 +76,11 @@
       "shape": "database",
       "name": "报表元数据库",
       "technology": "PostgreSQL（独立库 atlas_report）",
+      "description": "自有数据源（密码只存 KMS 密文）、数据集（查询、字段、指标）、看板、收藏。每行带企业。",
       "at": [
-        0.0,
-        2.5
-      ],
-      "description": "数据源连接（密码只存 KMS 密文）、数据集（字段、指标、表结构快照）、看板（图表定义、筛选器、排版）、收藏。每行带企业（tenant_uuid），名字企业内唯一。"
+        0,
+        2.55
+      ]
     },
     {
       "id": "cache",
@@ -90,147 +88,167 @@
       "shape": "database",
       "name": "报表缓存",
       "technology": "Redis",
+      "description": "取数结果：几分钟更新一次的留 1 分钟，其他 5 分钟，监控指标 15 秒；同一查询合并的锁；每家企业、每个数据源同时几条。键都带企业。",
       "at": [
         1.1,
-        2.5
-      ],
-      "description": "取数结果（5 分钟，指标库的 15 秒）、同一查询合并的锁、每个数据源的同时查询槽位。键都带企业：atlas:report:t:{企业}:…"
+        2.55
+      ]
     },
     {
       "id": "mcpgw",
       "kind": "system",
       "name": "MCP 网关",
-      "color": "#5b6770",
-      "description": "把报表平台按名称读写看板的接口登记成七个 MCP 工具：找看板和数据集、试取数、读、建、改、发布看板，给 Agent 平台的智能体用；按提问的人鉴权。",
+      "description": "把报表平台的名称接口登记成七个工具给智能体用：找数据集、试取数，建、改、发布看板。只用现成的数据集，不写 SQL。",
       "at": [
-        -0.95,
-        0.45
-      ]
+        -1.15,
+        0.2
+      ],
+      "color": "#5b6770"
     },
     {
       "id": "ops",
       "kind": "system",
       "name": "运营中心",
-      "color": "#8a6d00",
-      "description": "管平台本身的独立系统：开通、关闭企业；设各系统的系统参数（取数行数上限、默认超时等）。",
+      "description": "管平台本身的独立系统：开通、关闭企业；改系统参数。",
       "at": [
-        -0.95,
-        1.5
-      ]
+        -1.15,
+        1.35
+      ],
+      "color": "#8a6d00"
     },
     {
-      "id": "dw",
+      "id": "wh",
       "kind": "system",
-      "name": "数据源",
-      "color": "#6d4c41",
-      "description": "平台登记的「平台数据」（StarRocks 里这个企业自己的发布库），或企业自己添加的 PostgreSQL、Doris、StarRocks（以后 MySQL、ClickHouse），还有指标库 Prometheus：平台自己的指标库只登记给平台企业。表事先做成宽表、汇总表，给一个只读账号；谁往里写数据，报表平台不知道。",
+      "name": "数据平台（分析库）",
+      "description": "发布数据视图。企业视图所有企业共用，每行带企业编号；平台视图是各企业的合计。用报表只读账号读，企业在页面上看不到地址。",
       "at": [
-        2.15,
-        0.25
-      ]
+        2.35,
+        -0.45
+      ],
+      "color": "#0b7285"
+    },
+    {
+      "id": "own",
+      "kind": "system",
+      "name": "自有数据源",
+      "description": "企业自己登记的库：PostgreSQL、Doris、StarRocks、Prometheus。里面只有自己的数，不用加企业条件。不许填平台内网的地址。",
+      "at": [
+        2.35,
+        0.6
+      ],
+      "color": "#6d4c41"
+    },
+    {
+      "id": "prom",
+      "kind": "system",
+      "name": "可观测性平台",
+      "description": "平台的服务和机器的运行数据，没有企业之分，只有平台企业能用。",
+      "at": [
+        2.35,
+        1.65
+      ],
+      "color": "#5b6770"
     },
     {
       "id": "uc",
       "kind": "system",
       "name": "用户中心",
-      "color": "#bf101d",
-      "description": "人、企业、角色与数据权限的唯一数据源，负责统一登录。登记了应用「报表平台」、角色「报表管理员」和数据类型「报表数据集」。",
+      "description": "企业、角色「报表配置」「平台报表配置」；这个人能用哪些数据视图、能看哪些私有数据集；私有数据集登记在这里。",
       "at": [
-        2.15,
-        1.4
-      ]
+        2.35,
+        2.7
+      ],
+      "color": "#bf101d"
     },
     {
       "id": "kms",
       "kind": "system",
       "name": "密钥管理服务（KMS）",
-      "color": "#8411bd",
-      "description": "替各应用加密、解密要取回原文的机密；本系统用它保管数据源的密码。",
+      "description": "替各应用加密、解密要取回原文的机密；本系统用它保管自有数据源的密码。",
       "at": [
-        2.15,
-        2.6
-      ]
-    },
-    {
-      "id": "dp",
-      "kind": "system",
-      "name": "数据平台",
-      "color": "#0b7285",
-      "description": "每天把平台业务系统的数据搬进数据源、整理好，按企业分开发布。开通企业时把这个企业的只读连接登记过来，关闭时撤销。报表平台不调它。",
-      "at": [
-        -0.95,
-        2.6
-      ]
+        -1.15,
+        2.55
+      ],
+      "color": "#8411bd"
     }
   ],
   "relationships": [
     {
       "from": "admin",
       "to": "web",
-      "description": "看平台提供的数据源、添加自己的；建数据集、定指标；改任何看板",
+      "description": "建数据集、登记数据源，改任何看板",
       "technology": "HTTPS（经 API 网关）"
     },
     {
       "from": "member",
       "to": "web",
-      "description": "看看板、做图表、排看板、导出",
+      "description": "看看板、做图表、导出",
       "technology": "HTTPS（经 API 网关）"
     },
     {
       "from": "web",
       "to": "server",
-      "description": "调管理接口、取数接口（每张图并行一次）；网关写好 X-Uid、X-Tenant-Id",
+      "description": "调接口，每张图并行取一次数",
       "technology": "JSON/HTTPS（经 API 网关 /report/v1）"
     },
     {
       "from": "mcpgw",
       "to": "server",
-      "description": "按名称找数据集、取数，建、改、发布看板；X-Uid 是提问的人",
+      "description": "按名称取数、建看板；X-Uid 是提问的人",
       "technology": "JSON/HTTP（集群内）"
     },
     {
       "from": "ops",
       "to": "server",
-      "description": "开通时创建、关闭时删除企业（分批删到剩 0）；改系统参数",
+      "description": "关闭企业，改系统参数",
       "technology": "JSON/HTTP（运营接口 /ops/v1，签名）"
     },
     {
       "from": "server",
       "to": "db",
-      "description": "读写连接、数据集、看板",
-      "technology": "SQL/TCP（asyncpg，运行账号，只读写）"
+      "description": "读写数据源、数据集、看板",
+      "technology": "SQL/TCP（asyncpg，运行账号）"
     },
     {
       "from": "server",
       "to": "cache",
-      "description": "结果缓存、查询合并、并发槽位",
-      "technology": "Redis 协议（本服务账号）"
+      "description": "结果缓存、查询合并、同时几条",
+      "technology": "Redis 协议"
     },
     {
       "from": "server",
-      "to": "dw",
-      "description": "只读查询；读表结构。企业填的地址连前先查、用检查过的 IP 连",
-      "technology": "PostgreSQL 协议 / MySQL 协议（Doris、StarRocks）/ HTTP（Prometheus）",
-      "labelAt": 0.55
+      "to": "wh",
+      "description": "读视图目录，查数据视图，30 秒封顶",
+      "technology": "MySQL 协议（报表只读账号，全平台一个）",
+      "labelAt": 0.6
+    },
+    {
+      "from": "server",
+      "to": "own",
+      "description": "只读查询；连之前检查地址",
+      "technology": "PostgreSQL / MySQL 协议、HTTP",
+      "labelAt": 0.6
+    },
+    {
+      "from": "server",
+      "to": "prom",
+      "description": "查监控指标",
+      "technology": "PromQL/HTTP",
+      "labelAt": 0.6
     },
     {
       "from": "server",
       "to": "uc",
-      "description": "授权快照（核对企业，缓存 30 秒）；登记、注销私有数据集",
-      "technology": "JSON/HTTP（开放接口）"
+      "description": "角色、视图和数据集的权限；登记私有数据集",
+      "technology": "JSON/HTTP（开放接口）",
+      "labelAt": 0.6
     },
     {
       "from": "server",
       "to": "kms",
       "description": "加密、解密数据源密码",
-      "technology": "JSON/HTTP（atlas_kmsclient，集群内）",
-      "labelAt": 0.55
-    },
-    {
-      "from": "dp",
-      "to": "server",
-      "description": "登记、撤销平台提供的连接",
-      "technology": "JSON/HTTP（运营接口 /ops/v1，另一把密钥签名）"
+      "technology": "JSON/HTTP（集群内）",
+      "labelAt": 0.75
     }
   ]
 }

@@ -5,10 +5,9 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
-from uuid import UUID
 
-from ..connections import ConnectionSpec, Dialect, SqlWriter
-from ..datasets import Agg, Bin, Col, DatasetDef, DataType, FieldKind, MetricExpr, Neg, Node, Num
+from ..connections import SqlWriter
+from ..datasets import WHOLE, DatasetDef, FieldKind, MetricExpr, metric_sql
 from .model import Condition, ResultColumn, StructuredQuery
 
 __all__ = ["Compiled", "SqlCompiler"]
@@ -29,8 +28,10 @@ def coerce(db_type: str, value: Any) -> Any:
     try:
         if t.startswith(("date", "timestamp")):
             return value if isinstance(value, date) else date.fromisoformat(str(value)[:10])
-        if "int" in t:
+        if WHOLE.match(t):
             return int(value)
+        if t == "number":
+            return Decimal(str(value)) if not isinstance(value, bool) else int(value)
         if any(k in t for k in ("numeric", "decimal", "money")):
             return Decimal(str(value))
         if any(k in t for k in ("double", "float", "real")):
@@ -54,38 +55,15 @@ def _iso(value: Any) -> date | None:
 
 class SqlCompiler:
     @staticmethod
-    def metric_sql(node: Node | None, w: SqlWriter) -> str:
-        if node is None:
-            return "*"
-        if isinstance(node, Num):
-            return str(int(node.v)) if node.v.is_integer() else repr(node.v)
-        if isinstance(node, Col):
-            return w.quote(node.code)
-        if isinstance(node, Neg):
-            return f"(-{SqlCompiler.metric_sql(node.e, w)})"
-        if isinstance(node, Bin):
-            left, right = SqlCompiler.metric_sql(node.l, w), SqlCompiler.metric_sql(node.r, w)
-            if node.op == "/":
-                return f"({w.to_float(left)} / NULLIF({right}, 0))"
-            return f"({left} {node.op} {right})"
-        if isinstance(node, Agg):
-            if node.fn == "COUNTD":
-                return f"COUNT(DISTINCT {SqlCompiler.metric_sql(node.arg, w)})"
-            return f"{node.fn}({SqlCompiler.metric_sql(node.arg, w)})"
-        raise TypeError(f"不认识的语法树节点 {node!r}")
-
-    @staticmethod
     def compile(
         defn: DatasetDef,
         q: StructuredQuery,
         conditions: Sequence[Condition],
-        dialect: Dialect,
-        spec: ConnectionSpec,
+        w: SqlWriter,
+        inner: str,
         *,
         limit: int,
-        extra_metrics: Sequence[tuple[str, MetricExpr]] = (),
     ) -> Compiled:
-        w = dialect.writer()
         select: list[str] = []
         order_cols: list[str] = []
         columns: list[ResultColumn] = []
@@ -107,23 +85,23 @@ class SqlCompiler:
                 dim_order.append(f"o{i}")
             else:
                 dim_order.append(str(i + 1))
-        metric_exprs: list[tuple[str, UUID | None, DataType, MetricExpr]] = []
-        for m in q.metrics:
+        for j, m in enumerate(q.metrics):
             md = defn.metrics[m]
             assert isinstance(md.expr, MetricExpr)
-            metric_exprs.append((md.name, m, md.data_type, md.expr))
-        for name, expr in extra_metrics:
-            metric_exprs.append((name, None, DataType.DECIMAL, expr))
-        for j, (name, uuid, data_type, expr) in enumerate(metric_exprs):
-            select.append(f"{SqlCompiler.metric_sql(expr.ast, w)} AS {w.quote(f'm{j}')}")
+            select.append(f"{metric_sql(md.expr.ast, w)} AS {w.quote(f'm{j}')}")
             columns.append(
                 ResultColumn(
-                    key=f"m{j}", kind="metric", label=name, metric=uuid, data_type=data_type
+                    key=f"m{j}",
+                    kind="metric",
+                    label=md.name,
+                    metric=m,
+                    data_type=md.data_type,
+                    unit=md.unit,
                 )
             )
         sql = [
             f"SELECT {', '.join(select + order_cols)}",
-            f"FROM {dialect.table_ref(spec, defn.table)}",
+            f"FROM (\n{inner}\n) AS d",
         ]
 
         where: list[str] = []

@@ -27,6 +27,7 @@ import { preloadCharts } from "@/components/ChartBody";
 import { ChartCard, isLive } from "@/components/ChartCard";
 import { FilterBar, useFieldValues, valueSource, type FilterValues } from "@/components/FilterBar";
 import { BG_SWATCHES, CANVAS_SWATCHES, Seg, Swatches, TEXT_SWATCHES } from "@/components/StyleControls";
+import { useConfirmPublish } from "@/components/useConfirmPublish";
 import { api } from "@/lib/api";
 import { takesLatest } from "@/lib/fresh";
 import { useDashboardSummary, useDashboardToEdit, useTimePresets } from "@/lib/hooks";
@@ -85,6 +86,7 @@ export default function EditDashboardPage() {
   const [overId, setOverId] = useState<string | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const allFields = useFieldsOf(board);
+  const confirmPublish = useConfirmPublish();
 
   useEffect(() => {
     if (board && !error && takesLatest(draft?.version, board.version, dirty)) setDraft(draftOf(board));
@@ -108,6 +110,7 @@ export default function EditDashboardPage() {
   if (!board.editable) return <Result status="403" title={t("common.noEditAccess")} />;
 
   const save = async (): Promise<Dashboard | null> => {
+    if (draft.published && board.status !== "published" && !(await confirmPublish(board, draft.charts))) return null;
     setSaving(true);
     try {
       let saved = await api.put(`/dashboards/${board.dashboard_uuid}`, {

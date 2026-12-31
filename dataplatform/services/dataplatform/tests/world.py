@@ -14,7 +14,7 @@ from atlas_dataplatform.wiring import DataPlatform
 from atlas_kmsclient import KmsClient, LocalKms
 from atlas_kube import KubeApi
 from business import Business
-from fakes import Clock, FakeAlertRegistry, FakeKube, FakeRegistry, FakeWarehouse, beijing
+from fakes import Clock, FakeGrants, FakeKube, FakeWarehouse, beijing
 
 D = date(2026, 12, 22)
 
@@ -25,16 +25,14 @@ class World:
     business: Business
     warehouse: FakeWarehouse
     kube: FakeKube
-    registry: FakeRegistry
-    alerts: FakeAlertRegistry
+    grants: FakeGrants
     clock: Clock
 
     @classmethod
     async def build(
         cls, sessions: Sessions, business: Business, *, registered: bool = True, **overrides: Any
     ) -> World:
-        warehouse, registry = overrides.pop("warehouse", None) or FakeWarehouse(), FakeRegistry()
-        alerts = FakeAlertRegistry()
+        warehouse, grants = overrides.pop("warehouse", None) or FakeWarehouse(), FakeGrants()
         clock = Clock(beijing("2026-12-23 02:00"))
         dp = DataPlatform.build(
             PlatformSettings(),
@@ -42,8 +40,7 @@ class World:
                 "sessions": sessions,
                 "kms": KmsClient(LocalKms()),
                 "warehouse": warehouse,
-                "registry": registry,
-                "alert_registry": alerts,
+                "grants": grants,
                 "clock": clock,
             }
             | overrides,
@@ -52,7 +49,7 @@ class World:
         await dp.catalog.load_repo()
         if registered:
             await dp.catalog.register_source(business.spec)
-        return cls(dp, business, warehouse, FakeKube(), registry, alerts, clock)
+        return cls(dp, business, warehouse, FakeKube(), grants, clock)
 
     async def aclose(self) -> None:
         await self.dp.aclose()

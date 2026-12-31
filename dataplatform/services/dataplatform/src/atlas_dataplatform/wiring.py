@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from atlas_appconfig import AppConfig
 from atlas_base import utcnow
+from atlas_dataviews import ViewKind
 from atlas_jobs import Job, JobContext, JobScheduler, NoParams
 from atlas_kmsclient import KmsClient
 from atlas_kube import KubeNamespace
@@ -20,37 +21,36 @@ from .execution import SweepJob, SyncExecutor, SyncPods, TransformExecutor, Work
 from .execution.kube import PodTemplate
 from .execution.spec import SinkAddress
 from .i18n import t
-from .outlet import (
-    AlertRegistry,
-    ClosedTenants,
-    MonitoringSources,
-    OutletService,
-    OutletSync,
-    ReaderRegistry,
-    ReportConnections,
-    alert_catalog,
-)
-from .outlet.service import ReaderAddress
 from .params import CONFIG_KEYS
 from .release import FreshnessBoard, ReleaseService, Retention
 from .runs import RunQueue
 from .schedule import DeadlineWatch, RecountJob, ScheduleService, ScheduleTick
 from .settings import PlatformSettings
+from .views import (
+    ClosedTenants,
+    PublishViews,
+    RegisterViews,
+    RetiredOutlets,
+    SweepClosed,
+    UserCenterViews,
+    ViewGrants,
+    ViewService,
+)
 from .warehouse import (
     AccountStore,
-    ReaderLimits,
+    ReaderAccount,
     ReaderRole,
     StarRocksWarehouse,
     Warehouse,
     WarehouseRole,
 )
 from .warehouse.client import WarehouseClient
-from .warehouse.roles import ResourceGroups
+from .warehouse.roles import ResourceGroups, ViewReaders
 
 __all__ = ["DataPlatform"]
 
 RECOUNT_EVERY_S = 300
-OUTLETS_EVERY_S = 300
+VIEWS_EVERY_S = 300
 SWEEP_EVERY_S = 3600
 WAREHOUSE_EVERY_S = 300
 
@@ -59,8 +59,11 @@ class WarehouseSettingsJob(Job):
     type = "dataplatform.warehouse-settings"
     description = t("job.warehouseSettings")
 
-    def __init__(self, groups: ResourceGroups, settings: PlatformSettings) -> None:
+    def __init__(
+        self, groups: ResourceGroups, readers: ViewReaders, settings: PlatformSettings
+    ) -> None:
         self._groups = groups
+        self._readers = readers
         self._settings = settings
 
     async def execute(self, ctx: JobContext, params: NoParams) -> None:
@@ -72,6 +75,17 @@ class WarehouseSettingsJob(Job):
             query_mem_mb=s.report_query_mem_mb,
             query_cpu_s=s.report_query_cpu_s,
         )
+        wanted = (
+            (ReaderRole.REPORT, s.report_reader_password, s.report_connections),
+            (ReaderRole.ALERT, s.alert_reader_password, s.alert_connections),
+        )
+        await self._readers.ensure(
+            [
+                ReaderAccount(role, password.get_secret_value(), connections)
+                for role, password, connections in wanted
+                if password is not None
+            ]
+        )
 
 
 @dataclass
@@ -82,8 +96,7 @@ class DataPlatform:
     accounts: AccountStore
     client: WarehouseClient | None
     warehouse: Warehouse
-    registry: ReaderRegistry
-    alert_registry: AlertRegistry
+    grants: ViewGrants
     calendar: BizCalendar
     clock: Callable[[], datetime]
     alerts: Alerts
@@ -92,7 +105,8 @@ class DataPlatform:
     releases: ReleaseService
     freshness: FreshnessBoard
     closed: ClosedTenants
-    outlets: OutletService
+    views: ViewService
+    retired: RetiredOutlets
     schedule: ScheduleService
     deadlines: DeadlineWatch
     config: AppConfig
@@ -106,8 +120,7 @@ class DataPlatform:
         sessions: Sessions | None = None,
         kms: KmsClient | None = None,
         warehouse: Warehouse | None = None,
-        registry: ReaderRegistry | None = None,
-        alert_registry: AlertRegistry | None = None,
+        grants: ViewGrants | None = None,
         reader: SourceReader | None = None,
         clock: Callable[[], datetime] = utcnow,
     ) -> DataPlatform:
@@ -118,12 +131,7 @@ class DataPlatform:
         if warehouse is None:
             client = WarehouseClient(settings.warehouse_host, settings.warehouse_port, accounts)
             warehouse = StarRocksWarehouse(client)
-        registry = registry or ReportConnections(
-            settings.report_url, provider=settings.provider_code, key=settings.reader_key
-        )
-        alert_registry = alert_registry or MonitoringSources(
-            settings.monitoring_url, provider=settings.provider_code, key=settings.alert_key
-        )
+        grants = grants or UserCenterViews(settings.uc_base_url)
         topics = load_topics()
         calendar = BizCalendar(ZoneInfo(settings.timezone), time.fromisoformat(settings.open_at))
         alerts = Alerts(sessions)
@@ -147,8 +155,7 @@ class DataPlatform:
             accounts=accounts,
             client=client,
             warehouse=warehouse,
-            registry=registry,
-            alert_registry=alert_registry,
+            grants=grants,
             calendar=calendar,
             clock=clock,
             alerts=alerts,
@@ -157,21 +164,15 @@ class DataPlatform:
             releases=releases,
             freshness=FreshnessBoard(sessions, warehouse),
             closed=closed,
-            outlets=OutletService(
+            views=ViewService(
                 sessions,
                 catalog=catalog,
                 warehouse=warehouse,
-                registry=registry,
-                alerts=alert_registry,
-                alert_catalog=lambda: alert_catalog(topics, settings.timezone),
+                grants=grants,
                 closed=closed,
-                address=lambda: ReaderAddress(
-                    settings.warehouse_host,
-                    settings.warehouse_port,
-                    ReaderLimits(settings.reader_connections),
-                    ReaderLimits(settings.alert_connections, ReaderRole.ALERT),
-                ),
+                clock=clock,
             ),
+            retired=RetiredOutlets(sessions, warehouse, clock),
             schedule=schedule,
             deadlines=DeadlineWatch(sessions, catalog, schedule, releases, alerts, calendar),
             config=AppConfig(sessions, CONFIG_KEYS),
@@ -180,10 +181,8 @@ class DataPlatform:
 
     async def aclose(self) -> None:
         await self.jobs.stop()
-        if isinstance(self.registry, ReportConnections):
-            await self.registry.aclose()
-        if isinstance(self.alert_registry, MonitoringSources):
-            await self.alert_registry.aclose()
+        if isinstance(self.grants, UserCenterViews):
+            await self.grants.aclose()
         await self.warehouse.aclose()
         await self.kms.aclose()
 
@@ -191,12 +190,17 @@ class DataPlatform:
         return self.calendar.biz_date(self.clock())
 
     async def prepare(self) -> None:
+        self.views.check()
         await self.catalog.load_repo()
 
     def register_service_jobs(self) -> None:
         if self.client is not None:
             self.jobs.register(
-                WarehouseSettingsJob(ResourceGroups(self.client), self.settings),
+                WarehouseSettingsJob(
+                    ResourceGroups(self.client),
+                    ViewReaders(self.client, [kind.database for kind in ViewKind]),
+                    self.settings,
+                ),
                 scope="instance",
                 every=WAREHOUSE_EVERY_S,
                 jitter=30,
@@ -210,12 +214,12 @@ class DataPlatform:
         self.jobs.register(
             RecountJob(self.schedule), scope="instance", every=RECOUNT_EVERY_S, jitter=60
         )
-        self.jobs.register(
-            OutletSync(self.outlets, self.clock),
-            scope="instance",
-            every=OUTLETS_EVERY_S,
-            jitter=60,
-        )
+        for job in (
+            PublishViews(self.views),
+            RegisterViews(self.views),
+            SweepClosed(self.views, self.retired, self.clock),
+        ):
+            self.jobs.register(job, scope="instance", every=VIEWS_EVERY_S, jitter=60)
 
     def _pods(self, kube: KubeNamespace) -> SyncPods:
         s = self.settings

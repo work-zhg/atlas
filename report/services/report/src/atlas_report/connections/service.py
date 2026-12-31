@@ -2,26 +2,24 @@ from __future__ import annotations
 
 import builtins
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import dataclass, field, replace
-from typing import Any, Protocol
+from dataclasses import dataclass, field
+from typing import Any
 from uuid import UUID
 
 from atlas_base import dump_text, utcnow
 from atlas_kmsclient import KmsClient, KmsError
 from pydantic import SecretStr
 from sqlalchemy import update
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..errors import Conflict, Forbidden, Invalid, NotFound, SourceUnreachable, Unavailable
+from ..errors import Conflict, Invalid, NotFound, SourceUnreachable, Unavailable
 from ..i18n import t
 from ..params import Params
-from .dialects import ColumnInfo, DbError, PromSession, Series, TableInfo
+from .dialects import ColumnInfo, DbError, PromSession, TableInfo
 from .model import (
     DEFAULT_PORT,
     Connection,
     ConnectionSpec,
-    ConnSource,
     ConnStatus,
     DbKind,
     QueryLimits,
@@ -31,13 +29,9 @@ from .repository import ConnectionRepository
 from .runner import QueryRunner
 from .tester import ConnectionTester, TestFailure, TestReport
 
-__all__ = ["ConnectionDraft", "ConnectionService", "ConnectionUsage"]
+__all__ = ["ConnectionDraft", "ConnectionService"]
 
 _FAILED = (ConnStatus.UNREACHABLE.value, ConnStatus.AUTH_FAILED.value)
-
-
-class ConnectionUsage(Protocol):
-    async def datasets_on(self, session: AsyncSession, conn_uuid: UUID) -> int: ...
 
 
 @dataclass
@@ -95,7 +89,6 @@ class ConnectionService:
         *,
         kms_key: str,
         params: Callable[[], Awaitable[Params]],
-        usage: ConnectionUsage | None = None,
     ) -> None:
         self.session = session
         self.repo = ConnectionRepository(session)
@@ -104,7 +97,6 @@ class ConnectionService:
         self._kms = kms
         self._kms_key = kms_key
         self._params = params
-        self._usage = usage
 
     async def list(self) -> list[Connection]:
         return await self.repo.list()
@@ -153,6 +145,21 @@ class ConnectionService:
             cache_key=f"cols:{table}",
         )
 
+    async def metrics(self, conn_uuid: UUID) -> dict[str, tuple[str, str]]:
+        conn = await self.get(conn_uuid)
+        if conn.sql:
+            raise Invalid("CONNECTION_KIND_MISMATCH", t("source.notPrometheus", name=conn.shown))
+
+        async def fetch(session: PromSession, _: int) -> dict[str, tuple[str, str]]:
+            return await session.metrics()
+
+        system = await self._params()
+        await self.release_session()
+        try:
+            return await self.runner.query(conn, fetch, system=system)
+        except DbError as exc:
+            raise SourceUnreachable(conn.shown, exc.message) from exc
+
     @staticmethod
     def _require_sql(conn: Connection) -> None:
         if not conn.sql:
@@ -161,27 +168,11 @@ class ConnectionService:
                 t("source.isPrometheus", name=conn.shown),
             )
 
-    async def sample(self, conn: Connection, promql: str) -> builtins.list[Series]:
-        if conn.sql:
-            raise Invalid(
-                "CONNECTION_KIND_MISMATCH",
-                t("source.notPrometheus", name=conn.shown),
-            )
-
-        async def fetch(session: PromSession, timeout_s: int) -> builtins.list[Series]:
-            return await session.instant(promql, at=utcnow().timestamp(), timeout_s=timeout_s)
-
-        return await self.runner.query(conn, fetch, system=await self._params())
-
     async def test_draft(self, draft: ConnectionDraft) -> TestReport:
         return await self._test(draft.spec(), _plain(draft.secret()))
 
     async def test_saved(self, conn_uuid: UUID, draft: ConnectionDraft | None = None) -> TestReport:
         conn = await self.get(conn_uuid)
-        if draft is not None:
-            self._editable(conn)
-        if conn.revoked:
-            raise Conflict("CONNECTION_REVOKED", t("source.cantTest", name=conn.shown))
         spec = draft.spec() if draft else conn.spec()
         if conn.password_kms is None or (
             draft is not None and (draft.password is not None or not draft.needs_password)
@@ -190,16 +181,12 @@ class ConnectionService:
         else:
             password = await self._decrypt(conn.password_kms)
         await self.release_session()
-        report = await self._test(spec, password, trusted=conn.provided)
-        if conn.provided and not report.ok:
-            report = replace(report, message=t("source.willRecover"))
+        report = await self._test(spec, password)
         if draft is None or (draft.password is None and not conn.needs_retest(spec)):
             await self._record(conn, report)
         return report
 
-    async def _test(
-        self, spec: ConnectionSpec, password: str, *, trusted: bool = False
-    ) -> TestReport:
+    async def _test(self, spec: ConnectionSpec, password: str) -> TestReport:
         system = await self._params()
         return await self._tester.test(
             self.runner.driver(spec.kind),
@@ -207,7 +194,6 @@ class ConnectionService:
             password,
             denied=system.denied_networks,
             allowed=system.allowed_networks,
-            trusted=trusted,
         )
 
     async def add(self, draft: ConnectionDraft, operator: str) -> tuple[Connection, TestReport]:
@@ -243,7 +229,6 @@ class ConnectionService:
         self, conn_uuid: UUID, draft: ConnectionDraft, *, expected_version: int
     ) -> tuple[Connection, TestReport | None]:
         conn = await self.get(conn_uuid)
-        self._editable(conn)
         if conn.row_version != expected_version:
             raise Conflict("VERSION_CONFLICT", t("source.changed"))
         if draft.name.strip() != conn.name:
@@ -268,65 +253,18 @@ class ConnectionService:
 
     async def remove(self, conn_uuid: UUID) -> None:
         conn = await self.get(conn_uuid, lock="update")
-        self._editable(conn)
-        used = await self._usage.datasets_on(self.session, conn_uuid) if self._usage else 0
-        if used:
-            raise Conflict(
-                "CONNECTION_IN_USE",
-                t("source.inUse", name=conn.shown, count=used),
-                datasets=used,
-            )
         await self.repo.delete(conn)
         await self.runner.drop(conn_uuid)
-
-    async def register_provided(self, provider: str, draft: ConnectionDraft) -> Connection:
-        password = draft.secret()
-        spec = draft.spec()
-        report = await self._test(spec, _plain(password), trusted=True)
-        if not report.ok:
-            raise Invalid("CONNECTION_TEST_FAILED", report.message, report=report.view())
-        limits = draft.limits(await self._params())
-        conn = await self.repo.by_provider(provider)
-        if conn is None:
-            conn = Connection(
-                source=ConnSource.PROVIDED.value, provider=provider, created_by=provider
-            )
-            self.repo.add(conn)
-        conn.revise(name=draft.name, description=draft.description, spec=spec)
-        conn.password_kms = await self._encrypt(password)
-        conn.timeout_s, conn.max_concurrent = limits.timeout_s, limits.max_concurrent
-        self._mark(conn, report)
-        try:
-            await self.repo.save()
-        except IntegrityError as exc:
-            raise Conflict("CONNECTION_REGISTERING", t("source.registering")) from exc
-        self.runner.forget_schema(conn.conn_uuid)
-        return conn
-
-    async def revoke_provided(self, provider: str) -> None:
-        conn = await self.repo.by_provider(provider)
-        if conn is None or conn.revoked:
-            return
-        conn.revoke()
-        await self.repo.save()
-        await self.runner.drop(conn.conn_uuid)
-
-    @staticmethod
-    def _editable(conn: Connection) -> None:
-        if conn.provided:
-            raise Forbidden("CONNECTION_PROVIDED", t("source.provided", name=conn.shown))
 
     async def mark_failure(self, conn: Connection, status: ConnStatus, reason: str) -> None:
         await self.session.execute(
             update(Connection)
-            .where(
-                Connection.conn_uuid == conn.conn_uuid,
-                Connection.status != ConnStatus.REVOKED.value,
-            )
+            .where(Connection.conn_uuid == conn.conn_uuid)
             .values(
                 status=status.value,
                 status_reason=reason[:500],
                 status_reason_text=dump_text(reason),
+                updated_at=Connection.updated_at,
             )
             .execution_options(synchronize_session=False)
         )
@@ -342,6 +280,7 @@ class ConnectionService:
                 status_reason=None,
                 status_reason_text=None,
                 checked_at=utcnow(),
+                updated_at=Connection.updated_at,
             )
             .execution_options(synchronize_session=False)
         )
@@ -354,15 +293,13 @@ class ConnectionService:
             "status_reason": probe.status_reason,
             "status_reason_text": probe.status_reason_text,
             "checked_at": probe.checked_at,
+            "updated_at": Connection.updated_at,
         }
         if report.ok:
             values |= {"server_version": probe.server_version, "writable": probe.writable}
         await self.session.execute(
             update(Connection)
-            .where(
-                Connection.conn_uuid == conn.conn_uuid,
-                Connection.status != ConnStatus.REVOKED.value,
-            )
+            .where(Connection.conn_uuid == conn.conn_uuid)
             .values(**values)
             .execution_options(synchronize_session=False)
         )

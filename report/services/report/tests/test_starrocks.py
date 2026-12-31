@@ -51,7 +51,7 @@ class FakeDriver:
         if isinstance(answer, Exception):
             raise answer
         self._rows = answer
-        self.description = [("c",)]
+        self.description = [("c", 246)]
 
     async def fetchall(self) -> list[tuple[Any, ...]]:
         return self._rows
@@ -153,7 +153,7 @@ async def test_values_go_as_params(driver: FakeDriver) -> None:
         f"WHERE {w.in_values('name', names)} AND d >= {w.date_param(date(2026, 1, 1))}"
     )
     rows = await _with_session(lambda d, s: d.run(s, sql, w.params, timeout_s=30))
-    assert rows.rows == [(0.5,)]
+    assert (rows.rows, rows.types) == ([(0.5,)], ["decimal"])
     assert driver.sent == [
         ("SET query_timeout = 30", ()),
         (

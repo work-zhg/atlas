@@ -225,6 +225,7 @@ export interface paths {
             };
         };
         post?: never;
+        /** @description 正在用它的数据集不会一起删，会取不到数据。 */
         delete: {
             parameters: {
                 query?: never;
@@ -366,30 +367,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/connections/{conn_uuid}/promql": {
+    "/v1/connections/{conn_uuid}/metrics": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
-        /** @description 建数据集、写指标时先看一眼：写得对不对、结果带哪些标签（它们会成为字段）。 */
-        post: {
+        /** @description 按名称、说明搜一个 Prometheus 数据源里的指标，最多 50 个。 */
+        get: {
             parameters: {
-                query?: never;
+                query?: {
+                    q?: string;
+                };
                 header?: never;
                 path: {
                     conn_uuid: string;
                 };
                 cookie?: never;
             };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["PromqlIn"];
-                };
-            };
+            requestBody?: never;
             responses: {
                 /** @description Successful Response */
                 200: {
@@ -397,11 +394,13 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["PromqlOut"];
+                        "application/json": components["schemas"]["MetricsOut"];
                     };
                 };
             };
         };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -418,7 +417,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    conn?: string | null;
+                    origin?: components["schemas"]["Origin"] | null;
                     visibility?: components["schemas"]["Visibility"] | null;
                     q?: string;
                     readable?: "all" | "yes";
@@ -474,42 +473,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/datasets/summary": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["DatasetSummaryOut"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/datasets/promql": {
+    "/v1/datasets/run": {
         parameters: {
             query?: never;
             header?: never;
@@ -518,6 +482,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** @description 试跑一条查询，不保存。写数据视图的，要有用到的每张视图的数据权限。 */
         post: {
             parameters: {
                 query?: never;
@@ -527,17 +492,57 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["PromqlDatasetIn"];
+                    "application/json": components["schemas"]["SourceIn"];
                 };
             };
             responses: {
                 /** @description Successful Response */
-                201: {
+                200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["DatasetOut"];
+                        "application/json": components["schemas"]["RanOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/datasets/measure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 算一下这几个指标现在的值，不保存。columns 是刚才试跑出来的列。 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MeasureIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MeasuredOut"][];
                     };
                 };
             };
@@ -555,6 +560,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description 看不了的返回 403，details.ask 是找谁授权。 */
         get: {
             parameters: {
                 query?: never;
@@ -577,6 +583,7 @@ export interface paths {
                 };
             };
         };
+        /** @description 整个保存。不能换数据来源；改了可见范围，原来的授权跟着变。 */
         put: {
             parameters: {
                 query?: never;
@@ -604,6 +611,7 @@ export interface paths {
             };
         };
         post?: never;
+        /** @description 正在用它的图表不会一起删，会显示「数据集已删除」。 */
         delete: {
             parameters: {
                 query?: never;
@@ -629,356 +637,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/datasets/{dataset_uuid}/visibility": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    dataset_uuid: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["VisibilityIn"];
-                };
-            };
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["DatasetOut"];
-                    };
-                };
-            };
-        };
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/datasets/{dataset_uuid}/metrics": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    dataset_uuid: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["MetricIn"];
-                };
-            };
-            responses: {
-                /** @description Successful Response */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["DatasetOut"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/datasets/{dataset_uuid}/metrics/{metric_uuid}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    dataset_uuid: string;
-                    metric_uuid: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["MetricIn"];
-                };
-            };
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["DatasetOut"];
-                    };
-                };
-            };
-        };
-        post?: never;
-        delete: {
-            parameters: {
-                query: {
-                    version: number;
-                };
-                header?: never;
-                path: {
-                    dataset_uuid: string;
-                    metric_uuid: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["DatasetOut"];
-                    };
-                };
-            };
-        };
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/datasets/{dataset_uuid}/check": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description 管理员打开数据集时核对一次表结构（第二个核对时机）。连不上时结果不变。 */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    dataset_uuid: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["DatasetCheckedOut"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/datasets/{dataset_uuid}/fields/{code}/impact": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description 删字段前列出影响面：数据集说哪些指标用到了它，看板说哪些图用到了这些指标或这个字段。 */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    dataset_uuid: string;
-                    code: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ImpactOut"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/datasets/{dataset_uuid}/fields/{code}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete: {
-            parameters: {
-                query: {
-                    version: number;
-                };
-                header?: never;
-                path: {
-                    dataset_uuid: string;
-                    code: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["DatasetOut"];
-                    };
-                };
-            };
-        };
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/datasets/{dataset_uuid}/columns/{column}/accept": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    dataset_uuid: string;
-                    column: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["VersionIn"];
-                };
-            };
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["DatasetOut"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/datasets/{dataset_uuid}/columns/{column}/ignore": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    dataset_uuid: string;
-                    column: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["VersionIn"];
-                };
-            };
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["DatasetOut"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/datasets/{dataset_uuid}/usage": {
+    "/v1/datasets/{dataset_uuid}/rows": {
         parameters: {
             query?: never;
             header?: never;
@@ -987,10 +646,7 @@ export interface paths {
         };
         get: {
             parameters: {
-                query?: {
-                    page?: number;
-                    size?: number;
-                };
+                query?: never;
                 header?: never;
                 path: {
                     dataset_uuid: string;
@@ -1005,7 +661,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["DatasetUsageOut"];
+                        "application/json": components["schemas"]["DatasetRowsOut"] | components["schemas"]["FailedOut"];
                     };
                 };
             };
@@ -1587,45 +1243,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/query/trial": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["TrialIn"];
-                };
-            };
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["TrialValue"] | components["schemas"]["TrialError"] | components["schemas"]["FailedOut"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/query/values": {
         parameters: {
             query?: never;
@@ -1656,45 +1273,6 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["ValuesOut"] | components["schemas"]["FailedOut"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/query/preview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["PreviewIn"];
-                };
-            };
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["PreviewOut"] | components["schemas"]["FailedOut"];
                     };
                 };
             };
@@ -1966,29 +1544,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/ops/v1/tenants/{tenant_uuid}/provided-connections/{provider}": {
+    "/v1/views": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put: {
+        /** @description 不分页：视图随版本发布，一共十几张。没有权限的也列，平台视图只列给平台配置角色。 */
+        get: {
             parameters: {
                 query?: never;
                 header?: never;
-                path: {
-                    tenant_uuid: string;
-                    provider: string;
-                };
+                path?: never;
                 cookie?: never;
             };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["ProvidedConnectionIn"];
-                };
-            };
+            requestBody?: never;
             responses: {
                 /** @description Successful Response */
                 200: {
@@ -1996,33 +1567,168 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["RegisteredOut"];
+                        "application/json": components["schemas"]["ViewsOut"];
                     };
                 };
             };
         };
+        put?: never;
         post?: never;
-        delete: {
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/views/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    tenant_uuid: string;
-                    provider: string;
+                    name: string;
                 };
                 cookie?: never;
             };
             requestBody?: never;
             responses: {
                 /** @description Successful Response */
-                204: {
+                200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["ViewOut"];
+                    };
                 };
             };
         };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/views/{name}/rows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 预览数据，只看得到本企业的行；company 只有平台视图能写。 */
+        get: {
+            parameters: {
+                query?: {
+                    day?: string | null;
+                    company?: string;
+                };
+                header?: never;
+                path: {
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ViewRowsOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/views/{name}/companies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 平台视图里最近两周有数的企业，最多 200 家。 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CompaniesOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 按名称、说明搜监控指标，最多 50 个。只有平台配置角色能用。 */
+        get: {
+            parameters: {
+                query?: {
+                    q?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MetricsOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2347,6 +2053,7 @@ export interface components {
                 [key: string]: string | null;
             };
         };
+        Cell: string | number | null;
         ChartCopiedOut: {
             chart: components["schemas"]["ChartOut"];
             dashboard_uuid: string;
@@ -2485,11 +2192,18 @@ export interface components {
         ChartType: "Line" | "Area" | "Column" | "Bar" | "Pie" | "Scatter" | "DualAxes" | "Funnel" | "Radar" | "Heatmap" | "Kpi" | "Table";
         /** @enum {string} */
         Clearable: "where" | "sort" | "limit" | "top" | "compare";
-        /** @description 上一次核对时表里的一列。 */
-        ColumnSnapshot: {
+        ColumnIn: {
             name: string;
-            db_type: string;
-            comment: string;
+            type: components["schemas"]["ColumnType"];
+        };
+        /** @enum {string} */
+        ColumnType: "text" | "number" | "date" | "time";
+        CompaniesOut: {
+            data: components["schemas"]["CompanyOut"][];
+        };
+        CompanyOut: {
+            tenant_uuid: string;
+            name: string;
         };
         /** @enum {string} */
         Compare: "yoy" | "pop";
@@ -2554,14 +2268,7 @@ export interface components {
             created_at: string;
         };
         /** @enum {string} */
-        ConnSource: "own" | "provided";
-        /** @enum {string} */
-        ConnStatus: "ok" | "unreachable" | "auth_failed" | "revoked";
-        ConnectionDatasets: {
-            conn_uuid: string;
-            name: string;
-            datasets: number;
-        };
+        ConnStatus: "ok" | "unreachable" | "auth_failed";
         ConnectionIn: {
             name: string;
             kind: components["schemas"]["DbKind"];
@@ -2583,13 +2290,12 @@ export interface components {
             description: string | null;
             kind: components["schemas"]["DbKind"];
             kind_text: string;
-            source: components["schemas"]["ConnSource"];
-            host: string | null;
-            port: number | null;
-            database: string | null;
+            host: string;
+            port: number;
+            database: string;
             schema: string | null;
             ssl_mode: components["schemas"]["SslMode"];
-            account: string | null;
+            account: string;
             timeout_s: number;
             max_concurrent: number;
             server_version: string | null;
@@ -2599,6 +2305,7 @@ export interface components {
             checked_at: string | null;
             created_by: string;
             created_at: string;
+            updated_at: string;
             version: number;
             datasets: number | null;
         };
@@ -2617,6 +2324,13 @@ export interface components {
             /** Format: uuid */
             target: string;
             version: number;
+        };
+        CurrentOut: {
+            object: string;
+            metric: string;
+            value: components["schemas"]["Cell"];
+            unit: string;
+            data_type: components["schemas"]["DataType"];
         };
         DashboardBriefOut: {
             dashboard_uuid: string;
@@ -2803,52 +2517,35 @@ export interface components {
             dataset_uuid: string;
             name: string;
             description: string | null;
-            conn_uuid: string;
-            conn_name: string | null;
-            source: components["schemas"]["DatasetSource"];
-            table: string;
+            origin: components["schemas"]["Origin"];
+            promql: boolean;
+            conn_uuid: string | null;
+            source_names: string[];
             preset: boolean;
             visibility: components["schemas"]["Visibility"];
             readable: boolean;
-            drifted: boolean;
+            owned: boolean;
+            locked: string | null;
+            removable: boolean;
             created_by: string;
-            owner_name: string | null;
+            owner_name: string;
             updated_at: string;
             version: number;
             fields: number;
             metrics: number;
         };
-        DatasetCheckedOut: {
-            dataset_uuid: string;
+        DatasetColumn: {
             name: string;
-            description: string | null;
-            conn_uuid: string;
-            conn_name: string | null;
-            source: components["schemas"]["DatasetSource"];
-            table: string;
-            preset: boolean;
-            visibility: components["schemas"]["Visibility"];
-            readable: boolean;
-            drifted: boolean;
-            created_by: string;
-            owner_name: string | null;
-            updated_at: string;
-            version: number;
-            time_field: string | null;
-            time_grain: components["schemas"]["TimeGrain"] | null;
-            fields: components["schemas"]["DatasetFieldOut"][];
-            metrics: components["schemas"]["DatasetMetric"][];
-            schema: components["schemas"]["TableDrift"];
-            checked: boolean;
+            title: string;
+            type: components["schemas"]["ColumnType"];
+            unit: string;
         };
         DatasetFieldOut: {
             code: string;
             label: string;
             kind: components["schemas"]["FieldKind"];
-            hidden: boolean;
-            order_by: string | null;
             db_type: string;
-            missing: boolean;
+            hidden: boolean;
         };
         /** @description 一个能用来画图的数据集。 */
         DatasetFoundOut: {
@@ -2858,80 +2555,78 @@ export interface components {
             dims: string[];
         };
         DatasetIn: {
-            /** Format: uuid */
-            conn_uuid: string;
-            table: string;
-            name?: string | null;
-            description?: string | null;
+            origin: components["schemas"]["Origin"];
+            conn_uuid?: string | null;
+            query?: string;
+            name: string;
             visibility?: components["schemas"]["Visibility"];
-            time_field?: string | null;
-            time_grain?: components["schemas"]["TimeGrain"] | null;
-            metric_columns?: string[] | null;
+            fields?: components["schemas"]["LabelIn"][];
+            metrics: components["schemas"]["MetricIn"][];
         };
         DatasetMetric: {
             metric_uuid: string;
             name: string;
             data_type: components["schemas"]["DataType"];
             expr: string;
-            display: string;
+            unit: string;
             rollup: components["schemas"]["Rollup"] | null;
             description: string | null;
-            cols: string[];
             error: string | null;
-            warnings: string[];
         };
+        /** @description query 是数据集的 SQL，PromQL 的为空。charts 是有几张图表在用。 */
         DatasetOut: {
             dataset_uuid: string;
             name: string;
             description: string | null;
-            conn_uuid: string;
-            conn_name: string | null;
-            source: components["schemas"]["DatasetSource"];
-            table: string;
+            origin: components["schemas"]["Origin"];
+            promql: boolean;
+            conn_uuid: string | null;
+            source_names: string[];
             preset: boolean;
             visibility: components["schemas"]["Visibility"];
             readable: boolean;
-            drifted: boolean;
+            owned: boolean;
+            locked: string | null;
+            removable: boolean;
             created_by: string;
-            owner_name: string | null;
+            owner_name: string;
             updated_at: string;
             version: number;
+            query: string;
             time_field: string | null;
             time_grain: components["schemas"]["TimeGrain"] | null;
             fields: components["schemas"]["DatasetFieldOut"][];
             metrics: components["schemas"]["DatasetMetric"][];
-            schema: components["schemas"]["TableDrift"];
+            charts: number;
         };
         /** @description 一个数据集能画什么。values 是写了 field 时，那个维度里有哪几个。 */
         DatasetOutlineOut: {
             name: string;
             about: string | null;
-            metrics: components["schemas"]["MetricOut"][];
+            metrics: components["schemas"]["MetricOutlineOut"][];
             dims: string[];
             time?: components["schemas"]["TimeOut"];
             values?: (string | number | boolean | null)[];
             more_values?: boolean;
         };
         DatasetPatchIn: {
+            origin: components["schemas"]["Origin"];
+            conn_uuid?: string | null;
+            query?: string;
             name: string;
-            description?: string | null;
-            time_field?: string | null;
-            time_grain?: components["schemas"]["TimeGrain"] | null;
-            fields?: components["schemas"]["FieldIn"][] | null;
+            visibility?: components["schemas"]["Visibility"];
+            fields?: components["schemas"]["LabelIn"][];
+            metrics: components["schemas"]["MetricIn"][];
             version: number;
         };
-        /**
-         * @description 数从哪来，决定指标怎么写、怎么查。
-         * @enum {string}
-         */
-        DatasetSource: "table" | "promql";
-        DatasetSummaryOut: {
-            total: number;
-            connections: components["schemas"]["ConnectionDatasets"][];
-        };
-        DatasetUsageOut: {
-            items: components["schemas"]["UsageRow"][];
-            total: number;
+        /** @description 最多 100 行。SQL 数据集看 columns 和 rows，PromQL 数据集看 current。 */
+        DatasetRowsOut: {
+            /** @constant */
+            ok: true;
+            columns: components["schemas"]["DatasetColumn"][];
+            rows: components["schemas"]["Cell"][][];
+            current: components["schemas"]["CurrentOut"][];
+            more: boolean;
         };
         DatasetsOut: {
             items: components["schemas"]["DatasetBriefOut"][];
@@ -2949,20 +2644,20 @@ export interface components {
             metric_uuid: string;
             name: string;
             data_type: components["schemas"]["DataType"];
+            unit: string;
             description: string | null;
             display: string | null;
-            cols: string[];
             error: string | null;
         };
         DefinitionOut: {
             dataset_uuid: string;
             name: string;
-            source: components["schemas"]["DatasetSource"];
+            origin: components["schemas"]["Origin"];
+            promql: boolean;
             visibility: components["schemas"]["Visibility"];
             readable: boolean;
             time_field: string | null;
             time_grain: components["schemas"]["TimeGrain"] | null;
-            missing: string[];
             fields: components["schemas"]["DefinitionField"][];
             metrics: components["schemas"]["DefinitionMetric"][];
         };
@@ -2974,6 +2669,8 @@ export interface components {
             field: string;
             grain?: ("day" | "week" | "month" | "quarter" | "year") | null;
         };
+        /** @enum {string} */
+        Every: "day" | "minutes";
         ExportIn: {
             filters?: {
                 [key: string]: unknown;
@@ -2986,14 +2683,7 @@ export interface components {
             failure: components["schemas"]["QueryFailureOut"];
         };
         /** @enum {string} */
-        FailureCode: "NO_PERMISSION" | "DATASET_DELETED" | "FIELD_CHANGED" | "METRIC_DELETED" | "METRIC_BROKEN" | "BAD_QUERY" | "CONNECTION_DELETED" | "CONNECTION_REVOKED" | "TIMEOUT" | "BUSY" | "UNREACHABLE" | "FAILED";
-        FieldIn: {
-            code: string;
-            label: string;
-            kind: components["schemas"]["FieldKind"];
-            hidden?: boolean;
-            order_by?: string | null;
-        };
+        FailureCode: "NO_PERMISSION" | "DATASET_DELETED" | "FIELD_CHANGED" | "METRIC_DELETED" | "METRIC_BROKEN" | "BAD_QUERY" | "CONNECTION_DELETED" | "TIMEOUT" | "BUSY" | "UNREACHABLE" | "FAILED";
         /** @enum {string} */
         FieldKind: "time" | "dimension" | "number";
         FilterDoc: {
@@ -3055,22 +2745,6 @@ export interface components {
             can_manage_datasets: boolean;
             datasets_link: string | null;
         };
-        ImpactChart: {
-            chart_uuid: string;
-            title: string;
-            dashboard_uuid: string;
-            dashboard_name: string;
-            owner_name: string;
-            status: components["schemas"]["Status"];
-        };
-        ImpactMetric: {
-            metric_uuid: string;
-            name: string;
-        };
-        ImpactOut: {
-            metrics: components["schemas"]["ImpactMetric"][];
-            charts: components["schemas"]["ImpactChart"][];
-        };
         InstanceJobOut: {
             type: string;
             description: string;
@@ -3120,34 +2794,70 @@ export interface components {
             enabled: boolean;
             note: string;
         };
+        LabelIn: {
+            code: string;
+            label?: string;
+        };
+        /** @enum {string} */
+        LevelName: "NONE" | "READ" | "WRITE" | "OWNER";
+        /**
+         * @description manager 是「报表配置」角色，platform 是「平台报表配置」角色。
+         *
+         *     views 是有没有接分析库，metrics 是我能不能用平台的监控指标。
+         */
         MeOut: {
             uid: string;
             name: string;
             account: string;
             tenant_uuid: string;
             manager: boolean;
+            platform: boolean;
+            views: boolean;
+            metrics: boolean;
+            max_metrics: number;
         };
-        MetricDef: {
-            name: string;
-            data_type: components["schemas"]["DataType"];
-            expr: string;
-            rollup?: components["schemas"]["Rollup"] | null;
-            description?: string | null;
+        MeasureIn: {
+            origin: components["schemas"]["Origin"];
+            conn_uuid?: string | null;
+            query?: string;
+            columns?: components["schemas"]["ColumnIn"][];
+            metrics: components["schemas"]["MetricIn"][];
+        };
+        /**
+         * @description 一个指标现在的值，算不出来时 error 是原因。
+         *
+         *     objects 是 PromQL 查到几个对象，只有一个时 value 才有数。
+         */
+        MeasuredOut: {
+            value: components["schemas"]["Cell"];
+            objects: number | null;
+            data_type: components["schemas"]["DataType"] | null;
+            error: string | null;
+            pos: number;
         };
         MetricIn: {
-            name: string;
-            data_type: components["schemas"]["DataType"];
-            expr: string;
+            metric_uuid?: string | null;
+            name?: string;
+            expr?: string;
+            unit?: string;
             rollup?: components["schemas"]["Rollup"] | null;
-            description?: string | null;
-            version: number;
         };
-        /** @description 一个指标：formula 是怎么算的，type 是什么数。 */
         MetricOut: {
+            name: string;
+            type: string;
+            help: string;
+        };
+        /** @description 一个指标：formula 是怎么算的，type 是什么数，unit 是单位。 */
+        MetricOutlineOut: {
             name: string;
             about: string | null;
             formula: string;
             type: components["schemas"]["DataType"];
+            unit: string;
+        };
+        MetricsOut: {
+            data: components["schemas"]["MetricOut"][];
+            total: number;
         };
         Moment: string;
         Name: string;
@@ -3155,63 +2865,15 @@ export interface components {
         NotPublished: "changed" | "has_problems";
         /** @enum {string} */
         NotSaved: "changed" | "is_published" | "name_taken";
-        PreviewColumn: {
-            key: string;
-            label: string;
-        };
-        PreviewIn: {
-            /** Format: uuid */
-            dataset: string;
-        };
-        PreviewOut: {
-            /** @constant */
-            ok: true;
-            columns: components["schemas"]["PreviewColumn"][];
-            rows: (string | number | boolean | null)[][];
-        };
+        /**
+         * @description 数据从哪来：数据视图、企业自己的数据源、平台的监控指标。建好以后不能换。
+         * @enum {string}
+         */
+        Origin: "view" | "own" | "metrics";
         /** @description 发布之前要改好的。chart 是哪张图，没有就是整个看板的。 */
         ProblemOut: {
             chart?: string;
             message: string;
-        };
-        PromqlDatasetIn: {
-            /** Format: uuid */
-            conn_uuid: string;
-            name: string;
-            description?: string | null;
-            visibility?: components["schemas"]["Visibility"];
-            metric: components["schemas"]["MetricDef"];
-        };
-        PromqlIn: {
-            expr: string;
-        };
-        PromqlLabel: {
-            name: string;
-            examples: string[];
-        };
-        PromqlOut: {
-            series: number;
-            labels: components["schemas"]["PromqlLabel"][];
-        };
-        ProvidedConnectionIn: {
-            name: string;
-            kind: components["schemas"]["DbKind"];
-            host: string;
-            port: number;
-            database: string;
-            schema?: string | null;
-            ssl_mode?: components["schemas"]["SslMode"];
-            account: string;
-            /** Format: password */
-            password: string;
-            description?: string | null;
-            translations?: {
-                [key: string]: components["schemas"]["ProvidedWords"];
-            };
-        };
-        ProvidedWords: {
-            name: string;
-            description?: string | null;
         };
         PublishIn: {
             published: boolean;
@@ -3236,6 +2898,11 @@ export interface components {
             compare?: components["schemas"]["Compare"] | null;
             refresh?: boolean;
         };
+        /**
+         * @description data_until 是数据视图的数据截至时间，自己的库和监控指标没有；late 是它比该到的晚。
+         *
+         *     unpriced 是图里有费用，而有的模型没有设置单价，费用按 0 计算。
+         */
         QueryResult: {
             columns: components["schemas"]["ResultColumn"][];
             rows: (string | number | boolean | null)[][];
@@ -3243,16 +2910,28 @@ export interface components {
             limit: number;
             cached: boolean;
             fetched_at: string;
+            data_until: string | null;
+            late: boolean;
+            unpriced: boolean;
             compare_rows: (string | number | boolean | null)[][] | null;
             compare_note: string | null;
+        };
+        /**
+         * @description 最多 100 行，more 是还有。
+         *
+         *     sent 是实际执行的 SQL，data_until 是数据截至时间，只有数据视图的有。
+         */
+        RanOut: {
+            columns: components["schemas"]["DatasetColumn"][];
+            rows: components["schemas"]["Cell"][][];
+            more: boolean;
+            ms: number;
+            sent: string | null;
+            data_until: string | null;
         };
         RangeOut: {
             range: string;
             name: string;
-        };
-        RegisteredOut: {
-            uuid: string;
-            server_version: string | null;
         };
         ResultColumn: {
             key: string;
@@ -3262,6 +2941,7 @@ export interface components {
             field: string | null;
             metric: string | null;
             data_type: components["schemas"]["DataType"] | null;
+            unit: string;
         };
         RollbackIn: {
             to_version: number;
@@ -3277,6 +2957,8 @@ export interface components {
          *
          *     rows 是一共几行，sample 是其中的前几行，cut 为 true 是还有更多行没取。
          *     period 是取的哪段时间，没有就是全部。before 是指标卡对比的那一期的数。
+         *     data_until 是数据截至几点，late 为 true 是比平时晚了；unpriced 为 true 是有的模型没设单价，
+         *     费用按 0 算。
          */
         SampleOut: {
             tried: boolean;
@@ -3288,6 +2970,9 @@ export interface components {
             cut?: boolean;
             before?: (string | number | boolean | null)[][];
             note?: string;
+            data_until?: string;
+            late?: boolean;
+            unpriced?: boolean;
         };
         SetIn: {
             value?: unknown | null;
@@ -3337,6 +3022,12 @@ export interface components {
             by: string;
             desc: boolean;
         };
+        /** @description 数据从哪来、怎么查。query 是一条 SQL；PromQL 的查询写在指标上，这里只用来试跑一条。 */
+        SourceIn: {
+            origin: components["schemas"]["Origin"];
+            conn_uuid?: string | null;
+            query?: string;
+        };
         /** @enum {string} */
         SslMode: "disable" | "require";
         StarIn: {
@@ -3375,18 +3066,10 @@ export interface components {
             table: string;
             columns: components["schemas"]["TableColumn"][];
         };
-        TableDrift: {
-            missing: string[];
-            added: string[];
-            ignored: string[];
-            checked_at: string | null;
-            snapshot: components["schemas"]["ColumnSnapshot"][];
-        };
         TableRow: {
             name: string;
             comment: string;
             rows: number | null;
-            datasets: string[];
         };
         TenantCreatedOut: {
             tenant_uuid: string;
@@ -3436,39 +3119,6 @@ export interface components {
             minute: components["schemas"]["TimePreset"][];
         };
         Title: string;
-        /** @description 算不了：为什么、错在表达式的第几个字符。 */
-        TrialError: {
-            /** @constant */
-            ok: false;
-            error: string;
-            pos: number;
-        };
-        TrialIn: {
-            /** Format: uuid */
-            dataset: string;
-            expr: string;
-            by?: string | null;
-            rollup?: components["schemas"]["Rollup"] | null;
-        };
-        /** @description 试算结果：整体的值、按一个维度的值、推荐的数据类型、提醒。 */
-        TrialValue: {
-            /** @constant */
-            ok: true;
-            value: string | number | boolean | null;
-            groups: (string | number | boolean | null)[][];
-            suggested_type: components["schemas"]["DataType"];
-            warnings: string[];
-            expr: string;
-            display: string;
-        };
-        UsageRow: {
-            chart_uuid: string;
-            title: string;
-            dashboard_uuid: string | null;
-            dashboard_name: string;
-            owner_name: string;
-            status: components["schemas"]["Status"];
-        };
         ValuesIn: {
             /** Format: uuid */
             dataset: string;
@@ -3481,8 +3131,11 @@ export interface components {
             values: (string | number | boolean | null)[];
             truncated: boolean;
         };
-        VersionIn: {
-            version: number;
+        ViewColumnOut: {
+            name: string;
+            type: components["schemas"]["ColumnType"];
+            title: string;
+            unit: string;
         };
         /** @description 列表页四个分类各有几个看板（DashboardView）。 */
         ViewCounts: {
@@ -3492,11 +3145,39 @@ export interface components {
             draft: number;
         };
         /** @enum {string} */
-        Visibility: "public" | "private";
-        VisibilityIn: {
-            visibility: components["schemas"]["Visibility"];
-            version: number;
+        ViewKind: "tenant" | "platform";
+        /**
+         * @description readable 为 false 是没有数据权限：看得到名称和字段，不能预览、不能用；owners 是找谁授权。
+         *
+         *     level 是 OWNER 的能给别人授权。
+         */
+        ViewOut: {
+            name: string;
+            title: string;
+            about: string;
+            kind: components["schemas"]["ViewKind"];
+            every: components["schemas"]["Every"];
+            date_column: string;
+            readable: boolean;
+            level: components["schemas"]["LevelName"];
+            owners: string[];
+            data_until: string | null;
+            late: boolean;
+            columns: components["schemas"]["ViewColumnOut"][];
         };
+        /** @description 最多 100 行，more 是还有没列出来的。 */
+        ViewRowsOut: {
+            columns: string[];
+            data: components["schemas"]["Cell"][][];
+            more: boolean;
+            ms: number;
+        };
+        ViewsOut: {
+            data: components["schemas"]["ViewOut"][];
+            total: number;
+        };
+        /** @enum {string} */
+        Visibility: "public" | "private";
         /** @description 图上固定的筛选：只看某个维度里的哪几个；exclude 为 true 是不看这几个。 */
         WhereIn: {
             field: components["schemas"]["Name"];
@@ -3518,6 +3199,7 @@ export interface components {
     pathItems: never;
 }
 export type BoardFilterOut = components['schemas']['BoardFilterOut'];
+export type Cell = components['schemas']['Cell'];
 export type ChartCopiedOut = components['schemas']['ChartCopiedOut'];
 export type ChartDataOut = components['schemas']['ChartDataOut'];
 export type ChartDoc = components['schemas']['ChartDoc'];
@@ -3531,21 +3213,23 @@ export type ChartSavedOut = components['schemas']['ChartSavedOut'];
 export type ChartTrialIn = components['schemas']['ChartTrialIn'];
 export type ChartType = components['schemas']['ChartType'];
 export type Clearable = components['schemas']['Clearable'];
-export type ColumnSnapshot = components['schemas']['ColumnSnapshot'];
+export type ColumnIn = components['schemas']['ColumnIn'];
+export type ColumnType = components['schemas']['ColumnType'];
+export type CompaniesOut = components['schemas']['CompaniesOut'];
+export type CompanyOut = components['schemas']['CompanyOut'];
 export type Compare = components['schemas']['Compare'];
 export type Condition = components['schemas']['Condition'];
 export type ConditionInput = components['schemas']['ConditionInput'];
 export type ConfigOut = components['schemas']['ConfigOut'];
 export type ConfigRevisionOut = components['schemas']['ConfigRevisionOut'];
-export type ConnSource = components['schemas']['ConnSource'];
 export type ConnStatus = components['schemas']['ConnStatus'];
-export type ConnectionDatasets = components['schemas']['ConnectionDatasets'];
 export type ConnectionIn = components['schemas']['ConnectionIn'];
 export type ConnectionOut = components['schemas']['ConnectionOut'];
 export type ConnectionSavedOut = components['schemas']['ConnectionSavedOut'];
 export type ConnectionUpdatedOut = components['schemas']['ConnectionUpdatedOut'];
 export type CopyIn = components['schemas']['CopyIn'];
 export type CopyToIn = components['schemas']['CopyToIn'];
+export type CurrentOut = components['schemas']['CurrentOut'];
 export type DashboardBriefOut = components['schemas']['DashboardBriefOut'];
 export type DashboardDocIn = components['schemas']['DashboardDocIn'];
 export type DashboardEditIn = components['schemas']['DashboardEditIn'];
@@ -3563,7 +3247,7 @@ export type DashboardView = components['schemas']['DashboardView'];
 export type DashboardsOut = components['schemas']['DashboardsOut'];
 export type DataType = components['schemas']['DataType'];
 export type DatasetBriefOut = components['schemas']['DatasetBriefOut'];
-export type DatasetCheckedOut = components['schemas']['DatasetCheckedOut'];
+export type DatasetColumn = components['schemas']['DatasetColumn'];
 export type DatasetFieldOut = components['schemas']['DatasetFieldOut'];
 export type DatasetFoundOut = components['schemas']['DatasetFoundOut'];
 export type DatasetIn = components['schemas']['DatasetIn'];
@@ -3571,9 +3255,7 @@ export type DatasetMetric = components['schemas']['DatasetMetric'];
 export type DatasetOut = components['schemas']['DatasetOut'];
 export type DatasetOutlineOut = components['schemas']['DatasetOutlineOut'];
 export type DatasetPatchIn = components['schemas']['DatasetPatchIn'];
-export type DatasetSource = components['schemas']['DatasetSource'];
-export type DatasetSummaryOut = components['schemas']['DatasetSummaryOut'];
-export type DatasetUsageOut = components['schemas']['DatasetUsageOut'];
+export type DatasetRowsOut = components['schemas']['DatasetRowsOut'];
 export type DatasetsOut = components['schemas']['DatasetsOut'];
 export type DbKind = components['schemas']['DbKind'];
 export type DefinitionField = components['schemas']['DefinitionField'];
@@ -3581,10 +3263,10 @@ export type DefinitionMetric = components['schemas']['DefinitionMetric'];
 export type DefinitionOut = components['schemas']['DefinitionOut'];
 export type DimRef = components['schemas']['DimRef'];
 export type DimRefInput = components['schemas']['DimRefInput'];
+export type Every = components['schemas']['Every'];
 export type ExportIn = components['schemas']['ExportIn'];
 export type FailedOut = components['schemas']['FailedOut'];
 export type FailureCode = components['schemas']['FailureCode'];
-export type FieldIn = components['schemas']['FieldIn'];
 export type FieldKind = components['schemas']['FieldKind'];
 export type FilterDoc = components['schemas']['FilterDoc'];
 export type FilterIn = components['schemas']['FilterIn'];
@@ -3592,37 +3274,31 @@ export type FilterKind = components['schemas']['FilterKind'];
 export type FilterOffOut = components['schemas']['FilterOffOut'];
 export type FilterOutlineOut = components['schemas']['FilterOutlineOut'];
 export type FoundOut = components['schemas']['FoundOut'];
-export type ImpactChart = components['schemas']['ImpactChart'];
-export type ImpactMetric = components['schemas']['ImpactMetric'];
-export type ImpactOut = components['schemas']['ImpactOut'];
 export type InstanceJobOut = components['schemas']['InstanceJobOut'];
 export type InstanceOut = components['schemas']['InstanceOut'];
 export type JobsOut = components['schemas']['JobsOut'];
 export type KindOut = components['schemas']['KindOut'];
+export type LabelIn = components['schemas']['LabelIn'];
+export type LevelName = components['schemas']['LevelName'];
 export type MeOut = components['schemas']['MeOut'];
-export type MetricDef = components['schemas']['MetricDef'];
+export type MeasureIn = components['schemas']['MeasureIn'];
+export type MeasuredOut = components['schemas']['MeasuredOut'];
 export type MetricIn = components['schemas']['MetricIn'];
 export type MetricOut = components['schemas']['MetricOut'];
+export type MetricOutlineOut = components['schemas']['MetricOutlineOut'];
+export type MetricsOut = components['schemas']['MetricsOut'];
 export type Moment = components['schemas']['Moment'];
 export type Name = components['schemas']['Name'];
 export type NotPublished = components['schemas']['NotPublished'];
 export type NotSaved = components['schemas']['NotSaved'];
-export type PreviewColumn = components['schemas']['PreviewColumn'];
-export type PreviewIn = components['schemas']['PreviewIn'];
-export type PreviewOut = components['schemas']['PreviewOut'];
+export type Origin = components['schemas']['Origin'];
 export type ProblemOut = components['schemas']['ProblemOut'];
-export type PromqlDatasetIn = components['schemas']['PromqlDatasetIn'];
-export type PromqlIn = components['schemas']['PromqlIn'];
-export type PromqlLabel = components['schemas']['PromqlLabel'];
-export type PromqlOut = components['schemas']['PromqlOut'];
-export type ProvidedConnectionIn = components['schemas']['ProvidedConnectionIn'];
-export type ProvidedWords = components['schemas']['ProvidedWords'];
 export type PublishIn = components['schemas']['PublishIn'];
 export type QueryFailureOut = components['schemas']['QueryFailureOut'];
 export type QueryIn = components['schemas']['QueryIn'];
 export type QueryResult = components['schemas']['QueryResult'];
+export type RanOut = components['schemas']['RanOut'];
 export type RangeOut = components['schemas']['RangeOut'];
-export type RegisteredOut = components['schemas']['RegisteredOut'];
 export type ResultColumn = components['schemas']['ResultColumn'];
 export type RollbackIn = components['schemas']['RollbackIn'];
 export type Rollup = components['schemas']['Rollup'];
@@ -3636,6 +3312,7 @@ export type Sort = components['schemas']['Sort'];
 export type SortIn = components['schemas']['SortIn'];
 export type SortInput = components['schemas']['SortInput'];
 export type SortOut = components['schemas']['SortOut'];
+export type SourceIn = components['schemas']['SourceIn'];
 export type SslMode = components['schemas']['SslMode'];
 export type StarIn = components['schemas']['StarIn'];
 export type Status = components['schemas']['Status'];
@@ -3643,7 +3320,6 @@ export type StructuredQuery = components['schemas']['StructuredQuery'];
 export type StructuredQueryInput = components['schemas']['StructuredQueryInput'];
 export type TableColumn = components['schemas']['TableColumn'];
 export type TableColumnsOut = components['schemas']['TableColumnsOut'];
-export type TableDrift = components['schemas']['TableDrift'];
 export type TableRow = components['schemas']['TableRow'];
 export type TenantCreatedOut = components['schemas']['TenantCreatedOut'];
 export type TenantPurgeOut = components['schemas']['TenantPurgeOut'];
@@ -3654,16 +3330,15 @@ export type TimeOut = components['schemas']['TimeOut'];
 export type TimePreset = components['schemas']['TimePreset'];
 export type TimePresetsOut = components['schemas']['TimePresetsOut'];
 export type Title = components['schemas']['Title'];
-export type TrialError = components['schemas']['TrialError'];
-export type TrialIn = components['schemas']['TrialIn'];
-export type TrialValue = components['schemas']['TrialValue'];
-export type UsageRow = components['schemas']['UsageRow'];
 export type ValuesIn = components['schemas']['ValuesIn'];
 export type ValuesOut = components['schemas']['ValuesOut'];
-export type VersionIn = components['schemas']['VersionIn'];
+export type ViewColumnOut = components['schemas']['ViewColumnOut'];
 export type ViewCounts = components['schemas']['ViewCounts'];
+export type ViewKind = components['schemas']['ViewKind'];
+export type ViewOut = components['schemas']['ViewOut'];
+export type ViewRowsOut = components['schemas']['ViewRowsOut'];
+export type ViewsOut = components['schemas']['ViewsOut'];
 export type Visibility = components['schemas']['Visibility'];
-export type VisibilityIn = components['schemas']['VisibilityIn'];
 export type WhereIn = components['schemas']['WhereIn'];
 export type WhereOut = components['schemas']['WhereOut'];
 export type Width = components['schemas']['Width'];

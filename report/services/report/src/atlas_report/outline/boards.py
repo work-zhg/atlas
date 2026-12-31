@@ -77,7 +77,7 @@ class DashboardOutlines:
         writer = await self._writer()
         doc = await writer.new(ChartNew.model_validate({**subject, "title": given.type}))
         known = await self._names.vocabularies([doc.query.dataset])
-        conditions, said = self._within(known[doc.query.dataset], given)
+        conditions, said = await self._within(known[doc.query.dataset], given)
         out = await read(
             self._query, self._caller, doc.query, conditions, given.compare, rows=_TRIAL_ROWS
         )
@@ -166,13 +166,13 @@ class DashboardOutlines:
     async def _writer(self) -> ChartWriter:
         return ChartWriter(self._names, self._values, (await self._rp.params.load()).row_limit)
 
-    def _within(self, v: Vocabulary, given: ChartTrialIn) -> tuple[list[Condition], str]:
+    async def _within(self, v: Vocabulary, given: ChartTrialIn) -> tuple[list[Condition], str]:
         grain = v.defn.time_grain
         if v.time is None or grain is None:
             if given.range or given.start or given.end:
                 raise Invalid("OUTLINE_UNCLEAR", t("outline.noTime", dataset=v.defn.name))
             return [], ""
-        now = self._rp.now()
+        now = (await self._boards.moments.of([v.defn]))[v.defn.dataset_uuid]
         value = period(given, grain, now)
         if value is None:
             value = DEFAULT_RANGE[grain] if grain is TimeGrain.MINUTE else "all"
@@ -251,7 +251,7 @@ class DashboardOutlines:
         return [linked(f, charts, known) for f in kept.values()]
 
     async def _shown(self, d: Dashboard, sampled: Collection[UUID] = ()) -> DashboardOutlineOut:
-        bounds = await self._boards.bind_board(d, {}, self._rp.now())
+        bounds = await self._boards.bind_board(d, {})
         defs = {defn.dataset_uuid: defn for _, defn in bounds if defn is not None}
         row_limit = (await self._rp.params.load()).row_limit
         titles = told_apart(PRESETS.shown(c.title, d.preset) for c in d.charts)

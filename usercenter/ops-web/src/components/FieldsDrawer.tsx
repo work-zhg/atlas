@@ -16,6 +16,7 @@ export interface Field<Values> {
   placeholder?: string;
   pattern?: { value: RegExp; message: string };
   input?: ReactNode;
+  valueProp?: string;
 }
 
 export function FieldsDrawer<Values extends object>({
@@ -54,6 +55,7 @@ export function FieldsDrawer<Values extends object>({
             name={f.name}
             label={f.label}
             tooltip={f.tooltip}
+            valuePropName={f.valueProp}
             rules={[
               ...(f.required ? [{ required: true, message: t("field.enter", { label: f.label }) }] : []),
               ...(f.pattern ? [{ pattern: f.pattern.value, message: f.pattern.message }] : []),

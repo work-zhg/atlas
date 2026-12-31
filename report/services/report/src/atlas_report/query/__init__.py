@@ -1,4 +1,5 @@
 from .cache import ResultCache, jsonable
+from .clock import Moments
 from .compare import ComparePeriod
 from .compiler import Compiled, SqlCompiler
 from .model import (
@@ -15,7 +16,7 @@ from .model import (
     Sort,
     StructuredQuery,
 )
-from .service import QueryService, TrialError, TrialValue
+from .service import DatasetRows, QueryService
 from .validator import QueryValidator
 
 __all__ = [
@@ -23,9 +24,11 @@ __all__ = [
     "ComparePeriod",
     "Compiled",
     "Condition",
+    "DatasetRows",
     "DimRef",
     "FailureCode",
     "Grain",
+    "Moments",
     "QueryFailure",
     "QueryFailureOut",
     "QueryResult",
@@ -37,7 +40,5 @@ __all__ = [
     "Sort",
     "SqlCompiler",
     "StructuredQuery",
-    "TrialError",
-    "TrialValue",
     "jsonable",
 ]

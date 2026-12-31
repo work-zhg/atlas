@@ -39,6 +39,18 @@ describe("坐标轴刻度", () => {
   });
 });
 
+describe("指标的单位", () => {
+  it("写在数后面，百分号不空格，换了万、亿的连在一起", () => {
+    const said = (v: number, t: DataType, unit: string) => formatValue(v, typeFormat(t, unit));
+    expect([said(355.98, "decimal", "元"), said(3380, "integer", " 次 "), said(1.52, "decimal", "%"), said(23456, "decimal", "元")]).toEqual(["356.0 元", "3,380 次", "1.52%", "2.35 万元"]);
+  });
+
+  it("比率、容量自己带单位，不再加", () => {
+    expect(formatValue(0.29, typeFormat("percent", "%"))).toBe("29.0%");
+    expect(formatValue(2048, typeFormat("bytes", "B"))).toBe("2 KB");
+  });
+});
+
 describe("分类颜色", () => {
   const models = [
     "MiniMax-M3", "MiniMax-M3.1-Flash", "MiniMax-M4", "qwen4-35b-a3b", "qwen3-embedding-0.6b",

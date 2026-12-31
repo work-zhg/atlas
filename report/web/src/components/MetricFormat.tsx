@@ -4,7 +4,7 @@ import { Button, Collapse, Input, Select, Switch } from "antd";
 
 import { t } from "@/i18n";
 import { TYPE_TEXT, UNIT_TEXT, describeFormat, formatValue, typeFormat } from "@/lib/format";
-import type { DataType, MetricProps, NumberFormat } from "@/lib/types";
+import type { DatasetMetric, DataType, MetricProps, NumberFormat } from "@/lib/types";
 
 import { Seg } from "./StyleControls";
 
@@ -15,7 +15,7 @@ export function MetricFormats({
   props,
   onChange,
 }: {
-  metrics: { metric_uuid: string; name: string; data_type: DataType }[];
+  metrics: Pick<DatasetMetric, "metric_uuid" | "name" | "data_type" | "unit">[];
   props: Record<string, MetricProps>;
   onChange: (next: Record<string, MetricProps>) => void;
 }) {
@@ -25,7 +25,7 @@ export function MetricFormats({
       size="small"
       items={metrics.map((m) => {
         const p = props[m.metric_uuid] ?? {};
-        const fmt: NumberFormat = p.fmt ?? typeFormat(m.data_type);
+        const fmt: NumberFormat = p.fmt ?? typeFormat(m.data_type, m.unit);
         const set = (patch: Partial<MetricProps>) => {
           const next = { ...p, ...patch };
           if (!next.label) delete next.label;

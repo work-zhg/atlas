@@ -1,70 +1,62 @@
 "use client";
 
-import { DataTable, Icon, ListToolbar, NameCell, PageHead, SearchInput, useDebounced, usePaging } from "@atlas/ui";
-import { Button, Select, Tag, Tooltip } from "antd";
+import { DataTable, date, Icon, ListToolbar, NameCell, PageHead, RowActions, SearchInput, useDebounced, usePaging } from "@atlas/ui";
+import { Button, Select, Tag } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { ORIGIN, sourceText, VisibilityTag } from "@/components/DatasetTag";
+import { useDatasetActions } from "@/components/useDatasetActions";
 import { t } from "@/i18n";
-import { NewDatasetWizard } from "@/components/NewDatasetWizard";
-import { relTime } from "@/lib/format";
-import { useDatasets, useDatasetSummary, useMe } from "@/lib/hooks";
-import type { DatasetBrief, Visibility } from "@/lib/types";
-
-type Access = Visibility | "readable";
+import { useDatasets, useMe } from "@/lib/hooks";
+import { useNewDatasetHint } from "@/lib/places";
+import type { DatasetBrief, Origin, Visibility } from "@/lib/types";
 
 export default function DatasetsPage() {
   const { data: me } = useMe();
   const router = useRouter();
+  const actions = useDatasetActions();
   const [typed, setTyped] = useState("");
+  const [origin, setOrigin] = useState<Origin>();
+  const [visibility, setVisibility] = useState<Visibility>();
   const q = useDebounced(typed.trim(), 300);
-  const [conn, setConn] = useState<string>();
-  const [access, setAccess] = useState<Access>();
-  const [creating, setCreating] = useState(false);
-  const paging = usePaging(JSON.stringify([conn, access, q]));
-  const summary = useDatasetSummary();
-  const list = useDatasets({
-    conn,
-    q,
-    visibility: access === "readable" ? undefined : access,
-    readable: access === "readable" ? "yes" : undefined,
-    sort: "updated",
-    page: paging.page,
-  });
+  const paging = usePaging(JSON.stringify([origin, visibility, q]));
+  const list = useDatasets({ origin, visibility, q, sort: "updated", page: paging.page });
+  const hint = useNewDatasetHint();
+  const origins = (["view", "own", "metrics"] as const).filter((o) => o !== "metrics" || me?.platform);
   return (
     <>
       <PageHead
         title={t("dataset.title")}
         extra={
-          me?.manager && (
-            <Button type="primary" icon={<Icon name="plus" />} onClick={() => setCreating(true)}>
-              {t("dataset.new")}
-            </Button>
-          )
+          <Button type="primary" icon={<Icon name="plus" size={14} />} disabled={!!hint} title={hint} onClick={() => router.push("/datasets/new")}>
+            {t("dataset.new")}
+          </Button>
         }
       />
       <ListToolbar>
         <SearchInput value={typed} onChange={setTyped} placeholder={t("dataset.search")} />
-        <Select
+        <Select<Origin>
           allowClear
-          showSearch
-          optionFilterProp="label"
-          placeholder={t("source.all")}
-          style={{ width: 180 }}
-          value={conn}
-          onChange={setConn}
-          options={summary.data?.connections.map((c) => ({ value: c.conn_uuid, label: c.name }))}
+          value={origin}
+          onChange={setOrigin}
+          placeholder={t("origin.all")}
+          aria-label={t("dataset.source")}
+          popupMatchSelectWidth={false}
+          style={{ minWidth: 140 }}
+          options={origins.map((value) => ({ value, label: ORIGIN[value] }))}
         />
-        <Select
+        <Select<Visibility>
           allowClear
+          value={visibility}
+          onChange={setVisibility}
           placeholder={t("dataset.allVisibility")}
-          style={{ width: 150 }}
-          value={access}
-          onChange={setAccess}
+          aria-label={t("common.visibility")}
+          popupMatchSelectWidth={false}
+          style={{ minWidth: 140 }}
           options={[
             { value: "public", label: t("dataset.public") },
             { value: "private", label: t("dataset.private") },
-            { value: "readable", label: t("dataset.viewable") },
           ]}
         />
       </ListToolbar>
@@ -75,55 +67,26 @@ export default function DatasetsPage() {
         onRetry={() => void list.refetch()}
         dataSource={list.data?.items}
         pagination={paging.pagination(list.data?.total)}
-        empty={summary.data?.total ? t("dataset.noMatch") : t("dataset.none")}
+        empty={q || origin || visibility ? t("dataset.noMatch") : t("dataset.none")}
         onOpen={(d) => router.push(`/datasets/${d.dataset_uuid}`)}
+        scroll={{ x: "max-content" }}
         columns={[
+          { title: t("dataset.one"), minWidth: 220, render: (_, d) => <NameCell name={d.name} sub={d.description || undefined} tags={d.preset && <Tag>{t("common.builtIn")}</Tag>} /> },
+          { title: t("dataset.source"), minWidth: 160, render: (_, d) => sourceText(d) },
+          { title: t("common.visibility"), width: 110, render: (_, d) => <VisibilityTag {...d} /> },
+          { title: t("dataset.createdBy"), width: 120, dataIndex: "owner_name" },
+          { title: t("common.updatedAt"), width: 120, render: (_, d) => date(d.updated_at) },
           {
-            title: t("dataset.one"),
-            minWidth: 240,
+            title: t("common.actions"),
+            width: 120,
             render: (_, d) => (
-              <NameCell
-                name={d.name}
-                sub={d.description || undefined}
-                tags={
-                  <>
-                    {d.preset && <Tag>{t("dataset.preset")}</Tag>}
-                    {d.drifted && (
-                      <Tag color="warning" title={t("dataset.tableChanged")}>
-                        {t("dataset.changed")}
-                      </Tag>
-                    )}
-                  </>
-                }
+              <RowActions
+                items={[{ key: "edit", label: t("common.edit"), primary: true, disabled: !!d.locked, hint: d.locked ?? undefined, onClick: () => router.push(`/datasets/${d.dataset_uuid}/edit`) }, ...actions(d)]}
               />
             ),
           },
-          {
-            title: t("source.one"),
-            width: 260,
-            render: (_, d) => <NameCell mono name={d.conn_name} sub={d.source === "promql" ? "PromQL" : d.table} />,
-          },
-          {
-            title: t("common.visibility"),
-            width: 110,
-            render: (_, d) =>
-              d.visibility === "public" ? (
-                <Tag color="success">{t("dataset.public")}</Tag>
-              ) : (
-                <Tooltip title={d.readable ? undefined : t("dataset.noAccess")}>
-                  <Tag icon={d.readable ? undefined : <Icon name="lock" size={11} style={{ marginRight: 3 }} />}>{t("dataset.private")}</Tag>
-                </Tooltip>
-              ),
-          },
-          {
-            title: t("common.updatedAt"),
-            dataIndex: "updated_at",
-            width: 120,
-            render: (t: string) => <span title={t}>{relTime(t)}</span>,
-          },
         ]}
       />
-      <NewDatasetWizard open={creating} onClose={() => setCreating(false)} />
     </>
   );
 }

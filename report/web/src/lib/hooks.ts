@@ -1,7 +1,8 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
 import { api } from "./api";
-import { asDashboard, type DashboardView, type Visibility } from "./types";
+import { type MetricRow, sentMetric } from "./dataset";
+import { asDashboard, type DashboardView, type DatasetColumn, type Measured, type Origin, type SourceIn, type Visibility } from "./types";
 
 export function useMe() {
   return useQuery({ queryKey: ["me"], queryFn: () => api.get("/me"), retry: false, staleTime: 30_000 });
@@ -67,7 +68,7 @@ export function useDashboardToEdit(id: string | undefined) {
 }
 
 export interface DatasetQuery {
-  conn?: string;
+  origin?: Origin;
   visibility?: Visibility;
   readable?: "yes";
   q?: string;
@@ -85,24 +86,42 @@ export function useDatasets(query: DatasetQuery = {}, enabled = true) {
   });
 }
 
-export function useDatasetSummary() {
-  return useQuery({ queryKey: ["datasets", "summary"], queryFn: () => api.get("/datasets/summary") });
-}
+export const datasetQuery = (id: string | undefined) => ({
+  queryKey: ["dataset", id],
+  queryFn: () => api.get(`/datasets/${id}`),
+});
 
 export function useDataset(id: string | undefined) {
-  return useQuery({
-    queryKey: ["dataset", id],
-    queryFn: () => api.get(`/datasets/${id}`),
-    enabled: !!id,
-  });
+  return useQuery({ ...datasetQuery(id), enabled: !!id });
 }
 
-export function useUsage(id: string | undefined, page = 1) {
+export function useDatasetToEdit(id: string) {
+  const query = useQuery({ ...datasetQuery(id), refetchOnMount: "always" });
+  return { data: query.isFetchedAfterMount ? query.data : undefined, error: query.error };
+}
+
+export function useDatasetRows(id: string, version: number) {
+  return useQuery({ queryKey: ["dataset", id, "rows", version], queryFn: () => api.get(`/datasets/${id}/rows`) });
+}
+
+export interface MeasureAsk extends SourceIn {
+  columns: Pick<DatasetColumn, "name" | "type">[];
+  metrics: MetricRow[];
+}
+
+export const measure = async ({ metrics, ...source }: MeasureAsk): Promise<Map<string, Measured>> => {
+  const found = metrics.length ? await api.post("/datasets/measure", { ...source, metrics: metrics.map(sentMetric) }) : [];
+  return new Map(found.map((one, i) => [metrics[i]!.key, one]));
+};
+
+export function useMeasured(ask: MeasureAsk | null) {
   return useQuery({
-    queryKey: ["dataset-usage", id, page],
-    queryFn: () => api.get(`/datasets/${id}/usage`, { page }),
+    queryKey: ["measured", ask],
+    queryFn: () => measure(ask!),
+    enabled: !!ask?.metrics.length,
     placeholderData: keepPreviousData,
-    enabled: !!id,
+    retry: false,
+    staleTime: 60_000,
   });
 }
 
@@ -129,6 +148,15 @@ export function useTables(conn: string | undefined) {
     enabled: !!conn,
     retry: false,
   });
+}
+
+export const columnsQuery = (conn: string | undefined, table: string | undefined) => ({
+  queryKey: ["columns", conn, table],
+  queryFn: () => api.get(`/connections/${conn}/tables/${encodeURIComponent(table ?? "")}`),
+});
+
+export function useColumns(conn: string | undefined, table: string | undefined) {
+  return useQuery({ ...columnsQuery(conn, table), enabled: !!conn && !!table });
 }
 
 export function useTimePresets() {

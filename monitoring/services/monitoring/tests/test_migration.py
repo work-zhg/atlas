@@ -17,6 +17,7 @@ def test_tables_match_the_models() -> None:
             "a0005_system_alerts",
             "a0006_languages",
             "a0007_business_alerts",
+            "a0008_views",
         )
     )
     built = mock_alembic.run(first).metadata

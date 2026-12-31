@@ -33,7 +33,7 @@
   "description": "两个进程（数据平台服务、执行器）用同一份代码，这里不分进程，只看领域之间谁依赖谁。领域总览见 code-domains.html，整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
   "component": "领域总览",
   "package": "atlas_dataplatform",
-  "overview": "数据平台的代码分成七个领域。目录回答「有哪些表、每张怎么来、谁是谁的上游」。调度决定「哪一天的哪些任务现在能跑」。任务运行管一次运行的生死：排队、谁领走了、租约还在不在、要不要重试。执行把一条任务从头带到尾：用同步或加工把数据算进临时块，再交给检查与发布去核对、换上。企业发布库管每个企业的出口：一个库、一组视图、两个只读账号，登记到报表平台和监控告警。最底下的分析库访问是唯一给 StarRocks 发语句的地方。\n\n依赖只往下走。调度和执行在最上面：都用任务运行、检查与发布、目录。检查与发布、企业发布库用目录和分析库访问。目录、任务运行、分析库访问在最底下，不依赖别的领域。调度和执行在两个进程里，互相不调用，只通过元数据库里的运行记录配合：一边放行，一边领取。\n\n扩展点有三个。TaskExecutor：任务的种类，现在是同步和加工，以后加实时同步只多一种做法。Check：发布前的一项检查。ReaderRegistry：发布库建好以后告诉哪个读者，现在只有报表平台。",
+  "overview": "数据平台的代码分成七个领域。目录回答「有哪些表、每张怎么来、谁是谁的上游」。调度决定「哪一天的哪些任务现在能跑」。任务运行管一次运行的生死：排队、谁领走了、租约还在不在、要不要重试。执行把一条任务从头带到尾：用同步或加工把数据算进临时块，再交给检查与发布去核对、换上。数据视图把主题表开放给人查：发布视图和视图目录，把视图登记给每家企业。最底下的分析库访问是唯一给 StarRocks 发语句的地方。\n\n依赖只往下走。调度和执行在最上面：都用任务运行、检查与发布、目录。检查与发布、数据视图用目录和分析库访问。目录、任务运行、分析库访问在最底下，不依赖别的领域。调度和执行在两个进程里，互相不调用，只通过元数据库里的运行记录配合：一边放行，一边领取。\n\n扩展点有三个。TaskExecutor：任务的种类，现在是同步和加工，以后加实时同步只多一种做法。Check：发布前的一项检查。ViewGrants：发布的视图登记到哪里让人授权，现在是用户中心。",
   "elements": [
     {
       "id": "ops",
@@ -81,7 +81,8 @@
           "backfill(…) · rerun(run)"
         ]
       ],
-      "responsibility": "【调度】每天开业务日期批次；同一批次上游齐了就放行下游；补数；盯最晚完成时间。详见 code-schedule.html。"
+      "responsibility": "【调度】每天开业务日期批次；同一批次上游齐了就放行下游；补数；盯最晚完成时间。详见 code-schedule.html。",
+      "source": "schedule/service.py"
     },
     {
       "id": "worker",
@@ -108,12 +109,13 @@
           "carry(lease)"
         ]
       ],
-      "responsibility": "【执行】执行循环：领一条、带到尾、记结果，一路续租约。详见 code-execution.html。"
+      "responsibility": "【执行】执行循环：领一条、带到尾、记结果，一路续租约。详见 code-execution.html。",
+      "source": "execution/worker.py"
     },
     {
       "id": "outlet",
       "kind": "class",
-      "name": "OutletService",
+      "name": "ViewService",
       "at": [
         4.95,
         0.2
@@ -122,20 +124,21 @@
       "attributes": [
         [
           "",
-          "领域：企业发布库"
+          "领域：数据视图"
         ]
       ],
       "methods": [
         [
           "+",
-          "open(tenant) · close(tenant)"
+          "publish() · register_missing(limit)"
         ],
         [
           "+",
-          "reconcile(limit) -> int"
+          "open(tenant) · close(tenant)"
         ]
       ],
-      "responsibility": "【企业发布库】每个企业一个发布库、一组视图、两个只读账号；登记到读者；关闭时撤掉并清数据。详见 code-outlet.html。"
+      "responsibility": "【数据视图】所有企业共用的视图和视图目录；登记给每家企业；关闭企业时清数据。详见 code-views.html。",
+      "source": "views/service.py"
     },
     {
       "id": "queue",
@@ -162,7 +165,8 @@
           "claim · renew · finish · fail"
         ]
       ],
-      "responsibility": "【任务运行】运行的状态机，兼作任务队列。调度从上面放行，执行循环从下面领取。详见 code-runs.html。"
+      "responsibility": "【任务运行】运行的状态机，兼作任务队列。调度从上面放行，执行循环从下面领取。详见 code-runs.html。",
+      "source": "runs/queue.py"
     },
     {
       "id": "exe",
@@ -189,7 +193,8 @@
           "takeover(attempt)"
         ]
       ],
-      "responsibility": "【执行】把一个任务的数据算进临时块。同步起 Pod，加工发 SQL。详见 code-execution.html。"
+      "responsibility": "【执行】把一个任务的数据算进临时块。同步起 Pod，加工发 SQL。详见 code-execution.html。",
+      "source": "execution/executor.py"
     },
     {
       "id": "rel",
@@ -216,12 +221,13 @@
           "abandon(staging)"
         ]
       ],
-      "responsibility": "【检查与发布】开临时块、逐项检查、整块换上、登记更新情况、清过期的块。详见 code-release.html。"
+      "responsibility": "【检查与发布】开临时块、逐项检查、整块换上、登记更新情况、清过期的块。详见 code-release.html。",
+      "source": "release/service.py"
     },
     {
       "id": "reg",
       "kind": "interface",
-      "name": "ReaderRegistry",
+      "name": "ViewGrants",
       "at": [
         4.95,
         2.1
@@ -230,20 +236,21 @@
       "attributes": [
         [
           "",
-          "领域：企业发布库"
+          "领域：数据视图"
         ]
       ],
       "methods": [
         [
           "+",
-          "register(tenant, 连接)"
+          "tenants() -> [Tenant]"
         ],
         [
           "+",
-          "revoke(tenant)"
+          "register(tenant, views)"
         ]
       ],
-      "responsibility": "【企业发布库】告诉读者「这个企业的只读连接是这个」。报表平台的实现在这里；监控告警的是 AlertRegistry，多一件事：推指标目录。"
+      "responsibility": "【数据视图】把视图登记成一条可以授权的数据，Owner 是企业的超级管理员。用户中心的实现是 UserCenterViews。",
+      "source": "views/usercenter.py"
     },
     {
       "id": "cat",
@@ -270,7 +277,8 @@
           "graph() -> TaskGraph · tables() -> dict[str, TableInfo]"
         ]
       ],
-      "responsibility": "【目录】表、字段说明、任务、上下游；读导出清单，读代码仓库里的加工 SQL 并检查。详见 code-catalog.html。"
+      "responsibility": "【目录】表、字段说明、任务、上下游；读导出清单，读代码仓库里的加工 SQL 并检查。详见 code-catalog.html。",
+      "source": "catalog/service.py"
     },
     {
       "id": "check",
@@ -293,7 +301,8 @@
           "run(staging) -> CheckResult"
         ]
       ],
-      "responsibility": "【检查与发布】发布前的一项检查：行数、主键、企业编号、总额、说明、波动。"
+      "responsibility": "【检查与发布】发布前的一项检查：行数、主键、企业编号、总额、说明、波动。",
+      "source": "release/checks.py"
     },
     {
       "id": "wh",
@@ -311,7 +320,8 @@
         ]
       ],
       "methods": null,
-      "responsibility": "【分析库访问】给 StarRocks 发语句的唯一入口，按用途换账号。详见 code-warehouse.html。"
+      "responsibility": "【分析库访问】给 StarRocks 发语句的唯一入口，按用途换账号。详见 code-warehouse.html。",
+      "source": "warehouse/ports.py"
     }
   ],
   "relationships": [
@@ -371,12 +381,12 @@
     {
       "from": "outlet",
       "to": "reg",
-      "description": "登记、撤销"
+      "description": "登记"
     },
     {
       "from": "outlet",
       "to": "wh",
-      "description": "建库、视图、账号",
+      "description": "发布视图、按企业删行",
       "labelAt": 0.6
     },
     {

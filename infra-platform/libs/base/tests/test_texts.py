@@ -193,6 +193,10 @@ def test_words_written_in_several_languages_by_someone_else() -> None:
     assert localize(kept, "ja-JP") == "服务不可用"
 
 
+def test_a_translation_can_be_empty() -> None:
+    assert localize(Versions("个", {"en-US": ""}), "en-US") == ""
+
+
 def test_lines_and_lists_follow_the_language(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.undo()
     assert lined(["a", "b", "c"]) == "a\nb\nc"

@@ -12,7 +12,6 @@ from .export import DataExport
 from .model import CHART_TYPES, BoardFilter, Chart, Dashboard, DashboardStar, FilterKind, Status
 from .service import (
     Bound,
-    ChartUsage,
     DashboardFilter,
     DashboardRow,
     DashboardService,
@@ -30,7 +29,6 @@ __all__ = [
     "Bound",
     "Chart",
     "ChartDoc",
-    "ChartUsage",
     "Dashboard",
     "DashboardDoc",
     "DashboardFilter",

@@ -30,505 +30,508 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：监控告警平台 - 监控告警服务 - 通知",
-  "description": "组件图见 component-server.html，方案见 observability-design.html",
+  "description": "到了该说的时候：告诉谁、写成一条、发出去、没发成再试。什么时候该说见 code-evaluation.html。整体设计见 design-monitoring.html，方案见 data-views-design.html",
   "component": "通知",
   "package": "atlas_monitoring.notify",
-  "overview": "决定每个收的人现在该不该收到、收到什么，存下来，再发。\n\n分两步：plan 对路由、存消息；deliver 把存下的发出去，没成过一会儿再试。两步之间重启，起来接着发，不漏也不重。\n\n自定义告警按配置里的路由发。系统告警由 Alertmanager 直接发到运维群；渠道选了接收系统告警的，这里再给它发一份，被压住的、静默的不发。\n\n收的人有三种：群机器人、邮箱、个人。群机器人和个人都从消息服务里选一个机器人，交给它发；发给个人的由它按手机号找到人、逐人给结果。邮件、运维群、以前直接填地址的渠道自己发。",
+  "overview": "先存再发。该告诉谁、怎么写在一个事务里存下来，另一步才去发；存完就算这时重启，通知也不会漏。\n\n渠道有三种：群、个人经消息服务，邮件只有平台企业能用。「平台运维群」是固定的一个，部署时写好地址，删不掉。",
   "elements": [
     {
       "id": "job",
       "kind": "class",
       "name": "NotifyJob",
-      "at": [
-        -2.4,
-        -0.3
-      ],
       "stereotype": "应用服务",
+      "responsibility": "每 10 秒：先写通知，再发没发的",
       "methods": [
         [
           "+",
           "execute()"
         ]
       ],
-      "responsibility": "隔几秒跑一轮：先 plan 再 deliver。"
+      "at": [
+        0,
+        -0.5
+      ],
+      "source": "notify/planner.py"
     },
     {
-      "id": "api",
+      "id": "plan",
       "kind": "class",
-      "name": "MessageRoutes · ChannelRoutes",
-      "at": [
-        0.3,
-        -1.5
-      ],
-      "source": "管理接口",
-      "external": true,
-      "methods": [
-        [
-          "+",
-          "通知记录、重发"
-        ],
-        [
-          "+",
-          "渠道的增改、发送测试"
-        ],
-        [
-          "+",
-          "能选的机器人、找员工"
-        ]
-      ]
-    },
-    {
-      "id": "svc",
-      "kind": "class",
-      "name": "NotifyService",
-      "at": [
-        -0.6,
-        0.4
-      ],
-      "stereotype": "应用服务",
+      "name": "Planner",
+      "stereotype": "领域服务",
+      "responsibility": "领该说的告警，每个条件选的渠道都通知；同一条规则、同一个渠道的合成一条；一家每小时 60 条，多出来的合成一条",
       "methods": [
         [
           "+",
           "plan()"
-        ],
-        [
-          "+",
-          "deliver()"
-        ],
-        [
-          "+",
-          "messages(…) · retry(message_uuid)"
-        ],
-        [
-          "+",
-          "told(alert_uuids) -> {告警: 通知过谁、发没发出去}"
         ]
       ],
-      "responsibility": "对路由、存消息、发、重试。也报出「连着几次没发出去」给系统告警用。"
-    },
-    {
-      "id": "chs",
-      "kind": "class",
-      "name": "ChannelService",
       "at": [
-        2.0,
-        1.2
+        -1.35,
+        0.75
       ],
-      "stereotype": "应用服务",
-      "methods": [
-        [
-          "+",
-          "all() · ids()"
-        ],
-        [
-          "+",
-          "create(data) · update(…)"
-        ],
-        [
-          "+",
-          "delete(channel_uuid)"
-        ],
-        [
-          "+",
-          "test(channel_uuid, who) -> 原因?"
-        ],
-        [
-          "+",
-          "ensure_fixed()   # 运维群"
-        ]
-      ],
-      "responsibility": "登记渠道：选哪个机器人、发给谁。不填凭据和地址；老渠道的地址还是密文，选了机器人就清掉。"
+      "source": "notify/planner.py"
     },
     {
       "id": "out",
       "kind": "class",
-      "name": "Outgoing",
-      "at": [
-        -1.6,
-        2.5
+      "name": "Outbox",
+      "stereotype": "应用服务",
+      "responsibility": "领没发的来发，平台的排在前面。1、5、15 分钟后再试，结果不明就再问，不重发",
+      "methods": [
+        [
+          "+",
+          "deliver() -> int"
+        ],
+        [
+          "+",
+          "retry(message_uuid)"
+        ]
       ],
-      "stereotype": "聚合根",
-      "source": "notify/model.py",
+      "at": [
+        1.35,
+        0.75
+      ],
+      "source": "notify/outbox.py"
+    },
+    {
+      "id": "alertx",
+      "kind": "class",
+      "name": "Alert、Notice",
+      "source": "计算和告警",
+      "methods": [
+        [
+          "+",
+          "该说的告警、通知记录"
+        ]
+      ],
+      "at": [
+        -2.75,
+        0.75
+      ],
+      "external": true
+    },
+    {
+      "id": "words",
+      "kind": "class",
+      "name": "Words、Told",
+      "stereotype": "值对象",
+      "source": "notify/message.py",
+      "responsibility": "一条消息的标题和正文。存词条和变量，发的时候按渠道的语言写",
       "attributes": [
         [
           "+",
-          "message_uuid · channel_uuid"
-        ],
-        [
-          "+",
-          "title · body · objects"
-        ],
-        [
-          "+",
-          "status · attempts · round · next_try_at"
+          "title、body"
         ]
       ],
-      "responsibility": "一条要发的消息，存着发完、没发成的都在。也是通知记录。"
-    },
-    {
-      "id": "del",
-      "kind": "class",
-      "name": "Delivery",
-      "at": [
-        0.1,
-        2.5
-      ],
-      "stereotype": "实体",
-      "attributes": [
-        [
-          "+",
-          "alert_uuid · route_key"
-        ],
-        [
-          "+",
-          "channel_uuid · level · last_at"
-        ],
-        [
-          "+",
-          "message_uuid"
-        ]
-      ],
-      "responsibility": "一个告警对象通知过谁、最近是什么时候：隔多久再提醒从这里算。发没发出去看它指的那条消息。"
-    },
-    {
-      "id": "ch",
-      "kind": "class",
-      "name": "Channel",
-      "at": [
-        2.0,
-        3.1
-      ],
-      "stereotype": "聚合根",
-      "source": "notify/model.py",
-      "attributes": [
-        [
-          "+",
-          "channel_uuid · name · kind"
-        ],
-        [
-          "+",
-          "bot_format · url_kms · url_hint"
-        ],
-        [
-          "+",
-          "bot_uuid · addresses · fixed · failures"
-        ],
-        [
-          "+",
-          "platform · people"
-        ]
-      ],
-      "responsibility": "一个群机器人、几个邮箱，或者几个人。"
-    },
-    {
-      "id": "snd",
-      "kind": "interface",
-      "name": "Sender",
-      "at": [
-        3.6,
-        0.0
-      ],
-      "stereotype": "防腐层",
       "methods": [
         [
           "+",
-          "send(channel, message, key)"
-        ]
-      ],
-      "responsibility": "把一条消息送到一个渠道。"
-    },
-    {
-      "id": "cs",
-      "kind": "class",
-      "name": "ChannelSender",
-      "at": [
-        3.6,
-        1.9
-      ],
-      "stereotype": "防腐层",
-      "methods": [
+          "to(locale) -> Words"
+        ],
         [
           "+",
-          "send(channel, message, key)"
+          "compose(told, zone, link)"
         ]
       ],
-      "responsibility": "发到飞书、钉钉、企业微信的机器人，或者发邮件。只认这三家的 https 地址，防止拿它去访问内网。选了机器人的交给消息服务，再问它结果；key 不变就不会重发。"
-    },
-    {
-      "id": "al",
-      "kind": "class",
-      "name": "Alert",
       "at": [
-        -1.4,
-        4.4
-      ],
-      "source": "告警",
-      "external": true,
-      "methods": [
-        [
-          "+",
-          "正在触发的、刚恢复的"
-        ]
+        -1.35,
+        2.1
       ]
-    },
-    {
-      "id": "cfg",
-      "kind": "class",
-      "name": "ConfigService",
-      "at": [
-        -3.6,
-        2.5
-      ],
-      "source": "告警配置",
-      "external": true,
-      "methods": [
-        [
-          "+",
-          "live()  # 路由"
-        ],
-        [
-          "+",
-          "using_channel(…)"
-        ]
-      ]
-    },
-    {
-      "id": "kms",
-      "kind": "class",
-      "name": "KmsClient",
-      "at": [
-        3.6,
-        4.6
-      ],
-      "source": "atlas_kms",
-      "external": true,
-      "methods": [
-        [
-          "+",
-          "加密、解密"
-        ]
-      ]
-    },
-    {
-      "id": "ms",
-      "kind": "class",
-      "name": "MessengerService",
-      "at": [
-        6.0,
-        1.2
-      ],
-      "stereotype": "防腐层",
-      "source": "notify/messenger.py",
-      "methods": [
-        [
-          "+",
-          "open()"
-        ],
-        [
-          "+",
-          "selectable(kind, q) · ready(bot, kind)"
-        ],
-        [
-          "+",
-          "views(bots) -> {机器人: 状态、名称}"
-        ],
-        [
-          "+",
-          "notify(bot, key, uids, message)"
-        ],
-        [
-          "+",
-          "result(key) -> 整条的、逐人的"
-        ],
-        [
-          "+",
-          "search(q) · people(uids)"
-        ]
-      ],
-      "responsibility": "和消息服务、用户中心打交道：列出能选的机器人、发通知、找员工。都以平台自己的企业的身份调。"
     },
     {
       "id": "msg",
       "kind": "class",
-      "name": "消息服务",
-      "at": [
-        8.0,
-        0.4
-      ],
-      "source": "HTTP 接口",
-      "external": true,
-      "methods": [
+      "name": "Message",
+      "stereotype": "实体",
+      "responsibility": "要发的、发过的一条消息",
+      "attributes": [
         [
           "+",
-          "能选的机器人、发通知、查结果"
+          "status: waiting | sent"
+        ],
+        [
+          "",
+          "| partial | failed"
+        ],
+        [
+          "+",
+          "attempts、round"
+        ],
+        [
+          "+",
+          "next_try_at"
         ]
-      ]
+      ],
+      "at": [
+        0,
+        2.1
+      ],
+      "source": "notify/model.py"
     },
     {
-      "id": "uc",
+      "id": "chan",
       "kind": "class",
-      "name": "UserCenterClient",
-      "at": [
-        8.0,
-        2.6
+      "name": "Channel",
+      "stereotype": "聚合根",
+      "responsibility": "一个通知渠道：选用哪个机器人、发给哪几个人",
+      "attributes": [
+        [
+          "+",
+          "kind: bot | person | mail"
+        ],
+        [
+          "+",
+          "bot_uuid、people、addresses"
+        ],
+        [
+          "+",
+          "fixed: 平台运维群"
+        ]
       ],
-      "source": "atlas_ucclient",
-      "external": true,
+      "at": [
+        0,
+        3.5
+      ],
+      "source": "notify/model.py"
+    },
+    {
+      "id": "chans",
+      "kind": "class",
+      "name": "ChannelService",
+      "stereotype": "应用服务",
+      "responsibility": "渠道的增改删、发一条测试。有规则在用的不能删；停了规则才能删",
       "methods": [
         [
           "+",
-          "平台自己的企业、员工"
+          "all、save、delete"
+        ],
+        [
+          "+",
+          "test(channel_uuid)"
+        ],
+        [
+          "+",
+          "bots、people(q)"
         ]
-      ]
+      ],
+      "at": [
+        -1.35,
+        3.5
+      ],
+      "source": "notify/channels.py"
+    },
+    {
+      "id": "send",
+      "kind": "class",
+      "name": "ChannelSender",
+      "stereotype": "策略",
+      "responsibility": "按渠道的种类走：群和个人经消息服务，平台运维群直接发，邮件走平台邮箱",
+      "methods": [
+        [
+          "+",
+          "send(channel, words, key)"
+        ]
+      ],
+      "at": [
+        1.35,
+        2.1
+      ],
+      "source": "notify/senders.py"
+    },
+    {
+      "id": "bot",
+      "kind": "class",
+      "name": "BotSender",
+      "stereotype": "防腐层",
+      "responsibility": "交给消息服务，再问每个人收到没有",
+      "methods": [
+        [
+          "+",
+          "send(messengers, to, words, key)"
+        ]
+      ],
+      "at": [
+        1.35,
+        3.5
+      ],
+      "source": "notify/senders.py"
+    },
+    {
+      "id": "msgr",
+      "kind": "class",
+      "name": "MessengerService",
+      "stereotype": "防腐层",
+      "responsibility": "消息服务里能选哪些机器人、交一条通知、问结果；人名和语言问用户中心",
+      "methods": [
+        [
+          "+",
+          "selectable、ready"
+        ],
+        [
+          "+",
+          "notify、result"
+        ],
+        [
+          "+",
+          "search(q)"
+        ]
+      ],
+      "at": [
+        2.75,
+        3.5
+      ],
+      "source": "notify/messenger.py"
+    },
+    {
+      "id": "smtp",
+      "kind": "class",
+      "name": "平台邮箱、群机器人",
+      "source": "SMTP、webhook，地址部署时写好",
+      "methods": [
+        [
+          "+",
+          "只发平台企业的"
+        ]
+      ],
+      "at": [
+        4.2,
+        2.1
+      ],
+      "external": true
     }
   ],
   "relationships": [
     {
       "from": "job",
-      "to": "svc",
-      "description": "叫醒"
+      "to": "plan",
+      "type": "uses",
+      "description": "写"
     },
     {
-      "from": "api",
-      "to": "svc",
-      "description": "看记录、重发"
-    },
-    {
-      "from": "api",
-      "to": "chs",
-      "description": "改渠道"
-    },
-    {
-      "from": "svc",
+      "from": "job",
       "to": "out",
-      "description": "存、领、记结果"
+      "type": "uses",
+      "description": "发"
     },
     {
-      "from": "svc",
-      "to": "del",
-      "description": "同一个事务里记"
+      "from": "plan",
+      "to": "alertx",
+      "type": "uses",
+      "description": "领该说的"
     },
     {
-      "from": "svc",
-      "to": "al",
-      "description": "读",
-      "labelAt": 0.8
+      "from": "plan",
+      "to": "words",
+      "type": "uses",
+      "description": "creates"
     },
     {
-      "from": "svc",
-      "to": "cfg",
-      "description": "取路由",
-      "labelAt": 0.82
-    },
-    {
-      "from": "svc",
-      "to": "snd",
-      "description": "发",
-      "labelAt": 0.75
-    },
-    {
-      "from": "chs",
-      "to": "ch",
-      "description": "存取"
-    },
-    {
-      "from": "chs",
-      "to": "snd",
-      "description": "发送测试"
-    },
-    {
-      "from": "cs",
-      "to": "snd",
-      "type": "implements"
-    },
-    {
-      "from": "cs",
-      "to": "kms",
-      "description": "解密老渠道的地址"
-    },
-    {
-      "from": "cs",
-      "to": "ms",
-      "description": "发到群、发给个人"
-    },
-    {
-      "from": "ms",
+      "from": "plan",
       "to": "msg",
-      "description": "调用"
+      "type": "uses",
+      "description": "存一条"
     },
     {
-      "from": "ms",
-      "to": "uc",
-      "description": "选人"
+      "from": "out",
+      "to": "msg",
+      "type": "uses",
+      "description": "领没发的"
+    },
+    {
+      "from": "out",
+      "to": "send",
+      "type": "uses",
+      "description": "发"
+    },
+    {
+      "from": "msg",
+      "to": "chan",
+      "type": "association",
+      "description": "发到哪"
+    },
+    {
+      "from": "chans",
+      "to": "chan",
+      "type": "uses",
+      "description": "增改删"
+    },
+    {
+      "from": "send",
+      "to": "bot",
+      "type": "uses",
+      "description": "群、个人"
+    },
+    {
+      "from": "send",
+      "to": "smtp",
+      "type": "uses",
+      "description": "邮件、平台运维群"
+    },
+    {
+      "from": "bot",
+      "to": "msgr",
+      "type": "uses",
+      "description": "交出去、问结果"
     }
   ],
   "capabilities": [
     {
-      "name": "该通知谁",
-      "entry": "plan",
-      "callers": "NotifyJob",
-      "description": "没静默、在通知时段内、到了再提醒的时候才存；同一条配置同一个收的人只存一条"
+      "name": "写通知",
+      "entry": "Planner.plan()",
+      "callers": "系统任务，每 10 秒",
+      "description": "告警、通知记录、要发的消息一个事务里存"
     },
     {
-      "name": "发出去",
-      "entry": "deliver",
-      "callers": "NotifyJob",
-      "description": "没成隔 30 秒、1 分钟……最长 1 小时再试，试约 9 小时"
+      "name": "发",
+      "entry": "Outbox.deliver()",
+      "callers": "系统任务，每 10 秒",
+      "description": "一次领 20 条，领走 5 分钟内别的副本不碰"
     },
     {
-      "name": "重发",
-      "entry": "retry",
-      "callers": "管理接口（读写）",
-      "description": "只有不再试了的能重发"
+      "name": "重新发送",
+      "entry": "Outbox.retry(message_uuid)",
+      "callers": "告警页面的通知记录",
+      "description": "没发成的再来一轮"
     },
     {
-      "name": "登记渠道",
-      "entry": "create / update / test",
-      "callers": "管理接口（Owner）",
-      "description": "被配置用着的删不掉"
-    },
-    {
-      "name": "选机器人",
-      "entry": "MessengerService.selectable",
-      "callers": "管理接口（Owner）",
-      "description": "只列归监控告警、状态正常的；机器人在消息服务创建"
+      "name": "测试渠道",
+      "entry": "ChannelService.test(channel_uuid)",
+      "callers": "通知渠道页面",
+      "description": "真的发一条，没发成就写明原因"
     }
   ],
   "decisions": [
     {
-      "decision": "先存再发，存消息和记「通知过谁」在一个事务里",
-      "reason": "发到一半重启，存着的接着发；分开记的话，要么漏要么重。"
+      "decision": "内置规则不往「平台运维群」再发一遍",
+      "reason": "Alertmanager 已经直接发了。监控告警服务或它的库坏了，这一份也收得到"
     },
     {
-      "decision": "按渠道 + 级别记通知过谁，不按第几条路由",
-      "reason": "路由改了顺序、加了一条，不会让已经通知过的人再收一遍。"
+      "decision": "消息编号就是交给消息服务的编号",
+      "reason": "结果不明时再交一次，那边认得是同一条，不会重发"
     },
     {
-      "decision": "恢复只告诉收过「严重」的人",
-      "reason": "严重的要有人去处理，得知道不用管了；警告的恢复不值得再打扰一次。"
+      "decision": "恢复只告诉当初通知过的渠道",
+      "reason": "没听说响过的人，收到「已恢复」会不明白"
     },
     {
-      "decision": "通知自己去读告警，告警不来叫它",
-      "reason": "「隔多久再提醒」本来就要定时看一遍；只留这一条路，不会有「叫了但没存下」。"
-    },
-    {
-      "decision": "群机器人和个人经消息服务，运维群和邮件仍直接发",
-      "reason": "凭据、签名、按手机号找人、重试消息服务都有，不各做一套；运维群不依赖它，它停了照样发得出去。"
-    },
-    {
-      "decision": "还在发的过半分钟再问，不算没发出去",
-      "reason": "消息服务自己会重试；编号不变，再交一次也不会发两遍。人点「重发」才换编号。"
+      "decision": "语言跟渠道和人走，不跟配的人走",
+      "reason": "同一个群里的人看的是同一条；个人各看各的语言"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内用；xxx_uuid 是逻辑主键，接口和表间引用都用它。表间不建外键约束，连线是逻辑引用，由代码维护。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内用；xxx_uuid 是逻辑主键，接口和表间引用都用它。表间不建外键约束，连线是逻辑引用。每张表都有 tenant_uuid（下发记录除外）：读写时由 atlas_tenancy 自动加上本企业的条件，漏写也查不到别家；平台的规则和告警就是平台企业的。",
   "tables": [
     {
-      "name": "mon_message",
-      "description": "一条要发的、发过的消息（聚合根 Outgoing）。",
-      "at": [
-        0,
-        0
+      "name": "mon_biz_channel",
+      "description": "一个通知渠道（聚合根 Channel）。",
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "key": "PK",
+          "default": "自增",
+          "description": "库内主键"
+        },
+        {
+          "name": "channel_uuid",
+          "type": "uuid",
+          "key": "UK",
+          "description": "渠道编号"
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "description": "渠道名称，一家企业里不重名"
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "description": "bot 群、person 个人、mail 邮件（只有平台企业）"
+        },
+        {
+          "name": "fixed",
+          "type": "boolean",
+          "description": "是不是「平台运维群」：地址部署时写好，删不掉"
+        },
+        {
+          "name": "bot_uuid",
+          "type": "uuid",
+          "nullable": true,
+          "description": "用消息服务里的哪个机器人"
+        },
+        {
+          "name": "people",
+          "type": "jsonb",
+          "description": "发给哪几个人：编号和姓名"
+        },
+        {
+          "name": "addresses",
+          "type": "jsonb",
+          "description": "邮件地址"
+        },
+        {
+          "name": "locale",
+          "type": "text",
+          "description": "群消息用什么语言；个人按各自的语言"
+        },
+        {
+          "name": "updated_by",
+          "type": "text",
+          "description": "最近改的人"
+        },
+        {
+          "name": "last_sent_at",
+          "type": "timestamptz",
+          "nullable": true,
+          "description": "最近发成功的时间"
+        },
+        {
+          "name": "failures",
+          "type": "integer",
+          "description": "连着几次没发成"
+        },
+        {
+          "name": "last_error",
+          "type": "text",
+          "nullable": true,
+          "description": "最近一次没发成的原因"
+        },
+        {
+          "name": "last_error_text",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "原因的词条和变量"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "哪家企业"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "description": "记下的时间"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "description": "每次保存时刷新"
+        }
       ],
+      "indexes": [
+        {
+          "name": "uk_mon_biz_channel_name",
+          "columns": [
+            "tenant_uuid",
+            "name"
+          ],
+          "unique": true,
+          "description": "一家企业里不重名"
+        }
+      ]
+    },
+    {
+      "name": "mon_biz_message",
+      "description": "要发的、发过的一条消息（实体 Message）。",
       "columns": [
         {
           "name": "id",
@@ -541,36 +544,40 @@
           "name": "message_uuid",
           "type": "uuid",
           "key": "UK",
-          "description": "逻辑主键"
+          "description": "消息编号，也是交给消息服务的编号：再交一次不会重发"
+        },
+        {
+          "name": "rule_uuid",
+          "type": "uuid",
+          "nullable": true,
+          "description": "哪条规则；合成的没有"
+        },
+        {
+          "name": "combined",
+          "type": "boolean",
+          "description": "是不是超过每小时上限合成的那一条"
         },
         {
           "name": "channel_uuid",
           "type": "uuid",
           "key": "FK",
-          "references": "mon_channel.channel_uuid",
-          "referenceOptional": true,
-          "description": "发到哪个渠道"
+          "references": "mon_biz_channel.channel_uuid",
+          "description": "发给哪个渠道"
         },
         {
           "name": "channel_name",
           "type": "text",
-          "description": "渠道删了以后，记录里还看得出发给了谁"
-        },
-        {
-          "name": "config_uuid",
-          "type": "uuid",
-          "nullable": true,
-          "description": "哪条告警配置；系统告警没有"
+          "description": "渠道当时的名称"
         },
         {
           "name": "level",
           "type": "text",
-          "description": "critical / warning"
+          "description": "级别"
         },
         {
           "name": "recovery",
           "type": "boolean",
-          "description": "说的是恢复，不是触发"
+          "description": "是不是恢复的消息"
         },
         {
           "name": "title",
@@ -578,64 +585,69 @@
           "description": "标题"
         },
         {
-          "name": "title_text",
-          "type": "jsonb",
-          "nullable": true,
-          "description": "title 的词条和变量，按看的人的语言重新拼出来。空就显示 title 的原文"
-        },
-        {
           "name": "body",
           "type": "text",
           "description": "正文"
         },
         {
+          "name": "title_text",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "标题的词条和变量"
+        },
+        {
           "name": "body_text",
           "type": "jsonb",
           "nullable": true,
-          "description": "body 的词条和变量，按看的人的语言重新拼出来。空就显示 body 的原文"
+          "description": "正文的词条和变量"
         },
         {
           "name": "objects",
           "type": "integer",
-          "description": "这一条里有几个对象"
+          "description": "说了几个对象"
         },
         {
           "name": "status",
           "type": "text",
-          "description": "waiting / sent / partial / failed"
+          "description": "waiting、sent、partial、failed"
         },
         {
           "name": "attempts",
           "type": "integer",
-          "description": "试了几次"
+          "description": "试过几次"
         },
         {
           "name": "round",
           "type": "integer",
-          "description": "第几次重发：人点「重发」加一，交给消息服务的编号跟着换"
+          "description": "第几轮：点「重新发送」加一"
         },
         {
           "name": "next_try_at",
           "type": "timestamptz",
-          "description": "下次什么时候发；在发的时候是租约到几点"
+          "description": "几点再试"
         },
         {
           "name": "sent_at",
           "type": "timestamptz",
           "nullable": true,
-          "description": "发出去的时间"
+          "description": "发成功的时间"
         },
         {
           "name": "error",
           "type": "text",
           "nullable": true,
-          "description": "最近一次没成的原因"
+          "description": "没发成的原因"
         },
         {
           "name": "error_text",
           "type": "jsonb",
           "nullable": true,
-          "description": "error 的词条和变量，按看的人的语言重新拼出来。空就显示 error 的原文"
+          "description": "原因的词条和变量"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "哪家企业"
         },
         {
           "name": "created_at",
@@ -650,254 +662,22 @@
       ],
       "indexes": [
         {
-          "name": "ix_mon_message_config_uuid",
-          "columns": [
-            "config_uuid"
-          ],
-          "unique": false
-        },
-        {
-          "name": "ix_mon_message_status_next",
+          "name": "ix_mon_biz_message_status_next",
           "columns": [
             "status",
             "next_try_at"
           ],
           "unique": false,
-          "description": "找出到点该发的"
-        }
-      ]
-    },
-    {
-      "name": "mon_channel",
-      "description": "一个通知渠道（聚合根 Channel）。",
-      "at": [
-        2.4,
-        0
-      ],
-      "columns": [
-        {
-          "name": "id",
-          "type": "bigint",
-          "key": "PK",
-          "default": "自增",
-          "description": "库内主键"
+          "description": "领没发的"
         },
         {
-          "name": "channel_uuid",
-          "type": "uuid",
-          "key": "UK",
-          "description": "逻辑主键"
-        },
-        {
-          "name": "name",
-          "type": "text",
-          "key": "UK",
-          "description": "名字，不能重"
-        },
-        {
-          "name": "locale",
-          "type": "text",
-          "default": "zh-CN",
-          "description": "这个渠道的告警用什么语言写"
-        },
-        {
-          "name": "kind",
-          "type": "text",
-          "description": "bot / mail / person"
-        },
-        {
-          "name": "bot_format",
-          "type": "text",
-          "nullable": true,
-          "description": "直接填地址的老渠道：是哪一家，feishu / dingtalk / wecom"
-        },
-        {
-          "name": "url_kms",
-          "type": "text",
-          "nullable": true,
-          "description": "直接填地址的老渠道：地址的 KMS 密文"
-        },
-        {
-          "name": "url_hint",
-          "type": "text",
-          "description": "地址最后几位，给人认的"
-        },
-        {
-          "name": "addresses",
-          "type": "jsonb",
-          "description": "收件地址"
-        },
-        {
-          "name": "bot_uuid",
-          "type": "uuid",
-          "nullable": true,
-          "description": "选用消息服务里的哪个机器人；邮件、运维群、直接填地址的老渠道为空"
-        },
-        {
-          "name": "platform",
-          "type": "text",
-          "nullable": true,
-          "description": "不再使用，下一版删"
-        },
-        {
-          "name": "people",
-          "type": "jsonb",
-          "description": "个人：员工编号和姓名"
-        },
-        {
-          "name": "system_alerts",
-          "type": "text",
-          "description": "收哪些系统告警：none / critical / all。运维群由 Alertmanager 直接发，这里是 none"
-        },
-        {
-          "name": "fixed",
-          "type": "boolean",
-          "description": "运维群：部署时配好的，页面上不能改、不能删；地址在部署的机密里，不在库里"
-        },
-        {
-          "name": "last_sent_at",
-          "type": "timestamptz",
-          "nullable": true,
-          "description": "最近一次发出去"
-        },
-        {
-          "name": "failures",
-          "type": "integer",
-          "description": "连着几次没发出去、最近一次为什么"
-        },
-        {
-          "name": "last_error",
-          "type": "text",
-          "nullable": true,
-          "description": "最近一次没成的原因"
-        },
-        {
-          "name": "last_error_text",
-          "type": "jsonb",
-          "nullable": true,
-          "description": "last_error 的词条和变量，按看的人的语言重新拼出来。空就显示 last_error 的原文"
-        },
-        {
-          "name": "created_at",
-          "type": "timestamptz",
-          "description": "记下的时间"
-        },
-        {
-          "name": "updated_at",
-          "type": "timestamptz",
-          "description": "每次保存时刷新"
-        }
-      ]
-    },
-    {
-      "name": "mon_delivery",
-      "description": "一个告警对象通知过谁（实体 Delivery）。",
-      "at": [
-        1.2,
-        1.7
-      ],
-      "columns": [
-        {
-          "name": "id",
-          "type": "bigint",
-          "key": "PK",
-          "default": "自增",
-          "description": "库内主键"
-        },
-        {
-          "name": "alert_uuid",
-          "type": "uuid",
-          "description": "哪一次告警（mon_alert，在「告警」领域）"
-        },
-        {
-          "name": "route_key",
-          "type": "text",
-          "description": "渠道 + 级别（configs/definition.py 的 Route.key）"
-        },
-        {
-          "name": "channel_uuid",
-          "type": "uuid",
-          "key": "FK",
-          "references": "mon_channel.channel_uuid",
-          "description": "发到哪个渠道"
-        },
-        {
-          "name": "level",
-          "type": "text",
-          "description": "critical / warning"
-        },
-        {
-          "name": "last_at",
-          "type": "timestamptz",
-          "description": "最近一次存下要发的那一条是什么时候；隔多久再提醒从这里算"
-        },
-        {
-          "name": "message_uuid",
-          "type": "uuid",
-          "key": "FK",
-          "nullable": true,
-          "references": "mon_message.message_uuid",
-          "description": "最近一次写进哪条消息：发出去没有看它。以前记下的是空的，算发出去了"
-        },
-        {
-          "name": "created_at",
-          "type": "timestamptz",
-          "description": "记下的时间"
-        },
-        {
-          "name": "updated_at",
-          "type": "timestamptz",
-          "description": "每次保存时刷新"
-        }
-      ],
-      "indexes": [
-        {
-          "name": "uk_mon_delivery",
+          "name": "ix_mon_biz_message_tenant_created",
           "columns": [
-            "alert_uuid",
-            "route_key"
+            "tenant_uuid",
+            "created_at"
           ],
-          "unique": true,
-          "description": "同一次告警、同一个收的人只有一行"
-        }
-      ]
-    },
-    {
-      "name": "mon_messenger",
-      "description": "不再使用（Messenger）：以前自己建的机器人，已搬到 mon_channel.bot_uuid，下一版删。",
-      "at": [
-        2.4,
-        2.0
-      ],
-      "columns": [
-        {
-          "name": "id",
-          "type": "bigint",
-          "key": "PK",
-          "default": "自增",
-          "description": "库内主键"
-        },
-        {
-          "name": "bot_uuid",
-          "type": "uuid",
-          "key": "UK",
-          "description": "在消息服务里的编号"
-        },
-        {
-          "name": "channel",
-          "type": "text",
-          "key": "UK",
-          "description": "哪个渠道，如 dingtalk"
-        },
-        {
-          "name": "created_at",
-          "type": "timestamptz",
-          "description": "记下的时间"
-        },
-        {
-          "name": "updated_at",
-          "type": "timestamptz",
-          "description": "每次保存时刷新"
+          "unique": false,
+          "description": "一小时发了几条"
         }
       ]
     }

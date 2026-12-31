@@ -20,6 +20,7 @@ _MADE_BY_FRONTEND = {"SSE_REJECTED"}
 
 _KIT = Path("infra-platform/libs/servicekit/src/atlas_servicekit/errors.py")
 _FORWARDED = Path("infra-platform/libs/ucclient/src/atlas_ucclient/faults.py")
+_VIEWS = Path("infra-platform/libs/dataviews/src/atlas_dataviews/errors.py")
 
 
 def _tracked(*patterns: str) -> list[Path]:
@@ -186,7 +187,8 @@ def python_sources() -> list[Source]:
 def shared_codes() -> set[str]:
     common = _keys(Source.read(_KIT).tree, "_COMMON")
     forwarded = _keys(Source.read(_FORWARDED).tree, "FORWARDED_CODES")
-    return {*common, *forwarded} if common and forwarded else set()
+    views = _keys(Source.read(_VIEWS).tree, "ERRORS")
+    return {*common, *forwarded, *views} if common and forwarded and views else set()
 
 
 def main() -> int:
@@ -198,7 +200,10 @@ def main() -> int:
     }
     shared = shared_codes()
     if not shared:
-        print(f"没读到公共的错误码：{_KIT} 的 _COMMON、{_FORWARDED} 的 FORWARDED_CODES")
+        print(
+            f"没读到公共的错误码：{_KIT} 的 _COMMON、{_FORWARDED} 的 FORWARDED_CODES、"
+            f"{_VIEWS} 的 ERRORS"
+        )
         return 1
     found = services(error_classes(python), python)
     known = shared.union(_MADE_BY_FRONTEND, *(s.listed for s in found))

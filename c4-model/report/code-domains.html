@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：报表平台 - 报表服务 - 领域总览",
-  "description": "五个领域，只画对外入口、跨领域的值对象和扩展点，看依赖方向；入口组件怎么调各领域见 component-server.html，领域内部见各自的 code-*.html。整体设计见 design-report.html，方案见 report-design.html",
+  "description": "六个领域，只画对外入口、跨领域的值对象和扩展点，看依赖方向；入口组件怎么调各领域见 component-server.html，领域内部见各自的 code-*.html。整体设计见 design-report.html，方案见 data-views-design.html",
   "component": "领域总览",
   "package": "atlas_report",
-  "overview": "报表服务分成五个领域。身份与权限回答「这个人是谁、是不是报表管理员、能不能看某个数据集的数据」，全部来自用户中心。数据源管两种连接，平台登记的和企业添加的：测试、读表结构、按库类型的写法，以及在库上只读地执行一条查询。数据集管口径和权限：一张表、字段的含义、指标表达式、公开或私有，以及表结构变了怎么办。看板管排版和筛选：一组图表（一张图只属于一个看板）、筛选器、草稿和发布。取数把一份结构化查询变成 SQL 去数据源取数：先问权限、再核对字段、再查缓存，最后才碰数据源。\n\n依赖只往一个方向：入口 → 看板 → 取数 → 数据集 → 数据源；身份与权限被入口、取数、数据集用，自己不依赖别的领域。两个值对象跨领域使用：StructuredQuery（取数定义的「结构化查询」）由取数领域定义，看板把它存成图表的取数定义，编辑器预览和智能体试取数也直接交给取数；MetricExpr（指标表达式的语法树）由数据集领域定义，取数领域把它翻译成 SQL；指标库的指标是一句 PromQL（PromExpr），取数领域拼成一次查询。\n\n扩展点两个，都在数据源领域：Driver 是一类库怎么连、怎么测，关系库的 Dialect 在它上面再加 SQL 写法，加一种库只加一个实现，数据集、图表一张不动；ConnectionUsage 让数据源在删除前问「还有没有数据集在用」，由数据集领域实现，数据源因此不依赖数据集。图上每个元素第一行写着它属于哪个领域。\n\n报表平台按企业分开：身份与权限把请求头里的企业和用户中心的授权快照核对后进入企业作用域，之后五个领域的表都由 atlas_tenancy 按当前企业自动过滤；Redis 的键都以企业打头。企业的创建、删除，平台提供的连接的登记、撤销，还有系统参数，都走运营接口，不属于这五个领域，见 code-ops.html。智能体用的「按名称读写」也不是领域：它在入口这一层，把名称换成编号，再调看板、数据集和取数，自己不存东西，见 code-outline.html。",
+  "overview": "报表服务分成六个领域：\n\n身份与权限：这个人是谁、有没有「报表配置」、能不能看某个数据集。答案全部来自用户中心。\n\n数据源：企业自己登记的库，怎么连、怎么测、每类库的写法。\n\n三种来源：数据视图、自有数据源、监控指标合成一个读法，给一句查询，拿回列和行。\n\n数据集：口径和权限。一句查询、字段的含义、指标怎么算、公开还是私有。\n\n取数：把图上选的维度和指标变成一次查询。先问权限，再看缓存，最后才查库。\n\n看板：排版和筛选。一张图只属于一个看板。\n\n依赖只往一个方向：入口 → 看板 → 取数 → 数据集 → 三种来源 → 数据源；身份与权限谁都能用，自己不依赖别的领域。\n\n两个值对象跨领域：StructuredQuery（结构化查询）由取数定义，看板把它存成图表的定义，对话里试取数也交它；MetricExpr（指标的语法树）由数据集定义，取数把它翻译成 SQL。\n\n每家企业的数据分开：进来先核对企业，之后各领域的表都由 atlas_tenancy 自动按企业过滤，Redis 的键以企业打头。关闭企业、系统参数、内置看板不属于这几个领域，见 code-ops.html；智能体用的「按名称读写」在入口这一层，见 code-outline.html。",
   "elements": [
     {
       "id": "entry",
@@ -58,10 +58,10 @@
       "name": "DashboardService",
       "stereotype": "应用服务",
       "at": [
-        2.1,
+        2.7,
         0.1
       ],
-      "responsibility": "【看板】看板、图表、筛选器的增删改，草稿 / 发布、复制、收藏；把看板筛选绑定到每张图；导出数据；回答「哪些图用到了某个字段、指标」。详见 code-dashboards.html。",
+      "responsibility": "【看板】看板、图表、筛选器的增删改，草稿和发布、复制、收藏；把看板筛选绑定到每张图；导出数据。详见 code-dashboards.html。",
       "attributes": [
         [
           "",
@@ -71,17 +71,18 @@
       "methods": [
         [
           "+",
-          "create · put_chart · save(caller, dashboard_uuid, doc, *, expected_version) -> Dashboard · publish · copy"
+          "create · save · put_chart · publish · copy"
         ],
         [
           "+",
-          "bind(看板, 图, 筛选值) -> (StructuredQuery, 条件)"
+          "bind_saved · bind_draft -> (StructuredQuery, 条件)"
         ],
         [
           "+",
-          "usage(dataset)"
+          "charts_on(dataset) -> 有几张图在用"
         ]
-      ]
+      ],
+      "source": "dashboards/service.py"
     },
     {
       "id": "acc",
@@ -89,10 +90,10 @@
       "name": "AccessControl",
       "stereotype": "应用服务",
       "at": [
-        3.5,
+        4.2,
         0.2
       ],
-      "responsibility": "【身份与权限】核对企业并进入作用域、认人；是不是报表管理员；能不能看某个数据集（公开本地判，私有看用户中心数据权限）；登记、注销私有数据集。详见 code-access.html。",
+      "responsibility": "【身份与权限】核对企业、认人；有没有「报表配置」「平台报表配置」；能不能看某个数据集；登记、注销私有数据集。详见 code-access.html。",
       "attributes": [
         [
           "",
@@ -102,7 +103,7 @@
       "methods": [
         [
           "+",
-          "caller · require_manager"
+          "caller · require_manager · require_platform"
         ],
         [
           "+",
@@ -110,9 +111,10 @@
         ],
         [
           "+",
-          "register · unregister"
+          "register · rename · unregister"
         ]
-      ]
+      ],
+      "source": "access/control.py"
     },
     {
       "id": "sq",
@@ -137,7 +139,8 @@
           "+",
           "filters · sort · limit"
         ]
-      ]
+      ],
+      "source": "query/model.py"
     },
     {
       "id": "qs",
@@ -148,7 +151,7 @@
         0.2,
         1.95
       ],
-      "responsibility": "【取数】权限 → 核对字段 → 合并条件 → 生成 SQL 或 PromQL → 缓存与合并 → 只读执行；指标卡对比；指标试算。详见 code-query.html。",
+      "responsibility": "【取数】权限 → 核对字段 → 套上图的维度和指标 → 缓存与合并 → 执行；指标卡对比。详见 code-query.html。",
       "attributes": [
         [
           "",
@@ -162,9 +165,10 @@
         ],
         [
           "+",
-          "trial(caller, dataset, 表达式草稿)"
+          "rows(caller, dataset)"
         ]
-      ]
+      ],
+      "source": "query/service.py"
     },
     {
       "id": "expr",
@@ -175,7 +179,7 @@
         -2.3,
         3.75
       ],
-      "responsibility": "【数据集】指标表达式解析出的语法树：函数 + 字段，函数之间四则。数据集存文本（字段写编码），用时解析；取数从语法树生成 SQL。详见 code-datasets.html。",
+      "responsibility": "【数据集】指标的式子解析出的语法树：函数 + 字段，函数之间加减乘除。数据集存文本，用时解析；取数从语法树生成 SQL。详见 code-datasets.html。",
       "attributes": [
         [
           "",
@@ -191,7 +195,8 @@
           "+",
           "parse(text, fields) -> MetricExpr"
         ]
-      ]
+      ],
+      "source": "datasets/expr.py"
     },
     {
       "id": "ds",
@@ -199,10 +204,10 @@
       "name": "DatasetService",
       "stereotype": "应用服务",
       "at": [
-        0.75,
+        1.4,
         3.75
       ],
-      "responsibility": "【数据集】从表或 PromQL 建数据集、改字段、定指标、设公开私有；记表结构快照并核对；系统预置的不许改；给取数一份带版本的定义。详见 code-datasets.html。",
+      "responsibility": "【数据集】试跑查询、试算指标、建、改、删、设公开私有；内置的不许改；给取数一份带版本号的定义。详见 code-datasets.html。",
       "attributes": [
         [
           "",
@@ -212,40 +217,50 @@
       "methods": [
         [
           "+",
-          "create · create_from_promql · put_metric · remove_field"
+          "run · measure"
+        ],
+        [
+          "+",
+          "create · replace · delete"
         ],
         [
           "+",
           "definition(dataset) -> DatasetDef"
-        ],
-        [
-          "+",
-          "check_schema(dataset, reason)"
         ]
-      ]
+      ],
+      "source": "datasets/service.py"
     },
     {
       "id": "usage",
       "kind": "interface",
-      "name": "ConnectionUsage",
-      "stereotype": "扩展点",
+      "name": "SourceReader",
+      "stereotype": "领域服务",
       "at": [
-        3.1,
-        3.75
+        0,
+        5.45
       ],
-      "responsibility": "【数据源】删数据源前问「还有几个数据集在用」。数据源领域定义、数据集领域实现，装配时登记。",
+      "responsibility": "【三种来源】数据视图、自有数据源、监控指标合成一个读法。详见 code-sources.html。",
       "attributes": [
         [
           "",
-          "领域：数据源"
+          "领域：三种来源"
         ]
       ],
       "methods": [
         [
           "+",
-          "datasets_on(conn) -> int"
+          "place(origin, conn_uuid) -> Place"
+        ],
+        [
+          "+",
+          "all · rows -> Found"
+        ],
+        [
+          "+",
+          "ask  # PromQL"
         ]
-      ]
+      ],
+      "source": "sources/reader.py"
     },
     {
       "id": "runner",
@@ -254,9 +269,9 @@
       "stereotype": "领域服务",
       "at": [
         -0.75,
-        5.55
+        7.25
       ],
-      "responsibility": "【数据源】在一个数据源上只读执行一条查询：占同时查询槽位、企业填的地址连前查 IP、超时、多取一行；指标库走 query，步骤一样。详见 code-connections.html。",
+      "responsibility": "【数据源】在一个自有数据源上只读执行一条查询：同时几条、连前查 IP、超时、多取一行；写 PromQL 的走 query，步骤一样。详见 code-connections.html。",
       "attributes": [
         [
           "",
@@ -266,17 +281,18 @@
       "methods": [
         [
           "+",
-          "dialect(conn) -> Dialect"
+          "dialect(kind) -> Dialect"
         ],
         [
           "+",
-          "run(conn, sql, params, max_rows) -> Rows"
+          "run(conn, sql, params) -> Rows"
         ],
         [
           "+",
           "query(conn, 怎么查)"
         ]
-      ]
+      ],
+      "source": "connections/runner.py"
     },
     {
       "id": "cs",
@@ -284,10 +300,10 @@
       "name": "ConnectionService",
       "stereotype": "应用服务",
       "at": [
-        1.75,
-        5.55
+        3.6,
+        7.25
       ],
-      "responsibility": "【数据源】企业的：添加（测试通过才保存）、改、删、测试；平台提供的：只能登记、撤销；列表和字段（带库里的注释）。详见 code-connections.html。",
+      "responsibility": "【数据源】企业自己的库：测试通过才保存，改、删、测试；列出表和字段。详见 code-connections.html。",
       "attributes": [
         [
           "",
@@ -297,17 +313,18 @@
       "methods": [
         [
           "+",
-          "add · update · test · remove"
+          "add · update · test_draft · test_saved · remove"
         ],
         [
           "+",
-          "register_provided · revoke_provided"
+          "get(conn_uuid) -> Connection"
         ],
         [
           "+",
-          "tables · describe(conn, table)"
+          "tables · describe · metrics"
         ]
-      ]
+      ],
+      "source": "connections/service.py"
     },
     {
       "id": "dialect",
@@ -316,7 +333,7 @@
       "stereotype": "扩展点",
       "at": [
         -0.75,
-        7.25
+        8.95
       ],
       "responsibility": "【数据源】Driver：一类库怎么连、怎么测，每一类都有。Dialect：关系库再加 SQL 怎么写——时间分组函数、参数占位符、标识符引号、有没有只读事务、怎么读表结构。",
       "attributes": [
@@ -334,7 +351,8 @@
           "+",
           "Dialect：run · columns · writer() -> SqlWriter"
         ]
-      ]
+      ],
+      "source": "connections/dialects/base.py"
     },
     {
       "id": "ad",
@@ -343,15 +361,33 @@
       "stereotype": "适配器",
       "at": [
         -0.75,
-        8.75
+        10.45
       ],
-      "responsibility": "【数据源】PostgreSQL（asyncpg，只读事务，$1 参数，to_char）；Doris（aiomysql 走 MySQL 协议，%s 参数，DATE_FORMAT，没有只读事务）；StarRocks（同样走 MySQL 协议，单独一套写法）。Prometheus（httpx 调查询接口，PromQL）只实现 Driver。MySQL、ClickHouse 以后各加一个。",
+      "responsibility": "【数据源】PostgreSQL（asyncpg，只读事务）；Doris、StarRocks（aiomysql 走 MySQL 协议，没有只读事务，各一套写法）；Prometheus（httpx 调查询接口）只实现 Driver。以后多一类库就加一个。",
       "attributes": [
         [
           "",
           "领域：数据源"
         ]
-      ]
+      ],
+      "source": "connections/dialects/postgres.py、connections/dialects/doris.py、connections/dialects/starrocks.py、connections/dialects/prometheus.py"
+    },
+    {
+      "id": "dv",
+      "kind": "class",
+      "name": "ViewQueries",
+      "source": "共享库 atlas_dataviews",
+      "methods": [
+        [
+          "+",
+          "查数据视图：加企业条件、复核"
+        ]
+      ],
+      "at": [
+        5.4,
+        5.45
+      ],
+      "external": true
     }
   ],
   "relationships": [
@@ -368,7 +404,7 @@
     {
       "from": "entry",
       "to": "qs",
-      "description": "取数、试算",
+      "description": "取数",
       "labelAt": 0.6
     },
     {
@@ -421,12 +457,6 @@
       "description": "语法树 → SQL"
     },
     {
-      "from": "qs",
-      "to": "runner",
-      "description": "方言；只读执行",
-      "labelAt": 0.6
-    },
-    {
       "from": "ds",
       "to": "expr",
       "description": "解析、校验"
@@ -438,21 +468,6 @@
       "labelAt": 0.55
     },
     {
-      "from": "ds",
-      "to": "cs",
-      "description": "读表结构"
-    },
-    {
-      "from": "ds",
-      "to": "usage",
-      "type": "implements"
-    },
-    {
-      "from": "cs",
-      "to": "usage",
-      "description": "删前问在不在用"
-    },
-    {
       "from": "runner",
       "to": "dialect",
       "description": "连库、只读执行"
@@ -461,32 +476,63 @@
       "from": "ad",
       "to": "dialect",
       "type": "implements"
+    },
+    {
+      "from": "qs",
+      "to": "usage",
+      "type": "uses",
+      "description": "执行",
+      "labelAt": 0.55
+    },
+    {
+      "from": "ds",
+      "to": "usage",
+      "type": "uses",
+      "description": "试跑、试算"
+    },
+    {
+      "from": "usage",
+      "to": "runner",
+      "type": "uses",
+      "description": "自有数据源的查询"
+    },
+    {
+      "from": "usage",
+      "to": "cs",
+      "type": "uses",
+      "description": "是哪一个库"
+    },
+    {
+      "from": "usage",
+      "to": "dv",
+      "type": "uses",
+      "description": "数据视图"
     }
   ],
   "capabilities": [
     {
-      "name": "进企业、认人、判角色、判数据权限",
+      "name": "进企业、认人、判权限",
       "entry": "AccessControl",
       "callers": "入口组件、取数、数据集",
-      "description": "企业经快照核对后进入；按 X-Auth-Uid 判；私有数据集才问用户中心"
+      "description": "企业经用户中心核对后进入；公开的数据集本企业人人能看，私有的看授权"
     },
     {
-      "name": "管数据源",
+      "name": "管自有数据源",
       "entry": "ConnectionService",
-      "callers": "管理接口、运营接口、数据集",
-      "description": "企业自己的，添加前必须测试通过，在用的不能删；平台提供的由平台登记、撤销，企业只能用"
+      "callers": "管理接口、三种来源",
+      "description": "测试通过才能保存；在用的也能删，图上说明原因"
     },
     {
-      "name": "在数据源上只读执行",
-      "entry": "QueryRunner",
-      "callers": "取数",
-      "description": "只发查询；超时、同时查询槽位、行数上限"
+      "name": "按一种读法取数",
+      "entry": "SourceReader",
+      "callers": "数据集、取数",
+      "description": "数据视图、自有数据源、监控指标"
     },
     {
       "name": "管口径和谁能看",
       "entry": "DatasetService",
       "callers": "管理接口、看板、取数",
-      "description": "字段、指标、公开 / 私有；表结构核对"
+      "description": "查询、字段、指标、公开或私有"
     },
     {
       "name": "管看板和图表",
@@ -498,25 +544,25 @@
       "name": "取数",
       "entry": "QueryService",
       "callers": "取数接口、看板（导出）",
-      "description": "编辑器预览、看板、导出、智能体走同一条路"
+      "description": "编辑器、看板、导出、对话走同一条路"
     }
   ],
   "decisions": [
     {
-      "decision": "依赖只往一个方向：看板 → 取数 → 数据集 → 数据源",
-      "reason": "每一层只认下一层给的东西：看板存结构化查询、不碰 SQL；取数只认数据集的定义、不认识看板；数据集只认数据源的表结构。换库类型只动数据源，改口径只动数据集。"
+      "decision": "依赖只往一个方向",
+      "reason": "每一层只认下一层给的东西：看板存结构化查询、不碰 SQL；取数只认数据集的定义；数据集不管数从哪种来源来。加一类库只动数据源，改口径只动数据集"
     },
     {
-      "decision": "「哪些图用到了它」由看板回答，数据集不去查",
-      "reason": "数据集要列影响面（删字段前）就得认识图表，会形成数据集 → 看板的反向依赖。由入口组件分别问数据集（受影响的指标）和看板（用到它们的图），再合起来给界面。"
+      "decision": "数据视图不当成一个数据源",
+      "reason": "当成数据源就要把分析库的地址和账号登记进来，企业就能绕过企业条件直接查。它走查询组件，和监控告警是同一份代码"
     },
     {
-      "decision": "删数据源前的「在不在用」用扩展点 ConnectionUsage",
-      "reason": "数据源要拒绝删除在用的连接，但不该依赖数据集；扩展点由数据集实现、装配时登记，依赖方向不变。"
+      "decision": "「有几张图在用」由看板回答",
+      "reason": "数据集去认识图表，就成了互相依赖。入口分别问数据集和看板，再合起来给页面"
     },
     {
-      "decision": "StructuredQuery 归取数领域，看板只是存它",
-      "reason": "同一份定义有四个来源：看板上的图、编辑器里没保存的图、智能体、导出。定义归取数，四个来源走同一套校验、权限和上限。"
+      "decision": "StructuredQuery 归取数，看板只是存它",
+      "reason": "同一份定义有四个来源：看板上的图、没保存的图、对话、导出。归取数，四个来源走同一套检查、权限和上限"
     }
   ]
 }

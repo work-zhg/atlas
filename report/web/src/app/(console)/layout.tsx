@@ -12,7 +12,8 @@ import { useMe } from "@/lib/hooks";
 
 const DATA_PAGES = [
   { href: "/datasets", label: t("dataset.title"), icon: "table" as const },
-  { href: "/connections", label: t("source.title"), icon: "db" as const },
+  { href: "/views", label: t("origin.view"), icon: "database" as const },
+  { href: "/connections", label: t("source.title"), icon: "server" as const },
 ];
 
 export default function ConsoleLayout({ children }: { children: ReactNode }) {
@@ -51,7 +52,7 @@ export default function ConsoleLayout({ children }: { children: ReactNode }) {
       icon="chart"
       home={{ href: "/" }}
       menus={menus}
-      user={{ name: me.name, detail: me.manager ? t("nav.admin") : undefined }}
+      user={{ name: me.name, detail: me.platform ? t("nav.platformRole") : me.manager ? t("nav.role") : undefined }}
       bare={!inData}
     >
       {children}

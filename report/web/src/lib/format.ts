@@ -33,11 +33,12 @@ const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB"];
 
 export const TYPE_TEXT: Record<DataType, string> = { integer: t("dataType.integer"), decimal: t("dataType.decimal"), percent: t("format.percent"), bytes: t("format.bytes") };
 
-export function typeFormat(t: DataType | null | undefined): NumberFormat {
-  if (t === "integer") return { type: "number", unit: "none", dec: 0, sep: true };
+export function typeFormat(t: DataType | null | undefined, unit = ""): NumberFormat {
   if (t === "percent") return { type: "percent", dec: 1 };
   if (t === "bytes") return { type: "bytes", dec: 1 };
-  return { type: "number", unit: "auto", dec: 2, sep: true };
+  const said = unit.trim();
+  const shown: NumberFormat = t === "integer" ? { type: "number", unit: "none", dec: 0, sep: true } : { type: "number", unit: "auto", dec: 2, sep: true };
+  return said ? { ...shown, suffix: said === "%" ? said : ` ${said}` } : shown;
 }
 
 function numStr(x: number, dec: number, sep: boolean, trim: boolean): string {
@@ -74,7 +75,8 @@ export function formatValue(v: unknown, f: NumberFormat, short = false): string 
     if (a > 0 && a < 1 && dec > 0) dec = Math.min(4, Math.ceil(-Math.log10(a)) + 1);
     else dec = ud && Math.abs(x) < 1000 ? 1 : Math.min(dec, 1);
   }
-  return `${pre}${numStr(x, dec, f.sep !== false, short)}${ud ? (isChinese() ? ` ${ud[1]}` : ud[1]) : ""}${suf}`;
+  const scale = ud ? (isChinese() ? ` ${ud[1]}` : ud[1]) : "";
+  return `${pre}${numStr(x, dec, f.sep !== false, short)}${scale}${scale && isChinese() ? suf.trimStart() : suf}`;
 }
 
 export function metricLook(
@@ -82,9 +84,10 @@ export function metricLook(
   metric: string | null,
   label: string,
   dataType: DataType | null,
+  unit = "",
 ): { label: string; fmt: NumberFormat } {
   const p = (metric && props?.[metric]) || {};
-  return { label: p.label || label, fmt: p.fmt ?? typeFormat(dataType) };
+  return { label: p.label || label, fmt: p.fmt ?? typeFormat(dataType, unit) };
 }
 
 export function describeFormat(f: NumberFormat): string {

@@ -1,0 +1,186 @@
+# 内置告警规则（monitoring 服务的 authoring/builtin.py）每条两份假数据：一份该触发，一份不该触发。
+# make alerts-check 先用 scripts/alert_rules.py 生成规则文件和 promtool 的测试文件，再跑。
+# says：通知里那一句的中文和英文
+tests:
+  # ── 服务不可用、依赖服务不可用
+  - interval: 30s
+    input_series:
+      - {series: 'kube_deployment_status_replicas_available{namespace="atlas-system", deployment="atlas-usercenter"}', values: '0x20'}
+      - {series: 'kube_deployment_spec_replicas{namespace="atlas-system", deployment="atlas-usercenter"}', values: '2x20'}
+      - {series: 'kube_deployment_status_replicas_available{namespace="atlas-system", deployment="atlas-server"}', values: '0x20'}
+      - {series: 'kube_deployment_spec_replicas{namespace="atlas-system", deployment="atlas-server"}', values: '1x20'}
+      # 少一个副本、特意缩到 0 的都不算
+      - {series: 'kube_deployment_status_replicas_available{namespace="atlas-system", deployment="atlas-report"}', values: '1x20'}
+      - {series: 'kube_deployment_spec_replicas{namespace="atlas-system", deployment="atlas-report"}', values: '2x20'}
+      - {series: 'kube_deployment_status_replicas_available{namespace="atlas-system", deployment="atlas-kms"}', values: '0x20'}
+      - {series: 'kube_deployment_spec_replicas{namespace="atlas-system", deployment="atlas-kms"}', values: '0x20'}
+      - {series: 'kube_statefulset_status_replicas_ready{namespace="atlas-infra", statefulset="redis"}', values: '0x20'}
+      - {series: 'kube_statefulset_replicas{namespace="atlas-infra", statefulset="redis"}', values: '1x20'}
+      - {series: 'kube_statefulset_status_replicas_ready{namespace="atlas-infra", statefulset="postgres"}', values: '1x20'}
+      - {series: 'kube_statefulset_replicas{namespace="atlas-infra", statefulset="postgres"}', values: '1x20'}
+    expect:
+      - {rule: service_down, at: 1m, fires: []}
+      - rule: service_down
+        at: 3m
+        fires:
+          - {level: critical, labels: {service: usercenter, cause: usercenter},
+             says: ["usercenter 可用副本 0 个（可用副本 = 0 个，持续 2 分钟）", "usercenter Available replicas 0 (Available replicas = 0 for 2 minutes)"]}
+          # 日志、调用记录里它叫 agent
+          - {level: critical, labels: {service: agent, cause: agent},
+             says: ["agent 可用副本 0 个（可用副本 = 0 个，持续 2 分钟）", "agent Available replicas 0 (Available replicas = 0 for 2 minutes)"]}
+      - rule: dependency_down
+        at: 2m
+        fires:
+          - {level: critical, labels: {service: redis},
+             says: ["redis 可用副本 0 个（可用副本 = 0 个，持续 1 分钟）", "redis Available replicas 0 (Available replicas = 0 for 1 minute)"]}
+
+  # ── 容器反复重启：15 分钟 3 次响，2 次不响；沙箱里的不管
+  - interval: 1m
+    input_series:
+      - {series: 'kube_pod_container_status_restarts_total{namespace="atlas-system", pod="a", container="report"}', values: '0 0 1 1 2 2 3 3x20'}
+      - {series: 'kube_pod_container_status_restarts_total{namespace="atlas-system", pod="b", container="kms"}', values: '0 0 1 1 2 2 2 2x20'}
+      - {series: 'kube_pod_container_status_restarts_total{namespace="atlas-sbx", pod="c", container="sandbox"}', values: '0 1 2 3 4 5 6 7x20'}
+    expect:
+      - rule: container_restarts
+        at: 14m
+        fires:
+          - {level: critical, labels: {namespace: atlas-system, service: report},
+             says: ["atlas-system report 重启次数 3 次（重启次数 ≥ 3 次）", "atlas-system report Restarts 3 (Restarts ≥ 3)"]}
+
+  # ── 指标取不到：一个副本取得到就不算
+  - interval: 30s
+    input_series:
+      - {series: 'up{job="services", service="skill", instance="a"}', values: '0x20'}
+      - {series: 'up{job="services", service="report", instance="a"}', values: '0x20'}
+      - {series: 'up{job="services", service="report", instance="b"}', values: '1x20'}
+    expect:
+      - {rule: metrics_missing, at: 4m, fires: []}
+      - rule: metrics_missing
+        at: 6m
+        fires:
+          - {level: warning, labels: {job: services, service: skill},
+             says: ["services skill 能否取到 0（能否取到 = 0，持续 5 分钟）", "services skill Reachable 0 (Reachable = 0 for 5 minutes)"]}
+
+  # ── 请求出错多：报表每分钟 48 个请求失败 3 个（6.25%），调的全是用户中心
+  - interval: 1m
+    input_series:
+      - {series: 'http_requests_total{job="services", service="report", status="200"}', values: '0+45x20'}
+      - {series: 'http_requests_total{job="services", service="report", status="500"}', values: '0+3x20'}
+      - {series: 'http_client_requests_total{job="services", service="report", target="usercenter", outcome="unreachable"}', values: '0+3x20'}
+      - {series: 'http_client_requests_total{job="services", service="report", target="kms", outcome="ok"}', values: '0+30x20'}
+      # 3 个里失败 2 个：比例高，但太少
+      - {series: 'http_requests_total{job="services", service="kms", status="200"}', values: '0 1 1x20'}
+      - {series: 'http_requests_total{job="services", service="kms", status="500"}', values: '0 1 2 2x20'}
+      # 自己出的错，没有打给谁
+      - {series: 'http_requests_total{job="services", service="skill", status="500"}', values: '0+5x20'}
+      # 4xx 是调用方的问题
+      - {series: 'http_requests_total{job="services", service="usercenter", status="403"}', values: '0+50x20'}
+    expect:
+      - rule: requests_failing
+        at: 10m
+        fires:
+          - {level: critical, labels: {service: report, cause: usercenter},
+             says: ["report 错误率 6.25%（错误率 > 5%，持续 3 分钟）", "report Error rate 6.25% (Error rate > 5% for 3 minutes)"]}
+          - {level: critical, labels: {service: skill, cause: skill},
+             says: ["skill 错误率 100%（错误率 > 5%，持续 3 分钟）", "skill Error rate 100% (Error rate > 5% for 3 minutes)"]}
+
+  # ── 请求变慢：都在 3～5 秒之间；请求少的不算
+  - interval: 1m
+    input_series:
+      - {series: 'http_request_duration_seconds_bucket{job="services", service="report", le="3"}', values: '0x30'}
+      - {series: 'http_request_duration_seconds_bucket{job="services", service="report", le="5"}', values: '0+10x30'}
+      - {series: 'http_request_duration_seconds_bucket{job="services", service="report", le="+Inf"}', values: '0+10x30'}
+      - {series: 'http_request_duration_seconds_count{job="services", service="report"}', values: '0+10x30'}
+      - {series: 'http_request_duration_seconds_bucket{job="services", service="kms", le="3"}', values: '0x30'}
+      - {series: 'http_request_duration_seconds_bucket{job="services", service="kms", le="5"}', values: '0+1x30'}
+      - {series: 'http_request_duration_seconds_bucket{job="services", service="kms", le="+Inf"}', values: '0+1x30'}
+      - {series: 'http_request_duration_seconds_count{job="services", service="kms"}', values: '0+1x30'}
+    expect:
+      - rule: requests_slow
+        at: 25m
+        fires:
+          - {level: warning, labels: {service: report},
+             says: ["report P95 耗时 4.9 秒（P95 耗时 > 2 秒，持续 10 分钟）", "report P95 latency 4.9 s (P95 latency > 2 s for 10 minutes)"]}
+
+  # ── 磁盘：a 用了 82%，b 用了 76%，c 用了 50%
+  - interval: 1m
+    input_series:
+      - {series: 'node_filesystem_avail_bytes{job="node", node="a", mountpoint="/"}', values: '18x5'}
+      - {series: 'node_filesystem_size_bytes{job="node", node="a", mountpoint="/"}', values: '100x5'}
+      - {series: 'node_filesystem_avail_bytes{job="node", node="b", mountpoint="/"}', values: '24x5'}
+      - {series: 'node_filesystem_size_bytes{job="node", node="b", mountpoint="/"}', values: '100x5'}
+      - {series: 'node_filesystem_avail_bytes{job="node", node="c", mountpoint="/"}', values: '50x5'}
+      - {series: 'node_filesystem_size_bytes{job="node", node="c", mountpoint="/"}', values: '100x5'}
+    expect:
+      - rule: disk_usage
+        at: 1m
+        fires:
+          - {level: critical, labels: {node: a},
+             says: ["a 使用率 82%（使用率 ≥ 80%）", "a Usage 82% (Usage ≥ 80%)"]}
+          # a 的这一条由 Alertmanager 压住（alertmanager.yaml 的 inhibit_rules）
+          - {level: warning, labels: {node: a},
+             says: ["a 使用率 82%（使用率 ≥ 75%）", "a Usage 82% (Usage ≥ 75%)"]}
+          - {level: warning, labels: {node: b},
+             says: ["b 使用率 76%（使用率 ≥ 75%）", "b Usage 76% (Usage ≥ 75%)"]}
+
+  # ── 内存、连接池
+  - interval: 1m
+    input_series:
+      - {series: 'container_memory_rss{namespace="atlas-system", pod="a", container="report", node="n"}', values: '95x20'}
+      - {series: 'kube_pod_container_resource_limits{namespace="atlas-system", pod="a", container="report", resource="memory", unit="byte"}', values: '100x20'}
+      - {series: 'container_memory_rss{namespace="atlas-infra", pod="q", container="qdrant", node="n"}', values: '19x20'}
+      - {series: 'kube_pod_container_resource_limits{namespace="atlas-infra", pod="q", container="qdrant", resource="memory", unit="byte"}', values: '100x20'}
+      - {series: 'db_pool_connections_in_use{job="services", service="report", instance="a"}', values: '28x20'}
+      - {series: 'db_pool_connections_limit{job="services", service="report", instance="a"}', values: '30x20'}
+      - {series: 'db_pool_connections_in_use{job="services", service="kms", instance="a"}', values: '3x20'}
+      - {series: 'db_pool_connections_limit{job="services", service="kms", instance="a"}', values: '30x20'}
+    expect:
+      - rule: memory_usage
+        at: 12m
+        fires:
+          - {level: warning, labels: {namespace: atlas-system, service: report},
+             says: ["atlas-system report 使用率 95%（使用率 ≥ 90%，持续 10 分钟）", "atlas-system report Usage 95% (Usage ≥ 90% for 10 minutes)"]}
+      - rule: db_connections
+        at: 6m
+        fires:
+          - {level: warning, labels: {service: report},
+             says: ["report 使用率 93.33%（使用率 ≥ 90%，持续 5 分钟）", "report Usage 93.33% (Usage ≥ 90% for 5 minutes)"]}
+
+  # ── 后台任务、业务告警自己坏了
+  - interval: 1m
+    input_series:
+      - {series: 'job_consecutive_failures{job="services", service="agent", exported_job="run.reclaim"}', values: '3x5'}
+      - {series: 'job_consecutive_failures{job="services", service="agent", exported_job="events.cleanup"}', values: '2x5'}
+      - {series: 'business_alert_failing_companies{service="monitoring"}', values: '2x5'}
+      - {series: 'notify_consecutive_failures{service="monitoring", channel="数据库组"}', values: '4x5'}
+      - {series: 'notify_consecutive_failures{service="monitoring", channel="值班"}', values: '2x5'}
+    expect:
+      - rule: jobs_failing
+        at: 1m
+        fires:
+          - {level: warning, labels: {service: agent, job_name: run.reclaim},
+             says: ["run.reclaim agent 连续失败 3 次（连续失败 ≥ 3 次）", "run.reclaim agent Failures in a row 3 (Failures in a row ≥ 3)"]}
+      - rule: channels_failing
+        at: 1m
+        fires:
+          - {level: warning, labels: {channel: 数据库组},
+             says: ["数据库组 连续失败 4 次（连续失败 ≥ 3 次）", "数据库组 Failures in a row 4 (Failures in a row ≥ 3)"]}
+      - rule: alerting_broken
+        at: 1m
+        fires:
+          - {level: warning, labels: {service: monitoring},
+             says: ["monitoring 企业数 2 家（企业数 > 0 家）", "monitoring Organizations 2 (Organizations > 0)"]}
+
+  # ── 数据隔离复核不通过：10 分钟里拦下过一次；没有拦下过的不响
+  - interval: 1m
+    input_series:
+      - {series: 'data_view_checks_failed_total{job="services", service="report", instance="a"}', values: '0x5 1x20'}
+      - {series: 'data_view_checks_failed_total{job="services", service="monitoring", instance="b"}', values: '0x25'}
+    expect:
+      - {rule: isolation_check_failed, at: 4m, fires: []}
+      - rule: isolation_check_failed
+        at: 7m
+        fires:
+          - {level: critical, labels: {service: report},
+             says: ["report 拦下的查询数 1 次（拦下的查询数 > 0 次）", "report Queries blocked 1 (Queries blocked > 0)"]}
+      - {rule: isolation_check_failed, at: 20m, fires: []}

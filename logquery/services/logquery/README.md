@@ -8,7 +8,7 @@
 | 部分 | 位置 |
 |---|---|
 | 服务 `atlas_logquery` | `logquery/services/logquery/` |
-| 页面 | 监控告警「日志 → 日志查询」（`/logquery-ops-ui`）：`logquery/ops-web/` |
+| 页面 | 运营界面「日志查询」（`/logquery-ops-ui`）：`logquery/ops-web/` |
 | 部署 | `deploy/services/logquery.yaml`，页面在 `deploy/images.yaml` 的 `sites`；`.env` 写 `ATLAS_ALERTING=on` 才装 |
 
 日志在日志库 VictoriaLogs 里，本服务的库只记谁查了什么。日志库和采集器在 `deploy/local/70-observability.yaml`，由

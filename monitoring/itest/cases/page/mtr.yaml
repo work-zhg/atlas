@@ -1,0 +1,83 @@
+- id: MTR-P01
+  title: 用监控指标建一条规则并发布
+  p: P0
+  kind: 正向
+  goal: 发布以前就知道会不会响；发布后 3 分钟内由 Prometheus 算起来
+  who: 平台运维
+  given: itest-target 是 1 个副本，已有测试群的通知渠道
+  steps:
+    - 点「新建规则」，数据来源选「监控指标（PromQL）」，语句写错一个括号并「运行」: 显示 Prometheus 的原话，填的内容还在
+    - 改成查 itest-target 要几个副本并「运行」: 1 行，值是 1
+    - 条件写 value > 2，立即触发，通知测试群: 写着当前未达到触发条件
+    - 点「发布规则」: 等一会儿提示已发布，列表里是启用
+    - 把 itest-target 调到 3 个副本: 3 分钟内告警列表里出现，对象认得出是 itest-target，当前值是 3；群里收到一条
+    - 调回 1 个副本: 30 分钟以后群里收到「恢复」，告警在「已恢复」里
+  api:
+    - POST /monitoring/v1/rules/run: 写错时 422 PROMQL_REFUSED，写对时 200
+  upstream: Prometheus、Alertmanager、钉钉
+  data:
+    - monitoring.mon_rule 这条规则: {行数: 1, engine: promql, state: on, live_version: 1}
+    - monitoring.mon_release 这次发布: {行数: 1, action: publish, status: live}
+    - monitoring.mon_biz_alert 这条规则的: {行数: 1, end_reason: back}
+    - monitoring.mon_biz_message 这条规则的: {行数: 2, status: sent}
+- id: MTR-P02
+  title: 修改内置规则，再恢复默认
+  p: P1
+  kind: 正向
+  goal: 平台自带的规则能调，改坏了能回去，删不掉
+  who: 平台运维
+  given: 内置规则「磁盘快满」没有改过，现在没有触发
+  steps:
+    - 看告警规则: 有 13 条标着内置，都是启用
+    - 看它「…」里的菜单: 没有「删除」，能停用
+    - 改数值并发布: 版本记录里多一版，「…」里多了「恢复默认」
+    - 点「恢复默认」: 先说明查询语句、触发条件、通知对象都会恢复；确定后数值是原来的
+  data:
+    - monitoring.mon_rule 这条规则: {行数: 1, builtin_code: 有值, state: on}
+    - monitoring.mon_rule_version 这条规则: {行数: 3}
+- id: MTR-P03
+  title: 发布以后 Prometheus 没换上新规则
+  p: P1
+  round: 3
+  hold: 要停 Prometheus 5 分钟，这段时间用监控指标的告警都不响
+  kind: 异常
+  goal: 自己放回上一版，说清楚原因，改的内容不丢
+  who: 平台运维
+  given: 一条已启用的 PromQL 测试规则；把 Prometheus 缩到 0 个
+  steps:
+    - 改条件并发布: 试着查数就失败，说明 Prometheus 连接失败，规则没有变
+    - 恢复 Prometheus，发布后立刻再缩到 0 个，等 4 分钟: 列表里写着没有生效的原因；规则还是启用、还是原来的版本，改的内容在草稿里
+    - 恢复 Prometheus 再发布: 成功
+  data:
+    - monitoring.mon_release 失败的那次: {行数: 1, status: reverted, reason: 有值}
+    - monitoring.mon_rule 这条规则: {state: on, draft: 空}
+- id: MTR-P04
+  title: 监控告警服务停了，内置规则照样通知
+  p: P0
+  round: 3
+  hold: 会给平台运维群发真的告警，还要停监控告警服务 10 分钟
+  kind: 异常
+  goal: 平台自己坏了的时候，平台运维群一定收得到
+  who: 平台运维
+  given: 把监控告警服务缩到 0 个
+  steps:
+    - 在 atlas-itest 放一个一启动就退出的容器: 15 分钟内平台运维群收到「容器反复重启」，写着是哪个容器
+    - 恢复监控告警服务: 告警列表里补上了这条，平台运维群没有再收到一遍
+    - 点这一行的「查看日志」: 打开日志查询，已经选好这个服务
+    - 删掉那个容器，等 40 分钟: 列表里变成已恢复
+  upstream: Alertmanager、平台运维群机器人
+  data:
+    - monitoring.mon_biz_alert 这条告警: {行数: 1, ended_at: 有值}
+- id: MTR-P05
+  title: 平台视图上的规则
+  p: P1
+  kind: 正向
+  goal: 一条规则盯住每一家企业
+  who: 平台运维
+  given: 甲、乙两家昨天都有费用
+  steps:
+    - 新建规则，示例选「各企业昨天费用」，点「运行」: 甲、乙各一行，写着企业名称
+    - 条件填得比两家都小，通知测试群，发布: 告警列表里两家各一条，群里一条消息列出两家
+    - 甲管理员看告警列表、告警规则: 没有这条规则，也没有这两条告警
+  data:
+    - monitoring.mon_biz_alert 这条规则没恢复的: {行数: 2}

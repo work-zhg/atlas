@@ -139,3 +139,63 @@ async def test_data_code_isolated_per_app() -> None:
     )
     assert r.json()["code"] == "DATA_TYPE_NOT_OWNED"
     await admin.close()
+
+
+async def test_named_apps_may_look_up_but_not_change_another_apps_data() -> None:
+    admin = await admin_client()
+    root = await root_id(admin)
+    lin, _ = await make_user(admin, "lin.xi", root)
+    ops = OpsClient()
+    for code, name in (("dataplatform", "数据平台"), ("report", "报表"), ("wiki", "知识库")):
+        await make_app(name, code)
+    r = await ops.put(
+        "/ops/v1/catalog/apps/dataplatform",
+        {
+            "name": "数据平台",
+            "data_types": [{"code": "DataView", "name": "数据视图", "readers": ["report"]}],
+        },
+    )
+    assert r.status_code == 200, r.text
+    dts = (await ops.get(f"/ops/v1/apps/{r.json()['id']}/data-types")).json()
+    assert [(d["code"], d["readers"]) for d in dts] == [("DataView", ["report"])]
+
+    def as_app(code: str) -> dict[str, str]:
+        return {"X-Caller-App": code}
+
+    owned = {
+        "data_code": "DataView",
+        "data_id": "dws_model_usage_day",
+        "data_name": "模型用量日汇总",
+        "subject_type": "USER",
+        "subject_id": lin,
+        "permission": "OWNER",
+    }
+    refused = await admin.http.post(
+        "/open/v1/data-permissions", json=owned, headers=as_app("report")
+    )
+    assert (refused.status_code, refused.json()["code"]) == (403, "DATA_TYPE_READ_ONLY")
+    done = await admin.http.post(
+        "/open/v1/data-permissions", json=owned, headers=as_app("dataplatform")
+    )
+    assert done.status_code == 201, done.text
+
+    asked = {"data_code": "DataView", "data_id": "dws_model_usage_day", "user_id": lin}
+    for code, status in (("dataplatform", 200), ("report", 200), ("wiki", 403)):
+        r = await admin.http.get(
+            "/open/v1/data-permissions/check", params=asked, headers=as_app(code)
+        )
+        assert r.status_code == status, (code, r.text)
+    r = await admin.http.delete(
+        "/open/v1/data", params={"data_code": "DataView", "data_id": "x"}, headers=as_app("report")
+    )
+    assert r.status_code in (403, 404, 405), r.text
+    dt = dts[0]["id"]
+    r = await ops.patch(f"/ops/v1/data-types/{dt}", {"readers": ["nope"]})
+    assert (r.status_code, r.json()["code"]) == (422, "APP_NOT_FOUND")
+    r = await ops.patch(f"/ops/v1/data-types/{dt}", {"readers": []})
+    assert r.status_code == 200, r.text
+    r = await admin.http.get(
+        "/open/v1/data-permissions/check", params=asked, headers=as_app("report")
+    )
+    assert r.status_code == 403
+    await ops.close()

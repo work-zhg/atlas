@@ -240,7 +240,7 @@ def _table_of(f: TransformFile) -> TableInfo:
         layer=f.layer,
         title=f.title,
         description=f.description,
-        published=f.published,
+        published=f.view is not None,
         span=f.span,
         date_column=f.date_column,
         primary_key=f.primary_key,

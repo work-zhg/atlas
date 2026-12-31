@@ -7,7 +7,7 @@ from typing import Any, NotRequired, TypedDict
 from uuid import UUID
 
 from atlas_base import iso, localize
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..catalog.builtin import uc_app_uuid
@@ -102,6 +102,12 @@ class RoleHolderPageOut(TypedDict):
     total: int
 
 
+def _grants() -> Select[tuple[Grant]]:
+    return select(Grant).where(
+        or_(Grant.role_uuid.is_(None), Grant.role_uuid.in_(select(Role.uuid)))
+    )
+
+
 class GrantService:
     def __init__(self, session: AsyncSession, actor: Actor) -> None:
         self.session = session
@@ -110,9 +116,7 @@ class GrantService:
         self.subjects = SubjectResolver(session)
 
     async def get(self, uuid: UUID) -> Grant:
-        g = (
-            await self.session.execute(select(Grant).where(Grant.uuid == uuid))
-        ).scalar_one_or_none()
+        g = (await self.session.execute(_grants().where(Grant.uuid == uuid))).scalar_one_or_none()
         if g is None:
             raise NotFound("GRANT_NOT_FOUND", t("grant.notFound"))
         return g
@@ -223,7 +227,7 @@ class GrantService:
     async def list(
         self, *, kind: str | None, subject_type: str | None, q: str | None, page: Page
     ) -> GrantPageOut:
-        stmt = select(Grant)
+        stmt = _grants()
         if kind in GrantKind:
             stmt = stmt.where(Grant.kind == kind)
         if subject_type in SubjectType:
@@ -257,7 +261,7 @@ class GrantService:
             ).scalar_one_or_none()
             if user is None:
                 raise NotFound("USER_NOT_FOUND", t("user.notFound"))
-            own = list(await self.session.scalars(select(Grant).where(Grant.user_uuid == uuid)))
+            own = list(await self.session.scalars(_grants().where(Grant.user_uuid == uuid)))
             inherited = []
             if user.dept_uuid is not None:
                 chain = await self.subjects.chain(user.dept_uuid)
@@ -265,19 +269,19 @@ class GrantService:
                 cond = [Grant.dept_uuid == user.dept_uuid]
                 if anc:
                     cond.append(and_(Grant.include_sub.is_(True), Grant.dept_uuid.in_(anc)))
-                inherited = list(await self.session.scalars(select(Grant).where(or_(*cond))))
+                inherited = list(await self.session.scalars(_grants().where(or_(*cond))))
         elif subject_type == SubjectType.DEPT:
             dept = (
                 await self.session.execute(select(Dept).where(Dept.uuid == uuid))
             ).scalar_one_or_none()
             if dept is None:
                 raise NotFound("DEPT_NOT_FOUND", t("dept.notFound"))
-            own = list(await self.session.scalars(select(Grant).where(Grant.dept_uuid == uuid)))
+            own = list(await self.session.scalars(_grants().where(Grant.dept_uuid == uuid)))
             anc = path_uuids(dept.path)[:-1]
             inherited = (
                 list(
                     await self.session.scalars(
-                        select(Grant).where(Grant.include_sub.is_(True), Grant.dept_uuid.in_(anc))
+                        _grants().where(Grant.include_sub.is_(True), Grant.dept_uuid.in_(anc))
                     )
                 )
                 if anc
@@ -492,7 +496,7 @@ class GrantService:
         return {"covered": info["covered"]}
 
     async def role_grants(self, role_uuid: UUID) -> RoleGrantsOut:
-        grants = list(await self.session.scalars(select(Grant).where(Grant.role_uuid == role_uuid)))
+        grants = list(await self.session.scalars(_grants().where(Grant.role_uuid == role_uuid)))
         positions = list(
             await self.session.scalars(
                 select(Position)

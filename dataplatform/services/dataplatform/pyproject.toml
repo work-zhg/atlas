@@ -1,11 +1,12 @@
 [project]
 name = "atlas-dataplatform"
 version = "0.1.0"
-description = "数据平台 —— 每天把业务系统的导出视图搬进分析库、加工成主题表，发布到每个企业自己的发布库。"
+description = "数据平台 —— 每天把业务系统的导出视图搬进分析库、加工成主题表，发布成各企业共用的数据视图。"
 requires-python = ">=3.13"
 
 # ★ 独立应用（c4-model/dataplatform/design-dataplatform.html）：与 atlas 其它服务包互不 import。
-#   业务系统只通过导出视图和清单给数据（atlas-dataexport 是两边共用的约定）；报表平台只经 HTTP 登记连接。
+#   业务系统只通过导出视图和清单给数据（atlas-dataexport 是两边共用的约定）；报表平台、监控告警
+#   直接从分析库读视图，视图目录的格式由 atlas-dataviews 定。
 dependencies = [
   "fastapi>=0.115",
   "uvicorn[standard]>=0.32",
@@ -32,6 +33,10 @@ dependencies = [
   # 起同步 Pod
   "atlas-kube",
   "atlas-dataexport",
+  # 视图目录的格式，和读它的报表平台、监控告警共用
+  "atlas-dataviews",
+  # 把视图登记到用户中心
+  "atlas-ucclient",
 ]
 
 [build-system]

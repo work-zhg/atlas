@@ -2,48 +2,61 @@
   title: 新建群机器人渠道
   p: P0
   kind: 正向
-  goal: 群机器人从消息服务里选，这里没有填地址的地方
-  who: 监控负责人
-  given: 消息服务里有一个地址令牌写错的钉钉群机器人，所属应用是业务告警
+  goal: 群机器人从消息服务里选，只能选自己企业的，这里没有填地址的地方
+  who: 甲管理员
+  given: 甲、乙两家在消息服务里各有一个群机器人，所属应用是监控告警；甲企业的那个地址令牌写错了
   steps:
-    - 新建渠道，类型选「群机器人」: 只列出所属应用是业务告警的群机器人；没有地址、密钥可填
-    - 选那个机器人，保存后点「发送测试」: 写着发送失败和钉钉返回的原因
+    - 新建渠道，类型选「群机器人」: 只列出甲企业的；没有地址、密钥可填
+    - 选好并保存，点「发送测试」: 写着发送失败和钉钉返回的原因
     - 到消息服务给它更换成对的地址，回来再「发送测试」: 提示测试消息已发送，群里收到一条
     - 再打开编辑，只改名称: 能保存，测试还能发出去
   upstream: 消息服务、钉钉
   data:
-    - monitoring.mon_channel 这个渠道: {行数: 1, kind: bot, bot_uuid: 选的那个, url_kms: 空}
+    - monitoring.mon_biz_channel 这个渠道: {行数: 1, kind: bot, bot_uuid: 选的那个}
 - id: CHN-P02
   title: 删除正在用的渠道
   p: P1
-  kind: 反向
-  goal: 有规则在用时删不掉，说清楚是哪几条
-  who: 监控负责人
+  kind: 边界
+  goal: 删之前说清楚几条规则在用；删了以后规则上看得出来，以前的记录还在
+  who: 甲管理员
+  given: 一条启用中的规则只通知这个渠道
   steps:
-    - 删除一个被规则使用的渠道: 说明正在被哪条规则使用
-    - 把规则改成发到别的渠道，只保存草稿再删: 还是删不掉，正在用的版本还指着它
-    - 发布以后再删: 渠道消失，以前的发送记录还在
-    - 看「运维群」: 标着默认，不能编辑和删除
+    - 点「删除」: 写着 1 条规则正在使用该渠道，删除后不再向其发送通知
+    - 确定: 渠道消失；规则列表里标着无可用接收对象
+    - 打开这条规则已有告警的「通知记录」: 以前发的还在
   api:
-    - DELETE /opscenter/api/systems/{system}/proxy/{path}: 409 CHANNEL_IN_USE，之后 204
+    - DELETE /monitoring/v1/channels/{channel_uuid}: 204
   data:
-    - monitoring.mon_channel 这个渠道: {行数: 0}
-    - monitoring.mon_message 这个渠道以前的: {行数: 不变}
+    - monitoring.mon_biz_channel 这个渠道: {行数: 0}
+    - monitoring.mon_biz_message 这个渠道以前的: {行数: 不变}
 - id: CHN-P03
+  title: 平台运维群
+  p: P1
+  kind: 反向
+  goal: 平台企业自带一个，别的企业看不到，谁也改不了
+  who: 平台运维、甲管理员
+  steps:
+    - 平台运维看通知渠道: 有「平台运维群」，写着地址在部署时配置，不能编辑和删除
+    - 甲管理员看通知渠道: 没有「平台运维群」；新建渠道时选不到「邮件」
+  api:
+    - DELETE /monitoring/v1/channels/{channel_uuid} 平台运维群: 409 CHANNEL_FIXED
+  data:
+    - monitoring.mon_biz_channel 平台运维群: {行数: 1, fixed: true}
+- id: CHN-P04
   title: 通知到个人
   p: P1
   round: 3
   hold: 要用真的钉钉组织和应用机器人，会给真人发消息
   kind: 正向
   goal: 选了谁就发给谁，找不到的人说清楚原因
-  who: 监控负责人
-  given: 平台企业里有两个测试用的人，一个手机号和钉钉里一致，一个没填手机号
+  who: 甲管理员
+  given: 甲企业里有两个测试用的人，一个手机号和钉钉里一致，一个没填手机号
   steps:
-    - 新建「个人」渠道，选机器人: 只列出所属应用是业务告警的钉钉应用机器人，没有群机器人
+    - 新建「个人」渠道，选机器人: 只列出钉钉应用机器人，没有群机器人；搜乙企业的人，搜不到
     - 选这两个人并「发送测试」: 有手机号的收到；写着另一个人没有发到和原因
-    - 用它触发一条告警: 发送记录是部分失败，写着谁没收到
-    - 到消息服务删除这个机器人，回来看通知渠道: 写着机器人已删除，编辑时能换一个
+    - 用它触发一条告警: 通知记录是部分失败，写着谁没收到
+    - 到消息服务删除这个机器人，回来看通知渠道: 写着机器人不可用，编辑时能换一个
   upstream: 消息服务、钉钉
   data:
-    - monitoring.mon_channel 这个渠道: {行数: 1, kind: person, bot_uuid: 选的那个}
-    - monitoring.mon_message 这条告警: {行数: 1, status: partial}
+    - monitoring.mon_biz_channel 这个渠道: {行数: 1, kind: person, bot_uuid: 选的那个}
+    - monitoring.mon_biz_message 这条告警: {行数: 1, status: partial}

@@ -9,8 +9,8 @@ import "@atlas/ui/src/theme/tokens.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "业务告警",
-  description: "业务数据超出预期时通知负责人",
+  title: "监控告警",
+  description: "数据、服务超出预期时通知负责人",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

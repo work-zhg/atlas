@@ -12,7 +12,6 @@ from atlas_servicekit import internal_client
 
 from ..errors import Invalid, Unavailable
 from ..i18n import t
-from .model import QueryResult, ResultColumn, Row
 
 __all__ = ["PrometheusClient", "RuleGroup", "Sample"]
 
@@ -52,20 +51,14 @@ class PrometheusClient:
             raise Invalid("PROMQL_REFUSED", t("promql.instantOnly"))
         return [Sample(_labels(r["metric"]), float(r["value"][1])) for r in data["result"]]
 
-    async def table(self, query: str, value: str) -> QueryResult:
+    async def sampled(self, query: str) -> tuple[list[Sample], int]:
         started = time.perf_counter()
         samples = await self.instant(query)
-        elapsed = round((time.perf_counter() - started) * 1000)
-        labels = sorted({name for s in samples for name in s.labels})
-        rows: list[Row] = [
-            {**{n: s.labels.get(n, "") for n in labels}, value: s.value} for s in samples
-        ]
-        columns = [*(ResultColumn(n, False) for n in labels), ResultColumn(value, True)]
-        return QueryResult(columns, rows, elapsed)
+        return samples, round((time.perf_counter() - started) * 1000)
 
     async def matrix(
         self, query: str, *, start: datetime, end: datetime, step_s: int
-    ) -> list[tuple[dict[str, str], list[float]]]:
+    ) -> list[tuple[dict[str, str], list[tuple[float, float]]]]:
         data = await self._get(
             "query_range",
             {
@@ -77,8 +70,17 @@ class PrometheusClient:
             },
         )
         return [
-            (_labels(r["metric"]), [float(at) for at, _ in r["values"]]) for r in data["result"]
+            (_labels(r["metric"]), [(float(at), float(v)) for at, v in r["values"]])
+            for r in data["result"]
         ]
+
+    async def metrics(self) -> dict[str, tuple[str, str]]:
+        data = await self._get("metadata", {})
+        return {
+            str(name): (str(found[0].get("type") or ""), str(found[0].get("help") or ""))
+            for name, found in data.items()
+            if found
+        }
 
     async def rule_groups(self) -> list[RuleGroup]:
         data = await self._get("rules", {})

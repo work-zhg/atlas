@@ -9,9 +9,10 @@ from ..connections import Series
 from ..i18n import t
 from .expr import ExprError
 
-__all__ = ["TIME_FIELD", "PromExpr", "Rollup", "labels_of"]
+__all__ = ["METRIC_TAG", "TIME_FIELD", "PromExpr", "Rollup", "labels_of", "together"]
 
 TIME_FIELD = "__time__"
+METRIC_TAG = "__metric__"
 
 _LABEL = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]*")
 
@@ -46,6 +47,12 @@ class PromExpr:
 
     def display(self, labels: dict[str, str]) -> str:
         return self.promql
+
+
+def together(parts: Iterable[str]) -> str:
+    return "\nor\n".join(
+        f'label_replace({part}, "{METRIC_TAG}", "{i}", "", "")' for i, part in enumerate(parts)
+    )
 
 
 def labels_of(series: Iterable[Series]) -> list[str]:

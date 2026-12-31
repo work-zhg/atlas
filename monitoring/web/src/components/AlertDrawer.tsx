@@ -1,6 +1,6 @@
 "use client";
 
-import type { BizAlertOut, NoticeOut } from "@atlas/api-types/monitoring";
+import type { AlertOut, NoticeOut } from "@atlas/api-types/monitoring";
 import { DataTable, dateTime, ErrorBox, RowActions, usePaging } from "@atlas/ui";
 import { Button, Descriptions, Drawer, Spin } from "antd";
 import { useRouter } from "next/navigation";
@@ -11,13 +11,14 @@ import { api } from "@/lib/api";
 import { useAlert, useAlertTrend, useNotices } from "@/lib/hooks";
 
 import styles from "./biz.module.css";
-import { AlertTag, END, LevelTag, NOTICE, objectOf, OVER, SentTag } from "./tags";
+import { AlertTag, END, LevelTag, NOTICE, SentTag, sourceOf } from "./tags";
 import { TrendChart } from "./TrendChart";
+
+const LOGS = `${process.env.NEXT_PUBLIC_LOGS_UI_BASE ?? "/logquery-ops-ui"}/search`;
 
 export function AlertDrawer({ id, onSilence, onWake, onClose }: { id: string; onSilence: () => void; onWake: () => void; onClose: () => void }) {
   const router = useRouter();
   const { data: alert, error, refetch } = useAlert(id);
-  const hint = alert && !alert.category.manage ? t("common.noEditAccess") : undefined;
   return (
     <Drawer
       open
@@ -27,16 +28,19 @@ export function AlertDrawer({ id, onSilence, onWake, onClose }: { id: string; on
       footer={
         alert && (
           <div className={styles.footer}>
+            {alert.service && (
+              <Button href={`${LOGS}?service=${encodeURIComponent(alert.service)}`} target="_blank" rel="noopener">
+                {t("alert.viewLogs")}
+              </Button>
+            )}
             <Button onClick={() => router.push(`/rules/${alert.rule_uuid}`)}>{t("alert.viewRule")}</Button>
             {alert.state === "firing" && (
-              <Button type="primary" disabled={!!hint} title={hint} onClick={onSilence}>
+              <Button type="primary" onClick={onSilence}>
                 {t("silence.do")}
               </Button>
             )}
             {alert.state === "silenced" && (
-              <Button disabled={!!hint} title={hint} onClick={onWake}>
-                {t("silence.undo")}
-              </Button>
+              <Button onClick={onWake}>{t("silence.undo")}</Button>
             )}
           </div>
         )
@@ -47,7 +51,7 @@ export function AlertDrawer({ id, onSilence, onWake, onClose }: { id: string; on
   );
 }
 
-function Detail({ alert }: { alert: BizAlertOut }) {
+function Detail({ alert }: { alert: AlertOut }) {
   const { silence, ended_at, end_reason } = alert;
   return (
     <>
@@ -55,14 +59,15 @@ function Detail({ alert }: { alert: BizAlertOut }) {
         column={1}
         styles={{ label: { width: 120 } }}
         items={[
-          { key: "object", label: t("alert.object"), children: objectOf(alert) },
+          ...(alert.object ? [{ key: "object", label: t("alert.object"), children: alert.object }] : []),
           { key: "state", label: t("common.status"), children: <AlertTag state={alert.state} /> },
           ...(silence
-            ? [{ key: "silence", label: t("silence.do"), children: t("silence.by", { day: silence.until, who: silence.by, reason: silence.reason }) }]
+            ? [{ key: "silence", label: t("silence.do"), children: silence.reason ? t("silence.by", { day: silence.until, who: silence.by, reason: silence.reason }) : t("silence.byPlain", { day: silence.until, who: silence.by }) }]
             : []),
           { key: "level", label: t("level.title"), children: <LevelTag level={alert.level} /> },
           { key: "value", label: ended_at ? t("alert.lastValue") : t("alert.value"), children: <b>{alert.value}</b> },
-          { key: "condition", label: t("rule.conditions"), children: t("alert.condition", { metric: alert.metric, span: OVER[alert.span], condition: alert.condition }) },
+          { key: "condition", label: t("rule.conditions"), children: alert.condition },
+          { key: "source", label: t("rule.source"), children: sourceOf(alert) },
           { key: "started", label: t("alert.firedAt"), children: dateTime(alert.started_at) },
           ...(ended_at
             ? [
@@ -70,7 +75,7 @@ function Detail({ alert }: { alert: BizAlertOut }) {
                 { key: "why", label: t("alert.endReason"), children: end_reason ? END[end_reason] : "—" },
               ]
             : []),
-          { key: "until", label: t("data.untilLabel"), children: alert.data_date },
+          ...(alert.data_until ? [{ key: "until", label: t("data.untilLabel"), children: dateTime(alert.data_until) }] : []),
         ]}
       />
       {!ended_at && <Trend alert={alert} />}
@@ -80,16 +85,16 @@ function Detail({ alert }: { alert: BizAlertOut }) {
   );
 }
 
-function Trend({ alert }: { alert: BizAlertOut }) {
+function Trend({ alert }: { alert: AlertOut }) {
   const { data, error, isLoadingError, refetch } = useAlertTrend(alert.alert_uuid);
-  if (data && !data.data) return null;
+  if (data && !data.data?.points.length) return null;
   return (
     <>
       <div className={styles.heading}>{t("trend.title")}</div>
       {isLoadingError ? (
         <ErrorBox error={error} onRetry={() => void refetch()} />
       ) : data?.data ? (
-        <TrendChart trend={data.data} name={alert.metric} height={200} />
+        <TrendChart trend={data.data} engine={alert.engine} height={200} />
       ) : (
         <Spin style={{ display: "block", margin: "60px 0" }} />
       )}
@@ -97,11 +102,10 @@ function Trend({ alert }: { alert: BizAlertOut }) {
   );
 }
 
-function Notices({ alert }: { alert: BizAlertOut }) {
+function Notices({ alert }: { alert: AlertOut }) {
   const act = useAct();
   const paging = usePaging();
   const { data, error, isLoading, refetch } = useNotices(alert.alert_uuid, paging.page);
-  const hint = alert.category.manage ? undefined : t("common.noEditAccess");
   return (
     <DataTable<NoticeOut>
       inset
@@ -128,8 +132,6 @@ function Notices({ alert }: { alert: BizAlertOut }) {
                     key: "resend",
                     label: t("notice.resend"),
                     primary: true,
-                    disabled: !!hint,
-                    hint,
                     onClick: () => void act(() => api.post(`/notices/${n.notice_uuid}/resend`), t("notice.resent")),
                   },
                 ]}

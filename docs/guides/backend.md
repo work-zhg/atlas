@@ -15,6 +15,7 @@
 | 编号、当前时间、错误基类、游标分页、多语言的文字 | [atlas_base](../../infra-platform/libs/base/) |
 | 连库、日志、指标、错误响应、调内部服务 | [atlas_servicekit](../../infra-platform/libs/servicekit/) |
 | 按企业隔离数据 | [atlas_tenancy](../../infra-platform/libs/tenancy/) |
+| 执行人写的 SQL，只查得到本企业的数据视图 | [atlas_dataviews](../../infra-platform/libs/dataviews/) |
 | 问用户中心：授权快照、人和部门、数据权限 | [atlas_ucclient](../../infra-platform/libs/ucclient/) |
 | 系统参数 | [atlas_appconfig](../../infra-platform/libs/appconfig/) |
 | 定时任务 | [atlas_jobs](../../infra-platform/libs/jobs/) |

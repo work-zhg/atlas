@@ -15,7 +15,7 @@
 # 日志的格式：json 一件事一行，给采集器收；text 给人看；auto 输出到终端用 text，否则用 json
 # log_format: "auto"
 
-# 元数据库：目录、批次、运行、发布记录、企业发布库的登记
+# 元数据库：目录、批次、运行、发布记录、视图登记到了哪几家
 # 【必填】
 database_url: "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_dataplatform"
 
@@ -35,8 +35,8 @@ database_url: "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_dataplatfor
 # 运营接口（/ops/v1）的签名密钥，和运营中心里登记本服务时的一致。空 = 没启用（一律 403）
 # ops_api_key:
 
-# 往报表平台登记连接的签名密钥：只能登记、撤销，和运营接口的不是同一把
-# reader_key:
+# 报表平台读数据视图的只读账号的密码，报表平台那边配同一个。空 = 不建这个账号
+# report_reader_password:
 
-# 往监控告警登记告警账号、推指标目录的签名密钥，和上面那把不是同一把
-# alert_key:
+# 监控告警读数据视图的只读账号的密码，监控告警那边配同一个。空 = 不建这个账号
+# alert_reader_password:

@@ -1,11 +1,11 @@
 [project]
 name = "atlas-report"
 version = "0.1.0"
-description = "报表平台 —— 从企业添加的分析库只读取数；数据集管口径和谁能看，图表、看板只存结构化定义。"
+description = "报表平台 —— 从数据视图、企业自己的库、监控指标只读取数；数据集管口径和谁能看，图表、看板只存结构化定义。"
 requires-python = ">=3.13"
 
-# ★ 独立应用（c4-model/report/design-report.html）：不认识数据平台，也不认识 Atlas；
-#   与 atlas 其它服务包互不 import（根 pyproject 的 import-linter 守着）。
+# ★ 独立应用（c4-model/report/design-report.html）：不 import 数据平台和 atlas 其它服务包
+#   （根 pyproject 的 import-linter 守着），数据视图经 atlas_dataviews 查。
 dependencies = [
   "fastapi>=0.115",
   "uvicorn[standard]>=0.32",
@@ -14,8 +14,12 @@ dependencies = [
   "alembic>=1.14",
   "pydantic-settings>=2.6",
   "httpx>=0.27",
-  # 分析库：PostgreSQL 用 asyncpg，Doris 走 MySQL 协议
+  # 企业自己的库：PostgreSQL 用 asyncpg，Doris、StarRocks 走 MySQL 协议
   "aiomysql>=0.2",
+  # 自有数据源的 SQL 执行前先解析：只放行一条 SELECT
+  "sqlglot>=26",
+  # 数据视图：查权限、检查 SQL、加企业条件（agent-platform/doc/design/data-views-design.html）
+  "atlas-dataviews",
   # 导出数据：每张图一个工作表
   "openpyxl>=3.1",
   # 多租户（c4-model/opscenter/design-tenant-isolation.html）：按企业自动过滤、运营接口
@@ -24,13 +28,13 @@ dependencies = [
   "atlas-lifecycle",
   "atlas-tenancy",
   "atlas-opsapi",
-  # 系统参数（行数上限、超时……）、定时任务（表结构核对）
+  # 系统参数（行数上限、超时……）、定时任务（内置看板）
   "atlas-appconfig",
   "atlas-jobs",
-  # 分析库的密码只以 KMS 密文存库
+  # 数据源的密码只以 KMS 密文存库
   "atlas-kmsclient",
   "atlas-netguard",
-  # 取数结果缓存、查询合并、每个分析库的同时查询槽位
+  # 取数结果缓存、查询合并、每个数据源的同时查询槽位
   "atlas-redis",
   "atlas-ucclient",
 ]
