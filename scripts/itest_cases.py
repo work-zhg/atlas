@@ -76,6 +76,7 @@ class Case(Strict):
 
 
 class Flow(Case):
+    smoke: bool = False
     kind: Literal["正向", "反向", "异常", "边界"]
     who: str
     steps: Annotated[list[Pair], Len(1)]
@@ -215,6 +216,8 @@ def _readable(label: str, error: ValidationError) -> Iterator[str]:
 def case_problems(case: Case, product: Product, known: Facts) -> Iterator[str]:
     if (case.round == 3) != bool(case.hold):
         yield "round: 3 要写 hold 说明为什么单独确认，别的不写"
+    if isinstance(case, Flow) and case.smoke and (case.p != "P0" or case.round != 1):
+        yield "smoke: true 只能写在 P0、本轮就跑的用例上"
     if isinstance(case, Flow) and not any(p in case.who for p in product.people):
         yield f"who 里没有 product.yaml 登记的人：{case.who}"
     text = "\n".join(_texts(case.model_dump()))
@@ -330,9 +333,9 @@ main{padding:18px 14px 60px}.wide table{min-width:560px}}
 """
 
 _SCRIPT = """
-const pick={kind:'',p:'',round:'',module:'',q:''};
+const pick={kind:'',p:'',smoke:'',round:'',module:'',q:''};
 const all=[...document.querySelectorAll('details.case')];
-function show(){let n=0;for(const c of all){const on=['kind','p','round','module'].every(
+function show(){let n=0;for(const c of all){const on=['kind','p','smoke','round','module'].every(
 k=>!pick[k]||c.dataset[k]===pick[k])&&(!pick.q||c.textContent.toLowerCase().includes(pick.q));
 c.hidden=!on;n+=on}
 for(const s of document.querySelectorAll('section.group'))
@@ -421,14 +424,20 @@ def _case(case: Case, kind: str, module: Module) -> str:
     parts.append(f"<h4>数据验证</h4>{_data(case.data)}")
     kinds = f'<span class="tag">{case.kind}</span>' if isinstance(case, Flow) else ""
     later = f'<span class="tag">{ROUNDS[case.round]}</span>' if case.round != 1 else ""
+    smoke = '<span class="tag">冒烟</span>' if _smoke(case) else ""
     return (
         f'<details class="case" id="{case.id}" data-kind="{kind}" data-p="{case.p}"'
-        f' data-round="{case.round}" data-module="{module.code}"><summary>'
+        f' data-round="{case.round}" data-module="{module.code}"'
+        f' data-smoke="{"1" if _smoke(case) else ""}"><summary>'
         f'<span class="id">{case.id}</span><b>{_t(case.title)}</b>'
         f'<span class="tag {case.p}">{case.p}</span>'
-        f'<span class="tag {letter}">{KINDS[kind][1]}</span>{kinds}{later}</summary>'
+        f'<span class="tag {letter}">{KINDS[kind][1]}</span>{smoke}{kinds}{later}</summary>'
         f'<div class="in">{"".join(parts)}</div></details>'
     )
+
+
+def _smoke(case: Case) -> bool:
+    return isinstance(case, Flow) and case.smoke
 
 
 def render(suite: Suite) -> str:
@@ -439,7 +448,11 @@ def render(suite: Suite) -> str:
         cases = [case for kind in KINDS for case in found[kind]]
         counts = Counter({kind: len(items) for kind, items in found.items()})
         counts |= Counter(f"round{case.round}" for case in cases)
-        counts |= Counter(p0=sum(case.p == "P0" for case in cases), all=len(cases))
+        counts |= Counter(
+            p0=sum(case.p == "P0" for case in cases),
+            smoke=sum(map(_smoke, cases)),
+            all=len(cases),
+        )
         total += counts
         rows.append([f"<b>{module.code}</b>", _t(module.name), _t(module.scope), *_counts(counts)])
         body = "".join(_case(case, kind, module) for kind in KINDS for case in found[kind])
@@ -452,9 +465,10 @@ def render(suite: Suite) -> str:
     picks = [
         _picks("kind", {"": "全部", **{kind: name for kind, (_, name) in KINDS.items()}}),
         _picks("p", {"": "全部级别", "P0": "P0", "P1": "P1", "P2": "P2"}),
+        _picks("smoke", {"": "不限", "1": "只看冒烟"}),
         _picks("round", {"": "全部批次", **{str(k): v for k, v in ROUNDS.items()}}),
     ]
-    head = ["模块", "名称", "范围", "页面", "接口", "压测", "P0", "本轮", "合计"]
+    head = ["模块", "名称", "范围", "页面", "接口", "压测", "P0", "冒烟", "本轮", "合计"]
     title = f"{_t(product.name)}测试用例"
     elsewhere = (
         f"<h2>不在这里测的</h2>{_table(['内容', '在哪里测'], _pairs(product.elsewhere))}"
@@ -480,7 +494,7 @@ def render(suite: Suite) -> str:
 
 
 def _counts(counts: Counter[str]) -> list[str]:
-    return [str(counts[k] or "—") for k in ("page", "api", "load", "p0", "round1", "all")]
+    return [str(counts[k] or "—") for k in ("page", "api", "load", "p0", "smoke", "round1", "all")]
 
 
 def _picks(name: str, options: Mapping[str, str]) -> str:

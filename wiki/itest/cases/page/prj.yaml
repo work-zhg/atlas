@@ -1,6 +1,7 @@
 - id: PRJ-P01
   title: 新建项目
   p: P0
+  smoke: true
   kind: 正向
   goal: 填名称就能建好，仓库、首页、Owner 都到位
   who: 甲作者

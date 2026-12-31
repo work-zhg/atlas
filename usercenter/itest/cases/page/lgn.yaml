@@ -1,6 +1,7 @@
 - id: LGN-P01
   title: 新员工第一次登录
   p: P0
+  smoke: true
   kind: 正向
   goal: 临时密码只能用来改密码，改完才能进系统
   who: 甲管理员建人，甲成员一登录

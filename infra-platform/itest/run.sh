@@ -30,7 +30,7 @@ case "${1:-}" in
       *) export ITEST_COMPANY="$1"; shift ;;
     esac
     cd "$root/$product/itest/tests"
-    exec "$venv/bin/python" -m pytest "$@"
+    exec "$venv/bin/python" -m pytest --import-mode=importlib "$@"
     ;;
   *) echo "$usage" >&2; exit 2 ;;
 esac

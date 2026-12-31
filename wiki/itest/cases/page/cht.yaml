@@ -1,6 +1,7 @@
 - id: CHT-P01
   title: 引用一个文件并修改
   p: P0
+  smoke: true
   kind: 正向
   goal: 从 Wiki 页面到对话，改完、推送、能查看改动，整条链路是通的
   who: 甲编辑

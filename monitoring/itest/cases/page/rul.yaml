@@ -1,6 +1,7 @@
 - id: RUL-P01
   title: 本月费用超过上限，通知到自己的群
   p: P0
+  smoke: true
   kind: 正向
   goal: 从写查询到群里收到消息整条是通的，数和报表平台一致
   who: 甲财务

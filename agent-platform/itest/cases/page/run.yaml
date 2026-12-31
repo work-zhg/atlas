@@ -1,6 +1,7 @@
 - id: RUN-P01
   title: 一问一答
   p: P0
+  smoke: true
   kind: 正向
   goal: 从发送到回答的整条链路是通的，用量记得准
   who: 甲成员一

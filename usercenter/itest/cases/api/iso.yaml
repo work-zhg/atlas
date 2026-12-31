@@ -1,6 +1,7 @@
 - id: ISO-A01
   title: 用别的企业的编号访问
   p: P0
+  smoke: true
   kind: 反向
   goal: 知道编号也读不到、改不了别的企业的人和授权
   who: 乙管理员，东西都是甲企业的

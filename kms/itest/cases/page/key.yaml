@@ -1,6 +1,7 @@
 - id: KEY-P01
   title: 新建一把密钥，应用马上能用
   p: P0
+  smoke: true
   kind: 正向
   goal: 填编码、用途和授权应用就能用，不用改 KMS 的代码
   who: 平台管理员

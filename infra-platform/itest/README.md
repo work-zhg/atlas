@@ -42,8 +42,10 @@
 infra-platform/itest/run.sh test usercenter jia page               # 一个产品的全部页面用例
 infra-platform/itest/run.sh test agent-platform agent page -k run_p01 -s
 infra-platform/itest/run.sh test opscenter page                    # 用平台管理员跑，不用标签
+infra-platform/itest/run.sh test report jia --smoke                 # 部署后先跑：只跑冒烟用例，页面和接口都有
 ```
 
+- `--smoke` 跑完会列出标了冒烟、但没有跑到的用例。列出来的不算过：要么测试代码还没写，要么这次只选了页面或接口。
 - 截图和失败原因在 `<work_dir>/report/<产品>/`，文件名以用例编号开头。每条都要看截图，不能只看通过没有。
 - **用英文再跑一遍**：前面加 `ITEST_LANGUAGE=en-US`，同一批页面用例照跑，不用改：
 

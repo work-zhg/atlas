@@ -20,6 +20,7 @@
 - id: SBX-P02
   title: 执行命令
   p: P0
+  smoke: true
   kind: 正向
   goal: 成功、失败、报错输出都如实交给模型
   who: 甲成员一

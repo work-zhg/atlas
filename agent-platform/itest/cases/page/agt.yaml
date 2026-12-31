@@ -1,6 +1,7 @@
 - id: AGT-P01
   title: 创建、试聊、发布
   p: P0
+  smoke: true
   kind: 正向
   goal: 从空白到能给别人用的完整过程
   who: 甲构建者

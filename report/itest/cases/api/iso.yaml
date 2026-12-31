@@ -28,6 +28,7 @@
 - id: ISO-A03
   title: 别的企业的看板、数据集和数据源
   p: P0
+  smoke: true
   kind: 反向
   goal: 知道编号也拿不到
   who: 乙管理员

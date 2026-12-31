@@ -1,6 +1,7 @@
 - id: APR-P01
   title: 批准后执行
   p: P0
+  smoke: true
   kind: 正向
   goal: 批准之前什么都没做，批准之后只做一次
   who: 甲成员一

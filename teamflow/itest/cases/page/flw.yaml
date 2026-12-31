@@ -1,6 +1,7 @@
 - id: FLW-P01
   title: 从发起到完成
   p: P0
+  smoke: true
   kind: 正向
   goal: 一条流程从头走到尾，每一步轮到谁、交了什么都对
   who: 甲产品、甲开发

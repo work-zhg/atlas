@@ -1,6 +1,7 @@
 - id: INS-P01
   title: 接入一台 Gitea
   p: P0
+  smoke: true
   kind: 正向
   goal: 先测试再接入，令牌权限不够当场说出来
   who: 甲管理员

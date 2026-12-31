@@ -1,6 +1,7 @@
 - id: SCH-P01
   title: 到点自动运行，有结果就通知
   p: P0
+  smoke: true
   kind: 正向
   goal: 人不在也会按时运行，结果送到人手里，点通知能看到过程
   who: 甲成员一

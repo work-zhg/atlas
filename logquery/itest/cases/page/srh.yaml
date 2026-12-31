@@ -1,6 +1,7 @@
 - id: SRH-P01
   title: 用请求 ID 查一次对话经过的每个服务
   p: P0
+  smoke: true
   kind: 正向
   goal: 贴一个编号，就能看完这次请求从头到尾
   who: 甲成员一产生，平台值班员查

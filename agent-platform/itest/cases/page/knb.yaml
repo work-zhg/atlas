@@ -1,6 +1,7 @@
 - id: KNB-P01
   title: 从上传到能查到
   p: P0
+  smoke: true
   kind: 正向
   goal: 一份文档传上去，能按内容查出来，并指到正确的章节
   who: 甲构建者
@@ -33,6 +34,7 @@
 - id: KNB-P03
   title: 智能体查知识库
   p: P0
+  smoke: true
   kind: 正向
   goal: 智能体拿到的是原文，用户能看到出处
   who: 甲成员一

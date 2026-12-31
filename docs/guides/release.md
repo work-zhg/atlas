@@ -24,7 +24,7 @@
 2. **在本机检查，过了就构建镜像**：`make images`（[release_images.py](../../scripts/release_images.py)），约 4 分钟，要开着 Docker 和本机的数据库。它把 `main` 上最新的提交取到单独的目录里查，和你工作区里没提交的改动无关；单元测试只跑受影响的，和这台机器上一次通过的提交比。都过了才让 GitHub 构建镜像：只构建内容变了的服务和页面，扫漏洞、签名、放进镜像仓库（[images.yml](../../.github/workflows/images.yml)，清单 [deploy/images.yaml](../../deploy/images.yaml)），约 4 分钟。
 3. **看要更新什么**：`deploy/server/deploy.sh plan`。
 4. **部署**：`deploy/server/deploy.sh app`。只更新变了的，迁移也在里面；没起来的自动退回上一版。
-5. **验证**：`make smoke`（会真实调用模型），再把这次改的功能实际走一遍。
+5. **验证**：先 `make smoke`（会真实调用模型）和各产品的冒烟用例，过了再跑这次改到的产品的全部页面用例和接口用例。怎么跑见 [infra-platform/itest/README.md](../../infra-platform/itest/README.md)，哪些算冒烟见 [integration-test.md](integration-test.md) 的「冒烟用例」。
 6. 部署中发现问题，修好先进 `main`，再部署一次。
 
 全部页面由一个 Nginx 发（`pages`，一个 Pod、一个容器）：改了哪个页面都是 `deploy.sh app pages`，退回也是一起退。站点仍然各自构建，没变的不重新构建；服务器只下载变了的那几份文件。

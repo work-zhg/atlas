@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from playwright.sync_api import Browser, BrowserContext, Page, expect, sync_playwright
 
 from .api import Api
@@ -20,9 +21,45 @@ from .desk import Desk
 from .language import LANGUAGE
 from .load import Server, Stats, keep
 
+UNWRITTEN = pytest.StashKey[list[str]]()
 VIEWPORT = {"width": 1440, "height": 900}
 
 expect.set_options(timeout=10_000)
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption("--smoke", action="store_true", help="只跑冒烟用例")
+
+
+def smoke_ids(config: pytest.Config) -> set[str]:
+    return {
+        case["id"]
+        for path in config.rootpath.parent.glob("cases/*/*.yaml")
+        for case in yaml.safe_load(path.read_text(encoding="utf-8"))
+        if case.get("smoke")
+    }
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if not config.getoption("--smoke"):
+        return
+    wanted, written, left = smoke_ids(config), set(), []
+    for item in items:
+        marker = item.get_closest_marker("case")
+        if marker and marker.args[0] in wanted:
+            written.add(marker.args[0])
+        else:
+            left.append(item)
+    config.hook.pytest_deselected(items=left)
+    items[:] = [item for item in items if item not in left]
+    config.stash[UNWRITTEN] = sorted(wanted - written)
+
+
+def pytest_terminal_summary(
+    terminalreporter: pytest.TerminalReporter, config: pytest.Config
+) -> None:
+    if missing := config.stash.get(UNWRITTEN, []):
+        terminalreporter.write_line(f"冒烟用例里没有跑到的：{'、'.join(missing)}", yellow=True)
 
 
 @dataclass

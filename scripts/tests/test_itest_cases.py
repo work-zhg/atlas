@@ -58,6 +58,8 @@ def test_a_case_that_matches_the_code_passes() -> None:
     [
         ({"who": "路人"}, "who 里没有 product.yaml 登记的人：路人"),
         ({"round": 3}, "round: 3 要写 hold 说明为什么单独确认，别的不写"),
+        ({"smoke": True, "p": "P1"}, "smoke: true 只能写在 P0、本轮就跑的用例上"),
+        ({"smoke": True, "round": 2}, "smoke: true 只能写在 P0、本轮就跑的用例上"),
         ({"hold": "会影响别人"}, "round: 3 要写 hold 说明为什么单独确认，别的不写"),
         ({"steps": [{"GET /shop/v1/carts": 200}]}, "shop 没有这个接口：/v1/carts"),
         (

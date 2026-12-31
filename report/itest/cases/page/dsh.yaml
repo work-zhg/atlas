@@ -1,6 +1,7 @@
 - id: DSH-P01
   title: 从空白做一张看板并发布
   p: P0
+  smoke: true
   kind: 正向
   goal: 不找管理员，自己就能做出别人能看的看板
   who: 甲分析员

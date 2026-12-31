@@ -45,6 +45,15 @@
 
 服务底座 `atlas_servicekit`（每个后端服务都用）的原理见 [design-service-foundation.html](c4-model/infra-platform/design-service-foundation.html)。
 
+## 写功能的顺序
+
+**画 C4 → 写代码 → 单元测试 → 页面用例和接口用例。** 前一步做完再做下一步：
+
+1. 方案评审通过以后，先画 C4 图，没做的标成「还没有实现」；写完代码去掉标记。
+2. 写完代码就补单元测试并跑过，再写页面用例、接口用例和它们的测试代码。
+3. 页面用例和接口用例在**部署以后**跑，用来验证这次部署。先跑冒烟用例，过了再跑这次改到的产品的全部用例。
+4. 冒烟用例只挑核心流程，在用例里标 `smoke: true`，见 [integration-test.md](docs/guides/integration-test.md) 的「冒烟用例」。
+
 ## 红线
 
 1. **没让提交、推送、部署，就不做。** 部署一律先合并到 `main`，不在特性分支上部署。

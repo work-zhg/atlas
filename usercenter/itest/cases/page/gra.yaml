@@ -1,6 +1,7 @@
 - id: GRA-P01
   title: 给一个人授角色
   p: P0
+  smoke: true
   kind: 正向
   goal: 授完以后，对方在那个应用里马上看得到该有的功能
   who: 甲管理员授权，甲成员一使用

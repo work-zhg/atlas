@@ -1,6 +1,7 @@
 - id: ACC-A01
   title: 别的企业拿不到
   p: P0
+  smoke: true
   kind: 反向
   goal: 知道编号也没有用，看不出项目存在
   who: 乙作者
