@@ -546,7 +546,7 @@
       <text x="666" y="186">可再生的工具：read_file、search、execute、</text>
       <text x="666" y="206">knowledge_search、search_memory</text>
       <text x="666" y="232">保留最近 5 条；最后一批从不清（模型马上要读）</text>
-      <text x="666" y="258">tool_search 不清：清了，延迟加载的工具就「消失」了</text>
+      <text x="666" y="258">tool_search 不清：里面有刚加载的技能怎么用</text>
       <path class="e-hot" d="M925 286 V304" marker-end="url(#pr-h)"/>
       <rect class="node" x="650" y="306" width="550" height="84" rx="4"/>
       <text class="t-mono" x="666" y="332">[旧的工具结果已清除以节省上下文；</text>
@@ -563,7 +563,7 @@
       <li><span class="n">2</span>全文写进本会话在工作区里的隐藏目录 <code>.atlas/{会话}/</code>，消息里换成头尾各 5 行的预览和路径。模型先看预览判断要不要读全文，要读就用 <code>read_file</code> 分页读回来。<code>read_file</code> 自带分页，写类工具的结果本来就短，这两类不外置。</li>
       <li><span class="n">3</span>没勾文件工具（模型读不回来），或者写失败：只能截断，留头 70%、尾 30%，并说明全文没有保存。用户的原话例外：写不进去就原样交给模型，不截断。</li>
       <li><span class="n">4</span>清理的时机：占用到了清理档；或者距上次回复已经超过提示词缓存的有效期，这时缓存反正已经失效，本段第一次调模型前顺手清一次。</li>
-      <li><span class="n">5</span>只清可再生的工具，也就是同样的调用能把结果再拿回来的那些；最近 5 条和最后一批从不清。<code>tool_search</code> 不清：已加载的延迟工具是从它的结果里推出来的。清掉的结果按 id 原地换成一句占位，不改消息顺序。</li>
+      <li><span class="n">5</span>只清可再生的工具，也就是同样的调用能把结果再拿回来的那些；最近 5 条和最后一批从不清。<code>tool_search</code> 不清：这一轮刚加载的技能怎么用写在它的结果里，下一轮才排进系统提示词。清掉的结果按 id 原地换成一句占位，不改消息顺序。</li>
     </ol>
 
     <h3>图 5　失败恢复与熔断：各只试一次</h3>

@@ -369,14 +369,15 @@ async def test_revoked_and_disabled_rules(fake_skills: FakeSkillDirectory) -> No
     assert out.skills[0].version == 1
 
 
-async def test_missing_skill_and_budget(fake_skills: FakeSkillDirectory) -> None:
-    fake_skills.add("long", 1, description="长" * 300)
+async def test_missing_skill_and_too_many_skills(fake_skills: FakeSkillDirectory) -> None:
+    for name in ("a1", "b1", "c1"):
+        fake_skills.add(name, 1)
     with pytest.raises(InvalidReference):
         await _pin(_spec(skills=[{"slug": "nope", "version": 1}]), settings=_settings(), redis=None)
     with pytest.raises(InvalidReference, match="超过上限"):
         await _pin(
-            _spec(skills=[{"slug": "long", "version": 1}]),
-            settings=_settings(skill_index_budget_chars=100),
+            _spec(skills=[{"slug": n, "version": 1} for n in ("a1", "b1", "c1")]),
+            settings=_settings(fixed_skills_max=2),
             redis=None,
         )
 

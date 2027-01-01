@@ -13,6 +13,7 @@ from atlas_engine.contracts.spec import AgentSpec
 if TYPE_CHECKING:
     from atlas_engine.contracts.events import TraceEvent
 
+    from ..capability import SegmentPool
     from ..db.models import Thread
     from ..providers.knowledge import TurnKnowledge
     from .run_models import RunModels
@@ -46,6 +47,8 @@ class Segment:
     compaction_failures: int = 0
     models: RunModels | None = None
     knowledge: TurnKnowledge | None = None
+    loaded: dict[str, Any] | None = None
+    pool: SegmentPool | None = None
     locale: str = SOURCE_LOCALE
     timezone: str | None = None
 
@@ -57,4 +60,5 @@ class Segment:
 def attached_services(segment: Segment, by_skill: Mapping[str, str]) -> tuple[str, ...]:
     own = segment.thread.platform_services or ()
     brought = (by_skill[ref.slug] for ref in segment.spec.skills if ref.slug in by_skill)
-    return tuple(dict.fromkeys((*own, *brought)))
+    selectable = segment.pool.services if segment.pool is not None else ()
+    return tuple(dict.fromkeys((*own, *brought, *selectable)))

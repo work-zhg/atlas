@@ -308,12 +308,22 @@ class AgentSpecIn(BaseModel):
     sandbox: SandboxSpecIn = Field(default_factory=SandboxSpecIn)
     browser: bool = False
     inspect_screenshot: bool = True
+    auto_select: bool | None = Field(
+        default=None,
+        description="自动选用其他有权用的技能和工具；"
+        "空 = 按访问资料的身份：使用者的身份开，智能体自己的身份关",
+    )
     suggested_questions: SuggestedQuestions = Field(default_factory=list)
 
     @property
     def uses_device(self) -> bool:
         clis = [self.cli, *(s.cli for s in self.subagents)]
         return any(c is not None and c.placement == "device" for c in clis)
+
+    def selects_automatically(self, auth_subject: str) -> bool:
+        if self.kind != "native":
+            return False
+        return auth_subject == "user" if self.auto_select is None else self.auto_select
 
     def to_engine(self, *, slug: str, name: str) -> AgentSpec:
         return AgentSpec(

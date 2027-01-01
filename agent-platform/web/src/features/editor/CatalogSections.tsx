@@ -34,6 +34,61 @@ function Section({
   );
 }
 
+function Usage({ label, used, limit }: { label: string; used: number; limit: number | undefined }) {
+  if (limit == null) return null;
+  const over = used > limit;
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10, fontSize: 12 }}>
+      <span style={{ color: "var(--fg-2)", flex: "none" }}>{label}</span>
+      <Progress
+        style={{ flex: 1, margin: 0 }}
+        percent={Math.min(100, Math.round((used / limit) * 100))}
+        status={over ? "exception" : "normal"}
+        showInfo={false}
+        size="small"
+      />
+      <span style={{ fontFamily: "var(--mono)", color: over ? "var(--danger)" : "var(--fg-2)" }}>
+        {used.toLocaleString("en-US")} / {limit.toLocaleString("en-US")}
+      </span>
+    </div>
+  );
+}
+
+const NEARLY_FULL = 0.8;
+
+function ToolsUsage({ picked, brought }: { picked: ToolInfo[]; brought: SkillBrought }) {
+  const limits = useSpecLimits().data;
+  const count = picked.length + brought.tools;
+  const tokens = picked.reduce((n, one) => n + (one.tokens ?? 0), brought.tokens);
+  if (!limits || count === 0) return null;
+  return (
+    <>
+      <Usage
+        label={brought.tools ? t("mcp.pickedWithSkills", { count: brought.tools }) : t("mcp.picked")}
+        used={count}
+        limit={limits.fixed_tools_max}
+      />
+      {tokens > limits.fixed_tokens_max * NEARLY_FULL && (
+        <Usage label={t("mcp.definitionLength")} used={tokens} limit={limits.fixed_tokens_max} />
+      )}
+    </>
+  );
+}
+
+export interface SkillBrought {
+  tools: number;
+  tokens: number;
+}
+
+export function broughtBy(skills: SkillRefIn[], catalog: SkillListOut | undefined): SkillBrought {
+  const chosen = new Set(skills.map((s) => s.slug));
+  const items = (catalog?.data ?? []).filter((s) => chosen.has(s.slug));
+  return {
+    tools: items.reduce((n, s) => n + s.tools, 0),
+    tokens: items.reduce((n, s) => n + s.tool_tokens, 0),
+  };
+}
+
 const VERSION_STATUS: Record<string, { label: string; color: string }> = {
   published: { label: t("skill.published"), color: "success" },
   disabled: { label: t("common.disabled"), color: "default" },
@@ -68,9 +123,8 @@ export function SkillsSection({
     setManual("");
   }
 
-  const used = skills.reduce((n, s) => n + (bySlug.get(s.slug)?.description?.length ?? 0), 0);
-  const budget = useSpecLimits().data?.skill_index_budget_chars;
-  const over = budget != null && used > budget;
+  const most = useSpecLimits().data?.fixed_skills_max;
+  const full = most != null && skills.length >= most;
 
   return (
     <Section id="e-skills" title={t("common.skill")} desc={t("studio.skillsHint")} bare={bare}>
@@ -94,6 +148,7 @@ export function SkillsSection({
             <div style={{ flex: 1, minWidth: 0 }}>
               <span className={styles.toolName}>{ref.slug}</span>
               {item?.has_scripts && <Tag style={{ marginLeft: 6 }}>{t("skill.hasScripts")}</Tag>}
+              {Boolean(item?.tools) && <Tag style={{ marginLeft: 6 }}>{t("skill.bringsTools", { count: item!.tools })}</Tag>}
               {st && current?.status !== "published" && (
                 <Tag color={st.color} style={{ marginLeft: 6 }}>
                   {st.label}
@@ -148,7 +203,8 @@ export function SkillsSection({
         (configured ? (
           <Select
             style={{ width: "100%", marginTop: 8 }}
-            placeholder={t("skill.add")}
+            placeholder={full ? t("skill.full", { max: most }) : t("skill.add")}
+            disabled={full}
             value={null}
             showSearch
             optionFilterProp="label"
@@ -170,21 +226,7 @@ export function SkillsSection({
           </Space.Compact>
         ))}
 
-      {configured && skills.length > 0 && budget != null && (
-        <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10, fontSize: 12 }}>
-          <span style={{ color: "var(--fg-2)", flex: "none" }}>{t("skill.descriptionBudget")}</span>
-          <Progress
-            style={{ flex: 1, margin: 0 }}
-            percent={Math.min(100, Math.round((used / budget) * 100))}
-            status={over ? "exception" : "normal"}
-            showInfo={false}
-            size="small"
-          />
-          <span style={{ fontFamily: "var(--mono)", color: over ? "var(--danger)" : "var(--fg-2)" }}>
-            {used} / {budget}
-          </span>
-        </div>
-      )}
+      {skills.length > 0 && <Usage label={t("skill.picked")} used={skills.length} limit={most} />}
     </Section>
   );
 }
@@ -233,6 +275,7 @@ export function McpToolsSection({
   subject,
   servers,
   picked,
+  brought,
   digests,
   policy,
   readOnly,
@@ -241,6 +284,7 @@ export function McpToolsSection({
   bare,
 }: {
   bare?: boolean;
+  brought: SkillBrought;
   tools: ToolInfo[];
   subject?: McpSubjectInfo | null;
   servers: McpServerSummary[];
@@ -338,8 +382,9 @@ export function McpToolsSection({
           </div>
         );
       })}
+      <ToolsUsage picked={tools.filter((one) => picked.includes(one.name))} brought={brought} />
       {groups.length > 0 && (
-        <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--fg-2)" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, fontSize: 12, color: "var(--fg-2)" }}>
           {t("mcp.whenChanged")}
           <Select
             size="small"

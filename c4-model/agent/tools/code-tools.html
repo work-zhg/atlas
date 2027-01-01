@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - 工具接入 - 领域总览",
-  "description": "工具接入的三个领域和两个组合入口，每个只画对外入口和关键元素；外部服务和领域内部见各自的 code-tools-*.html。",
+  "description": "工具接入的四个领域和两个组合入口，每个只画对外入口和关键元素；外部服务和领域内部见各自的 code-tools-*.html。",
   "component": "工具接入",
   "package": "工具接入（领域总览）",
-  "overview": "工具接入把三种外部能力接到运行时：经 MCP 网关的外部工具、智能体绑定的知识库、技能应用发布的技能。原生智能体每段装配时经 ToolCatalog 一次拿到 MCP 工具和知识库的两个工具（knowledge_list、knowledge_search），知识集目录写进系统提示词；CLI 智能体开会话时经 CliToolHandoff 拿到要下发的 MCP 服务；技能由 SkillResolver 决定这一次用哪些。智能体管理在编辑器和保存时也问这里，能选的和运行时能用的出自同一个来源。\n\n它不决定问不问人（原生运行时按工具的只读注解判）、不登记智能体的 Key（智能体管理）、不拷贝技能包（会话管理）。图上每个元素第一行写着它属于哪个领域。",
+  "overview": "工具接入把三种外部能力接到运行时：经 MCP 网关的外部工具、智能体绑定的知识库、技能应用发布的技能。原生智能体每段装配时经 ToolCatalog 一次拿到 MCP 工具和知识库的两个工具（knowledge_list、knowledge_search），知识集目录写进系统提示词；CLI 智能体开会话时经 CliToolHandoff 拿到要下发的 MCP 服务；技能由 SkillResolver 决定这一次用哪些。作者没有选、但智能体有权用的技能和工具，由自动选用领域按用户的问题挑出来。智能体管理在编辑器和保存时也问这里，能选的和运行时能用的出自同一个来源。\n\n它不决定问不问人（原生运行时按工具的只读注解判）、不登记智能体的 Key（智能体管理）、不拷贝技能包（会话管理）。图上每个元素第一行写着它属于哪个领域。",
   "elements": [
     {
       "id": "catalog",
@@ -297,6 +297,24 @@
         2.8,
         6.2
       ]
+    },
+    {
+      "id": "select",
+      "kind": "class",
+      "name": "SegmentPool",
+      "stereotype": "应用服务",
+      "source": "capability/pool.py",
+      "responsibility": "【自动选用】候选来自技能目录和 MCP 网关。作者没选、但有权用的技能和工具：第一个问题来时挑一次，聊到一半主模型可以再搜。详见 code-capability-select.html。",
+      "methods": [
+        [
+          "+",
+          "select(question) · search(need) · claim(tool)"
+        ]
+      ],
+      "at": [
+        -1.15,
+        0.75
+      ]
     }
   ],
   "relationships": [
@@ -385,6 +403,19 @@
       "to": "dir",
       "type": "uses",
       "description": "钉版本"
+    },
+    {
+      "from": "assembly",
+      "to": "select",
+      "type": "uses",
+      "description": "每段取候选",
+      "labelAt": 0.75
+    },
+    {
+      "from": "select",
+      "to": "toolset",
+      "type": "uses",
+      "description": "能调用哪些工具"
     }
   ],
   "capabilities": [
@@ -393,6 +424,12 @@
       "entry": "ToolCatalog.for_segment(spec, ctx)",
       "callers": "原生运行时 · 工具面（每段装配）",
       "description": "MCP 工具（过闸门、带护栏）和知识库工具；提示和段末要关的会话一并交出"
+    },
+    {
+      "name": "自动选用",
+      "entry": "SegmentPool.select · search",
+      "callers": "原生运行时 · 一轮的编排、工具面",
+      "description": "从有权用的技能和工具里挑出用得上的，挑中的才把完整说明放进上下文"
     },
     {
       "name": "知识集目录",
@@ -421,8 +458,8 @@
   ],
   "decisions": [
     {
-      "decision": "三个领域：MCP 工具、知识库、技能目录，各自只对接一个外部服务",
-      "reason": "MCP 网关、知识库服务、技能应用的协议、缓存策略、失败处理各不相同；分开之后一个外部服务出问题，只看一个领域。"
+      "decision": "四个领域：MCP 工具、知识库、技能目录各自只对接一个外部服务，自动选用在它们上面挑",
+      "reason": "MCP 网关、知识库服务、技能应用的协议、缓存策略、失败处理各不相同；分开之后一个外部服务出问题，只看一个领域。自动选用不自己连外部服务，能用什么仍由前两个领域说了算。"
     },
     {
       "decision": "两个运行时各有一个组合入口",

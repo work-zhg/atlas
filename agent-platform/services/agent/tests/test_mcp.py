@@ -143,6 +143,7 @@ async def _segment_context(
     segment: Any = SimpleNamespace(
         spec=SimpleNamespace(skills=()),
         knowledge=None,
+        pool=None,
         thread_id=uuid4(),
         thread=SimpleNamespace(
             created_by_uuid=UUID(TEST_USER), agent_uuid=uuid4(), platform_services=None

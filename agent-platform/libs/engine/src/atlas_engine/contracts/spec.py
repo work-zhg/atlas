@@ -230,6 +230,8 @@ class AgentSpec:
     sandbox: SandboxSpec = field(default_factory=SandboxSpec)
     browser: bool = False
     inspect_screenshot: bool = True
+    auto_select: bool = False
+    description: str = ""
 
     def subagent(self, name: str) -> SubAgentSpec | None:
         for sub in self.subagents:

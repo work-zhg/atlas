@@ -24,7 +24,9 @@ from fastapi import FastAPI
 from httpx import ASGITransport
 from pydantic import ValidationError
 
-_SETTINGS = SimpleNamespace(skill_index_budget_chars=3456, knowledge_mcp_service="kb")
+_SETTINGS = SimpleNamespace(
+    fixed_skills_max=7, fixed_tools_max=21, fixed_tokens_max=9000, knowledge_mcp_service="kb"
+)
 
 
 @pytest.fixture
@@ -40,7 +42,9 @@ async def client() -> AsyncIterator[httpx.AsyncClient]:
 async def test_limits_follow_the_system_parameter(client: httpx.AsyncClient) -> None:
     body = (await client.get("/v1/spec-limits")).json()
     assert body == {
-        "skill_index_budget_chars": 3456,
+        "fixed_skills_max": 7,
+        "fixed_tools_max": 21,
+        "fixed_tokens_max": 9000,
         "max_knowledge_sets": 10,
         "max_suggested_questions": MAX_SUGGESTED_QUESTIONS,
         "suggested_question_chars": SUGGESTED_QUESTION_CHARS,
@@ -98,6 +102,7 @@ async def test_every_purpose_tells_the_page_its_key_and_what_happens_without_it(
         ("title", "Service", "session-title"),
         ("memory_backfill", "Service", "memory-backfill"),
         ("approval_judge", "Service", "approval-judge"),
+        ("capability_select", "Service", "capability-select"),
     ]
     assert all(v.without and not v.ready for v in views)
     assert len({p.client_code for p in PURPOSES.values()}) == len(PURPOSES)

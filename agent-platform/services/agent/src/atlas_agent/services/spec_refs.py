@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID
 
 from atlas_base import joined, said
-from atlas_engine.contracts.mcp_naming import parse_tool_id
+from atlas_engine.contracts.mcp_naming import parse_tool_id, tool_id
 from atlas_engine.contracts.spec import resolve_summarizer_model
 from atlas_skill.schemas import SkillVersionOut
 
@@ -14,7 +15,7 @@ from ..errors import CapabilityUnavailable, DependencyUnavailable, InvalidRefere
 from ..i18n import t
 from ..providers.knowledge import KnowledgeService, KnowledgeUnavailable
 from ..providers.llm.model_platform import ModelPlatformUnavailable
-from ..providers.mcp import McpCatalog, make_mcp_catalog, mcp_agent_access
+from ..providers.mcp import McpCatalog, make_mcp_catalog, mcp_agent_access, platform_catalog
 from ..schemas.agent import AgentSpecIn, SkillRefIn, SubAgentSpecIn
 from ..skills import SkillServiceUnavailable, skill_directory
 from ..skills.directory import SkillKey
@@ -27,7 +28,10 @@ if TYPE_CHECKING:
     from ..db.models import Agent
     from ..settings import Settings
 
+logger = logging.getLogger(__name__)
+
 __all__ = [
+    "FixedToolScope",
     "KnowledgeScope",
     "McpToolScope",
     "ModelScope",
@@ -122,9 +126,8 @@ class SkillScope:
     ) -> list[SkillRefIn]:
         if skills is None:
             return refs
-        budget = self._settings.skill_index_budget_chars
+        limit = self._settings.fixed_skills_max
         out: list[SkillRefIn] = []
-        total = 0
         for ref in refs:
             info = skills.of(ref)
             if info.status == "revoked":
@@ -146,17 +149,10 @@ class SkillScope:
                     ),
                     skill=info.slug,
                 )
-            total += len(info.description)
             out.append(SkillRefIn(slug=info.slug, version=info.version))
-        if total > budget:
+        if len(out) > limit:
             raise InvalidReference(
-                t(
-                    "skill.tooMuchAbout",
-                    owner=owner,
-                    total=total,
-                    budget=budget,
-                ),
-                total=total,
+                t("skill.tooMany", owner=owner, total=len(out), limit=limit), total=len(out)
             )
         return out
 
@@ -245,6 +241,64 @@ class McpToolScope:
         return {p for name in names if (p := parse_tool_id(str(name))) is not None}
 
 
+class FixedToolScope:
+    def __init__(self, settings: Settings, redis: RedisClient | None) -> None:
+        self._settings = settings
+        self._redis = redis
+
+    async def admit(
+        self, spec: AgentSpecIn, previous: AgentSpecIn | None, target: ReferenceTarget
+    ) -> None:
+        if not self._settings.mcp_gateway_url:
+            return
+        agents: list[tuple[str, AgentSpecIn | SubAgentSpecIn]] = [
+            (t("agent.main"), spec),
+            *((sub.name, sub) for sub in spec.subagents),
+        ]
+        brought = self._settings.skill_platform_services
+        services = {brought[r.slug] for _, a in agents for r in a.skills if r.slug in brought}
+        weights = await self._weights(
+            services, any(parse_tool_id(name) for _, a in agents for name in a.tool_names)
+        )
+        for owner, agent in agents:
+            names = {name for name in agent.tool_names if parse_tool_id(name)}
+            own = {brought[r.slug] for r in agent.skills if r.slug in brought}
+            names |= {name for name in weights if (p := parse_tool_id(name)) and p[0] in own}
+            self._check(owner, len(names), sum(weights.get(name, 0) for name in names))
+
+    def _check(self, owner: str, tools: int, tokens: int) -> None:
+        most, longest = self._settings.fixed_tools_max, self._settings.fixed_tokens_max
+        if tools > most:
+            raise InvalidReference(
+                t("mcp.tooManyTools", owner=owner, total=tools, limit=most), total=tools
+            )
+        if tokens > longest:
+            raise InvalidReference(
+                t("mcp.toolsTooLong", owner=owner, total=tokens, limit=longest), total=tokens
+            )
+
+    async def _weights(self, services: set[str], picked: bool) -> dict[str, int]:
+        try:
+            catalogs = [
+                *([await make_mcp_catalog(self._settings, self._redis)] if picked else []),
+                *(
+                    [await platform_catalog(self._settings, self._redis, services)]
+                    if services
+                    else []
+                ),
+            ]
+        except CapabilityUnavailable as exc:
+            logger.warning("取不到工具的说明，这次保存不核对工具的数量和长度：%s", exc)
+            return {}
+        return {
+            tool_id(server.name, tool.name): tool.tokens
+            for catalog in catalogs
+            for server in catalog.servers()
+            for tool in catalog.snapshot(server.name).tools
+            if tool.usable
+        }
+
+
 class ModelScope:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
@@ -323,6 +377,7 @@ class ReferenceGuard:
         self._admission: tuple[ReferenceScope, ...] = (
             KnowledgeScope(settings),
             self._mcp,
+            FixedToolScope(settings, redis),
             ModelScope(settings),
         )
 

@@ -33,6 +33,8 @@ class SkillListItem(BaseModel):
     versions: list[SkillVersionBrief] = Field(default_factory=list)
     references: int = 0
     loads_7d: int = 0
+    tools: int = Field(default=0, description="选了它会一起装上几个工具")
+    tool_tokens: int = Field(default=0, description="这些工具的说明有多少 token（估算）")
 
 
 class SkillListOut(BaseModel):

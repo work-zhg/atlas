@@ -30,6 +30,8 @@ export const EventType = {
   ContextCleared: "context.cleared",
   ContextUsage: "context.usage",
   TitleGenerated: "thread.title_generated",
+  StageStarted: "stage.started",
+  StageCompleted: "stage.completed",
   SkillLoaded: "skill.loaded",
   SkillSkipped: "skill.skipped",
   McpToolDrift: "mcp.tool_drift",
@@ -363,6 +365,22 @@ interface Envelope<T extends string, D> {
   data: D;
 }
 
+export type StageName = "prepare" | "select" | "sandbox" | (string & {});
+
+export interface StageStartedData {
+  stage: StageName;
+  total?: number;
+}
+
+export interface StageCompletedData {
+  stage: StageName;
+  duration_ms: number;
+  via?: "model" | "keyword" | "name";
+  skills?: { slug: string; title: string; version: number; tools: number }[];
+  mcp?: { server: string; title: string; tools: number }[];
+  missing?: string[];
+}
+
 export interface SkillLoadedData {
   slug: string;
   version: number;
@@ -428,6 +446,8 @@ export type TraceEvent =
   | Envelope<typeof EventType.ContextCleared, ContextClearedData>
   | Envelope<typeof EventType.ContextUsage, ContextUsageData>
   | Envelope<typeof EventType.TitleGenerated, TitleGeneratedData>
+  | Envelope<typeof EventType.StageStarted, StageStartedData>
+  | Envelope<typeof EventType.StageCompleted, StageCompletedData>
   | Envelope<typeof EventType.SkillLoaded, SkillLoadedData>
   | Envelope<typeof EventType.SkillSkipped, SkillSkippedData>
   | Envelope<typeof EventType.McpToolDrift, McpToolDriftData>

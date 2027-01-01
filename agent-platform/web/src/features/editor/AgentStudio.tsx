@@ -58,7 +58,7 @@ import { ApiError } from "@atlas/web-core";
 
 import { IdentityPanel, SharingPanel } from "./AccessSections";
 import { BotsSection } from "./BotsSection";
-import { McpToolsSection, SkillsSection } from "./CatalogSections";
+import { broughtBy, McpToolsSection, SkillsSection } from "./CatalogSections";
 import { KnowledgeSection, knowledgeSummary } from "./KnowledgeSection";
 import { mergeSpec } from "./merge";
 import { ModelParamsForm } from "./ModelParamsForm";
@@ -120,6 +120,31 @@ function VisionCap({
         </div>
       </div>
       <Switch checked={on && vision !== false} disabled={disabled || vision === false} onChange={onChange} />
+    </div>
+  );
+}
+
+function AutoSelectCap({
+  on,
+  ownIdentity,
+  disabled,
+  onChange,
+}: {
+  on: boolean;
+  ownIdentity: boolean;
+  disabled: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <div className={styles.cap}>
+      <span className={styles.capIcon}>
+        <Icon name="spark" size={16} />
+      </span>
+      <div className={styles.capText}>
+        <b>{t("studio.autoSelect")}</b>
+        <div>{ownIdentity ? t("studio.autoSelectOwnHint") : t("studio.autoSelectHint")}</div>
+      </div>
+      <Switch checked={on} disabled={disabled} onChange={onChange} aria-label={t("studio.autoSelect")} />
     </div>
   );
 }
@@ -705,7 +730,9 @@ export function AgentStudio({ agentId }: { agentId: string }) {
 
   const capsList = (toolsQ.data?.data ?? []).filter((t) => t.kind !== "mcp" && t.available && t.name !== SUBAGENT_TOOL);
   const visionOn = spec.inspect_screenshot && modelInfo?.supports_vision !== false;
-  const capOn = capsList.filter((t) => spec.tool_names.includes(t.name)).length + (visionOn ? 1 : 0) + (spec.browser ? 1 : 0);
+  const autoSelect = spec.auto_select ?? detail.auth_subject === "user";
+  const capOn =
+    capsList.filter((t) => spec.tool_names.includes(t.name)).length + (visionOn ? 1 : 0) + (spec.browser ? 1 : 0) + (autoSelect ? 1 : 0);
 
   const questions = spec.suggested_questions.filter((s) => s.trim());
   const mcpPicked = spec.tool_names.filter((n) => n.startsWith("mcp:"));
@@ -1070,6 +1097,12 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                     })
                   }
                 />
+                <AutoSelectCap
+                  on={autoSelect}
+                  ownIdentity={detail.auth_subject === "agent"}
+                  disabled={readOnly}
+                  onChange={(v) => patch({ auto_select: v })}
+                />
               </Group>
             )}
 
@@ -1119,6 +1152,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                 subject={toolsQ.data?.mcp_subject ?? null}
                 servers={mcpServersQ.data?.data ?? []}
                 picked={spec.tool_names}
+                brought={broughtBy(spec.skills, skillCatalogQ.data)}
                 digests={spec.mcp_tool_digests ?? {}}
                 policy={spec.mcp_drift_policy ?? "warn"}
                 readOnly={readOnly}

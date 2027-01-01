@@ -13,6 +13,7 @@ from conftest import (
     BUILDER,
     MEMBER,
     PLAIN,
+    Catalog,
     Chat,
     Lab,
     confirm,
@@ -365,3 +366,31 @@ def test_agt_p06(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     page.get_by_text("高级设置", exact=True).click()
     expect(page.get_by_text(before["account"]).first).to_be_visible()
     screens.take(page, "归档以后的数字员工账号")
+
+
+@pytest.mark.case("AGT-P07")
+def test_agt_p07(lab: Lab, ui: Ui, watch: Watch, screens: Screens, catalog: Catalog) -> None:
+    chosen, extra = catalog.tools[:30], catalog.tools[30].split(":")[-1]
+    agent = lab.agent("工具选满", tools=list(chosen), readers=())
+    page = ui(BUILDER, f"/agents/{agent.id}")
+    watch(page, "/publish 返回 400")
+    page.get_by_role("button", name=re.compile("^工具")).click()
+    expect(page.get_by_text("30 / 30", exact=True)).to_be_visible()
+    line = page.locator("[class*='toolRow']").filter(has_text=extra)
+    line.get_by_role("checkbox").check()
+    expect(page.get_by_text("31 / 30", exact=True)).to_be_visible()
+    screens.take(page, "超过上限")
+    button(page, "发布").click()
+    box = dialog(page, re.compile("发布"))
+    button(box, "发布").click()
+    expect(page.get_by_text(re.compile("超过上限 30 个")).first).to_be_visible(timeout=20_000)
+    screens.take(page, "发布被拦下")
+    assert [v["version"] for v in versions(lab, agent.id)] == [1]
+    if box.is_visible():
+        box.get_by_role("button", name="Close").click()
+    line.get_by_role("checkbox").uncheck()
+    expect(page.get_by_text("30 / 30", exact=True)).to_be_visible()
+    prompt_box(page).fill(f"{PLAIN}（第二版）")
+    saved(page)
+    publish(page, "去掉多选的")
+    assert [v["version"] for v in versions(lab, agent.id)] == [1, 2]

@@ -11,6 +11,8 @@ import {
   type McpToolDriftData,
   type McpToolSkippedData,
   type KnowledgeSkippedData,
+  type StageCompletedData,
+  type StageStartedData,
   type SkillLoadedData,
   type SkillSkippedData,
   type MessageCompletedData,
@@ -118,7 +120,14 @@ export type TimelineItem =
   | { kind: "mode"; runId: string }
   | { kind: "notice"; seq: number };
 
+export interface Stage {
+  name: string;
+  total?: number;
+  sinceMs: number;
+}
+
 export type Notice =
+  | { seq: number; type: "stage.completed"; data: StageCompletedData }
   | { seq: number; type: "skill.loaded"; data: SkillLoadedData }
   | { seq: number; type: "skill.skipped"; data: SkillSkippedData }
   | { seq: number; type: "mcp.tool_drift"; data: McpToolDriftData }
@@ -168,6 +177,7 @@ export interface RunState {
   thinking: ThinkingBlock[];
   thinkingOffset: number;
   waitingSinceMs?: number;
+  stages: Stage[];
   generatedTitle?: string;
   content?: ContentBlock[];
 }
@@ -196,6 +206,7 @@ export const initialRunState: RunState = {
   blockOffset: 0,
   thinking: [],
   thinkingOffset: 0,
+  stages: [],
 };
 
 function sameItem(a: TimelineItem, b: TimelineItem): boolean {
@@ -247,6 +258,23 @@ function sealThinking(blocks: ThinkingBlock[], atMs: number): ThinkingBlock[] {
 
 function settled(base: RunState, event: AnyTraceEvent): RunState {
   return { ...base, thinking: sealThinking(base.thinking, tsOf(event)), waitingSinceMs: undefined };
+}
+
+function ended(base: RunState, event: AnyTraceEvent): RunState {
+  return { ...settled(base, event), stages: [] };
+}
+
+function withNotice(base: RunState, event: AnyTraceEvent): RunState {
+  const notice = { seq: event.thread_seq, type: event.type, data: event.data } as unknown as Notice;
+  return {
+    ...base,
+    notices: [...base.notices, notice],
+    timeline: appendOnce(base.timeline, { kind: "notice", seq: event.thread_seq }),
+  };
+}
+
+function alreadyShown(base: RunState, loaded: SkillLoadedData): boolean {
+  return base.notices.some((n) => n.type === "stage.completed" && n.data.skills?.some((s) => s.slug === loaded.slug));
 }
 
 function withoutLastThinking(base: RunState, n: number): RunState {
@@ -439,6 +467,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
           blockOffset: base.blocks.length,
           thinkingOffset: base.thinking.length,
           waitingSinceMs: tsOf(event),
+          stages: [],
         };
       }
       return {
@@ -663,18 +692,30 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
       };
     }
 
+    case EventType.StageStarted: {
+      const s = d as unknown as StageStartedData;
+      return { ...base, stages: [...base.stages, { name: s.stage, total: s.total, sinceMs: tsOf(event) }] };
+    }
+
+    case EventType.StageCompleted: {
+      const s = d as unknown as StageCompletedData;
+      const at = base.stages.map((one) => one.name).lastIndexOf(s.stage);
+      const next: RunState = {
+        ...base,
+        stages: base.stages.filter((_, i) => i !== at),
+        waitingSinceMs: base.waitingSinceMs === undefined ? undefined : tsOf(event),
+      };
+      return s.skills?.length || s.mcp?.length ? withNotice(next, event) : next;
+    }
+
     case EventType.SkillLoaded:
+      return alreadyShown(base, d as unknown as SkillLoadedData) ? base : withNotice(base, event);
+
     case EventType.SkillSkipped:
     case EventType.McpToolDrift:
     case EventType.McpToolSkipped:
-    case EventType.KnowledgeSkipped: {
-      const notice = { seq: event.thread_seq, type: event.type, data: d } as unknown as Notice;
-      return {
-        ...base,
-        notices: [...base.notices, notice],
-        timeline: appendOnce(base.timeline, { kind: "notice", seq: event.thread_seq }),
-      };
-    }
+    case EventType.KnowledgeSkipped:
+      return withNotice(base, event);
 
     case EventType.ContextCompacted: {
       const c = d as unknown as ContextCompactedData;
@@ -747,7 +788,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
 
     case EventType.RunFinished:
       return {
-        ...settled(base, event),
+        ...ended(base, event),
         status: "succeeded",
         pendingApprovals: withoutApprovalsOf(base.pendingApprovals, event.run_id),
         subagents: settleSubagents(base.subagents, "ok"),
@@ -756,7 +797,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
     case EventType.RunFailed: {
       const f = d as unknown as RunFailedData;
       return {
-        ...settled(base, event),
+        ...ended(base, event),
         status: "failed",
         pendingApprovals: withoutApprovalsOf(base.pendingApprovals, event.run_id),
         subagents: settleSubagents(base.subagents, "error"),
@@ -770,7 +811,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
 
     case EventType.RunCancelled:
       return {
-        ...settled(base, event),
+        ...ended(base, event),
         status: "cancelled",
         pendingApprovals: withoutApprovalsOf(base.pendingApprovals, event.run_id),
         subagents: settleSubagents(base.subagents, "error"),
@@ -782,7 +823,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
       for (const w of waits) {
         if (w.reason === "subagent" && w.tool_call_id) subRunOf[w.tool_call_id] = w.token;
       }
-      return { ...settled(base, event), status: "suspended", subRunOf };
+      return { ...ended(base, event), status: "suspended", subRunOf };
     }
 
     case EventType.RunResumed: {

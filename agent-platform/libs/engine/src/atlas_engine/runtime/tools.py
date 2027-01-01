@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from typing import Any
 
 from langchain_core.tools import BaseTool, StructuredTool, ToolException
 
 from atlas_engine.contracts.tools import ToolContent, ToolSpec
+from atlas_engine.kernel.tokens import estimate_text
 
-__all__ = ["estimate_tokens", "to_langchain"]
+__all__ = ["estimate_definition", "estimate_text", "to_langchain"]
 
 
 class _ToolFailed(ToolException):
@@ -42,13 +44,6 @@ def to_langchain(spec: ToolSpec) -> BaseTool:
     )
 
 
-def estimate_tokens(spec: ToolSpec) -> int:
-    from langchain_core.utils.function_calling import convert_to_openai_tool
-
-    from atlas_engine.kernel.tokens import estimate_text
-
-    try:
-        shape = convert_to_openai_tool(to_langchain(spec))
-    except Exception:
-        return estimate_text(spec.description)
-    return estimate_text(json.dumps(shape, ensure_ascii=False))
+def estimate_definition(name: str, description: str, parameters: Mapping[str, Any]) -> int:
+    shape = {"name": name, "description": description, "parameters": parameters}
+    return estimate_text(json.dumps(shape, ensure_ascii=False, default=str))

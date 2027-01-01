@@ -9,6 +9,7 @@ from .gateway import (
     GatewayUnavailable,
     make_mcp_catalog,
     mcp_agent_access,
+    platform_catalog,
     provision_service,
 )
 from .native import CallContext, MissingTool, NativeMcpTools
@@ -38,6 +39,7 @@ __all__ = [
     "mcp_agent_access",
     "model_name",
     "parse_tool_id",
+    "platform_catalog",
     "provision_service",
     "review_status",
     "tool_id",

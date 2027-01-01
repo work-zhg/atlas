@@ -215,6 +215,7 @@ class EditorOptions:
                     server=name,
                     digest=d.digest,
                     review_status=status,
+                    tokens=d.tokens,
                 )
             )
         return out

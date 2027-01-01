@@ -81,7 +81,9 @@ async def list_tools(
 async def spec_limits(_: PrincipalDep, settings: SettingsDep) -> SpecLimitsOut:
     """编辑器里要提前提示的上限。"""
     return SpecLimitsOut(
-        skill_index_budget_chars=settings.skill_index_budget_chars,
+        fixed_skills_max=settings.fixed_skills_max,
+        fixed_tools_max=settings.fixed_tools_max,
+        fixed_tokens_max=settings.fixed_tokens_max,
         max_knowledge_sets=MAX_KNOWLEDGE_SETS,
         max_suggested_questions=MAX_SUGGESTED_QUESTIONS,
         suggested_question_chars=SUGGESTED_QUESTION_CHARS,

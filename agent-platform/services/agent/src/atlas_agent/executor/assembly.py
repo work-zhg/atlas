@@ -29,6 +29,17 @@ from atlas_agent.sandbox.native import WorkspaceRef
 from ..browser.component import BrowserComponent, refresh_in_background
 from ..browser.login import BrowserNotConfigured
 from ..browser.plan import BrowserPlan
+from ..capability import (
+    CandidateScope,
+    CandidateSource,
+    CapabilitySelector,
+    LoadedSet,
+    PoolLimits,
+    SegmentPool,
+    SkillShelf,
+    model_asker,
+    recently_used,
+)
 from ..domain.model_builder import ModelBuilder
 from ..domain.run_executor import DispatchRun
 from ..params import RuntimeConfig
@@ -90,12 +101,13 @@ class CapabilityAssembly:
         if browser is not None and segment.spec.sandbox.browser and closers is not None:
             closers.append(_refresher(self._settings, thread))
         ws = WorkspaceRef.of_thread(thread)
+        selectable = segment.pool.skills if segment.pool is not None else ()
         workspace = make_workspace(
             self._settings,
             thread.owner_uuid,
             segment.thread_id,
             thread.workspace_dir,
-            skills=[(s.slug, s.version) for s in segment.spec.skills],
+            skills=[(s.slug, s.version) for s in (*segment.spec.skills, *selectable)],
             routing=WorkspaceRouting(sandbox.native, sandbox.exec, ws) if sandbox else None,
             space=thread.space_prefix,
         )
@@ -136,7 +148,7 @@ class CapabilityAssembly:
                 else None
             ),
             tools=tools.extra_tools,
-            deferred_tools=tools.deferred_tools,
+            pool=segment.pool,
             filesystem=workspace,
             sandbox=tools.sandbox,
             skills=tools.skills,
@@ -218,6 +230,68 @@ class CapabilityAssembly:
         if notices is not None:
             notices.extend(skipped)
         return dataclasses.replace(segment, spec=spec)
+
+    async def with_pool(self, segment: Segment, *, redis: RedisClient) -> Segment:
+        if not segment.spec.auto_select:
+            return segment
+        try:
+            pool = await self._pool(segment, redis)
+        except Exception:
+            logger.exception("准备可选的技能和工具失败，这一轮只用选好的")
+            return segment
+        if pool is None:
+            return segment
+        names = tuple(dict.fromkeys((*segment.spec.tool_names, *pool.tool_ids)))
+        spec = dataclasses.replace(segment.spec, tool_names=names)
+        return dataclasses.replace(segment, spec=spec, pool=pool)
+
+    async def _pool(self, segment: Segment, redis: RedisClient) -> SegmentPool | None:
+        spec, thread = segment.spec, segment.thread
+        config = await RuntimeConfig(self._settings, self._sessionmaker).browser_config()
+        browser = (config.skill, config.computer_use_skill)
+        workspace = make_workspace(
+            self._settings,
+            thread.owner_uuid,
+            segment.thread_id,
+            thread.workspace_dir,
+            space=thread.space_prefix,
+        )
+        loaded = LoadedSet.parse(segment.loaded)
+        candidates = await CandidateSource(self._settings, redis).collect(
+            CandidateScope(
+                agent_id=thread.agent_uuid,
+                agent_name=spec.name,
+                owner=thread.created_by_uuid,
+                tool_names=spec.tool_names,
+                skills=tuple(s.slug for s in spec.skills),
+                hidden_skills=frozenset(s.slug for s in browser if s is not None),
+                has_workspace=workspace is not None,
+            ),
+            loaded,
+        )
+        if not candidates.size and loaded.empty:
+            return None
+        if workspace is not None:
+            workspace.gate.admit((s.slug, s.version) for s in candidates.skills)
+        pool = SegmentPool(
+            candidates,
+            loaded,
+            selector=CapabilitySelector(
+                model_asker(self._settings, self._build_model, spec.model, models_of(segment)),
+                timeout_s=self._settings.select_timeout_s,
+                agent_name=spec.name,
+                agent_about=spec.description,
+            ),
+            shelf=SkillShelf(self._settings, workspace),
+            limits=PoolLimits(
+                over_skills=self._settings.select_over_skills,
+                over_tools=self._settings.select_over_tools,
+                over_tokens=self._settings.select_over_tokens,
+            ),
+            used=recently_used(segment.history),
+        )
+        await pool.restore()
+        return pool
 
     async def with_browser(self, segment: Segment) -> Segment:
         spec = segment.spec

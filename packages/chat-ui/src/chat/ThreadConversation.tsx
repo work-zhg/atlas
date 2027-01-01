@@ -30,6 +30,7 @@ import { ModelPicker } from "./ModelPicker";
 import { ModePicker } from "./ModePicker";
 import { ConversationReadOnly } from "./readOnly";
 import { TaskDraftCard, type RenderTaskDraft } from "./taskDraft";
+import { useQueued } from "./useQueued";
 import { useThreadStream } from "./useThreadStream";
 
 export interface ConversationStreamState {
@@ -110,6 +111,7 @@ export function ThreadConversation({
   const { state, reconnecting, streamError } = useThreadStream({ threadId });
   const activeRunId = state.activeRunId;
   const running = Boolean(activeRunId) && !isStreamDone(state.status);
+  const { queued, onSent } = useQueued(threadQ.data, threadId, messages, activeRunId);
 
   useEffect(() => {
     onStreamState?.({ running, filesWritten: state.files.length, state });
@@ -157,7 +159,7 @@ export function ThreadConversation({
         setUploadError(errorText(e));
         throw e;
       }
-      await sendMessage.mutateAsync({
+      const accepted = await sendMessage.mutateAsync({
         threadId,
         content: [{ type: "text", text: withAttachments(text, paths) }],
         references: refs,
@@ -165,8 +167,9 @@ export function ThreadConversation({
         approvalMode: pickedMode ?? undefined,
         model: sendModel ?? undefined,
       });
+      onSent(accepted);
     },
-    [threadId, sendMessage, pickedMode, sendModel, uploadFile, beforeSend],
+    [threadId, sendMessage, pickedMode, sendModel, uploadFile, beforeSend, onSent],
   );
 
   const lastQuestion = useMemo(() => {
@@ -323,6 +326,7 @@ export function ThreadConversation({
         failureHint={failureHint}
         renderUserMessage={renderUserMessage}
         slowStart={agent?.model_choice?.switchable === false}
+        queued={queued}
         attached={attached}
       />
 

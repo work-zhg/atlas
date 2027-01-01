@@ -4,7 +4,7 @@ import json
 import os
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -225,6 +225,52 @@ def lab(
 @pytest.fixture
 def ui(lab: Lab, page_as: Callable[[Company, str, str], Page]) -> Callable[[str, str], Page]:
     return lambda who, path: page_as(lab.company, who, f"{UI}{path}")
+
+
+@dataclass(frozen=True)
+class Catalog:
+    service: str
+    order_tool: str
+    tools: tuple[str, ...]
+
+
+MANY_TOOLS = 34
+GATEWAY_LAG_S = 90
+
+
+@pytest.fixture
+def catalog(lab: Lab) -> Iterator[Catalog]:
+    url, services = lab.config.tools_url, "/mcp/api/v1/services"
+    if not url:
+        pytest.skip("没有假的外部服务")
+    body = {
+        "kind": "rest",
+        "connection": {"base_url": url, "spec_url": f"{url}/openapi.json"},
+        "credential": {"type": "bearer", "secret": lab.config.tools_token},
+        "name": lab.slug()[:24],
+        "display_name": lab.named("订单服务"),
+        "description": "订单和各部门的登记表",
+        "visibility": "public",
+        "selected": ["GET /orders/{order_id}"],
+    }
+    made = lab.admin.post(services, body)
+    name, order = made["name"], made["tools"][0]["name"]
+    forms = [f"form_{n:02d}" for n in range(1, MANY_TOOLS)]
+    for n, form in enumerate(forms, 1):
+        about = f"按编号查第 {n} 号登记表的内容，只在用户说出「{n} 号登记表」时用"
+        where = {"method": "GET", "path": f"/forms/{n}"}
+        lab.admin.post(
+            f"{services}/{name}/tools", {"name": form, "description": about, "mapping": where}
+        )
+    listed = tuple(f"mcp:{name}:{one}" for one in (order, *forms))
+
+    def offered() -> bool:
+        found = lab.api(BUILDER).get(f"{ATLAS}/tools")["data"]
+        return set(listed) <= {t["name"] for t in found}
+
+    until(offered, GATEWAY_LAG_S, 3)
+    yield Catalog(name, order, listed)
+    lab.admin.post(f"{services}/{name}/disable")
 
 
 def goto(lab: Lab, page: Page, path: str) -> None:

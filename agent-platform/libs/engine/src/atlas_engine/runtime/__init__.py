@@ -11,6 +11,7 @@ from atlas_engine.kernel.middleware.takeover import (
     TakeoverAsk,
     TakeoverResult,
 )
+from atlas_engine.kernel.stages import stage
 from atlas_engine.runtime.assemble import Capabilities, JudgePort
 from atlas_engine.runtime.context import ContextLimits, ContextPorts
 from atlas_engine.runtime.messages import Transcript
@@ -37,4 +38,5 @@ __all__ = [
     "build_chat_model",
     "complete",
     "resolve_answers",
+    "stage",
 ]

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { t } from "../i18n";
 import { useElapsed } from "../lib/elapsed";
 import { thinkingDuration } from "../lib/format";
+import { useProgressText, type Progress } from "../lib/progress";
 import type { ThinkingBlock as Block } from "../lib/run-reducer";
 import styles from "./chat.module.css";
 
@@ -62,15 +63,13 @@ export function ThinkingBlock({ block, live }: { block: Block; live: boolean }) 
   );
 }
 
-export function ThinkingWait({ sinceMs, thinkingOff }: { sinceMs: number; thinkingOff: boolean }) {
-  const secs = seconds(useElapsed(sinceMs, true));
+export function ProgressLine({ progress }: { progress: Progress }) {
+  const text = useProgressText(progress);
+  if (!text) return <span className={styles.cursor} aria-hidden="true" />;
   return (
     <div className={styles.thinkingWait} role="status">
       <span className={styles.spin} />
-      <span>
-        {thinkingOff ? t("thinking.generating") : t("thinking.active")}
-        {secs >= 1 ? t("thinking.seconds", { secs }) : ""}
-      </span>
+      <span>{text}</span>
     </div>
   );
 }

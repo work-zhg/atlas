@@ -9,6 +9,7 @@ from atlas_engine.contracts import DEFAULT_WORKDIR, InvalidSpec
 from atlas_engine.contracts.tools import ToolSpec
 from atlas_engine.kernel.middleware.ask_user import AskUserMiddleware
 from atlas_engine.kernel.middleware.auto_judge import AutoJudge, JudgeSetup
+from atlas_engine.kernel.middleware.capability import CapabilityMiddleware
 from atlas_engine.kernel.middleware.filesystem import FilesystemMiddleware
 from atlas_engine.kernel.middleware.limits import RunBudgetMiddleware, ToolGovernorMiddleware
 from atlas_engine.kernel.middleware.malformed import MalformedCallMiddleware
@@ -34,6 +35,7 @@ if TYPE_CHECKING:
         SkillRef,
         SubAgentSpawner,
     )
+    from atlas_engine.contracts.capability import CapabilityPool
     from atlas_engine.contracts.spec import AgentSpec
 
 __all__ = ["Capabilities", "GraphBuilder", "JudgePort"]
@@ -50,7 +52,7 @@ class Capabilities:
     model: Any
     vision_model: Any = None
     tools: Sequence[ToolSpec] = ()
-    deferred_tools: Sequence[ToolSpec] = ()
+    pool: CapabilityPool | None = None
     filesystem: FilesystemProtocol | None = None
     sandbox: SandboxProtocol | None = None
     skills: Sequence[SkillRef] = ()
@@ -75,7 +77,7 @@ class GraphBuilder:
     def build(spec: AgentSpec, caps: Capabilities) -> Any:
         context = None
         if caps.context is not None:
-            regenerable = TOOL_REGISTRY.read_only([*caps.tools, *caps.deferred_tools])
+            regenerable = TOOL_REGISTRY.read_only(caps.tools)
             context = context_pipeline(spec, caps.context, regenerable=regenerable)
         judge = AutoJudge(caps.judge.setup, timeout_s=caps.judge.timeout_s) if caps.judge else None
         return GraphBuilder.wire(spec, caps, context=context, judge=judge)
@@ -83,7 +85,6 @@ class GraphBuilder:
     @staticmethod
     def wire(spec: AgentSpec, caps: Capabilities, *, context: Any, judge: AutoJudge | None) -> Any:
         tools = [to_langchain(t) for t in caps.tools]
-        deferred = [to_langchain(t) for t in caps.deferred_tools]
         prompt = PromptLayers(
             authored=spec.system_prompt or "",
             tool_hints=PromptLayers.hints_for(
@@ -102,9 +103,7 @@ class GraphBuilder:
             caps.model,
             system_prompt=prompt.render(),
             tools=tools,
-            stack=GraphBuilder._stack(
-                spec, caps, tools=tools, deferred=deferred, context=context, judge=judge
-            ),
+            stack=GraphBuilder._stack(spec, caps, tools=tools, context=context, judge=judge),
             prompt_cache_ttl=caps.prompt_cache_ttl,
         )
 
@@ -114,7 +113,6 @@ class GraphBuilder:
         caps: Capabilities,
         *,
         tools: list[Any],
-        deferred: list[Any],
         context: Any,
         judge: AutoJudge | None,
     ) -> MiddlewareStack:
@@ -125,10 +123,14 @@ class GraphBuilder:
             stack.add(Slot.ASK, AskUserMiddleware(gate=caps.approvals))
         if spec.browser and caps.sandbox is not None:
             stack.add(Slot.ASK, TakeoverMiddleware(gate=caps.approvals))
+        if caps.skills:
+            stack.add(Slot.CAPABILITY, SkillsMiddleware(skills=list(caps.skills)))
+        if caps.pool is not None:
+            stack.add(Slot.CAPABILITY, CapabilityMiddleware(caps.pool))
         stack.add(
             Slot.PERMISSION,
             PermissionMiddleware(
-                effects=TOOL_REGISTRY.effects([*tools, *deferred]),
+                effects=TOOL_REGISTRY.effects(tools),
                 default_mode=spec.approval.default_mode,
                 gate=caps.approvals,
                 execution_modes=spec.approval.execution_modes(),
@@ -138,8 +140,6 @@ class GraphBuilder:
         )
         if context is not None:
             stack.add(Slot.CONTEXT, context)
-        if caps.skills:
-            stack.add(Slot.TOOLS, SkillsMiddleware(skills=list(caps.skills)))
         fs_tools = TOOL_REGISTRY.filesystem_tools(spec.tool_names)
         if caps.filesystem is not None and fs_tools:
             stack.add(Slot.TOOLS, FilesystemMiddleware(filesystem=caps.filesystem, tools=fs_tools))
@@ -151,10 +151,6 @@ class GraphBuilder:
             stack.add(
                 Slot.TOOLS, ScreenMiddleware(filesystem=caps.filesystem, model=caps.vision_model)
             )
-        if deferred:
-            from atlas_engine.kernel.middleware.tool_search import ToolSearchMiddleware
-
-            stack.add(Slot.TOOLS, ToolSearchMiddleware(deferred))
         stack.extend(Slot.TOOLS, TOOL_REGISTRY.middlewares(spec.tool_names))
         stack.add(
             Slot.LIMITS,

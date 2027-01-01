@@ -10,7 +10,9 @@ from uuid import UUID, uuid4
 
 import httpx
 from atlas_engine.contracts import ExecuteResponse, SandboxUnavailable
+from atlas_engine.contracts.capability import STAGE_SANDBOX
 from atlas_engine.contracts.spec import SandboxProfile, SandboxSpec
+from atlas_engine.runtime import stage
 from sqlalchemy import delete, update
 
 from ...db.models import SandboxExecution
@@ -283,6 +285,7 @@ class ShellSandbox:
         self._egress = egress
         self._workdir_ready: UUID | None = None
         self._creds_ready: UUID | None = None
+        self._announced = existing_only
 
     @property
     def id(self) -> str:
@@ -306,7 +309,7 @@ class ShellSandbox:
         with tracer().start_as_current_span("sandbox.exec") as span:
             span.set_attribute("atlas.sandbox.workspace", str(self._ws.root_thread_uuid))
             started = time.monotonic()
-            ref = await self._ensure()
+            ref = await self._started()
             notice = await self._notice(ref)
             submitted = await self._ledger.get(self._run, exec_id) if exec_id else None
             if submitted is None:
@@ -347,6 +350,13 @@ class ShellSandbox:
             )
             span.set_attribute("atlas.sandbox.output_bytes", ex.out.total)
         return ex.result(exit_code, notice)
+
+    async def _started(self) -> SandboxRef:
+        if self._announced:
+            return await self._ensure()
+        self._announced = True
+        with stage(STAGE_SANDBOX):
+            return await self._ensure()
 
     async def _ensure(self) -> SandboxRef:
         with tracer().start_as_current_span("sandbox.ensure"):

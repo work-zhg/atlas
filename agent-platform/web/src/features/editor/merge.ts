@@ -15,6 +15,7 @@ const FIELD_LABEL: Partial<Record<Key, string>> = {
   cli: t("studio.runtime"),
   browser: t("device.browser"),
   inspect_screenshot: t("studio.vision"),
+  auto_select: t("studio.autoSelect"),
 };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);

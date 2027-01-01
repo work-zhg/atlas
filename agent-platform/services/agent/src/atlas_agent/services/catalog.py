@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import time
 from collections import Counter
 from datetime import UTC, date, datetime
@@ -14,7 +15,7 @@ from sqlalchemy.orm import aliased
 from ..db.models import Agent, AgentVersion, Thread
 from ..errors import CapabilityUnavailable, DependencyUnavailable, NotFound
 from ..i18n import t
-from ..providers.mcp import GatewayCatalog, make_mcp_catalog, review_status
+from ..providers.mcp import GatewayCatalog, make_mcp_catalog, platform_catalog, review_status
 from ..providers.mcp.catalog import McpToolDef, ServerSnapshot
 from ..providers.mcp.config import McpServerConfig
 from ..repositories.skill_usage import SkillUsageRepository
@@ -41,6 +42,8 @@ if TYPE_CHECKING:
     from ..settings import Settings
 
 __all__ = ["CatalogService"]
+
+logger = logging.getLogger(__name__)
 
 _CHANGED_WINDOW_S = 7 * 24 * 3600
 
@@ -71,6 +74,7 @@ class CatalogService:
         loads: Counter[str] = Counter()
         for row in await SkillUsageRepository(self._session).summary(days=7, today=_today()):
             loads[row["slug"]] += row["loads"]
+        brought = await self._brought([item.slug for item in catalog])
         return SkillListOut(
             directory_configured=directory.configured,
             data=[
@@ -83,10 +87,32 @@ class CatalogService:
                     versions=item.versions,
                     references=refs.get(item.slug, 0),
                     loads_7d=loads.get(item.slug, 0),
+                    tools=len(brought.get(item.slug, ())),
+                    tool_tokens=sum(brought.get(item.slug, ())),
                 )
                 for item in catalog
             ],
         )
+
+    async def _brought(self, slugs: list[str]) -> dict[str, list[int]]:
+        services = {
+            slug: service
+            for slug, service in self._settings.skill_platform_services.items()
+            if slug in slugs
+        }
+        if not services or not self._settings.mcp_gateway_url:
+            return {}
+        try:
+            catalog = await platform_catalog(self._settings, self._redis, services.values())
+        except CapabilityUnavailable:
+            logger.warning("取不到技能自带的工具，列表里先不显示个数", exc_info=True)
+            return {}
+        installed = {server.name for server in catalog.servers()}
+        return {
+            slug: [tool.tokens for tool in catalog.snapshot(service).tools if tool.usable]
+            for slug, service in services.items()
+            if service in installed
+        }
 
     async def skill_references(self, slug: str) -> SkillReferencesOut:
         return SkillReferencesOut(data=[r.out for r in await self._skill_refs() if r.skill == slug])

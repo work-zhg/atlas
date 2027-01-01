@@ -72,6 +72,7 @@ class ToolInfo(BaseModel):
     server: str | None = None
     digest: str | None = None
     review_status: ReviewStatus | None = None
+    tokens: int | None = Field(default=None, description="它的说明有多少 token（估算）")
 
 
 class ToolStepOut(BaseModel):
@@ -106,7 +107,9 @@ class ToolListResponse(BaseModel):
 class SpecLimitsOut(BaseModel):
     """保存智能体时服务端会核对的上限：编辑器照它提示，不自己写一份。"""
 
-    skill_index_budget_chars: int
+    fixed_skills_max: int = Field(description="一个智能体最多选几个技能")
+    fixed_tools_max: int = Field(description="最多几个工具：单独选的和技能自带的合在一起算")
+    fixed_tokens_max: int = Field(description="这些工具的说明合计最长多少 token")
     max_knowledge_sets: int
     max_suggested_questions: int
     suggested_question_chars: int

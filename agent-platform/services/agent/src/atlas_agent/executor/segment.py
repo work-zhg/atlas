@@ -20,7 +20,7 @@ from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..approval import ApprovalService
-from ..db.models import AgentVersion, Message, Run, Thread
+from ..db.models import Agent, AgentVersion, Message, Run, Thread
 from ..domain.references import ReferenceBlocks
 from ..i18n import t
 from ..outbound import CallIdentity, use_identity
@@ -58,8 +58,15 @@ def _last_chat_input(rows: list[Message]) -> int | None:
     return None
 
 
-def _spec_from_version(version: AgentVersion, *, slug: str, name: str) -> AgentSpec:
-    return AgentSpecIn.model_validate(version.spec).to_engine(slug=slug, name=name)
+def _spec_from_version(version: AgentVersion, agent: Agent | None) -> AgentSpec:
+    given = AgentSpecIn.model_validate(version.spec)
+    if agent is None:
+        return given.to_engine(slug="agent", name="agent")
+    return replace(
+        given.to_engine(slug=agent.slug, name=agent.name),
+        description=agent.description or "",
+        auto_select=given.selects_automatically(agent.auth_subject),
+    )
 
 
 def _today() -> date:
@@ -94,9 +101,7 @@ class SegmentLoader:
         from ..repositories.agent import AgentRepository
 
         found = await AgentRepository(session).get(thread.agent_uuid)
-        slug, name = (found[0].slug, found[0].name) if found is not None else ("agent", "agent")
-
-        spec = _spec_from_version(version, slug=slug, name=name)
+        spec = _spec_from_version(version, found[0] if found is not None else None)
 
         if thread.subagent_name:
             return spec_for_subagent(spec, thread.subagent_name)
@@ -132,6 +137,7 @@ class SegmentLoader:
         summary_upto = context.summary_upto if context is not None else None
         failures = context.failure_count if context is not None else 0
         compacted = context.compact_count if context is not None else 0
+        loaded = context.loaded if context is not None else None
 
         rows = await RunRepository(session).history(thread.thread_uuid, after=summary_upto)
         if not rows:
@@ -141,6 +147,7 @@ class SegmentLoader:
                 timezone=run.timezone,
                 compact_count=compacted,
                 compaction_failures=failures,
+                loaded=loaded,
                 spec=spec,
                 input_content="",
                 thread=thread,
@@ -178,6 +185,7 @@ class SegmentLoader:
             timezone=run.timezone,
             compact_count=compacted,
             compaction_failures=failures,
+            loaded=loaded,
             spec=spec,
             input_content=input_content,
             question=rows[input_index].content if input_index is not None else "",
@@ -263,12 +271,15 @@ class Checkpointer:
         self._thread_id = thread_id
         self._mode: str | None = None
         self._state: dict[str, Any] = {}
+        self._loaded: dict[str, Any] | None = None
 
     def observe(self, event: TraceEvent) -> None:
         if event.type is EventType.AGENT_MODE and event.data.get("source") == "plan_approved":
             self._mode = str(event.data.get("effective") or "") or None
         elif event.type is EventType.TODOS_UPDATED:
             self._state["todos"] = event.data.get("todos") or []
+        elif event.type is EventType.STAGE_COMPLETED and event.data.get("loaded") is not None:
+            self._loaded = dict(event.data["loaded"])
 
     async def checkpoint(self, rows: list[StoredMessage], events: EventPipeline) -> None:
         async with self._sessionmaker() as session:
@@ -285,7 +296,7 @@ class Checkpointer:
             )
             await session.commit()
         events.archived()
-        self._mode, self._state = None, {}
+        self._mode, self._state, self._loaded = None, {}, None
 
     async def save_changes(self, session: AsyncSession) -> None:
         if self._mode:
@@ -298,6 +309,8 @@ class Checkpointer:
                 .values(approval_mode=self._mode)
             )
         await CarriedStateRepository(session).save(self._run_id, self._state)
+        if self._loaded is not None:
+            await ThreadContextRepository(session).save_loaded(self._thread_id, self._loaded)
 
 
 class SegmentExecution:

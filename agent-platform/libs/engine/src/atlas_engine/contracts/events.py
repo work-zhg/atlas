@@ -47,6 +47,8 @@ class EventType(StrEnum):
     CONTEXT_CLEARED = "context.cleared"
     CONTEXT_USAGE = "context.usage"
     SESSION_LOST = "session.lost"
+    STAGE_STARTED = "stage.started"
+    STAGE_COMPLETED = "stage.completed"
     AGENT_MODE = "agent.mode"
     TITLE_GENERATED = "thread.title_generated"
 

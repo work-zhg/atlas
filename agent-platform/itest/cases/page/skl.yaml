@@ -66,3 +66,51 @@
   data:
     - skill.skill 甲企业的这个技能: {行数: 1, source: market}
     - skill.skill_version 甲企业的这个技能: {行数: 1, status: published}
+- id: SKL-P05
+  title: 自动选用没有选过的技能
+  p: P0
+  kind: 正向
+  goal: 智能体上一个技能都没选，也能按问题从企业的技能和工具里挑出用得上的；等的时候页面写明在做什么
+  who: 甲成员一
+  given: 企业里有一个已发布的技能和 34 个公开的工具，智能体没有选任何技能和外部工具
+  model: 筛选时选中「对暗号」技能；对话时读技能说明、执行脚本，回答脚本的输出
+  steps:
+    - 发「对暗号」: 先后显示「正在准备对话」「正在从 N 个技能和工具中挑选」，N 不小于 35
+    - 等它挑完: 回答的上方出现「已加载」和这个技能，挑选的那一行消失
+    - 等它答完: 回答里有暗号
+    - 刷新页面: 「已加载」和技能还在
+    - 再问一句不用工具的: 正常得到回答，没有再挑选
+  data:
+    - agent.thread_context 这个会话: {行数: 1, loaded: 有这个技能和它的版本}
+    - agent.run_event 第一轮: {type: 有 stage.started 和 stage.completed}
+    - agent.run 两轮: {行数: 2, status: succeeded}
+- id: SKL-P06
+  title: 聊到一半换了话题，自己再找工具
+  p: P1
+  kind: 正向
+  goal: 第一次没挑到的，后面用得上时模型自己找来用，不用开新会话
+  who: 甲成员一
+  given: 接着上一条的会话；其中一个工具能查订单
+  model: 调用搜索工具，写明要查订单；再调用搜到的工具；然后回答查到的状态
+  steps:
+    - 在同一个会话里让它查一个订单: 步骤里有「搜索工具」，再次出现「已加载」，写着订单服务和工具个数
+    - 等它答完: 回答里有「已发货」
+  data:
+    - agent.thread_context 这个会话: {行数: 1, loaded: 技能还在，多了查订单的工具}
+    - agent.run_event 这一轮: {type: 有 stage.completed，也有这个工具的 tool.completed}
+- id: SKL-P07
+  title: 关掉自动选用，只用选好的
+  p: P1
+  kind: 反向
+  goal: 作者关掉以后，没选的技能和工具都不会出现在对话里
+  who: 甲构建者关掉，甲成员一对话
+  given: 和 SKL-P05 一样的企业，智能体没有选技能
+  model: 回答「不知道」
+  steps:
+    - 甲构建者打开编辑页: 「能力」里的「自动选用其他技能和工具」是开着的
+    - 关掉它，发布: 提示已发布
+    - 甲成员一新建会话，发「对暗号」: 正常得到回答，没有暗号，没有出现挑选和「已加载」
+  data:
+    - agent.thread_context 这个会话: {loaded: 空}
+    - agent.agent_version 最新的版本: {spec: auto_select 是 false}
+    - agent.run 这一轮: {status: succeeded}

@@ -109,3 +109,17 @@
     - usercenter.uc_user 这个数字员工，归档以前: {行数: 1, user_type: digital, status: active, owner_uuid: 甲构建者}
     - usercenter.uc_user 这个数字员工，归档以后: {status: disabled}
     - agent.run 聊的那一轮: {auth_subject: agent, auth_uid: 数字员工, created_by_uuid: 甲构建者}
+- id: AGT-P07
+  title: 选的工具超过上限
+  p: P2
+  kind: 边界
+  goal: 选太多时页面先提醒，发布被拦下并说明怎么办，已发布的版本不受影响
+  who: 甲构建者
+  given: 企业里有 34 个公开的工具，智能体选了其中 30 个，已经发布
+  steps:
+    - 打开编辑页，展开「工具」: 「已选工具」写着 30 / 30
+    - 再选一个: 变成 31 / 30，显示成红色
+    - 点「发布」: 发布不成功，写明超过上限 30 个，可以移除或者打开自动选用
+    - 取消刚才选的，再发布: 提示已发布
+  data:
+    - agent.agent_version 这个智能体，发布被拦下以后: {行数: 1, version: 1}

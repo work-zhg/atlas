@@ -136,6 +136,7 @@ class Env:
             cli_session_id=None,
             cli_bridge_instance=None,
             cli_acked_seq=0,
+            pool=None,
             approval_mode=None,
             locale="zh-CN",
             timezone=None,

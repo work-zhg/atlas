@@ -10,13 +10,15 @@ import { qk } from "@atlas/chat-ui/src/api/keys";
 import { useCancelRun, useSendMessage } from "@atlas/chat-ui/src/api/runs";
 import { flattenMessages, useMessages, useThread } from "@atlas/chat-ui/src/api/threads";
 import type { Thread } from "@atlas/chat-ui/src/api/types";
+import { useQueued } from "@atlas/chat-ui/src/chat/useQueued";
 import { useThreadStream } from "@atlas/chat-ui/src/chat/useThreadStream";
 import { useViewing } from "@atlas/chat-ui/src/chat/useViewing";
 import { useAtlasHttp } from "@atlas/chat-ui/src/client";
-import { planConversation, waitingSince } from "@atlas/chat-ui/src/lib/conversation";
+import { planConversation } from "@atlas/chat-ui/src/lib/conversation";
 import type { ApprovalMode } from "@atlas/chat-ui/src/lib/events";
 import { compactNumber, durationMs } from "@atlas/chat-ui/src/lib/format";
 import { newIdempotencyKey } from "@atlas/chat-ui/src/lib/id";
+import { progressOf } from "@atlas/chat-ui/src/lib/progress";
 import { isStreamDone, type RunState, type SubagentRun, type ToolCall } from "@atlas/chat-ui/src/lib/run-reducer";
 import { t } from "@/i18n";
 import { uploadThreadFile, useDeleteThread, useDeviceChanges, useRenameThread, useThreadFiles, withAttachments } from "@/api/queries";
@@ -30,7 +32,7 @@ import { Composer, type Attachment } from "./Composer";
 import { ChatCtx, findSubagent, type ChatCtxValue } from "./context";
 import { ModelPill, ModePill, MessageActions } from "./pickers";
 import { StepSheet } from "./Steps";
-import { ThinkingWait } from "./ThinkingBlock";
+import { ProgressLine } from "./ThinkingBlock";
 import { AssistantTurnBody, TurnEnd, TurnTimeline } from "./Timeline";
 
 export function Conversation({ threadId }: { threadId: string }) {
@@ -58,11 +60,13 @@ export function Conversation({ threadId }: { threadId: string }) {
   const { state, reconnecting, streamError } = useThreadStream({ threadId });
   const activeRunId = state.activeRunId;
   const running = Boolean(activeRunId) && !isStreamDone(state.status);
+  const { queued, onSent } = useQueued(thread, threadId, messages, activeRunId);
   useViewing(threadId, running, useAppActive());
   const live = activeRunId ? state : undefined;
   const liveRef = useRef(live);
   liveRef.current = live;
   const plan = planConversation(messages, live, activeRunId);
+  const progress = live && progressOf(live);
 
   const deviceOnline = device?.status === "online";
   const filesQ = useThreadFiles(threadId, running, !device);
@@ -99,19 +103,20 @@ export function Conversation({ threadId }: { threadId: string }) {
         throw e;
       }
       try {
-        await sendMessage.mutateAsync({
+        const accepted = await sendMessage.mutateAsync({
           threadId,
           content: [{ type: "text", text: withAttachments(text, paths) }],
           idempotencyKey: newIdempotencyKey(),
           approvalMode: pickedMode ?? undefined,
           model: pickedModel ?? undefined,
         });
+        onSent(accepted);
       } catch (e) {
         toast(t("chat.sendFailed", { message: (e as Error).message }));
         throw e;
       }
     },
-    [client, threadId, sendMessage, pickedMode, pickedModel, toast],
+    [client, threadId, sendMessage, pickedMode, pickedModel, toast, onSent],
   );
   const lastQuestion = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -300,8 +305,8 @@ export function Conversation({ threadId }: { threadId: string }) {
                   <Text style={s.warnText}>{t("chat.unsupportedTools", { tools: live.meta.unsupported_tools.join(t("common.listSeparator")) })}</Text>
                 )}
                 <TurnTimeline state={live} streaming={!isStreamDone(live.status)} />
-                {waitingSince(live) !== undefined ? (
-                  <ThinkingWait sinceMs={waitingSince(live)!} thinkingOff={live.meta?.thinking === "off"} />
+                {progress ? (
+                  <ProgressLine progress={progress} />
                 ) : (
                   live.status === "running" && !live.thinking.some((b) => b.active) && <Typing />
                 )}
@@ -309,6 +314,12 @@ export function Conversation({ threadId }: { threadId: string }) {
                   <Text style={s.note}>{t("chat.waitingSubAgentsNote")}</Text>
                 )}
                 <TurnEnd state={live} />
+              </View>
+            )}
+            {queued && (
+              <View style={s.ai}>
+                <Who name={agentName} avatarKey={thread?.agent_avatar_key} />
+                <ProgressLine progress={queued} />
               </View>
             )}
             {streamError && (

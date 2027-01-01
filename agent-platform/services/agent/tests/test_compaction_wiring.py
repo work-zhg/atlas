@@ -413,8 +413,11 @@ def test_assembly_treats_read_only_tools_as_regenerable(monkeypatch: pytest.Monk
         _spec(),
         assemble.Capabilities(
             model=TurnModel(scripts=[]),
-            tools=[spec("serpapi__google_search", readOnlyHint=True), spec("crm__create")],
-            deferred_tools=[spec("wiki__read", readOnlyHint=True)],
+            tools=[
+                spec("serpapi__google_search", readOnlyHint=True),
+                spec("crm__create"),
+                spec("wiki__read", readOnlyHint=True),
+            ],
             context=ContextPorts(offload_store=None, result_limit_tokens=1, batch_cap_tokens=1),
         ),
     )

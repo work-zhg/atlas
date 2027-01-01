@@ -396,6 +396,27 @@ async def test_rejected_submission_is_dropped_from_the_ledger(
     assert (await sbx.aexecute("echo ok", exec_id="c")).output == "ok\n"
 
 
+async def test_starting_the_sandbox_is_announced_once(
+    fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import contextmanager
+
+    from atlas_agent.sandbox import exec as sandbox_exec
+
+    said: list[str] = []
+
+    @contextmanager
+    def stage(name: str) -> Iterator[None]:
+        said.append(name)
+        yield
+
+    monkeypatch.setattr(sandbox_exec, "stage", stage)
+    box = _sandbox(fake, redis, ws)
+    await box.aexecute("echo 1")
+    await box.aexecute("echo 2")
+    assert said == ["sandbox"]
+
+
 async def test_assembly_refuses_bash_when_sandbox_disabled() -> None:
     from atlas_agent.errors import CapabilityUnavailable
     from atlas_agent.executor.tool_surface import SandboxNotEnabled

@@ -157,7 +157,9 @@ def _service_model_args(parser: argparse.ArgumentParser) -> None:
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("list")
     set_ = actions.add_parser("set")
-    set_.add_argument("purpose", help="title | memory_backfill | approval_judge")
+    set_.add_argument(
+        "purpose", help="title | memory_backfill | approval_judge | capability_select"
+    )
     set_.add_argument("--client-type", required=True)
     set_.add_argument("--client-code", required=True)
     set_.add_argument("--model", required=True)
@@ -166,7 +168,8 @@ def _service_model_args(parser: argparse.ArgumentParser) -> None:
 
 @service.command(
     "service-model",
-    help="平台服务（会话标题、记忆补记、自动模式判断器）用模型管理平台上的哪把 Key、哪个模型",
+    help="平台服务（会话标题、记忆补记、自动模式判断器、技能和工具筛选）"
+    "用模型管理平台上的哪把 Key、哪个模型",
     args=_service_model_args,
 )
 def service_model(args: argparse.Namespace) -> None:

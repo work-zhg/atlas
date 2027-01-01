@@ -10,7 +10,7 @@ import { useRunTrace } from "../api/runs";
 import type { Message } from "../api/types";
 import { Markdown } from "../components/Markdown";
 import { relativeTime } from "../lib/format";
-import { endedWithoutAnswer, planConversation, timelineEntries, waitingSince, type ConversationEntry } from "../lib/conversation";
+import { endedWithoutAnswer, planConversation, timelineEntries, type ConversationEntry } from "../lib/conversation";
 import type { AgentModeData, ApprovalMode, TaskDraft } from "../lib/events";
 import { byTurn, LIVE_TURN } from "../lib/turns";
 import { APPROVAL_MODE_LABEL, cliModeLabel, mcpDriftText } from "../lib/labels";
@@ -22,6 +22,7 @@ import {
   type TimelineItem,
   type ToolCall,
 } from "../lib/run-reducer";
+import { loadedLabels, progressOf, type Progress } from "../lib/progress";
 import { avatarBackground, avatarLetter } from "../lib/avatar";
 import { ReferenceChip } from "../references/ReferenceChip";
 import refStyles from "../references/references.module.css";
@@ -36,7 +37,7 @@ import { MessageActions } from "./MessageActions";
 import { Steps } from "./Steps";
 import { TaskDraftCard } from "./taskDraft";
 import { TaskNoticeCard } from "./TaskNoticeCard";
-import { ThinkingBlock, ThinkingWait } from "./ThinkingBlock";
+import { ProgressLine, ThinkingBlock } from "./ThinkingBlock";
 import { TodoCard } from "./TodoCard";
 
 interface Props {
@@ -60,6 +61,7 @@ interface Props {
   failureHint?: ReactNode;
   renderUserMessage?: (message: Message, text: string, runId: string | null) => ReactNode | undefined;
   slowStart?: boolean;
+  queued?: Progress;
   attached?: AttachedCard[];
 }
 
@@ -177,7 +179,36 @@ function LiveItem({
   }
 }
 
+interface Who {
+  name: string;
+  avatarKey: string;
+  agentId?: string;
+}
+
+function TurnHead({ name, avatarKey, agentId, children }: Who & { children?: ReactNode }) {
+  return (
+    <div className={styles.msgHead}>
+      <span className={styles.agentAvatar} style={{ background: avatarBackground(avatarKey, agentId) }} aria-hidden="true">
+        {avatarLetter(name)}
+      </span>
+      <span className={styles.msgName}>{name}</span>
+      {children}
+    </div>
+  );
+}
+
 function NoticeRow({ notice }: { notice: Notice }) {
+  if (notice.type === "stage.completed") {
+    return (
+      <div className={styles.modeBadge}>
+        <Icon name="spark" size={13} />
+        {t("notice.loaded")}
+        {loadedLabels(notice.data).map((label) => (
+          <Tag key={label} style={{ marginInlineEnd: 0 }}>{label}</Tag>
+        ))}
+      </div>
+    );
+  }
   if (notice.type === "skill.loaded") {
     return (
       <div className={styles.modeBadge}>
@@ -436,6 +467,7 @@ export function MessageStream({
   failureHint,
   renderUserMessage,
   slowStart = false,
+  queued,
   attached = NOTHING_ATTACHED,
 }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -467,6 +499,9 @@ export function MessageStream({
     live?.status === "running" &&
     !entries.some((e) => e.kind === "assistant") &&
     !live.timeline.some((t) => t.kind !== "mode" && t.kind !== "notice");
+  const waiting = live && progressOf(live);
+  const progress = waiting && preparing ? { ...waiting, kind: "sandbox" } : waiting;
+  const who: Who = { name: agentName, avatarKey: agentAvatarKey, agentId };
   const runOfUser = renderUserMessage ? startedRuns(entries, showLive, liveRunId) : undefined;
 
   return (
@@ -502,17 +537,9 @@ export function MessageStream({
           </Fragment>
         ) : (
           <div key={e.message.id} className={styles.msg}>
-            <div className={styles.msgHead}>
-              <span
-                className={styles.agentAvatar}
-                style={{ background: avatarBackground(agentAvatarKey, agentId) }}
-                aria-hidden="true"
-              >
-                {avatarLetter(agentName)}
-              </span>
-              <span className={styles.msgName}>{agentName}</span>
+            <TurnHead {...who}>
               <span className={styles.msgMeta}>{relativeTime(e.message.created_at)}</span>
-            </div>
+            </TurnHead>
             <AssistantTurnBody
               message={e.message}
               blocks={e.blocks}
@@ -534,21 +561,13 @@ export function MessageStream({
 
       {showLive && live && (
         <div className={styles.msg}>
-          <div className={styles.msgHead}>
-            <span
-              className={styles.agentAvatar}
-              style={{ background: avatarBackground(agentAvatarKey, agentId) }}
-              aria-hidden="true"
-            >
-              {avatarLetter(agentName)}
-            </span>
-            <span className={styles.msgName}>{agentName}</span>
+          <TurnHead {...who}>
             {reconnecting && (
               <Tag color="warning" style={{ marginInlineEnd: 0 }}>
                 {t("stream.reconnecting")}
               </Tag>
             )}
-          </div>
+          </TurnHead>
 
           {live.meta?.unsupported_tools && live.meta.unsupported_tools.length > 0 && (
             <Alert
@@ -563,8 +582,8 @@ export function MessageStream({
           <Attached cards={cards.get(LIVE_TURN)} />
 
           {live.status === "running" &&
-            (waitingSince(live) !== undefined ? (
-              <ThinkingWait sinceMs={waitingSince(live)!} thinkingOff={live.meta?.thinking === "off"} />
+            (progress ? (
+              <ProgressLine progress={progress} />
             ) : (
               !live.thinking.some((b) => b.active) && <span className={styles.cursor} aria-hidden="true" />
             ))}
@@ -615,6 +634,13 @@ export function MessageStream({
           {live.status === "cancelled" && (
             <Alert type="info" showIcon style={{ marginTop: "var(--s-3)" }} message={t("common.canceled")} />
           )}
+        </div>
+      )}
+
+      {queued && (
+        <div className={styles.msg}>
+          <TurnHead {...who} />
+          <ProgressLine progress={queued} />
         </div>
       )}
 

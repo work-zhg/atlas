@@ -297,6 +297,10 @@
         [
           "+",
           "save_summary(thread_id, *, summary, upto)"
+        ],
+        [
+          "+",
+          "save_loaded(thread_id, state)"
         ]
       ],
       "at": [
@@ -309,7 +313,7 @@
       "kind": "class",
       "name": "ThreadContext",
       "stereotype": "聚合根",
-      "responsibility": "一个会话的上下文状态：当前摘要、摘要覆盖到哪里、压缩过几次、自动压缩连续失败几次（熔断用）。压缩成功清零失败计数。",
+      "responsibility": "一个会话的上下文状态：当前摘要、摘要覆盖到哪里、压缩过几次、自动压缩连续失败几次（熔断用）。压缩成功清零失败计数；还有自动加载了哪些技能和工具（由工具接入的自动选用领域读写）。",
       "attributes": [
         [
           "+",
@@ -318,6 +322,10 @@
         [
           "+",
           "compact_count · failure_count"
+        ],
+        [
+          "+",
+          "loaded"
         ]
       ],
       "methods": [
@@ -581,6 +589,13 @@
           "type": "integer",
           "default": "0",
           "description": "自动压缩连续失败几次，到上限就熔断；成功时清零"
+        },
+        {
+          "name": "loaded",
+          "type": "jsonb",
+          "nullable": true,
+          "default": "null",
+          "description": "这个对话自动加载的技能（带版本）和 MCP 工具，以及连着几次没挑出来"
         },
         {
           "name": "created_at",

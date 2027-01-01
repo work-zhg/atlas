@@ -18,6 +18,7 @@ import { type ArgField, argFields, knownCall } from "@atlas/chat-ui/src/lib/appr
 import { compactNumber, durationMs } from "@atlas/chat-ui/src/lib/format";
 import { ApiError } from "@atlas/web-core";
 import { APPROVAL_MODE_LABEL, cliModeLabel, mcpDriftText } from "@atlas/chat-ui/src/lib/labels";
+import { loadedLabels } from "@atlas/chat-ui/src/lib/progress";
 import type { CompactionMark, Notice, PendingApproval, RunState, SubagentRun } from "@atlas/chat-ui/src/lib/run-reducer";
 import { useToolSteps } from "@atlas/chat-ui/src/api/tools";
 import { toolLabel } from "@atlas/chat-ui/src/lib/steps";
@@ -664,6 +665,8 @@ function Line({ icon, children, tone }: { icon: IconName; children: ReactNode; t
 
 export function NoticeRow({ notice }: { notice: Notice }) {
   switch (notice.type) {
+    case "stage.completed":
+      return <Line icon="spark">{t("notice.loaded", { names: loadedLabels(notice.data).join(t("common.listSeparator")) })}</Line>;
     case "skill.loaded":
       return <Line icon="spark">{t("notice.loadedSkill", { slug: notice.data.slug, version: notice.data.version })}</Line>;
     case "skill.skipped":

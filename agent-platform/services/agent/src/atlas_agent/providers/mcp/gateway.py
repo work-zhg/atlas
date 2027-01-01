@@ -246,6 +246,15 @@ class GatewayCatalog:
         meta = self._by_name.get(name)
         return snapshot_of(meta) if meta is not None else None
 
+    def title(self, name: str) -> str:
+        return str(self._by_name[name].get("display_name") or name)
+
+    def purpose(self, name: str) -> str:
+        return str(self._by_name[name].get("description") or "")
+
+    def is_platform(self, name: str) -> bool:
+        return bool(self._by_name[name].get("platform"))
+
     def public_access(self) -> dict[str, frozenset[str]]:
         return {
             str(m["name"]): frozenset(

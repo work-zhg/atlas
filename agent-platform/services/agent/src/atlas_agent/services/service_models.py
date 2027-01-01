@@ -48,6 +48,9 @@ PURPOSES: dict[str, Purpose] = {
     "title": Purpose(t("purpose.title"), "session-title", t("purpose.titleWithout")),
     "memory_backfill": Purpose(t("purpose.memory"), "memory-backfill", t("purpose.memoryWithout")),
     "approval_judge": Purpose(t("purpose.judge"), "approval-judge", t("purpose.judgeWithout")),
+    "capability_select": Purpose(
+        t("purpose.select"), "capability-select", t("purpose.selectWithout")
+    ),
 }
 SERVICE_CLIENT_TYPE = "Service"
 
@@ -111,7 +114,7 @@ class ServiceModelService:
     async def list(self) -> list[ServiceModelView]:
         rows = await self._repo.list()
         keys: dict[tuple[str, str], ClientKey | ModelPlatformUnavailable | None] = {}
-        # 逐个：不同的 Key 才各取一次，用途一共三个
+        # 逐个：不同的 Key 才各取一次，用途一共四个
         for slot in {(r.client_type, r.client_code) for r in rows.values()}:
             try:
                 keys[slot] = await ModelPlatformClient(self._settings).current_key(*slot)

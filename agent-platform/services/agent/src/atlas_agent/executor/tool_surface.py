@@ -10,7 +10,6 @@ from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.tool_names import CHART_TOOL
 from atlas_engine.contracts.tools import ToolSpec
 from atlas_engine.runtime.tool_registry import BASH_TOOL, FILESYSTEM_TOOL, TOOL_REGISTRY
-from atlas_engine.runtime.tools import estimate_tokens
 from atlas_redis import RedisClient
 
 from atlas_agent.credentials.delivery import CredentialDelivery, TurnCredentials
@@ -52,7 +51,6 @@ class SandboxNotEnabled(CapabilityUnavailable):
 @dataclass
 class ToolContribution:
     extra_tools: list[ToolSpec] = field(default_factory=list)
-    deferred_tools: list[ToolSpec] = field(default_factory=list)
     sandbox: Any = None
     skills: list[Any] = field(default_factory=list)
     reminders: list[Any] = field(default_factory=list)
@@ -94,7 +92,6 @@ class ToolSurface:
         if closers is not None:
             closers.extend(external.closers)
         extra_tools = external.mcp
-        deferred = _deferred_mcp_tools(extra_tools, self._settings)
 
         if memory is not None:
             extra_tools = [*extra_tools, *memory.tools()]
@@ -156,7 +153,6 @@ class ToolSurface:
         )
         return ToolContribution(
             extra_tools=extra_tools,
-            deferred_tools=deferred,
             sandbox=shell,
             skills=skills,
             reminders=TOOL_REGISTRY.reminders(set(segment.spec.tool_names)),
@@ -164,12 +160,3 @@ class ToolSurface:
             redact=secrets.redactor() if secrets is not None else None,
             credentials_hint=hint,
         )
-
-
-def _deferred_mcp_tools(tools: list[ToolSpec], settings: Settings) -> list[ToolSpec]:
-    if not tools:
-        return []
-    size = sum(estimate_tokens(t) for t in tools)
-    if len(tools) > settings.deferred_tools_min_count or size > settings.deferred_tools_min_tokens:
-        return list(tools)
-    return []

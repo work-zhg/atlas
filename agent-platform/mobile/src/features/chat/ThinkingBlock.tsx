@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { useElapsed } from "@atlas/chat-ui/src/lib/elapsed";
 import { thinkingDuration } from "@atlas/chat-ui/src/lib/format";
+import { useProgressText, type Progress } from "@atlas/chat-ui/src/lib/progress";
 import type { ThinkingBlock as Block } from "@atlas/chat-ui/src/lib/run-reducer";
 import { t } from "@/i18n";
 import { Icon, Spin } from "@/components/ui";
@@ -62,17 +63,14 @@ export function ThinkingBlock({ block, live }: { block: Block; live: boolean }) 
   );
 }
 
-export function ThinkingWait({ sinceMs, thinkingOff }: { sinceMs: number; thinkingOff: boolean }) {
-  const secs = seconds(useElapsed(sinceMs, true));
-  return (
+export function ProgressLine({ progress }: { progress: Progress }) {
+  const text = useProgressText(progress);
+  return text ? (
     <View style={s.head}>
       <Spin />
-      <Text style={s.title}>
-        {thinkingOff ? t("thinking.generating") : t("thinking.active")}
-        {secs >= 1 ? t("thinking.seconds", { secs }) : ""}
-      </Text>
+      <Text style={s.title}>{text}</Text>
     </View>
-  );
+  ) : null;
 }
 
 const s = StyleSheet.create({

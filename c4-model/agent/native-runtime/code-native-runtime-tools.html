@@ -210,21 +210,25 @@
       ]
     },
     {
-      "id": "deferred",
+      "id": "capability",
       "kind": "class",
-      "name": "ToolSearchMiddleware",
+      "name": "CapabilityMiddleware",
       "stereotype": "领域服务",
-      "responsibility": "MCP 工具多的时候改为延迟工具：模型平时只看到名字和一句描述（追加在系统提示词末尾，每次都相同，不影响缓存），需要时调 tool_search，命中的工具在之后的调用里带上完整定义。已加载哪些从历史里的 tool_search 结果推出来，不另存状态。",
+      "responsibility": "技能和 MCP 工具多的时候，没加载的对模型隐藏，系统提示词末尾附一份目录（名字和一句介绍）。模型觉得不够用时调 tool_search，写明要办的事；没加载就被调用的工具先加载、请模型重新填参数。有哪些候选、怎么挑，问引擎契约 CapabilityPool，由工具接入组件的自动选用领域实现。",
       "attributes": [
         [
-          "+",
-          "threshold（数量、定义总量）"
+          "-",
+          "_pool: CapabilityPool"
         ]
       ],
       "methods": [
         [
           "+",
-          "search(query) -> list[BaseTool]"
+          "tool_search(need) -> str"
+        ],
+        [
+          "+",
+          "awrap_model_call · awrap_tool_call"
         ]
       ],
       "at": [
@@ -403,9 +407,9 @@
     },
     {
       "from": "surface",
-      "to": "deferred",
+      "to": "capability",
       "type": "uses",
-      "description": "MCP 工具多时"
+      "description": "有候选时"
     },
     {
       "from": "surface",
@@ -439,10 +443,10 @@
       "description": "执行命令"
     },
     {
-      "from": "deferred",
+      "from": "capability",
       "to": "mcp",
       "type": "uses",
-      "description": "延迟加载定义"
+      "description": "挑选、加载"
     },
     {
       "from": "surface",
@@ -493,8 +497,8 @@
       "reason": "注册表先于文件存在：有哪些技能、什么版本钉在 spec 里，拷进会话的也是这些版本。运行时再扫目录、解析 frontmatter，等于假装不知道自己刚拷了什么，还要每轮读一遍对象存储；校验放在技能发布时。"
     },
     {
-      "decision": "MCP 工具多时改为延迟加载，已加载集合从历史推出",
-      "reason": "几十个 MCP 工具的完整定义常驻上下文是一笔不小的固定开销。只给名字和一句描述，按需搜索加载；不另存「已加载」状态，续跑和重建历史时都能推出来。"
+      "decision": "没加载的工具登记在图里、对模型隐藏，挑选交给工具接入组件",
+      "reason": "工具节点在建图时就定了，中途加载因此只是「不再隐藏」，不用重建图。引擎只认 CapabilityPool 这份契约，不知道候选从哪来、用什么模型挑。已加载了哪些存在对话上，不从历史里推：压缩以后历史就没了。"
     },
     {
       "decision": "工具声明自己能不能在接管时接上（resumable）",

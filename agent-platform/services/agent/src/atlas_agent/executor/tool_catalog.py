@@ -51,6 +51,7 @@ class ToolCatalog:
             ctx,
             agent_id=segment.thread.agent_uuid,
             attached=attached_services(segment, self._settings.skill_platform_services),
+            optional=segment.pool.tool_ids if segment.pool is not None else (),
         )
         out = SegmentTools(tools, notices=notices, closers=[closer] if closer else [])
         if segment.knowledge is not None:

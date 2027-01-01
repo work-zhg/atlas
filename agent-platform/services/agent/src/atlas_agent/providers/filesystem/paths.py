@@ -44,7 +44,10 @@ class PathGate:
         self._layout = layout
         self._workspace = layout.workspace.split("/")
         self._roots: list[tuple[list[str], Area]] = [(self._workspace, Area.WORKSPACE)]
-        self._roots += [(layout.skill(s, v).split("/"), Area.SKILLS) for s, v in skills]
+        self.admit(skills)
+
+    def admit(self, skills: Iterable[tuple[str, int | str]]) -> None:
+        self._roots += [(self._layout.skill(s, v).split("/"), Area.SKILLS) for s, v in skills]
 
     def resolve(self, path: str) -> FilePath:
         parts, area = self._resolve(path)

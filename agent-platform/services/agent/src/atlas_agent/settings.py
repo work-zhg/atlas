@@ -217,17 +217,26 @@ class Settings(ServiceSettings):
         description=t("param.windowFallback"),
         ge=8_000,
     )
-    deferred_tools_min_count: int = param(
-        20,
-        name="context.deferred_tools_min_count",
-        description=t("param.mcpToolsDeferred"),
-        ge=1,
+    fixed_skills_max: int = param(
+        10, name="select.fixed_skills_max", description=t("param.fixedSkillsMax"), ge=1
     )
-    deferred_tools_min_tokens: int = param(
-        10_000,
-        name="context.deferred_tools_min_tokens",
-        description=t("param.mcpTokensDeferred"),
-        ge=1,
+    fixed_tools_max: int = param(
+        30, name="select.fixed_tools_max", description=t("param.fixedToolsMax"), ge=1
+    )
+    fixed_tokens_max: int = param(
+        20_000, name="select.fixed_tokens_max", description=t("param.fixedTokensMax"), ge=1_000
+    )
+    select_over_skills: int = param(
+        20, name="select.over_skills", description=t("param.selectOverSkills"), ge=0
+    )
+    select_over_tools: int = param(
+        30, name="select.over_tools", description=t("param.selectOverTools"), ge=0
+    )
+    select_over_tokens: int = param(
+        20_000, name="select.over_tokens", description=t("param.selectOverTokens"), ge=0
+    )
+    select_timeout_s: float = param(
+        3.0, name="select.timeout_s", description=t("param.selectTimeout"), gt=0
     )
     titling_timeout_s: float = param(
         15.0, name="title.timeout_s", description=t("param.titleTimeout"), gt=0
@@ -609,12 +618,6 @@ class Settings(ServiceSettings):
         description=t("param.skillStatusCache"),
         ge=0,
         restart=True,
-    )
-    skill_index_budget_chars: int = param(
-        2000,
-        name="skill.index_budget_chars",
-        description=t("param.skillAboutBudget"),
-        ge=100,
     )
     skill_platform_services: dict[str, str] = param(
         {

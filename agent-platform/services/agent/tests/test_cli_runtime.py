@@ -145,6 +145,7 @@ def prepared(
         cli_bridge_instance=cli_bridge_instance,
         cli_acked_seq=cli_acked_seq,
         approval_mode=approval_mode,
+        pool=None,
         locale="zh-CN",
     )
 

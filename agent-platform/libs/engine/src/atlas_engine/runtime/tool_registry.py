@@ -187,7 +187,7 @@ BUILTIN_TOOLS: tuple[ToolDef, ...] = (
 _SERVER_TOOL_STEPS: dict[str, StepView] = {
     "knowledge_search": StepView("book", t("step.searchKnowledge"), ("query",)),
     "knowledge_list": StepView("book", t("step.listKnowledge"), ("keyword",)),
-    "tool_search": StepView("search", t("step.findTools"), ("query",)),
+    "tool_search": StepView("search", t("step.findTools"), ("need", "query")),
     INSPECT_SCREENSHOT: StepView("eye", t("step.viewScreenshot"), ("question",)),
 }
 

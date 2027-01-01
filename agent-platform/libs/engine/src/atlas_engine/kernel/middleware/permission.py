@@ -23,8 +23,8 @@ from atlas_engine.kernel.middleware.approval import (
 )
 from atlas_engine.kernel.middleware.ask_user import ASK_USER_QUESTION
 from atlas_engine.kernel.middleware.auto_judge import AutoJudge, blocked_reason, blocked_result
+from atlas_engine.kernel.middleware.capability import TOOL_SEARCH
 from atlas_engine.kernel.middleware.suspension import SuspensionState, release_wait
-from atlas_engine.kernel.middleware.tool_search import TOOL_SEARCH
 
 logger = logging.getLogger(__name__)
 

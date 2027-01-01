@@ -123,6 +123,7 @@ async def test_opening_builds_the_general_agent_and_service_models(
     assert {(r.purpose, r.client_type, r.model) for r in rows} == {
         ("title", "Service", QWEN),
         ("memory_backfill", "Service", QWEN),
+        ("capability_select", "Service", QWEN),
         ("approval_judge", "Service", QWEN),
     }
 

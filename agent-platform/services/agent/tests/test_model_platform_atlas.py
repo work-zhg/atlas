@@ -258,6 +258,7 @@ async def test_title_uses_the_configured_service_model(
     assert {v["purpose"]: v["ready"] for v in listed} == {
         "title": True,
         "memory_backfill": False,
+        "capability_select": False,
         "approval_judge": False,
     }
 

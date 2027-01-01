@@ -209,6 +209,17 @@ function mappingCell(s: GwServiceDetail, gwTool: GwTool) {
   return <span className={styles.muted}>{t("service.builtInTools")}</span>;
 }
 
+const BRIEF_CHARS = 15;
+
+function DescriptionTooShort({ about }: { about: string }) {
+  if (about.trim().length >= BRIEF_CHARS) return null;
+  return (
+    <Tooltip title={t("service.descriptionTooShortHint")}>
+      <Tag color="warning" style={{ marginLeft: 6 }}>{t("service.descriptionTooShort")}</Tag>
+    </Tooltip>
+  );
+}
+
 function ToolStatus({ t: one }: { t: GwTool }) {
   if (one.status === "disabled") return <Tag>{t("common.disabled")}</Tag>;
   if (one.issues.length)
@@ -320,6 +331,7 @@ function ToolsTab({ service: s, me }: { service: GwServiceDetail; me: GwMe }) {
             render: (_, t) => (
               <div>
                 <span className={styles.toolName}>{t.name}</span>
+                {manage && <DescriptionTooShort about={t.description} />}
                 <div className={styles.desc2}>{t.description}</div>
               </div>
             ),

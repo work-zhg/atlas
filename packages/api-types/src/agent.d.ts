@@ -7304,6 +7304,8 @@ export interface components {
             sandbox: components["schemas"]["SandboxSpecIn"];
             browser: boolean;
             inspect_screenshot: boolean;
+            /** @description 自动选用其他有权用的技能和工具；空 = 按访问资料的身份：使用者的身份开，智能体自己的身份关 */
+            auto_select: boolean | null;
             suggested_questions: string[];
         };
         /**
@@ -7334,6 +7336,8 @@ export interface components {
             sandbox?: components["schemas"]["SandboxSpecInInput"];
             browser?: boolean;
             inspect_screenshot?: boolean;
+            /** @description 自动选用其他有权用的技能和工具；空 = 按访问资料的身份：使用者的身份开，智能体自己的身份关 */
+            auto_select?: boolean | null;
             suggested_questions?: string[];
         };
         AgentStatusUpdate: {
@@ -7972,7 +7976,7 @@ export interface components {
             topic?: string | null;
         };
         /** @enum {string} */
-        EventType: "run.started" | "run.finished" | "run.failed" | "run.cancelled" | "run.suspended" | "run.resumed" | "thinking.delta" | "thinking.completed" | "message.delta" | "message.completed" | "todos.updated" | "tool.started" | "tool.updated" | "tool.completed" | "tool.failed" | "subagent.started" | "subagent.step" | "subagent.finished" | "file.written" | "file.deleted" | "usage.updated" | "approval.required" | "question.answered" | "takeover.settled" | "context.compacted" | "context.cleared" | "context.usage" | "session.lost" | "agent.mode" | "thread.title_generated" | "skill.loaded" | "skill.skipped" | "mcp.tool_drift" | "mcp.tool_skipped" | "knowledge.skipped" | "model.deprecated";
+        EventType: "run.started" | "run.finished" | "run.failed" | "run.cancelled" | "run.suspended" | "run.resumed" | "thinking.delta" | "thinking.completed" | "message.delta" | "message.completed" | "todos.updated" | "tool.started" | "tool.updated" | "tool.completed" | "tool.failed" | "subagent.started" | "subagent.step" | "subagent.finished" | "file.written" | "file.deleted" | "usage.updated" | "approval.required" | "question.answered" | "takeover.settled" | "context.compacted" | "context.cleared" | "context.usage" | "session.lost" | "stage.started" | "stage.completed" | "agent.mode" | "thread.title_generated" | "skill.loaded" | "skill.skipped" | "mcp.tool_drift" | "mcp.tool_skipped" | "knowledge.skipped" | "model.deprecated";
         /** @description 每隔几分钟一次，从时段开头数起。 */
         EveryInterval: {
             /**
@@ -9047,6 +9051,10 @@ export interface components {
             versions: components["schemas"]["SkillVersionBrief"][];
             references: number;
             loads_7d: number;
+            /** @description 选了它会一起装上几个工具 */
+            tools: number;
+            /** @description 这些工具的说明有多少 token（估算） */
+            tool_tokens: number;
         };
         SkillListOut: {
             directory_configured: boolean;
@@ -9112,7 +9120,12 @@ export interface components {
         };
         /** @description 保存智能体时服务端会核对的上限：编辑器照它提示，不自己写一份。 */
         SpecLimitsOut: {
-            skill_index_budget_chars: number;
+            /** @description 一个智能体最多选几个技能 */
+            fixed_skills_max: number;
+            /** @description 最多几个工具：单独选的和技能自带的合在一起算 */
+            fixed_tools_max: number;
+            /** @description 这些工具的说明合计最长多少 token */
+            fixed_tokens_max: number;
             max_knowledge_sets: number;
             max_suggested_questions: number;
             suggested_question_chars: number;
@@ -9503,6 +9516,8 @@ export interface components {
             server: string | null;
             digest: string | null;
             review_status: ("ok" | "invalid" | "pending_review" | "rejected") | null;
+            /** @description 它的说明有多少 token（估算） */
+            tokens: number | null;
         };
         ToolListResponse: {
             data: components["schemas"]["ToolInfo"][];

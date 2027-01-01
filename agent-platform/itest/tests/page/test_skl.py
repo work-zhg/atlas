@@ -18,6 +18,7 @@ from conftest import (
     MEMBER,
     WORKER,
     Agent,
+    Catalog,
     Lab,
     confirm,
     goto,
@@ -266,3 +267,99 @@ def test_skl_p04(lab: Lab, market_skill: str, ui: Ui, watch: Watch, screens: Scr
     assert [k["source"] for k in kept] == ["market"]
     options = lab.api(BUILDER).get("/atlas/v1/skills")["data"]
     assert slug in {s["slug"] for s in options}
+
+
+def remembered(lab: Lab, thread: str) -> dict[str, Any]:
+    found = lab.rows("SELECT loaded FROM thread_context WHERE thread_uuid = %(t)s", t=thread)
+    return (found[0]["loaded"] if found else None) or {}
+
+
+def stages(lab: Lab, run: dict[str, Any]) -> list[tuple[str, str]]:
+    found = lab.events(run["uuid"], "stage.started", "stage.completed")
+    return [(e["type"], e["data"]["stage"]) for e in found]
+
+
+@pytest.mark.case("SKL-P05", "SKL-P06")
+def test_skl_p05_p06(
+    lab: Lab, ui: Ui, watch: Watch, screens: Screens, tmp_path: Path, catalog: Catalog
+) -> None:
+    skill = package(lab, tmp_path)
+    publish(lab, skill)
+    until(lambda: offered(lab, skill.slug), 120, 2)
+    agent = lab.agent("什么都没选", WORKER, ["filesystem", "bash"])
+    chat = new_chat(lab, ui, MEMBER, agent)
+    page = chat.page
+    watch(page)
+    chat.send("对暗号")
+    doing = page.get_by_role("status").filter(has_text="个技能和工具中挑选")
+    expect(doing).to_be_visible(timeout=30_000)
+    counted = re.search(r"(\d+) 个技能和工具", doing.inner_text())
+    assert counted and int(counted.group(1)) >= len(catalog.tools) + 1
+    screens.take(page, "正在挑选")
+    ready = page.locator("[class*='modeBadge']").filter(has_text="已加载")
+    expect(ready).to_contain_text(skill.slug, timeout=30_000)
+    expect(doing).to_have_count(0)
+    chat.wait_answered()
+    expect(chat.answers.last).to_contain_text(skill.secret)
+    screens.take(page, "加载了技能")
+    page.reload()
+    expect(ready).to_contain_text(skill.slug)
+    chat.ask("只回复「收到」，不要用工具", 2)
+    first, second = lab.runs(chat.thread)
+    assert (first["status"], second["status"]) == ("succeeded", "succeeded")
+    assert {("stage.started", "select"), ("stage.completed", "select")} <= set(stages(lab, first))
+    assert "select" not in {stage for _, stage in stages(lab, second)}
+    kept = remembered(lab, chat.thread)
+    assert [s["slug"] for s in kept["skills"]] == [skill.slug]
+
+    order = f"O{lab.mark}"
+    chat.ask(f"查一下订单 {order} 现在是什么状态，告诉我状态", 3)
+    expect(chat.answers.last).to_contain_text("已发货")
+    expect(ready).to_have_count(2)
+    expect(ready.last).to_contain_text("订单服务")
+    screens.take(page, "聊到一半又找到工具")
+    third = lab.runs(chat.thread)[-1]
+    assert ("stage.completed", "select") in stages(lab, third)
+    used = [e["data"] for e in lab.events(third["uuid"], "tool.started")]
+    assert "tool_search" in {u["name"] for u in used}
+    assert (catalog.service, catalog.order_tool) in {(u.get("server"), u.get("tool")) for u in used}
+    later = remembered(lab, chat.thread)
+    assert [s["slug"] for s in later["skills"]] == [skill.slug]
+    assert f"mcp:{catalog.service}:{catalog.order_tool}" in later["tools"]
+
+
+@pytest.mark.case("SKL-P07")
+def test_skl_p07(
+    lab: Lab, ui: Ui, watch: Watch, screens: Screens, tmp_path: Path, catalog: Catalog
+) -> None:
+    skill = package(lab, tmp_path)
+    publish(lab, skill)
+    until(lambda: offered(lab, skill.slug), 120, 2)
+    agent = lab.agent("只用选好的", "你是测试助手。不知道的事就只回复「不知道」。", ["filesystem"])
+    page = ui(BUILDER, f"/agents/{agent.id}")
+    watch(page)
+    switch = page.get_by_role("switch", name="自动选用其他技能和工具")
+    expect(switch).to_be_checked()
+    switch.click()
+    expect(switch).not_to_be_checked()
+    expect(page.get_by_text("有未发布的修改 · 已自动保存")).to_be_visible(timeout=20_000)
+    screens.take(page, "关掉自动选用")
+    button(page, "发布").click()
+    button(dialog(page, re.compile("发布")), "发布").click()
+    toast(page, re.compile(r"已发布 v\d+"))
+    chat = new_chat(lab, ui, MEMBER, agent)
+    watch(chat.page)
+    said = chat.ask("对暗号")
+    assert skill.secret not in said
+    expect(chat.page.locator("[class*='modeBadge']").filter(has_text="已加载")).to_have_count(0)
+    screens.take(chat.page, "没有自动选用")
+    (run,) = lab.runs(chat.thread)
+    assert run["status"] == "succeeded"
+    assert "select" not in {stage for _, stage in stages(lab, run)}
+    assert not remembered(lab, chat.thread)
+    (latest,) = lab.rows(
+        "SELECT spec FROM agent_version WHERE agent_uuid = %(a)s AND kind = 'release'"
+        " ORDER BY version DESC LIMIT 1",
+        a=agent.id,
+    )
+    assert latest["spec"]["auto_select"] is False

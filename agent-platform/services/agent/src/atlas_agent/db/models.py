@@ -519,6 +519,7 @@ class ThreadContext(TenantOwned, Base, TimestampMixin):
     summary_upto: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     compact_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     failure_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    loaded: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable, nullable=True)
 
     def record_compaction(self, summary: str, upto: datetime) -> None:
         self.summary, self.summary_upto = summary, upto

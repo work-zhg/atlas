@@ -167,7 +167,7 @@
   <tr><td>两道闸门</td><td><b>Atlas 侧</b>：选工具、保存、装配时按主体过滤（问 MCP 网关），没权限的工具模型看不到。<b>MCP 网关</b>：每个请求都判权、执行复核，兜住 Pod 里的 CLI 和泄露的 Key；Higress 只认 MCP 网关，这道闸门绕不过去</td></tr>
   <tr><td>调用怎么走</td><td><b>Native</b>：Atlas 进程是 MCP client，同一个 Run 对同一个服务复用一个会话，带上主体 Key；调用前校验参数，失败转成工具结果交给模型。<b>ACP</b>：只把网关地址和主体 Key 交给 Pod 里的 CLI，由 CLI 自己连网关</td></tr>
   <tr><td>调用失败怎么办</td><td>不让整轮失败：失败转成工具结果交给模型，并说明能不能重试、要不要找人处理。Atlas 只在确定请求没到后端、原因能先修复时自动重试一次（Key 刚被重置、会话失效）；超时按"结果未知"告诉模型。ACP 由 CLI 自己处理，网关把拒绝原因写清楚（6.7、7.5）</td></tr>
-  <tr><td>工具多怎么办</td><td>超过阈值时改为延迟加载：模型只看到名字和一句描述，用搜索工具按需加载完整定义。搜索范围只限已经过了权限和复核的工具</td></tr>
+  <tr><td>工具多怎么办</td><td>作者选好的始终可用；其余有权用的只在目录里占一行，按用户的问题挑中了才加载完整定义。范围只限已经过了权限和复核的工具。见 <a href="skill-mcp-selection-design.html" target="_blank" rel="noopener">技能和工具自动选用</a></td></tr>
   <tr><td>以后怎么替换 Higress</td><td>Higress 只是 MCP 网关的一种上游。以后把 REST 转 MCP、代理、后端凭据逐步收进网关，或让服务直接挂在网关后面；Atlas、Pod、权限都不受影响</td></tr>
   <tr><td>出了问题怎么止血</td><td>Key 泄露：停用或重置 Key（网关立即生效）。服务有问题：在 MCP 网关停掉（对已打开的 ACP 会话也有效）。工具定义可疑：拒绝该定义（网关立即不再放行）。网关凭据泄露：轮换（MCP 网关和 Higress 一起换，不停机）</td></tr>
 </table>
@@ -180,7 +180,7 @@
   <li>注册表在配置服务；服务名是工具名的前缀，模型看到的是"服务名__工具名"，不同服务的同名工具不会互相覆盖。</li>
   <li>工具目录：发现和调用分开，工具定义缓存在多副本共享的存储里，刷新失败时保留旧定义。</li>
   <li>工具定义的机械检查、人工复核；Agent 保存时记下所选工具的定义指纹，运行时比对。</li>
-  <li>Native：调用经过一条拦截链（身份请求头、错误转成工具结果、超时、结果截断）；MCP 工具多时自动改为延迟加载。</li>
+  <li>Native：调用经过一条拦截链（身份请求头、错误转成工具结果、超时、结果截断）；MCP 工具多时只放目录，挑中的才加载。</li>
   <li>ACP：按服务把 MCP 配置随会话下发给 Pod 里的 CLI。</li>
   <li>Higress：网页搜索已经改成在 Higress 上声明的 MCP 服务，后端 key 只在网关里。</li>
 </ul>
@@ -240,7 +240,7 @@
   <text x="120" y="80" text-anchor="middle" class="s">装配与调用链</text>
   <text x="120" y="100" text-anchor="middle" class="s">只连 MCP 网关</text>
   <text x="245" y="42" class="s">· 元数据：从 MCP 网关读服务、工具定义、复核结论并缓存（不再自己发现）；问网关主体能用哪些服务、取主体 Key</text>
-  <text x="245" y="66" class="s">· 装配：按 Agent 配置挑工具 → 过权限 / 复核 / 指纹闸门 → 交给 langchain.mcp 造工具 → 改名为"服务__工具"；超过阈值的标为延迟工具</text>
+  <text x="245" y="66" class="s">· 装配：按 Agent 配置挑工具 → 过权限 / 复核 / 指纹闸门 → 交给 langchain.mcp 造工具 → 改名为"服务__工具"；作者没选的先对模型隐藏</text>
   <text x="245" y="90" class="s">· 调用链：身份请求头、主体 Key 写进客户端的传输层；错误转工具结果、超时、结果截断、参数校验包在工具的执行函数外</text>
   <text x="245" y="114" class="s">· 按注解给工具定副作用类别（只读 / 外部）交给 engine 审批；持有 MCP 会话；ACP 按服务下发网关地址和主体 Key</text>
 
@@ -251,7 +251,7 @@
   <text x="120" y="234" text-anchor="middle" class="s">不认识 MCP</text>
   <text x="245" y="178" class="s">· 组装图，驱动"模型 ↔ 工具"循环；MCP 工具和内置工具走同一条执行路径</text>
   <text x="245" y="202" class="s">· 审批：按"审批模式 × 副作用类别"放行、请示或拦下，请示时挂起、结果到了续跑</text>
-  <text x="245" y="226" class="s">· 延迟加载（tool_search）；工具并发上限、步数上限、同一工具连续失败熔断；大结果转存工作区、上下文压缩</text>
+  <text x="245" y="226" class="s">· 自动选用（tool_search）；工具并发上限、步数上限、同一工具连续失败熔断；大结果转存工作区、上下文压缩</text>
   <text x="245" y="250" class="s">· 只认工具对象和名字：不知道传输方式、凭据，也不知道工具来自哪个服务</text>
 
   <rect x="10" y="280" width="1060" height="110" rx="8" class="inner"/>
@@ -311,7 +311,7 @@
   <tr><td>调用链：身份请求头、错误转换、超时、结果截断</td><td>atlas-server（MCP 客户端 10-26 起换成 langchain.mcp + FastMCP）</td><td><span class="tag ok">已有</span></td></tr>
   <tr><td>参数校验、会话复用</td><td>atlas-server</td><td><span class="tag warn">新增</span></td></tr>
   <tr><td>副作用类别（按只读注解）</td><td>atlas-server 判定，engine 使用</td><td><span class="tag ok">已有</span>；注解进指纹为<span class="tag warn">新增</span>（6.4）</td></tr>
-  <tr><td>审批、延迟加载、并发与熔断、大结果转存</td><td>atlas-engine</td><td><span class="tag ok">已有</span></td></tr>
+  <tr><td>审批、自动选用、并发与熔断、大结果转存</td><td>atlas-engine</td><td><span class="tag ok">已有</span></td></tr>
   <tr><td>只有 MCP 网关能调 Higress：网关凭据、接入检查</td><td>MCP 网关 + Higress</td><td><span class="tag warn">新增</span></td></tr>
   <tr><td>REST 转 MCP、代理、后端凭据</td><td>Higress</td><td><span class="tag ok">已有</span>；认证改为只认 MCP 网关</td></tr>
 </table>
@@ -847,7 +847,7 @@
   <rect x="780" y="204" width="290" height="70" rx="6" class="c3"/>
   <text x="925" y="227" text-anchor="middle" class="b">其余：构造工具</text>
   <text x="925" y="247" text-anchor="middle" class="s">只读缓存、不连网；建连推迟到第一次调用</text>
-  <text x="925" y="265" text-anchor="middle" class="s">工具多时改为延迟加载（6.5）</text>
+  <text x="925" y="265" text-anchor="middle" class="s">工具多时挑中的才加载（6.5）</text>
 </svg>
 </div>
 <p class="cap">图 8　装配：权限、Key、复核导致的缺失跳过并提示（模型看不见就不会去调）；配置错误明确失败；构造工具只读缓存，不连网</p>
@@ -968,12 +968,11 @@
   <li>被审批挂起的调用不建连、不占超时。审批通过后 Run 以新的一段恢复，工具重新装配（读缓存，没有额外开销）。</li>
 </ul>
 
-<h3>6.5 工具多：延迟加载</h3>
+<h3>6.5 工具多：挑中的才加载</h3>
 <ul>
-  <li><b>触发</b>：一个 Agent 挂的 MCP 工具超过一定数量，或者定义总量超过一定大小时，MCP 工具全部改为延迟工具。</li>
-  <li><b>怎么用</b>：模型默认只看到一份"名字 + 一句描述"的清单，附在系统提示词末尾（每次都一样，不影响提示词缓存）。需要时调用搜索工具，按关键词或名字加载完整定义，之后就能直接调用；加载过的工具本会话内一直可用。已加载哪些工具从对话历史里推出来，续跑、重建历史后仍然成立。</li>
-  <li><b>不绕过任何闸门</b>：清单里只有本 Agent 已选、已通过权限过滤和复核的工具。加载后的执行路径和普通工具完全一样，审批、参数校验、调用链照常。搜索工具本身只读，不需要审批。</li>
-  <li><b>代价</b>：每加载一批新工具，下一次请求里的工具列表就变一次，提示词缓存随之失效一次。所以搜索一次应返回多个相关工具，清单里的描述要写清楚，减少反复搜索。Anthropic 的服务端工具搜索把加载的定义展开在对话里、不动前缀，因此不破坏缓存；这要模型服务端支持，Atlas 现在用的模型做不到，这是客户端实现的固有代价。</li>
+  <li><b>怎么挑</b>：作者在智能体上选好的工具始终在上下文里，数量有上限。其余有权用的每个在目录里占一行（名字和一句描述）；用户提问时由大模型从目录里挑，聊到一半不够用，主模型自己再搜。完整做法见 <a href="skill-mcp-selection-design.html" target="_blank" rel="noopener">技能和工具自动选用</a>。</li>
+  <li><b>不绕过任何闸门</b>：目录里只有这个 Agent 的 Key 能调用、定义合规的工具。加载后的执行路径和作者选好的工具完全一样，审批、参数校验、调用链照常。</li>
+  <li><b>代价</b>：每加载一批新工具，下一次请求里的工具列表就变一次，提示词缓存随之失效一次。所以一次把用得上的都挑出来，并且记在对话上，不每轮重挑。</li>
 </ul>
 
 <h3>6.6 结果防护</h3>

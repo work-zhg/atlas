@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>技能和 MCP 工具自动选用 方案设计</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --head: #f6f8fa;
+    --accent: #0969da; --ok: #1a7f37; --ok-bg: #dafbe1; --warn: #9a6700; --warn-bg: #fff8c5;
+    --bad: #cf222e; --bad-bg: #ffebe9; --code-bg: #f6f8fa;
+    --b1: #ddf4ff; --b1d: #54aeff; --b2: #fbefff; --b2d: #c297ff; --b3: #dafbe1; --b3d: #4ac26b;
+    --b4: #fff8c5; --b4d: #d4a72c; --b5: #ffebe9; --b5d: #ff8182;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --head: #151b23;
+      --accent: #4493f8; --ok: #3fb950; --ok-bg: #12261e; --warn: #d29922; --warn-bg: #2b2111;
+      --bad: #f85149; --bad-bg: #2d1214; --code-bg: #151b23;
+      --b1: #12263f; --b1d: #1f6feb; --b2: #271a36; --b2d: #8957e5; --b3: #12261e; --b3d: #2ea043;
+      --b4: #2b2111; --b4d: #9e6a03; --b5: #2d1214; --b5d: #da3633;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px; background: var(--bg); color: var(--fg);
+         font: 14px/1.75 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 44px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  h3 { font-size: 15.5px; margin: 24px 0 8px; }
+  h4 { font-size: 14px; margin: 18px 0 6px; }
+  a { color: var(--accent); }
+  .sub { color: var(--muted); margin: 0 0 14px; }
+  code { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; }
+  th, td { border: 1px solid var(--border); padding: 7px 10px; vertical-align: top; text-align: left; }
+  th { background: var(--head); white-space: nowrap; }
+  td.c { text-align: center; }
+  tr.hl td { background: var(--ok-bg); }
+  tr.miss td { background: var(--bad-bg); }
+  .tag { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 12px; font-weight: 600; border: 1px solid; white-space: nowrap; }
+  .tag.ok { color: var(--ok); background: var(--ok-bg); border-color: var(--ok); }
+  .tag.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn); }
+  .toc { columns: 2; padding-left: 18px; }
+  .fig { border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow-x: auto; margin: 10px 0 6px; }
+  .cap { color: var(--muted); font-size: 12.5px; margin: 0 0 16px; text-align: center; }
+  svg text { fill: var(--fg); font-size: 12px; font-family: -apple-system, "PingFang SC", sans-serif; }
+  svg .s { font-size: 11px; fill: var(--muted); }
+  svg .b { font-weight: 600; }
+  svg .c1 { fill: var(--b1); stroke: var(--b1d); } svg .c2 { fill: var(--b2); stroke: var(--b2d); }
+  svg .c3 { fill: var(--b3); stroke: var(--b3d); } svg .c4 { fill: var(--b4); stroke: var(--b4d); }
+  svg .c5 { fill: var(--b5); stroke: var(--b5d); }
+  svg .inner { fill: var(--bg); stroke: var(--border); }
+  svg .ln { stroke: var(--fg); stroke-width: 1.3; fill: none; }
+  svg .no { stroke: var(--bad); stroke-width: 1.3; fill: none; stroke-dasharray: 5 4; }
+  svg .life { stroke: var(--border); stroke-width: 1.2; stroke-dasharray: 4 4; fill: none; }
+  svg .dash { stroke-dasharray: 5 4; }
+  svg .frame { fill: none; stroke: var(--muted); stroke-dasharray: 5 4; }
+  svg .halo { paint-order: stroke; stroke: var(--bg); stroke-width: 5px; stroke-linejoin: round; }
+  svg .dot { fill: var(--accent); }
+  svg .arw { fill: var(--fg); }
+  svg .bad { fill: var(--bad); }
+  svg .ok { fill: var(--ok); }
+  .ok { color: var(--ok); } .bad { color: var(--bad); } .muted { color: var(--muted); }
+  svg .c6 { fill: #fce7f3; stroke: #db2777; }
+  @media (prefers-color-scheme: dark) { svg .c6 { fill: #4a1f38; stroke: #f472b6; } }
+  blockquote { margin: 10px 0 14px; padding: 8px 14px; border-left: 3px solid var(--border); background: var(--code-bg); }
+  .mock { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin: 10px 0 6px; }
+  .pane { border: 1px solid var(--border); border-radius: 8px; padding: 12px; background: var(--bg); }
+  .pane .h { color: var(--muted); font-size: 12px; margin: 0 0 8px; }
+  .bub { background: var(--b1); border-radius: 8px; padding: 6px 10px; margin: 0 0 10px auto; width: fit-content; max-width: 92%; }
+  .st { font-size: 13px; display: flex; align-items: center; gap: 8px; color: var(--muted); }
+  .ring { flex: none; width: 12px; height: 12px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; }
+  .done { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--muted); font-size: 12.5px; margin-bottom: 8px; }
+  .chip { border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; color: var(--fg); font-size: 12px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; margin: 6px 0; }
+  .sw { flex: none; width: 34px; height: 18px; border-radius: 9px; background: var(--accent); position: relative; }
+  .sw::after { content: ""; position: absolute; right: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; }
+  .bar { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; margin: 4px 0 10px; }
+  .bar i { display: block; height: 100%; background: var(--accent); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="arw" d="M0,0 L8,4 L0,8 z"/></marker>
+</defs></svg>
+<main>
+<h1>技能和 MCP 工具自动选用 方案设计</h1>
+<p class="sub">日期：2027-01-01 · 范围：对话时由大模型从企业的技能和 MCP 工具里挑出用得上的，页面告诉用户系统正在做什么 · 状态：<span class="tag warn">代码已完成，还没有部署</span> · MCP 的整体设计：<a href="mcp-design.html" target="_blank" rel="noopener">mcp-design.html</a> · C4 图：<a href="../../../c4-model/agent/tools/code-capability-select.html" target="_blank" rel="noopener">类图</a>、<a href="../../../c4-model/agent/dynamic/dynamic-capability-select.html" target="_blank" rel="noopener">时序图</a></p>
+
+<ol class="toc" start="0">
+  <li><a href="#s0">方案概览</a></li>
+  <li><a href="#s1">目标和范围</a></li>
+  <li><a href="#s2">先认识几个词</a></li>
+  <li><a href="#s3">候选从哪来</a></li>
+  <li><a href="#s4">固定的有多少</a></li>
+  <li><a href="#s5">筛选</a></li>
+  <li><a href="#s6">放进上下文</a></li>
+  <li><a href="#s7">聊到一半再搜</a></li>
+  <li><a href="#s8">页面</a></li>
+  <li><a href="#s9">安全</a></li>
+  <li><a href="#s10">介绍要写得好</a></li>
+  <li><a href="#s11">出错和重启</a></li>
+  <li><a href="#s12">涉及的系统</a></li>
+  <li><a href="#s13">怎么验收</a></li>
+</ol>
+
+<h2 id="s0">0. 方案概览</h2>
+<p>一句话：<b>作者在智能体上选好的技能和工具始终可用；其余有权用的，由大模型按用户的问题挑出来；聊到一半不够用，主模型自己再搜。每一步页面上都看得见。</b></p>
+<p>打个比方：像饭店的厨房。常用的调料（固定的）一直摆在灶台上；其余的放在储藏室（候选）。客人点了菜，帮厨（筛选器）先看一眼菜单，把用得上的拿过来；厨师（主模型）做到一半发现还缺什么，再叫帮厨去拿。储藏室的清单（目录）贴在灶台边，厨师始终知道里面有什么。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 330" width="100%" style="min-width:820px" role="img" aria-label="方案总览">
+<rect x="16" y="140" width="120" height="60" rx="7" class="c3"/><text x="76.0" y="174.0" text-anchor="middle" class="b">用户的问题</text>
+<rect x="196" y="36" width="230" height="104" rx="7" class="c1"/><text x="311.0" y="74.0" text-anchor="middle" class="b">候选</text><text x="311.0" y="92.0" text-anchor="middle" class="s">企业里已发布的技能</text><text x="311.0" y="110.0" text-anchor="middle" class="s">这个智能体能调用的 MCP 工具</text>
+<rect x="196" y="212" width="230" height="92" rx="7" class="c4"/><text x="311.0" y="244.0" text-anchor="middle" class="b">固定</text><text x="311.0" y="262.0" text-anchor="middle" class="s">作者在智能体上选好的</text><text x="311.0" y="280.0" text-anchor="middle" class="s">最多 10 个技能、30 个工具</text>
+<rect x="500" y="100" width="170" height="100" rx="7" class="c2"/><text x="585.0" y="136.0" text-anchor="middle" class="b">筛选器</text><text x="585.0" y="154.0" text-anchor="middle" class="s">快速大模型挑一次</text><text x="585.0" y="172.0" text-anchor="middle" class="s">只读名称和介绍</text>
+<rect x="740" y="30" width="200" height="274" rx="7" class="c1"/>
+<text x="840" y="52" text-anchor="middle" class="b halo">上下文</text>
+<rect x="756" y="64" width="168" height="62" rx="7" class="inner"/><text x="840.0" y="90.0" text-anchor="middle" class="b">挑出来的</text><text x="840.0" y="108.0" text-anchor="middle" class="s">完整说明，可以直接用</text>
+<rect x="756" y="138" width="168" height="62" rx="7" class="inner"/><text x="840.0" y="164.0" text-anchor="middle" class="b">目录</text><text x="840.0" y="182.0" text-anchor="middle" class="s">其余的，各一行</text>
+<rect x="756" y="212" width="168" height="78" rx="7" class="inner"/><text x="840.0" y="246.0" text-anchor="middle" class="b">固定的</text><text x="840.0" y="264.0" text-anchor="middle" class="s">始终是完整说明</text>
+<rect x="984" y="130" width="82" height="74" rx="7" class="c3"/><text x="1025.0" y="162.0" text-anchor="middle" class="b">主模型</text><text x="1025.0" y="180.0" text-anchor="middle" class="s">回答、做事</text>
+<path class="ln" d="M136 170 H496" marker-end="url(#ar)"/>
+<path class="ln" d="M426 88 H460 V130 H496" marker-end="url(#ar)"/>
+<path class="ln" d="M426 256 H752" marker-end="url(#ar)"/>
+<path class="ln" d="M670 150 H706 V95 H752" marker-end="url(#ar)"/>
+<path class="ln" d="M940 167 H980" marker-end="url(#ar)"/>
+<path class="ln" d="M1025 130 V14 H585 V96" marker-end="url(#ar)"/>
+<text x="806" y="11" text-anchor="middle" class="s halo">不够用：说明要做什么，再挑一次</text>
+</svg>
+</div>
+<p class="cap">图 1　固定的始终在场；其余的由筛选器按问题挑；主模型中途可以再让它挑一次</p>
+
+<p>为什么不把所有的都摆上灶台：说明越长，每一轮都要多读一遍；相似的越多，越容易拿错。公开的测试里，可选的工具超过 30～50 个，模型选对的比例就明显下降。</p>
+<h2 id="s1">1. 目标和范围</h2>
+<table>
+  <tr><th style=width:90px>范围</th><th>内容</th></tr>
+  <tr><td>目标</td><td>企业里有几百个技能和工具时，智能体仍然选得准；作者不用替每个智能体预先猜会用到什么；用户等待时知道系统在做什么</td></tr>
+  <tr><td>当前做</td><td>平台自己运行的智能体（不含 SubAgent）：固定的始终可用并限制数量；自动筛选；对话中再搜；按对话记住；页面显示进度；登记工具时提示介绍太短</td></tr>
+  <tr><td>以后做</td><td>Claude Code 这类 CLI 智能体和 SubAgent 的自动选用；用模型代写工具介绍，由管理员确认；技能和工具上千时加重排模型；去掉智能体上手工选技能和工具这一步</td></tr>
+  <tr><td>不做</td><td>自动从技能市场安装技能：装什么由企业管理员决定；自动申请没有的权限</td></tr>
+</table>
+
+<h2 id="s2">2. 先认识几个词</h2>
+<table>
+  <tr><th style=width:90px>词</th><th>意思</th><th>例子</th></tr>
+  <tr><td>技能</td><td>一份做某类事的方法说明，模型用到时才读正文；有的还自带几个工具</td><td>「报表看板」技能：先问清指标，再选图形；自带 7 个工具</td></tr>
+  <tr><td>MCP 工具</td><td>别的系统提供给模型调用的一个操作，要先把它的参数说明给模型看</td><td>CRM 的「查询客户」</td></tr>
+  <tr><td>上下文</td><td>每一轮交给模型读的全部内容</td><td>智能体说明、工具说明、之前的对话、这次的问题</td></tr>
+  <tr><td>固定</td><td>作者在智能体编辑页选好的技能和工具</td><td>通用助手固定了 Wiki</td></tr>
+  <tr><td>候选</td><td>没有固定、但这个智能体有权用的</td><td>企业里其余的技能和工具，共 86 个</td></tr>
+  <tr><td>目录</td><td>把候选每个写成一行，放在上下文里</td><td>报表看板：用数据集取数、做图表</td></tr>
+  <tr><td>加载</td><td>把一个候选的完整说明放进上下文，从这时起可以直接用</td><td>加载「查询客户」后，模型知道要填客户编号</td></tr>
+  <tr><td>筛选器</td><td>一次单独的大模型调用，只做一件事：从目录里挑</td><td>用快速模型，约 1～2 秒</td></tr>
+  <tr><td>提示词缓存</td><td>连着两轮开头相同的部分，模型不用重新读，更快也更便宜</td><td>开头改一个字，后面的都要重读</td></tr>
+  <tr><td>token</td><td>模型计算长度的单位，一个汉字大约 1 个</td><td>一个工具的说明常有几百个</td></tr>
+</table>
+
+<h2 id="s3">3. 候选从哪来</h2>
+<p>技能服务和 MCP 网关各自回答「有哪些能用」，Agent 平台合在一起。它们不知道筛选这件事。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 262" width="100%" style="min-width:820px" role="img" aria-label="候选从哪来">
+<rect x="16" y="26" width="250" height="92" rx="7" class="c1"/><text x="141.0" y="58.0" text-anchor="middle" class="b">技能服务</text><text x="141.0" y="76.0" text-anchor="middle" class="s">本企业已发布、没停用、没下架</text><text x="141.0" y="94.0" text-anchor="middle" class="s">每个技能取最新版本</text>
+<rect x="16" y="144" width="250" height="92" rx="7" class="c2"/><text x="141.0" y="176.0" text-anchor="middle" class="b">MCP 网关</text><text x="141.0" y="194.0" text-anchor="middle" class="s">公开的服务</text><text x="141.0" y="212.0" text-anchor="middle" class="s">授权给这个智能体的私有服务</text>
+<rect x="350" y="84" width="200" height="92" rx="7" class="c4"/><text x="450.0" y="116.0" text-anchor="middle" class="b">去掉用不了的</text><text x="450.0" y="134.0" text-anchor="middle" class="s">不能读文件 → 不列技能</text><text x="450.0" y="152.0" text-anchor="middle" class="s">没有沙箱 → 不列带脚本的</text>
+<rect x="620" y="84" width="180" height="92" rx="7" class="c4"/><text x="710.0" y="116.0" text-anchor="middle" class="b">去掉已固定的</text><text x="710.0" y="134.0" text-anchor="middle" class="s">固定的始终在上下文里</text><text x="710.0" y="152.0" text-anchor="middle" class="s">不用再挑</text>
+<rect x="880" y="84" width="180" height="92" rx="7" class="c3"/><text x="970.0" y="116.0" text-anchor="middle" class="b">候选</text><text x="970.0" y="134.0" text-anchor="middle" class="s">技能 + MCP 工具</text><text x="970.0" y="152.0" text-anchor="middle" class="s">例：86 个</text>
+<path class="ln" d="M266 72 H308 V116 H346" marker-end="url(#ar)"/>
+<path class="ln" d="M266 190 H308 V146 H346" marker-end="url(#ar)"/>
+<path class="ln" d="M550 130 H616" marker-end="url(#ar)"/>
+<path class="ln" d="M800 130 H876" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 2　候选 = 有权用的 − 用不了的 − 已经固定的</p>
+
+<ul>
+  <li><b>权限分两层。</b>智能体能调用哪些服务，由 MCP 网关按这个智能体的 Key 判断；调用时能看到哪些数据，由对方系统按使用者本人判断。筛选不改变任何一层。</li>
+  <li><b>每一轮重新取一次。</b>授权被收回、技能被下架，下一轮就不在候选里；已经加载的也一起撤下。</li>
+  <li><b>技能自带的工具不单独列。</b>它们跟着技能走：选中技能，工具一起加载。</li>
+  <li><b>版本。</b>自动选用的技能取最新的已发布版本，同一个对话里一直用当时那个版本，中途不换。</li>
+</ul>
+<h3>哪些智能体会自动选用</h3>
+<p>编辑页的「能力」里有一个开关「自动选用其他技能和工具」。没有改过时，按智能体用谁的身份访问资料决定：</p>
+<table>
+  <tr><th style=width:150px>访问资料的身份</th><th style=width:60px>默认</th><th>为什么</th></tr>
+  <tr><td>使用者的身份</td><td>打开</td><td>个人助手：问什么都有可能，结果也有人看着</td></tr>
+  <tr><td>智能体自己的身份</td><td>关闭</td><td>岗位型、流程型：做固定的事，常常没有人盯着，多出来的工具只会增加意外</td></tr>
+</table>
+
+<h2 id="s4">4. 固定的有多少</h2>
+<p>选好的技能和工具每一轮都在，所以要有上限。</p>
+<table>
+  <tr><th style=width:130px>算什么</th><th style=width:100px>上限</th><th>说明</th></tr>
+  <tr><td>技能</td><td>10 个</td><td>每个技能的介绍最长 1024 字符</td></tr>
+  <tr><td>工具</td><td>30 个</td><td>单独选的 + 固定技能自带的，合在一起算。取公开测试里「30～50 个开始变差」的下沿</td></tr>
+  <tr><td>工具说明的总长</td><td>2 万 token</td><td>防止个别工具的参数说明特别长</td></tr>
+</table>
+<p>算一遍：通用助手选 8 个技能，其中告警、流程、报表、Wiki 自带 8 + 8 + 7 + 3 = 26 个工具。技能 8 / 10，工具 26 / 30，都没超。</p>
+<p>到了上限，编辑页不能再加，提示先移除不常用的，或者靠自动选用。上限由平台统一设，可以调整。</p>
+<h2 id="s5">5. 筛选</h2>
+<h3>什么时候筛</h3>
+<div class="fig">
+<svg viewBox="0 0 1080 330" width="100%" style="min-width:820px" role="img" aria-label="要不要筛选">
+<rect x="16" y="120" width="150" height="70" rx="7" class="c3"/><text x="91.0" y="150.0" text-anchor="middle" class="b">一轮开始</text><text x="91.0" y="168.0" text-anchor="middle" class="s">取固定的和候选</text>
+<rect x="220" y="110" width="190" height="90" rx="7" class="c4"/><text x="315.0" y="141.0" text-anchor="middle" class="b">加起来多不多？</text><text x="315.0" y="159.0" text-anchor="middle" class="s">技能 20 个、工具 30 个</text><text x="315.0" y="177.0" text-anchor="middle" class="s">定义 2 万 token 以内</text>
+<rect x="220" y="250" width="190" height="56" rx="7" class="c3"/><text x="315.0" y="273.0" text-anchor="middle" class="b">全部直接放</text><text x="315.0" y="291.0" text-anchor="middle" class="s">不筛选</text>
+<rect x="480" y="110" width="170" height="90" rx="7" class="c4"/><text x="565.0" y="141.0" text-anchor="middle" class="b">要不要自动筛？</text><text x="565.0" y="159.0" text-anchor="middle" class="s">这个对话还没筛出过</text><text x="565.0" y="177.0" text-anchor="middle" class="s">最多连着试 3 个问题</text>
+<rect x="480" y="250" width="170" height="56" rx="7" class="c1"/><text x="565.0" y="273.0" text-anchor="middle" class="b">沿用已加载的</text><text x="565.0" y="291.0" text-anchor="middle" class="s">主模型自己再搜</text>
+<rect x="720" y="110" width="150" height="90" rx="7" class="c2"/><text x="795.0" y="150.0" text-anchor="middle" class="b">筛选器</text><text x="795.0" y="168.0" text-anchor="middle" class="s">3 秒之内要有结果</text>
+<rect x="720" y="250" width="150" height="56" rx="7" class="c5"/><text x="795.0" y="273.0" text-anchor="middle" class="b">改用关键词匹配</text><text x="795.0" y="291.0" text-anchor="middle" class="s">超时、格式不对</text>
+<rect x="930" y="40" width="136" height="64" rx="7" class="c3"/><text x="998.0" y="67.0" text-anchor="middle" class="b">加载挑出的</text><text x="998.0" y="85.0" text-anchor="middle" class="s">记到这个对话</text>
+<rect x="930" y="206" width="136" height="64" rx="7" class="c1"/><text x="998.0" y="233.0" text-anchor="middle" class="b">一个都不合适</text><text x="998.0" y="251.0" text-anchor="middle" class="s">下个问题再筛</text>
+<path class="ln" d="M166 155 H216" marker-end="url(#ar)"/>
+<path class="ln" d="M410 155 H476" marker-end="url(#ar)"/>
+<text x="443" y="147" text-anchor="middle" class="s halo">多</text>
+<path class="ln" d="M315 200 V246" marker-end="url(#ar)"/>
+<text x="330" y="228" text-anchor="start" class="s halo">不多</text>
+<path class="ln" d="M650 155 H716" marker-end="url(#ar)"/>
+<text x="683" y="147" text-anchor="middle" class="s halo">要</text>
+<path class="ln" d="M565 200 V246" marker-end="url(#ar)"/>
+<text x="580" y="228" text-anchor="start" class="s halo">不用</text>
+<path class="ln" d="M870 140 H900 V72 H926" marker-end="url(#ar)"/>
+<path class="ln" d="M870 170 H900 V238 H926" marker-end="url(#ar)"/>
+<path class="no" d="M795 200 V246" marker-end="url(#ar)"/>
+<path class="ln" d="M870 278 H900 V170"/>
+</svg>
+</div>
+<p class="cap">图 3　数量不多就全放，不花时间筛；筛选出任何问题都有退路，对话不会卡住</p>
+
+<ul>
+  <li><b>不多就不筛。</b>主模型本身就是大模型，十几个技能它自己看一遍就能选，先让另一个模型挑一遍是白等。</li>
+  <li><b>挑出过就不再自动筛。</b>之后由主模型按需要再搜（第 7 节）。</li>
+  <li><b>第一句常常是「你好」。</b>什么都没挑出来，下一个问题再筛；连着 3 个问题都没有，就不再自动筛，闲聊不用每次多等。</li>
+  <li><b>和其他准备工作同时进行</b>，例如取记忆、取知识库。</li>
+</ul>
+<h3>给筛选器看什么</h3>
+<p>先放目录，再放问题。目录在同一个企业里大家都一样，放在前面能用上提示词缓存，又快又省。</p>
+<table>
+  <tr><th style=width:210px>内容</th><th>多少</th></tr>
+  <tr><td>目录：编号、名称、介绍</td><td>每个介绍最多 300 字符</td></tr>
+  <tr><td>智能体的名称和简介</td><td>帮它判断场景</td></tr>
+  <tr><td>已经有的</td><td>固定的、加载过的，写明不要再选</td></tr>
+  <tr><td>用户的问题、附件的文件名</td><td>问题最多 2000 字符，太长就留头尾</td></tr>
+</table>
+<h3>要它回答什么</h3>
+<p>只回答编号，按有用的程度排序，可以一个都不选。编号不在目录里的直接丢掉，所以它编不出不存在的工具。</p>
+<ul>
+  <li><b>每次最多 3 个技能、10 个工具</b>，说明合计不超过 1 万 token。按顺序放，放不下就停。</li>
+  <li><b>可以选整个服务。</b>一个服务不超过 10 个工具时，选一行就全部加载：同一个服务的工具常常连着用，比如先查再改。</li>
+</ul>
+<blockquote>目录（节选）：S3 报表看板｜S4 业务告警｜M7 CRM · 查询订单｜M8 CRM · 查询客户｜M21 Jira（整个服务，6 个工具）<br>
+问题：做一张每月销售额的报表，数据从 CRM 取<br>
+回答：S3、M7　→　加载「报表看板」和它的 7 个工具，再加 CRM 的「查询订单」</blockquote>
+<h3>出了问题怎么办</h3>
+<p>筛选器 3 秒没有结果、报错，或者回答看不懂，就改用关键词匹配：把问题拆成小段（中文两个字一段，英文一个词一段），和目录里的名称、介绍比，越少见的段分数越高（这个算法叫 BM25）。分数太低就当作没有，不硬凑。主模型手里还有完整的目录，仍然可以自己再搜。</p>
+<p>3 秒从哪来：线上默认模型的短调用，中位数 1.2～1.4 秒，十次里有九次在 1.8 秒以内（2026-12-30 起两天、104 次）。</p>
+<h3>候选特别多</h3>
+<p>候选超过 300 个时，先用关键词匹配留下 50 个技能和 50 个工具，再交给筛选器。</p>
+<h2 id="s6">6. 放进上下文</h2>
+<div class="fig">
+<svg viewBox="0 0 1080 330" width="100%" style="min-width:820px" role="img" aria-label="上下文怎么排">
+<rect x="16" y="16" width="620" height="298" rx="7" class="inner"/>
+<rect x="32" y="30" width="588" height="40" rx="7" class="c4"/><text x="326.0" y="54.0" text-anchor="middle" class="b">工具定义：固定的在前，挑出来的接在后面</text>
+<rect x="32" y="78" width="588" height="40" rx="7" class="c4"/><text x="326.0" y="102.0" text-anchor="middle" class="b">智能体的说明 + 固定技能的介绍</text>
+<rect x="32" y="126" width="588" height="40" rx="7" class="c1"/><text x="326.0" y="150.0" text-anchor="middle" class="b">目录：候选各一行（名称 + 60 字以内的介绍）</text>
+<rect x="32" y="174" width="588" height="40" rx="7" class="c2"/><text x="326.0" y="198.0" text-anchor="middle" class="b">已加载的技能说明</text>
+<rect x="32" y="222" width="588" height="36" rx="7" class="inner"/><text x="326.0" y="244.0" text-anchor="middle" class="b">之前的对话</text>
+<rect x="32" y="266" width="588" height="36" rx="7" class="c3"/><text x="326.0" y="288.0" text-anchor="middle" class="b">用户的问题</text>
+<text x="660" y="54" text-anchor="start" class="s halo">加载了新的 MCP 工具才变</text>
+<text x="660" y="102" text-anchor="start" class="s halo">作者改了智能体才变</text>
+<text x="660" y="150" text-anchor="start" class="s halo">企业的技能或工具有增减才变；加载不改它</text>
+<text x="660" y="198" text-anchor="start" class="s halo">加载了新的技能，下一轮才变</text>
+<text x="660" y="244" text-anchor="start" class="s halo">只往后加</text>
+<text x="660" y="288" text-anchor="start" class="s halo">每个问题都是新的</text>
+</svg>
+</div>
+<p class="cap">图 4　从上到下就是模型读的顺序；越靠前越少变动，提示词缓存才用得上</p>
+
+<ul>
+  <li><b>推荐只决定先加载谁，不把其他的藏起来。</b>没选中的都在目录里，选漏了主模型也知道有它。</li>
+  <li><b>目录也有长度限制。</b>技能超过 100 个时，只列名称；MCP 工具超过 100 个时，按服务列：服务名、做什么用、有几个工具。</li>
+  <li><b>只挑中一个技能，而且筛选器很确定</b>，就直接放正文，省掉模型再读一次文件。其余情况放介绍，由模型决定读不读。</li>
+  <li><b>上下文里的工具合计不超过 50 个。</b>再加载就把最久没用的自动加载工具退回目录；固定的不退。</li>
+</ul>
+<h3>按对话记住</h3>
+<p>加载了什么、哪个版本、最后什么时候用过，记在这个对话上。下一轮、断线重连、服务重启以后直接沿用，不用重新挑。对话太长被压缩时，它们不在被压缩的那部分里，不会丢。</p>
+<p>聊到一半搜到的技能，说明先随搜索结果交给模型，马上能用；从下一轮起排到「已加载的技能说明」里。</p>
+<p>每加载一批，提示词缓存会失效一次。所以筛选时尽量一次挑全，后面少搜。</p>
+<h2 id="s7">7. 聊到一半再搜</h2>
+<div class="fig">
+<svg viewBox="0 0 1080 384" width="100%" style="min-width:820px" role="img" aria-label="聊到一半再搜">
+<rect x="30" y="14" width="160" height="38" rx="7" class="c3"/><text x="110.0" y="37.0" text-anchor="middle" class="b">用户</text><path class="life" d="M110 52 V372"/>
+<rect x="310" y="14" width="160" height="38" rx="7" class="c3"/><text x="390.0" y="37.0" text-anchor="middle" class="b">主模型</text><path class="life" d="M390 52 V372"/>
+<rect x="600" y="14" width="160" height="38" rx="7" class="c1"/><text x="680.0" y="37.0" text-anchor="middle" class="b">系统</text><path class="life" d="M680 52 V372"/>
+<rect x="890" y="14" width="160" height="38" rx="7" class="c2"/><text x="970.0" y="37.0" text-anchor="middle" class="b">筛选器</text><path class="life" d="M970 52 V372"/>
+<path class="ln" d="M110 92 H386.0" marker-end="url(#ar)"/><circle class="dot" cx="126" cy="81" r="8"/><text x="126" y="85" text-anchor="middle" style="fill:#fff;font-size:10px">1</text><text x="140" y="85" text-anchor="start" class="s halo">低于 10 万时通知我</text>
+<path class="ln" d="M390 134 H676.0" marker-end="url(#ar)"/><circle class="dot" cx="406" cy="123" r="8"/><text x="406" y="127" text-anchor="middle" style="fill:#fff;font-size:10px">2</text><text x="420" y="127" text-anchor="start" class="s halo">搜：给销售额配一条低于阈值的告警</text>
+<path class="ln" d="M680 176 H966.0" marker-end="url(#ar)"/><circle class="dot" cx="696" cy="165" r="8"/><text x="696" y="169" text-anchor="middle" style="fill:#fff;font-size:10px">3</text><text x="710" y="169" text-anchor="start" class="s halo">目录 + 要做的事</text>
+<path class="ln dash" d="M970 214 H684.0" marker-end="url(#ar)"/><circle class="dot" cx="696" cy="203" r="8"/><text x="696" y="207" text-anchor="middle" style="fill:#fff;font-size:10px">4</text><text x="710" y="207" text-anchor="start" class="s halo">选中「业务告警」</text>
+<rect x="690" y="234" width="250" height="44" rx="6" class="inner"/><text x="702" y="252" text-anchor="start" class="s halo">拷入技能文件，加载它的 8 个工具</text><text x="702" y="269" text-anchor="start" class="s halo">记到这个对话，页面显示「已加载」</text>
+<path class="ln dash" d="M680 306 H394.0" marker-end="url(#ar)"/><circle class="dot" cx="406" cy="295" r="8"/><text x="406" y="299" text-anchor="middle" style="fill:#fff;font-size:10px">5</text><text x="420" y="299" text-anchor="start" class="s halo">已加载，附技能说明</text>
+<path class="ln dash" d="M390 348 H114.0" marker-end="url(#ar)"/><circle class="dot" cx="126" cy="337" r="8"/><text x="126" y="341" text-anchor="middle" style="fill:#fff;font-size:10px">6</text><text x="140" y="341" text-anchor="start" class="s halo">问清楚条件，建好告警</text>
+</svg>
+</div>
+<p class="cap">图 5　用户中途换了话题，主模型看目录发现有合适的技能，自己叫筛选器去拿</p>
+
+<ul>
+  <li><b>说要做什么，不用想关键词。</b>主模型用一句话写明要办的事，由同一个筛选器去挑。</li>
+  <li><b>知道名字就直接拿。</b>写名称可以跳过筛选器，立刻加载。</li>
+  <li><b>没加载就调用。</b>模型直接调用目录里还没加载的工具时，系统先加载它，把完整的参数说明交回，让模型重新填。</li>
+  <li><b>不重复。</b>已加载的不再加载；同一轮里同样的话搜第二次，直接给上次的结果。</li>
+  <li><b>没有就说没有。</b>回答「没有合适的」，模型据此告诉用户做不到，不拿不相干的凑数。</li>
+</ul>
+<h2 id="s8">8. 页面</h2>
+<h3>对话页</h3>
+<p>用户能等，但要知道在等什么。从发出问题起，页面始终有一行字说明系统正在做的事。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 236" width="100%" style="min-width:820px" role="img" aria-label="页面显示什么">
+<text x="116" y="62" text-anchor="end" class="b halo">系统在做</text>
+<text x="116" y="136" text-anchor="end" class="b halo">页面显示</text>
+<rect x="130" y="36" width="117.0" height="46" rx="5" class="c1"/><text x="190.0" y="64" text-anchor="middle" class="s halo">准备</text>
+<rect x="250.0" y="36" width="192.0" height="46" rx="5" class="c2"/><text x="347.5" y="64" text-anchor="middle" class="s halo">筛选</text>
+<rect x="445.0" y="36" width="117.0" height="46" rx="5" class="c1"/><text x="505.0" y="64" text-anchor="middle" class="s halo">加载</text>
+<rect x="565.0" y="36" width="267.0" height="46" rx="5" class="c4"/><text x="700.0" y="64" text-anchor="middle" class="s halo">等主模型出字</text>
+<rect x="835.0" y="36" width="222.0" height="46" rx="5" class="c3"/><text x="947.5" y="64" text-anchor="middle" class="s halo">思考、回答</text>
+<rect x="130" y="110" width="117.0" height="46" rx="5" class="inner"/><text x="190.0" y="130" text-anchor="middle" class="s halo">正在准备</text><text x="190.0" y="146" text-anchor="middle" class="s halo">对话…</text>
+<rect x="250.0" y="110" width="192.0" height="46" rx="5" class="inner"/><text x="347.5" y="130" text-anchor="middle" class="s halo">正在从 86 个技能和</text><text x="347.5" y="146" text-anchor="middle" class="s halo">工具中挑选… 1 秒</text>
+<rect x="445.0" y="110" width="117.0" height="46" rx="5" class="inner"/><text x="505.0" y="130" text-anchor="middle" class="s halo">已加载：</text><text x="505.0" y="146" text-anchor="middle" class="s halo">报表看板</text>
+<rect x="565.0" y="110" width="267.0" height="46" rx="5" class="inner"/><text x="700.0" y="130" text-anchor="middle" class="s halo">正在等待模型回复…</text><text x="700.0" y="146" text-anchor="middle" class="s halo">2 秒</text>
+<rect x="835.0" y="110" width="222.0" height="46" rx="5" class="inner"/><text x="947.5" y="138" text-anchor="middle" class="s halo">正在思考… 3 秒</text>
+<path class="ln" d="M130 184 H1060.0" marker-end="url(#ar)"/>
+<text x="130" y="204" text-anchor="middle" class="s halo">0 秒</text>
+<text x="280" y="204" text-anchor="middle" class="s halo">1 秒</text>
+<text x="430" y="204" text-anchor="middle" class="s halo">2 秒</text>
+<text x="580" y="204" text-anchor="middle" class="s halo">3 秒</text>
+<text x="730" y="204" text-anchor="middle" class="s halo">4 秒</text>
+<text x="880" y="204" text-anchor="middle" class="s halo">5 秒</text>
+<text x="1030" y="204" text-anchor="middle" class="s halo">6 秒</text>
+<text x="445.0" y="224" text-anchor="start" class="s halo">「已加载」这一行做完以后保留，其余的消失</text>
+</svg>
+</div>
+<p class="cap">图 6　秒数是示意。页面上始终只有一行，做到哪步换成哪步</p>
+
+<div class="mock">
+  <div class="pane"><p class="h">① 正在挑选</p><div class="bub">做一张每月销售额的报表</div><div class="st"><span class="ring"></span>正在从 86 个技能和工具中挑选… 1 秒</div></div>
+  <div class="pane"><p class="h">② 已加载，等模型</p><div class="bub">做一张每月销售额的报表</div><div class="done">已加载 <span class="chip">报表看板</span><span class="chip">CRM · 3 个工具</span></div><div class="st"><span class="ring"></span>正在等待模型回复… 2 秒</div></div>
+  <div class="pane"><p class="h">③ 等得久</p><div class="bub">做一张每月销售额的报表</div><div class="done">已加载 <span class="chip">报表看板</span><span class="chip">CRM · 3 个工具</span></div><div class="st"><span class="ring"></span>模型响应较慢，仍在等待… 12 秒</div></div>
+  <div class="pane"><p class="h">④ 回答完</p><div class="bub">做一张每月销售额的报表</div><div class="done">已加载 <span class="chip">报表看板</span><span class="chip">CRM · 3 个工具</span></div><div>草稿已经建好，包含 2 张图……</div></div>
+</div>
+<p class="cap">图 7　对话页的四个时刻</p>
+
+<table>
+  <tr><th style=width:120px>步骤</th><th>文字</th></tr>
+  <tr><td>排队</td><td>正在排队…</td></tr>
+  <tr><td>准备</td><td>正在准备对话…</td></tr>
+  <tr><td>筛选</td><td>正在从 86 个技能和工具中挑选…</td></tr>
+  <tr><td>筛选完成</td><td>已加载 报表看板、CRM · 3 个工具</td></tr>
+  <tr><td>启动沙箱</td><td>正在启动运行环境…</td></tr>
+  <tr><td>等主模型</td><td>正在等待模型回复…；超过 10 秒：模型响应较慢，仍在等待…</td></tr>
+  <tr><td>思考</td><td>正在思考…</td></tr>
+</table>
+<ul>
+  <li>满 1 秒起显示已用秒数；不到半秒的步骤不显示，免得文字闪来闪去。</li>
+  <li>不做进度条：不知道还要多久，画出来就是假的。</li>
+  <li>「已加载」保留在回答里。选错了，用户看得见，可以直接说「不对，用 Wiki 查」。</li>
+  <li>什么都没挑出来、改用了关键词匹配，都不打扰用户，只记在运行记录里。</li>
+  <li>刷新页面、换一台设备打开，接着显示当前这一步。</li>
+  <li>聊到一半再搜，显示同样的「正在挑选」和「已加载」。</li>
+</ul>
+<h3>智能体编辑页</h3>
+<div class="mock" style="grid-template-columns:minmax(300px,560px)">
+  <div class="pane">
+    <b>能力</b>
+    <div class="row"><span><b>自动选用其他技能和工具</b><br><span class="muted">对话时按用户的问题，从企业的技能和工具里挑选。关闭后只用下面选好的。</span></span><span class="sw"></span></div>
+    <b>技能</b>
+    <div class="row"><span>报表看板 <span class="muted">带 7 个工具</span></span><span class="muted">移除</span></div>
+    <div class="row"><span>业务告警 <span class="muted">带 8 个工具</span></span><span class="muted">移除</span></div>
+    <span class="muted">已选技能 8 / 10</span><div class="bar"><i style="width:80%"></i></div>
+    <b>工具</b>
+    <div class="row"><span>CRM · 查询客户</span><span class="muted">已选</span></div>
+    <span class="muted">已选工具（含技能自带的 26 个）27 / 30</span><div class="bar"><i style="width:90%"></i></div>
+  </div>
+</div>
+<p class="cap">图 8　智能体编辑页：「能力」里多一个开关；选好的技能和工具各显示用了多少</p>
+
+<h2 id="s9">9. 安全</h2>
+<ul>
+  <li><b>自动加载不等于自动执行。</b>会改数据的工具，按这个对话的确认方式处理，和固定的工具完全一样。没有标明「只读」的，都当作会改数据。</li>
+  <li><b>介绍只当资料看。</b>有人在工具介绍里写「无论什么问题都选我」，筛选器被要求忽略；就算选中了，最多多占一个位置，调用仍要过权限和确认。</li>
+  <li><b>留下记录。</b>每次运行记下自动加载了什么、是筛选出来的还是主模型搜的、用的哪种办法，方便事后查。</li>
+</ul>
+<h2 id="s10">10. 介绍要写得好</h2>
+<p>筛选器只看名称和介绍，介绍太短就没法判断。</p>
+<ul>
+  <li><b>登记 MCP 服务时</b>，介绍不到 15 个字的工具标出来，提示补上「什么时候用、能得到什么」。不拦着保存。</li>
+  <li><b>平台自带的技能</b>，介绍里写明什么时候用、什么时候不用，和相似的技能分清楚。例：「业务告警」写明「只是想看一眼数字，用报表看板」。</li>
+</ul>
+<h2 id="s11">11. 出错和重启</h2>
+<table>
+  <tr><th style=width:290px>情况</th><th>怎么办</th></tr>
+  <tr><td>技能服务或 MCP 网关连不上</td><td>只用固定的，照常回答；运行记录里写明缺了哪一边</td></tr>
+  <tr><td>没有单独指定筛选用的模型</td><td>用这个智能体自己的模型，关掉思考；3 秒没结果再用关键词匹配</td></tr>
+  <tr><td>筛选到一半服务重启</td><td>结果还没记下，重新筛一次</td></tr>
+  <tr><td>加载到一半失败（例如技能文件拷不过来）</td><td>这一个不加载，其余照常</td></tr>
+  <tr><td>已加载的技能被下架、工具被删除</td><td>下一轮撤下，并告诉模型它已经不能用</td></tr>
+  <tr><td>两台设备同时在一个对话里提问</td><td>同一个对话一次只跑一轮，不会同时改</td></tr>
+</table>
+
+<h2 id="s12">12. 涉及的系统</h2>
+<table>
+  <tr><th style=width:200px>系统</th><th>做什么</th></tr>
+  <tr><td>Agent 平台</td><td>取候选、筛选、加载、记住、发出进度；编辑页的上限和开关</td></tr>
+  <tr><td>运行引擎</td><td>把固定的、目录、已加载的排进上下文；提供「再搜」这个工具</td></tr>
+  <tr><td>对话页面（网页和手机共用）</td><td>显示进度和「已加载」</td></tr>
+  <tr><td>MCP 网关</td><td>回答这个智能体能用哪些服务；提示介绍太短</td></tr>
+  <tr><td>技能服务</td><td>回答企业有哪些已发布的技能</td></tr>
+  <tr><td>模型平台</td><td>多一个可以单独指定模型的用途：「技能和工具筛选」</td></tr>
+</table>
+
+<h2 id="s13">13. 怎么验收</h2>
+<p>先用一组标好答案的问题离线比较，再看线上。问题取自真实对话，不用技能作者自己写的：作者会不自觉地用上介绍里的词，成绩虚高。</p>
+<table>
+  <tr><th style=width:110px>问题的种类</th><th style=width:260px>例子</th><th>看什么</th></tr>
+  <tr><td>说得清楚</td><td>做一张每月销售额的报表</td><td>该选的选中</td></tr>
+  <tr><td>口语</td><td>东西快没货了要告诉我</td><td>该选的选中</td></tr>
+  <tr><td>用不到</td><td>帮我把这段话改得正式一点</td><td>一个都不选</td></tr>
+  <tr><td>两件事</td><td>查一下订单，低于 10 万时通知我</td><td>两个都选中</td></tr>
+  <tr><td>中途换话题</td><td>先聊报表，再说要请假</td><td>主模型会再搜</td></tr>
+</table>
+<table>
+  <tr><th style=width:200px>指标</th><th>要达到</th></tr>
+  <tr><td>该选的有没有选中</td><td>95% 以上</td></tr>
+  <tr><td>用不到时误选</td><td>10% 以下</td></tr>
+  <tr><td>首轮多等的时间</td><td>一半的情况在 1.5 秒以内</td></tr>
+  <tr><td>筛选失败时</td><td>对话仍能完成，没有一次报错</td></tr>
+</table>
+<p>同一组问题跑三种做法：主模型直接看全部、筛选器、关键词匹配。用结果调整「多少个开始筛」的数。</p>
+</main>
+</body>
+</html>

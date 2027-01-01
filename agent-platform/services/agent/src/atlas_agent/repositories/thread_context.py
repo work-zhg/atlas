@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
@@ -32,6 +33,9 @@ class ThreadContextRepository:
 
     async def record_failure(self, thread_id: UUID, failures: int) -> None:
         (await self._row(thread_id)).record_failure(failures)
+
+    async def save_loaded(self, thread_id: UUID, loaded: dict[str, Any]) -> None:
+        (await self._row(thread_id)).loaded = loaded
 
     async def _row(self, thread_id: UUID) -> ThreadContext:
         row = await self.get(thread_id)

@@ -35,7 +35,7 @@ from atlas_engine.contracts import (
 from atlas_engine.contracts.events import Answer, EventFactory, EventType, Thinking, TraceEvent
 from atlas_engine.contracts.mcp_naming import mcp_calls
 from atlas_engine.contracts.messages import StoredLike
-from atlas_engine.contracts.spec import AgentSpec
+from atlas_engine.contracts.spec import AgentSpec, SkillRefSpec
 from atlas_engine.i18n import t
 from atlas_engine.kernel.context.recovery import is_output_truncated
 from atlas_engine.kernel.middleware.subagents import SUBAGENT_TOOL, task_brief
@@ -179,6 +179,8 @@ _CUSTOM_EVENTS = {
     "agent.mode": EventType.AGENT_MODE,
     "question.answered": EventType.QUESTION_ANSWERED,
     "takeover.settled": EventType.TAKEOVER_SETTLED,
+    "stage.started": EventType.STAGE_STARTED,
+    "stage.completed": EventType.STAGE_COMPLETED,
 }
 
 
@@ -209,14 +211,23 @@ class TurnDriver:
         self._run_id = run_id
         self._clock = clock or _utcnow
         self._cancel_poll_s = cancel_poll_s
+        self._opened: EventFactory | None = None
 
-    def _events(self, segment: SegmentInput) -> EventFactory:
-        return EventFactory(
+    def begin(self, segment: SegmentInput) -> TraceEvent:
+        self._opened = EventFactory(
             self._run_id,
             self._clock,
             start_seq=segment.start_seq,
             base_depth=segment.base_depth,
         )
+        return self.report(
+            EventType.RUN_STARTED, _started_data(segment.spec, segment.approval_mode)
+        )
+
+    def report(self, kind: EventType, data: dict[str, Any]) -> TraceEvent:
+        if self._opened is None:
+            raise RuntimeError("先 begin 再发事件")
+        return self._opened.make(kind, data)
 
     def failed_before_start(
         self,
@@ -226,14 +237,9 @@ class TurnDriver:
         message: str,
         details: dict[str, Any] | None = None,
     ) -> list[TraceEvent]:
-        events = self._events(segment)
-        return [
-            events.make(EventType.RUN_STARTED, _started_data(segment.spec)),
-            events.make(
-                EventType.RUN_FAILED,
-                {"error_kind": kind, "message": message, "retryable": False, **(details or {})},
-            ),
-        ]
+        started = [self.begin(segment)] if self._opened is None else []
+        failed = {"error_kind": kind, "message": message, "retryable": False, **(details or {})}
+        return [*started, self.report(EventType.RUN_FAILED, failed)]
 
     async def run(
         self,
@@ -244,6 +250,7 @@ class TurnDriver:
         titler: Titler | None = None,
         transcript: Transcript | None = None,
         notices: Sequence[tuple[EventType, dict[str, Any]]] = (),
+        loadable: Sequence[SkillRefSpec] = (),
     ) -> AsyncIterator[TraceEvent]:
         spec = segment.spec
         input_content = segment.input_content
@@ -256,9 +263,11 @@ class TurnDriver:
         cancel = cancel or _NeverCancelled()
         transcript = transcript if transcript is not None else Transcript()
         tick = self._clock
-        events = self._events(segment)
+        if self._opened is None:
+            yield self.begin(segment)
+        events = self._opened
+        assert events is not None
 
-        yield events.make(EventType.RUN_STARTED, _started_data(spec, approval_mode))
         for kind, data in notices:
             yield events.make(kind, data)
 
@@ -282,7 +291,7 @@ class TurnDriver:
         }
         abandoned = announced - settled - set(waiting_on or {})
         mcp = mcp_calls(spec.tool_names)
-        skills = SkillLoadTracker(spec.skills)
+        skills = SkillLoadTracker((*spec.skills, *loadable))
         waits: WaitingOn = {}
         watch = _CancelWatch(cancel, self._cancel_poll_s)
         watch.start()

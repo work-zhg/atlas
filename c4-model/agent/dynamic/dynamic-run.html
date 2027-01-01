@@ -327,7 +327,7 @@
       "to": "llm",
       "description": "取这一段的模型：端点、Key、规格和能力",
       "details": {
-        "note": "ModelResolver.resolve：向模型平台取智能体最新的 Key，检查主模型和压缩模型都在 Key 里，用不了本段不开始。"
+        "note": "ModelResolver.resolve：向模型平台取智能体最新的 Key，检查主模型和压缩模型都在 Key 里，用不了本段不开始。取到模型就发 run.started，页面从这时起显示系统正在做什么；准备、挑选技能和工具、启动沙箱各发一对 stage 事件。"
       }
     },
     {

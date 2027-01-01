@@ -405,6 +405,7 @@ async def test_cli_reaches_knowledge_through_the_gateway_with_an_identity_grant(
     monkeypatch.setattr(caps_mod, "mcp_agent_access", access)
     thread, owner, uid, auth_uid = uuid4(), uuid4(), uuid4(), uuid4()
     segment = SimpleNamespace(
+        pool=None,
         spec=SimpleNamespace(tool_names=(), skills=(), knowledge=KnowledgeSpec(), name="助手"),
         thread=SimpleNamespace(agent_uuid=uuid4(), created_by_uuid=owner, platform_services=None),
         thread_id=thread,

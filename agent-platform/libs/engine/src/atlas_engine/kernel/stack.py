@@ -8,11 +8,12 @@ from typing import Any
 class Slot(IntEnum):
     SUSPEND = 1
     ASK = 2
-    PERMISSION = 3
-    CONTEXT = 4
-    TOOLS = 5
-    LIMITS = 6
-    SUBAGENTS = 7
+    CAPABILITY = 3
+    PERMISSION = 4
+    CONTEXT = 5
+    TOOLS = 6
+    LIMITS = 7
+    SUBAGENTS = 8
 
 
 class MiddlewareStack:
