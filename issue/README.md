@@ -53,6 +53,16 @@
 | [19](19-string-guessing.md) | P3 | `report/services/report/src/atlas_report/datasets/service.py:446` | 几处靠字符串内容推断含义（已修）|
 | [20](20-model-options-copy.md) | P3 | `agent-platform/web/src/features/models/ModelForms.tsx:83` | 模型规格选项在控制台和运营中心各写一份（已修）|
 
+## 补记（2027-01-01）
+
+写[替换 LangChain 的设计](../agent-platform/doc/design/engine-loop-design.html)时发现的，基于提交 `e53ac773`，都还没修。建议先查 23 的线上登记，再修 22（改动小），然后是 21。
+
+| # | 级别 | 主要位置 | 问题 |
+|---|---|---|---|
+| [21](21-history-changes-between-turns.md) | P1 | `agent-platform/libs/engine/src/atlas_engine/runtime/runner.py:342` | 并行工具的结果顺序、移到文件里的内容，到下一轮会变样，缓存命中不了 |
+| [22](22-tool-error-fails-run.md) | P1 | `agent-platform/libs/engine/src/atlas_engine/runtime/tools.py:26` | 工具抛出没料到的错，整次运行失败，还报成「模型不可用」 |
+| [23](23-claude-5x-thinking-rules.md) | P2 | `agent-platform/services/modelgateway/src/atlas_modelgateway/migrations/versions/m0007_param_registry.py:58` | Claude 5.5、5.6 沿用了 Claude 5 的参数登记，请求可能被拒绝 |
+
 ## 怎么查的
 
 - **范围**：各服务、共享库、bridge、浏览器守护、连接器、网页和手机端的源码，共 1455 个文件、约 24.7 万行。
