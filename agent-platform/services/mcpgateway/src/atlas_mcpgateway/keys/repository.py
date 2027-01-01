@@ -75,8 +75,23 @@ class ApiKeyRepository:
         total = await self._session.scalar(select(func.count(ApiKey.id)).where(*where))
         return rows.all(), int(total or 0)
 
-    async def by_subjects(self, uids: Collection[UUID]) -> list[ApiKey]:
-        return list(await self._session.scalars(select(ApiKey).where(ApiKey.subject_uid.in_(uids))))
+    async def by_ids(self, uuids: Collection[UUID]) -> list[ApiKey]:
+        if not uuids:
+            return []
+        return list(await self._session.scalars(select(ApiKey).where(ApiKey.uuid.in_(uuids))))
+
+    async def clients(self, client_type: str, codes: Collection[str]) -> list[ApiKey]:
+        return list(
+            await self._session.scalars(
+                select(ApiKey)
+                .where(
+                    ApiKey.key_type == "client",
+                    ApiKey.client_type == client_type,
+                    ApiKey.client_code.in_(codes),
+                )
+                .with_for_update()
+            )
+        )
 
     async def add(self, key: ApiKey, *, nested: bool = False) -> None:
         self._session.add(key)

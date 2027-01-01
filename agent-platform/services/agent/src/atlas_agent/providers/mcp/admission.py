@@ -78,7 +78,7 @@ class McpAdmission:
             reason, message = "no_key", t("mcp.keyBlocked")
         else:
             reason, message = "forbidden", t("mcp.serviceDenied", server=server)
-        logger.warning("跳过 MCP 服务 %s：%s（主体 %s）", server, reason, self.access.subject)
+        logger.warning("跳过 MCP 服务 %s：%s（Key %s）", server, reason, self.access.key_id)
         self.notices.append(
             (
                 EventType.MCP_TOOL_SKIPPED,
@@ -86,7 +86,7 @@ class McpAdmission:
                     "server": server,
                     "tools": [tool_id(server, n) for n in sorted(names)],
                     "reason": reason,
-                    "subject": self.access.subject,
+                    "subject": self.access.key_id,
                     "message": t("mcp.skippedTurn", message=message),
                 },
             )
@@ -126,7 +126,7 @@ class McpAdmission:
                         "server": snap.server,
                         "tools": [tool_id(snap.server, n) for n in skipped],
                         "reason": reason,
-                        "subject": self.access.subject,
+                        "subject": self.access.key_id,
                         "message": t("mcp.skippedTurn", message=message),
                     },
                 )
@@ -186,6 +186,6 @@ class McpAdmission:
             "server": server,
             "tools": [f"mcp:{server}:*"],
             "reason": reason,
-            "subject": self.access.subject,
+            "subject": self.access.key_id,
             "message": t("mcp.notForChat", message=message),
         }

@@ -30,7 +30,6 @@ from sqlalchemy import select
 from tests.fake_uc import AS_USER
 from tests.gateway_env import (
     AGENT,
-    ALICE,
     GATEWAY,
     FakeMcp,
     FakeMcpService,
@@ -197,7 +196,6 @@ def _scope(**kw: Any) -> CandidateScope:
     given: dict[str, Any] = {
         "agent_id": AGENT,
         "agent_name": "测试智能体",
-        "owner": ALICE,
         "tool_names": ("filesystem",),
         "skills": (),
     }
@@ -264,6 +262,7 @@ async def test_losing_one_side_keeps_the_other(
 
 
 async def test_a_candidate_that_disappeared_does_not_break_the_turn(services: Any) -> None:
+    await agent_key(services)
     settings = _settings()
     spec = AgentSpec(
         slug="a",

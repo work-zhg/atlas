@@ -38,3 +38,16 @@
   upstream: 开了的服务分别收到两个人各自的身份；没开的服务收不到
   data:
     - mcpgateway.mcp_service 开了的那个: {pass_identity: true}
+- id: MCP-A04
+  title: 个人 Key 调要认人的服务
+  p: P0
+  kind: 正向
+  goal: 按 Key 绑定的本人办，写别人的编号也没用
+  who: 外部程序，拿甲成员一的 Key
+  given: 两个公开的服务，一个开了传递调用者身份，一个没开
+  steps:
+    - 用标准 MCP 协议连 /mcp/mcp/{service}，调用开了的那个，请求头里写甲管理员的编号: 调用成功，服务看到的调用者是甲成员一
+    - 同样调用没开的那个: 调用成功，服务看不到调用者
+  upstream: 开了的服务收到甲成员一的编号，没收到甲管理员的；没开的服务什么编号都没收到
+  data:
+    - mcpgateway.mcp_api_key 甲成员一的: {行数: 1, client_uid: 甲成员一}

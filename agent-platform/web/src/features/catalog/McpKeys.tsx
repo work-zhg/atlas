@@ -68,6 +68,8 @@ export function McpAgentKeysPage() {
 }
 
 function KeyStatusTag({ k }: { k: GwKey }) {
+  if (k.status === "active" && !k.holder_uid) return <Tag color="warning">{t("key.holderMissing")}</Tag>;
+  if (k.status === "active" && k.holder_active === false) return <Tag color="error">{t("key.holderInactive")}</Tag>;
   const s = GW_KEY_STATUS[k.status];
   return <Tag color={s.color}>{s.label}</Tag>;
 }
@@ -182,7 +184,7 @@ function UserKeys({ me }: { me: GwMe }) {
           },
           { title: "Key", width: 170, render: (_, k) => <KeyMasked k={k} /> },
           { title: t("key.privateAccess"), render: (_, k) => <KeyScopes k={k} /> },
-          { title: t("common.status"), width: 90, render: (_, k) => <KeyStatusTag k={k} /> },
+          { title: t("common.status"), width: 120, render: (_, k) => <KeyStatusTag k={k} /> },
           { title: t("key.requestedAt"), width: 140, render: (_, k) => toMinute(k.created_at) },
           {
             title: t("common.actions"),
@@ -366,7 +368,7 @@ function AgentKeys() {
           },
           { title: "Key", width: 170, render: (_, k) => <KeyMasked k={k} /> },
           { title: t("key.privateAccess"), render: (_, k) => <KeyScopes k={k} /> },
-          { title: t("common.status"), width: 90, render: (_, k) => <KeyStatusTag k={k} /> },
+          { title: t("common.status"), width: 120, render: (_, k) => <KeyStatusTag k={k} /> },
           { title: t("key.requestedAt"), width: 140, render: (_, k) => toMinute(k.created_at) },
           {
             title: t("common.actions"),
@@ -417,19 +419,19 @@ function NewAgentKeyModal({ onClose, onCreated }: { onClose: () => void; onCreat
   );
   const taken = new Set((takenQ.data ?? []).map((k) => k.client_code));
   const free = takenQ.isPending && found.length ? [] : found.filter((a) => !taken.has(a.id));
-  const [agent, setAgent] = useState<{ id: string; name: string }>();
+  const [agent, setAgent] = useState<(typeof free)[number]>();
 
   return (
     <Modal
       open
       title={t("key.requestForAgent")}
       okText={t("key.requestAndAssign")}
-      okButtonProps={{ disabled: !agent, loading: createClient.isPending }}
+      okButtonProps={{ disabled: !agent?.digital_employee_uid, loading: createClient.isPending }}
       onCancel={onClose}
       onOk={() =>
-        agent &&
+        agent?.digital_employee_uid &&
         createClient.mutate(
-          { client_type: "Agent", client_code: agent.id, name: agent.name },
+          { client_type: "Agent", client_code: agent.id, name: agent.name, holder_uid: agent.digital_employee_uid },
           {
             onSuccess: (k) => {
               message.success(t("key.requestedFor", { name: agent.name }));
@@ -446,7 +448,10 @@ function NewAgentKeyModal({ onClose, onCreated }: { onClose: () => void; onCreat
         style={{ marginBottom: 12 }}
         message={t("key.requestForAgentHint")}
       />
-      <FormField label={t("common.agent")} hint={t("key.agentListHint")}>
+      <FormField
+        label={t("common.agent")}
+        hint={agent && !agent.digital_employee_uid ? t("key.noEmployee", { name: agent.name }) : t("key.agentListHint")}
+      >
         <Select
           showSearch
           style={{ width: "100%" }}

@@ -71,7 +71,7 @@ function ToolChecks({ tools, value, onChange }: { tools: GwToolBrief[]; value: s
 
 export function ServiceGrants({ service: s }: { service: GwServiceDetail }) {
   const { modal, message } = AntdApp.useApp();
-  const grantsQ = useGwGrants(s.name, s.can_assign);
+  const grantsQ = useGwGrants(s.name, s.can_assign || s.can_manage);
   const actions = useGwGrantActions(s.name);
   const [editing, setEditing] = useState<GwKeyGrant | "new">();
   const [addingOwner, setAddingOwner] = useState(false);
@@ -109,9 +109,13 @@ export function ServiceGrants({ service: s }: { service: GwServiceDetail }) {
           <div className={styles.secTitle}>
             {t("grant.authorized")}
             <span style={{ flex: 1 }} />
-            <Button size="small" type="primary" icon={<Icon name="plus" size={13} />} onClick={() => setEditing("new")}>
-              {t("grant.authorizeKey")}
-            </Button>
+            {s.can_assign ? (
+              <Button size="small" type="primary" icon={<Icon name="plus" size={13} />} onClick={() => setEditing("new")}>
+                {t("grant.authorizeKey")}
+              </Button>
+            ) : (
+              <span className={styles.muted}>{t("grant.notOwner")}</span>
+            )}
           </div>
           <DataTable<GwKeyGrant>
             inset
@@ -132,8 +136,8 @@ export function ServiceGrants({ service: s }: { service: GwServiceDetail }) {
                 render: (_, x) => (
                   <RowActions
                     items={[
-                      { key: "edit", label: t("change.modified"), primary: true, onClick: () => setEditing(x) },
-                      { key: "revoke", label: t("grant.revoke"), danger: true, onClick: () => revoke(x) },
+                      s.can_assign && { key: "edit", label: t("change.modified"), primary: true, onClick: () => setEditing(x) },
+                      s.can_assign && { key: "revoke", label: t("grant.revoke"), danger: true, onClick: () => revoke(x) },
                     ]}
                   />
                 ),
@@ -148,9 +152,11 @@ export function ServiceGrants({ service: s }: { service: GwServiceDetail }) {
       <div className={styles.secTitle}>
         <Rich>{t.rich("grant.owners", { span: (said) => <span className={styles.muted}>{said}</span> })}</Rich>
         <span style={{ flex: 1 }} />
-        <Button size="small" icon={<Icon name="plus" size={13} />} onClick={() => setAddingOwner(true)}>
-          {t("grant.addOwner")}
-        </Button>
+        {s.can_assign && (
+          <Button size="small" icon={<Icon name="plus" size={13} />} onClick={() => setAddingOwner(true)}>
+            {t("grant.addOwner")}
+          </Button>
+        )}
       </div>
       <DataTable
         inset
@@ -164,7 +170,7 @@ export function ServiceGrants({ service: s }: { service: GwServiceDetail }) {
             width: 80,
             render: (_, o) => (
               <RowActions
-                items={[{ key: "remove", label: t("common.remove"), danger: true, onClick: () => removeOwner(o.user_id, o.name || o.user_id) }]}
+                items={[s.can_assign && { key: "remove", label: t("common.remove"), danger: true, onClick: () => removeOwner(o.user_id, o.name || o.user_id) }]}
               />
             ),
           },

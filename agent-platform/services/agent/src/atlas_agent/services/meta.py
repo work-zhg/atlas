@@ -47,7 +47,6 @@ class McpSubject:
 class McpAgent:
     id: UUID | None
     name: str
-    owner: UUID
 
 
 def _builtin_tools(off: Container[str]) -> list[ToolInfo]:
@@ -170,13 +169,11 @@ class EditorOptions:
             out.notes.append(localize(t("mcp.publicOnlyNew")))
         else:
             try:
-                access = await mcp_agent_access(
-                    self._settings, agent.id, name=agent.name, owner=agent.owner
-                )
+                access = await mcp_agent_access(self._settings, agent.id, name=agent.name)
             except CapabilityUnavailable as exc:
                 out.notes.append(localize(t("mcp.gatewayDown", reason=exc)))
                 return [], out
-            out.uid, out.key_status = UUID(access.subject), access.key_status
+            out.key_id, out.key_status = UUID(access.key_id), access.key_status
             allowed = dict(access.servers)
             if access.key is None:
                 out.notes.append(localize(t("mcp.keyBlockedEditor")))

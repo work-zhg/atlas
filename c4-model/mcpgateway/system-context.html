@@ -56,7 +56,7 @@
         1.25
       ],
       "name": "MCP 网关",
-      "description": "所有 MCP 调用的唯一入口：代理已有的 MCP Server，把 REST、gRPC 转换成 MCP 工具；Key 是权限主体，按授权调用，上游凭据只在网关；服务和 Key 都归租户（平台服务除外）。"
+      "description": "所有 MCP 调用的唯一入口：代理已有的 MCP Server，把 REST、gRPC 转换成 MCP 工具；Key 能用什么记在网关，绑定到人或智能体，上游凭据只在网关；服务和 Key 都归租户（平台服务除外）。"
     },
     {
       "id": "client",
@@ -154,7 +154,7 @@
     {
       "from": "gw",
       "to": "usercenter",
-      "description": "判 Key 的权限，登记服务和授权，为 Key 建主体"
+      "description": "Key 绑定的人有没有效，服务的负责人，谁能管理"
     },
     {
       "from": "gw",

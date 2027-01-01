@@ -11,8 +11,10 @@ from .i18n import t
 __all__ = [
     "Accessible",
     "AuthzSnapshot",
+    "CreatedDigital",
     "DeptInfo",
     "DigitalEmployeeInfo",
+    "DigitalGrants",
     "Grant",
     "GrantInfo",
     "GrantLevel",
@@ -20,6 +22,7 @@ __all__ = [
     "GrantScope",
     "GrantSource",
     "GrantSubject",
+    "HeldData",
     "HolderInfo",
     "HolderUser",
     "Level",
@@ -115,6 +118,31 @@ class DigitalEmployeeInfo(TypedDict):
     source_app: str | None
     external_ref: str | None
     status: UserStatus
+
+
+class CreatedDigital(TypedDict):
+    """本应用建过的一个数字员工，不管哪家企业、停没停用。"""
+
+    id: str
+    tenant_id: str
+    external_ref: str | None
+    name: str
+    status: UserStatus
+
+
+class HeldData(TypedDict):
+    app: str
+    data_code: str
+    data_id: str
+    data_name: str | None
+    permission: GrantLevel
+
+
+class DigitalGrants(TypedDict):
+    """直接授给一个数字员工的全部权限，别的应用授的也在里面。"""
+
+    data: list[HeldData]
+    roles: list[str]
 
 
 class GrantSource(TypedDict):

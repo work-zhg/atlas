@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MCP Key 的授权与绑定方案设计</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --head: #f6f8fa;
+    --accent: #0969da; --ok: #1a7f37; --ok-bg: #dafbe1; --warn: #9a6700; --warn-bg: #fff8c5;
+    --bad: #cf222e; --bad-bg: #ffebe9; --code-bg: #f6f8fa;
+    --b1: #ddf4ff; --b1d: #54aeff; --b2: #fbefff; --b2d: #c297ff; --b3: #dafbe1; --b3d: #4ac26b;
+    --b4: #fff8c5; --b4d: #d4a72c; --b5: #ffebe9; --b5d: #ff8182;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --head: #151b23;
+      --accent: #4493f8; --ok: #3fb950; --ok-bg: #12261e; --warn: #d29922; --warn-bg: #2b2111;
+      --bad: #f85149; --bad-bg: #2d1214; --code-bg: #151b23;
+      --b1: #12263f; --b1d: #1f6feb; --b2: #271a36; --b2d: #8957e5; --b3: #12261e; --b3d: #2ea043;
+      --b4: #2b2111; --b4d: #9e6a03; --b5: #2d1214; --b5d: #da3633;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px; background: var(--bg); color: var(--fg);
+         font: 14px/1.75 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 44px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  h3 { font-size: 15.5px; margin: 24px 0 8px; }
+  a { color: var(--accent); }
+  .sub { color: var(--muted); margin: 0 0 14px; }
+  code { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; }
+  th, td { border: 1px solid var(--border); padding: 7px 10px; vertical-align: top; text-align: left; }
+  th { background: var(--head); white-space: nowrap; }
+  td.c { text-align: center; }
+  tr.hl td { background: var(--ok-bg); }
+  tr.miss td { background: var(--bad-bg); }
+  .tag { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 12px; font-weight: 600; border: 1px solid; white-space: nowrap; }
+  .tag.ok { color: var(--ok); background: var(--ok-bg); border-color: var(--ok); }
+  .tag.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn); }
+  .toc { columns: 2; padding-left: 18px; }
+  .fig { border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow-x: auto; margin: 10px 0 6px; }
+  .cap { color: var(--muted); font-size: 12.5px; margin: 0 0 16px; text-align: center; }
+  svg text { fill: var(--fg); font-size: 12px; font-family: -apple-system, "PingFang SC", sans-serif; }
+  svg .s { font-size: 11px; fill: var(--muted); }
+  svg .b { font-weight: 600; }
+  svg .c1 { fill: var(--b1); stroke: var(--b1d); } svg .c2 { fill: var(--b2); stroke: var(--b2d); }
+  svg .c3 { fill: var(--b3); stroke: var(--b3d); } svg .c4 { fill: var(--b4); stroke: var(--b4d); }
+  svg .c5 { fill: var(--b5); stroke: var(--b5d); }
+  svg .inner { fill: var(--bg); stroke: var(--border); }
+  svg .ln { stroke: var(--fg); stroke-width: 1.3; fill: none; }
+  svg .no { stroke: var(--bad); stroke-width: 1.3; fill: none; stroke-dasharray: 5 4; }
+  svg .life { stroke: var(--border); stroke-width: 1.2; stroke-dasharray: 4 4; fill: none; }
+  svg .dash { stroke-dasharray: 5 4; }
+  svg .frame { fill: none; stroke: var(--muted); stroke-dasharray: 5 4; }
+  svg .arw { fill: var(--fg); }
+  svg .bad { fill: var(--bad); }
+  svg .ok { fill: var(--ok); }
+  .ok { color: var(--ok); } .bad { color: var(--bad); } .muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="arw" d="M0,0 L8,4 L0,8 z"/></marker>
+  <marker id="arn" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="bad" d="M0,0 L8,4 L0,8 z"/></marker>
+</defs></svg>
+<main>
+<h1>MCP Key 的授权与绑定方案设计</h1>
+<p class="sub">日期：2027-01-01 · 范围：MCP 网关的 API Key 能用哪些服务、绑定谁、什么时候失效；用户中心的数字员工只留智能体 · 配套：<a href="mcp-design.html" target="_blank" rel="noopener">MCP 接入方案</a>、<a href="model-gateway-design.html" target="_blank" rel="noopener">模型网关方案</a> · 状态：<span class="tag ok">已实现</span>，还没有部署；以 <a href="../../../c4-model/mcpgateway/code-access.html" target="_blank" rel="noopener">C4 图</a>和代码为准</p>
+
+<ol class="toc" start="0">
+  <li><a href="#s0">方案概览</a></li>
+  <li><a href="#s1">要解决的问题</a></li>
+  <li><a href="#s2">先认识几个词</a></li>
+  <li><a href="#s3">Key 能用什么，记在哪</a></li>
+  <li><a href="#s4">一把 Key 从申请到删除</a></li>
+  <li><a href="#s5">一次调用怎么判</a></li>
+  <li><a href="#s6">绑定的人停用以后</a></li>
+  <li><a href="#s7">告诉下游是谁在调用</a></li>
+  <li><a href="#s8">谁能给 Key 分配服务</a></li>
+  <li><a href="#s9">页面上看到什么</a></li>
+  <li><a href="#s10">已有的 Key 怎么搬</a></li>
+  <li><a href="#s11">怎么证明没搬错</a></li>
+  <li><a href="#s12">范围</a></li>
+  <li><a href="#s13">涉及的系统</a></li>
+</ol>
+
+<h2 id="s0">0. 方案概览</h2>
+<p>一句话：<b>Key 能用哪些 MCP 服务，由 MCP 网关自己记，判断时只看这把 Key；用户中心只管人和智能体，不再替 Key 建「数字员工」。</b></p>
+<p>打个比方：Key 是一张<b>门禁卡</b>。卡能开哪几扇门，写在<b>门禁系统</b>里；公司的<b>人事名册</b>只记有哪些人。刷卡时，门禁系统看卡能不能开这扇门，再问名册一句「持卡人还在职吗」。不应该为了给卡开门，把每张卡都当成员工登记进名册。</p>
+<div class="fig">
+<svg viewBox="0 0 1060 340" width="100%" role="img" aria-label="网关和用户中心各记什么">
+  <rect x="20" y="40" width="210" height="70" rx="6" class="c1"/>
+  <text x="34" y="68" class="b">智能体「小报」</text><text x="34" y="92" class="s">带着小报的 Key</text>
+  <rect x="20" y="150" width="210" height="70" rx="6" class="c1"/>
+  <text x="34" y="178" class="b">张三的 Claude Code</text><text x="34" y="202" class="s">带着张三的 Key</text>
+  <rect x="340" y="20" width="380" height="220" rx="6" class="c3"/>
+  <text x="356" y="46" class="b">MCP 网关（门禁系统）</text>
+  <rect x="356" y="62" width="348" height="74" rx="5" class="inner"/>
+  <text x="370" y="86" class="b">小报的 Key</text><text x="370" y="106" class="s">绑定：小报的数字员工</text><text x="370" y="125" class="s">能用：工单查询（全部工具）、天气（只有「查询」）</text>
+  <rect x="356" y="150" width="348" height="74" rx="5" class="inner"/>
+  <text x="370" y="174" class="b">张三的 Key</text><text x="370" y="194" class="s">绑定：张三</text><text x="370" y="213" class="s">能用：工单查询（全部工具）</text>
+  <rect x="830" y="82" width="210" height="96" rx="6" class="c2"/>
+  <text x="844" y="110" class="b">MCP 服务</text><text x="844" y="134" class="s">工单查询、天气……</text><text x="844" y="156" class="s">真正干活的系统</text>
+  <rect x="340" y="280" width="380" height="50" rx="6" class="c4"/>
+  <text x="356" y="302" class="b">用户中心（人事名册）</text><text x="356" y="321" class="s">人、智能体的数字员工；谁是某个 MCP 服务的负责人</text>
+  <path class="ln" d="M230,75 L338,96" marker-end="url(#ar)"/>
+  <path class="ln" d="M230,185 L338,186" marker-end="url(#ar)"/>
+  <path class="ln" d="M720,130 L828,130" marker-end="url(#ar)"/><text x="740" y="120" class="s">放行以后转发</text>
+  <path class="ln" d="M530,240 L530,278" marker-start="url(#ar)" marker-end="url(#ar)"/><text x="542" y="264" class="s">只问一句：绑定的人还有效吗？</text>
+</svg>
+</div>
+<p class="cap">图 1 · 卡能开哪些门归网关记，持卡人是谁归用户中心记</p>
+<p>做完以后有四个变化：</p>
+<table>
+  <tr><th>哪里</th><th>变成什么样</th></tr>
+  <tr><td>用户中心的数字员工页面</td><td>只有智能体，一个智能体一行</td></tr>
+  <tr><td>给 Key 授权、收回授权</td><td>马上生效，不用等 30 秒</td></tr>
+  <tr><td>张三离职，或者智能体停用</td><td>绑定的 Key 最多 30 秒以后不能再用；重新启用就恢复</td></tr>
+  <tr><td>张三用自己的 Key 调告警、报表这类要认人的服务</td><td>按张三本人的权限办，和他在页面上操作一样（见第 7 节）</td></tr>
+</table>
+<p><b>Key 本身不换</b>：已经填在 Claude Code 里的 Key、智能体在用的 Key 照常能用，已有的授权原样搬过去。</p>
+
+<h2 id="s1">1. 要解决的问题</h2>
+<table>
+  <tr><th>问题</th><th>具体表现</th></tr>
+  <tr><td><b>数字员工里混进了 Key</b></td><td>用户中心的授权只能授给人、部门、数字员工，于是每把 Key 都被登记成一个数字员工。一个智能体有两行：<code>🤖 小报</code> 是它自己，<code>MCP · 小报</code> 是它的 Key；张三申请一把 Key，又多出一行 <code>MCP Key · 张三</code></td></tr>
+  <tr><td><b>容易授错、停错</b></td><td>授权、共享知识库时，选人的框里也会搜到它们。停用 <code>🤖 小报</code>，小报的 Key 照样能用，因为网关看的是另一行</td></tr>
+  <tr><td><b>人走了，Key 还能用</b></td><td>网关只看 Key 自己停没停用，不看绑定的人。张三的账号停用以后，他填在电脑里的 Key 仍然有效</td></tr>
+  <tr><td><b>白白多出 Git 账号</b></td><td>企业用了代码仓库，用户中心就给每个用户开一个 Git 账号，不分是人还是 Key。每把 Key 也领到一个账号和令牌，没有人会用</td></tr>
+</table>
+
+<h2 id="s2">2. 先认识几个词</h2>
+<table>
+  <tr><th>词</th><th>意思</th><th>例子</th></tr>
+  <tr><td>MCP 服务</td><td>给智能体用的一组工具。工具就是能调用的一个动作</td><td>「工单查询」服务里有「列出工单」「查一张工单」两个工具</td></tr>
+  <tr><td>MCP 网关</td><td>所有 MCP 服务的总入口，调用都从这里过</td><td>—</td></tr>
+  <tr><td>Key</td><td>调网关要带的一串字符。<b>个人 Key</b> 由本人申请，填在自己电脑的工具里；<b>智能体 Key</b> 在新建智能体时自动申请，由平台保管，不给人看</td><td>张三填在 Claude Code 里的那一串</td></tr>
+  <tr><td>绑定</td><td>一把 Key 属于谁。申请时定下，以后不变</td><td>张三的 Key 绑定张三；小报的 Key 绑定小报</td></tr>
+  <tr><td>范围</td><td>一把 Key 能用哪些服务、每个服务里能用哪些工具</td><td>工单查询：全部工具；天气：只有「查询」</td></tr>
+  <tr><td>公开、需授权</td><td>MCP 服务的两种开放方式。公开的，有效的 Key 都能用；需授权的，只有范围里写了它的 Key 能用。平台提供的服务都是公开的</td><td>—</td></tr>
+  <tr><td>数字员工</td><td>智能体在用户中心的身份，权限可以授给它。不能登录，也不在组织架构里</td><td><code>🤖 小报</code></td></tr>
+  <tr><td>替身</td><td>本文的叫法：为了给 Key 授权而登记的那种数字员工。做完以后不再有</td><td><code>MCP · 小报</code>、<code>MCP Key · 张三</code></td></tr>
+</table>
+
+<h2 id="s3">3. Key 能用什么，记在哪</h2>
+<p>四种放法，选最后一种：</p>
+<table>
+  <tr><th>放法</th><th>好处</th><th>问题</th><th>结论</th></tr>
+  <tr><td>用户中心，授给替身</td><td>授权都在一个地方</td><td>第 1 节的问题全都来自这里</td><td class="c">不选</td></tr>
+  <tr><td>用户中心，加一种新的用户类型「应用凭据」</td><td>数字员工页面干净了</td><td>Key 还是被当成一种用户。用户中心要多认识一种和人没关系的东西，每个列出用户的地方都要记得把它排除</td><td class="c">不选</td></tr>
+  <tr><td>用户中心，直接授给张三或小报</td><td>不用替身</td><td>判断的是人，不是 Key。张三能用 10 个服务，就没法让他的 Key 只能用 2 个</td><td class="c">不选</td></tr>
+  <tr class="hl"><td><b>MCP 网关自己记在 Key 上</b></td><td>判断只看 Key；改了马上生效；Key 删了，范围跟着没，不用两边对账</td><td>用户中心里查不到 Key 的范围，要到 MCP 网关的页面看</td><td class="c"><b>选它</b></td></tr>
+</table>
+<p>最后一种也是模型平台现在的做法：一把模型 Key 能用哪些模型，就记在这把 Key 上。两个平台的 Key 从此是同一个道理。</p>
+<p>「授权都以用户中心为准」这条规矩不变，只是要分清两件事：<b>一个人、一个智能体能做什么</b>，归用户中心；<b>一把 Key 能开哪几扇门</b>，是这把 Key 自己的属性，归发 Key 的系统。</p>
+
+<h3>范围怎么记</h3>
+<p>一把 Key 对一个服务，只有三种情况：</p>
+<table>
+  <tr><th>情况</th><th>能用什么</th><th>服务以后多了一个工具</th><th>服务少了一个工具</th></tr>
+  <tr><td>全部工具</td><td>这个服务的所有工具</td><td>自动能用</td><td>跟着没了</td></tr>
+  <tr><td>只有几个工具</td><td>勾选的那几个</td><td>不能用，要再授一次</td><td>从范围里去掉；同名的工具以后又出现，要重新授权</td></tr>
+  <tr><td>没有授权</td><td>都不能用，公开的服务除外</td><td>—</td><td>—</td></tr>
+</table>
+<p>「同名的又出现要重新授权」，是因为同一个名字的工具，回来时做的事可能已经不一样了。</p>
+
+<h2 id="s4">4. 一把 Key 从申请到删除</h2>
+<table>
+  <tr><th>动作</th><th>个人 Key</th><th>智能体 Key</th><th>范围怎么变</th></tr>
+  <tr><td><b>申请</b></td><td>张三在「我的 Key」里申请，绑定张三。一人一把</td><td>新建智能体时，智能体平台先建好它的数字员工，再来申请，绑定这个数字员工。一个智能体一把</td><td>空的，只能用公开的服务</td></tr>
+  <tr><td><b>授权</b></td><td colspan="2">服务的负责人或 MCP 管理员来分配</td><td>马上生效</td></tr>
+  <tr><td><b>重置</b></td><td>本人重置，旧的立即作废</td><td>管理员重置，智能体自动换用新的</td><td>不变，绑定也不变</td></tr>
+  <tr><td><b>停用、启用</b></td><td>本人或管理员</td><td>管理员</td><td>留着，启用后照旧</td></tr>
+  <tr><td><b>删除</b></td><td>只有本人</td><td>智能体删除时一起删；管理员也能删</td><td>一起删</td></tr>
+</table>
+<p>三条规矩：</p>
+<ul>
+  <li><b>没有绑定，就不能用。</b>每把 Key 都要说清属于谁。智能体还没有数字员工，就申请不了 Key，要先补建。</li>
+  <li><b>绑定不能改。</b>换一个人用，就让他自己申请一把。改绑定等于把一堆授权悄悄转给了另一个人。</li>
+  <li><b>网关不认识「智能体」。</b>它只记「绑定的是用户中心里的哪一个身份」。以后别的系统也要给自己的机器人发 Key，网关不用改。</li>
+</ul>
+<p>「绑定张三，只有张三能用」靠两件事保证：个人 Key 只在申请和重置时给本人看一次；智能体 Key 只交给智能体平台，平台只在这个智能体运行时取出来用。但 Key 终究是一串字符，<b>谁拿到了都能用，并且都算在张三头上</b>。泄露了就重置，旧的当场作废。</p>
+
+<h2 id="s5">5. 一次调用怎么判</h2>
+<p>先看自己手里有的，都过了，再问用户中心。</p>
+<div class="fig">
+<svg viewBox="0 0 1060 270" width="100%" role="img" aria-label="一次调用的四道检查">
+  <rect x="14" y="36" width="560" height="120" rx="6" class="frame"/><text x="26" y="28" class="s">网关自己的库，每次现查</text>
+  <rect x="604" y="36" width="210" height="120" rx="6" class="frame"/><text x="616" y="28" class="s">问用户中心，答「有效」记 30 秒</text>
+  <rect x="28" y="56" width="160" height="80" rx="6" class="c3"/>
+  <text x="42" y="82" class="b">① Key 对吗</text><text x="42" y="104" class="s">有这把 Key</text><text x="42" y="122" class="s">没有停用</text>
+  <rect x="216" y="56" width="160" height="80" rx="6" class="c3"/>
+  <text x="230" y="82" class="b">② 服务开着吗</text><text x="230" y="104" class="s">有这个服务</text><text x="230" y="122" class="s">没有停用</text>
+  <rect x="404" y="56" width="156" height="80" rx="6" class="c3"/>
+  <text x="418" y="82" class="b">③ 在范围里吗</text><text x="418" y="104" class="s">公开的：不用看</text><text x="418" y="122" class="s">需授权：写了才行</text>
+  <rect x="618" y="56" width="182" height="80" rx="6" class="c4"/>
+  <text x="632" y="82" class="b">④ 绑定的人有效吗</text><text x="632" y="104" class="s">人或数字员工没有停用</text><text x="632" y="122" class="s">企业还能用 MCP 网关</text>
+  <rect x="872" y="56" width="168" height="80" rx="6" class="c2"/>
+  <text x="886" y="88" class="b">转发给服务</text><text x="886" y="112" class="s">附上「是谁在调用」</text>
+  <path class="ln" d="M188,96 L214,96" marker-end="url(#ar)"/>
+  <path class="ln" d="M376,96 L402,96" marker-end="url(#ar)"/>
+  <path class="ln" d="M560,96 L616,96" marker-end="url(#ar)"/>
+  <path class="ln" d="M800,96 L870,96" marker-end="url(#ar)"/>
+  <path class="no" d="M108,136 L108,204" marker-end="url(#arn)"/><path class="no" d="M296,136 L296,204" marker-end="url(#arn)"/>
+  <path class="no" d="M482,136 L482,204" marker-end="url(#arn)"/><path class="no" d="M709,136 L709,204" marker-end="url(#arn)"/>
+  <text x="28" y="224" class="s">「Key 不对或已停用」</text><text x="216" y="224" class="s">「没有这个服务」</text><text x="216" y="242" class="s">「服务已停用」</text>
+  <text x="404" y="224" class="s">「这把 Key 没有授权」</text><text x="618" y="224" class="s">「绑定的账号已停用」</text>
+  <text x="618" y="242" class="s">连不上用户中心：「暂时确认不了」</text>
+</svg>
+</div>
+<p class="cap">图 2 · 四道检查，任何一道不过就拒绝，并说清是哪一道</p>
+<ul>
+  <li><b>为什么前三道每次现查</b>：都在网关自己的库里，一次就能查完。所以停用 Key、收回授权，下一次调用就被拒绝，不用等。</li>
+  <li><b>为什么第四道要记 30 秒</b>：它要问别的系统。一个智能体一分钟调 200 次工具，每次都问就是 200 次；记 30 秒，一分钟最多问 2 次（一个网关实例）。</li>
+  <li><b>只记「有效」，不记「无效」</b>：停用最多晚 30 秒生效；重新启用以后，下一次调用就恢复。</li>
+  <li><b>只问有没有效，不看他有什么权限</b>：张三在用户中心有没有「工单查询」的权限，不影响他的 Key；能不能用只看 Key 的范围。</li>
+</ul>
+<p>连不上用户中心时，30 秒内确认过的照常放行，其余的拒绝，并写明「暂时确认不了，稍后再试」，不说成「没有权限」。代价是<b>公开的服务也要过第四道</b>，用户中心出故障时它们一样会受影响。不过这道检查不能省：省了，离职的人就还能用公开的服务。</p>
+
+<h2 id="s6">6. 绑定的人停用以后</h2>
+<p>Key 不用改状态，也不用谁去逐把停用：第四道检查每次都会问，问到「无效」就拒绝。</p>
+<table>
+  <tr><th>发生了什么</th><th>Key 会怎样</th><th>恢复以后</th></tr>
+  <tr><td>张三离职，账号停用</td><td>最多 30 秒以后不能用</td><td>账号启用，Key 和范围照旧</td></tr>
+  <tr><td>管理员在用户中心停用了 <code>🤖 小报</code></td><td>最多 30 秒以后，小报用不了任何 MCP 服务。停用一处就够了</td><td>启用就恢复</td></tr>
+  <tr><td>小报被删除（归档）</td><td>Key 跟着删。就算当时网关连不上、没删成，数字员工也已经停用，这把 Key 一样不能用</td><td>小报恢复以后，自动申请一把新的，要重新授权</td></tr>
+  <tr><td>企业停用或到期</td><td>这家企业的 Key 全都不能用。网关不知道、也不问企业的状态，用户中心答「无权限」就拒绝</td><td>企业恢复就恢复</td></tr>
+  <tr><td>运营中心不给这家企业开放 MCP 网关</td><td>同上</td><td>同上</td></tr>
+</table>
+<p>张三调到别的部门，不影响他的 Key：范围是给这把 Key 的，和部门无关。要收回，由服务的负责人去收。</p>
+
+<h2 id="s7">7. 告诉下游是谁在调用</h2>
+<p>网关放行以后，有的服务还要再认一次人。例如「业务告警」要知道是谁在改规则，再看他有没有权限。这和 Key 的范围是两件事：<b>网关管「这把 Key 能不能进这扇门」，进门以后能动什么，由那个系统按人判断。</b></p>
+<p>所以网关转发时要写明是谁：</p>
+<table>
+  <tr><th>谁在调用</th><th>网关写谁</th><th>为什么</th></tr>
+  <tr><td>智能体，带着「替谁调用」的凭证</td><td>凭证里写的人。凭证由智能体平台签名，改一个字就对不上</td><td>同一个小报，张三和李四都在用，只有智能体平台知道这一轮是替谁干活</td></tr>
+  <tr><td>智能体，没带凭证</td><td><b>谁也不写</b>。要认人的服务会拒绝，不认人的服务不受影响</td><td>不能改写成小报自己：命令行类的智能体，Key 在会话的容器里，里面的代码可以故意不带凭证，借小报的权限去看张三看不到的东西</td></tr>
+  <tr><td>张三的个人 Key</td><td><b>张三</b></td><td>Key 绑定张三，用它做的事就是张三做的</td></tr>
+</table>
+<p>最后一行意味着：张三可以在 Claude Code 里做看板、建告警规则，<b>能做的不会超过他在页面上能做的</b>，操作记录里写的也是张三。反过来，Key 泄露了，别人也能以张三的名义做这些事，所以停用和重置要当场生效。GitHub 的个人令牌也是这个做法：令牌能做的事，<a href="https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens" target="_blank" rel="noopener">不会超出它主人的权限，还可以再收窄</a>。</p>
+<p>在页面上「试调」时，管理员可以选别人的 Key。选的是别人的个人 Key，就谁都不写：管理员不能借试调以别人的名义办事。</p>
+<p>服务登记时关掉了「传递调用者身份」的，以上都不写，和现在一样。</p>
+
+<h2 id="s8">8. 谁能给 Key 分配服务</h2>
+<p>这是管人的事，仍然归用户中心：</p>
+<table>
+  <tr><th>谁</th><th>能做什么</th></tr>
+  <tr><td>服务的负责人</td><td>把自己负责的服务分配给任何一把 Key，也能收回；能增加、移除负责人。登记服务的人自动成为负责人</td></tr>
+  <tr><td>MCP 管理员</td><td>登记、停用服务，管理所有 Key。要给不是自己负责的服务授权，还需要「全部 MCP 服务 · 所有者」</td></tr>
+  <tr><td>普通员工</td><td>申请、重置、停用、删除自己的 Key；看自己的 Key 能用什么</td></tr>
+</table>
+<p>有一处变简单：用户中心里的「MCP 工具」这类数据，只是为了给 Key 授权到单个工具才有的。范围搬到网关以后它就没用了，可以删掉，MCP 管理员也只需要拿「全部 MCP 服务 · 所有者」这一条，不用再配一条「全部 MCP 工具 · 所有者」。</p>
+<p>还有一处要补上：给 Key 授权不再经过用户中心，<b>操作的人是不是负责人，要由网关自己查</b>。只有「管理 MCP」的权限、不是负责人的，不能给这个服务授权，不然 MCP 管理员的权限就悄悄变大了。</p>
+<p>分配、收回都记审计：谁、什么时候、把哪个服务的什么范围，给了哪把 Key。</p>
+
+<h2 id="s9">9. 页面上看到什么</h2>
+<table>
+  <tr><th>页面</th><th>变化</th><th>给谁用</th></tr>
+  <tr><td>用户中心 · 数字员工</td><td>只有智能体。说明文字里关于 Key 的那几句去掉</td><td>企业管理员</td></tr>
+  <tr><td>用户中心、知识库、Wiki 的选人框</td><td>搜不到替身了，「小报」只有一个</td><td>授权、共享的人</td></tr>
+  <tr><td>用户中心 · 数据权限</td><td>没有「MCP 工具」这一类；「MCP 服务」里只列负责人</td><td>企业管理员</td></tr>
+  <tr><td>MCP · Key 列表</td><td>状态多一种「绑定账号已停用」。有人说 Key 用不了，管理员一眼看出原因，不用去用户中心查</td><td>MCP 管理员</td></tr>
+  <tr><td>MCP · 授权</td><td>「最长 30 秒生效」改成「立即生效」</td><td>服务的负责人</td></tr>
+</table>
+<p>其余的都不动：申请 Key、给 Key 分配服务、看一把 Key 能用什么，入口和操作都和原来一样。</p>
+
+<h2 id="s10">10. 已有的 Key 怎么搬</h2>
+<p>要搬的是两样东西：每把 Key 的<b>范围</b>（从用户中心抄过来），智能体 Key 的<b>绑定</b>（由智能体平台告诉网关，哪个智能体对应哪个数字员工；个人 Key 本来就记着是谁的）。搬完再清掉替身。</p>
+<div class="fig">
+<svg viewBox="0 0 1060 250" width="100%" role="img" aria-label="搬数据的步骤">
+  <rect x="14" y="30" width="186" height="120" rx="6" class="c1"/>
+  <text x="28" y="56" class="b">① 换上新版</text><text x="28" y="80" class="s">新建的 Key 直接用新办法</text><text x="28" y="100" class="s">老 Key 标成「没搬」</text><text x="28" y="120" class="s">还按原来的授权判</text>
+  <rect x="234" y="30" width="186" height="120" rx="6" class="c3"/>
+  <text x="248" y="56" class="b">② 逐把搬</text><text x="248" y="80" class="s">抄范围，填绑定</text><text x="248" y="100" class="s">旧版的实例都退出了</text><text x="248" y="120" class="s">才开始</text>
+  <rect x="454" y="30" width="186" height="120" rx="6" class="c3"/>
+  <text x="468" y="56" class="b">③ 对一遍</text><text x="468" y="80" class="s">两边的范围一模一样</text><text x="468" y="100" class="s">才标成「搬好了」</text><text x="468" y="120" class="s">从此只看网关这份</text>
+  <rect x="674" y="30" width="146" height="120" rx="6" class="c4"/>
+  <text x="688" y="56" class="b">④ 人来确认</text><text x="688" y="80" class="s">用例都通过</text><text x="688" y="100" class="s">没有「没搬」的</text><text x="688" y="120" class="s">看过替身的清单</text>
+  <rect x="854" y="30" width="192" height="120" rx="6" class="c5"/>
+  <text x="868" y="56" class="b">⑤ 注销替身</text><text x="868" y="80" class="s">停用 → 关掉 Git 账号</text><text x="868" y="100" class="s">→ 删掉它和授给它的权限</text><text x="868" y="120" class="s">不能恢复</text>
+  <path class="ln" d="M200,90 L232,90" marker-end="url(#ar)"/><path class="ln" d="M420,90 L452,90" marker-end="url(#ar)"/>
+  <path class="ln" d="M640,90 L672,90" marker-end="url(#ar)"/><path class="ln" d="M820,90 L852,90" marker-end="url(#ar)"/>
+  <path class="no" d="M547,150 L547,178 L107,178 L107,152" marker-end="url(#arn)"/><text x="206" y="172" class="s">对不上：留在「没搬」，报出来，由人来看</text>
+  <path class="ln" d="M14,208 L820,208" marker-start="url(#ar)" marker-end="url(#ar)"/><text x="300" y="228" class="s">这一段还能退回旧版</text>
+  <path class="no" d="M854,208 L1046,208" marker-start="url(#arn)" marker-end="url(#arn)"/><text x="890" y="228" class="s">只能往前修</text>
+</svg>
+</div>
+<p class="cap">图 3 · 前四步不动用户中心里的东西，所以能退；第五步单独做</p>
+<table>
+  <tr><th>会碰到的情况</th><th>怎么办</th></tr>
+  <tr><td>搬的时候有人在改授权</td><td>搬和改都要先占住这把 Key，一前一后。改一把「没搬」的 Key，就先搬完再改</td></tr>
+  <tr><td>企业已经停用</td><td>平时问它的授权，用户中心一律答「没有」，照抄就会把范围抄成空的。所以用户中心要让建替身的系统能<b>直接读出替身有哪些授权</b>，不管企业停没停用。这只用来搬数据，不用来判断权限</td></tr>
+  <tr><td>智能体还没有数字员工</td><td>先补建，再搬。补不上的留在「没搬」，报出来</td></tr>
+  <tr><td>Key 早就删了，替身还在</td><td>按「MCP 网关建过的全部数字员工」来清，不按 Key 来清，所以不会漏</td></tr>
+  <tr><td>有人给替身另外授过别的权限，例如共享了知识库</td><td>第 ④ 步列成清单，由管理员决定要不要改授给 <code>🤖 小报</code> 或张三本人</td></tr>
+  <tr><td>Git 账号没关成</td><td>替身先留着（已经停用，用不了），隔一会儿再试，关成了才删</td></tr>
+  <tr><td>搬完以后要退回旧版</td><td>搬过的 Key 照常能用：旧版看的是用户中心里那份，还在。换上新版以后改过的授权，要照审计记录重新改一遍；这段时间新建的 Key 旧版不认，要重新申请</td></tr>
+</table>
+<p>注销要做成用户中心的一项能力：<b>谁建的数字员工，谁能注销</b>。智能体平台的数字员工不在这次清理之内，删除智能体时仍然是停用。</p>
+<p>全部搬好、替身清完以后，「没搬」这个状态和按原来的授权判断的那段代码一起删掉，不长期留两套判法。</p>
+
+<h2 id="s11">11. 怎么证明没搬错</h2>
+<table>
+  <tr><th>要证明的</th><th>怎么证明</th></tr>
+  <tr><td>范围一个不多、一个不少</td><td>第 ③ 步每把 Key 都对，不抽查。最后的清单写明：一共几把、搬好几把、没搬几把、各是什么原因</td></tr>
+  <tr><td>只看 Key</td><td>张三自己没有「工单查询」的任何授权，他的 Key 有，能调通；反过来，他有、Key 没有，被拒绝</td></tr>
+  <tr><td>谁能授权没有变</td><td>不是负责人、也没有「全部 MCP 服务 · 所有者」的 MCP 管理员，给 Key 授权被拒绝</td></tr>
+  <tr><td>收回马上生效</td><td>收回以后紧接着调一次，被拒绝</td></tr>
+  <tr><td>停用会跟着失效</td><td>停用张三、停用 <code>🤖 小报</code>、停用企业，各等 30 秒再调，公开的和需授权的服务都被拒绝；重新启用，都恢复</td></tr>
+  <tr><td>不会借到别人的权限</td><td>智能体的 Key 不带「替谁调用」的凭证，去调要认人的服务，被拒绝</td></tr>
+  <tr><td>个人 Key 不超过本人</td><td>张三在页面上看不了的看板，用他的 Key 也读不到</td></tr>
+  <tr><td>数字员工只剩智能体</td><td>新建一个智能体、申请一把个人 Key，数字员工页面只多一行；代码仓库里也只多一个账号</td></tr>
+</table>
+
+<h2 id="s12">12. 范围</h2>
+<table>
+  <tr><th>当前做</th><td>范围记在网关；Key 绑定到人或数字员工，停用就跟着失效；个人 Key 按本人的身份调下游；搬已有的数据、注销替身；页面上的五处变化</td></tr>
+  <tr><th>以后做</th><td>
+    <b>一个人几把 Key</b>：每台电脑一把，各自有范围和到期日，丢了一台只停一把。范围已经记在 Key 上，到时候只是多几把。<br>
+    <b>停用当场生效</b>：用户中心停用一个人时主动通知各系统，不用等 30 秒。这要用户中心先有通知的能力。</td></tr>
+  <tr><th>不做</th><td>
+    让 Key 的范围跟着人的权限变：已经定了只看 Key。<br>
+    限制 Key 只能在某台电脑上用：公司的网络出口经常变，限制了反而常常误拦。</td></tr>
+</table>
+
+<h2 id="s13">13. 涉及的系统</h2>
+<table>
+  <tr><th>系统</th><th>要做什么</th></tr>
+  <tr><td>MCP 网关</td><td>主要工作在这里：记范围、记绑定、改四道检查、改转发时写谁；搬数据</td></tr>
+  <tr><td>用户中心</td><td>加两项能力：建数字员工的系统能读出它们有哪些授权、能注销它们。查「还有没有效」用现成的。改一段页面说明</td></tr>
+  <tr><td>智能体平台</td><td>申请 Key 时带上数字员工；把已有的对应关系报给网关一次</td></tr>
+  <tr><td>代码仓库</td><td>不改。停用用户就会关掉 Git 账号，是现成的</td></tr>
+  <tr><td>告警、报表、AI TeamFlow</td><td>不改代码。以后会收到员工从自己的工具里发来的调用，按他本人的权限判断</td></tr>
+  <tr><td>运营中心</td><td>在 MCP 网关这个应用下，去掉「MCP 工具」这类数据</td></tr>
+  <tr><td>文档</td><td>MCP 接入方案、MCP 网关原型、C4 图（授权、API Key、工具调用、数字员工）、集成测试用例，和代码一起改；开发指南补一句「Key 的范围归发 Key 的系统」</td></tr>
+</table>
+</main>
+</body>
+</html>

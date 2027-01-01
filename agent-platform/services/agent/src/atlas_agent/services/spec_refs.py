@@ -214,9 +214,7 @@ class McpToolScope:
             if agent is None:
                 allowed = (await make_mcp_catalog(self._settings, self._redis)).public_access()
             else:
-                found = await mcp_agent_access(
-                    self._settings, agent.agent_uuid, name=agent.name, owner=agent.created_by_uuid
-                )
+                found = await mcp_agent_access(self._settings, agent.agent_uuid, name=agent.name)
                 allowed = dict(found.servers)
         except CapabilityUnavailable as exc:
             raise DependencyUnavailable(t("mcp.cantSave", exc=exc)) from exc

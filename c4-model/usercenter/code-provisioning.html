@@ -33,7 +33,7 @@
   "description": "每个元素下方的「现状」是承担它的代码（路径相对 atlas_usercenter/）。运营中心那一侧的步骤编排见 ../opscenter/code-tenants.html；领域总览见 code-domains.html。",
   "component": "租户开通",
   "package": "atlas_usercenter.provisioning",
-  "overview": "租户开通把「建一个能用的企业」和「把一个企业删干净」各做成一次调用。建企业在一个事务里做完：企业、根部门、首个管理员（授超级管理员、任根部门负责人），停掉不给它用的应用，再把其余每个应用登记的「租户管理员角色」授给他。运营中心超时后会拿同一个 uuid 再来一次，已经建好的部分不会重复。\n\n首个管理员的密码有两种来历：运营人员开通的，给一个临时密码，只在这次响应里出现；自助注册的，用注册人自己设的，之后谁也不能补发。这个领域自己没有表，只按顺序调别的领域。命令行建第一个企业和系统租户也走这里。",
+  "overview": "租户开通把「建一个能用的企业」和「把一个企业删干净」各做成一次调用。建企业在一个事务里做完：企业、根部门、首个管理员（授超级管理员、任根部门负责人），停掉不给它用的应用，再把其余每个应用登记的「租户管理员角色」授给他。运营中心超时后会拿同一个 uuid 再来一次，已经建好的部分不会重复。\n\n首个管理员的密码有两种来历：运营人员开通的，给一个临时密码，只在这次响应里出现；自助注册的，用注册人自己设的，之后谁也不能补发。这个领域自己没有表，只按顺序调别的领域。命令行建第一个企业和系统租户也走这里。\n\n注销数字员工也在这里：它要碰人员、角色授权、数据权限三个领域的表。平时删智能体只是停用，注销只给「建错了、不该是员工」的数字员工用，由建它的应用发起。",
   "elements": [
     {
       "id": "entry",
@@ -240,6 +240,66 @@
         ]
       ],
       "external": true
+    },
+    {
+      "id": "open",
+      "kind": "class",
+      "name": "开放接口",
+      "at": [
+        5.5,
+        -1.4
+      ],
+      "source": "api/open.py",
+      "methods": [
+        [
+          "+",
+          "来源应用：列出、读授权、注销"
+        ]
+      ],
+      "external": true
+    },
+    {
+      "id": "retire",
+      "kind": "class",
+      "name": "DigitalRetirement",
+      "at": [
+        5.5,
+        0.1
+      ],
+      "stereotype": "应用服务",
+      "responsibility": "一个应用列出自己建过的全部数字员工，读出它们各有哪些授权，注销它们。只管自己建的；跨企业，企业停用、没开放这个应用时也能做，因为它不用来判断权限，只用来搬数据、清理。注销先停用，等 Git 账号关掉，再删授给它的角色、数据权限和这个人；Git 账号还没关成就留着，下次再来。它是某条数据唯一的 Owner 时拒绝。",
+      "methods": [
+        [
+          "+",
+          "created(*, after, size) -> list[CreatedDigital]"
+        ],
+        [
+          "+",
+          "granted(uuids) -> dict[str, DigitalGrants]"
+        ],
+        [
+          "+",
+          "retire(uuid) -> bool  # False = 等 Git 账号关掉"
+        ]
+      ],
+      "source": "provisioning/digital.py"
+    },
+    {
+      "id": "tabs",
+      "kind": "class",
+      "name": "授权和 Git 账号的表",
+      "at": [
+        5.5,
+        3.7
+      ],
+      "source": "角色授权 uc_grant；数据权限 uc_data_acl、uc_data_type_acl；Git 账号 uc_git_account",
+      "methods": [
+        [
+          "+",
+          "读出来、删掉"
+        ]
+      ],
+      "external": true
     }
   ],
   "relationships": [
@@ -288,6 +348,16 @@
       "from": "doms",
       "to": "purge",
       "type": "implements"
+    },
+    {
+      "from": "open",
+      "to": "retire",
+      "description": "调用"
+    },
+    {
+      "from": "retire",
+      "to": "tabs",
+      "description": "读、删"
     }
   ],
   "capabilities": [
@@ -332,6 +402,13 @@
       "callers": "运营接口",
       "description": "只删已停用的、不是系统租户的；已经删了返回空；一个事务",
       "source": "TenantProvisioning.purge"
+    },
+    {
+      "name": "注销数字员工",
+      "entry": "DigitalRetirement",
+      "callers": "开放接口（来源应用，例如 MCP 网关清理替身）",
+      "description": "只能动自己建的；不可逆，记审计 digital.retire；Git 账号没关成就返回「还没删」",
+      "source": "DigitalRetirement"
     }
   ],
   "decisions": [
@@ -350,6 +427,10 @@
     {
       "decision": "按运营中心给的 uuid 幂等",
       "reason": "运营中心等不到回答时不知道建没建成，只能重做；用企业代码判断重复，就分不清是重做还是别人占用了这个代码。"
+    },
+    {
+      "decision": "注销和停用分开",
+      "reason": "智能体归档以后可以恢复，授权要留着，所以平时只停用。注销会把授权一起删掉，不可逆，只有来源应用确认不再需要时才用。"
     }
   ]
 }

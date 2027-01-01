@@ -25,7 +25,6 @@ from gateway_testkit import (
     apply_user_key,
     as_user,
     grant,
-    key_id_of,
 )
 from sqlalchemy import event
 
@@ -91,15 +90,14 @@ async def test_cost_does_not_grow_with_rows(
     client: httpx.AsyncClient, perms: FakePermissions, upstream_base: str
 ) -> None:
     mine = await apply_user_key(client, ALICE)
-    subject = (await agent_key(client, "a0"))["key_uid"]
-    key = await key_id_of(client, subject)
+    key = (await agent_key(client, "a0"))["key_uid"]
 
     async def grow(names: list[str], agents: list[str]) -> None:
         for name in names:
             await _rest(client, upstream_base, name)
             assert (await grant(client, name, mine["id"], "tools", TOOLS)).status_code == 200
         for code in agents:
-            k = await key_id_of(client, (await agent_key(client, code))["key_uid"])
+            k = (await agent_key(client, code))["key_uid"]
             assert (await grant(client, names[0], k, "tools", TOOLS)).status_code == 200
 
     def requests(services: list[str]) -> list[Any]:
@@ -155,12 +153,11 @@ async def test_keys_are_paged_searched_and_mine_first(client: httpx.AsyncClient)
 
 
 async def test_scopes_of_several_services_change_together(
-    client: httpx.AsyncClient, perms: FakePermissions, upstream_base: str
+    client: httpx.AsyncClient, upstream_base: str
 ) -> None:
     for name in ("one", "two"):
         await _rest(client, upstream_base, name)
     key = await apply_user_key(client, ALICE)
-    uid = key["subject_uid"]
 
     async def put(*grants: tuple[str, str, list[str]]) -> httpx.Response:
         body = {"grants": [{"service": s, "scope": k, "tools": t} for s, k, t in grants]}
@@ -175,10 +172,11 @@ async def test_scopes_of_several_services_change_together(
         ("one", TOOLS[:1]),
         ("two", TOOLS[1:]),
     ]
-    assert perms.readers(DATA_SERVER, "one") == set()
+    before = r.json()
     r = await put(("one", "none", []), ("two", "tools", ["nope"]))
     assert r.status_code == 400
-    assert perms.readers(DATA_TOOL, f"one/{TOOLS[0]}") == {uid}
+    now = await client.get(f"/api/v1/keys/{key['id']}/grants", headers=as_user(ALICE))
+    assert now.json() == before
     assert (await put(("one", "all", []), ("one", "none", []))).status_code == 400
     assert (await put(("nope", "all", []))).status_code == 404
 

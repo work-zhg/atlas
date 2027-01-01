@@ -33,6 +33,7 @@ from ..directory.people import People
 from ..errors import Forbidden, Invalid, NotFound
 from ..i18n import t
 from ..kernel.audit import Actor
+from ..provisioning.digital import CreatedDigital, DigitalGrants, DigitalRetirement
 from ..settings import UCSettings
 from ..states import ManagerSource, Status, TenantStatus, UserType
 from .deps import CallerDep, CallingAppDep, ReadCallerDep, SessionDep, SettingsDep
@@ -400,6 +401,48 @@ async def digital_find(
     if user is None:
         raise NotFound("DIGITAL_EMPLOYEE_NOT_FOUND", t("digital.notFound"))
     return await _digital_out(session, user)
+
+
+@router.get("/digital-employees/created")
+async def digital_created(
+    app: CallingAppDep,
+    session: SessionDep,
+    after: UUID | None = None,
+    size: int = Query(200, ge=1, le=BATCH_MAX),
+) -> list[CreatedDigital]:
+    """本应用建过的全部数字员工，按 id 从小到大。
+
+    after 是上一页最后一个的 id，不足 size 个就是最后一页。
+
+    ★ 跨企业，企业停用、没有开放本应用时也照给：只用来搬数据和清理，不用来判断权限。
+    """
+    return await DigitalRetirement(session, app).created(after=after, size=size)
+
+
+@router.post("/digital-employees/granted")
+async def digital_granted(
+    body: UsersBatch, app: CallingAppDep, session: SessionDep
+) -> dict[str, DigitalGrants]:
+    """本应用建的数字员工各有哪些直接授给它的权限，包括别的应用授的。不是本应用建的不在结果里。
+
+    ★ 跨企业，企业停用时也照给：只用来搬数据和清理，判断权限用 /data-permissions。
+    """
+    return await DigitalRetirement(session, app).granted(body.ids)
+
+
+class DigitalRetiredOut(TypedDict):
+    retired: bool
+
+
+@router.delete("/digital-employees/{user_id}")
+async def digital_retire(
+    user_id: UUID, app: CallingAppDep, session: SessionDep
+) -> DigitalRetiredOut:
+    """注销本应用建的数字员工：删掉它和授给它的全部权限，不可逆。智能体归档请用停用。
+
+    retired 为 false：已经停用，但它的 Git 账号还没有关掉，过一会儿再调一次。
+    """
+    return {"retired": await DigitalRetirement(session, app).retire(user_id)}
 
 
 @router.get("/digital-employees/{user_id}")

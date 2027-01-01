@@ -93,7 +93,7 @@ class McpSubjectOut(BaseModel):
     """编辑器里 MCP 工具按谁的权限列出：这个智能体的 MCP Key。只在经 MCP 网关时给出。"""
 
     kind: Literal["user", "agent"] = "agent"
-    uid: UUID | None = None
+    key_id: UUID | None = None
     key_status: Literal["active", "blocked", "none"] = "none"
     hidden_servers: int = 0
     notes: list[str] = []

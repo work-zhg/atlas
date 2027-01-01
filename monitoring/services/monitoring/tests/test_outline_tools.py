@@ -80,7 +80,7 @@ async def test_every_tool_works_through_the_gateway(city: City) -> None:
     await lin.channel("财务群")
     company = lin.company.uuid
     grant = IdentityGrant("t-1", lin.uid, lin.uid, company)
-    identity = CallerIdentity(key_uid=lin.uid, grant=grant, tenant=company).headers()
+    identity = CallerIdentity(tenant=company, grant=grant).headers()
 
     async def use(tool: str, **arguments: Any) -> dict[str, Any]:
         jsonschema.validate(arguments, _schema(TOOLS[tool]))

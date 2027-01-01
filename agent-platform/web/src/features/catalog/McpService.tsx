@@ -117,7 +117,7 @@ export function ServiceDetail({ name, me }: { name: string; me: GwMe }) {
   const endpoint = me.public_url ? `${me.public_url}/mcp/${d.name}` : null;
   const items = [
     { key: "tools", label: t("service.tools", { count: d.tools.length }), children: <ToolsTab service={d} me={me} /> },
-    ...(d.can_assign ? [{ key: "grants", label: t("mcp.whoCanUse"), children: <ServiceGrants service={d} /> }] : []),
+    ...(d.can_assign || d.can_manage ? [{ key: "grants", label: t("mcp.whoCanUse"), children: <ServiceGrants service={d} /> }] : []),
     ...(d.can_assign || d.can_manage ? [{ key: "conn", label: t("service.connectionSettings"), children: <ConnTab service={d} /> }] : []),
     { key: "refs", label: t("service.agentsUsing"), children: <RefsTab name={d.name} /> },
   ];
@@ -654,7 +654,6 @@ function TryModal({ service: s, tool, me, onClose }: { service: GwServiceDetail;
   const actions = useGwToolActions(s.name);
   const grants = useGwGrantActions(s.name);
   const grantsQ = useGwGrants(s.name, s.can_assign);
-  const [granted, setGranted] = useState(false);
   const myQ = useGwMyKey();
   const [picked, setPicked] = useState<GwKeyRef>();
   const own = myQ.data?.status === "active" ? myQ.data : undefined;
@@ -669,10 +668,7 @@ function TryModal({ service: s, tool, me, onClose }: { service: GwServiceDetail;
     grants.set.mutate(
       { key_id: chosen, scope: "tools", tools: [...new Set([...had, tool.name])] },
       {
-        onSuccess: () => {
-          setGranted(true);
-          run();
-        },
+        onSuccess: run,
         onError: (e) => setOut({ parse: errorText(e, t("service.authorizeFailed")) }),
       },
     );
@@ -728,24 +724,18 @@ function TryModal({ service: s, tool, me, onClose }: { service: GwServiceDetail;
         <Alert
           type="warning"
           showIcon
-          message={granted ? t("service.grantPending") : t("service.keyNotAuthorized")}
-          description={
-            granted
-              ? t("service.grantPendingHint")
-              : t("service.canAuthorize")
-          }
+          message={t("service.keyNotAuthorized")}
+          description={t("service.canAuthorize")}
           action={
-            !granted && (
-              <Button
-                size="small"
-                type="primary"
-                disabled={!grantsQ.data}
-                loading={grants.set.isPending || actions.call.isPending}
-                onClick={grantAndRun}
-              >
-                {t("service.authorizeAndRetry")}
-              </Button>
-            )
+            <Button
+              size="small"
+              type="primary"
+              disabled={!grantsQ.data}
+              loading={grants.set.isPending || actions.call.isPending}
+              onClick={grantAndRun}
+            >
+              {t("service.authorizeAndRetry")}
+            </Button>
           }
         />
       )}

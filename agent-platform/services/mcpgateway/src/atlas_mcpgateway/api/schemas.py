@@ -7,7 +7,7 @@ from uuid import UUID
 from atlas_servicekit import Said
 from pydantic import BaseModel, Field
 
-from ..access.authorization import GrantedScope, GrantScope
+from ..access.scopes import GrantedScope, GrantScope
 from ..catalog.definitions import SERVICE_NAME_PATTERN
 from ..db.models import KeyStatus, KeyType, ToolStatus, Visibility
 from ..upstream.credentials import CredentialType
@@ -237,7 +237,7 @@ class KeyRefOut(BaseModel):
     key_type: KeyType
     name: str
     status: KeyStatus
-    subject_uid: UUID
+    holder_uid: UUID | None
     client_code: str | None = None
 
 
@@ -284,13 +284,19 @@ class ServiceScopeOut(BaseModel):
 
 
 class KeyOut(BaseModel):
+    """holder_uid 是这把 Key 绑定的用户中心身份。
+
+    holder_active 为 false：绑定的账号已停用，Key 用不了；
+    为空：没有绑定，或者暂时问不到用户中心。"""
+
     id: UUID
     key_type: KeyType
     user_uid: UUID | None
     client_type: str | None
     client_code: str | None
     name: str
-    subject_uid: UUID
+    holder_uid: UUID | None
+    holder_active: bool | None = None
     masked: str
     status: KeyStatus
     created_by: str
@@ -309,10 +315,12 @@ class KeySecretOut(KeyOut):
 
 
 class ClientKeyIn(BaseModel):
+    """holder_uid：这把 Key 绑定谁，智能体的数字员工。"""
+
     client_type: str = Field(min_length=1, max_length=64)
     client_code: str = Field(min_length=1, max_length=128)
     name: str = Field(default="", max_length=200)
-    owner_uid: UUID | None = None
+    holder_uid: UUID
 
 
 class ClientTypeOut(BaseModel):
@@ -358,10 +366,25 @@ class MetadataOut(BaseModel):
 
 
 class InternalClientKeyIn(BaseModel):
+    """holder_uid：这把 Key 绑定谁，智能体的数字员工。还没有 Key 时必须给；已经绑定的不能换。"""
+
     client_type: str = Field(min_length=1, max_length=64)
     client_code: str = Field(min_length=1, max_length=128)
     name: str = Field(default="", max_length=200)
-    owner_uid: UUID | None = None
+    holder_uid: UUID | None = None
+
+
+class ClientHoldersIn(BaseModel):
+    """{客户端编码: 绑定的用户中心身份}，一次最多 500 个。"""
+
+    client_type: str = Field(min_length=1, max_length=64)
+    holders: dict[str, UUID] = Field(max_length=500)
+
+
+class ClientHoldersOut(BaseModel):
+    bound: int
+    without_key: list[str]
+    bound_to_other: list[str]
 
 
 class UsableServiceOut(BaseModel):
@@ -387,6 +410,8 @@ class PersonOut(BaseModel):
 
 
 class InternalClientKeyOut(BaseModel):
+    """key_uid 是这把 Key 自己的编号。"""
+
     client_type: str
     client_code: str
     name: str

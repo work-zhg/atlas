@@ -60,7 +60,7 @@
   "data.wholeType": "Whole type · ",
   "data.withChildren": "Including sub-departments",
   "dept.leader": "Head",
-  "digital.about": "Created and maintained automatically by the source app: the agent platform creates one for each agent, and the MCP gateway creates one for each key, used only to authorize MCP services, so one agent can have two rows. Digital employees can't sign in and aren't in the org chart. Their permissions come only from roles and positions granted to them directly; grants to departments don't apply.",
+  "digital.about": "Created and maintained automatically by the agent platform, one for each agent. Digital employees can't sign in and aren't in the org chart. Their permissions come only from roles and positions granted to them directly; grants to departments don't apply.",
   "digital.canSignIn": "Can sign in",
   "digital.cantSignIn": "No (only an identity for a running agent)",
   "digital.externalRef": "External reference",

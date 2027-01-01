@@ -8399,7 +8399,7 @@ export interface components {
         McpSubjectOut: {
             /** @enum {string} */
             kind: "user" | "agent";
-            uid: string | null;
+            key_id: string | null;
             /** @enum {string} */
             key_status: "active" | "blocked" | "none";
             hidden_servers: number;

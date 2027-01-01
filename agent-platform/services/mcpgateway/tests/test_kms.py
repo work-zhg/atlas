@@ -22,7 +22,6 @@ from gateway_testkit import (
     agent_key,
     as_user,
     grant,
-    key_id_of,
     mcp_client,
 )
 from mcp.shared.exceptions import MCPError
@@ -54,7 +53,7 @@ async def _service(client: httpx.AsyncClient, base: str) -> None:
 
 async def _agent(client: httpx.AsyncClient) -> dict[str, Any]:
     key = await agent_key(client, "agent-1")
-    r = await grant(client, "crm", await key_id_of(client, str(key["key_uid"])), "all")
+    r = await grant(client, "crm", str(key["key_uid"]), "all")
     assert r.status_code == 200, r.text
     return key
 

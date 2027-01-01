@@ -5,6 +5,7 @@ import asyncio
 import logging
 import sys
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -18,8 +19,12 @@ from atlas_tenancy import TenantScope, TenantSweep, tenant_log_fields
 from sqlalchemy import select
 
 from . import wiring
-from .access.usercenter import UserCenterGateway
+from .access.cleanup import StandInCleanup
+from .access.key_access import AccessCache
+from .access.unmoved import UnmovedKeys
+from .access.usercenter import UserCenter, UserCenterGateway
 from .catalog.provision import add_service
+from .catalog.repository import ServiceRepository
 from .catalog.service import ServiceCatalog
 from .db.models import ApiKey, McpPlatformService, McpService
 from .db.session import get_engine, get_sessionmaker
@@ -238,6 +243,108 @@ def kms_migrate_command(_: argparse.Namespace) -> int:
     for what, (ok, failed) in report.items():
         print(f"{what}：搬了 {ok} 条，失败 {failed} 条")
     return 1 if any(failed for _, failed in report.values()) else 0
+
+
+@dataclass
+class MoveReport:
+    total: int = 0
+    skipped: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    left: dict[str, str] = field(default_factory=dict)
+
+
+async def move_keys(uc: UserCenter) -> MoveReport:
+    sessionmaker = get_sessionmaker()
+    report = MoveReport()
+
+    async def fetch() -> list[tuple[UUID, UUID]]:
+        async with sessionmaker() as session:
+            rows = await session.execute(
+                select(ApiKey.uuid, ApiKey.tenant_uuid).where(ApiKey.moved.is_(False))
+            )
+            found = list(rows.tuples())
+        report.total = len(found)
+        return found
+
+    async def move(uuid: UUID) -> None:
+        async with sessionmaker() as session:
+            key = await session.scalar(select(ApiKey).where(ApiKey.uuid == uuid))
+            if key is None:
+                return
+            label = f"{key.name}（{key.target}）"
+            keys = UnmovedKeys(session, uc, AccessCache(uc, 0), ServiceRepository(session))
+            try:
+                moved = await keys.move(key, actor="move-keys")
+                await session.commit()
+            except GatewayError as exc:
+                report.left[label] = str(exc)
+                return
+            if moved.skipped:
+                report.skipped[label] = moved.skipped
+
+    _, crashed = await TenantSweep.each(fetch, move)
+    if crashed:
+        report.left[f"另外 {crashed} 把"] = "出错了，原因见上面的日志"
+    return report
+
+
+async def _with_user_center[T](fn: Callable[[UserCenter], Awaitable[T]]) -> T:
+    uc = UserCenterGateway(get_settings().uc_base_url)
+    try:
+        return await fn(uc)
+    finally:
+        await uc.aclose()
+        await get_engine().dispose()
+
+
+@service.command("move-keys", help="旧 Key 的授权从用户中心搬到网关（可重复跑）")
+def move_keys_command(_: argparse.Namespace) -> int:
+    report = asyncio.run(_with_user_center(move_keys))
+    print(f"没搬的旧 Key 一共 {report.total} 把，这次搬好 {report.total - len(report.left)} 把")
+    for label, names in report.skipped.items():
+        print(f"  {label}：网关里已经没有这些服务或工具，没有抄：{'、'.join(names)}")
+    for label, reason in report.left.items():
+        print(f"  没搬 {label}：{reason}")
+    return 0
+
+
+def _retire_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--yes", action="store_true", help="真的注销，不能恢复；不写只列出来")
+
+
+async def retire_stand_ins(uc: UserCenter, *, confirmed: bool) -> int:
+    cleanup = StandInCleanup(get_sessionmaker(), uc)
+    survey = await cleanup.survey()
+    print(f"网关在用户中心建过的数字员工：{len(survey.stand_ins)} 个")
+    names = {s["id"]: f"{s['name']}（{s['id']}）" for s in survey.stand_ins}
+    for uid, found in survey.granted_elsewhere.items():
+        print(f"  {names[uid]} 还被另外授过，注销以后就没有了：{'；'.join(found)}")
+    if survey.unmoved:
+        print(f"还有 {survey.unmoved} 把 Key 没搬，不能注销：先跑 move-keys")
+        return 1
+    if not confirmed:
+        print("只是列出来，什么都没动。确认以后加 --yes 再跑一次")
+        return 0
+    done = await cleanup.retire(survey.stand_ins)
+    print(
+        f"注销了 {done.done} 个，等 Git 账号关掉 {len(done.waiting)} 个，失败 {len(done.failed)} 个"
+    )
+    for uid, reason in done.failed.items():
+        print(f"  没注销成 {names[uid]}：{reason}")
+    if done.waiting:
+        print("等 Git 账号关掉的已经停用，过几分钟再跑一次")
+    if done.tools_left:
+        print(f"{done.tools_left} 家企业的「MCP 工具」数据没有删成，原因见日志，再跑一次会接着删")
+    return 1 if done.waiting or done.failed or done.tools_left else 0
+
+
+@service.command(
+    "retire-stand-ins", help="注销以前给 Key 建的数字员工（先全部搬完）", args=_retire_args
+)
+def retire_stand_ins_command(args: argparse.Namespace) -> int:
+    async def run(uc: UserCenter) -> int:
+        return await retire_stand_ins(uc, confirmed=args.yes)
+
+    return asyncio.run(_with_user_center(run))
 
 
 if __name__ == "__main__":

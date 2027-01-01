@@ -477,9 +477,7 @@ class _FakeCatalog:
 
 
 CTX = CallContext(run_id=uuid.uuid4(), thread_id=uuid.uuid4(), user_id=uuid.uuid4())
-ACCESS = AgentAccess(
-    subject=str(CTX.user_id), servers={"srv": frozenset({"search"})}, key="mk-test"
-)
+ACCESS = AgentAccess(key_id=str(CTX.user_id), servers={"srv": frozenset({"search"})}, key="mk-test")
 
 
 def _sessions() -> SegmentSessions:
@@ -582,10 +580,10 @@ async def test_acp_unreviewed_tools_are_left_to_the_gateway() -> None:
 async def test_acp_skips_services_without_permission_or_key() -> None:
     catalog = _FakeCatalog(_cfg(), [_tool("srv", "search")])
     kw: dict[str, Any] = dict(user_id=uuid.uuid4(), digests={}, drift_policy="warn")
-    no_key = AgentAccess(subject="u", servers={"srv": frozenset({"search"})}, key_status="blocked")
+    no_key = AgentAccess(key_id="k", servers={"srv": frozenset({"search"})}, key_status="blocked")
     servers, notices = await cli_mcp_servers(["mcp:srv:search"], catalog, access=no_key, **kw)
     assert servers == [] and notices[0][1]["reason"] == "no_key"
-    forbidden = AgentAccess(subject="u", servers={}, key="k")
+    forbidden = AgentAccess(key_id="k", servers={}, key="k")
     servers, notices = await cli_mcp_servers(["mcp:srv:search"], catalog, access=forbidden, **kw)
     assert servers == [] and notices[0][1]["reason"] == "forbidden"
     with pytest.raises(McpUnavailable, match="未在 MCP 网关注册"):

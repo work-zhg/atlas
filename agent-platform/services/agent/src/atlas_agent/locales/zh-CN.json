@@ -325,6 +325,7 @@
   "mcp.keyBlocked": "这个智能体的 MCP Key 已停用",
   "mcp.keyBlockedEditor": "这个智能体的 MCP Key 已停用：可以先选，运行时会跳过并提示",
   "mcp.missingTools": "MCP server {server} 上不存在工具：{missing}",
+  "mcp.noEmployee": "这个智能体还没有数字员工，申请不了 MCP Key，请联系平台管理员补建",
   "mcp.noGateway": "没有配置 MCP 网关（MCP_GATEWAY_URL），用不了 MCP 工具",
   "mcp.noServer": "MCP server {name} 不存在",
   "mcp.noTool": "MCP server {server} 上没有工具 {tool}",

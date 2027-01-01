@@ -95,7 +95,7 @@ async def test_every_tool_works_through_the_gateway(env: Env) -> None:
     await _sales(env)
     uid = env.wang.uid
     grant = IdentityGrant("t-1", uid, uid, TENANT)
-    identity = CallerIdentity(key_uid=uid, grant=grant, tenant=TENANT).headers()
+    identity = CallerIdentity(tenant=TENANT, grant=grant).headers()
 
     async def use(tool: str, **arguments: Any) -> dict[str, Any]:
         jsonschema.validate(arguments, _schema(TOOLS[tool]))

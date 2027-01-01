@@ -92,7 +92,7 @@ async def test_mcp_proxy_call_injects_credential_identity_and_trace(
             assert {t.name for t in listed} == {"search_issues", "create_issue", "broken"}
             before = len(svc.seen)
             ok = await c.call_tool_mcp("search_issues", {"jql": "project = A"})
-            assert ok.content[0].text == f"找到 1 个：project = A 主体={key['subject_uid']}"
+            assert ok.content[0].text == f"找到 1 个：project = A 主体={ALICE}"
             failed = await c.call_tool_mcp("create_issue", {})
             assert failed.is_error is True
             with pytest.raises(MCPError) as upstream:
@@ -106,7 +106,7 @@ async def test_mcp_proxy_call_injects_credential_identity_and_trace(
 
     headers, params = svc.calls()[0]
     assert headers["authorization"] == f"Bearer {MCP_TOKEN}"
-    assert headers["x-auth-uid"] == key["subject_uid"]
+    assert headers["x-auth-uid"] == ALICE
     assert headers["traceparent"].split("-")[1] == trace_id
     assert params["_meta"]["traceparent"].split("-")[1] == trace_id
 
@@ -211,7 +211,7 @@ async def test_grpc_unary_stream_and_errors(
     name, metadata, request = fake_grpc.seen[0]
     assert name == "GetOrder" and request == {"order_id": "O-1"}
     assert metadata["authorization"] == GRPC_TOKEN
-    assert metadata["x-auth-uid"] == key["subject_uid"]
+    assert metadata["x-auth-uid"] == ALICE
     assert metadata["x-uid"] == ALICE
 
 

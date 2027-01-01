@@ -37,11 +37,14 @@ class AgentRegistrar:
         return self.uc
 
     async def on_created(self, agent: Agent, owner: UUID) -> None:
-        await self.ensure_digital_employee(agent, owner=owner)
+        employee = await self.ensure_digital_employee(agent, owner=owner)
         await self._register(agent, owner=owner)
         if self._settings is not None:
             await ModelManagement(self._settings).register_agent(agent.agent_uuid, agent.name)
-            await register_agent_key(self._settings, agent.agent_uuid, agent.name, owner=owner)
+            if employee is not None:
+                await register_agent_key(
+                    self._settings, agent.agent_uuid, agent.name, holder=employee
+                )
 
     async def ensure_digital_employee(self, agent: Agent, owner: UUID) -> UUID | None:
         if agent.digital_employee_uid is not None or self.uc is None:

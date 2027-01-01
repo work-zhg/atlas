@@ -117,12 +117,12 @@ class McpToolset:
         return replace(spec, tool_names=names), notices
 
     async def reachable(
-        self, *, agent_id: UUID, name: str, owner: UUID, platform: Collection[str] = ()
+        self, *, agent_id: UUID, name: str, platform: Collection[str] = ()
     ) -> list[ReachableService]:
         s = self._settings
         catalog, access = await asyncio.gather(
             make_mcp_catalog(s, self._redis),
-            mcp_agent_access(s, agent_id, name=name, owner=owner),
+            mcp_agent_access(s, agent_id, name=name),
         )
         if access.key is None:
             return []
@@ -157,13 +157,13 @@ class McpToolset:
         s = self._settings
         catalog = await self._catalog(spec, attached)
         try:
-            access = await mcp_agent_access(s, agent_id, name=spec.name, owner=ctx.user_id)
+            access = await mcp_agent_access(s, agent_id, name=spec.name)
         except GatewayUnavailable as exc:
             message = t("mcp.notInstalled", exc=exc)
             return [], self._all_unavailable(spec, agent_id, message), None
         sessions = SegmentSessions(
             auth=KeyAuth(access.key) if access.key else None,
-            fetch_key=self._key_fetcher(agent_id, spec.name, ctx.user_id),
+            fetch_key=self._key_fetcher(agent_id, spec.name),
         )
         granted = access.plus(catalog.platform_access())
         names = spec.tool_names
@@ -205,7 +205,7 @@ class McpToolset:
             return [], []
         catalog = await self._catalog(spec, attached)
         try:
-            access = await mcp_agent_access(self._settings, agent_id, name=spec.name, owner=user_id)
+            access = await mcp_agent_access(self._settings, agent_id, name=spec.name)
         except GatewayUnavailable as exc:
             logger.warning("建会话时 MCP 网关不可用，本会话不下发 MCP 服务：%s", exc)
             return [], self._all_unavailable(
@@ -230,13 +230,11 @@ class McpToolset:
             for server in sorted(servers_in(spec.tool_names))
         ]
 
-    def _key_fetcher(
-        self, agent_id: UUID, name: str, owner: UUID
-    ) -> Callable[[], Awaitable[str | None]]:
+    def _key_fetcher(self, agent_id: UUID, name: str) -> Callable[[], Awaitable[str | None]]:
         async def fetch() -> str | None:
             forget_access(agent_id)
             try:
-                access = await mcp_agent_access(self._settings, agent_id, name=name, owner=owner)
+                access = await mcp_agent_access(self._settings, agent_id, name=name)
             except GatewayUnavailable:
                 return None
             return access.key

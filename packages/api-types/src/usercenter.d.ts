@@ -3001,6 +3001,97 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/open/v1/digital-employees/created": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description 本应用建过的全部数字员工，按 id 从小到大。
+         *
+         *     after 是上一页最后一个的 id，不足 size 个就是最后一页。
+         *
+         *     ★ 跨企业，企业停用、没有开放本应用时也照给：只用来搬数据和清理，不用来判断权限。
+         */
+        get: {
+            parameters: {
+                query?: {
+                    after?: string | null;
+                    size?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CreatedDigital"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/open/v1/digital-employees/granted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description 本应用建的数字员工各有哪些直接授给它的权限，包括别的应用授的。不是本应用建的不在结果里。
+         *
+         *     ★ 跨企业，企业停用时也照给：只用来搬数据和清理，判断权限用 /data-permissions。
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["UsersBatch"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            [key: string]: components["schemas"]["DigitalGrants"];
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/open/v1/digital-employees/{user_id}": {
         parameters: {
             query?: never;
@@ -3032,7 +3123,33 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * @description 注销本应用建的数字员工：删掉它和授给它的全部权限，不可逆。智能体归档请用停用。
+         *
+         *     retired 为 false：已经停用，但它的 Git 账号还没有关掉，过一会儿再调一次。
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    user_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DigitalRetiredOut"];
+                    };
+                };
+            };
+        };
         options?: never;
         head?: never;
         patch: {
@@ -5845,6 +5962,14 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        /** @description 本应用建过的一个数字员工，不管哪家企业、停没停用。 */
+        CreatedDigital: {
+            id: string;
+            tenant_id: string;
+            external_ref: string | null;
+            name: string;
+            status: components["schemas"]["Status"];
+        };
         DataBatchWrite: {
             data_code: string;
             data_id: string;
@@ -6082,10 +6207,18 @@ export interface components {
             external_ref: string | null;
             status: components["schemas"]["Status"];
         };
+        /** @description 直接授给一个数字员工的全部权限，别的应用授的也在里面。 */
+        DigitalGrants: {
+            data: components["schemas"]["HeldData"][];
+            roles: string[];
+        };
         DigitalPatch: {
             name?: string | null;
             description?: string | null;
             owner_id?: string | null;
+        };
+        DigitalRetiredOut: {
+            retired: boolean;
         };
         DirectoryDeptOut: {
             id: string;
@@ -6188,6 +6321,13 @@ export interface components {
             added: number;
             updated: number;
             items: components["schemas"]["DataWrittenOut"][];
+        };
+        HeldData: {
+            app: string;
+            data_code: string;
+            data_id: string;
+            data_name: string | null;
+            permission: components["schemas"]["GrantLevel"];
         };
         /** @description 实际有权限的一个人（部门授权已经展开到人）。 */
         HolderOut: {
@@ -7095,6 +7235,7 @@ export type CheckBatch = components['schemas']['CheckBatch'];
 export type CheckBody = components['schemas']['CheckBody'];
 export type ConfigOut = components['schemas']['ConfigOut'];
 export type ConfigRevisionOut = components['schemas']['ConfigRevisionOut'];
+export type CreatedDigital = components['schemas']['CreatedDigital'];
 export type DataBatchWrite = components['schemas']['DataBatchWrite'];
 export type DataCodes = components['schemas']['DataCodes'];
 export type DataCounts = components['schemas']['DataCounts'];
@@ -7126,7 +7267,9 @@ export type DeptRef = components['schemas']['DeptRef'];
 export type DeptUpdate = components['schemas']['DeptUpdate'];
 export type DigitalCreate = components['schemas']['DigitalCreate'];
 export type DigitalEmployeeOut = components['schemas']['DigitalEmployeeOut'];
+export type DigitalGrants = components['schemas']['DigitalGrants'];
 export type DigitalPatch = components['schemas']['DigitalPatch'];
+export type DigitalRetiredOut = components['schemas']['DigitalRetiredOut'];
 export type DirectoryDeptOut = components['schemas']['DirectoryDeptOut'];
 export type DirectoryUserOut = components['schemas']['DirectoryUserOut'];
 export type DisableBody = components['schemas']['DisableBody'];
@@ -7146,6 +7289,7 @@ export type GrantTarget = components['schemas']['GrantTarget'];
 export type GrantWrittenOut = components['schemas']['GrantWrittenOut'];
 export type GrantedOut = components['schemas']['GrantedOut'];
 export type GrantsWrittenOut = components['schemas']['GrantsWrittenOut'];
+export type HeldData = components['schemas']['HeldData'];
 export type HolderOut = components['schemas']['HolderOut'];
 export type HolderUser = components['schemas']['HolderUser'];
 export type IdsBody = components['schemas']['IdsBody'];

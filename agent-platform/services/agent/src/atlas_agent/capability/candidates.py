@@ -168,7 +168,6 @@ def _tools_of(service: ReachableService) -> tuple[ToolCandidate, ...]:
 class CandidateScope:
     agent_id: UUID
     agent_name: str
-    owner: UUID
     tool_names: tuple[str, ...]
     skills: tuple[str, ...]
     hidden_skills: frozenset[str] = frozenset()
@@ -280,7 +279,6 @@ class CandidateSource:
             return await McpToolset(self._settings, self._redis).reachable(
                 agent_id=scope.agent_id,
                 name=scope.agent_name,
-                owner=scope.owner,
                 platform=platform,
             )
         except CapabilityUnavailable:

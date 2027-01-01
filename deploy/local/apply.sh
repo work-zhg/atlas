@@ -113,6 +113,9 @@ kubectl -n atlas-system exec deploy/atlas-modelgateway -c modelgateway -- \
 kubectl -n atlas-system exec deploy/atlas-mcpgateway -c mcpgateway -- \
   python -m atlas_mcpgateway kms-migrate
 kubectl -n atlas-system exec deploy/atlas-server -c server -- python -m atlas_agent kms-migrate
+kubectl -n atlas-system exec deploy/atlas-server -c server -- python -m atlas_agent bind-mcp-keys
+kubectl -n atlas-system exec deploy/atlas-mcpgateway -c mcpgateway -- \
+  python -m atlas_mcpgateway move-keys
 [ "$ALERTING" = off ] || retire_base_rules
 [ "$SEAL" = off ] || deploy/local/accounts.sh seal
 echo "后端和页面只经 API 网关对外（infra-platform/gateway，宿主机上的 OpenResty）；"

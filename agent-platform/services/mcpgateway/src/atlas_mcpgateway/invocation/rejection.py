@@ -15,6 +15,7 @@ class Reason(StrEnum):
     KEY_INVALID = "key_invalid"
     GRANT_INVALID = "grant_invalid"
     FORBIDDEN = "forbidden"
+    HOLDER_INACTIVE = "holder_inactive"
     AUTHZ_UNAVAILABLE = "authz_unavailable"
     TOOL_UNKNOWN = "tool_unknown"
     INVALID_PARAMS = "invalid_params"
@@ -29,6 +30,7 @@ _CODES: dict[Reason, tuple[int, int]] = {
     Reason.KEY_INVALID: (401, -32043),
     Reason.GRANT_INVALID: (401, -32047),
     Reason.FORBIDDEN: (403, -32044),
+    Reason.HOLDER_INACTIVE: (403, -32048),
     Reason.AUTHZ_UNAVAILABLE: (503, -32045),
     Reason.TOOL_UNKNOWN: (200, -32046),
     Reason.INVALID_PARAMS: (200, -32602),

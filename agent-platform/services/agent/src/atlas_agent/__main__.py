@@ -128,6 +128,36 @@ def backfill_agent_identity(args: argparse.Namespace) -> None:
 
 
 @service.command(
+    "bind-mcp-keys",
+    help="把每个智能体的数字员工报给 MCP 网关，给旧的智能体 Key 补上绑定（可以重复跑）",
+)
+def bind_mcp_keys(_: argparse.Namespace) -> int:
+    from .auth.backfill import BoundKeys
+    from .auth.backfill import bind_mcp_keys as bind
+
+    url = get_settings().mcp_gateway_url
+    if not url:
+        print("没有配置 MCP 网关，不用绑定")
+        return 0
+
+    async def run() -> BoundKeys:
+        try:
+            return await bind(url)
+        finally:
+            await get_engine().dispose()
+
+    done = asyncio.run(run())
+    print(f"绑定好的智能体 Key：{done.bound} 把")
+    if done.without_employee:
+        print(f"还没有数字员工，先跑 backfill-agent-identity：{'、'.join(done.without_employee)}")
+    if done.bound_to_other:
+        print(f"Key 已经绑了别的账号，没有改：{'、'.join(done.bound_to_other)}")
+    if done.failed_companies:
+        print(f"{done.failed_companies} 家企业没有报成，原因见日志")
+    return 1 if done.failed_companies else 0
+
+
+@service.command(
     "register-agent-keys",
     help="存量智能体在模型管理平台上补建客户端 Key（待分配；已有的不动）",
 )

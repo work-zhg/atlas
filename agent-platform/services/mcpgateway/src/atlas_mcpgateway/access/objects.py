@@ -26,6 +26,11 @@ class DataObjectRegistry:
             )
         )
 
+    async def all_tools(self) -> list[McpDataObject]:
+        return list(
+            await self._s.scalars(select(McpDataObject).where(McpDataObject.data_code == DATA_TOOL))
+        )
+
     async def find(self, data_code: str, data_ids: Collection[str]) -> list[McpDataObject]:
         return list(
             await self._s.scalars(

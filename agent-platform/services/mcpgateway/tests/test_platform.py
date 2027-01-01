@@ -21,6 +21,7 @@ from gateway_testkit import (
     OTHER_TENANT,
     TEST_TENANT,
     FakePermissions,
+    agent_key,
     apply_user_key,
     as_user,
     in_tenant,
@@ -167,47 +168,84 @@ def _signed(thread: str, auth_uid: str, uid: str, tenant: str = TEST_TENANT) -> 
     return sign(GRANT_SECRET, thread=thread, auth_uid=auth_uid, uid=uid, tenant=UUID(tenant))
 
 
-async def test_calls_carry_the_identity_grant_to_the_upstream(
+async def _identity_of_call(
+    app: Any, fake_rest: FakeRest, secret: str, **headers: str
+) -> tuple[str | None, str | None]:
+    async with mcp_client(app, "kb", secret, **headers) as c:
+        assert (await c.call_tool_mcp("get_customer", {"id": "C1"})).is_error is False
+    sent = fake_rest.seen[-1][3]
+    return sent.get("x-auth-uid"), sent.get("x-uid")
+
+
+async def test_a_personal_key_calls_as_its_owner_whatever_else_is_sent(
     app: Any, client: httpx.AsyncClient, fake_rest: FakeRest, upstream_base: str
 ) -> None:
     await _register_platform(_platform_spec(upstream_base))
     key = await apply_user_key(client, ALICE)
 
-    async with mcp_client(app, "kb", key["secret"]) as c:
-        assert [t.name for t in await c.list_tools()] == ["get_customer"]
-        assert (await c.call_tool_mcp("get_customer", {"id": "C1"})).is_error is False
+    assert await _identity_of_call(app, fake_rest, key["secret"]) == (ALICE, ALICE)
     headers = fake_rest.seen[-1][3]
-    assert headers["x-auth-uid"] == key["subject_uid"] and headers["x-uid"] == ALICE
-    assert headers["x-tenant-id"] == TEST_TENANT
-    assert headers["x-api-key"] == REST_KEY
-
-    grant = _signed("thread-9", BOB, CAROL)
-    async with mcp_client(
-        app, "kb", key["secret"], **{"X-Identity-Grant": grant, "X-Auth-Uid": ADMIN}
-    ) as c:
-        assert (await c.call_tool_mcp("get_customer", {"id": "C2"})).is_error is False
-    headers = fake_rest.seen[-1][3]
-    assert (headers["x-auth-uid"], headers["x-uid"]) == (BOB, CAROL)
-    assert headers["x-thread-id"] == "thread-9" and headers["x-tenant-id"] == TEST_TENANT
+    assert headers["x-tenant-id"] == TEST_TENANT and headers["x-api-key"] == REST_KEY
+    as_others = {"X-Identity-Grant": _signed("t", BOB, CAROL), "X-Uid": BOB, "X-Auth-Uid": ADMIN}
+    assert await _identity_of_call(app, fake_rest, key["secret"], **as_others) == (ALICE, ALICE)
 
     theirs = await client.post("/api/v1/keys/me", headers=in_tenant(OTHER_TENANT, **as_user(BOB)))
-    async with mcp_client(app, "kb", theirs.json()["secret"]) as c:
-        assert (await c.call_tool_mcp("get_customer", {"id": "C3"})).is_error is False
+    assert await _identity_of_call(app, fake_rest, theirs.json()["secret"]) == (BOB, BOB)
     assert fake_rest.seen[-1][3]["x-tenant-id"] == OTHER_TENANT
+
+
+async def test_an_agent_key_says_who_it_acts_for_only_with_an_identity_grant(
+    app: Any, client: httpx.AsyncClient, fake_rest: FakeRest, upstream_base: str
+) -> None:
+    await _register_platform(_platform_spec(upstream_base))
+    key = str((await agent_key(client, "agt_1"))["key"])
+
+    granted = {"X-Identity-Grant": _signed("thread-9", BOB, CAROL), "X-Thread-Id": "forged"}
+    assert await _identity_of_call(app, fake_rest, key, **granted) == (BOB, CAROL)
+    headers = fake_rest.seen[-1][3]
+    assert headers["x-thread-id"] == "thread-9" and headers["x-tenant-id"] == TEST_TENANT
+
+    claimed = {"X-Uid": BOB, "X-Auth-Uid": ADMIN, "X-Run-Id": "run-1"}
+    assert await _identity_of_call(app, fake_rest, key, **claimed) == (None, None)
+    headers = fake_rest.seen[-1][3]
+    assert headers["x-run-id"] == "run-1" and headers["x-tenant-id"] == TEST_TENANT
+
+
+async def test_trying_someone_elses_key_does_not_act_as_them(
+    client: httpx.AsyncClient, fake_rest: FakeRest, upstream_base: str
+) -> None:
+    await _register_platform(_platform_spec(upstream_base))
+    alice, admin = await apply_user_key(client, ALICE), await apply_user_key(client, ADMIN)
+    robot = (await agent_key(client, "agt_1"))["key_uid"]
+
+    async def tried(key_id: str, by: str) -> tuple[str | None, str | None]:
+        r = await client.post(
+            "/api/v1/services/kb/tools/get_customer/call",
+            json={"key_id": key_id, "arguments": {"id": "C1"}},
+            headers=as_user(by),
+        )
+        assert r.json()["result"]["structuredContent"]["id"] == "C1", r.text
+        sent = fake_rest.seen[-1][3]
+        return sent.get("x-auth-uid"), sent.get("x-uid")
+
+    assert await tried(alice["id"], ALICE) == (ALICE, ALICE)
+    assert await tried(admin["id"], ADMIN) == (ADMIN, ADMIN)
+    assert await tried(alice["id"], ADMIN) == (None, None)
+    assert await tried(robot, ADMIN) == (None, None)
 
 
 async def test_a_bad_identity_grant_is_rejected(
     client: httpx.AsyncClient, upstream_base: str
 ) -> None:
     await _register_platform(_platform_spec(upstream_base))
-    key = await apply_user_key(client, ALICE)
+    key = await agent_key(client, "agt_1")
 
     async def tools_list(grant: str) -> httpx.Response:
         return await client.post(
             "/mcp/kb",
             json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
             headers={
-                "Authorization": f"Bearer {key['secret']}",
+                "Authorization": f"Bearer {key['key']}",
                 "Accept": "application/json, text/event-stream",
                 "X-Identity-Grant": grant,
             },

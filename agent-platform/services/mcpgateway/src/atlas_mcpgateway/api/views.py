@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from ..access.authorization import GrantedScope, GrantScope
 from ..access.key_access import KeyAccess
+from ..access.scopes import GrantScope, KeyScope
 from ..catalog.definitions import content_hash, model_name, read_only, schema_from_params
 from ..catalog.service import Preview
 from ..db.models import AnyService, AnyTool, ApiKey, KeyStatus
@@ -175,13 +175,13 @@ def key_ref(k: ApiKey) -> KeyRefOut:
         key_type=k.key_type,
         name=k.name,
         status=KeyStatus(k.status),
-        subject_uid=k.subject_uid,
+        holder_uid=k.holder,
         client_code=k.client_code,
     )
 
 
-def key_grant_out(key: ApiKey, scope: GrantedScope, tools: list[str]) -> KeyGrantOut:
-    return KeyGrantOut(key=key_ref(key), scope=scope, tools=sorted(tools))
+def key_grant_out(key: ApiKey, held: KeyScope) -> KeyGrantOut:
+    return KeyGrantOut(key=key_ref(key), scope=held.scope, tools=list(held.tools))
 
 
 def scopes_of(access: KeyAccess | None, services: dict[str, AnyService]) -> list[ServiceScopeOut]:
@@ -204,7 +204,9 @@ def scopes_of(access: KeyAccess | None, services: dict[str, AnyService]) -> list
     return out
 
 
-def key_out(k: ApiKey, grants: list[ServiceScopeOut] | None = None) -> KeyOut:
+def key_out(
+    k: ApiKey, grants: list[ServiceScopeOut] | None = None, *, holder_active: bool | None = None
+) -> KeyOut:
     return KeyOut(
         id=k.uuid,
         key_type=k.key_type,
@@ -212,7 +214,8 @@ def key_out(k: ApiKey, grants: list[ServiceScopeOut] | None = None) -> KeyOut:
         client_type=k.client_type,
         client_code=k.client_code,
         name=k.name,
-        subject_uid=k.subject_uid,
+        holder_uid=k.holder,
+        holder_active=holder_active,
         masked=KeySecret.mask(k.secret_tail),
         status=KeyStatus(k.status),
         created_by=k.created_by,

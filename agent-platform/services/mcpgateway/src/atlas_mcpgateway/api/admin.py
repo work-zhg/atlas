@@ -8,8 +8,10 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 from opentelemetry import trace
 
-from ..access.authorization import Authorization, GrantScope, Operator, ScopeChange
+from ..access.authorization import Authorization, Operator
+from ..access.holder import HolderCheck
 from ..access.key_access import KeyAccess
+from ..access.scopes import GrantScope, ScopeChange
 from ..catalog.service import NewTool, ServiceCatalog
 from ..db.models import AnyService, ApiKey, KeyStatus, KeyType
 from ..errors import Conflict, Forbidden, Invalid, NotFound, Unavailable
@@ -20,6 +22,7 @@ from ..upstream import UpstreamUnavailable
 from .deps import (
     AuthzDep,
     CatalogDep,
+    HoldersDep,
     InvocationDep,
     KeysDep,
     ManagerDep,
@@ -90,6 +93,10 @@ def _uid(operator: Operator) -> UUID | None:
         return None
 
 
+def _own(key: ApiKey, operator: Operator) -> bool:
+    return key.key_type == "user" and key.user_uuid == _uid(operator)
+
+
 def _credential(body: CredentialIn) -> tuple[dict[str, Any], str | None]:
     raw = body.model_dump(exclude={"secret"})
     return raw, (body.secret or "").strip() or None
@@ -106,10 +113,9 @@ def _descriptor(raw: str | None) -> bytes | None:
 
 async def _accesses(authz: Authorization, keys: Sequence[ApiKey]) -> dict[UUID, KeyAccess]:
     try:
-        found = await authz.accesses([str(k.subject_uid) for k in keys])
+        return await authz.accesses(keys)
     except Unavailable:
-        return {}
-    return {UUID(uid): access for uid, access in found.items()}
+        return await authz.accesses([k for k in keys if k.moved])
 
 
 class _Viewer:
@@ -121,7 +127,7 @@ class _Viewer:
         operator = await authz.with_ownership(operator)
         uid = _uid(operator)
         key = await keys.user_key(uid) if uid is not None else None
-        access = (await _accesses(authz, [key])).get(key.subject_uid) if key else None
+        access = (await _accesses(authz, [key])).get(key.uuid) if key else None
         return cls(operator, key, access)
 
     def owner(self, svc: AnyService) -> bool:
@@ -133,7 +139,7 @@ class _Viewer:
         )
 
     def sees(self, svc: AnyService) -> bool:
-        if self.owner(svc):
+        if self.operator.can_manage or self.owner(svc):
             return True
         if svc.status != "enabled":
             return False
@@ -460,16 +466,17 @@ async def try_call(
     keys: KeysDep,
     invocation: InvocationDep,
 ) -> TryOut:
-    """试调：和真实调用一样认 Key、判权、校验参数、调上游。会真的执行有副作用的工具。"""
+    """试调：和真实调用一样认 Key、看范围、校验参数、调上游。会真的执行有副作用的工具。
+
+    管理员能拿任意一把 Key 试，但试的不是自己的 Key 时，不告诉上游是谁在调用：不能借别人的身份。"""
     key = await keys.get(body.key_id)
-    if not operator.can_manage and not (
-        key.key_type == "user" and str(key.user_uuid) == operator.uid
-    ):
+    own = _own(key, operator)
+    if not operator.can_manage and not own:
         raise Forbidden(t("key.tryOwnOnly"))
     with _tracer.start_as_current_span(f"try {name}/{tool}") as span:
         trace_id = format(span.get_span_context().trace_id, "032x")
         try:
-            caller = await invocation.admit(name, None, user_uid=operator.uid, key=key)
+            caller = await invocation.admit(name, None, key=key, as_holder=own)
             result = await invocation.execute(caller, tool, body.arguments)
         except Rejection as r:
             return TryOut(error=RpcErrorOut(**r.error(name)), trace_id=trace_id)
@@ -481,14 +488,14 @@ async def list_grants(
     name: str, operator: OperatorDep, catalog: CatalogDep, authz: AuthzDep, keys: KeysDep
 ) -> ServerGrantsOut:
     svc = await catalog.get(name)
-    await authz.require_assign(operator, name)
+    await authz.require_viewer(operator, name)
     found = await authz.grants_of(svc)
-    by_subject = await keys.by_subjects(s.subject for s in found.subjects)
-    granted = [(by_subject[s.subject], s) for s in found.subjects if s.subject in by_subject]
+    by_id = await keys.by_ids([s.key for s in found.keys])
+    granted = [(by_id[s.key], s) for s in found.keys if s.key in by_id]
     granted.sort(key=lambda g: (g[0].key_type, g[0].name))
     return ServerGrantsOut(
         owners=[OwnerOut(user_id=e.subject_id, name=e.subject_name) for e in found.owners],
-        keys=[key_grant_out(k, s.scope, list(s.tools)) for k, s in granted],
+        keys=[key_grant_out(k, s) for k, s in granted],
     )
 
 
@@ -507,9 +514,7 @@ async def set_grant(
     operator = await authz.require_assign(operator, name)
     key = await keys.get(key_id)
     await authz.set_scopes(
-        str(key.subject_uid),
-        [ScopeChange(svc, body.scope, tuple(body.tools))],
-        operator=operator.uid,
+        key, [ScopeChange(svc, body.scope, tuple(body.tools))], operator=operator.uid
     )
     await session.commit()
     return await list_grants(name, operator, catalog, authz, keys)
@@ -528,9 +533,7 @@ async def revoke_grant(
     svc = await catalog.get(name)
     operator = await authz.require_assign(operator, name)
     key = await keys.get(key_id)
-    await authz.set_scopes(
-        str(key.subject_uid), [ScopeChange(svc, GrantScope.NONE)], operator=operator.uid
-    )
+    await authz.set_scopes(key, [ScopeChange(svc, GrantScope.NONE)], operator=operator.uid)
     await session.commit()
     return await list_grants(name, operator, catalog, authz, keys)
 
@@ -601,12 +604,16 @@ async def key_options(
     return [key_ref(k) for k in rows]
 
 
-async def _with_grants(
-    rows: Sequence[ApiKey], catalog: ServiceCatalog, authz: Authorization
+async def _described(
+    rows: Sequence[ApiKey], catalog: ServiceCatalog, authz: Authorization, holders: HolderCheck
 ) -> list[KeyOut]:
     services = {s.name: s for s in await catalog.list()}
     found = await _accesses(authz, rows)
-    return [key_out(k, scopes_of(found.get(k.subject_uid), services)) for k in rows]
+    active = await holders.active(rows)
+    return [
+        key_out(k, scopes_of(found.get(k.uuid), services), holder_active=active.get(k.uuid))
+        for k in rows
+    ]
 
 
 async def _my_key(keys: ApiKeys, operator: Operator) -> ApiKey:
@@ -619,13 +626,17 @@ async def _my_key(keys: ApiKeys, operator: Operator) -> ApiKey:
 
 @router.get("/keys/me", response_model=KeyOut | None)
 async def my_key(
-    operator: OperatorDep, keys: KeysDep, catalog: CatalogDep, authz: AuthzDep
+    operator: OperatorDep,
+    keys: KeysDep,
+    catalog: CatalogDep,
+    authz: AuthzDep,
+    holders: HoldersDep,
 ) -> KeyOut | None:
     uid = _uid(operator)
     key = await keys.user_key(uid) if uid is not None else None
     if key is None:
         return None
-    return (await _with_grants([key], catalog, authz))[0]
+    return (await _described([key], catalog, authz, holders))[0]
 
 
 @router.post("/keys/me", response_model=KeySecretOut, status_code=201)
@@ -677,6 +688,7 @@ async def list_keys(
     keys: KeysDep,
     catalog: CatalogDep,
     authz: AuthzDep,
+    holders: HoldersDep,
     key_type: KeyTypeQuery = None,
     status: KeyStatusQuery = None,
     q: str | None = None,
@@ -692,7 +704,7 @@ async def list_keys(
         limit=limit,
         offset=offset,
     )
-    return KeyPageOut(data=await _with_grants(rows, catalog, authz), total=total)
+    return KeyPageOut(data=await _described(rows, catalog, authz, holders), total=total)
 
 
 @router.get("/client-types", response_model=list[ClientTypeOut])
@@ -714,7 +726,7 @@ async def create_client_key(
         client_type=body.client_type,
         client_code=body.client_code,
         name=body.name.strip(),
-        owner=str(body.owner_uid or operator.uid),
+        holder=body.holder_uid,
         actor=operator.uid,
     )
     if not created:
@@ -776,9 +788,7 @@ async def delete_key(
 
 async def _visible_key(keys: ApiKeys, key_id: UUID, operator: Operator) -> ApiKey:
     key = await keys.get(key_id)
-    if not operator.can_manage and not (
-        key.key_type == "user" and str(key.user_uuid) == operator.uid
-    ):
+    if not operator.can_manage and not _own(key, operator):
         raise Forbidden(t("key.viewOwnOnly"))
     return key
 
@@ -792,14 +802,14 @@ async def key_grants(
     authz: AuthzDep,
 ) -> list[ServiceScopeOut]:
     key = await _visible_key(keys, key_id, operator)
-    return await _scopes(str(key.subject_uid), catalog, authz)
+    return await _scopes(key, catalog, authz)
 
 
 async def _scopes(
-    subject: str, catalog: ServiceCatalog, authz: Authorization
+    key: ApiKey, catalog: ServiceCatalog, authz: Authorization
 ) -> list[ServiceScopeOut]:
     services = {s.name: s for s in await catalog.list()}
-    return scopes_of((await authz.accesses([subject]))[subject], services)
+    return scopes_of((await authz.accesses([key]))[key.uuid], services)
 
 
 @router.put("/keys/{key_id}/grants", response_model=list[ServiceScopeOut])
@@ -819,11 +829,10 @@ async def set_key_grants(
         raise Invalid(t("grant.serviceRepeated"))
     operator = await authz.require_assign(operator, *wanted)
     services = await catalog.get_many(wanted)
-    subject = str(key.subject_uid)
     await authz.set_scopes(
-        subject,
+        key,
         [ScopeChange(services[n], i.scope, tuple(i.tools)) for n, i in wanted.items()],
         operator=operator.uid,
     )
     await session.commit()
-    return await _scopes(subject, catalog, authz)
+    return await _scopes(key, catalog, authz)

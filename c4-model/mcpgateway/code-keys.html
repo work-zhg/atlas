@@ -33,7 +33,7 @@
   "description": "用户 Key、智能体 Key 的生命周期和认 Key；领域总览见 code-domains.html",
   "component": "API Key",
   "package": "atlas_mcpgateway.keys",
-  "overview": "调用网关的一律带 API Key。用户 Key 由本人申请，给 Claude Code、Cursor 这类外部客户端用；智能体 Key 由应用（Atlas 新建智能体时）申请，原生智能体和会话 Pod 里的 CLI 都用它。每把 Key 在用户中心有一个权限主体，授权授给这个主体，所以 Key 能用什么和谁拿着它无关。\n\n它不判断 Key 能用哪些服务（授权），也不管调用（工具调用每个请求来认一次 Key）。",
+  "overview": "调用网关的一律带 API Key。用户 Key 由本人申请，给 Claude Code、Cursor 这类外部客户端用；智能体 Key 由应用（Atlas 新建智能体时）申请，原生智能体和会话 Pod 里的 CLI 都用它。\n\n每把 Key 都绑定用户中心里的一个身份，申请时定下，以后不变：用户 Key 绑定本人，智能体 Key 绑定这个智能体的数字员工，由申请的应用告诉网关。网关不认识「智能体」，只记绑定的是谁。没有绑定的 Key 不能用。\n\n它不管 Key 能用哪些服务（授权），也不管调用（工具调用每个请求来认一次 Key）。",
   "elements": [
     {
       "id": "keys",
@@ -44,7 +44,7 @@
         1.55,
         0.35
       ],
-      "responsibility": "API Key 的唯一入口：本人申请用户 Key，应用为智能体申请 Key（幂等），重置、停用、启用、改名、删除，以及数据面每个请求的认 Key。申请时先在授权领域登记权限主体，再生成原文。管理动作记审计，不记原文。",
+      "responsibility": "API Key 的唯一入口：本人申请用户 Key，应用为智能体申请 Key（幂等，要说明绑定谁），重置、停用、启用、改名、删除，以及数据面每个请求的认 Key。管理动作记审计，不记原文。",
       "methods": [
         [
           "+",
@@ -52,7 +52,11 @@
         ],
         [
           "+",
-          "ensure_client(*, client_type, client_code, name, owner, actor) -> (ApiKey, created)"
+          "ensure_client(*, client_type, client_code, name, holder, actor) -> (ApiKey, created)"
+        ],
+        [
+          "+",
+          "bind_clients(client_type, holders, *, actor) -> Bound  # 补上旧 Key 的绑定"
         ],
         [
           "+",
@@ -64,7 +68,7 @@
         ],
         [
           "+",
-          "user_key(uid) · client_key(type, code) · page(*, key_type, status, q, client_codes, mine, limit, offset) -> tuple[list[ApiKey], int] · by_subjects(uids)"
+          "user_key(uid) · client_key(type, code) · page(*, key_type, status, q, client_codes, mine, limit, offset) -> tuple[list[ApiKey], int] · by_ids(uuids)"
         ]
       ]
     },
@@ -77,7 +81,7 @@
         1.55,
         2.3
       ],
-      "responsibility": "一把 API Key。它本身是权限主体：subject_uid 是它在用户中心的主体，授权授给它；重置只换原文，主体和授权不变。用户 Key 一人一把；智能体 Key 按客户端类型 + 编码唯一。原文只在申请、重置时返回给用户一次，智能体 Key 的原文只经内部接口给所属应用。",
+      "responsibility": "一把 API Key。holder 是它绑定的用户中心身份，申请时定下，不能改；重置只换原文，绑定和范围不变。用户 Key 一人一把；智能体 Key 按客户端类型 + 编码唯一。原文只在申请、重置时返回给用户一次，智能体 Key 的原文只经内部接口给所属应用。",
       "attributes": [
         [
           "+",
@@ -85,7 +89,11 @@
         ],
         [
           "+",
-          "subject_uid（权限主体，不变）"
+          "holder: UUID | None（绑定谁，不变）"
+        ],
+        [
+          "+",
+          "moved: bool（范围搬到网关没有）"
         ],
         [
           "-",
@@ -104,6 +112,10 @@
         [
           "+",
           "block() · unblock()"
+        ],
+        [
+          "+",
+          "bind(holder)  # 已经绑了别人就拒绝"
         ],
         [
           "+",
@@ -172,7 +184,7 @@
         3.0,
         4.0
       ],
-      "responsibility": "停用后网关拒绝这把 Key 的所有调用，授权保留，启用后恢复。没有「待分配」：申请后马上能调公开服务。",
+      "responsibility": "停用后网关拒绝这把 Key 的所有调用，范围和绑定保留，启用后恢复。绑定的人停用了不改这里的状态：每次调用都会问，人恢复 Key 就恢复。",
       "attributes": [
         [
           "",
@@ -232,7 +244,7 @@
         ],
         [
           "+",
-          "by_subjects(uids) · add · delete"
+          "by_ids(uuids) · clients(type, codes) · add · delete"
         ]
       ]
     },
@@ -283,15 +295,11 @@
       "methods": [
         [
           "+",
-          "register_subject(ref, name, owner) -> uid"
-        ],
-        [
-          "+",
-          "set_subject_active(uid, active)"
-        ],
-        [
-          "+",
           "person(uid)"
+        ],
+        [
+          "+",
+          "forget_key(key)  # 删范围"
         ]
       ],
       "at": [
@@ -347,7 +355,7 @@
     {
       "from": "keys",
       "to": "authz",
-      "description": "登记、停用主体，查申请人"
+      "description": "查申请人和绑定的人，删范围"
     },
     {
       "from": "keys",
@@ -378,25 +386,25 @@
       "name": "申请用户 Key",
       "entry": "apply(uid, *, actor)",
       "callers": "管理接口（本人）",
-      "description": "一人一把；用户中心里找不到、已停用或是数字员工不能申请；原文只返回这一次"
+      "description": "一人一把，绑定本人；用户中心里找不到、已停用或是数字员工不能申请；原文只返回这一次。范围是空的，只能用公开服务"
     },
     {
       "name": "智能体 Key",
       "entry": "ensure_client · client_key · rename · delete",
       "callers": "内部接口（Atlas 建、改名、删智能体时）、管理接口（管理员补申请）",
-      "description": "按客户端类型 + 编码幂等，重试不会建出两把；只有客户端类型的所属应用能调；内部接口获取时带上原文，能用的服务由它再问授权和目录拼出来"
+      "description": "按客户端类型 + 编码幂等，重试不会建出两把；新建时必须给绑定的数字员工，已停用或不是数字员工就拒绝；只有客户端类型的所属应用能调；内部接口获取时带上原文，能用的服务由它再问授权和目录拼出来"
     },
     {
       "name": "重置、停用、启用",
       "entry": "reset · block · unblock",
       "callers": "管理接口（本人的用户 Key，或管理员）",
-      "description": "重置只换原文，旧原文立即失效；停用保留授权"
+      "description": "重置只换原文，旧原文立即失效；停用保留范围和绑定"
     },
     {
       "name": "删除",
       "entry": "delete",
       "callers": "管理接口、内部接口（智能体删除时）",
-      "description": "先停用用户中心里的主体，让它的授权全部失效，再删 Key"
+      "description": "Key 和它的范围在一个事务里一起删"
     },
     {
       "name": "认 Key",
@@ -405,40 +413,36 @@
       "description": "原文 → 正常的 Key；原文全局唯一，还不知道租户时在系统范围里只查这一行，查到的 Key 说明了租户；停用、重置立即生效"
     },
     {
-      "name": "主体 → Key",
-      "entry": "by_subjects(uids)",
-      "callers": "管理接口（授权列表里认出是哪把 Key）",
-      "description": "授权领域只认主体，管理接口拿主体来换 Key"
+      "name": "补上旧 Key 的绑定",
+      "entry": "bind_clients(client_type, holders)",
+      "callers": "内部接口（Atlas 把「智能体 → 数字员工」报过来，只在搬旧数据时用）",
+      "description": "只补空着的；已经绑了别人的不改，报回去"
     }
   ],
   "decisions": [
     {
-      "decision": "Key 本身是权限主体，授权授给 Key 而不是人",
-      "reason": "同一个人的不同客户端、不同智能体可以有不同权限；人离职不影响智能体的 Key。主体复用用户中心的数字员工，用户中心零改动：它没有密码、不能登录、没有部门，部门授权落不到它身上。"
+      "decision": "每把 Key 绑定一个用户中心身份",
+      "reason": "Key 是门禁卡，要说得清是谁的卡。张三离职、智能体停用，绑定的 Key 跟着不能用，不用谁去逐把停用。绑定只说明是谁的，不决定能用什么：范围记在 Key 上。"
     },
     {
-      "decision": "主体按 Key 的 uuid 幂等登记，先登记主体再写库",
-      "reason": "写库失败后重试拿到的是同一个主体，不会在用户中心留下一串没人用的数字员工。"
+      "decision": "绑定不能改",
+      "reason": "改绑定等于把一堆授权悄悄转给了另一个人。换一个人用，让他自己申请一把。"
+    },
+    {
+      "decision": "网关不认识智能体，绑定谁由申请的应用说",
+      "reason": "只记「用户中心里的哪一个身份」，以后别的系统给自己的机器人发 Key，网关不用改。"
     },
     {
       "decision": "智能体 Key 按客户端类型 + 编码幂等创建",
       "reason": "Atlas 建智能体时调，网络抖动会重试；已存在就返回它（名字不同则改名）。并发时靠部分唯一索引兜底，后到的取先建出来的那把。"
     },
     {
-      "decision": "删除 = 停用主体，再删 Key",
-      "reason": "主体停用后用户中心对它一律回「无权限」，不用逐条收回授权；即使删 Key 后某个实例的判权缓存还在，认 Key 这一步已经过不去。"
-    },
-    {
       "decision": "认 Key 每个请求查库，不缓存",
-      "reason": "停用、重置要立即生效；一次按唯一索引的查询，代价可以接受。判权（问用户中心）才缓存。"
+      "reason": "停用、重置要立即生效；一次按唯一索引的查询，代价可以接受。"
     },
     {
       "decision": "智能体 Key 的原文交 KMS 加密后存库，用户 Key 只存摘要",
       "reason": "Atlas 要拿原文去调网关，智能体 Key 只能由网关保管，所以存密文、来取时才向 KMS 解密；用户 Key 只在申请、重置时把原文返回一次，之后谁也取不回来，忘了就重置。数据面认 Key 只看摘要，不用 KMS：KMS 用不了时照常调工具，只是不能新建、重置和取 Key。"
-    },
-    {
-      "decision": "依赖授权，不直接调用户中心",
-      "reason": "登记、停用主体是授权的事（主体就是为了被授权才存在的），用户中心只有授权一个出口。API Key 依赖授权，授权不认识 Key，两个领域之间没有环。"
     }
   ],
   "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成 uuid7），接口和表间引用都用它，引用列叫 xxx_uuid。表间不建外键约束，连线是逻辑引用，由代码维护；引用别的领域的表时只写列说明，不画连线。人员字段存用户中心用户 id 的字符串。",
@@ -499,10 +503,23 @@
           "description": "展示用：持有人姓名或智能体名称（随改名同步）"
         },
         {
+          "name": "client_uid",
+          "type": "uuid",
+          "nullable": true,
+          "description": "智能体 Key 绑定的身份：这个智能体的数字员工（用户中心 uid）；用户 Key 绑定的就是 user_uuid，这里为空"
+        },
+        {
+          "name": "moved",
+          "type": "boolean",
+          "default": "false",
+          "description": "范围搬到 mcp_key_scope 没有；新的 Key 建好就是 true。全部搬完以后删掉这一列"
+        },
+        {
           "name": "subject_uid",
           "type": "uuid",
           "key": "UK",
-          "description": "在用户中心的权限主体（数字员工），授权授给它；重置不变"
+          "description": "以前给这把 Key 建的替身（数字员工）；新的 Key 没有，替身注销以后清空，下一版删掉这一列",
+          "nullable": true
         },
         {
           "name": "secret",

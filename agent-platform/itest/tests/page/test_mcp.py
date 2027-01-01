@@ -15,6 +15,7 @@ from atlas_itest.browser import (
     dialog,
     row,
     row_action,
+    search,
     toast,
 )
 from atlas_itest.kit import until
@@ -25,7 +26,7 @@ Ui = Callable[[str, str], Page]
 Watch = Callable[..., PageProblems]
 GW = "/mcp/api/v1"
 GW_DB = "atlas_mcpgateway"
-GRANT_DELAY_S = 60
+HOLDER_DELAY_S = 60
 
 
 @dataclass
@@ -134,9 +135,9 @@ def test_mcp_p01(lab: Lab, ui: Ui, watch: Watch, screens: Screens, tools: Tools)
     box = dialog(page, "授权 Key")
     choose(page, box.locator(".ant-select").first, ADMIN, typed=ADMIN)
     button(box, "保存").click()
-    toast(page, "已授权，最长 30 秒生效")
+    toast(page, "已授权")
     asked = {"name": f"云帆{lab.mark}"}
-    until(lambda: allowed(lab, ADMIN, name, "query", asked), GRANT_DELAY_S, 3)
+    assert allowed(lab, ADMIN, name, "query", asked)
     page.get_by_role("tab", name="工具").click()
     button(row(page, "query"), "试调").click()
     box = dialog(page, "试调")
@@ -195,6 +196,17 @@ def test_mcp_p02(lab: Lab, ui: Ui, watch: Watch, screens: Screens, tools: Tools)
     assert customer in str(done["data"]), "假服务收到的名称不对"
 
 
+def scopes(lab: Lab, service: str, who: str) -> list[str]:
+    found = lab.rows(
+        "SELECT k.tool_name FROM mcp_key_scope k JOIN mcp_service s ON s.uuid = k.service_uuid"
+        " WHERE s.name = %(n)s AND k.key_uuid = %(k)s ORDER BY k.tool_name",
+        GW_DB,
+        n=service,
+        k=my_key(lab, who)["id"],
+    )
+    return [r["tool_name"] for r in found]
+
+
 def grants(lab: Lab, service: str, who: str) -> list[dict[str, Any]]:
     listed = lab.admin.get(f"{GW}/services/{service}/grants")["keys"]
     return [g for g in listed if g["key"]["id"] == my_key(lab, who)["id"]]
@@ -221,12 +233,12 @@ def test_mcp_p03(lab: Lab, ui: Ui, watch: Watch, screens: Screens, tools: Tools)
     box.locator(".ant-checkbox-wrapper").filter(has_text="query").click()
     screens.take(boss, "授权")
     button(box, "保存").click()
-    toast(boss, "已授权，最长 30 秒生效")
+    toast(boss, "已授权")
     expect(row(boss, MEMBER)).to_be_visible()
     (granted,) = grants(lab, name, MEMBER)
     assert (granted["scope"], granted["tools"]) == ("tools", ["query"])
-    waited = until(lambda: allowed(lab, MEMBER, name, "query", {"name": "一"}), GRANT_DELAY_S, 3)
-    print(f"授权以后 {waited:.0f} 秒生效")
+    assert scopes(lab, name, MEMBER) == ["query"]
+    assert allowed(lab, MEMBER, name, "query", {"name": "一"})
     assert not allowed(lab, MEMBER, name, "order", {"customer": "C-1", "count": 1})
     member.reload()
     member.get_by_placeholder("搜索服务").fill(name)
@@ -238,11 +250,9 @@ def test_mcp_p03(lab: Lab, ui: Ui, watch: Watch, screens: Screens, tools: Tools)
     row_action(boss, row(boss, MEMBER), "收回")
     confirm(boss, "收回")
     toast(boss, "已收回授权")
-    waited = until(
-        lambda: not allowed(lab, MEMBER, name, "query", {"name": "一"}), GRANT_DELAY_S, 3
-    )
-    print(f"收回以后 {waited:.0f} 秒失效")
+    assert not allowed(lab, MEMBER, name, "query", {"name": "一"})
     assert grants(lab, name, MEMBER) == []
+    assert scopes(lab, name, MEMBER) == []
     goto(lab, member, "/mcp")
     member.get_by_placeholder("搜索服务").fill(name)
     expect(member.get_by_text("没有找到")).to_be_visible()
@@ -371,3 +381,52 @@ def test_mcp_p06(lab: Lab, ui: Ui, watch: Watch, screens: Screens, tools: Tools)
 def row_enable(page: Page) -> None:
     page.get_by_role("button", name="更多操作").first.click()
     page.locator(".ant-dropdown:not(.ant-dropdown-hidden)").get_by_text("启用").click()
+
+
+@pytest.mark.case("MCP-P07")
+def test_mcp_p07(lab: Lab, ui: Ui, watch: Watch, screens: Screens, tools: Tools) -> None:
+    name = tools.service(tools.name())
+    prompt = f"{WORKER}工具用不了的话不要想别的办法，直接回复「完成」。"
+    agent = agent_with(lab, f"mcp:{name}:query", prompt=prompt)
+    worker = str(lab.api(BUILDER).get(f"{ATLAS}/agents/{agent.id}")["digital_employee_uid"])
+    (key,) = lab.rows(
+        "SELECT status, client_uid::text AS holder FROM mcp_api_key WHERE client_code = %(c)s",
+        GW_DB,
+        c=agent.id,
+    )
+    assert key == {"status": "active", "holder": worker}
+
+    boss = ui(ADMIN, "/mcp/agent-keys")
+    watch(boss)
+    boss.goto(f"{lab.config.base_url}/uc-ui/digital")
+    search(boss, "搜索名称、账号", agent.name)
+    line = row(boss, agent.name)
+    expect(line).to_have_count(1)
+    screens.take(boss, "一个智能体一行")
+    row_action(boss, line, "停用")
+    confirm(boss, "停用")
+    expect(line).to_contain_text("已停用")
+
+    goto(lab, boss, "/mcp/agent-keys")
+    search(boss, "搜索智能体", agent.name)
+    expect(row(boss, agent.name)).to_contain_text("绑定账号已停用")
+    screens.take(boss, "Key 跟着失效")
+    boss.wait_for_timeout(HOLDER_DELAY_S * 1000)
+
+    chat = new_chat(lab, ui, MEMBER, agent)
+    watch(chat.page)
+    ask = f"用查询客户的工具查「停用{lab.mark}」，然后只回复「完成」"
+    chat.ask(ask)
+    screens.take(chat.page, "停用期间")
+    first = lab.runs(chat.thread)[-1]
+    assert first["status"] == "succeeded"
+    assert lab.events(first["uuid"], "tool.completed") == []
+
+    boss.goto(f"{lab.config.base_url}/uc-ui/digital")
+    search(boss, "搜索名称、账号", agent.name)
+    row_action(boss, line, "启用")
+    expect(line).to_contain_text("正常")
+    chat.ask(ask, 2)
+    second = lab.runs(chat.thread)[-1]
+    assert second["status"] == "succeeded"
+    assert len(lab.events(second["uuid"], "tool.completed")) == 1

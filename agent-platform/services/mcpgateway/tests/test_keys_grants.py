@@ -3,8 +3,9 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
+import mock_pg
 import pytest
-from atlas_mcpgateway.access.usercenter import DATA_SERVER, DATA_TOOL
+from atlas_mcpgateway.access.usercenter import DATA_SERVER
 from fake_upstreams import REST_KEY
 from gateway_testkit import (
     ADMIN,
@@ -12,12 +13,12 @@ from gateway_testkit import (
     ATLAS,
     BOB,
     CAROL,
+    ROBOT,
     FakePermissions,
     agent_key,
     apply_user_key,
     as_user,
     grant,
-    key_id_of,
     mcp_client,
 )
 
@@ -42,7 +43,8 @@ async def test_user_key_lifecycle(
     key = await apply_user_key(client, ALICE)
     assert key["secret"].startswith("mk-")
     assert key["masked"] == f"mk-…{key['secret'][-4:]}"
-    assert perms.users[key["subject_uid"]]["user_type"] == "digital"
+    assert key["holder_uid"] == ALICE
+    assert perms.stand_in_rows == {}
     again = await client.post("/api/v1/keys/me", headers=as_user(ALICE))
     assert again.status_code == 409
 
@@ -51,7 +53,7 @@ async def test_user_key_lifecycle(
 
     reset = (await client.post("/api/v1/keys/me/reset", headers=as_user(ALICE))).json()
     assert reset["secret"] != key["secret"]
-    assert reset["subject_uid"] == key["subject_uid"]
+    assert (reset["id"], reset["holder_uid"]) == (key["id"], ALICE)
     with pytest.raises(Exception, match="API Key 无效或已停用"):
         async with mcp_client(app, "crm", key["secret"]) as c:
             await c.list_tools()
@@ -65,7 +67,6 @@ async def test_user_key_lifecycle(
         assert await c.list_tools()
 
     assert (await client.delete("/api/v1/keys/me", headers=as_user(ALICE))).status_code == 200
-    assert perms.users[key["subject_uid"]]["status"] == "disabled"
     assert (await client.get("/api/v1/keys/me", headers=as_user(ALICE))).json() is None
 
 
@@ -91,9 +92,9 @@ async def test_agent_key_via_internal_api(
     assert view["status"] == "active" and view["key"].startswith("mk-")
     assert view["servers"] == []
     assert (await agent_key(client, "agt_1"))["key_uid"] == view["key_uid"]
-    assert perms.users[view["key_uid"]]["name"].startswith("MCP · ")
+    assert perms.stand_in_rows == {}
 
-    kid = await key_id_of(client, view["key_uid"])
+    kid = view["key_uid"]
     assert (await grant(client, "crm", kid, "tools", ["get_customer"])).status_code == 200
     got = (
         await client.get(
@@ -119,21 +120,43 @@ async def test_agent_key_via_internal_api(
         headers=ATLAS,
     )
     assert gone.json() == {"deleted": True}
-    assert perms.users[view["key_uid"]]["status"] == "disabled"
+    assert mock_pg.rows("mcp_key_scope") == []
+
+
+async def _internal_key(client: httpx.AsyncClient, code: str, holder: str | None) -> httpx.Response:
+    body = {"client_type": "Agent", "client_code": code, "holder_uid": holder}
+    return await client.post("/internal/client-keys", json=body, headers=ATLAS)
 
 
 async def test_internal_api_checks_caller_app(client: httpx.AsyncClient) -> None:
-    body = {"client_type": "Agent", "client_code": "x", "owner_uid": ALICE}
+    body = {"client_type": "Agent", "client_code": "x", "holder_uid": ROBOT}
     assert (await client.post("/internal/client-keys", json=body)).status_code == 403
     assert (
         await client.post(
             "/internal/client-keys", json={**body, "client_type": "Nope"}, headers=ATLAS
         )
     ).status_code == 404
-    no_owner = {"client_type": "Agent", "client_code": "y"}
-    assert (
-        await client.post("/internal/client-keys", json=no_owner, headers=ATLAS)
-    ).status_code == 400
+    bind = {"client_type": "Agent", "holders": {"x": ROBOT}}
+    assert (await client.put("/internal/client-keys/holders", json=bind)).status_code == 403
+
+
+async def test_an_agent_key_is_bound_to_a_digital_employee_for_good(
+    client: httpx.AsyncClient, perms: FakePermissions
+) -> None:
+    other = "00000000-0000-7000-8000-0000000000d1"
+    perms.accounts[other] = {**perms.accounts[ROBOT], "id": other, "status": "disabled"}
+    for holder, said in ((None, "holder_uid"), (ALICE, "数字员工"), (other, "已停用")):
+        r = await _internal_key(client, "agt_1", holder)
+        assert r.status_code == 400 and said in r.json()["message"], r.text
+
+    key = (await _internal_key(client, "agt_1", ROBOT)).json()["key_uid"]
+    for holder in (None, ROBOT):
+        r = await _internal_key(client, "agt_1", holder)
+        assert r.status_code == 200 and r.json()["key_uid"] == key
+    r = await _internal_key(client, "agt_1", ALICE)
+    assert r.status_code == 409 and "绑定不能改" in r.json()["message"]
+    [row] = (await client.get("/api/v1/keys", headers=as_user(ADMIN))).json()["data"]
+    assert (row["holder_uid"], row["holder_active"]) == (ROBOT, True)
 
 
 async def test_admin_applies_key_for_agent(client: httpx.AsyncClient) -> None:
@@ -141,11 +164,11 @@ async def test_admin_applies_key_for_agent(client: httpx.AsyncClient) -> None:
         "client_type": "Agent",
         "client_code": "agt_9",
         "name": "数据分析助手",
-        "owner_uid": BOB,
+        "holder_uid": ROBOT,
     }
     r = await client.post("/api/v1/client-keys", json=body, headers=as_user(ADMIN))
     assert r.status_code == 201, r.text
-    assert "secret" not in r.json()
+    assert "secret" not in r.json() and r.json()["holder_uid"] == ROBOT
     assert (
         await client.post("/api/v1/client-keys", json=body, headers=as_user(ADMIN))
     ).status_code == 409
@@ -162,7 +185,7 @@ async def test_metadata_marks_disabled_tools(client: httpx.AsyncClient, upstream
     assert tools["get_customer"]["status"] == "ok"
 
 
-async def test_owner_grants_and_owner_sync(
+async def test_only_owners_grant_and_take_back(
     client: httpx.AsyncClient, perms: FakePermissions, upstream_base: str
 ) -> None:
     await _crm(client, upstream_base)
@@ -176,23 +199,68 @@ async def test_owner_grants_and_owner_sync(
     assert {o["user_id"] for o in r.json()["owners"]} == {ADMIN, CAROL}
     r = await grant(client, "crm", key["id"], "tools", ["get_customer"], by=CAROL)
     assert r.status_code == 200, r.text
-    assert perms.owners_of(DATA_TOOL, "crm/get_customer") == {ADMIN, CAROL}
-    assert r.json()["keys"][0]["scope"] == "tools"
-    assert r.json()["keys"][0]["tools"] == ["get_customer"]
+    [given] = r.json()["keys"]
+    assert (given["key"]["id"], given["scope"], given["tools"]) == (
+        key["id"],
+        "tools",
+        ["get_customer"],
+    )
 
     await client.post("/api/v1/services/crm/owners", json={"user_id": BOB}, headers=as_user(CAROL))
-    assert perms.owners_of(DATA_TOOL, "crm/get_customer") == {ADMIN, CAROL, BOB}
-
     r = await grant(client, "crm", key["id"], "all", by=BOB)
-    assert perms.readers(DATA_SERVER, "crm") == {key["subject_uid"]}
-    assert perms.readers(DATA_TOOL, "crm/get_customer") == set()
-    assert r.json()["keys"][0]["scope"] == "all"
-
+    assert [(g["scope"], g["tools"]) for g in r.json()["keys"]] == [("all", [])]
     r = await client.delete(f"/api/v1/services/crm/grants/{key['id']}", headers=as_user(BOB))
     assert r.json()["keys"] == []
 
     r = await client.delete(f"/api/v1/services/crm/owners/{BOB}", headers=as_user(ADMIN))
-    assert perms.owners_of(DATA_TOOL, "crm/get_customer") == {ADMIN, CAROL}
+    assert perms.owners_of(DATA_SERVER, "crm") == {ADMIN, CAROL}
+    assert (await grant(client, "crm", key["id"], "all", by=BOB)).status_code == 403
+    assert set(perms.objects) == {(DATA_SERVER, "crm")}
+
+
+async def test_managing_mcp_is_not_enough_to_grant(
+    client: httpx.AsyncClient, perms: FakePermissions, upstream_base: str
+) -> None:
+    await _crm(client, upstream_base)
+    key = await apply_user_key(client, ALICE)
+    await client.post(
+        "/api/v1/services/crm/owners", json={"user_id": CAROL}, headers=as_user(ADMIN)
+    )
+    perms.type_owners[DATA_SERVER].clear()
+    r = await client.delete(f"/api/v1/services/crm/owners/{ADMIN}", headers=as_user(CAROL))
+    assert r.status_code == 200, r.text
+
+    assert (await grant(client, "crm", key["id"], "all", by=ADMIN)).status_code == 403
+    body = {"grants": [{"service": "crm", "scope": "all"}]}
+    r = await client.put(f"/api/v1/keys/{key['id']}/grants", json=body, headers=as_user(ADMIN))
+    assert r.status_code == 403
+    for path in (f"grants/{key['id']}", f"owners/{CAROL}"):
+        r = await client.delete(f"/api/v1/services/crm/{path}", headers=as_user(ADMIN))
+        assert r.status_code == 403
+    assert (await grant(client, "crm", key["id"], "all", by=CAROL)).status_code == 200
+
+    r = await client.get("/api/v1/services/crm/grants", headers=as_user(ADMIN))
+    assert r.status_code == 200 and len(r.json()["keys"]) == 1
+    detail = (await client.get("/api/v1/services/crm", headers=as_user(ADMIN))).json()
+    assert (detail["can_manage"], detail["can_assign"]) == (True, False)
+    assert (
+        await client.get("/api/v1/services/crm/grants", headers=as_user(ALICE))
+    ).status_code == 403
+
+
+async def test_the_key_decides_not_the_person(
+    app: Any, client: httpx.AsyncClient, perms: FakePermissions, upstream_base: str
+) -> None:
+    await _crm(client, upstream_base)
+    alice, bob = await apply_user_key(client, ALICE), await apply_user_key(client, BOB)
+    perms.give(DATA_SERVER, "crm", BOB)
+    await grant(client, "crm", alice["id"], "all")
+
+    async with mcp_client(app, "crm", alice["secret"]) as c:
+        assert len(await c.list_tools()) == 3
+    with pytest.raises(Exception, match="没有被授权"):
+        async with mcp_client(app, "crm", bob["secret"]) as c:
+            await c.list_tools()
 
 
 async def test_key_side_assignment_only_touches_assignable_services(
@@ -293,7 +361,7 @@ async def test_spans_carry_gateway_attributes(
     http = next(s for s in finished if s.name == "GET /customers/{id}")
     assert http.parent is not None and http.context.trace_id == call.context.trace_id
     outer = [s for s in finished if s.name == "POST /mcp/crm"]
-    assert outer and outer[-1].attributes["mcp.gateway.key_uid"] == key["subject_uid"]
+    assert outer and outer[-1].attributes["mcp.gateway.key_id"] == key["id"]
     assert all("C1" not in str(dict(s.attributes or {})) for s in finished)
 
     spans.clear()

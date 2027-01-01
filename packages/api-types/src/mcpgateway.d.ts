@@ -739,7 +739,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description 试调：和真实调用一样认 Key、判权、校验参数、调上游。会真的执行有副作用的工具。 */
+        /**
+         * @description 试调：和真实调用一样认 Key、看范围、校验参数、调上游。会真的执行有副作用的工具。
+         *
+         *     管理员能拿任意一把 Key 试，但试的不是自己的 Key 时，不告诉上游是谁在调用：不能借别人的身份。
+         */
         post: {
             parameters: {
                 query?: never;
@@ -1696,6 +1700,51 @@ export interface paths {
         };
         trace?: never;
     };
+    "/internal/client-keys/holders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description 给已有的 Key 补上绑定。只补空着的：已经绑了别人的不改，在 bound_to_other 里报回来；
+         *     还没有 Key 的在 without_key 里。
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "X-Caller-App"?: string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ClientHoldersIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ClientHoldersOut"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/services/{name}": {
         parameters: {
             query?: never;
@@ -2050,11 +2099,25 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description {客户端编码: 绑定的用户中心身份}，一次最多 500 个。 */
+        ClientHoldersIn: {
+            client_type: string;
+            holders: {
+                [key: string]: string;
+            };
+        };
+        ClientHoldersOut: {
+            bound: number;
+            without_key: string[];
+            bound_to_other: string[];
+        };
+        /** @description holder_uid：这把 Key 绑定谁，智能体的数字员工。 */
         ClientKeyIn: {
             client_type: string;
             client_code: string;
             name?: string;
-            owner_uid?: string | null;
+            /** Format: uuid */
+            holder_uid: string;
         };
         ClientTypeOut: {
             code: string;
@@ -2156,7 +2219,7 @@ export interface components {
             tools?: string[];
         };
         /**
-         * @description 一个主体在一个服务上只有一种范围。公开服务不需要授权。
+         * @description 一把 Key 在一个服务上只有一种范围。公开服务不需要授权。
          * @enum {string}
          */
         GrantScope: "all" | "tools" | "none";
@@ -2201,12 +2264,14 @@ export interface components {
             reported_at: string;
             jobs: components["schemas"]["InstanceJobOut"][];
         };
+        /** @description holder_uid：这把 Key 绑定谁，智能体的数字员工。还没有 Key 时必须给；已经绑定的不能换。 */
         InternalClientKeyIn: {
             client_type: string;
             client_code: string;
             name?: string;
-            owner_uid?: string | null;
+            holder_uid?: string | null;
         };
+        /** @description key_uid 是这把 Key 自己的编号。 */
         InternalClientKeyOut: {
             client_type: string;
             client_code: string;
@@ -2234,6 +2299,12 @@ export interface components {
         KeyGrantsIn: {
             grants: components["schemas"]["ServiceGrantIn"][];
         };
+        /**
+         * @description holder_uid 是这把 Key 绑定的用户中心身份。
+         *
+         *     holder_active 为 false：绑定的账号已停用，Key 用不了；
+         *     为空：没有绑定，或者暂时问不到用户中心。
+         */
         KeyOut: {
             /** Format: uuid */
             id: string;
@@ -2242,8 +2313,8 @@ export interface components {
             client_type: string | null;
             client_code: string | null;
             name: string;
-            /** Format: uuid */
-            subject_uid: string;
+            holder_uid: string | null;
+            holder_active: boolean | null;
             masked: string;
             status: components["schemas"]["KeyStatus"];
             created_by: string;
@@ -2263,8 +2334,7 @@ export interface components {
             key_type: components["schemas"]["KeyType"];
             name: string;
             status: components["schemas"]["KeyStatus"];
-            /** Format: uuid */
-            subject_uid: string;
+            holder_uid: string | null;
             client_code: string | null;
         };
         KeySecretOut: {
@@ -2275,8 +2345,8 @@ export interface components {
             client_type: string | null;
             client_code: string | null;
             name: string;
-            /** Format: uuid */
-            subject_uid: string;
+            holder_uid: string | null;
+            holder_active: boolean | null;
             masked: string;
             status: components["schemas"]["KeyStatus"];
             created_by: string;
@@ -2615,6 +2685,8 @@ export interface components {
     headers: never;
     pathItems: never;
 }
+export type ClientHoldersIn = components['schemas']['ClientHoldersIn'];
+export type ClientHoldersOut = components['schemas']['ClientHoldersOut'];
 export type ClientKeyIn = components['schemas']['ClientKeyIn'];
 export type ClientTypeOut = components['schemas']['ClientTypeOut'];
 export type ConfigOut = components['schemas']['ConfigOut'];

@@ -7,10 +7,12 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
-from atlas_tenancy import SystemReason, TenantScope, tenant_headers
+from atlas_base import said
+from atlas_tenancy import SystemReason, TenantScope
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..access.authorization import Authorization
+from ..access.holder import HolderCheck, HolderInactive
 from ..access.identity import use_outbound
 from ..access.key_access import AccessCache, KeyAccess
 from ..access.usercenter import UserCenter
@@ -34,26 +36,23 @@ __all__ = ["Caller", "CallerIdentity", "ToolInvocation"]
 
 @dataclass(frozen=True)
 class CallerIdentity:
-    key_uid: str
+    tenant: UUID
     grant: IdentityGrant | None = None
-    user_uid: str | None = None
-    tenant: UUID | None = None
+    holder: str | None = None
     audit: Mapping[str, str] = field(default_factory=dict)
     pass_identity: bool = True
 
     def headers(self) -> dict[str, str]:
         if not self.pass_identity:
             return {}
+        out = {**self.audit, "X-Tenant-Id": str(self.tenant)}
         if self.grant is not None:
-            auth, uid = self.grant.auth_uid, self.grant.uid
-        else:
-            auth, uid = self.key_uid, self.user_uid or self.key_uid
-        out = {"X-Auth-Uid": auth, "X-Uid": uid}
-        if self.tenant is not None:
-            out["X-Tenant-Id"] = str(self.tenant)
-        if self.grant is not None and self.grant.thread:
-            out["X-Thread-Id"] = self.grant.thread
-        return {**out, **self.audit}
+            out |= {"X-Auth-Uid": self.grant.auth_uid, "X-Uid": self.grant.uid}
+            if self.grant.thread:
+                out["X-Thread-Id"] = self.grant.thread
+        elif self.holder is not None:
+            out |= {"X-Auth-Uid": self.holder, "X-Uid": self.holder}
+        return out
 
 
 @dataclass
@@ -61,7 +60,7 @@ class Caller:
     service: AnyService
     key: ApiKey
     access: KeyAccess | None
-    user_uid: str | None
+    holder: str | None = None
     audit: dict[str, str] = field(default_factory=dict)
     grant: IdentityGrant | None = None
 
@@ -70,10 +69,9 @@ class Caller:
 
     def identity(self) -> CallerIdentity:
         return CallerIdentity(
-            key_uid=str(self.key.subject_uid),
-            grant=self.grant,
-            user_uid=self.user_uid,
             tenant=self.key.tenant_uuid,
+            grant=self.grant,
+            holder=self.holder,
             audit=self.audit,
             pass_identity=self.service.pass_identity,
         )
@@ -94,6 +92,7 @@ class ToolInvocation:
         self._cache = cache
         self._upstream = upstream
         self._grant_secret = grant_secret
+        self._holders = HolderCheck(uc)
 
     def _authorization(self, session: AsyncSession) -> Authorization:
         return Authorization(session, self._uc, self._cache, ServiceRepository(session))
@@ -103,17 +102,16 @@ class ToolInvocation:
         service: str,
         secret: str | None,
         *,
-        user_uid: str | None,
         audit: Mapping[str, str] | None = None,
         grant: str | None = None,
         key: ApiKey | None = None,
+        as_holder: bool = True,
     ) -> Caller:
         if key is None and secret is None:
             raise Rejection(
                 Reason.KEY_MISSING,
                 t("call.keyMissing"),
             )
-        identity: IdentityGrant | None = None
         async with self._sessions() as session:
             if key is not None:
                 key = key if key.status == "active" else None
@@ -123,30 +121,32 @@ class ToolInvocation:
                     key = await keys.authenticate(secret)
             if key is None:
                 raise Rejection(Reason.KEY_INVALID, t("call.keyInvalid"))
-            if grant:
-                try:
-                    identity = verify_grant(self._grant_secret, grant, tenant=key.tenant_uuid)
-                except GrantInvalid as exc:
-                    raise Rejection(Reason.GRANT_INVALID, t("identity.invalid", exc=exc)) from exc
+            personal = key.key_type == "user"
+            identity = None if personal or not grant else self._verified(grant, key)
             with TenantScope.enter(key.tenant_uuid):
                 svc = await ServiceRepository(session).find(service)
+        if svc is None:
+            raise Rejection(Reason.SERVICE_NOT_FOUND, t("call.serviceMissing", service=service))
+        if svc.status != "enabled":
+            raise Rejection(Reason.SERVICE_DISABLED, t("call.serviceDisabled", service=service))
+        CallTrace.mark(service=service, key_id=str(key.uuid), key_type=key.key_type)
         with TenantScope.enter(key.tenant_uuid):
-            if svc is None:
-                raise Rejection(Reason.SERVICE_NOT_FOUND, t("call.serviceMissing", service=service))
-            if svc.status != "enabled":
-                raise Rejection(Reason.SERVICE_DISABLED, t("call.serviceDisabled", service=service))
-            CallTrace.mark(service=service, key_uid=str(key.subject_uid), key_type=key.key_type)
-            access: KeyAccess | None = None
-            if svc.visibility == "private":
-                access = await self._access(key, service)
-        holder = str(key.user_uuid) if key.key_type == "user" else (user_uid or None)
+            use_outbound(None)
+            access = await self._access(key, service) if svc.visibility == "private" else None
+            await self._require_holder(key)
+        holder = str(key.user_uuid) if personal and as_holder else None
         return Caller(svc, key, access, holder, dict(audit or {}), identity)
 
-    async def _access(self, key: ApiKey, service: str) -> KeyAccess:
-        subject = str(key.subject_uid)
-        use_outbound({"X-Uid": subject, "X-Auth-Uid": subject, **tenant_headers(key.tenant_uuid)})
+    def _verified(self, grant: str, key: ApiKey) -> IdentityGrant:
         try:
-            access = await self._cache.get(subject)
+            return verify_grant(self._grant_secret, grant, tenant=key.tenant_uuid)
+        except GrantInvalid as exc:
+            raise Rejection(Reason.GRANT_INVALID, t("identity.invalid", exc=exc)) from exc
+
+    async def _access(self, key: ApiKey, service: str) -> KeyAccess:
+        try:
+            async with self._sessions() as session:
+                access = (await self._authorization(session).accesses([key]))[key.uuid]
         except Unavailable as exc:
             raise Rejection(
                 Reason.AUTHZ_UNAVAILABLE,
@@ -156,9 +156,17 @@ class ToolInvocation:
             raise Rejection(
                 Reason.FORBIDDEN,
                 t("call.serviceForbidden", service=service),
-                key_uid=subject,
+                key_id=str(key.uuid),
             )
         return access
+
+    async def _require_holder(self, key: ApiKey) -> None:
+        try:
+            await self._holders.require(key)
+        except HolderInactive as exc:
+            raise Rejection(Reason.HOLDER_INACTIVE, said(exc), key_id=str(key.uuid)) from exc
+        except Unavailable as exc:
+            raise Rejection(Reason.AUTHZ_UNAVAILABLE, t("call.holderUnknown")) from exc
 
     @asynccontextmanager
     async def _catalog(self, svc: AnyService) -> AsyncIterator[ServiceRepository]:
@@ -188,7 +196,7 @@ class ToolInvocation:
                 Reason.FORBIDDEN,
                 t("call.toolForbidden", service=svc.name, name=name),
                 tool=name,
-                key_uid=str(caller.key.subject_uid),
+                key_id=str(caller.key.uuid),
             )
         problem = ArgumentCheck.check(tool.input_schema, arguments)
         if problem is not None:

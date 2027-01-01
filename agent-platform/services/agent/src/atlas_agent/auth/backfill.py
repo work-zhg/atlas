@@ -2,20 +2,24 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from dataclasses import dataclass, field
+from itertools import batched
 from typing import Any
 from uuid import UUID
 
+from atlas_tenancy import TenantSweep
 from atlas_ucclient import Grant
 from sqlalchemy import select
 
 from ..db.models import Agent
 from ..db.session import get_sessionmaker
 from ..outbound import CallIdentity, use_identity
+from ..providers.mcp.gateway import McpGatewayClient
 from ..services.agent_registrar import AgentRegistrar
 from .catalog import AGENT_DATA
 from .uc import UCClient, UCError
 
-__all__ = ["backfill_agent_identity"]
+__all__ = ["BoundKeys", "backfill_agent_identity", "bind_mcp_keys"]
 
 log = logging.getLogger("atlas_agent.auth")
 
@@ -73,3 +77,43 @@ async def _backfill_owner(
 async def _root_dept(uc: UCClient) -> str:
     tree = await uc.depts_tree()
     return next(str(d["id"]) for d in tree if not d.get("parent_id"))
+
+
+BIND_BATCH = 500
+
+
+@dataclass
+class BoundKeys:
+    bound: int = 0
+    bound_to_other: list[str] = field(default_factory=list)
+    without_employee: list[str] = field(default_factory=list)
+    failed_companies: int = 0
+
+
+async def bind_mcp_keys(gateway_url: str) -> BoundKeys:
+    client = McpGatewayClient(gateway_url)
+    out = BoundKeys()
+
+    async def fetch() -> list[tuple[UUID, UUID]]:
+        async with get_sessionmaker()() as session:
+            tenants = await session.scalars(select(Agent.tenant_uuid).distinct())
+            return [(t, t) for t in tenants]
+
+    async def bind(_: UUID) -> None:
+        async with get_sessionmaker()() as session:
+            agents = list(await session.scalars(select(Agent).order_by(Agent.created_at)))
+        slugs = {str(a.agent_uuid): a.slug for a in agents}
+        out.without_employee += [
+            a.slug for a in agents if a.digital_employee_uid is None and a.status != "archived"
+        ]
+        known = [
+            (str(a.agent_uuid), a.digital_employee_uid) for a in agents if a.digital_employee_uid
+        ]
+        # 逐个：一次报一批，一批最多 500 个
+        for rows in batched(known, BIND_BATCH, strict=False):
+            reply = await client.bind_client_keys(dict(rows))
+            out.bound += int(reply["bound"])
+            out.bound_to_other += [slugs[code] for code in reply["bound_to_other"]]
+
+    _, out.failed_companies = await TenantSweep.each(fetch, bind)
+    return out

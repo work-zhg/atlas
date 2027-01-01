@@ -2,14 +2,14 @@
 #
 #   Atlas / Pod 里的 CLI / 外部客户端 ──API Key──▶ MCP 网关 ──上游凭据──▶ MCP Server · REST · gRPC
 #
-# ★ 不用 Redis：数据面无状态，判权结果按 Key 进程内缓存 30 秒。
+# ★ 不用 Redis：数据面无状态，Key 的范围每次现查，「绑定的人有效」进程内记 30 秒。
 # ★ 上游凭据由管理员在管理端登记，交 KMS 加密存在网关库里（mcp.upstream）、不回显；智能体 Key 的原文也交
 #   KMS（mcp.client-key），认 Key 只按摘要。Atlas、Pod 只拿到智能体自己的 Key。
 # ★ /mcp 数据面对外（外部客户端带用户 Key），/internal 只在集群内。
 service: mcpgateway
 workloads:
   mcpgateway:
-    replicas: 2   # 单进程时每秒只能转约 45 次调用、处理器占满 1 个核（压测 2026-12-27）；判权缓存在进程内，改了授权另一个副本最多晚 30 秒
+    replicas: 2   # 单进程时每秒只能转约 45 次调用、处理器占满 1 个核（压测 2026-12-27）；授权每次现查，改了马上生效
     port: 8080
     ingress: {host: mcp}
     memory: {request: 128Mi, limit: 384Mi}

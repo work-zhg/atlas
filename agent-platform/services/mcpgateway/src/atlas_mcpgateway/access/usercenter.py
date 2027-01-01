@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
 
 import httpx
-from atlas_base import localize
 from atlas_ucclient import (
     AuthzSnapshot,
+    CreatedDigital,
+    DigitalGrants,
     Fault,
     Grant,
     GrantInfo,
@@ -19,7 +21,7 @@ from atlas_ucclient import (
     UserInfo,
 )
 
-from ..db.models import DATA_SERVER, DATA_TOOL
+from ..db.models import ALL_TOOLS, DATA_SERVER, DATA_TOOL
 from ..errors import Conflict, Forbidden, Invalid, NotFound, Unauthorized, Unavailable
 from ..i18n import t
 from .identity import outbound_headers
@@ -32,8 +34,8 @@ __all__ = [
     "NewObject",
     "UserCenter",
     "UserCenterGateway",
-    "key_access_from",
     "tool_data_id",
+    "tools_by_service",
 ]
 
 
@@ -41,13 +43,15 @@ def tool_data_id(service: str, tool: str) -> str:
     return f"{service}/{tool}"
 
 
-def key_access_from(servers: Iterable[str], tool_ids: Iterable[str]) -> KeyAccess:
-    grouped: dict[str, set[str]] = {}
+def tools_by_service(servers: Iterable[str], tool_ids: Iterable[str]) -> dict[str, set[str]]:
+    held: dict[str, set[str]] = defaultdict(set)
+    for service in servers:
+        held[service].add(ALL_TOOLS)
     for data_id in tool_ids:
-        service, sep, tool = data_id.partition("/")
-        if sep and tool:
-            grouped.setdefault(service, set()).add(tool)
-    return KeyAccess(frozenset(servers), {s: frozenset(t) for s, t in grouped.items()})
+        service, _, tool = data_id.partition("/")
+        if tool:
+            held[service].add(tool)
+    return dict(held)
 
 
 @dataclass(frozen=True)
@@ -100,9 +104,13 @@ class UserCenter(Protocol):
 
     async def user_by_account(self, account: str) -> UserDetail | None: ...
 
-    async def create_subject(self, *, ref: str, name: str, owner: str) -> str: ...
+    async def users(self, uids: Collection[str]) -> dict[str, UserInfo]: ...
 
-    async def set_subject_active(self, uid: str, active: bool) -> None: ...
+    async def stand_ins(self) -> list[CreatedDigital]: ...
+
+    async def stand_in_grants(self, uids: Collection[str]) -> dict[str, DigitalGrants]: ...
+
+    async def retire_stand_in(self, uid: str) -> bool: ...
 
 
 def _acl_entry(row: GrantInfo) -> AclEntry:
@@ -153,7 +161,7 @@ class UserCenterGateway:
     async def key_access(self, subjects: Collection[str]) -> dict[str, KeyAccess]:
         found = await self._client.accessible((DATA_SERVER, DATA_TOOL), subjects)
         return {
-            uid: key_access_from(codes[DATA_SERVER].items, codes[DATA_TOOL].items)
+            uid: KeyAccess.of(tools_by_service(codes[DATA_SERVER].items, codes[DATA_TOOL].items))
             for uid, codes in found.items()
         }
 
@@ -230,17 +238,14 @@ class UserCenterGateway:
     async def user_by_account(self, account: str) -> UserDetail | None:
         return await self._client.user_by_account(account)
 
-    async def create_subject(self, *, ref: str, name: str, owner: str) -> str:
-        created = await self._client.create_digital_employee(
-            external_ref=ref,
-            name=name[:32],
-            owner=owner,
-            description=localize(t("key.subjectAbout")),
-        )
-        return str(created["id"])
+    async def users(self, uids: Collection[str]) -> dict[str, UserInfo]:
+        return await self._client.users(uids)
 
-    async def set_subject_active(self, uid: str, active: bool) -> None:
-        try:
-            await self._client.set_digital_employee_enabled(uid, active)
-        except NotFound:
-            return
+    async def stand_ins(self) -> list[CreatedDigital]:
+        return await self._client.created_digital_employees()
+
+    async def stand_in_grants(self, uids: Collection[str]) -> dict[str, DigitalGrants]:
+        return await self._client.granted_to_digital_employees(uids)
+
+    async def retire_stand_in(self, uid: str) -> bool:
+        return await self._client.retire_digital_employee(uid)

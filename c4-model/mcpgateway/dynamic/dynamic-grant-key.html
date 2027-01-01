@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：MCP 网关 - 给 Key 授权",
-  "description": "参与者按组件图拆。服务的所有者给一把 Key 授工具级权限，第一次时在用户中心登记 McpTool；授服务级时只写一条 McpServer 的只读授权",
+  "description": "参与者按组件图拆。服务的负责人给一把 Key 授一个工具：用户中心只回答他是不是负责人，范围写在网关自己的库里，提交后马上生效",
   "boundaries": [
     {
       "id": "gwsys",
@@ -108,7 +108,7 @@
       "description": "PUT /api/v1/services/serpapi/grants/{key_id}",
       "technology": "JSON/HTTPS（经 nginx，校验登录后写 X-Uid）",
       "details": {
-        "note": "员工是 serpapi 的所有者，给一个智能体的 Key 只授 google_search 这一个工具。",
+        "note": "员工是 serpapi 的负责人，给一个智能体的 Key 只授 google_search 这一个工具。",
         "example": "{\"scope\": \"tools\", \"tools\": [\"google_search\"]}"
       }
     },
@@ -120,10 +120,10 @@
     {
       "from": "access",
       "to": "usercenter",
-      "description": "授权快照；这个人是哪些服务的所有者",
+      "description": "授权快照；这个人是哪些服务的负责人",
       "technology": "JSON/HTTP（开放接口）",
       "details": {
-        "note": "GET /users/{id}/authz；GET /data-permissions/accessible?data_code=McpServer&min=OWNER&scope=all（含「全部 MCP 服务 · 所有者」）。"
+        "note": "GET /users/{id}/authz；POST /data-permissions/accessible/batch（McpServer，OWNER，含「全部 MCP 服务 · 所有者」）。不是负责人 → 403，有 mcp:manage 也一样。"
       }
     },
     {
@@ -138,59 +138,34 @@
       "technology": "SQL/TCP"
     },
     {
-      "from": "keys",
-      "to": "mgmt",
-      "description": "Key 的主体 subject_uid"
-    },
-    {
       "from": "mgmt",
       "to": "access",
-      "description": "set_scope(serpapi, 主体, tools[google_search], operator)",
+      "description": "set_scopes(key, [serpapi: tools[google_search]], operator)",
       "details": {
-        "note": "只有 MCP 管理员或 serpapi 的所有者能授权，否则 403；公开服务不需要授权（400）。"
+        "note": "公开服务不需要授权（400）。"
+      }
+    },
+    {
+      "from": "access",
+      "to": "db",
+      "description": "SELECT … FOR UPDATE：先占住这把 Key，再占住服务",
+      "technology": "SQL/TCP",
+      "details": {
+        "note": "同一把 Key 的两次修改一前一后；和删除工具也不会交错。这把 Key 还没搬，先在这里搬完再改。"
       }
     },
     {
       "from": "access",
       "to": "catalog",
-      "description": "tools(serpapi)：工具名都在？"
-    },
-    {
-      "from": "access",
-      "to": "usercenter",
-      "description": "主体在 McpServer / serpapi 上的授权 → 收回",
-      "technology": "JSON/HTTP（开放接口）",
-      "details": {
-        "note": "GET …/acl，DELETE …/acl/{id}?operator_id。先收回服务级再授工具级：中途失败只会比目标少，不会多。"
-      }
+      "description": "tools_of([serpapi])：工具名都在？"
     },
     {
       "from": "access",
       "to": "db",
-      "description": "McpTool / serpapi/google_search 登记过没有",
-      "technology": "SQL/TCP"
-    },
-    {
-      "from": "access",
-      "to": "usercenter",
-      "description": "登记 McpTool，Owner = 服务的所有者，READ 给主体",
-      "technology": "JSON/HTTP（POST /open/v1/data-permissions/batch）",
+      "description": "换掉这把 Key 在 serpapi 上的范围，记审计 grant.set",
+      "technology": "SQL/TCP",
       "details": {
-        "note": "第一次工具级授权才登记。已经登记过的，改成带 operator_id 加一条 READ，用户中心校验操作人是这条数据的 Owner。"
-      }
-    },
-    {
-      "from": "access",
-      "to": "db",
-      "description": "记下登记过的 McpTool，记审计 grant.set",
-      "technology": "SQL/TCP"
-    },
-    {
-      "from": "access",
-      "to": "access",
-      "description": "forget(主体)",
-      "details": {
-        "note": "本实例立即生效；别的实例等判权缓存过期，最多 30 秒。"
+        "note": "删掉原来的行，写新的行，在一个事务里。"
       }
     },
     {
@@ -201,29 +176,32 @@
     {
       "from": "access",
       "to": "usercenter",
-      "description": "McpServer 和登记过的 McpTool 的 acl",
-      "technology": "JSON/HTTP（开放接口）"
+      "description": "serpapi 的负责人",
+      "technology": "JSON/HTTP（POST /open/v1/data-permissions/acl/batch）"
+    },
+    {
+      "from": "access",
+      "to": "db",
+      "description": "哪些 Key 能用 serpapi",
+      "technology": "SQL/TCP"
     },
     {
       "from": "access",
       "to": "mgmt",
-      "description": "所有者，[(主体, 范围)]"
+      "description": "负责人，[(Key 的编号, 范围)]"
     },
     {
       "from": "mgmt",
       "to": "keys",
-      "description": "by_subjects(主体) → Key",
-      "details": {
-        "note": "授权只认主体，换成 Key 由管理接口做。"
-      }
+      "description": "by_ids(编号) → 名字、类型"
     },
     {
       "from": "mgmt",
       "to": "employee",
-      "description": "200 所有者和授权的 Key",
+      "description": "200 负责人和授权的 Key",
       "technology": "JSON/HTTPS",
       "details": {
-        "note": "响应前已提交。"
+        "note": "响应前已提交：下一次调用就按新的范围判。"
       }
     }
   ]

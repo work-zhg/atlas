@@ -261,7 +261,6 @@ class CapabilityAssembly:
             CandidateScope(
                 agent_id=thread.agent_uuid,
                 agent_name=spec.name,
-                owner=thread.created_by_uuid,
                 tool_names=spec.tool_names,
                 skills=tuple(s.slug for s in spec.skills),
                 hidden_skills=frozenset(s.slug for s in browser if s is not None),

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import wiring
 from ..access.authorization import Authorization, Operator
+from ..access.holder import HolderCheck
 from ..access.key_access import AccessCache
 from ..access.usercenter import UserCenter
 from ..catalog.service import ServiceCatalog
@@ -24,6 +25,7 @@ from ..upstream.gateway import UpstreamGateway
 __all__ = [
     "AuthzDep",
     "CatalogDep",
+    "HoldersDep",
     "InvocationDep",
     "KeysDep",
     "ManagerDep",
@@ -70,7 +72,12 @@ def get_authz(session: SessionDep, uc: UcDep, cache: CacheDep) -> Authorization:
     return wiring.authorization(session, uc, cache)
 
 
+def get_holders(uc: UcDep) -> HolderCheck:
+    return HolderCheck(uc)
+
+
 CatalogDep = Annotated[ServiceCatalog, Depends(get_catalog)]
+HoldersDep = Annotated[HolderCheck, Depends(get_holders)]
 AuthzDep = Annotated[Authorization, Depends(get_authz)]
 
 

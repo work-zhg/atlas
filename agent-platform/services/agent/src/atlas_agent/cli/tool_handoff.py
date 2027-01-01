@@ -57,7 +57,6 @@ class CliToolHandoff:
                 self._settings,
                 segment.thread.agent_uuid,
                 name=segment.spec.name,
-                owner=segment.thread.created_by_uuid,
             )
         except GatewayUnavailable as exc:
             raise CapabilityUnavailable(t("cli.gatewayDown", exc=exc)) from exc

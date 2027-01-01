@@ -4,8 +4,8 @@
 #
 # ★ 平台服务：不属于任何租户，所有租户可见；公开（任何有效的 Key 都能用），不在用户中心登记数据对象；
 #   只能由运维命令行登记、修改。上游地址是集群内的知识库，平台服务不查地址。
-# ★ 传递调用者身份：网关给知识库写 X-Auth-Uid（Atlas 签发的身份凭据里的按谁判；没带凭据时是 Key 的
-#   主体）、X-Uid、X-Tenant-Id。知识库按 X-Auth-Uid 判库级、文档级权限 —— 和 Atlas 调的是同一个接口。
+# ★ 传递调用者身份：网关给知识库写 X-Auth-Uid（Atlas 签发的身份凭据里的按谁判；没带凭据时，
+#   个人 Key 写本人，智能体 Key 不写）、X-Uid、X-Tenant-Id。知识库按 X-Auth-Uid 判库级、文档级权限 —— 和 Atlas 调的是同一个接口。
 # ★ 工具名、参数和原生智能体的 knowledge_list / knowledge_search 一样；知识库只返回数据，给模型看哪些
 #   字段在这里挑（knowledge_list 只要知识集列表，knowledge_search 整个结果，含跳过的库）。
 kind: rest

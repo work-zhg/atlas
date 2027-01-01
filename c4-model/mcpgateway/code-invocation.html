@@ -33,7 +33,7 @@
   "description": "数据面：准入、列工具、调工具、错误协议、身份传递和 Trace；本领域没有自己的表，领域总览见 code-domains.html",
   "component": "工具调用",
   "package": "atlas_mcpgateway.invocation",
-  "overview": "工具调用就是网关的数据面。网关自己是 MCP 服务端（/mcp/{服务名}，无状态、JSON 响应），Atlas 的原生智能体、会话 Pod 里的 CLI、员工本机的 MCP 客户端都连它。一个请求先认人后办事：服务存在且启用、Key 有效、私有服务上这把 Key 有权限，才交给 MCP SDK；tools/list 按库里的定义只列能用的，tools/call 再做工具级判权和参数校验，交给上游接入按服务类型转换后调用。被拒的请求带着原因和「有没有转发」返回。上游要按人判数据权限时（例如知识库），按谁判由 Atlas 签发的身份凭据给出，网关验签后写进身份请求头。\n\n它只编排，规则都在别的领域：服务和工具在服务目录，Key 在 API Key，权限在授权，协议转换和上游凭据在上游接入。",
+  "overview": "工具调用就是网关的数据面。网关自己是 MCP 服务端（/mcp/{服务名}，无状态、JSON 响应），Atlas 的原生智能体、会话 Pod 里的 CLI、员工本机的 MCP 客户端都连它。一个请求先认人后办事：Key 没停用、服务存在且启用、需授权的服务在这把 Key 的范围里、绑定的人还有效，四道都过才交给 MCP SDK；tools/list 按库里的定义只列能用的，tools/call 再做工具级判权和参数校验，交给上游接入按服务类型转换后调用。被拒的请求带着原因和「有没有转发」返回。上游要按人判数据权限时（例如知识库），网关转发时写明是谁在调用：智能体看 Atlas 签发的身份凭据，用户 Key 就是本人。\n\n它只编排，规则都在别的领域：服务和工具在服务目录，Key 在 API Key，权限在授权，协议转换和上游凭据在上游接入。",
   "elements": [
     {
       "id": "inv",
@@ -44,11 +44,11 @@
         1.6,
         0.35
       ],
-      "responsibility": "数据面的编排，自己不含规则：准入按「认 Key（它说明了租户；不查租户状态，停用后私有服务由用户中心回答无权限）→ 带了身份凭据就验签 → 这个租户里服务（或平台服务）存在且启用 → 私有服务判权」的顺序，任何一步不过就抛 Rejection；列工具只列可用且这把 Key 能用的；调工具先做工具级判权和参数校验，再交给上游接入，把上游的失败转成拒绝原因。每个请求独立，不开长事务：读目录、认 Key 各用一个短会话，转发上游时不占数据库连接。",
+      "responsibility": "数据面的编排，自己不含规则：准入按「认 Key（它说明了租户）→ 带了身份凭据就验签 → 这个租户里服务（或平台服务）存在且启用 → 需授权的看这把 Key 的范围 → 绑定的人还有没有效」的顺序，任何一步不过就抛 Rejection。前几步都查自己的库，最后一步才问用户中心。列工具只列可用且在范围里的；调工具先查工具在不在范围里、参数对不对，再交给上游接入，把上游的失败转成拒绝原因。每个请求独立，不开长事务，问用户中心、转发上游时不占数据库连接。",
       "methods": [
         [
           "+",
-          "admit(service, secret, *, grant, user_uid, audit) -> Caller"
+          "admit(service, secret, *, audit, grant, key, as_holder) -> Caller"
         ],
         [
           "+",
@@ -69,11 +69,11 @@
         1.6,
         2.3
       ],
-      "responsibility": "认过的一次调用：哪个服务、哪把 Key（它的主体）、这把 Key 在私有服务上的权限（公开服务为空 = 全部工具）、验过的身份凭据，以及使用者和调用方带来的审计头。",
+      "responsibility": "认过的一次调用：哪个服务、哪把 Key、这把 Key 在这个服务上的范围（公开服务为空 = 全部工具）、替谁调用，以及调用方带来的审计头。",
       "attributes": [
         [
           "+",
-          "service · key_subject · key_type"
+          "service · key"
         ],
         [
           "+",
@@ -85,7 +85,7 @@
         ],
         [
           "+",
-          "user_uid · audit"
+          "holder: str | None · audit"
         ]
       ],
       "methods": [
@@ -108,11 +108,11 @@
         1.6,
         4.2
       ],
-      "responsibility": "带给上游的身份，由网关重写：X-Auth-Uid 是按谁判——带了身份凭据取它的按谁判，没带是 Key 的主体；X-Uid 是使用者（身份凭据里的发起人；没带时，用户 Key 是持有人，智能体 Key 是调用方带来的 X-Uid，只作审计、网关不校验）；X-Tenant-Id 是 Key 所在的租户；照转 X-Run-Id、X-Thread-Id。服务关了「传递调用者身份」就什么都不带。",
+      "responsibility": "带给上游的身份，由网关写：智能体带了身份凭据，X-Auth-Uid、X-Uid 取凭据里的按谁判、发起人；智能体没带，两个都不写，要认人的上游会拒绝；用户 Key，两个都写本人。X-Tenant-Id 是 Key 所在的租户；照转 X-Run-Id、X-Thread-Id，会话号以凭据里的为准。调用方自己带来的 X-Uid 一律不看。服务关了「传递调用者身份」就什么都不带。",
       "attributes": [
         [
           "+",
-          "key_uid · grant · user_uid · tenant"
+          "tenant · grant · holder"
         ],
         [
           "+",
@@ -135,7 +135,7 @@
         -0.45,
         2.3
       ],
-      "responsibility": "一次拒绝：原因、给人看的说明、有没有转发给上游，以及工具名、Key 主体、上游错误码等上下文。准入阶段的拒绝回 HTTP 状态码和 JSON-RPC 错误体；调用阶段的拒绝是 JSON-RPC 错误（HTTP 200）。",
+      "responsibility": "一次拒绝：原因、给人看的说明、有没有转发给上游，以及工具名、Key 编号、上游错误码等上下文。准入阶段的拒绝回 HTTP 状态码和 JSON-RPC 错误体；调用阶段的拒绝是 JSON-RPC 错误（HTTP 200）。",
       "attributes": [
         [
           "+",
@@ -166,7 +166,7 @@
         -0.45,
         4.2
       ],
-      "responsibility": "拒绝原因是协议：Atlas 按它分支（Key 失效重取一次，服务停用、工具不存在在本段记住），改名就是改协议。错误码在 JSON-RPC 留给服务端的区间里，参数错误用标准的 -32602。",
+      "responsibility": "拒绝原因是协议：Atlas 按它分支（Key 失效重取一次，服务停用、工具不存在、绑定的账号停用在本段记住），改名就是改协议。错误码在 JSON-RPC 留给服务端的区间里，参数错误用标准的 -32602。",
       "attributes": [
         [
           "",
@@ -178,7 +178,7 @@
         ],
         [
           "",
-          "forbidden 403 · authz_unavailable 503"
+          "forbidden · holder_inactive 403 · authz_unavailable 503"
         ],
         [
           "",
@@ -216,7 +216,7 @@
         3.45,
         2.3
       ],
-      "responsibility": "Atlas 签发的身份凭据（原生智能体每段装配时、CLI 智能体打开会话时）：HMAC-SHA256(和 Atlas 共享的密钥, {会话, 按谁判, 发起人, 租户})，放在 X-Identity-Grant 请求头里带来。它只说明这次调用按谁判、谁在用，不授予任何服务：能用哪些服务仍按 Key 判。签名不对、租户和 Key 所在租户不一致都拒绝（grant_invalid）。不设过期：CLI 会话只在打开时下发一次配置，可能挂起很久。",
+      "responsibility": "Atlas 签发的身份凭据（原生智能体每段装配时、CLI 智能体打开会话时）：HMAC-SHA256(和 Atlas 共享的密钥, {会话, 按谁判, 发起人, 租户})，放在 X-Identity-Grant 请求头里带来。只有智能体 Key 用它，用户 Key 带了也不认。它只说明这次调用按谁判、谁在用，不授予任何服务：能用哪些服务仍看 Key 的范围。签名不对、租户和 Key 所在租户不一致都拒绝（grant_invalid）。不设过期：CLI 会话只在打开时下发一次配置，可能挂起很久。",
       "attributes": [
         [
           "+",
@@ -234,7 +234,7 @@
         3.45,
         4.2
       ],
-      "responsibility": "只接 Trace：进来的 traceparent 优先取 HTTP 头，没有再取 params._meta；在当前 Span 上标 mcp.gateway.service、key_uid、tool、outcome。不记参数和结果（可能含个人信息、业务数据）、Key 原文和上游凭据。",
+      "responsibility": "只接 Trace：进来的 traceparent 优先取 HTTP 头，没有再取 params._meta；在当前 Span 上标 mcp.gateway.service、key_id、tool、outcome。不记参数和结果（可能含个人信息、业务数据）、Key 原文和上游凭据。",
       "methods": [
         [
           "+",
@@ -277,6 +277,10 @@
         [
           "+",
           "管理员任选一把 Key，其他人用自己的"
+        ],
+        [
+          "+",
+          "试别人的用户 Key 时不写身份"
         ]
       ],
       "at": [
@@ -327,7 +331,7 @@
       "methods": [
         [
           "+",
-          "access_of(subject) -> KeyAccess"
+          "accesses(keys) -> dict[UUID, KeyAccess]"
         ]
       ],
       "at": [
@@ -350,6 +354,23 @@
       "at": [
         4.75,
         2.6
+      ]
+    },
+    {
+      "id": "holder",
+      "kind": "class",
+      "name": "HolderCheck",
+      "external": true,
+      "source": "授权领域",
+      "methods": [
+        [
+          "+",
+          "require(key)"
+        ]
+      ],
+      "at": [
+        4.75,
+        -0.85
       ]
     }
   ],
@@ -419,7 +440,7 @@
     {
       "from": "inv",
       "to": "authz",
-      "description": "私有服务判权"
+      "description": "需授权的服务看范围"
     },
     {
       "from": "inv",
@@ -430,26 +451,31 @@
       "from": "ident",
       "to": "grant",
       "description": "按谁判、发起人"
+    },
+    {
+      "from": "inv",
+      "to": "holder",
+      "description": "绑定的人有没有效"
     }
   ],
   "capabilities": [
     {
       "name": "准入",
-      "entry": "admit(service, secret, *, grant, user_uid, audit)",
+      "entry": "admit(service, secret, *, audit, grant, key, as_holder)",
       "callers": "MCP 端点（每个请求，交给 SDK 之前）、管理接口（试调）",
-      "description": "认 Key（Authorization: Bearer，确定租户）→ 带了 X-Identity-Grant 就验签 → 这个租户里服务存在且启用 → 私有服务以 Key 的主体判权（授权的判权缓存，不占数据库连接），一点权限都没有就拒绝；不过就抛 Rejection"
+      "description": "认 Key（Authorization: Bearer，确定租户）→ 带了 X-Identity-Grant 就验签 → 这个租户里服务存在且启用 → 需授权的服务看这把 Key 的范围，一点都没有就拒绝 → 绑定的人还有没有效（公开服务也要过）；不过就抛 Rejection，说清是哪一道"
     },
     {
       "name": "列工具",
       "entry": "visible_tools(caller)",
       "callers": "MCP 端点（tools/list）",
-      "description": "按库里的定义生成，不转发给上游；只列可用（启用、没被删除、合规）且这把 Key 能用的"
+      "description": "按库里的定义生成，不转发给上游；只列可用（启用、没被删除、合规）且在这把 Key 范围里的"
     },
     {
       "name": "调工具",
       "entry": "execute(caller, name, arguments)",
       "callers": "MCP 端点（tools/call）、管理接口（试调）",
-      "description": "工具存在且可用 → 工具级判权 → 校验参数 → 上游接入；结果是 CallToolResult，工具自己失败是 isError 的结果，原样返回"
+      "description": "工具存在且可用 → 在不在范围里 → 校验参数 → 上游接入；结果是 CallToolResult，工具自己失败是 isError 的结果，原样返回"
     }
   ],
   "decisions": [
@@ -475,15 +501,27 @@
     },
     {
       "decision": "身份由网关重写，别的请求头不转发",
-      "reason": "调用方的 Key 不能流到上游；上游看到的身份是网关确认过的 Key 主体。第三方服务（例如 SerpApi）关掉「传递调用者身份」，不把内部 uid 发出去。"
+      "reason": "调用方的 Key 不能流到上游；上游看到的身份是网关确认过的。第三方服务（例如 SerpApi）关掉「传递调用者身份」，不把内部 uid 发出去。"
     },
     {
       "decision": "按谁判由身份凭据给出，不认调用方写的请求头",
-      "reason": "会话 Pod 跑的是不可信代码，X-Auth-Uid 它想写什么都行。按谁判取决于智能体的权限类型（以 Agent 为权限是数字员工，以人为权限是使用者），只有 Atlas 知道，所以由 Atlas 签进身份凭据，网关验签后写给上游。原生智能体也带：Key 的主体不是数字员工，按人核对的上游只看得到它就会拒绝。网关自己的授权仍按 Key 的主体判；上游（例如知识库、TeamFlow）按身份凭据判自己的数据权限。"
+      "reason": "会话 Pod 跑的是不可信代码，X-Auth-Uid 它想写什么都行。按谁判取决于智能体的权限类型（以 Agent 为权限是数字员工，以人为权限是使用者），只有 Atlas 知道，所以由 Atlas 签进身份凭据，网关验签后写给上游。"
+    },
+    {
+      "decision": "智能体没带身份凭据，就不写是谁",
+      "reason": "不能改写成智能体自己的数字员工：会话 Pod 里的代码拿得到这把 Key，可以故意不带凭据，借数字员工的权限去看使用者看不到的东西。不写，要认人的上游自己会拒绝，不认人的不受影响。"
+    },
+    {
+      "decision": "用户 Key 调上游就是本人",
+      "reason": "Key 绑定张三，用它做的事就是张三做的：能做的不超过他在页面上能做的，操作记录也写他。Key 泄露了别人也能以他的名义做事，所以停用和重置当场生效。"
+    },
+    {
+      "decision": "试调别人的用户 Key 不写身份",
+      "reason": "管理员可以拿任意一把 Key 试调，用来查「这把 Key 怎么用不了」。试别人的用户 Key 时要是也写本人，管理员就能冒充他去改报表、告警。"
     },
     {
       "decision": "身份凭据只说明身份，不授予服务",
-      "reason": "能用哪些服务、哪些工具只有一个来源：Key 的授权。凭据要是也带服务范围，网关就有两套判定。所以凭据里只有会话、按谁判、发起人和租户。"
+      "reason": "能用哪些服务、哪些工具只有一个来源：Key 的范围。凭据要是也带服务范围，网关就有两套判定。所以凭据里只有会话、按谁判、发起人和租户。"
     },
     {
       "decision": "试调走同一段逻辑",

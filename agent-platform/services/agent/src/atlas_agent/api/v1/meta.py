@@ -72,9 +72,9 @@ async def list_tools(
     """
     del auth_subject
     if agent_id is None:
-        return await service.list_tools(mcp_agent=McpAgent(None, "", principal.auth_uid))
+        return await service.list_tools(mcp_agent=McpAgent(None, ""))
     agent = await agents.get(agent_id, principal=principal)
-    return await service.list_tools(mcp_agent=McpAgent(agent.id, agent.name, principal.auth_uid))
+    return await service.list_tools(mcp_agent=McpAgent(agent.id, agent.name))
 
 
 @router.get("/spec-limits", response_model=SpecLimitsOut)

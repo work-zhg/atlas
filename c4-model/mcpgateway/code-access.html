@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：MCP 网关 - 网关服务 - 授权",
-  "description": "Key 能用什么、给 Key 授权、所有者、管理员操作码和权限主体；授权本身都在用户中心，领域总览见 code-domains.html",
+  "description": "一把 Key 能用什么、绑定的人还有没有效、谁能给 Key 授权、服务的负责人；领域总览见 code-domains.html",
   "component": "授权",
   "package": "atlas_mcpgateway.access",
-  "overview": "授权就是用户中心的数据权限，两个数据编码属于网关这个应用：McpServer 一个服务一条，只读授给 Key 的主体 = 全部工具（含以后新增的），Owner 授给人 = 所有者，能给 Key 分配这个服务；McpTool 一个工具一条，只读授给主体 = 只能用这个工具。公开服务不判权，任何有效的 Key 都能用。管理员靠操作码 mcp:manage，再加上用户中心里「全部 MCP 服务 / 全部 MCP 工具 · 所有者」的编码级授权，才能给不是自己的服务授权。\n\n它是网关里唯一认识用户中心的地方：判权、授权、所有者、管理端操作码，以及 Key 的权限主体（数字员工）都经它。它不认识 Key（只认主体 uid），也不决定服务和工具有哪些（服务目录），只跟着目录事件改用户中心里的数据对象。",
+  "overview": "一把 Key 能用哪些服务、哪些工具，记在网关自己的库里，判断时只看这把 Key，不看它绑定的人有什么权限。一把 Key 在一个服务上只有三种情况：全部工具（含以后新增的）、若干个工具、没有授权。公开服务不用授权。\n\n人的事归用户中心，这里是网关唯一问它的地方：绑定的人还有没有效，操作的人能不能管理网关（操作码 mcp:manage），谁是服务的负责人（数据编码 McpServer 上的 Owner）。给 Key 授权不经过用户中心，所以操作的人是不是负责人由网关自己查：只有 mcp:manage、不是负责人，也没有「全部 MCP 服务 · 所有者」的，不能授权。\n\n以前每把 Key 在用户中心有一个数字员工（替身），范围授给它。这些旧数据怎么判断、怎么搬、怎么清，见 code-access-move.html。",
   "elements": [
     {
       "id": "auth",
@@ -44,27 +44,27 @@
         1.7,
         0.35
       ],
-      "responsibility": "授权的唯一入口，回答三件事：一把 Key（它的主体）能用哪些服务和工具；一个人能不能管理网关、能给哪些服务授权；给主体授权、增删所有者。还替 API Key 在用户中心登记、停用权限主体。授权只认主体 uid，不认识 Key。",
+      "responsibility": "授权的唯一入口，回答四件事：一批 Key 各能用什么；一个人能不能管理网关、能给哪些服务授权；给 Key 改范围；增删负责人。改范围时先占住这把 Key，没搬的先搬完再改。",
       "methods": [
         [
           "+",
-          "access_of(subject, *, fresh) -> KeyAccess"
+          "accesses(keys) -> dict[UUID, KeyAccess]"
         ],
         [
           "+",
-          "operator(uid, auth_uid, tenant) -> Operator · with_ownership(op)"
+          "operator(uid, auth_uid, tenant) · with_ownership(op)"
         ],
         [
           "+",
-          "require_assign(op, service) · require_grantor(op)"
+          "require_assign(op, *services) · require_viewer · require_grantor"
         ],
         [
           "+",
-          "set_scopes(subject, changes, *, operator)"
+          "set_scopes(key, changes, *, operator)"
         ],
         [
           "+",
-          "grants_of(service) -> ServerGrants(owners, [SubjectScope])"
+          "grants_of(service) -> ServerGrants(owners, [KeyScope])"
         ],
         [
           "+",
@@ -72,7 +72,7 @@
         ],
         [
           "+",
-          "register_subject · set_subject_active · person · search_people"
+          "person · search_people"
         ]
       ]
     },
@@ -82,10 +82,10 @@
       "name": "KeyAccess",
       "stereotype": "值对象",
       "at": [
-        -0.35,
-        4.05
+        -0.6,
+        3.6
       ],
-      "responsibility": "一个主体被授了哪些私有服务（服务级：全部工具，含以后新增的）和哪些工具（工具级）。工具按服务分组存，用户中心的数据标识「服务名/工具名」只在防腐层解析一次。",
+      "responsibility": "一把 Key 能用哪些服务的全部工具（含以后新增的）、哪些服务的若干个工具。工具按服务分组。",
       "attributes": [
         [
           "+",
@@ -108,27 +108,6 @@
       ]
     },
     {
-      "id": "cache",
-      "kind": "class",
-      "name": "AccessCache",
-      "stereotype": "领域服务",
-      "at": [
-        0.45,
-        2.35
-      ],
-      "responsibility": "「主体 → KeyAccess」按主体缓存 30 秒：每次工具调用都过网关，不能每次都问用户中心。本实例改了授权立即清掉，别的实例等过期。用户中心不可用时没过期的照用，过期了一律拒绝。",
-      "methods": [
-        [
-          "+",
-          "get(subject) -> KeyAccess"
-        ],
-        [
-          "+",
-          "forget(subject)"
-        ]
-      ]
-    },
-    {
       "id": "scope",
       "kind": "class",
       "name": "GrantScope",
@@ -137,7 +116,7 @@
         -0.6,
         0.35
       ],
-      "responsibility": "一个主体在一个服务上只有一种范围：服务级，或者若干个工具，或者没有。公开服务不需要授权。",
+      "responsibility": "一把 Key 在一个服务上只有一种范围：全部工具，或者若干个工具，或者没有。公开服务不需要授权。",
       "attributes": [
         [
           "+",
@@ -162,7 +141,7 @@
         -0.6,
         1.75
       ],
-      "responsibility": "管理端的操作人：X-Uid 谁在用，X-Auth-Uid 按谁判；授权快照里的人必须在请求头写的租户里。操作码 mcp:manage 管能不能登记服务、管全部 Key；能给哪个服务授权看是不是它的所有者（或有「全部 MCP 服务 · 所有者」），所有者信息按需才问用户中心。",
+      "responsibility": "管理端的操作人：X-Uid 谁在用，X-Auth-Uid 按谁判；授权快照里的人必须在请求头写的租户里。操作码 mcp:manage 管能不能登记服务、管全部 Key；能给哪个服务授权只看是不是它的负责人（或有「全部 MCP 服务 · 所有者」），有 mcp:manage 也不例外。",
       "attributes": [
         [
           "+",
@@ -197,53 +176,11 @@
         3.75,
         2.2
       ],
-      "responsibility": "接住目录事件，改用户中心里的数据对象：登记服务时登记 McpServer、登记人成为所有者（已有没人管的同名对象就清掉重来）；改显示名同步改名；工具删除时删掉 McpTool 对象和它的授权。",
+      "responsibility": "接住目录事件：登记服务时在用户中心登记 McpServer、登记人成为负责人（已有没人管的同名对象就清掉重来）；改显示名同步改名；工具删除时从所有 Key 的范围里去掉它，同名的工具以后再出现要重新授权。",
       "methods": [
         [
           "+",
           "service_registered · service_renamed · tools_removed"
-        ]
-      ]
-    },
-    {
-      "id": "obj",
-      "kind": "class",
-      "name": "McpDataObject",
-      "stereotype": "值对象",
-      "at": [
-        1.9,
-        5.5
-      ],
-      "responsibility": "用户中心里的一条数据：McpServer 一个服务一条（数据标识 = 服务名）；McpTool 一个工具一条（服务名/工具名），第一次工具级授权时才登记，Owner 跟服务的所有者一致。",
-      "attributes": [
-        [
-          "+",
-          "data_code: McpServer | McpTool"
-        ],
-        [
-          "+",
-          "data_id · service_uuid"
-        ]
-      ]
-    },
-    {
-      "id": "objrepo",
-      "kind": "class",
-      "name": "DataObjectRegistry",
-      "stereotype": "仓储",
-      "at": [
-        1.9,
-        4.05
-      ],
-      "responsibility": "读写 mcp_data_object：在用户中心登记过哪些数据对象。授权据此知道某个工具要先登记还是直接授权、增删所有者时要同步哪些对象，不用逐个问用户中心。",
-      "methods": [
-        [
-          "+",
-          "tools_of(services) -> list[McpDataObject]"
-        ],
-        [
-          "+",
-          "find(code, data_id) · add · remove"
         ]
       ]
     },
@@ -256,11 +193,11 @@
         3.75,
         4.05
       ],
-      "responsibility": "用户中心开放接口的唯一客户端：数据权限（accessible、batch、acl、revoke、drop、rename）、数字员工（建、启停）、用户（查、选人）、授权快照。带上本次请求的身份请求头，数据面没有入站身份时用 Key 的主体；X-Caller-App 写 mcp-gateway。错误映射只有一份：OWNER_REQUIRED → 403，LAST_DATA_OWNER → 409，不可达和 5xx → 503，不放行。",
+      "responsibility": "用户中心开放接口的唯一客户端：负责人（McpServer 的授权）、用户（查、批量查、选人）、授权快照；为了搬旧数据，还能读出、注销网关以前建的替身。带上本次请求的身份请求头，X-Caller-App 写 mcp-gateway。错误映射只有一份：不可达和 5xx → 503，不放行。",
       "methods": [
         [
           "+",
-          "key_access(subject) · owned(user) · authz(uid, tenant)"
+          "authz(uid, tenant) · owned(user)"
         ],
         [
           "+",
@@ -268,11 +205,15 @@
         ],
         [
           "+",
-          "create_subject · set_subject_active"
+          "user · users · search_users · user_by_account"
         ],
         [
           "+",
-          "user · search_users · user_by_account"
+          "key_access  # 没搬的 Key"
+        ],
+        [
+          "+",
+          "stand_ins · stand_in_grants · retire_stand_in"
         ]
       ]
     },
@@ -285,7 +226,7 @@
       "methods": [
         [
           "+",
-          "操作人、授权、所有者；Key 能用什么"
+          "操作人、授权、负责人；Key 能用什么"
         ]
       ],
       "at": [
@@ -302,7 +243,7 @@
       "methods": [
         [
           "+",
-          "admit：私有服务判权"
+          "admit：范围 → 绑定的人有没有效"
         ]
       ],
       "at": [
@@ -319,7 +260,7 @@
       "methods": [
         [
           "+",
-          "申请、删除 Key 时"
+          "申请时查申请人；删除时一起删范围"
         ]
       ],
       "at": [
@@ -381,6 +322,62 @@
         5.3,
         1.15
       ]
+    },
+    {
+      "id": "scopes",
+      "kind": "class",
+      "name": "KeyScopes",
+      "stereotype": "仓储",
+      "at": [
+        1.75,
+        2.35
+      ],
+      "responsibility": "读写 mcp_key_scope：每把 Key 在每个服务上的范围。每次调用现查，不缓存，所以授权、收回对下一次调用就生效。",
+      "methods": [
+        [
+          "+",
+          "lock(key) -> ApiKey  # 改范围前先占住这把 Key"
+        ],
+        [
+          "+",
+          "of(keys) -> dict[UUID, KeyAccess]"
+        ],
+        [
+          "+",
+          "on_service(service) -> list[KeyScope]"
+        ],
+        [
+          "+",
+          "put(key, changes)"
+        ],
+        [
+          "+",
+          "drop_tools(service, names) · forget(key)"
+        ]
+      ],
+      "source": "access/scopes.py"
+    },
+    {
+      "id": "holder",
+      "kind": "class",
+      "name": "HolderCheck",
+      "stereotype": "领域服务",
+      "at": [
+        1.75,
+        4.05
+      ],
+      "responsibility": "Key 绑定的人（或数字员工）现在还有没有效：账号没停用、企业没停用、企业能用 MCP 网关。只问有没有效，不看他有什么权限。只记「有效」30 秒，不记「无效」：停用最多晚 30 秒生效，重新启用马上恢复。问不到时说「暂时确认不了」，不说没有权限。",
+      "methods": [
+        [
+          "+",
+          "require(key)  # 不过就抛 HolderInactive / Unavailable"
+        ],
+        [
+          "+",
+          "active(keys) -> dict[UUID, bool]"
+        ]
+      ],
+      "source": "access/holder.py"
     }
   ],
   "relationships": [
@@ -392,17 +389,17 @@
     {
       "from": "invoke",
       "to": "auth",
-      "description": "access_of"
+      "description": "accesses"
     },
     {
       "from": "keys",
       "to": "auth",
-      "description": "登记、停用主体"
+      "description": "查申请人、删范围"
     },
     {
       "from": "auth",
       "to": "scope",
-      "description": "set_scope"
+      "description": "set_scopes"
     },
     {
       "from": "auth",
@@ -411,32 +408,27 @@
     },
     {
       "from": "auth",
-      "to": "cache",
-      "type": "association",
-      "description": "判权"
+      "to": "scopes",
+      "description": "读写范围",
+      "type": "association"
     },
     {
-      "from": "cache",
+      "from": "scopes",
       "to": "access",
-      "type": "association",
-      "description": "按主体缓存"
-    },
-    {
-      "from": "cache",
-      "to": "uc",
-      "description": "Key 的授权（scope=data）"
-    },
-    {
-      "from": "auth",
-      "to": "objrepo",
-      "type": "association",
-      "description": "登记过哪些对象"
+      "description": "creates"
     },
     {
       "from": "auth",
       "to": "uc",
+      "description": "负责人、用户、快照",
       "type": "association",
-      "description": "授权、主体、快照"
+      "labelAt": 0.7
+    },
+    {
+      "from": "holder",
+      "to": "uc",
+      "description": "授权快照",
+      "type": "association"
     },
     {
       "from": "auth",
@@ -456,98 +448,91 @@
     {
       "from": "handler",
       "to": "uc",
-      "description": "登记、改名、删数据对象"
+      "description": "登记、改名"
     },
     {
       "from": "handler",
-      "to": "objrepo",
-      "description": "记下、删掉"
-    },
-    {
-      "from": "objrepo",
-      "to": "obj",
-      "type": "association",
-      "description": "DataObject",
-      "multiplicity": "0..*"
+      "to": "scopes",
+      "description": "去掉删了的工具"
     }
   ],
   "capabilities": [
     {
-      "name": "判权",
-      "entry": "access_of(subject)",
-      "callers": "工具调用（私有服务的每个请求）、内部接口（这把 Key 能用什么）",
-      "description": "以 Key 的主体作 X-Auth-Uid 问用户中心，只认授给单条数据的授权（scope=data）；数据面和编辑器用同一份缓存，看到的一致"
+      "name": "一把 Key 能用什么",
+      "entry": "accesses(keys)",
+      "callers": "工具调用（需授权的服务）、内部接口、管理接口的列表",
+      "description": "只看 Key：查范围表，一次查一批；没搬的 Key 问用户中心，缓存 30 秒"
+    },
+    {
+      "name": "绑定的人还有没有效",
+      "entry": "HolderCheck.require · active",
+      "callers": "工具调用（每次调用，公开服务也要过）、管理接口（Key 列表标出「绑定账号已停用」）",
+      "description": "用授权快照，只记「有效」30 秒；账号停用、企业停用、没给企业开放网关都算无效"
     },
     {
       "name": "管理端身份",
       "entry": "operator(uid, auth_uid, tenant) · with_ownership",
       "callers": "管理接口（每个请求）",
-      "description": "授权快照里的操作码（按人和租户缓存）；人不在请求头写的租户里、账号停用 → 401，没有权限 → 403；是哪些服务的所有者按需再问"
+      "description": "授权快照里的操作码（按人和租户缓存）；人不在请求头写的租户里、账号停用 → 401，没有权限 → 403；是哪些服务的负责人按需再问，不缓存"
     },
     {
-      "name": "给主体授权",
-      "entry": "set_scope(service, subject, *, scope, tools, operator)",
+      "name": "给 Key 授权",
+      "entry": "set_scopes(key, changes, *, operator)",
       "callers": "管理接口",
-      "description": "只有这个服务的所有者或 MCP 管理员；第一次工具级授权时登记 McpTool；本实例立即生效，别的实例最多晚 30 秒"
+      "description": "只有服务的负责人；占住 Key 和服务两行，校验工具名，整组替换这把 Key 在这些服务上的范围，记审计；提交以后马上生效"
     },
     {
-      "name": "所有者",
+      "name": "负责人",
       "entry": "add_owner · remove_owner · grants_of",
       "callers": "管理接口",
-      "description": "所有者必须是人；增删时同步到这个服务登记过的每个 McpTool 对象；grants_of 只给主体，管理接口再换成 Key"
-    },
-    {
-      "name": "权限主体",
-      "entry": "register_subject · set_subject_active · person",
-      "callers": "API Key",
-      "description": "主体按 ref 幂等登记（数字员工）；停用后用户中心对它一律回「无权限」"
+      "description": "负责人必须是人，记在用户中心的 McpServer 上；最后一个不能移除"
     },
     {
       "name": "跟随目录",
       "entry": "CatalogEvents（实现）",
       "callers": "服务目录（同一个事务里同步分发）",
-      "description": "登记 McpServer（失败则整个登记回滚）、改名、删 McpTool 对象"
+      "description": "登记 McpServer（失败则整个登记回滚）、改名、从范围里去掉删了的工具"
     }
   ],
   "decisions": [
     {
-      "decision": "授权全在用户中心，网关只记登记过哪些数据对象",
-      "reason": "复用用户中心的授权、操作人校验和「全部 MCP 服务 · 所有者」这类编码级授权。本地的表只为不必逐个问用户中心「这个工具登记过没有」；这个标记要是放在 mcp_tool 上，授权逻辑就得写目录的表。"
+      "decision": "Key 的范围记在网关，不记在用户中心",
+      "reason": "用户中心的授权只能授给人、部门、数字员工，把 Key 塞进去就得给每把 Key 建一个数字员工，名册里混进一堆不是员工的东西，还各领到一个 Git 账号。范围是 Key 自己的属性：Key 删了跟着没，不用两边对账。人能做什么仍然以用户中心为准。"
     },
     {
-      "decision": "判权按 Key 的主体、只认单条数据上的授权",
-      "reason": "数据面没有可透传的人，X-Auth-Uid 就是 Key 的主体。编码级授权（全部 MCP 服务）是给管理员的，不该让一把 Key 因此能用所有私有服务。"
+      "decision": "只看 Key，不看绑定的人有什么权限",
+      "reason": "张三能用 10 个服务，不代表他填在电脑里的 Key 也该能用 10 个。范围跟着人走，就没法把一把 Key 收窄。"
     },
     {
-      "decision": "判权结果缓存 30 秒，过期且用户中心不可用时拒绝",
-      "reason": "每次工具调用都过网关，不能每次都问用户中心；收回授权最多滞后 30 秒。授权是硬边界，宁可拒绝也不放行；Atlas 收到 authz_unavailable 当作这一轮 MCP 暂时不可用。"
+      "decision": "范围每次现查，不缓存",
+      "reason": "查的是自己的库，一次按索引的查询。收回授权对下一次调用就生效。"
     },
     {
-      "decision": "改范围时先收回再授予",
-      "reason": "一把 Key 在一个服务上只有一种范围，要调好几次用户中心，没有事务。改成工具级时先收回服务级，改成服务级时先授服务级（它已经覆盖全部工具）再收回工具级：中途失败只会比目标少，不会多。"
+      "decision": "绑定的人有没有效，只记「有效」30 秒",
+      "reason": "一个智能体一分钟调 200 次工具，每次都问用户中心代价太大。不记「无效」，重新启用以后不用等。用户中心不可用时，30 秒内确认过的照常放行，其余拒绝并说明暂时确认不了。"
     },
     {
-      "decision": "McpTool 第一次工具级授权时才登记",
-      "reason": "大多数服务按服务级授权，没必要为每个工具在用户中心建一条。用户中心要求改授权的人是这条数据的 Owner，所以登记时 Owner 取服务此刻的所有者，之后增删所有者同步过去。"
+      "decision": "公开服务也要查绑定的人",
+      "reason": "不查的话，离职的人还能用公开的服务。代价是用户中心出故障时，公开服务也受影响。"
     },
     {
-      "decision": "谁能授权由网关先判，用户中心再按操作人校验",
-      "reason": "网关判「MCP 管理员或这个服务的所有者」，给出明确的错误；用户中心按 operator_id 再校验一遍，绕过网关也授不了。"
+      "decision": "是不是负责人由网关自己查",
+      "reason": "以前给 Key 授权要写用户中心，由它按操作人再拦一道。现在写自己的库，没有这一道，网关不查，有 mcp:manage 的人就能给任何服务授权，管理员的权限悄悄变大。"
     },
     {
-      "decision": "只认主体，不认 Key",
-      "reason": "授权要是认识 Key（列授权时按主体查 Key），而 API Key 又要授权登记主体，两个领域就互相依赖。授权只给出「主体 → 范围」，由管理接口换成 Key；API Key 依赖授权登记主体，授权不依赖 API Key，没有环。"
+      "decision": "工具删除时从范围里去掉，同名的再出现要重新授权",
+      "reason": "同一个名字的工具，回来时做的事可能已经不一样了。"
     },
     {
       "decision": "用户中心的调用收在一个防腐层",
-      "reason": "操作码快照要是单独发请求、单独缓存，数据权限和数字员工又在另一处，身份透传和错误映射就各有一份、口径很难一致。收在一处后，身份透传、错误映射、不可用即拒绝的口径只有一份。"
+      "reason": "身份透传、错误映射、不可用即拒绝的口径只有一份。"
     }
   ],
   "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成 uuid7），接口和表间引用都用它，引用列叫 xxx_uuid。表间不建外键约束，连线是逻辑引用，由代码维护；引用别的领域的表时只写列说明，不画连线。人员字段存用户中心用户 id 的字符串。",
   "tables": [
     {
-      "name": "mcp_data_object",
-      "description": "对应值对象 DataObject（仓储 DataObjectRegistry）",
+      "name": "mcp_key_scope",
+      "description": "对应仓储 KeyScopes；一把 Key 在一个服务上，要么一行「全部工具」，要么每个工具一行",
       "at": [
         0,
         0
@@ -572,19 +557,19 @@
           "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
         },
         {
-          "name": "data_code",
-          "type": "varchar(16)",
-          "description": "McpServer / McpTool"
-        },
-        {
-          "name": "data_id",
-          "type": "varchar(160)",
-          "description": "用户中心里的数据标识：服务名，或 服务名/工具名"
+          "name": "key_uuid",
+          "type": "uuid",
+          "description": "哪把 Key（API Key 的 mcp_api_key.uuid）"
         },
         {
           "name": "service_uuid",
           "type": "uuid",
-          "description": "所属服务（服务目录的 mcp_service.uuid）"
+          "description": "哪个服务（服务目录的 mcp_service.uuid）"
+        },
+        {
+          "name": "tool_name",
+          "type": "varchar(128)",
+          "description": "工具名；* 表示这个服务的全部工具，含以后新增的"
         },
         {
           "name": "created_at",
@@ -600,21 +585,21 @@
       ],
       "indexes": [
         {
-          "name": "uq_mcp_data_object_tenant_uuid_data_code_data_id",
+          "name": "uq_mcp_key_scope_key_uuid_service_uuid_tool_name",
           "columns": [
-            "tenant_uuid",
-            "data_code",
-            "data_id"
+            "key_uuid",
+            "service_uuid",
+            "tool_name"
           ],
           "unique": true,
-          "description": "数据标识在租户内唯一"
+          "description": "同一个工具只记一行；按 Key 查范围也走它"
         },
         {
-          "name": "ix_mcp_data_object_service_uuid",
+          "name": "ix_mcp_key_scope_service_uuid",
           "columns": [
             "service_uuid"
           ],
-          "description": "增删所有者时找这个服务登记过的全部对象"
+          "description": "看一个服务给了哪些 Key；工具删除时清理"
         }
       ]
     }

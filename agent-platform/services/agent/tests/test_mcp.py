@@ -119,7 +119,6 @@ async def test_read_only_annotation_reaches_approval(env: Any) -> None:
 
 
 async def test_identity_headers_reach_the_backend(env: Any) -> None:
-    *_, key = env
     run = uuid4()
     caller = CallContext(run_id=run, thread_id=uuid4(), user_id=UUID(TEST_USER))
     tools, _, sessions = await assemble([tool_id(SRV, "whoami")], call_ctx=caller)
@@ -127,7 +126,7 @@ async def test_identity_headers_reach_the_backend(env: Any) -> None:
         out = text_of(await call(tools, f"{SRV}__whoami"))
     finally:
         await sessions.aclose()
-    assert out == f"user={TEST_USER} run={run} auth={key['subject_uid']}"
+    assert out == f"user=None run={run} auth=None"
 
 
 async def _segment_context(

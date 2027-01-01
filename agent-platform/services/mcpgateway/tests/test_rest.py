@@ -5,7 +5,7 @@ from uuid import UUID
 
 import httpx
 import pytest
-from atlas_mcpgateway.access.usercenter import DATA_SERVER, DATA_TOOL
+from atlas_mcpgateway.access.usercenter import DATA_SERVER
 from atlas_tenancy import TenantScope
 from fake_upstreams import REST_KEY, FakeRest
 from gateway_testkit import (
@@ -101,11 +101,7 @@ async def test_create_refuses_unsupported_operation(
 
 
 async def test_private_service_needs_grant_and_tool_level_grant_filters(
-    app: Any,
-    client: httpx.AsyncClient,
-    perms: FakePermissions,
-    fake_rest: FakeRest,
-    upstream_base: str,
+    app: Any, client: httpx.AsyncClient, fake_rest: FakeRest, upstream_base: str
 ) -> None:
     assert (await _create(client, upstream_base)).status_code == 201
     key = await apply_user_key(client, ALICE)
@@ -117,8 +113,6 @@ async def test_private_service_needs_grant_and_tool_level_grant_filters(
 
     r = await grant(client, "crm", key["id"], "tools", ["get_customer", "search_customers"])
     assert r.status_code == 200, r.text
-    assert perms.readers(DATA_TOOL, "crm/get_customer") == {key["subject_uid"]}
-    assert perms.owners_of(DATA_TOOL, "crm/get_customer") == {ADMIN}
 
     audit = {"X-Uid": BOB, "X-Run-Id": "run-1", "X-Thread-Id": "thread-1", "X-Other": "x"}
     async with mcp_client(app, "crm", key["secret"], **audit) as c:
@@ -136,7 +130,7 @@ async def test_private_service_needs_grant_and_tool_level_grant_filters(
     method, path, _query, headers, _body = fake_rest.seen[-1]
     assert (method, path) == ("GET", "/customers/C 1")
     assert headers["x-api-key"] == REST_KEY
-    assert headers["x-auth-uid"] == key["subject_uid"]
+    assert headers["x-auth-uid"] == ALICE
     assert headers["x-uid"] == ALICE
     assert (headers["x-run-id"], headers["x-thread-id"]) == ("run-1", "thread-1")
     assert "authorization" not in headers

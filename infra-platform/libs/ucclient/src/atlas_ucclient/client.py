@@ -14,8 +14,10 @@ from .i18n import t
 from .models import (
     Accessible,
     AuthzSnapshot,
+    CreatedDigital,
     DeptInfo,
     DigitalEmployeeInfo,
+    DigitalGrants,
     Grant,
     GrantInfo,
     HolderInfo,
@@ -213,6 +215,27 @@ class UserCenterClient:
         action = "enable" if enabled else "disable"
         row: DigitalEmployeeInfo = await self._call("POST", f"/digital-employees/{uid}/{action}")
         return row
+
+    async def created_digital_employees(self) -> list[CreatedDigital]:
+        out: list[CreatedDigital] = []
+        while True:
+            params = {"size": BATCH_MAX} | ({"after": out[-1]["id"]} if out else {})
+            rows = await self._call("GET", "/digital-employees/created", params=params) or ()
+            out.extend(rows)
+            if len(rows) < BATCH_MAX:
+                return out
+
+    async def granted_to_digital_employees(self, uids: Collection[str]) -> dict[str, DigitalGrants]:
+        out: dict[str, DigitalGrants] = {}
+        for ids in _batches(dict.fromkeys(uids)):
+            out |= await self._call("POST", "/digital-employees/granted", json={"ids": ids})
+        return out
+
+    async def retire_digital_employee(self, uid: str | UUID) -> bool:
+        """注销一个本应用建的数字员工；已经没有了也算成功。False：Git 账号还没有关掉，稍后再来。"""
+        gone = {"retired": True}
+        body = await self._call("DELETE", f"/digital-employees/{uid}", missing=gone)
+        return bool(body["retired"])
 
     async def levels(
         self, data_code: str, data_ids: Collection[str], uid: str | UUID

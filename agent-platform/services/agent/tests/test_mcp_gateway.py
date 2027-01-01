@@ -4,15 +4,19 @@ import asyncio
 import dataclasses
 from types import SimpleNamespace
 from typing import Any, cast
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from atlas_agent.auth.backfill import bind_mcp_keys
+from atlas_agent.db.models import Agent
 from atlas_agent.db.session import get_sessionmaker
 from atlas_agent.executor.assembly import CapabilityAssembly
 from atlas_agent.executor.segment_data import Segment
 from atlas_agent.providers.mcp import McpToolset
 from atlas_agent.providers.mcp.cli import cli_mcp_servers
 from atlas_agent.providers.mcp.gateway import (
+    GatewayUnavailable,
     McpGatewayClient,
     agent_access,
     gateway_catalog,
@@ -28,6 +32,7 @@ from tests.gateway_env import (
     ALICE,
     GATEWAY,
     MCP_TOKEN,
+    ROBOT,
     FakeMcp,
     FakeMcpService,
     agent_key,
@@ -35,6 +40,7 @@ from tests.gateway_env import (
     assemble,
     call,
     ctx,
+    employee,
     grant,
     register,
     register_platform,
@@ -112,13 +118,12 @@ async def test_tool_level_grant_and_disabled_tool_are_skipped(env: Any) -> None:
     assert [d["reason"] for k, d in notices if k is EventType.MCP_TOOL_SKIPPED] == ["unavailable"]
 
 
-async def test_call_carries_key_subject(env: Any, upstream: FakeMcp) -> None:
-    _app, _perms, _c, key = env
+async def test_call_without_a_grant_names_nobody(env: Any, upstream: FakeMcp) -> None:
     tools, _, sessions = await assemble(["mcp:weather:get_weather"])
     try:
         for city in ("上海", "北京"):
             result = await call(tools, "weather__get_weather", city=city)
-            assert f"主体={key['subject_uid']} 使用者={ALICE}" in text_of(result)
+            assert "主体=None 使用者=None" in text_of(result)
     finally:
         await sessions.aclose()
     seen = upstream.services["weather"].calls()
@@ -205,7 +210,7 @@ async def test_timeout_of_side_effect_tool_says_result_unknown(env: Any) -> None
 async def test_acp_gets_gateway_address_and_agent_key(env: Any) -> None:
     _app, _perms, _c, _key = env
     catalog = await gateway_catalog(GATEWAY, ttl_s=0, redis=None)
-    access = await agent_access(GATEWAY, AGENT, name="x", owner=ALICE, ttl_s=0)
+    access = await agent_access(GATEWAY, AGENT, name="x", holder=employee, ttl_s=0)
     servers, notices = await cli_mcp_servers(
         ["mcp:weather:get_weather", "mcp:ticket:create_ticket"],
         catalog,
@@ -325,14 +330,14 @@ async def test_editor_lists_only_tools_the_agent_key_can_use(env: Any) -> None:
     await grant(c, "ticket", key, "tools", ["create_ticket"])
     settings = get_settings().model_copy(update={"mcp_gateway_url": GATEWAY})
     service = EditorOptions(None, None, settings)  # type: ignore[arg-type]
-    listed = await service.list_tools(mcp_agent=McpAgent(AGENT, "测试智能体", ALICE))
+    listed = await service.list_tools(mcp_agent=McpAgent(AGENT, "测试智能体"))
     mcp = {t.name: t.available for t in listed.data if t.kind == "mcp"}
     assert mcp == {"mcp:weather:get_weather": True, "mcp:ticket:create_ticket": True}
     assert listed.mcp_subject is not None
-    assert str(listed.mcp_subject.uid) == key["subject_uid"]
+    assert str(listed.mcp_subject.key_id) == key["id"]
     assert listed.mcp_subject.key_status == "active"
 
-    unsaved = await service.list_tools(mcp_agent=McpAgent(None, "", ALICE))
+    unsaved = await service.list_tools(mcp_agent=McpAgent(None, ""))
     assert [t.name for t in unsaved.data if t.kind == "mcp"] == ["mcp:weather:get_weather"]
     assert unsaved.mcp_subject is not None and unsaved.mcp_subject.hidden_servers == 1
 
@@ -362,8 +367,6 @@ async def test_saving_new_mcp_tool_requires_grant(env: Any) -> None:
 
 
 async def test_metadata_is_cached_per_tenant(monkeypatch: pytest.MonkeyPatch) -> None:
-    from uuid import uuid4
-
     from atlas_tenancy import TenantScope
 
     asked: list[str] = []
@@ -387,3 +390,87 @@ async def test_metadata_is_cached_per_tenant(monkeypatch: pytest.MonkeyPatch) ->
         reset_gateway_cache()
     assert names == [f"svc-{a[:8]}", f"svc-{b[:8]}", f"svc-{a[:8]}"]
     assert asked == [a, b]
+
+
+async def _key_of(c: httpx.AsyncClient, agent: UUID) -> dict[str, Any] | None:
+    rows = (await c.get("/api/v1/keys", headers=as_user(ADMIN))).json()["data"]
+    return next((k for k in rows if k["client_code"] == str(agent)), None)
+
+
+async def test_a_missing_key_is_requested_for_the_digital_employee(env: Any) -> None:
+    _app, _perms, c, _key = env
+    agent = uuid4()
+
+    async def nobody(_agent_id: UUID | str) -> UUID | None:
+        return None
+
+    with pytest.raises(GatewayUnavailable, match="还没有数字员工"):
+        await agent_access(GATEWAY, agent, name="新智能体", holder=nobody, ttl_s=0)
+    assert await _key_of(c, agent) is None
+
+    access = await agent_access(GATEWAY, agent, name="新智能体", holder=employee, ttl_s=0)
+    made = await _key_of(c, agent)
+    assert made is not None and access.key is not None
+    assert (made["id"], made["holder_uid"]) == (access.key_id, ROBOT)
+
+    again = await agent_access(GATEWAY, agent, name="新智能体", holder=nobody, ttl_s=0)
+    assert again.key_id == access.key_id
+
+
+async def test_a_disabled_employee_stops_every_service_for_the_run(env: Any) -> None:
+    _app, perms, c, key = env
+    await grant(c, "ticket", key, "all")
+    tools, _, sessions = await assemble(["mcp:weather:get_weather", "mcp:ticket:create_ticket"])
+    perms.accounts[ROBOT]["status"] = "disabled"
+    try:
+        result = await call(tools, "weather__get_weather", city="上海")
+        said = text_of(result)
+        assert result.status == "error" and "账号" in said and "企业管理员" in said
+        asked = perms.holder_checks
+        assert text_of(await call(tools, "ticket__create_ticket", title="报修")) == said
+        assert perms.holder_checks == asked
+    finally:
+        await sessions.aclose()
+
+
+async def test_old_agent_keys_are_bound_to_their_digital_employees(env: Any) -> None:
+    from atlas_mcpgateway.db.models import ApiKey
+    from atlas_mcpgateway.db.session import get_sessionmaker as gateway_sessions
+    from sqlalchemy import update
+
+    _app, _perms, c, _key = env
+    someone = uuid4()
+
+    def agent(name: str, worker: UUID | None, status: str = "enabled") -> Agent:
+        return Agent(
+            agent_uuid=uuid4(),
+            slug=f"{name}-{uuid4().hex[:8]}",
+            name=name,
+            status=status,
+            created_by_uuid=ALICE,
+            digital_employee_uid=worker,
+        )
+
+    old, taken, keyless = (agent(n, uuid4()) for n in ("old", "taken", "keyless"))
+    faceless, archived = agent("faceless", None), agent("archived", None, "archived")
+    async with get_sessionmaker()() as session:
+        session.add_all([old, taken, keyless, faceless, archived])
+        await session.commit()
+    for a in (old, taken):
+        await agent_key(c, a.agent_uuid)
+    async with gateway_sessions()() as session:
+        for a, holder in ((old, None), (taken, someone)):
+            await session.execute(
+                update(ApiKey)
+                .where(ApiKey.client_code == str(a.agent_uuid))
+                .values(client_uid=holder)
+            )
+        await session.commit()
+
+    done = await bind_mcp_keys(GATEWAY)
+    assert (done.bound_to_other, done.failed_companies) == ([taken.slug], 0)
+    assert faceless.slug in done.without_employee and archived.slug not in done.without_employee
+    bound = [await _key_of(c, a.agent_uuid) for a in (old, taken, keyless)]
+    assert bound[0] is not None and bound[0]["holder_uid"] == str(old.digital_employee_uid)
+    assert bound[1] is not None and bound[1]["holder_uid"] == str(someone)
+    assert bound[2] is None

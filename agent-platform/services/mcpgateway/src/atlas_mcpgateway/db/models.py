@@ -25,11 +25,14 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
     text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.schema import SchemaItem
 
+from ..errors import Conflict
+from ..i18n import t
 from ..keys.owner import KeyOwner
 from ..keys.secret import KeySecret
 from ..upstream.credentials import UpstreamCredential
@@ -49,6 +52,7 @@ type ToolStatus = Literal["active", "disabled"]
 type KeyType = Literal["user", "client"]
 DATA_SERVER = "McpServer"
 DATA_TOOL = "McpTool"
+ALL_TOOLS = "*"
 
 
 class KeyStatus(StrEnum):
@@ -184,7 +188,11 @@ class ApiKey(TenantOwned, _Row, Base):
     client_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
     client_code: Mapped[str | None] = mapped_column(String(128), nullable=True)
     name: Mapped[str] = mapped_column(String(200), default="", nullable=False)
-    subject_uid: Mapped[UUID] = mapped_column(UUIDType, unique=True, nullable=False)
+    client_uid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
+    moved: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
+    subject_uid: Mapped[UUID | None] = mapped_column(UUIDType, unique=True, nullable=True)
     secret_digest: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     secret_tail: Mapped[str] = mapped_column(String(8), default="", nullable=False)
     secret_kms: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -202,7 +210,18 @@ class ApiKey(TenantOwned, _Row, Base):
             client_type=owner.client_type,
             client_code=owner.client_code,
             name=name[:200],
+            moved=True,
         )
+
+    @property
+    def holder(self) -> UUID | None:
+        return self.user_uuid if self.key_type == "user" else self.client_uid
+
+    def bind(self, holder: UUID) -> None:
+        if self.holder is None:
+            self.client_uid = holder
+        elif self.holder != holder:
+            raise Conflict(t("key.boundToOther"))
 
     @property
     def owner(self) -> KeyOwner:
@@ -247,6 +266,16 @@ class ApiKey(TenantOwned, _Row, Base):
             postgresql_where=text("key_type = 'client'"),
         ),
     )
+
+
+class McpKeyScope(TenantOwned, _Row, Base):
+    __tablename__ = "mcp_key_scope"
+
+    key_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    service_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False, index=True)
+    tool_name: Mapped[str] = mapped_column(String(128), nullable=False)
+
+    __table_args__ = (UniqueConstraint("key_uuid", "service_uuid", "tool_name"),)
 
 
 class McpDataObject(TenantOwned, _Row, Base):

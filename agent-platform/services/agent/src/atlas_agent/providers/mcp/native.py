@@ -163,6 +163,12 @@ class FailurePolicy:
                     f" MCP 管理员。{_NO_RETRY}",
                     remember="server",
                 )
+            case "holder_inactive":
+                return Failure(
+                    f"MCP 网关不让{self.subject}调用工具（{detail}），请告知用户联系企业管理员。"
+                    f"{_NO_RETRY}",
+                    remember="run",
+                )
             case "service_disabled" | "service_not_found":
                 return Failure(
                     f"MCP 服务 {self.server} 不存在或已被停用，请告知用户联系 MCP 管理员。"

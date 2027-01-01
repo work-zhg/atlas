@@ -27,7 +27,7 @@ class GatewaySettings(ServiceSettings):
     #: 运营接口（/ops/v1）的签名密钥，和运营中心里登记本服务时的一致。空 = 没启用（一律 403）
     ops_api_key: SecretStr | None = None
     #: 验 Atlas 签发的身份凭据（X-Identity-Grant）用的密钥，和 Atlas 的 MCP_IDENTITY_GRANT_SECRET
-    #: 一致。空 = 不认身份凭据：带了的一律拒绝（grant_invalid），没带的照旧按 Key 的主体
+    #: 一致。空 = 不认身份凭据：带了的一律拒绝（grant_invalid）；没带的不告诉上游是谁在调用
     identity_grant_secret: SecretStr | None = None
     #: OTel Collector 的地址（OTLP/HTTP，如 http://host:4318）；空 = 不导出 Trace
     otel_endpoint: str | None = None

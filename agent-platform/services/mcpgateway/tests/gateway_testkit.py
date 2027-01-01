@@ -12,7 +12,7 @@ from atlas_mcpgateway.access.usercenter import (
     DATA_TOOL,
     AclEntry,
     NewObject,
-    key_access_from,
+    tools_by_service,
 )
 from atlas_mcpgateway.errors import (
     Conflict,
@@ -21,12 +21,13 @@ from atlas_mcpgateway.errors import (
     Unauthorized,
     Unavailable,
 )
-from atlas_ucclient import AuthzSnapshot
+from atlas_ucclient import AuthzSnapshot, CreatedDigital, DigitalGrants, HeldData, UserInfo
 
 ADMIN = "00000000-0000-7000-8000-00000000000a"
 ALICE = "00000000-0000-7000-8000-0000000000a1"
 BOB = "00000000-0000-7000-8000-0000000000b0"
 CAROL = "00000000-0000-7000-8000-0000000000c0"
+ROBOT = "00000000-0000-7000-8000-0000000000d0"
 
 
 TEST_TENANT = "00000000-0000-0000-0000-00000000000a"
@@ -71,7 +72,7 @@ class FakePermissions:
     def __init__(self) -> None:
         self.objects: dict[tuple[str, str], list[_Row]] = {}
         self.type_owners: dict[str, set[str]] = {DATA_SERVER: {ADMIN}, DATA_TOOL: {ADMIN}}
-        self.users: dict[str, dict[str, Any]] = {
+        self.accounts: dict[str, dict[str, Any]] = {
             ADMIN: {
                 "id": ADMIN,
                 "name": "管理员",
@@ -100,8 +101,19 @@ class FakePermissions:
                 "user_type": "human",
                 "status": "active",
             },
+            ROBOT: {
+                "id": ROBOT,
+                "name": "小报",
+                "account": "dw-000001",
+                "user_type": "digital",
+                "status": "active",
+            },
         }
-        self.subjects: dict[str, str] = {}
+        self.stand_in_rows: dict[str, CreatedDigital] = {}
+        self.elsewhere: dict[str, list[HeldData]] = {}
+        self.git_open: set[str] = set()
+        self.companies_off: set[str] = set()
+        self.holder_checks = 0
         self.down = False
         self.calls = 0
         self._ids = itertools.count(1)
@@ -112,7 +124,7 @@ class FakePermissions:
             raise Unavailable("用户中心暂不可用", code="AUTHZ_UNAVAILABLE")
 
     def _active(self, uid: str) -> bool:
-        return self.users.get(uid, {}).get("status") == "active"
+        return self.accounts.get(uid, {}).get("status") == "active"
 
     def _owner(self, code: str, data_id: str, user: str) -> bool:
         if user in self.type_owners.get(code, set()):
@@ -133,8 +145,10 @@ class FakePermissions:
     async def key_access(self, subjects: Collection[str]) -> dict[str, KeyAccess]:
         self._check()
         return {
-            s: key_access_from(
-                self._ids_with(DATA_SERVER, s, "READ"), self._ids_with(DATA_TOOL, s, "READ")
+            s: KeyAccess.of(
+                tools_by_service(
+                    self._ids_with(DATA_SERVER, s, "READ"), self._ids_with(DATA_TOOL, s, "READ")
+                )
             )
             for s in subjects
             if self._active(s)
@@ -144,15 +158,20 @@ class FakePermissions:
         home = USERS_ELSEWHERE.get(uid)
         if home is not None and home != str(tenant):
             raise Unauthorized("请先登录")
+        if self.down:
+            raise Unavailable("用户中心暂不可用", code="AUTHZ_UNAVAILABLE")
+        self.holder_checks += uid != ADMIN
+        if not self._active(uid):
+            raise Unauthorized("账号已停用")
         return AuthzSnapshot(
             uid,
             tenant=tenant,
-            can_access=True,
+            can_access=str(tenant) not in self.companies_off,
             operations=frozenset({"mcp:manage"} if uid == ADMIN else ()),
         )
 
     async def user_by_account(self, account: str) -> dict[str, Any] | None:
-        return next((u for u in self.users.values() if u["account"] == account), None)
+        return next((u for u in self.accounts.values() if u["account"] == account), None)
 
     async def owned(self, user: str) -> tuple[frozenset[str], bool]:
         self._check()
@@ -188,7 +207,11 @@ class FakePermissions:
         return {
             i: [
                 AclEntry(
-                    r.id, r.level, "USER", r.subject, self.users.get(r.subject, {}).get("name", "")
+                    r.id,
+                    r.level,
+                    "USER",
+                    r.subject,
+                    self.accounts.get(r.subject, {}).get("name", ""),
                 )
                 for r in self.objects.get((data_code, i), [])
             ]
@@ -239,33 +262,77 @@ class FakePermissions:
 
     async def user(self, uid: str) -> dict[str, Any] | None:
         self._check()
-        return self.users.get(uid)
+        return self.accounts.get(uid)
 
     async def search_users(self, q: str) -> list[dict[str, Any]]:
         self._check()
-        return [u for u in self.users.values() if u["user_type"] == "human" and q in u["name"]]
+        return [u for u in self.accounts.values() if u["user_type"] == "human" and q in u["name"]]
 
-    async def create_subject(self, *, ref: str, name: str, owner: str) -> str:
+    async def users(self, uids: Collection[str]) -> dict[str, UserInfo]:
         self._check()
-        if ref in self.subjects:
-            return self.subjects[ref]
-        if not self._active(owner) or self.users[owner]["user_type"] != "human":
-            raise Invalid("负责人必须是未停用的人", code="OWNER_NOT_HUMAN")
-        uid = f"00000000-0000-7000-9000-{len(self.subjects) + 1:012d}"
-        self.subjects[ref] = uid
-        self.users[uid] = {
+        return {u: self.accounts[u] for u in uids if u in self.accounts}  # type: ignore[misc]
+
+    def add_stand_in(self, name: str, tenant: str = TEST_TENANT) -> str:
+        uid = f"00000000-0000-7000-9000-{len(self.stand_in_rows) + 1:012d}"
+        self.stand_in_rows[uid] = {
             "id": uid,
-            "name": name[:32],
+            "tenant_id": tenant,
+            "external_ref": f"key:{name}",
+            "name": f"MCP · {name}",
+            "status": "active",
+        }
+        self.accounts[uid] = {
+            "id": uid,
+            "name": f"MCP · {name}",
             "account": f"dw-{uid[-6:]}",
             "user_type": "digital",
             "status": "active",
         }
         return uid
 
-    async def set_subject_active(self, uid: str, active: bool) -> None:
+    def give(self, code: str, data_id: str, subject: str) -> None:
+        rows = self.objects.setdefault(
+            (code, data_id), [_Row(str(next(self._ids)), "OWNER", ADMIN)]
+        )
+        rows.append(_Row(str(next(self._ids)), "READ", subject))
+
+    async def stand_ins(self) -> list[CreatedDigital]:
         self._check()
-        if uid in self.users:
-            self.users[uid]["status"] = "active" if active else "disabled"
+        return list(self.stand_in_rows.values())
+
+    async def stand_in_grants(self, uids: Collection[str]) -> dict[str, DigitalGrants]:
+        self._check()
+        return {
+            uid: {
+                "data": [
+                    *(
+                        HeldData(
+                            app="mcp-gateway",
+                            data_code=code,
+                            data_id=data_id,
+                            data_name=None,
+                            permission="READ",
+                        )
+                        for (code, data_id), rows in self.objects.items()
+                        if any(r.subject == uid for r in rows)
+                    ),
+                    *self.elsewhere.get(uid, []),
+                ],
+                "roles": [],
+            }
+            for uid in uids
+            if uid in self.stand_in_rows
+        }
+
+    async def retire_stand_in(self, uid: str) -> bool:
+        self._check()
+        if uid in self.git_open:
+            self.stand_in_rows[uid]["status"] = "disabled"
+            return False
+        del self.stand_in_rows[uid], self.accounts[uid]
+        for data, rows in self.objects.items():
+            self.objects[data] = [r for r in rows if r.subject != uid]
+        return True
 
     def readers(self, code: str, data_id: str) -> set[str]:
         return {r.subject for r in self.objects.get((code, data_id), []) if r.level == "READ"}
@@ -281,7 +348,7 @@ async def apply_user_key(client: Any, uid: str) -> dict[str, Any]:
 
 
 async def agent_key(
-    client: Any, code: str, *, owner: str = ALICE, name: str = ""
+    client: Any, code: str, *, holder: str = ROBOT, name: str = ""
 ) -> dict[str, Any]:
     r = await client.post(
         "/internal/client-keys",
@@ -289,17 +356,12 @@ async def agent_key(
             "client_type": "Agent",
             "client_code": code,
             "name": name or code,
-            "owner_uid": owner,
+            "holder_uid": holder,
         },
         headers=ATLAS,
     )
     assert r.status_code == 200, r.text
     return dict(r.json())
-
-
-async def key_id_of(client: Any, subject_uid: str) -> str:
-    keys = (await client.get("/api/v1/keys", headers=as_user(ADMIN))).json()["data"]
-    return str(next(k["id"] for k in keys if k["subject_uid"] == subject_uid))
 
 
 async def grant(

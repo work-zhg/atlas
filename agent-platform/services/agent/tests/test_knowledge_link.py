@@ -399,7 +399,7 @@ async def test_cli_reaches_knowledge_through_the_gateway_with_an_identity_grant(
         return Resolution(TurnKnowledge((HR, FIN)))
 
     async def access(*_a: Any, **_k: Any) -> AgentAccess:
-        return AgentAccess(subject="key-subject", key="agent-key")
+        return AgentAccess(key_id="key-id", key="agent-key")
 
     monkeypatch.setattr(caps_mod.KnowledgeService, "resolve", resolved)
     monkeypatch.setattr(caps_mod, "mcp_agent_access", access)

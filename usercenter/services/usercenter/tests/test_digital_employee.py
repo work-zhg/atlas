@@ -1,13 +1,19 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
+from atlas_usercenter.db.models import GitAccount, User
+from atlas_usercenter.db.session import get_sessionmaker
+from atlas_usercenter.kernel.tenancy import platform_scope
+from sqlalchemy import select, update
 from uc_testkit import (
     Client,
     OpsClient,
     admin_client,
     make_app,
     make_dept,
+    make_tenant,
     make_user,
     role_id,
     root_id,
@@ -312,4 +318,172 @@ async def test_not_counted_in_quota() -> None:
     assert r.json()["code"] == "TENANT_QUOTA_EXCEEDED"
     assert (await ops.get(f"/ops/v1/tenants/{tenant}")).json()["users"] == 2
     await ops.close()
+    await c.close()
+
+
+KEYS = {"X-Caller-App": "mcp-gateway"}
+
+
+async def _data_type(app_id: str, code: str) -> None:
+    ops = OpsClient()
+    r = await ops.post(f"/ops/v1/apps/{app_id}/data-types", {"code": code, "name": code})
+    assert r.status_code == 201, r.text
+    await ops.close()
+
+
+async def _share(
+    c: Client, app: dict[str, str], code: str, data_id: str, owner: str, reader: str
+) -> None:
+    r = await c.http.post(
+        "/open/v1/data-permissions/batch",
+        json={
+            "data_code": code,
+            "data_id": data_id,
+            "data_name": f"{data_id} 的名字",
+            "grants": [
+                {"permission": "OWNER", "subject_type": "USER", "subject_id": owner},
+                {"permission": "READ", "subject_type": "USER", "subject_id": reader},
+            ],
+        },
+        headers=app,
+    )
+    assert r.status_code == 201, r.text
+
+
+async def _stand_in(c: Client, ref: str, owner: str, **headers: str) -> dict[str, Any]:
+    r = await c.http.post(
+        "/open/v1/digital-employees",
+        json={"external_ref": ref, "name": f"MCP Key · {ref}", "owner_id": owner},
+        headers={**KEYS, **headers},
+    )
+    assert r.status_code == 201, r.text
+    return dict(r.json())
+
+
+async def _git(uid: str, status: str | None) -> None:
+    async with get_sessionmaker()() as session:
+        with platform_scope(session):
+            user = (await session.scalars(select(User).where(User.uuid == UUID(uid)))).one()
+            session.add(GitAccount(user_uuid=user.uuid, tenant_uuid=user.tenant_uuid))
+            await session.flush()
+            await session.execute(
+                update(GitAccount).where(GitAccount.user_uuid == user.uuid).values(status=status)
+            )
+            await session.commit()
+
+
+async def test_source_app_reads_what_its_digital_employees_hold_even_if_the_company_is_off() -> (
+    None
+):
+    c = await admin_client()
+    zhang, _ = await make_user(c, "zhang.ming", await root_id(c))
+    kb_app = await _app(c)
+    mcp_app = await _app(c, "MCP 网关", "mcp-gateway")
+    await _data_type(mcp_app, "McpServer")
+    await _data_type(kb_app, "AtlasKnowledgeBase")
+    agent = (await _create(c, "agent-1", zhang)).json()
+    key = await _stand_in(c, "key:1", zhang)
+    bare = await _stand_in(c, "key:2", zhang)
+    await _share(c, KEYS, "McpServer", "crm", zhang, key["id"])
+    await _share(c, H, "AtlasKnowledgeBase", "kb-1", zhang, key["id"])
+
+    ops = OpsClient()
+    other, boss = await make_tenant(ops, "nebula")
+    boss_id = (await boss.get("/api/v1/auth/me")).json()["user"]["id"]
+    elsewhere = await _stand_in(c, "key:3", boss_id, **{"X-Tenant-Id": other})
+    r = await ops.post(f"/ops/v1/tenants/{other}/block")
+    assert r.status_code == 200, r.text
+
+    url = "/open/v1/digital-employees/created"
+    rows = (await c.http.get(url, headers=KEYS)).json()
+    assert {(r["id"], r["tenant_id"] == other) for r in rows} == {
+        (key["id"], False),
+        (bare["id"], False),
+        (elsewhere["id"], True),
+    }
+    first = (await c.http.get(url, params={"size": 2}, headers=KEYS)).json()
+    rest = (
+        await c.http.get(url, params={"size": 2, "after": first[-1]["id"]}, headers=KEYS)
+    ).json()
+    assert [r["id"] for r in first + rest] == [r["id"] for r in rows]
+
+    r = await c.http.post(
+        "/open/v1/digital-employees/granted",
+        json={"ids": [key["id"], bare["id"], elsewhere["id"], agent["id"], zhang]},
+        headers=KEYS,
+    )
+    held = r.json()
+    assert set(held) == {key["id"], bare["id"], elsewhere["id"]}
+    assert held[bare["id"]] == held[elsewhere["id"]] == {"data": [], "roles": []}
+    assert [
+        (d["app"], d["data_code"], d["data_id"], d["permission"]) for d in held[key["id"]]["data"]
+    ] == [
+        ("atlas", "AtlasKnowledgeBase", "kb-1", "READ"),
+        ("mcp-gateway", "McpServer", "crm", "READ"),
+    ]
+    await ops.close()
+    await boss.close()
+    await c.close()
+
+
+async def test_retiring_removes_the_digital_employee_and_everything_it_was_granted() -> None:
+    c = await admin_client()
+    zhang, _ = await make_user(c, "zhang.ming", await root_id(c))
+    await _app(c)
+    mcp_app = await _app(c, "MCP 网关", "mcp-gateway")
+    await _data_type(mcp_app, "McpServer")
+    key = await _stand_in(c, "key:1", zhang)
+    await _share(c, KEYS, "McpServer", "crm", zhang, key["id"])
+    url = f"/open/v1/digital-employees/{key['id']}"
+
+    r = await c.http.delete(url, headers=H)
+    assert r.status_code == 404 and r.json()["code"] == "DIGITAL_EMPLOYEE_NOT_FOUND"
+    assert (
+        await c.http.delete(f"/open/v1/digital-employees/{zhang}", headers=KEYS)
+    ).status_code == 404
+
+    assert (await c.http.delete(url, headers=KEYS)).json() == {"retired": True}
+    assert (await c.http.get(f"/open/v1/users/{key['id']}", headers=KEYS)).status_code == 404
+    acl = await c.http.get(
+        "/open/v1/data-permissions/acl",
+        params={"data_code": "McpServer", "data_id": "crm"},
+        headers=KEYS,
+    )
+    assert [(a["permission"], a["subject"]["id"]) for a in acl.json()] == [("OWNER", zhang)]
+    assert (await c.http.get("/open/v1/digital-employees/created", headers=KEYS)).json() == []
+    await c.close()
+
+
+async def test_retiring_waits_until_the_git_account_is_closed() -> None:
+    c = await admin_client()
+    zhang, _ = await make_user(c, "zhang.ming", await root_id(c))
+    await _app(c, "MCP 网关", "mcp-gateway")
+    key = await _stand_in(c, "key:1", zhang)
+    url = f"/open/v1/digital-employees/{key['id']}"
+    await _git(key["id"], "active")
+
+    assert (await c.http.delete(url, headers=KEYS)).json() == {"retired": False}
+    [row] = (await c.http.get("/open/v1/digital-employees/created", headers=KEYS)).json()
+    assert row["status"] == "disabled"
+
+    async with get_sessionmaker()() as session:
+        with platform_scope(session):
+            await session.execute(update(GitAccount).values(status="disabled"))
+            await session.commit()
+    assert (await c.http.delete(url, headers=KEYS)).json() == {"retired": True}
+    await c.close()
+
+
+async def test_the_last_owner_of_some_data_cannot_be_retired() -> None:
+    c = await admin_client()
+    zhang, _ = await make_user(c, "zhang.ming", await root_id(c))
+    mcp_app = await _app(c, "MCP 网关", "mcp-gateway")
+    await _data_type(mcp_app, "McpServer")
+    key = await _stand_in(c, "key:1", zhang)
+    await _share(c, KEYS, "McpServer", "crm", key["id"], zhang)
+    url = f"/open/v1/digital-employees/{key['id']}"
+
+    r = await c.http.delete(url, headers=KEYS)
+    assert r.status_code == 409 and r.json()["code"] == "LAST_DATA_OWNER"
+    assert (await c.http.get(f"/open/v1/users/{key['id']}", headers=KEYS)).status_code == 200
     await c.close()

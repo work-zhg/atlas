@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：MCP 网关 - 刷新 MCP 代理的定义",
-  "description": "参与者按组件图拆。维护任务定期重新拉 MCP 代理的工具定义：多副本按租约分着拉，上游删掉的工具让授权清掉用户中心里的对象。管理端「立即刷新」从 refresh 开始，10 秒内只能一次",
+  "description": "参与者按组件图拆。维护任务定期重新拉 MCP 代理的工具定义：多副本按租约分着拉，上游删掉的工具从所有 Key 的范围里去掉。管理端「立即刷新」从 refresh 开始，10 秒内只能一次",
   "boundaries": [
     {
       "id": "gwsys",
@@ -86,12 +86,6 @@
       "technology": "PostgreSQL 16",
       "shape": "database",
       "in": "gwsys"
-    },
-    {
-      "id": "usercenter",
-      "kind": "system",
-      "name": "用户中心",
-      "color": "#bf101d"
     },
     {
       "id": "upstream_sys",
@@ -172,20 +166,11 @@
     {
       "from": "access",
       "to": "db",
-      "description": "这些工具登记过 McpTool 没有",
-      "technology": "SQL/TCP"
-    },
-    {
-      "from": "access",
-      "to": "usercenter",
-      "description": "删掉 McpTool 对象和它的授权",
-      "technology": "JSON/HTTP（DELETE /open/v1/data-permissions?data_code=McpTool&data_id=…）"
-    },
-    {
-      "from": "access",
-      "to": "db",
-      "description": "删掉登记记录",
-      "technology": "SQL/TCP"
+      "description": "从范围里去掉这些工具",
+      "technology": "SQL/TCP",
+      "details": {
+        "note": "先占住服务这一行，和正在改授权的排队。只删点名授了这个工具的行；授了全部工具的不受影响。同名的工具以后再出现，要重新授权。"
+      }
     },
     {
       "from": "catalog",

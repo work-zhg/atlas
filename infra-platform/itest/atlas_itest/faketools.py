@@ -141,7 +141,9 @@ class Handler(BaseHTTPRequestHandler):
                 time.sleep(int(found.group(1) or 0) / 1000)
             return self._rpc(body)
         if found := re.fullmatch(r"/orders/([^/]+)", url.path):
-            return self._reply(200, {"id": found.group(1), "status": "已发货", **query})
+            caller = self.headers.get("X-Auth-Uid", "")
+            order = {"id": found.group(1), "status": "已发货", "caller": caller, **query}
+            return self._reply(200, order)
         if url.path == "/orders":
             return self._reply(200, {"id": "O-2048", **(body or {})})
         return self._reply(404, {"error": "没有这个地址"})

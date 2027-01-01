@@ -134,7 +134,6 @@ class McpEndpoint:
                     caller = await self.invocation.admit(
                         service,
                         _bearer(request.headers),
-                        user_uid=(request.headers.get("x-uid") or "").strip() or None,
                         grant=(request.headers.get(GRANT_HEADER) or "").strip() or None,
                         audit={
                             name: value

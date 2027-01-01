@@ -36,19 +36,19 @@
   title: 需要授权的服务
   p: P0
   kind: 反向
-  goal: 没授权看不到也调不通，收回后马上失效
+  goal: 没授权看不到也调不通，授权、收回都马上生效
   who: 甲管理员授权给甲成员一
   given: 一个谁能用选「需授权」的服务，甲成员一有自己的 Key
   steps:
     - 甲成员一打开 MCP 页面: 看不到这个服务
     - 甲管理员给甲成员一的 Key 授权查询工具: 授权列表里出现他
-    - 甲成员一刷新: 能看到服务，只有查询能调，下单不能
-    - 甲管理员点「收回」: 甲成员一又看不到了
+    - 甲成员一紧接着刷新: 能看到服务，只有查询能调，下单不能
+    - 甲管理员点「收回」: 甲成员一紧接着就调不通，也看不到了
   api:
     - POST /mcp/api/v1/services/{name}/tools/{tool}/call: 甲成员一授权前、收回后都被拒绝
   data:
-    - usercenter.uc_data_acl 甲成员一对查询工具，授权期间: {行数: 1, source: 授权}
-    - usercenter.uc_data_acl 甲成员一对这个服务的全部工具，收回以后: {行数: 0}
+    - mcpgateway.mcp_key_scope 甲成员一的 Key 对这个服务，授权期间: {行数: 1, tool_name: query}
+    - mcpgateway.mcp_key_scope 甲成员一的 Key 对这个服务，收回以后: {行数: 0}
 - id: MCP-P04
   title: 外部工具报错或连不上
   p: P1
@@ -94,4 +94,22 @@
   upstream: 停用期间假服务没有收到请求
   data:
     - mcpgateway.mcp_service 这个服务，停用期间: {status: disabled}
+    - agent.run 两轮: {status: succeeded}
+- id: MCP-P07
+  title: 停用智能体的数字员工
+  p: P1
+  kind: 正向
+  goal: Key 跟着绑定的数字员工失效，启用后恢复；一个智能体只有一个数字员工
+  who: 甲管理员停用，甲成员一对话
+  given: 智能体选了一个公开服务的查询工具，它的 Key 是新建时自动申请的
+  model: 调用查询工具；然后回答「完成」
+  steps:
+    - 甲管理员在用户中心的「数字员工」里搜这个智能体: 只有一行
+    - 点「停用」并确认，再看「智能体 Key」: 30 秒以后这把 Key 标着「绑定账号已停用」
+    - 甲成员一发一条消息: 查询工具用不了；这一轮不中断
+    - 甲管理员点「启用」，甲成员一再试: 能调通
+  upstream: 停用期间假服务没有收到请求
+  data:
+    - mcpgateway.mcp_api_key 这个智能体的: {行数: 1, status: active, client_uid: 它的数字员工}
+    - usercenter.uc_user 名字里有这个智能体的: {行数: 1, user_type: digital}
     - agent.run 两轮: {status: succeeded}

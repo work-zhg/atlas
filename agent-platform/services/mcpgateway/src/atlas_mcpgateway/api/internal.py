@@ -15,6 +15,8 @@ from ..keys.service import ApiKeys
 from ..settings import get_settings
 from .deps import AuthzDep, CatalogDep, KeysDep, PolicyDep, SessionDep, verified_tenant
 from .schemas import (
+    ClientHoldersIn,
+    ClientHoldersOut,
     InternalClientKeyIn,
     InternalClientKeyOut,
     MetadataOut,
@@ -52,14 +54,13 @@ async def _view(
         client_type=str(key.client_type),
         client_code=str(key.client_code),
         name=key.name,
-        key_uid=key.subject_uid,
+        key_uid=key.uuid,
         status=KeyStatus(key.status),
     )
     if out.status is not KeyStatus.ACTIVE:
         return out
-    subject = str(key.subject_uid)
-    use_outbound({"X-Uid": subject, "X-Auth-Uid": subject})
-    granted = await authz.access_of(subject)
+    use_outbound(None)
+    granted = (await authz.accesses([key]))[key.uuid]
     servers: list[UsableServiceOut] = []
     enabled = [s for s in await catalog.list() if s.status == "enabled"]
     all_tools = await catalog.tools_of(enabled)
@@ -95,14 +96,11 @@ async def create_client_key(
     caller: CallerApp = "",
 ) -> InternalClientKeyOut:
     policy.require(body.client_type, caller)
-    found = await keys.client_key(body.client_type, body.client_code)
-    if found is None and body.owner_uid is None:
-        raise Invalid(t("key.ownerRequired"))
     key, _ = await keys.ensure_client(
         client_type=body.client_type,
         client_code=body.client_code,
         name=body.name.strip(),
-        owner=str(body.owner_uid),
+        holder=body.holder_uid,
         actor=f"app:{caller}",
     )
     await session.commit()
@@ -156,6 +154,26 @@ async def delete_client_key(
     await keys.delete(key, actor=f"app:{caller}")
     await session.commit()
     return {"deleted": True}
+
+
+@router.put("/client-keys/holders", response_model=ClientHoldersOut)
+async def bind_client_keys(
+    body: ClientHoldersIn,
+    keys: KeysDep,
+    policy: PolicyDep,
+    session: SessionDep,
+    caller: CallerApp = "",
+) -> ClientHoldersOut:
+    """给已有的 Key 补上绑定。只补空着的：已经绑了别人的不改，在 bound_to_other 里报回来；
+    还没有 Key 的在 without_key 里。"""
+    policy.require(body.client_type, caller)
+    done = await keys.bind_clients(body.client_type, body.holders, actor=f"app:{caller}")
+    await session.commit()
+    return ClientHoldersOut(
+        bound=done.bound,
+        without_key=list(done.without_key),
+        bound_to_other=list(done.bound_to_other),
+    )
 
 
 @router.put("/services/{name}", response_model=ProvisionOut)

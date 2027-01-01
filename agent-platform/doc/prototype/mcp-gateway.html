@@ -304,7 +304,7 @@ const P = (name, type, required, desc, extra = {}) => ({ name, type, required, d
 // API Key 两种：
 //   user   = 本人申请，一人一把（给 Claude Code、Cursor 等外部客户端用）
 //   client = 为智能体申请（client_type Agent，client_code = 智能体 id）：Atlas 新建智能体时调接口申请，管理员也可以在页面上补
-// uid = Key 在用户中心的主体标识。授权（数据权限）授给它；网关判权时以它作 X-Auth-Uid 调用户中心
+// uid = Key 绑定的用户中心身份：用户 Key 绑定本人，智能体 Key 绑定它的数字员工。能用什么记在网关的 mcp_key_scope，不看绑定的人自己有什么权限
 let keys = [
   { uuid: 'k-01', uid: '0194c1a2-7d10', type: 'user', user: 'zhang.ming', last4: '3f9a', status: 'active', created_at: '2026-10-21 10:12' },
   { uuid: 'k-02', uid: '0194c1b5-2e44', type: 'user', user: 'li.gong', last4: 'c07e', status: 'active', created_at: '2026-10-22 09:30' },
@@ -317,7 +317,7 @@ let keys = [
 ];
 
 // 服务。owners = 所有者（人，数据权限 McpServer = OWNER）：能给 Key 分配这个服务的权限
-// grants = 授给 API Key 的使用权限：scope all → 数据编码 McpServer（全部工具，含以后新增）；scope tools → 数据编码 McpTool（指定工具）
+// grants = 分配给 API Key 的范围，记在网关：scope all = 全部工具（含以后新增）；scope tools = 指定工具
 let servers = [
   {
     name: 'gitlab', display: 'GitLab', kind: 'mcp', visibility: 'private', status: 'enabled',
@@ -551,8 +551,8 @@ function confirmBox({ title, body, okText = '确定', danger = false, onOk }) {
 /* =====================================================================
  * 权限
  *   公开服务：任何有效的 API Key 都能用全部工具，不判权
- *   私有服务：看授给这把 Key 的数据权限——服务级（McpServer）= 全部工具，含以后新增；工具级（McpTool）= 指定工具
- *   网关判权：认出 Key → 以 Key 的 uid 作 X-Auth-Uid 调用户中心
+ *   私有服务：看这把 Key 在网关里的范围（mcp_key_scope）——服务级 = 全部工具，含以后新增；工具级 = 指定工具
+ *   网关判权：认出 Key → 看范围 → 问用户中心绑定的人还有没有效
  *   所有者（人）能给 Key 分配自己服务的权限；管理员有数据编码级「全部 MCP 服务 · 所有者」
  * ===================================================================== */
 const isOwner = (s, uid) => !!USERS[uid].admin || s.owners.includes(uid);
@@ -570,7 +570,7 @@ function keyVia(s, t, k) {
 const callable = (s, t) => s.status === 'enabled' && t.status === 'active';
 const usableTools = (s, k) => s.tools.filter(t => callable(s, t) && keyVia(s, t, k));
 const usableSummary = k => servers.map(s => ({ s, tools: usableTools(s, k) })).filter(x => x.tools.length);
-const dataRefs = (s, g) => g.scope === 'all' ? `McpServer ${s.name}` : g.tools.map(n => `McpTool ${s.name}/${n}`).join('、');
+const dataRefs = (s, g) => g.scope === 'all' ? `${s.name} 全部工具` : g.tools.map(n => `${s.name}/${n}`).join('、');
 function visibleServers() {
   if (isAdmin()) return servers;
   const k = keyOfUser(me);
@@ -695,7 +695,7 @@ function openServerEdit(s) {
         const v = $('input[name=se-vis]:checked', m).value;
         $('#se-vis-hint', m).innerHTML = v === s.visibility ? '' : v === 'public'
           ? '改成公开后，任何有效的 Key 都能用全部工具；现有授权保留但不起作用，改回私有时恢复。'
-          : `<span style="color:var(--danger)">改成私有后，没有授权的 Key 立即不能再用（各实例判权缓存最长 30 秒）。现在授权了 ${s.grants.length} 把 Key。</span>`;
+          : `<span style="color:var(--danger)">改成私有后，没有授权的 Key 立即不能再用。现在授权了 ${s.grants.length} 把 Key。</span>`;
       };
       $$('input[name=se-vis]', m).forEach(r => { r.onchange = hint; });
       $('#se-ok', m).onclick = () => {
@@ -867,7 +867,7 @@ function openTool(s, i) {
         if (err) { toast(err); return; }
         if (isNew) s.tools.push(n); else s.tools[i] = n;
         closeModal(); render();
-        toast(isNew ? `已添加工具 ${n.name}` : `已保存 ${n.name}`, `${isNew ? `用户中心：登记数据对象 McpTool ${s.name}/${n.name}；` : ''}各网关实例经配置变更通知立即生效，已连接的客户端收到 notifications/tools/list_changed`);
+        toast(isNew ? `已添加工具 ${n.name}` : `已保存 ${n.name}`, `各网关实例经配置变更通知立即生效，已连接的客户端收到 notifications/tools/list_changed`);
       };
       const del = $('#te-del', m);
       if (del) del.onclick = () => confirmBox({
@@ -878,7 +878,7 @@ function openTool(s, i) {
           s.grants.forEach(g => { g.tools = g.tools.filter(x => x !== t.name); });
           s.grants = s.grants.filter(g => g.scope !== 'tools' || g.tools.length);
           render();
-          toast(`已删除 ${s.name} · ${t.name}`, `用户中心：删除数据对象 McpTool ${s.name}/${t.name}（连同它的授权）`);
+          toast(`已删除 ${s.name} · ${t.name}`, `单独授给这个工具的权限一起删除`);
         },
       });
     },
@@ -955,7 +955,7 @@ function rejectionFor(s, t, args, k) {
   const err = (code, reason, message, extra = {}) => ({ code, message, data: { reason, forwarded: false, service: s.name, tool: t.name, ...extra } });
   if (s.status !== 'enabled') return err(-32041, 'service_disabled', `服务 ${s.name} 已停用`);
   if (t.status !== 'active') return err(-32046, 'tool_unknown', `服务 ${s.name} 没有可用的工具 ${t.name}`);
-  if (!keyVia(s, t, k)) return err(-32044, 'forbidden', `这把 Key 没有 ${s.name} · ${t.name} 的权限`, { key_uid: k.uid + '…' });
+  if (!keyVia(s, t, k)) return err(-32044, 'forbidden', `这把 Key 没有 ${s.name} · ${t.name} 的权限`, { key_id: k.uuid });
   for (const p of t.params.filter(x => !x.fixed)) {
     if (args[p.name] === undefined) { if (p.required) return err(-32602, 'invalid_params', `缺少必填参数 ${p.name}`); continue; }
     if (!typeOk(p.type, args[p.name])) return err(-32602, 'invalid_params', `参数 ${p.name} 应该是 ${p.type}`);
@@ -963,10 +963,11 @@ function rejectionFor(s, t, args, k) {
   if (trafficOf(s.name).breaker === 'open') return err(-32054, 'circuit_open', `服务 ${s.name} 熔断中，暂停调用`, { retry_after: 20 });
   return null;
 }
-// 发给上游的调用者身份：X-Auth-Uid = Key 的 uid（权限主体）；X-Uid = 使用者（用户 Key 是持有人，智能体 Key 是调用方带来的）
+// 发给上游的调用者身份：用户 Key 写绑定的本人；智能体 Key 写「替谁调用」凭据里的人，没带凭据就谁都不写
 const identityLines = (k, lower) => {
-  const user = k.type === 'user' ? USERS[k.user].uid + '…' : '<调用方带来的使用者 uid>';
-  return lower ? [`  x-auth-uid: ${k.uid}…`, `  x-uid: ${user}`] : [`X-Auth-Uid: ${k.uid}…`, `X-Uid: ${user}`];
+  const user = k.type === 'user' ? k.uid + '…' : '<凭据里的使用者 uid>';
+  const auth = k.type === 'user' ? k.uid + '…' : '<凭据里按谁判的 uid>';
+  return lower ? [`  x-auth-uid: ${auth}`, `  x-uid: ${user}`] : [`X-Auth-Uid: ${auth}`, `X-Uid: ${user}`];
 };
 function upstreamRequest(s, t, args, tp, k) {
   const c = s.cred;
@@ -1021,7 +1022,7 @@ function openTry(s, i) {
         const xs = ks.filter(k => k.type === tp);
         return xs.length ? `<optgroup label="${tp === 'user' ? '用户 Key' : '智能体 Key'}">${xs.map(k => `<option value="${k.uuid}">${esc(keyLabel(k))}</option>`).join('')}</optgroup>` : '';
       }).join('')}</select>
-        <div class="hint">和真实调用一样：认 Key → 以 Key 的 uid 作 X-Auth-Uid 调用户中心判权 → 流量治理 → 调上游。${t.effect !== 'read' ? '<b>这个工具有副作用，会真的改数据。</b>' : ''}</div></div>
+        <div class="hint">和真实调用一样：认 Key → 看它的范围 → 问绑定的人还有没有效 → 流量治理 → 调上游。${t.effect !== 'read' ? '<b>这个工具有副作用，会真的改数据。</b>' : ''}</div></div>
       <div class="field"><label>参数（JSON）</label><textarea id="tr-args" rows="5" class="mono">${esc(json(sampleArgs(t)))}</textarea></div>
       <div id="tr-out"></div>`,
     foot: '<button class="btn" data-close>关闭</button><button class="btn btn-primary" id="tr-go">调用</button>',
@@ -1058,21 +1059,21 @@ function runTry(s, t, m) {
 /* ---------- 授权：授给 API Key；所有者是人 ---------- */
 const scopeCell = g => g.scope === 'all' ? '全部工具 <span class="subnote">含以后新增</span>' : `<div class="pill-tools">${g.tools.map(n => `<span class="tag mono">${n}</span>`).join('')}</div>`;
 const ucLines = (s, k, g) => g.scope === 'all'
-  ? [`数据编码 <code>McpServer</code> · 数据 <code>${s.name}</code> → Key <code>${k.uid}…</code> · READ`]
-  : g.tools.map(n => `数据编码 <code>McpTool</code> · 数据 <code>${s.name}/${n}</code> → Key <code>${k.uid}…</code> · READ`);
+  ? [`<code>mcp_key_scope</code> · Key <code>${k.uuid}</code> → <code>${s.name}</code> · 全部工具`]
+  : g.tools.map(n => `<code>mcp_key_scope</code> · Key <code>${k.uuid}</code> → <code>${s.name}/${n}</code>`);
 
 function renderGrantsTab(s) {
   const body = $('#sd-body');
   const pub = s.visibility === 'public';
   body.innerHTML = `
     ${pub ? '<div class="callout callout-info mb12"><div><b>公开服务</b>：任何有效的 API Key 都能调用全部工具，不需要授权。改成私有后，授给 Key 的权限才起作用。</div></div>' : `
-    <div class="card mb16"><div class="card-h"><h3>授权的 API Key</h3><span class="small muted">用户中心数据权限，授给 Key 的 uid：服务级 = 全部工具（含以后新增的）；工具级 = 只能用指定的工具</span>
+    <div class="card mb16"><div class="card-h"><h3>授权的 API Key</h3><span class="small muted">记在网关：服务级 = 全部工具（含以后新增的）；工具级 = 只能用指定的工具</span>
       <div class="grow"></div><button class="btn btn-primary btn-sm" id="gr-add">＋ 授权 Key</button></div>
       <table class="table"><thead><tr><th>API Key</th><th>状态</th><th>范围</th><th></th></tr></thead><tbody>
       ${s.grants.map((g, i) => { const k = keyById(g.key); return `<tr><td>${keyCell(k)}</td><td>${keyStatusBadge(k)}</td><td>${scopeCell(g)}</td>
         <td class="nowrap"><button class="btn-link" data-ed="${i}">修改</button><button class="btn-link danger" data-rm="${i}">收回</button></td></tr>`; }).join('') || '<tr><td colspan="4"><div class="empty">还没有授权给任何 Key</div></td></tr>'}
       </tbody></table>
-      <div class="card-b small muted" style="border-top:1px solid var(--line-2)">网关判权时以 Key 的 uid 作 X-Auth-Uid 调用户中心，结果按 Key 缓存 30 秒：新授、收回的授权最长 30 秒生效。</div></div>`}
+      <div class="card-b small muted" style="border-top:1px solid var(--line-2)">授权和收回立即生效；新授给智能体的工具，它最长 30 秒后能用上。</div></div>`}
     <div class="card"><div class="card-h"><h3>所有者</h3><span class="small muted">能给 API Key 分配这个服务的权限；不能改连接和工具</span><div class="grow"></div><button class="btn btn-sm" id="ow-add">＋ 添加所有者</button></div>
       <table class="table"><thead><tr><th>用户</th><th></th><th></th></tr></thead><tbody>
       ${s.owners.map(u => `<tr><td>${userCell(u)}</td><td class="small muted">${u === s.created_by ? '登记人' : ''}</td><td class="nowrap" style="text-align:right"><button class="btn-link danger" data-ow="${u}">移除</button></td></tr>`).join('')}
@@ -1085,8 +1086,8 @@ function renderGrantsTab(s) {
     const g = s.grants[+b.dataset.rm], k = keyById(g.key);
     confirmBox({
       title: '收回授权', danger: true, okText: '收回',
-      body: `<p>收回「${esc(keyTitle(k))}」对「${esc(s.display)}」的权限？</p><p class="small muted">最长 30 秒后，带这把 Key 的调用开始被拒绝（forbidden）。</p>`,
-      onOk: () => { s.grants.splice(s.grants.indexOf(g), 1); render(); toast('已收回授权', `用户中心：删除 ${dataRefs(s, g)} → Key ${k.uid}…`); },
+      body: `<p>收回「${esc(keyTitle(k))}」对「${esc(s.display)}」的权限？</p><p class="small muted">带这把 Key 的调用会立即被拒绝（forbidden）。</p>`,
+      onOk: () => { s.grants.splice(s.grants.indexOf(g), 1); render(); toast('已收回授权', `网关：删除 ${dataRefs(s, g)} → ${keyTitle(k)}`); },
     });
   }; });
   $('#ow-add').onclick = () => {
@@ -1122,7 +1123,7 @@ function openKeyGrant({ s, idx = -1 }) {
     $('.modal-b', m).innerHTML = `
       <div class="field"><label>服务</label><div>${esc(s.display)} <span class="mono muted">${s.name}</span> ${visBadge(s)}</div></div>
       <div class="field"><label>API Key</label>${editing ? keyCell(k) : `<select id="kg-key">${['user', 'client'].map(tp => `<optgroup label="${tp === 'user' ? '用户 Key' : '智能体 Key'}">${keys.filter(x => x.type === tp).map(x => `<option value="${x.uuid}" ${x.uuid === st.key ? 'selected' : ''}>${esc(keyLabel(x))}</option>`).join('')}</optgroup>`).join('')}</select>
-        <div class="hint">授权授给 Key 在用户中心的 uid（<span class="mono">${k.uid}…</span>）</div>`}</div>
+        <div class="hint">只授给这把 Key，不看绑定的人自己有什么权限</div>`}</div>
       <div class="field"><label>范围</label><div class="radio-row">
           <label class="check"><input type="radio" name="kg-scope" value="all" ${st.scope === 'all' ? 'checked' : ''}> 全部工具（含以后新增的）</label>
           <label class="check"><input type="radio" name="kg-scope" value="tools" ${st.scope === 'tools' ? 'checked' : ''}> 指定工具</label></div>
@@ -1150,7 +1151,7 @@ function openKeyGrant({ s, idx = -1 }) {
         const old = at >= 0 ? s.grants[at] : null;
         if (at >= 0) s.grants[at] = g; else s.grants.push(g);
         closeModal(); render();
-        toast(`已授权：${keyTitle(k)} · ${s.display}`, `用户中心：写入 ${dataRefs(s, g)} → Key ${k.uid}… READ${old ? `；删除原来的 ${dataRefs(s, old)}` : ''}。最长 30 秒生效`);
+        toast(`已授权：${keyTitle(k)} · ${s.display}`, `网关：写入 ${dataRefs(s, g)}${old ? `；删除原来的 ${dataRefs(s, old)}` : ''}。立即生效`);
       };
     },
   });
@@ -1175,7 +1176,7 @@ function openAssign(k, onDone = render) {
             ${x.scope === 'tools' ? `<div class="tools">${s.tools.map(t => `<label class="check"><input type="checkbox" data-tool="${s.name}" value="${t.name}" ${x.tools.has(t.name) ? 'checked' : ''} ${dis}> <span class="mono">${t.name}</span> ${t.effect !== 'read' ? effectBadge(t) : ''}${t.status === 'disabled' ? ' <span class="badge badge-gray">已停用</span>' : ''}</label>`).join('')}</div>` : ''}</div>` : ''}
         </div>`;
       }).join('')}</div>
-      <div class="small muted mt8">写进用户中心，授给这把 Key 的 uid；修改最长 30 秒生效，Key 本身不变。</div>`;
+      <div class="small muted mt8">修改立即生效，Key 本身不变。新授给智能体的工具，它最长 30 秒后能用上。</div>`;
     $$('[data-on]', m).forEach(el => { el.onchange = () => { st.get(el.dataset.on).on = el.checked; draw(m); }; });
     $$('[data-scope]', m).forEach(el => { el.onchange = () => { st.get(el.dataset.scope).scope = el.value; draw(m); }; });
     $$('[data-tool]', m).forEach(el => { el.onchange = () => { const x = st.get(el.dataset.tool).tools; el.checked ? x.add(el.value) : x.delete(el.value); }; });
@@ -1201,7 +1202,7 @@ function openAssign(k, onDone = render) {
         }
         closeModal(); onDone();
         toast(writes.length || dels.length ? `已更新「${keyTitle(k)}」的权限` : '没有变化',
-          [writes.length ? `写入 ${writes.join('；')}` : '', dels.length ? `删除 ${dels.join('；')}` : ''].filter(Boolean).map(x => '用户中心：' + x).join('  ') + (writes.length || dels.length ? ` → Key ${k.uid}…` : ''));
+          [writes.length ? `写入 ${writes.join('；')}` : '', dels.length ? `删除 ${dels.join('；')}` : ''].filter(Boolean).map(x => '网关：' + x).join('  ') + (writes.length || dels.length ? ` → Key ${k.uid}…` : ''));
       };
     },
   });
@@ -1296,7 +1297,7 @@ function connRows(s) {
 }
 function renderConnTab(s) {
   const body = $('#sd-body');
-  const ids = s.kind === 'grpc' ? 'metadata x-auth-uid（Key 的 uid）、x-uid（使用者）' : '请求头 X-Auth-Uid（Key 的 uid）、X-Uid（使用者）';
+  const ids = s.kind === 'grpc' ? 'metadata x-auth-uid（按谁判权）、x-uid（使用者）' : '请求头 X-Auth-Uid（按谁判权）、X-Uid（使用者）';
   const tp = { mcp: '请求头 traceparent，并写进 params._meta', rest: '请求头 traceparent', grpc: 'metadata traceparent' }[s.kind];
   const probe = { mcp: `initialize → ${s.conn.url}`, rest: `GET ${s.conn.base}`, grpc: `grpc.health.v1.Health/Check → ${s.conn.addr}` }[s.kind];
   body.innerHTML = `<div class="grid-2c">
@@ -1515,7 +1516,7 @@ function openRegister() {
         });
         closeModal();
         go('/servers/' + st.name);
-        toast(`已登记「${st.display}」，${tools.length} 个工具`, `用户中心：登记数据对象 McpServer ${st.name}（${USERS[me].name} 成为所有者）${tools.length ? ` + McpTool × ${tools.length}` : ''}；各网关实例经配置变更通知立即可用`);
+        toast(`已登记「${st.display}」，${tools.length} 个工具`, `用户中心：登记数据对象 McpServer ${st.name}（${USERS[me].name} 成为所有者）；各网关实例经配置变更通知立即可用`);
       };
     },
   });
@@ -1616,7 +1617,7 @@ function renderUserKeyTable() {
   bindKeyOps($('#ktable'));
   $('#kextra').innerHTML = own ? `
     <div class="grid-2c mt16">
-      <div class="card"><div class="card-h"><h3>我的 Key 能用的服务和工具</h3><span class="small muted">变化最长 30 秒生效</span></div>${usableTableHtml(own)}</div>
+      <div class="card"><div class="card-h"><h3>我的 Key 能用的服务和工具</h3><span class="small muted">变化立即生效</span></div>${usableTableHtml(own)}</div>
       <div class="card"><div class="card-h"><h3>在外部客户端里用</h3><span class="small muted">Claude Code、Cursor 等</span></div><div class="card-b">
         <pre class="code">${esc(json(clientConfig(own)))}</pre><div class="small muted mt8">每个服务一个地址；tools/list 只返回这把 Key 有权限的工具。</div></div></div>
     </div>` : '';
@@ -1643,7 +1644,7 @@ function openApply() {
     title: '申请用户 Key',
     body: `<div class="field"><label>本人</label>${userCell(me)}</div>
       <div class="callout callout-info mb12"><div>申请后马上能调用公开服务：${pubs.map(s => esc(s.display)).join('、')}。私有服务要由服务所有者或管理员给这把 Key 分配权限。</div></div>
-      <div class="small muted">申请时网关在用户中心为这把 Key 登记一个主体（没有密码、不能登录、没有部门），得到它的 uid，之后的授权都授给这个 uid。只能为本人申请；智能体的 Key 在「智能体 Key」里。</div>`,
+      <div class="small muted">申请时绑定你本人，以后不变：你的账号停用，这把 Key 也不能用。只能为本人申请；智能体的 Key 在「智能体 Key」里。</div>`,
     foot: '<button class="btn" data-close>取消</button><button class="btn btn-primary" id="a-ok">申请</button>',
     onMount: m => {
       $('#a-ok', m).onclick = () => {
@@ -1651,7 +1652,7 @@ function openApply() {
         const k = { uuid: 'k-' + rand(4), uid: genUid(), type: 'user', user: me, last4: full.slice(-4), status: 'active', created_at: nowStr() };
         keys.push(k);
         renderKeys();
-        toast('已申请用户 Key', `用户中心：登记 Key 主体 uid ${k.uid}…（没有密码、不能登录、没有部门）`);
+        toast('已申请用户 Key', `绑定本人 uid ${k.uid}…`);
         showKey(full, '已申请用户 Key', k);
       };
     },
@@ -1686,7 +1687,7 @@ function openAgentApply() {
         const k = { uuid: 'k-' + rand(4), uid: genUid(), type: 'client', client_type: 'Agent', client_code: a.id, client_name: a.name, last4: genKey().slice(-4), status: 'active', created_at: nowStr(), by: `${USERS[me].name}（页面）` };
         keys.push(k);
         closeModal(); renderKeys();
-        toast(`已为「${a.name}」申请 Key`, `用户中心：登记 Key 主体 uid ${k.uid}…；Atlas 下一次按 Agent:${a.id} 取 Key 时拿到`);
+        toast(`已为「${a.name}」申请 Key`, `绑定它的数字员工 uid ${k.uid}…；Atlas 下一次按 Agent:${a.id} 取 Key 时拿到`);
         openAssign(k, renderKeys);
       };
     },
@@ -1701,7 +1702,7 @@ function resetKey(k) {
       const full = genKey();
       k.last4 = full.slice(-4);
       renderKeys();
-      toast('已重置', '只换原文；用户中心里的主体和授权不动');
+      toast('已重置', '只换原文；绑定和授权不动');
       if (k.type === 'user') showKey(full, '已重置用户 Key', k);
     },
   });
@@ -1717,13 +1718,13 @@ function deleteKey(k) {
   const n = servers.filter(s => grantOf(s, k)).length;
   confirmBox({
     title: '删除 Key', okText: '删除', danger: true,
-    body: `<div>删除「${esc(keyTitle(k))}」（<span class="mono">mk-…${k.last4}</span>），不可恢复。用户中心里的 Key 主体和它的 ${n} 个服务的授权一起删除。</div>
+    body: `<div>删除「${esc(keyTitle(k))}」（<span class="mono">mk-…${k.last4}</span>），不可恢复。它的 ${n} 个服务的授权一起删除。</div>
       <div class="small muted mt8">${k.type === 'client' ? 'Atlas 下次用到这个智能体时会重新申请一把（只能调公开服务，要重新分配权限）。' : '重新申请后要重新分配权限。'}只是临时不用，请选「停用」。</div>`,
     onOk: () => {
       keys = keys.filter(x => x !== k);
       servers.forEach(s => { s.grants = s.grants.filter(g => g.key !== k.uuid); });
       renderKeys();
-      toast('已删除', `用户中心：删除 Key 主体 uid ${k.uid}… 及其授权`);
+      toast('已删除', `网关：删除这把 Key 和它的授权`);
     },
   });
 }
@@ -1747,7 +1748,7 @@ function renderTraffic() {
       <li><b>判定开销小</b>：每次工具调用都要过一遍，不能每次多一跳远程调用；允许短时误差。</li>
       <li><b>组件自己不可用时怎么办要定清楚</b>：放行还是拒绝由通用设计定。流量治理不是安全边界，MCP 网关倾向放行。</li>
       <li><b>被拒要能追查</b>：MCP 网关只接 Trace，被拒时在 Span 上记下原因和命中的策略。</li>
-      <li><b>MCP 网关只提供维度和执行点</b>：服务名、工具名、Key 的 uid、上游地址；网关里不另做一套限流。</li>
+      <li><b>MCP 网关只提供维度和执行点</b>：服务名、工具名、Key 的编号、上游地址；网关里不另做一套限流。</li>
     </ol></div></div>
     <div class="card"><div class="card-h"><h3>现在的超时怎么迁</h3></div><div class="card-b small">现在服务上配的「单次调用超时」由调用方（Atlas）执行。接入通用组件后改由网关执行，Atlas 只留一个比它略长的兜底，避免两边各算各的。</div></div>
   </div>`;
@@ -1770,7 +1771,7 @@ function renderAbout() {
           <rect x="20" y="220" width="180" height="56" rx="10" class="b-gray"/><text x="110" y="244" class="t">外部客户端</text><text x="110" y="263" class="s">用户 Key · Claude Code 等</text>
           <rect x="300" y="30" width="300" height="256" rx="12" class="b-pri"/>
           <text x="450" y="58" class="t">MCP 网关（多实例）</text>
-          <text x="450" y="90" class="lbl">① 认 Key → Key 的 uid</text>
+          <text x="450" y="90" class="lbl">① 认 Key → 范围和绑定的人</text>
           <text x="450" y="116" class="lbl">② 判权：公开直接过，私有问用户中心</text>
           <text x="450" y="142" class="lbl">③ 流量治理：并发、限流、熔断、超时</text>
           <text x="450" y="168" class="lbl">④ 协议转换：MCP · REST · gRPC</text>
@@ -1780,7 +1781,7 @@ function renderAbout() {
           <rect x="700" y="40" width="180" height="56" rx="10" class="b-sec"/><text x="790" y="64" class="t">原生 MCP Server</text><text x="790" y="83" class="s">Streamable HTTP / SSE</text>
           <rect x="700" y="130" width="180" height="56" rx="10" class="b-sec"/><text x="790" y="154" class="t">REST 服务</text><text x="790" y="173" class="s">OpenAPI 或手工定义</text>
           <rect x="700" y="220" width="180" height="56" rx="10" class="b-sec"/><text x="790" y="244" class="t">gRPC 服务</text><text x="790" y="263" class="s">服务端反射 / 描述文件</text>
-          <rect x="140" y="320" width="190" height="56" rx="10" class="b-gray"/><text x="235" y="344" class="t">用户中心</text><text x="235" y="363" class="s">Key 主体 · 服务 / 工具授权</text>
+          <rect x="140" y="320" width="190" height="56" rx="10" class="b-gray"/><text x="235" y="344" class="t">用户中心</text><text x="235" y="363" class="s">绑定的人还有效吗 · 负责人</text>
           <rect x="355" y="320" width="190" height="56" rx="10" class="b-gray"/><text x="450" y="344" class="t">流量治理</text><text x="450" y="363" class="s">通用组件 · 单独设计</text>
           <rect x="570" y="320" width="190" height="56" rx="10" class="b-gray"/><text x="665" y="344" class="t">OTel Collector</text><text x="665" y="363" class="s">Trace</text>
           <line x1="200" y1="68" x2="297" y2="68" marker-end="url(#ar)"/><text x="248" y="60" class="lbl">Bearer Key</text>
@@ -1789,13 +1790,13 @@ function renderAbout() {
           <line x1="600" y1="68" x2="697" y2="68" marker-end="url(#ar)"/><text x="648" y="60" class="lbl">MCP</text>
           <line x1="600" y1="158" x2="697" y2="158" marker-end="url(#ar)"/><text x="648" y="150" class="lbl">HTTP</text>
           <line x1="600" y1="248" x2="697" y2="248" marker-end="url(#ar)"/><text x="648" y="240" class="lbl">gRPC</text>
-          <line x1="360" y1="286" x2="270" y2="317" marker-end="url(#ar)"/><text x="296" y="300" class="api" style="text-anchor:end">X-Auth-Uid = Key 的 uid</text>
+          <line x1="360" y1="286" x2="270" y2="317" marker-end="url(#ar)"/><text x="296" y="300" class="api" style="text-anchor:end">问绑定的人</text>
           <line x1="450" y1="286" x2="450" y2="317" marker-end="url(#ar)"/>
           <line x1="540" y1="286" x2="630" y2="317" marker-end="url(#ar)"/><text x="606" y="300" class="api" style="text-anchor:start">OTLP</text>
         </svg>
         <ul class="mt12">
           <li><b>MCP 网关</b>是调用方唯一的入口：连原生 MCP Server，也把 REST / gRPC 接口转换成 MCP 工具；上游凭据保存在网关里，调用方只带自己的 API Key。Higress 不再参与。</li>
-          <li><b>用户中心</b>是权限的唯一事实源：「MCP 管理员」角色管服务定义；数据权限管哪把 Key 能用什么——服务级用数据编码 <code>McpServer</code>，工具级用 <code>McpTool</code>，都授给 Key 的 uid。</li>
+          <li><b>用户中心</b>管人：「MCP 管理员」角色管服务定义；数据权限 <code>McpServer</code> 管谁是负责人、能给 Key 授权；绑定的人停用了，Key 跟着不能用。<b>哪把 Key 能用什么记在网关</b>。</li>
           <li><b>流量治理</b>是通用组件，网关只提供维度（服务、工具、Key、上游）和执行点，见左侧「流量治理」。</li>
           <li><b>可观测只接 Trace</b>：Span 经 OTLP 发给 Collector；不做调用记录和指标页面。</li>
         </ul>
@@ -1803,31 +1804,31 @@ function renderAbout() {
 
     <div class="card mb16"><div class="card-h"><h3>API Key 与授权</h3></div>
       <div class="card-b">
-        <svg class="diagram" viewBox="0 0 900 96" role="img" aria-label="申请 Key、登记主体、分配权限、调用判权">
+        <svg class="diagram" viewBox="0 0 900 96" role="img" aria-label="申请 Key、绑定、分配权限、调用判权">
           <rect x="10" y="12" width="200" height="66" rx="10" class="b-gray"/><text x="110" y="40" class="t">① 申请 Key</text><text x="110" y="60" class="s">本人申请 / 为智能体申请</text>
-          <rect x="240" y="12" width="200" height="66" rx="10" class="b-gray"/><text x="340" y="40" class="t">② 用户中心登记主体</text><text x="340" y="60" class="s">得到 uid：无密码、无部门</text>
+          <rect x="240" y="12" width="200" height="66" rx="10" class="b-gray"/><text x="340" y="40" class="t">② 绑定一个身份</text><text x="340" y="60" class="s">本人 / 智能体的数字员工</text>
           <rect x="470" y="12" width="200" height="66" rx="10" class="b-pri"/><text x="570" y="40" class="t">③ 给 Key 分配权限</text><text x="570" y="60" class="s">所有者分配 · 服务级或工具级</text>
-          <rect x="700" y="12" width="190" height="66" rx="10" class="b-sec"/><text x="795" y="40" class="t">④ 调用时判权</text><text x="795" y="60" class="s">X-Auth-Uid = Key 的 uid</text>
+          <rect x="700" y="12" width="190" height="66" rx="10" class="b-sec"/><text x="795" y="40" class="t">④ 调用时判权</text><text x="795" y="60" class="s">看范围，再问绑定的人</text>
           <line x1="210" y1="45" x2="237" y2="45" marker-end="url(#ar)"/><line x1="440" y1="45" x2="467" y2="45" marker-end="url(#ar)"/><line x1="670" y1="45" x2="697" y2="45" marker-end="url(#ar)"/>
         </svg>
         <ul class="mt12">
           <li><b>两种 Key</b>（同模型管理平台）：用户 Key 由本人申请，一人一把，给外部客户端用；智能体 Key 一个智能体一把，Atlas 新建智能体时调接口申请，管理员也能在页面上为还没有 Key 的智能体补申请，Atlas 和 ACP Pod 用它。</li>
-          <li><b>Key 本身是权限主体</b>：申请时在用户中心登记一个没有密码、不能登录、没有部门的主体，它的 uid 就是这把 Key 的身份；部门授权落不到它身上。</li>
-          <li><b>授权 = 给 Key 分配数据权限</b>：私有服务由服务所有者（人）或管理员分配，服务级（全部工具，含以后新增的）或工具级。公开服务不用分配，任何有效的 Key 都能调用，所以新 Key 没有「待分配」状态。</li>
-          <li><b>网关判权</b>：认出 Key 后，以它的 uid 作 X-Auth-Uid 调用户中心，查它能用的服务和工具，按 Key 缓存 30 秒；用户中心不可用、缓存又过期时拒绝。</li>
-          <li><b>X-Auth-Uid 放 uid，不放 Key 原文</b>：用户中心的接口只认 UUID；原文放进请求头会落进用户中心和中间件的日志。</li>
-          <li><b>重置只换原文</b>，uid 和权限不变；<b>删除</b> Key 时连同用户中心的主体和授权一起删。</li>
+          <li><b>一把 Key 绑定一个身份</b>：用户 Key 绑定本人，智能体 Key 绑定它的数字员工，申请时定下，以后不变。绑定的人停用，Key 最多 30 秒以后不能用；重新启用就恢复。</li>
+          <li><b>授权 = 给 Key 分配范围</b>，记在网关：私有服务由服务所有者（人）分配，管理员要有「全部 MCP 服务 · 所有者」才能分配，服务级（全部工具，含以后新增的）或工具级。公开服务不用分配，任何有效的 Key 都能调用，所以新 Key 没有「待分配」状态。</li>
+          <li><b>网关判权</b>：认出 Key 后，查它的范围（每次现查，改了马上生效），再问用户中心绑定的人还有没有效，「有效」记 30 秒；用户中心不可用、又没有记着的结果时拒绝。</li>
+          <li><b>只看 Key，不看人</b>：绑定的人自己有没有某个服务的权限，不影响 Key 能不能用。</li>
+          <li><b>重置只换原文</b>，绑定和权限不变；<b>删除</b> Key 时连同它的授权一起删。</li>
         </ul>
       </div></div>
 
     <div class="card mb16"><div class="card-h"><h3>一次 tools/call 怎么处理</h3></div>
       <table class="table"><thead><tr><th>步骤</th><th>做什么</th><th>不通过时（JSON-RPC 错误，带 reason、是否转发）</th></tr></thead><tbody>
-        <tr><td class="nowrap">1 认 Key</td><td>Authorization 里的 Key → 这把 Key 的 uid；停用、删除的 Key 拒绝。去掉 Authorization，不转发给上游</td><td class="mono small">-32042 key_missing · -32043 key_invalid</td></tr>
+        <tr><td class="nowrap">1 认 Key</td><td>Authorization 里的 Key → 是哪一把、绑定谁；停用、删除的 Key 拒绝。去掉 Authorization，不转发给上游</td><td class="mono small">-32042 key_missing · -32043 key_invalid</td></tr>
         <tr><td class="nowrap">2 找服务和工具</td><td>服务存在且启用；工具存在且没停用</td><td class="mono small">-32040 · -32041 · -32046</td></tr>
-        <tr><td class="nowrap">3 判权</td><td>公开服务直接通过；私有服务以 Key 的 uid 作 X-Auth-Uid 问用户中心，要有覆盖这个工具的服务级或工具级授权</td><td class="mono small">-32044 forbidden · -32045 authz_unavailable</td></tr>
+        <tr><td class="nowrap">3 判权</td><td>私有服务要有覆盖这个工具的服务级或工具级授权，公开服务不看；两种都要问用户中心：绑定的人还有没有效</td><td class="mono small">-32044 forbidden · -32045 authz_unavailable · -32048 holder_inactive</td></tr>
         <tr><td class="nowrap">4 校验参数</td><td>按工具的参数定义查必填和类型（不做严格模式）</td><td class="mono small">-32602 invalid_params</td></tr>
         <tr><td class="nowrap">5 流量治理</td><td>并发、限流、熔断（通用组件）</td><td class="mono small">-32052 · -32053 · -32054</td></tr>
-        <tr><td class="nowrap">6 转换并调上游</td><td>MCP 代理：转发 tools/call，带上上游会话；REST：按映射拼路径、查询参数、请求头、请求体；gRPC：参数按 proto3 JSON 映射成请求消息。注入上游凭据、X-Auth-Uid（Key 的 uid）、X-Uid（使用者）、traceparent；超时就取消</td><td class="mono small">-32050 upstream_unavailable · -32051 upstream_rejected · -32055 upstream_timeout</td></tr>
+        <tr><td class="nowrap">6 转换并调上游</td><td>MCP 代理：转发 tools/call，带上上游会话；REST：按映射拼路径、查询参数、请求头、请求体；gRPC：参数按 proto3 JSON 映射成请求消息。注入上游凭据、X-Auth-Uid（按谁判权）、X-Uid（使用者）、traceparent；超时就取消</td><td class="mono small">-32050 upstream_unavailable · -32051 upstream_rejected · -32055 upstream_timeout</td></tr>
         <tr><td class="nowrap">7 处理结果</td><td>MCP 代理原样返回；REST / gRPC 转成 content（文本）和 structuredContent；非 2xx、gRPC 错误状态 → isError；超过上限截断</td><td>—</td></tr>
         <tr><td class="nowrap">8 结束 Span</td><td>被拒的请求也有 Span，带 error.type 和拒绝原因</td><td>—</td></tr>
       </tbody></table>
@@ -1842,14 +1843,14 @@ function renderAbout() {
         <tr><td>重置、停用、删除智能体 Key</td><td>MCP 管理员；Atlas 删除智能体时调接口删</td><td>原文不在页面显示，Atlas 经接口获取</td></tr>
         <tr><td>停用、启用别人的用户 Key</td><td>MCP 管理员</td><td>看不到原文，不能替人重置</td></tr>
         <tr><td>调用公开服务</td><td>任何有效的 Key</td><td>不判权</td></tr>
-        <tr><td>调用私有服务的某个工具</td><td>被授权的 Key</td><td><code>McpServer</code> ≥ READ（全部工具）或 <code>McpTool</code> ≥ READ（这个工具），授给 Key 的 uid</td></tr>
+        <tr><td>调用私有服务的某个工具</td><td>被授权的 Key</td><td>网关的 <code>mcp_key_scope</code> 里有这把 Key：这个服务的全部工具，或者这个工具</td></tr>
       </tbody></table></div>
 
     <div class="card mb16"><div class="card-h"><h3>各方保存什么</h3></div>
       <table class="table"><thead><tr><th></th><th>MCP 网关</th><th>用户中心</th></tr></thead><tbody>
         <tr><td class="nowrap">服务</td><td>服务名、显示名称、类型、可见性、连接、上游凭据、是否透传身份、状态</td><td>数据对象 <code>McpServer</code> / 服务名；所有者（人）；授给 Key 的服务级授权</td></tr>
-        <tr><td class="nowrap">工具</td><td>MCP 代理：从上游拉来的定义；REST / gRPC：映射、参数、结果处理、副作用</td><td>数据对象 <code>McpTool</code> / 服务名/工具名；授给 Key 的工具级授权</td></tr>
-        <tr><td class="nowrap">API Key</td><td>类型；用户 Key 记持有人，智能体 Key 记客户端类型、编码、名称；Key 原文（供 Atlas 获取）、在用户中心的 uid、状态</td><td>Key 主体（uid；没有密码、不能登录、没有部门）</td></tr>
+        <tr><td class="nowrap">工具</td><td>MCP 代理：从上游拉来的定义；REST / gRPC：映射、参数、结果处理、副作用</td><td>不登记</td></tr>
+        <tr><td class="nowrap">API Key</td><td>类型；用户 Key 记持有人，智能体 Key 记客户端类型、编码、名称；Key 原文（供 Atlas 获取）、绑定的用户中心 uid、范围、状态</td><td>不登记</td></tr>
         <tr><td class="nowrap">Trace</td><td colspan="2">都不存，经 OTLP 发给 Collector</td></tr>
         <tr><td class="nowrap">流量策略</td><td colspan="2">都不存，由通用组件保存</td></tr>
       </tbody></table></div>
@@ -1871,7 +1872,7 @@ function renderAbout() {
     <div class="card mb16"><div class="card-h"><h3>横向扩展</h3></div><div class="card-b"><ul>
       <li>网关无状态，K8s Deployment 多副本；任一实例处理任一请求，不需要会话粘滞。</li>
       <li>MCP 会话：网关发给调用方的会话标识里带着上游会话（签名防篡改），换了实例也能接着用；REST / gRPC 转换的服务网关自己就是 MCP 服务端，无状态。</li>
-      <li>服务定义、Key 在数据库，授权在用户中心，各实例短时缓存（判权 30 秒）；改服务、停用 / 重置 / 删除 Key 时通知各实例立即失效。</li>
+      <li>服务定义、Key 在数据库，Key 的范围也在数据库，每次现查；绑定的人还有没有效，各实例记 30 秒；改服务、停用 / 重置 / 删除 Key 时通知各实例立即失效。</li>
       <li>拉 MCP 代理的工具定义这类定时任务用租约，只有一个实例去做；流量计数跨实例由通用组件负责。</li>
       <li>滚动升级：先摘流量、等进行中的调用结束；推送流断开后，客户端带原会话标识重连到别的实例。</li>
     </ul></div></div>
@@ -1880,12 +1881,12 @@ function renderAbout() {
       <table class="table"><thead><tr><th></th><th>现在（已部署）</th><th>原型</th></tr></thead><tbody>
         <tr><td class="nowrap">REST 转 MCP、代理 MCP Server</td><td>Higress</td><td>网关自己做，Higress 下线；新增 gRPC 转换</td></tr>
         <tr><td class="nowrap">上游凭据</td><td>存在 Higress</td><td>存在网关</td></tr>
-        <tr><td class="nowrap">API Key</td><td>一个主体（人或数字员工）一把，只表示身份；管理员用命令行发，Atlas 按人或数字员工的 uid 取</td><td>用户 Key（本人申请）+ 智能体 Key（Atlas 建智能体时申请）；Key 本身是权限主体</td></tr>
+        <tr><td class="nowrap">API Key</td><td>一个主体（人或数字员工）一把，只表示身份；管理员用命令行发，Atlas 按人或数字员工的 uid 取</td><td>用户 Key（本人申请，绑定本人）+ 智能体 Key（Atlas 建智能体时申请，绑定数字员工）</td></tr>
         <tr><td class="nowrap">授权给谁</td><td>人、部门、数字员工</td><td>API Key；所有者仍是人</td></tr>
-        <tr><td class="nowrap">判权</td><td>以 Key 认出的人或数字员工问用户中心</td><td>以 Key 的 uid 作 X-Auth-Uid 问用户中心</td></tr>
-        <tr><td class="nowrap">授权粒度</td><td>服务</td><td>服务 + 工具（新增数据编码 <code>McpTool</code>）</td></tr>
+        <tr><td class="nowrap">判权</td><td>以 Key 认出的人或数字员工问用户中心</td><td>看 Key 在网关里的范围，再问用户中心绑定的人还有没有效</td></tr>
+        <tr><td class="nowrap">授权粒度</td><td>服务</td><td>服务 + 工具</td></tr>
         <tr><td class="nowrap">公开 / 私有</td><td>没有，都要授权</td><td>新增，公开不判权</td></tr>
-        <tr><td class="nowrap">数字员工、权限类型</td><td>以 Agent 为权限用数字员工、以人为权限用使用者的权限</td><td>不再参与 MCP：智能体用自己的 Key，和权限类型无关</td></tr>
+        <tr><td class="nowrap">数字员工、权限类型</td><td>以 Agent 为权限用数字员工、以人为权限用使用者的权限</td><td>智能体用自己的 Key，和权限类型无关；Key 绑定它的数字员工，停用就跟着不能用</td></tr>
         <tr><td class="nowrap">复核、接入检查</td><td>有</td><td>去掉</td></tr>
         <tr><td class="nowrap">访问日志</td><td>存数据库</td><td>去掉；只接 Trace</td></tr>
         <tr><td class="nowrap">单次调用超时</td><td>配在服务上，Atlas 执行</td><td>网关执行（通用流量治理）</td></tr>
@@ -1895,13 +1896,13 @@ function renderAbout() {
 
     <div class="card"><div class="card-h"><h3>原型里的取舍（待确认）</h3></div>
       <div class="card-b"><ol>
-        <li><b>Key 在用户中心怎么登记。</b>用户中心的数据权限现在只能授给用户和部门，判权接口也只认用户的 uid，所以每把 Key 要登记成一个主体。两种做法：新增一种用户类型（推荐：语义清楚，要改用户中心的约束和开放接口）；或者复用数字员工（用户中心不用改，但 Key 会和数字员工混在一起显示、计数）。</li>
-        <li><b>X-Auth-Uid 放 Key 的 uid，不放 Key 原文</b>（原因见「API Key 与授权」）。</li>
-        <li><b>谁能分配：</b>服务所有者只能分配自己的服务，管理员能分配全部；用户不能给自己的 Key 加私有服务，要找所有者。备选：像模型平台那样，本人从「授权给本人的」里挑——但那样授权又回到人身上了。</li>
-        <li><b>智能体 Key 跟着智能体走，和权限类型无关；数字员工不再参与 MCP。</b>用这个智能体的人共享同一套权限；上游要区分真人只能看 X-Uid（调用方带来的，网关不校验）。</li>
+        <li><b>Key 不在用户中心登记。</b>范围记在网关，用户中心只有人和智能体的数字员工。</li>
+        <li><b>转发给上游时写谁：</b>用户 Key 写本人；智能体 Key 写「替谁调用」凭据里的人，没带凭据就谁都不写，要认人的服务会拒绝。</li>
+        <li><b>谁能分配：</b>服务所有者只能分配自己的服务；管理员要有「全部 MCP 服务 · 所有者」才能分配全部；用户不能给自己的 Key 加私有服务，要找所有者。备选：像模型平台那样，本人从「授权给本人的」里挑——但那样授权又回到人身上了。</li>
+        <li><b>智能体 Key 跟着智能体走，和权限类型无关。</b>用这个智能体的人共享同一套 MCP 权限；上游要区分真人，看凭据里的身份（网关验过签名）。</li>
         <li><b>为智能体申请 Key 有两条路：</b>Atlas 新建智能体时调接口申请（和模型平台一致）；管理员在页面上给还没有 Key 的智能体补申请。新 Key 不用等分配就能调公开服务，所以没有「待分配」状态。</li>
         <li><b>公开服务对任何有效的 Key 开放全部工具。</b>没有「公开但某几个工具要授权」；要限制就设成私有。停用工具对所有 Key 生效，和授权无关。</li>
-        <li><b>工具级授权用新的数据编码 <code>McpTool</code></b>，服务级 <code>McpServer</code> 覆盖全部工具（含以后新增的），两者取并集。工具增删要同步用户中心。</li>
+        <li><b>授权到服务或到工具</b>：授到服务的覆盖全部工具（含以后新增的）；授到工具的，工具删了，这条授权一起删。</li>
         <li><b>去掉复核以后</b>，MCP 代理的上游新增或改了工具，拉到就生效；有服务级授权的 Key 自动拿到新工具。</li>
         <li><b>只接 Trace：</b>不做调用记录、指标和页面；工具参数和结果不进 Span。排查靠追踪系统按 trace_id 查。</li>
         <li><b>Higress 下线</b>，转换和上游凭据都进网关。</li>
@@ -1922,7 +1923,7 @@ function renderAtlas() {
   const usable = k.status === 'active' ? usableSummary(k) : [];
   const view = {
     client_type: 'Agent', client_code: k.client_code, status: k.status === 'active' ? 'active' : 'blocked',
-    key: k.status === 'active' ? `mk-…${k.last4}` : null, key_uid: k.uid + '…',
+    key: k.status === 'active' ? `mk-…${k.last4}` : null, key_uid: k.uuid,
     servers: usable.map(({ s, tools }) => ({ name: s.name, display_name: s.display, url: `${GW_INTERNAL}/mcp/${s.name}`, tools: tools.map(t => t.name) })),
   };
   const first = usable.find(x => x.s.visibility === 'private') || usable[0];
@@ -1961,19 +1962,19 @@ ${json({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: first.tool
       <div class="card"><div class="card-h"><h3>调用过程</h3></div>
         <div class="card-b">
           <div class="section-t">① 新建智能体时申请 Key（Atlas → MCP 网关）</div>
-          <pre class="code">${esc(`POST /open/v1/client-keys\n${json({ client_type: 'Agent', client_code: k.client_code, client_name: k.client_name })}\n→ 201 {"key_uid": "${k.uid}…", "status": "active"}   // 按类型 + 编码幂等；新 Key 只能调公开服务`)}</pre>
+          <pre class="code">${esc(`POST /open/v1/client-keys\n${json({ client_type: 'Agent', client_code: k.client_code, client_name: k.client_name, holder_uid: k.uid + '…' })}\n→ 201 {"key_uid": "${k.uuid}", "status": "active"}   // 按类型 + 编码幂等；新 Key 只能调公开服务`)}</pre>
           <div class="section-t mt16">② 编辑、每个 Run 段开始时获取 Key 和工具（Atlas → MCP 网关）</div>
           <pre class="code">GET /open/v1/client-keys?client_type=Agent&amp;client_code=${k.client_code}</pre>
           <pre class="code mt8">${esc(json(view).replace(/\[\n\s+("[^\]]*?)\n\s+\]/g, (_, x) => '[' + x.replace(/\n\s+/g, ' ') + ']'))}</pre>
           <div class="small muted mt8">每个工具实际还带描述、参数定义、副作用（审批要用），这里只列名字。</div>
           <div class="section-t mt16">③ 调工具（Atlas → MCP 网关）</div>
           <pre class="code">${esc(callText)}</pre>
-          <div class="section-t mt16">④ 网关判权（MCP 网关 → 用户中心）</div>
-          <pre class="code">${esc(`GET <用户中心>/open/v1/data-permissions/accessible?data_code=McpServer\nGET <用户中心>/open/v1/data-permissions/accessible?data_code=McpTool\nX-Auth-Uid: ${k.uid}…        ← 这把 Key 的 uid`)}</pre>
-          <div class="small muted mt8">结果按 Key 缓存 30 秒；公开服务不查。${denied ? `调没有授权的工具（例如 ${denied.s.name} · ${denied.t.name}）时网关直接返回 <span class="mono">-32044 forbidden</span>，不转发。` : ''}</div>
+          <div class="section-t mt16">④ 网关判权：范围查自己的表，绑定的人问用户中心</div>
+          <pre class="code">${esc(`SELECT service_uuid, tool_name FROM mcp_key_scope WHERE key_uuid = '${k.uuid}'\nGET <用户中心>/open/v1/users/${k.uid}…/authz        ← 绑定的数字员工`)}</pre>
+          <div class="small muted mt8">范围每次现查，公开服务不查；绑定的人有效就记 30 秒，公开服务也要问。${denied ? `调没有授权的工具（例如 ${denied.s.name} · ${denied.t.name}）时网关直接返回 <span class="mono">-32044 forbidden</span>，不转发。` : ''}</div>
           <div class="section-t mt16">⑤ 删除智能体时（Atlas → MCP 网关）</div>
           <pre class="code">DELETE /open/v1/client-keys?client_type=Agent&amp;client_code=${k.client_code}</pre>
-          <div class="small muted mt8">同时删除用户中心里的 Key 主体和它的授权。ACP 智能体：Key 随任务下发进 Pod，Pod 里的 MCP 客户端直接连网关，走同一套判权和流量治理。</div>
+          <div class="small muted mt8">这把 Key 的授权一起删除。ACP 智能体：Key 随任务下发进 Pod，Pod 里的 MCP 客户端直接连网关，走同一套判权和流量治理。</div>
         </div></div>
     </div>
     <div class="card mt16"><div class="card-h"><h3>外部客户端</h3><span class="small muted">本人在「API Key」里申请用户 Key 后自己配置</span></div>
@@ -1987,7 +1988,7 @@ ${json({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: first.tool
     keys.push(nk);
     atlasAgent = a.id;
     renderAtlas();
-    toast(`Atlas 已创建「${a.name}」`, `POST /open/v1/client-keys  client_type=Agent  client_code=${a.id} → 用户中心登记 Key 主体；只能调公开服务`);
+    toast(`Atlas 已创建「${a.name}」`, `POST /open/v1/client-keys  client_type=Agent  client_code=${a.id} → 绑定它的数字员工；只能调公开服务`);
   };
   const ga = $('#at-go');
   if (ga) ga.onclick = () => { keyTab = 'client'; go('/keys'); };

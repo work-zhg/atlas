@@ -27,7 +27,7 @@ make mcpgw-serve      # http://localhost:8070
 | 现象 | 先看 |
 |---|---|
 | 智能体说工具用不了 | 用同一个编号查日志：有「上游不可用」就是 MCP Server 那边的问题；一条都没有，说明请求没到网关 |
-| 401、403 | Key 停用或过期了；Key 没有这个服务或工具的授权。改了授权最多 30 秒生效 |
+| 401、403 | Key 停用或过期了；Key 没有这个服务或工具的授权（改了授权马上生效）；原因是 `holder_inactive` 的，是 Key 绑定的人、数字员工或企业停用了（停用最多 30 秒生效，重新启用马上恢复） |
 | 工具列表是旧的 | 定时任务 `mcpgateway.tool_refresh` 会定期重拉；马上要就跑 `service refresh` |
 | `KMS_*` | KMS 不可用，或密钥 `mcp.upstream` 没给这个调用方授权 |
 | `UPSTREAM_ADDRESS` | 上游地址落在不许连的网段。内网的上游要在启动配置 `upstream_allow_cidrs` 里放行 |
@@ -56,8 +56,9 @@ make mcpgw-serve      # http://localhost:8070
 
 | 编码 | 名称 | 英文名称 | 说明 |
 |---|---|---|---|
-| `McpServer` | MCP 服务 | MCP services | 一个 MCP 服务一条：只读授给 API Key = 能用全部工具（含以后新增的）；Owner 授给人 = 所有者（能给 Key 授权） |
-| `McpTool` | MCP 工具 | MCP tools | 一个工具一条（服务名/工具名）：只读授给 API Key = 只能用这个工具；Owner 和服务的所有者保持一致 |
+| `McpServer` | MCP 服务 | MCP services | 一个 MCP 服务一条：Owner 授给人 = 负责人（能给 Key 授权）。Key 能用哪些工具不在这里，记在网关的 `mcp_key_scope` |
+
+以前还有一个 `McpTool`（MCP 工具），现在不用录。已经录了的，等 `retire-stand-ins` 清完替身再停用它：搬旧 Key 的时候还要读。
 
 **建议的内置角色**
 
@@ -65,9 +66,20 @@ make mcpgw-serve      # http://localhost:8070
 |---|---|---|---|
 | `MCP_ADMIN` | MCP 管理员 | MCP administrator | `mcp:manage` |
 
-MCP 管理员要给不是自己的服务授权，还要在租户的用户中心里同时拿到「全部 MCP 服务 · 所有者」和
-「全部 MCP 工具 · 所有者」两条数据权限（以前由 register-uc 把后一条跟着前一条同步，现在由租户
-管理员一起授）。
+MCP 管理员要给不是自己的服务授权，还要在租户的用户中心里拿到「全部 MCP 服务 · 所有者」这条数据权限。
+
+## Key 归谁、能用什么
+
+- 一把 Key 绑定一个用户中心的身份（`mcp_api_key.client_uid`）：个人 Key 绑定本人，智能体 Key 绑定它的数字员工。绑定以后不变。
+- 能不能调只看 Key：公开的服务有效的 Key 都能用；需授权的看 `mcp_key_scope`，每次现查。绑定的人自己有什么权限不影响。
+- 绑定的人停用，Key 跟着不能用。向用户中心确认「有效」的结果记 30 秒。
+- 转发时写谁：带了「替谁调用」凭据的写凭据里的；个人 Key 写本人；智能体 Key 没带凭据就谁都不写。
+
+以前每把 Key 在用户中心登记一个数字员工（替身），授权记在它上面。搬到上面这套分三步，都可以重复跑：
+
+1. `atlas_agent bind-mcp-keys`：智能体平台把每个智能体的数字员工报过来。部署时自动跑。
+2. `atlas_mcpgateway move-keys`：把替身的授权抄到 `mcp_key_scope`。部署时自动跑，没搬成的逐把写明原因，它们照旧按替身判断。
+3. `atlas_mcpgateway retire-stand-ins`：全部搬完以后由人来跑。不带 `--yes` 只列出要注销哪些替身、哪些替身另外有别的权限；带 `--yes` 才注销，不能撤销。
 
 ## KMS 里的密钥
 
@@ -94,6 +106,8 @@ MCP 管理员要给不是自己的服务授权，还要在租户的用户中心�
 python -m atlas_mcpgateway migrate          # 部署时自动跑
 python -m atlas_mcpgateway service --help   # 登记、列出、刷新 MCP 服务
 python -m atlas_mcpgateway kms-migrate      # 旧列的凭据搬到 KMS；部署时自动跑
+python -m atlas_mcpgateway move-keys        # 旧 Key 的授权从用户中心搬到网关；部署时自动跑
+python -m atlas_mcpgateway retire-stand-ins # 列出要注销的替身；核对以后加 --yes 注销
 ```
 
 ## 测试

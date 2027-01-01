@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal
@@ -13,6 +13,7 @@ import httpx
 from atlas_base import current_locale
 from atlas_servicekit import ErrorBody, internal_client
 
+from ...auth.employee import digital_employee_of
 from ...caching import MISS, STALE_FOR_S, ExpiringCache
 from ...errors import CapabilityUnavailable
 from ...i18n import t
@@ -65,7 +66,7 @@ class GatewayRejected(GatewayUnavailable):
 
 @dataclass(frozen=True)
 class AgentAccess:
-    subject: str
+    key_id: str
     servers: Mapping[str, frozenset[str]] = field(default_factory=dict)
     key: str | None = None
     key_status: Literal["active", "blocked"] = "active"
@@ -82,7 +83,7 @@ class AgentAccess:
     @classmethod
     def parse(cls, body: Mapping[str, Any]) -> AgentAccess:
         return cls(
-            subject=str(body["key_uid"]),
+            key_id=str(body["key_uid"]),
             servers={
                 str(s["name"]): frozenset(s.get("tools") or ()) for s in body.get("servers") or ()
             },
@@ -152,14 +153,24 @@ class McpGatewayClient:
         )
         return AgentAccess.parse(body) if body is not None else None
 
-    async def ensure_client_key(self, code: str, name: str, owner: UUID | str) -> AgentAccess:
+    async def ensure_client_key(self, code: str, name: str, holder: UUID) -> AgentAccess:
         body = {
             "client_type": AGENT_CLIENT,
             "client_code": code,
             "name": name[:200],
-            "owner_uid": str(owner),
+            "holder_uid": str(holder),
         }
         return AgentAccess.parse(await self._request("POST", "/internal/client-keys", json=body))
+
+    async def bind_client_keys(self, holders: Mapping[str, UUID]) -> Mapping[str, Any]:
+        body = {
+            "client_type": AGENT_CLIENT,
+            "holders": {code: str(holder) for code, holder in holders.items()},
+        }
+        reply: Mapping[str, Any] = await self._request(
+            "PUT", "/internal/client-keys/holders", json=body
+        )
+        return reply
 
     async def rename_client_key(self, code: str, name: str) -> None:
         body = {"client_type": AGENT_CLIENT, "client_code": code, "name": name[:200]}
@@ -377,7 +388,12 @@ async def gateway_catalog(
 
 
 async def agent_access(
-    base_url: str, agent_id: UUID | str, *, name: str, owner: UUID | str, ttl_s: float
+    base_url: str,
+    agent_id: UUID | str,
+    *,
+    name: str,
+    holder: Callable[[UUID | str], Awaitable[UUID | None]] = digital_employee_of,
+    ttl_s: float,
 ) -> AgentAccess:
     code = str(agent_id)
     if (hit := _access.get(code)) is not MISS:
@@ -386,7 +402,10 @@ async def agent_access(
     try:
         found = await client.client_key(code)
         if found is None:
-            found = await client.ensure_client_key(code, name, owner)
+            employee = await holder(agent_id)
+            if employee is None:
+                raise GatewayUnavailable(t("mcp.noEmployee"))
+            found = await client.ensure_client_key(code, name, employee)
     except GatewayUnavailable:
         if (cached := _last.get(code)) is MISS:
             raise
@@ -419,11 +438,9 @@ async def platform_catalog(
     return GatewayCatalog(client, [m for m in rows if m.get("platform")])
 
 
-async def mcp_agent_access(
-    settings: Settings, agent_id: UUID | str, *, name: str, owner: UUID | str
-) -> AgentAccess:
+async def mcp_agent_access(settings: Settings, agent_id: UUID | str, *, name: str) -> AgentAccess:
     return await agent_access(
-        _gateway_url(settings), agent_id, name=name, owner=owner, ttl_s=settings.mcp_access_ttl_s
+        _gateway_url(settings), agent_id, name=name, ttl_s=settings.mcp_access_ttl_s
     )
 
 
@@ -438,13 +455,13 @@ def forget_access(agent_id: UUID | str) -> None:
 
 
 async def register_agent_key(
-    settings: Settings, agent_id: UUID | str, name: str, owner: UUID | str
+    settings: Settings, agent_id: UUID | str, name: str, holder: UUID
 ) -> None:
     if not settings.mcp_gateway_url:
         return
     try:
         await McpGatewayClient(settings.mcp_gateway_url).ensure_client_key(
-            str(agent_id), name, owner
+            str(agent_id), name, holder
         )
     except GatewayUnavailable as exc:
         logger.warning("建智能体 %s 时没能在 MCP 网关申请 Key（之后补申请）：%s", agent_id, exc)

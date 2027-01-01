@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
 from uuid import UUID
 
 from atlas_kmsclient import KmsClient, KmsError, KmsErrorKind
@@ -20,16 +21,23 @@ from .secret import KeySecret
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["ApiKeys"]
+__all__ = ["ApiKeys", "Bound"]
+
+
+@dataclass(frozen=True)
+class Bound:
+    bound: int
+    without_key: tuple[str, ...] = ()
+    bound_to_other: tuple[str, ...] = ()
 
 
 class ApiKeys:
     def __init__(
-        self, session: AsyncSession, subjects: Authorization, kms: KmsClient | None = None
+        self, session: AsyncSession, authz: Authorization, kms: KmsClient | None = None
     ) -> None:
         self.session = session
         self._repo = ApiKeyRepository(session)
-        self._subjects = subjects
+        self._authz = authz
         self._kms = kms
 
     async def get(self, uuid: UUID) -> ApiKey:
@@ -83,60 +91,85 @@ class ApiKeys:
             offset=offset,
         )
 
-    async def by_subjects(self, uids: Iterable[str]) -> dict[str, ApiKey]:
-        wanted = [UUID(u) for u in dict.fromkeys(uids) if _is_uuid(u)]
-        if not wanted:
-            return {}
-        return {str(k.subject_uid): k for k in await self._repo.by_subjects(wanted)}
+    async def by_ids(self, uuids: Collection[UUID]) -> dict[UUID, ApiKey]:
+        return {k.uuid: k for k in await self._repo.by_ids(uuids)}
 
     async def apply(self, uid: UUID, *, actor: str) -> tuple[ApiKey, str]:
         if await self.user_key(uid) is not None:
             raise Conflict(t("key.alreadyHave"))
-        info = await self._subjects.person(str(uid))
+        info = await self._authz.person(str(uid))
         if info is None or info.get("status") != "active":
             raise Invalid(t("key.youMissing"))
         if info.get("user_type") == "digital":
             raise Invalid(t("key.digitalEmployee"))
-        name = str(info.get("name") or info.get("account") or uid)
-        key = ApiKey.of(KeyOwner.user(uid), name)
-        secret = await self._create(
-            key, owner=str(uid), subject_name=f"MCP Key · {name}", actor=actor
-        )
-        return key, secret
+        key = ApiKey.of(KeyOwner.user(uid), str(info.get("name") or info.get("account") or uid))
+        return key, await self._create(key, actor=actor)
 
     async def ensure_client(
-        self, *, client_type: str, client_code: str, name: str, owner: str, actor: str
+        self, *, client_type: str, client_code: str, name: str, holder: UUID | None, actor: str
     ) -> tuple[ApiKey, bool]:
         whose = KeyOwner.client(client_type, client_code)
         found = await self._repo.owned_by(whose)
         if found is not None:
             if name and name != found.name:
                 found.name = name[:200]
+            self._bind(found, holder, actor=actor)
             return found, False
+        if holder is None:
+            raise Invalid(t("key.holderRequired"))
+        await self._require_digital(holder)
         key = ApiKey.of(whose, name or whose.client_code or "")
+        key.bind(holder)
         try:
-            await self._create(
-                key, owner=owner, subject_name=f"MCP · {key.name}", actor=actor, nested=True
-            )
+            await self._create(key, actor=actor, nested=True)
         except IntegrityError:
             found = await self._repo.owned_by(whose)
             if found is None:
                 raise
+            self._bind(found, holder, actor=actor)
             return found, False
         return key, True
 
-    async def _create(
-        self, key: ApiKey, *, owner: str, subject_name: str, actor: str, nested: bool = False
-    ) -> str:
-        key.subject_uid = UUID(
-            await self._subjects.register_subject(
-                ref=f"key:{key.uuid}", name=subject_name, owner=owner
-            )
+    async def _require_digital(self, holder: UUID) -> None:
+        info = await self._authz.person(str(holder))
+        if info is None or info.get("status") != "active":
+            raise Invalid(t("key.holderUnknown"))
+        if info.get("user_type") != "digital":
+            raise Invalid(t("key.holderNotDigital"))
+
+    def _bind(self, key: ApiKey, holder: UUID | None, *, actor: str) -> None:
+        if holder is None or key.holder == holder:
+            return
+        key.bind(holder)
+        AuditLog.record(
+            self.session, actor=actor, action="key.bind", target=key.target, holder=str(holder)
         )
+
+    async def bind_clients(
+        self, client_type: str, holders: Mapping[str, UUID], *, actor: str
+    ) -> Bound:
+        keys = {str(k.client_code): k for k in await self._repo.clients(client_type, holders)}
+        other = [code for code, k in keys.items() if k.holder not in (None, holders[code])]
+        for code, key in keys.items():
+            if code not in other:
+                self._bind(key, holders[code], actor=actor)
+        return Bound(
+            bound=len(keys) - len(other),
+            without_key=tuple(sorted(c for c in holders if c not in keys)),
+            bound_to_other=tuple(sorted(other)),
+        )
+
+    async def _create(self, key: ApiKey, *, actor: str, nested: bool = False) -> str:
         secret = await self._issue(key)
         key.status, key.created_by = "active", actor
         await self._repo.add(key, nested=nested)
-        AuditLog.record(self.session, actor=actor, action="key.create", target=key.target)
+        AuditLog.record(
+            self.session,
+            actor=actor,
+            action="key.create",
+            target=key.target,
+            holder=str(key.holder),
+        )
         return secret
 
     async def _issue(self, key: ApiKey) -> str:
@@ -167,14 +200,6 @@ class ApiKeys:
         key.name = (name or key.client_code or key.name)[:200]
 
     async def delete(self, key: ApiKey, *, actor: str) -> None:
-        await self._subjects.set_subject_active(str(key.subject_uid), False)
+        await self._authz.forget_key(key)
         AuditLog.record(self.session, actor=actor, action="key.delete", target=key.target)
         await self._repo.delete(key)
-
-
-def _is_uuid(value: str) -> bool:
-    try:
-        UUID(value)
-    except ValueError:
-        return False
-    return True

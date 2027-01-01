@@ -142,7 +142,7 @@
       "kind": "component",
       "name": "工具调用",
       "technology": "Python 模块 + OpenTelemetry",
-      "description": "准入（认 Key → 它所在租户里的服务 → 判权），列工具，调工具：校验参数、交给上游接入、错误协议、身份传递（按谁判取 Atlas 签发的身份凭据）和 Trace。",
+      "description": "准入（认 Key → 它所在租户里的服务 → Key 的范围 → 绑定的人有没有效），列工具，调工具：校验参数、交给上游接入、错误协议、身份传递（智能体看 Atlas 签发的身份凭据，用户 Key 是本人）和 Trace。",
       "at": [
         2.9,
         2.6
@@ -186,7 +186,7 @@
       "kind": "component",
       "name": "授权",
       "technology": "httpx",
-      "description": "Key 能用什么（按主体缓存 30 秒），服务级、工具级授权和所有者，管理员操作码，Key 的权限主体；用户中心的唯一出口。",
+      "description": "Key 能用什么（记在网关库，每次现查），谁能给 Key 授权，服务的负责人，管理员操作码，Key 绑定的人有没有效（只记「有效」30 秒）；用户中心的唯一出口。",
       "at": [
         0.2,
         3.9
@@ -335,12 +335,12 @@
     {
       "from": "keys",
       "to": "access",
-      "description": "建、停用 Key 的主体"
+      "description": "查绑定的人，删 Key 的范围"
     },
     {
       "from": "access",
       "to": "usercenter",
-      "description": "数据权限、主体、授权快照",
+      "description": "负责人、用户、授权快照",
       "technology": "JSON/HTTP（开放接口）"
     },
     {

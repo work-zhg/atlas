@@ -135,9 +135,9 @@
             "Bearer mk-…"
           ],
           [
-            "X-Uid",
-            "这一轮的使用者，只作审计",
-            "<uid>"
+            "X-Identity-Grant",
+            "Atlas 签的「替谁调用」：会话、按谁判、发起人、租户",
+            "<载荷>.<签名>"
           ],
           [
             "X-Run-Id、X-Thread-Id",
@@ -156,7 +156,7 @@
     {
       "from": "endpoint",
       "to": "invoke",
-      "description": "admit(serpapi, Key 原文, X-Uid, 审计头)",
+      "description": "admit(serpapi, Key 原文, 身份凭据, 审计头)",
       "details": {
         "note": "准入在交给 MCP SDK 之前做；先开一个 HTTP 级的服务端 Span，被拒的请求也有。"
       }
@@ -172,7 +172,7 @@
       "description": "按原文查正常的 Key（系统范围）",
       "technology": "SQL/TCP",
       "details": {
-        "note": "还不知道是哪个租户：原文全局唯一，在系统范围里只查这一行。每个请求都查、不缓存：停用、重置立即生效；缺 Key / 无效、Key 所在的租户已停用 → 401。之后都在这个租户里。"
+        "note": "还不知道是哪个租户：原文全局唯一，在系统范围里只查这一行。每个请求都查、不缓存：停用、重置立即生效；缺 Key、Key 无效 → 401。之后都在这个租户里。"
       }
     },
     {
@@ -192,18 +192,18 @@
     {
       "from": "invoke",
       "to": "access",
-      "description": "access_of(Key 的主体)",
+      "description": "accesses([这把 Key])",
       "details": {
-        "note": "serpapi 是私有服务才判；公开服务跳过这一步，任何有效的 Key 都能用全部工具。查的是授权的判权缓存，不占数据库连接。"
+        "note": "serpapi 是需授权的服务才看范围；公开服务跳过，任何有效的 Key 都能用全部工具。"
       }
     },
     {
       "from": "access",
-      "to": "usercenter",
-      "description": "这个主体被授了哪些 McpServer、McpTool",
-      "technology": "JSON/HTTP（GET /open/v1/data-permissions/accessible，scope=data）",
+      "to": "db",
+      "description": "这把 Key 在哪些服务上有范围",
+      "technology": "SQL/TCP",
       "details": {
-        "note": "X-Auth-Uid = Key 的主体（数据面没有可透传的人）。按主体缓存 30 秒，只在没命中时问；用户中心不可用且缓存过期 → authz_unavailable（503），不放行。"
+        "note": "mcp_key_scope，每次现查：授权、收回对下一次调用就生效。还没搬的旧 Key 改问用户中心，缓存 30 秒。"
       }
     },
     {
@@ -211,8 +211,25 @@
       "to": "invoke",
       "description": "KeyAccess",
       "details": {
-        "note": "这把 Key 在 serpapi 上一点权限都没有 → forbidden（403），请求到此为止。",
-        "example": "{\"jsonrpc\": \"2.0\", \"id\": 7, \"error\": {\"code\": -32044,\n  \"message\": \"这把 API Key 没有被授权使用 MCP 服务 serpapi，请联系服务所有者或 MCP 管理员\",\n  \"data\": {\"reason\": \"forbidden\", \"forwarded\": false, \"service\": \"serpapi\", \"key_uid\": \"…\"}}}"
+        "note": "这把 Key 在 serpapi 上一点范围都没有 → forbidden（403），请求到此为止。",
+        "example": "{\"jsonrpc\": \"2.0\", \"id\": 7, \"error\": {\"code\": -32044,\n  \"message\": \"这把 API Key 没有被授权使用 MCP 服务 serpapi，请联系服务所有者或 MCP 管理员\",\n  \"data\": {\"reason\": \"forbidden\", \"forwarded\": false, \"service\": \"serpapi\", \"key_id\": \"…\"}}}"
+      }
+    },
+    {
+      "from": "invoke",
+      "to": "access",
+      "description": "HolderCheck.require(这把 Key)",
+      "details": {
+        "note": "公开服务也要过这一道。绑定的是这个智能体的数字员工；用户 Key 绑定本人。"
+      }
+    },
+    {
+      "from": "access",
+      "to": "usercenter",
+      "description": "绑定的人还有没有效",
+      "technology": "JSON/HTTP（GET /open/v1/users/{id}/authz）",
+      "details": {
+        "note": "只记「有效」30 秒，没记着才问。账号停用、企业停用、没给企业开放网关 → holder_inactive（403）；用户中心不可用 → authz_unavailable（503），不放行。"
       }
     },
     {
@@ -234,7 +251,7 @@
     {
       "from": "invoke",
       "to": "invoke",
-      "description": "工具级判权，按参数定义查必填和类型",
+      "description": "工具在不在范围里，按参数定义查必填和类型",
       "details": {
         "note": "工具不可用 → tool_unknown；没授这个工具 → forbidden；缺 query → invalid_params（-32602）。都还没转发，forwarded = false。"
       }
@@ -282,14 +299,9 @@
       "from": "upstream_sys",
       "to": "upstream",
       "description": "200 JSON",
-      "technology": "HTTPS"
-    },
-    {
-      "from": "upstream",
-      "to": "upstream",
-      "description": "只取 $.organic_results，超过 32 KB 截断",
+      "technology": "HTTPS",
       "details": {
-        "note": "非 2xx 也作为工具结果返回（isError = true，带状态码和摘要）；连不上 → upstream_unavailable，forwarded = false。"
+        "note": "只取 $.organic_results，超过 32 KB 截断。非 2xx 也作为工具结果返回（isError = true，带状态码和摘要）；连不上 → upstream_unavailable，forwarded = false。"
       }
     },
     {

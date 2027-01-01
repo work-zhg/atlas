@@ -16,7 +16,15 @@ from starlette.types import Receive, Scope, Send
 from ..access.identity import IdentityHeadersMiddleware
 from ..access.key_access import AccessCache
 from ..access.usercenter import UserCenter, UserCenterGateway
-from ..db.models import ApiKey, Base, McpAudit, McpDataObject, McpService, McpTool
+from ..db.models import (
+    ApiKey,
+    Base,
+    McpAudit,
+    McpDataObject,
+    McpKeyScope,
+    McpService,
+    McpTool,
+)
 from ..db.session import get_sessionmaker
 from ..errors import CATALOG
 from ..invocation import trace
@@ -113,7 +121,7 @@ def create_app(*, uc: UserCenter | None = None) -> FastAPI:
 
 
 class McpGatewayTenantLifecycle(TenantLifecycle):
-    purge_order = (McpAudit, McpDataObject, McpTool, ApiKey, McpService)
+    purge_order = (McpAudit, McpDataObject, McpKeyScope, McpTool, ApiKey, McpService)
 
     async def create(self, tenant_uuid: UUID, params: dict[str, Any]) -> None:
         return None

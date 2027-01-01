@@ -327,6 +327,7 @@
   "mcp.keyBlocked": "This agent's MCP key is blocked",
   "mcp.keyBlockedEditor": "This agent's MCP key is blocked. You can still select tools, but they'll be skipped with a notice when it runs.",
   "mcp.missingTools": "The MCP service {server} has no such tools: {missing}",
+  "mcp.noEmployee": "This agent has no digital employee yet, so an MCP key cannot be requested for it. Contact the platform administrator",
   "mcp.noGateway": "The MCP gateway isn't set (MCP_GATEWAY_URL), so MCP tools can't be used",
   "mcp.noServer": "The MCP service {name} doesn't exist",
   "mcp.noTool": "The MCP service {server} has no tool {tool}",

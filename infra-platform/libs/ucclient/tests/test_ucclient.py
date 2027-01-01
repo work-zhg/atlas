@@ -324,3 +324,40 @@ async def test_only_old_rows_are_forgotten() -> None:
     assert not cache.forget_older("a", age_s=30, ttl_s=60)
     assert cache.forget_older("a", age_s=0, ttl_s=60)
     assert not cache.forget_older("a", age_s=0, ttl_s=60)
+
+
+async def test_every_digital_employee_the_app_created_is_read_page_by_page() -> None:
+    uids = [str(UUID(int=i)) for i in range(1, 502)]
+    asked: list[str | None] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        assert req.url.path == "/open/v1/digital-employees/created"
+        after, size = req.url.params.get("after"), int(req.url.params["size"])
+        asked.append(after)
+        start = uids.index(after) + 1 if after else 0
+        return httpx.Response(200, json=[{"id": u} for u in uids[start : start + size]])
+
+    assert [d["id"] for d in await client(handler).created_digital_employees()] == uids
+    assert asked == [None, uids[499]]
+
+
+async def test_what_digital_employees_hold_is_read_in_batches() -> None:
+    sizes: list[int] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        ids = json.loads(req.content)["ids"]
+        sizes.append(len(ids))
+        return httpx.Response(200, json={i: {"data": [], "roles": []} for i in ids})
+
+    found = await client(handler).granted_to_digital_employees([f"u{i}" for i in range(501)])
+    assert len(found) == 501 and sizes == [500, 1]
+
+
+async def test_retiring_someone_already_gone_is_done() -> None:
+    gone = replying(404, {"code": "DIGITAL_EMPLOYEE_NOT_FOUND"})
+    assert await gone.retire_digital_employee("u") is True
+    assert await replying(200, {"retired": True}).retire_digital_employee("u") is True
+    assert await replying(200, {"retired": False}).retire_digital_employee("u") is False
+    with pytest.raises(UserCenterFault) as caught:
+        await replying(409, {"code": "LAST_DATA_OWNER"}).retire_digital_employee("u")
+    assert caught.value.kind is Fault.LAST_OWNER

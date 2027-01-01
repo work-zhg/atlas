@@ -59,7 +59,7 @@
   "data.wholeType": "整类授权·",
   "data.withChildren": "含下级",
   "dept.leader": "负责人",
-  "digital.about": "由来源应用自动创建和维护：智能体平台给每个智能体建一个；MCP 网关给每个 Key 也建一个，只用来授权 MCP 服务，所以同一个智能体会有两行。数字员工不能登录、不在组织架构里；权限只来自直接授给它的角色和岗位，授给部门的对它不生效。",
+  "digital.about": "由智能体平台自动创建和维护，每个智能体一个。数字员工不能登录、不在组织架构里；权限只来自直接授给它的角色和岗位，授给部门的对它不生效。",
   "digital.canSignIn": "能否登录",
   "digital.cantSignIn": "不能（只作为智能体运行时的身份）",
   "digital.externalRef": "外部引用",

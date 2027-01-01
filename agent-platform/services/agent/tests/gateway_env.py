@@ -29,9 +29,9 @@ from fake_upstreams import (
     http_upstreams,
     serve_in_thread,
 )
-from gateway_testkit import ADMIN, ATLAS, FakePermissions, as_user
+from gateway_testkit import ADMIN, ATLAS, ROBOT, FakePermissions, as_user
 
-from tests.fake_uc import TEST_TENANT
+from tests.fake_uc import TEST_TENANT, TEST_USER
 
 __all__ = [
     "ADMIN",
@@ -40,6 +40,7 @@ __all__ = [
     "GATEWAY",
     "GRANT_SECRET",
     "MCP_TOKEN",
+    "ROBOT",
     "FakeMcp",
     "FakeMcpService",
     "FakePermissions",
@@ -49,6 +50,7 @@ __all__ = [
     "assemble",
     "call",
     "ctx",
+    "employee",
     "gateway",
     "gateway_environment",
     "grant",
@@ -126,6 +128,7 @@ async def gateway(
     monkeypatch.setattr(gateway_app, "kms_client", lambda settings: KmsClient(LOCAL_KMS))
 
     perms = FakePermissions()
+    perms.accounts[TEST_USER] = {**perms.accounts[ADMIN], "id": TEST_USER, "account": "tester"}
     app = create_app(uc=perms)
     reset_gateway_cache()
     async with app.router.lifespan_context(app):
@@ -210,7 +213,7 @@ async def agent_key(c: httpx.AsyncClient, agent: UUID = AGENT) -> dict[str, Any]
             "client_type": "Agent",
             "client_code": str(agent),
             "name": "测试智能体",
-            "owner_uid": str(ALICE),
+            "holder_uid": ROBOT,
         },
         headers=ATLAS,
     )
@@ -239,6 +242,10 @@ def ctx(user: UUID = ALICE) -> CallContext:
     return CallContext(run_id=uuid4(), thread_id=uuid4(), user_id=user)
 
 
+async def employee(_agent_id: UUID | str) -> UUID | None:
+    return UUID(ROBOT)
+
+
 async def assemble(
     tool_names: list[str],
     agent: UUID = AGENT,
@@ -249,11 +256,11 @@ async def assemble(
     call_ctx: CallContext | None = None,
 ) -> tuple[list[Any], list[tuple[EventType, dict[str, Any]]], SegmentSessions]:
     catalog = await gateway_catalog(GATEWAY, ttl_s=0, redis=None)
-    access = await agent_access(GATEWAY, agent, name="测试智能体", owner=ALICE, ttl_s=0)
+    access = await agent_access(GATEWAY, agent, name="测试智能体", holder=employee, ttl_s=0)
 
     async def fetch() -> str | None:
         forget_access(agent)
-        return (await agent_access(GATEWAY, agent, name="测试智能体", owner=ALICE, ttl_s=0)).key
+        return (await agent_access(GATEWAY, agent, name="测试智能体", holder=employee, ttl_s=0)).key
 
     sessions = SegmentSessions(auth=KeyAuth(access.key) if access.key else None, fetch_key=fetch)
     notices: list[tuple[EventType, dict[str, Any]]] = []
