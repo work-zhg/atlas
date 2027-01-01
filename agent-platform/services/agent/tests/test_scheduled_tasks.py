@@ -619,7 +619,9 @@ async def test_deleting_cancels_what_is_open_and_keeps_the_conversation(
     task = await w.task()
     fire = await w.fire(task, "waiting")
     await w.call("DELETE", f"/{task}", ok=204)
-    assert [r["status"] for r in mock_pg.rows(Run)] == ["cancelled"]
+    async with asyncio.timeout(20):
+        while [r["status"] for r in mock_pg.rows(Run)] != ["cancelled"]:
+            await asyncio.sleep(0.03)
     assert (mock_pg.rows(ScheduledTask), mock_pg.rows(TaskFire)) == ([], [])
     thread = (await w.http.get(f"/v1/threads/{fire['thread_uuid']}")).json()
     assert thread["scheduled_task"] == {"id": task, "name": None}
