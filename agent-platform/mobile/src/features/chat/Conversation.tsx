@@ -10,11 +10,11 @@ import { qk } from "@atlas/chat-ui/src/api/keys";
 import { useCancelRun, useSendMessage } from "@atlas/chat-ui/src/api/runs";
 import { flattenMessages, useMessages, useThread } from "@atlas/chat-ui/src/api/threads";
 import type { Thread } from "@atlas/chat-ui/src/api/types";
-import { useQueued } from "@atlas/chat-ui/src/chat/useQueued";
+import { useSent } from "@atlas/chat-ui/src/chat/useSent";
 import { useThreadStream } from "@atlas/chat-ui/src/chat/useThreadStream";
 import { useViewing } from "@atlas/chat-ui/src/chat/useViewing";
 import { useAtlasHttp } from "@atlas/chat-ui/src/client";
-import { planConversation } from "@atlas/chat-ui/src/lib/conversation";
+import { planConversation, textOf } from "@atlas/chat-ui/src/lib/conversation";
 import type { ApprovalMode } from "@atlas/chat-ui/src/lib/events";
 import { compactNumber, durationMs } from "@atlas/chat-ui/src/lib/format";
 import { newIdempotencyKey } from "@atlas/chat-ui/src/lib/id";
@@ -60,13 +60,20 @@ export function Conversation({ threadId }: { threadId: string }) {
   const { state, reconnecting, streamError } = useThreadStream({ threadId });
   const activeRunId = state.activeRunId;
   const running = Boolean(activeRunId) && !isStreamDone(state.status);
-  const { queued, onSent } = useQueued(thread, threadId, messages, activeRunId);
+  const { queued, asked, sending, onSend, onAccepted, onFailed } = useSent(thread, threadId, messages, activeRunId);
   useViewing(threadId, running, useAppActive());
   const live = activeRunId ? state : undefined;
   const liveRef = useRef(live);
   liveRef.current = live;
   const plan = planConversation(messages, live, activeRunId);
   const progress = live && progressOf(live);
+  const justAsked = asked && (
+    <View style={s.userRow}>
+      <Text selectable style={s.bubble}>
+        {textOf(asked.content)}
+      </Text>
+    </View>
+  );
 
   const deviceOnline = device?.status === "online";
   const filesQ = useThreadFiles(threadId, running, !device);
@@ -102,21 +109,24 @@ export function Conversation({ threadId }: { threadId: string }) {
         toast(t("chat.uploadFailed", { message: (e as Error).message }));
         throw e;
       }
+      const content = [{ type: "text", text: withAttachments(text, paths) }];
+      onSend(content);
       try {
         const accepted = await sendMessage.mutateAsync({
           threadId,
-          content: [{ type: "text", text: withAttachments(text, paths) }],
+          content,
           idempotencyKey: newIdempotencyKey(),
           approvalMode: pickedMode ?? undefined,
           model: pickedModel ?? undefined,
         });
-        onSent(accepted);
+        onAccepted(accepted);
       } catch (e) {
+        onFailed();
         toast(t("chat.sendFailed", { message: (e as Error).message }));
         throw e;
       }
     },
-    [client, threadId, sendMessage, pickedMode, pickedModel, toast, onSent],
+    [client, threadId, sendMessage, pickedMode, pickedModel, toast, onSend, onAccepted, onFailed],
   );
   const lastQuestion = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -298,6 +308,7 @@ export function Conversation({ threadId }: { threadId: string }) {
                 </View>
               ),
             )}
+            {!queued && justAsked}
             {plan.showLive && live && (
               <View style={s.ai}>
                 <Who name={agentName} avatarKey={thread?.agent_avatar_key} extra={reconnecting ? <Tag tone="warning">{t("chat.reconnecting")}</Tag> : undefined} />
@@ -316,6 +327,7 @@ export function Conversation({ threadId }: { threadId: string }) {
                 <TurnEnd state={live} />
               </View>
             )}
+            {queued && justAsked}
             {queued && (
               <View style={s.ai}>
                 <Who name={agentName} avatarKey={thread?.agent_avatar_key} />
@@ -342,6 +354,7 @@ export function Conversation({ threadId }: { threadId: string }) {
               <Composer
                 placeholder={t("chat.replyTo", { name: agentName })}
                 running={running}
+                echoed={sending}
                 onSend={handleSend}
                 onCancel={() => activeRunId && cancelRun.mutate(activeRunId)}
                 note={device ? t("chat.runningOn", { name: device.name }) : undefined}

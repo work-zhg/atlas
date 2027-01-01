@@ -86,7 +86,7 @@
 </defs></svg>
 <main>
 <h1>技能和 MCP 工具自动选用 方案设计</h1>
-<p class="sub">日期：2027-01-01 · 范围：对话时由大模型从企业的技能和 MCP 工具里挑出用得上的，页面告诉用户系统正在做什么 · 状态：<span class="tag warn">代码已完成，还没有部署</span> · MCP 的整体设计：<a href="mcp-design.html" target="_blank" rel="noopener">mcp-design.html</a> · C4 图：<a href="../../../c4-model/agent/tools/code-capability-select.html" target="_blank" rel="noopener">类图</a>、<a href="../../../c4-model/agent/dynamic/dynamic-capability-select.html" target="_blank" rel="noopener">时序图</a></p>
+<p class="sub">日期：2027-01-01 · 范围：对话时由大模型从企业的技能和 MCP 工具里挑出用得上的，页面告诉用户系统正在做什么 · 状态：<span class="tag ok">已部署</span> · MCP 的整体设计：<a href="mcp-design.html" target="_blank" rel="noopener">mcp-design.html</a> · C4 图：<a href="../../../c4-model/agent/tools/code-capability-select.html" target="_blank" rel="noopener">类图</a>、<a href="../../../c4-model/agent/dynamic/dynamic-capability-select.html" target="_blank" rel="noopener">时序图</a></p>
 
 <ol class="toc" start="0">
   <li><a href="#s0">方案概览</a></li>
@@ -351,6 +351,7 @@
 
 <table>
   <tr><th style=width:120px>步骤</th><th>文字</th></tr>
+  <tr><td>发送</td><td>正在发送…（一点发送就显示，用户自己的话也同时显示）</td></tr>
   <tr><td>排队</td><td>正在排队…</td></tr>
   <tr><td>准备</td><td>正在准备对话…</td></tr>
   <tr><td>筛选</td><td>正在从 86 个技能和工具中挑选…</td></tr>

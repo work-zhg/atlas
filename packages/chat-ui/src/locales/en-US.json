@@ -217,6 +217,7 @@
   "progress.queue": "In the queue…",
   "progress.sandbox": "Starting the runtime environment…",
   "progress.seconds": " {secs}s",
+  "progress.send": "Sending…",
   "progress.selectSome": "Choosing skills and tools…",
   "progress.select_one": "Choosing from {count} skill or tool…",
   "progress.select_other": "Choosing from {count} skills and tools…",

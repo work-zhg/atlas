@@ -28,6 +28,7 @@ export interface ComposerFill {
 interface Props {
   disabled?: boolean;
   running: boolean;
+  sending?: boolean;
   onSend: (text: string, files: File[], refs: ChatRef[]) => void | Promise<void>;
   onCancel?: () => void;
   toolbar?: ReactNode;
@@ -46,9 +47,15 @@ interface Props {
 const NO_SOURCES: ReferenceSource[] = [];
 const NO_REFS: ChatRef[] = [];
 
+function grow(el: HTMLTextAreaElement): void {
+  el.style.height = "auto";
+  el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
+}
+
 export function Composer({
   disabled = false,
   running,
+  sending = false,
   onSend,
   onCancel,
   toolbar,
@@ -131,11 +138,6 @@ export function Composer({
     },
   };
 
-  const grow = (el: HTMLTextAreaElement) => {
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
-  };
-
   const submit = async () => {
     const text = value.trim();
     if (!text || running || disabled || busy) return;
@@ -155,6 +157,12 @@ export function Composer({
     references?.replace([]);
     if (ref.current) ref.current.style.height = "auto";
   };
+
+  useEffect(() => {
+    if (!ref.current) return;
+    if (!sending && ref.current.value) grow(ref.current);
+    else ref.current.style.height = "auto";
+  }, [sending]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Escape" && running && onCancel && !e.nativeEvent.isComposing) {
@@ -176,7 +184,7 @@ export function Composer({
           {t("composer.dropToUpload")}
         </div>
       )}
-      {(files.length > 0 || refs.length > 0) && (
+      {!sending && (files.length > 0 || refs.length > 0) && (
         <div className={styles.attachList}>
           {refs.map((r) => (
             <ReferenceChip key={`${r.system}|${r.item}|${r.quote ?? ""}`} value={r} onRemove={() => references?.remove(r)} />
@@ -208,7 +216,8 @@ export function Composer({
         className={styles.composerInput}
         rows={size === "large" ? 2 : 1}
         style={size === "large" ? { minHeight: 56 } : undefined}
-        value={value}
+        value={sending ? "" : value}
+        readOnly={sending}
         disabled={disabled}
         placeholder={placeholder}
         autoFocus={autoFocus}

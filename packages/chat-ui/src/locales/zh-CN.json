@@ -205,6 +205,7 @@
   "progress.queue": "正在排队…",
   "progress.sandbox": "正在启动运行环境…",
   "progress.seconds": " {secs} 秒",
+  "progress.send": "正在发送…",
   "progress.select": "正在从 {count} 个技能和工具中挑选…",
   "progress.selectSome": "正在挑选技能和工具…",
   "question.answered": "已回答",

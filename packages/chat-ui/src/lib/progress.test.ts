@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { queuedOf } from "../chat/useQueued";
-import type { Thread } from "../api/types";
+import { askedOf, queuedOf, type Sent } from "../chat/useSent";
+import type { Message, Thread } from "../api/types";
 import type { AnyTraceEvent } from "./events";
 import { loadedLabels, progressOf, progressText } from "./progress";
 import { applyEvent, initialRunState, type RunState } from "./run-reducer";
@@ -27,6 +27,8 @@ describe("系统正在做什么", () => {
   it("准备 → 挑选 → 等模型，做到哪步显示哪步", () => {
     const begin = [[0, "run.started"], [0, "stage.started", { stage: "prepare" }]] as [number, string, Record<string, unknown>?][];
     expect(progressOf(play(...begin))).toEqual({ kind: "prepare", sinceMs: T0, total: undefined });
+    expect(progressOf(play([0, "run.started"]))?.kind).toBe("prepare");
+    expect(progressOf(play([0, "run.started"], [1, "message.delta", { text: "好" }]))).toBeUndefined();
 
     const picking = [...begin, [1, "stage.started", { stage: "select", total: 86 }]] as typeof begin;
     expect(progressOf(play(...picking))).toEqual({ kind: "select", sinceMs: T0 + 1000, total: 86 });
@@ -56,7 +58,7 @@ describe("系统正在做什么", () => {
     expect(progressOf(play(...calling))?.kind).toBe("sandbox");
     expect(progressOf(play(...calling, [9, "stage.completed", { stage: "sandbox", duration_ms: 8000 }]))).toBeUndefined();
     expect(play(...calling, [9, "run.cancelled"]).stages).toEqual([]);
-    expect(play(...calling, [9, "run.suspended", { waiting_on: [] }], [20, "run.started"]).stages).toEqual([]);
+    expect(progressOf(play(...calling, [9, "run.suspended", { waiting_on: [] }], [20, "run.started"]))).toMatchObject({ kind: "prepare", sinceMs: T0 + 20_000 });
   });
 
   it("满 1 秒才显示秒数，等模型超过 10 秒换一句", () => {
@@ -68,13 +70,29 @@ describe("系统正在做什么", () => {
 });
 
 describe("排队", () => {
-  const sent = { threadId: "t1", runId: "r2", atMs: T0 };
+  const sent: Sent = { threadId: "t1", content: [{ type: "text", text: "再查一下" }], after: "a1", runId: "r2", atMs: T0 };
   const last = (id: string, status: string) => ({ id, status }) as Thread["last_run"];
 
   it("发出去还没轮到就是排队；轮到了、没轮到就取消了都不再显示", () => {
     expect(queuedOf(sent, last("r1", "succeeded"), "r1", 0)).toEqual({ kind: "queue", sinceMs: T0 });
     expect(queuedOf(sent, last("r2", "running"), "r2", 0)).toBeUndefined();
     expect(queuedOf(sent, last("r2", "cancelled"), "r1", 0)).toBeUndefined();
+  });
+
+  it("刚点发送，服务器还没收下，就显示正在发送", () => {
+    expect(queuedOf({ ...sent, runId: undefined }, last("r1", "succeeded"), "r1", 0)).toEqual({ kind: "send", sinceMs: T0 });
+    expect(queuedOf({ ...sent, runId: undefined }, undefined, undefined, 0)).toEqual({ kind: "send", sinceMs: T0 });
+  });
+
+  it("自己发的话马上显示，消息列表里有了就不再另外显示", () => {
+    const one = (id: string, role: Message["role"]) => ({ id, role }) as Message;
+    const before = [one("u1", "user"), one("a1", "assistant")];
+    expect(askedOf(sent, before)).toMatchObject({ role: "user", content: sent.content });
+    expect(askedOf(sent, [...before, one("a2", "assistant")])).toBeDefined();
+    expect(askedOf(sent, [...before, one("u2", "user")])).toBeUndefined();
+    expect(askedOf({ ...sent, after: undefined }, [])).toBeDefined();
+    expect(askedOf({ ...sent, after: undefined }, [one("u1", "user")])).toBeUndefined();
+    expect(askedOf(undefined, before)).toBeUndefined();
   });
 
   it("刷新页面以后按对话里最近一次的状态判断", () => {

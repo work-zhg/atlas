@@ -4,7 +4,7 @@ import { t } from "../i18n";
 import { waitingSince } from "./conversation";
 import { useElapsed } from "./elapsed";
 import type { StageCompletedData } from "./events";
-import type { RunState } from "./run-reducer";
+import { PREPARE, type RunState } from "./run-reducer";
 
 export interface Progress {
   kind: string;
@@ -19,13 +19,16 @@ const USUALLY_BRIEF = new Set(["queue", "sandbox"]);
 export function progressOf(live: RunState): Progress | undefined {
   if (live.status !== "running") return undefined;
   const stage = live.stages.at(-1);
-  if (stage) return { kind: stage.name, sinceMs: stage.sinceMs, total: stage.total };
+  const answering = stage?.name === PREPARE && live.waitingSinceMs === undefined;
+  if (stage && !answering) return { kind: stage.name, sinceMs: stage.sinceMs, total: stage.total };
   const sinceMs = waitingSince(live);
   return sinceMs === undefined ? undefined : { kind: "model", sinceMs };
 }
 
 function doing({ kind, total }: Progress, elapsedMs: number): string {
   switch (kind) {
+    case "send":
+      return t("progress.send");
     case "queue":
       return t("progress.queue");
     case "select":

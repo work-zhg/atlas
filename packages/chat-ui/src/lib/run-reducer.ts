@@ -260,6 +260,10 @@ function settled(base: RunState, event: AnyTraceEvent): RunState {
   return { ...base, thinking: sealThinking(base.thinking, tsOf(event)), waitingSinceMs: undefined };
 }
 
+function preparing(event: AnyTraceEvent): Stage {
+  return { name: PREPARE, sinceMs: tsOf(event) };
+}
+
 function ended(base: RunState, event: AnyTraceEvent): RunState {
   return { ...settled(base, event), stages: [] };
 }
@@ -426,6 +430,8 @@ function freshTurn(): Omit<RunState, "lastSeq" | "missingSeqs" | "activeRunId"> 
   return rest;
 }
 
+export const PREPARE = "prepare";
+
 const MAX_MISSING = 64;
 
 const RESUME_HOLE_WINDOW = 200;
@@ -467,7 +473,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
           blockOffset: base.blocks.length,
           thinkingOffset: base.thinking.length,
           waitingSinceMs: tsOf(event),
-          stages: [],
+          stages: [preparing(event)],
         };
       }
       return {
@@ -478,6 +484,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
         status: "running",
         meta: d as unknown as RunStartedData,
         waitingSinceMs: tsOf(event),
+        stages: [preparing(event)],
       };
 
     case EventType.ThinkingDelta: {
@@ -694,7 +701,8 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
 
     case EventType.StageStarted: {
       const s = d as unknown as StageStartedData;
-      return { ...base, stages: [...base.stages, { name: s.stage, total: s.total, sinceMs: tsOf(event) }] };
+      const others = base.stages.filter((one) => one.name !== s.stage);
+      return { ...base, stages: [...others, { name: s.stage, total: s.total, sinceMs: tsOf(event) }] };
     }
 
     case EventType.StageCompleted: {

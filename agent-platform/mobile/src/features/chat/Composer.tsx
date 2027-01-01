@@ -16,6 +16,7 @@ export interface Attachment {
 export function Composer({
   placeholder,
   running,
+  echoed = false,
   onSend,
   onCancel,
   toolbar,
@@ -27,6 +28,7 @@ export function Composer({
   fill?: { text: string; seq: number };
   placeholder: string;
   running: boolean;
+  echoed?: boolean;
   onSend: (text: string, files: Attachment[]) => Promise<void>;
   onCancel?: () => void;
   toolbar?: ReactNode;
@@ -81,7 +83,7 @@ export function Composer({
   return (
     <View>
       {context ? <View style={s.context}>{context}</View> : null}
-      {files.length > 0 && (
+      {!echoed && files.length > 0 && (
         <View style={s.atts}>
           {files.map((f, i) => (
             <View key={`${f.name}:${i}`} style={s.att}>
@@ -99,8 +101,8 @@ export function Composer({
       <View style={s.box}>
         <TextInput
           style={s.input}
-          value={text}
-          onChangeText={setText}
+          value={echoed ? "" : text}
+          onChangeText={echoed ? undefined : setText}
           placeholder={placeholder}
           placeholderTextColor={C.ink4}
           multiline

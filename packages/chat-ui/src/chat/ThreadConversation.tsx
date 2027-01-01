@@ -30,7 +30,7 @@ import { ModelPicker } from "./ModelPicker";
 import { ModePicker } from "./ModePicker";
 import { ConversationReadOnly } from "./readOnly";
 import { TaskDraftCard, type RenderTaskDraft } from "./taskDraft";
-import { useQueued } from "./useQueued";
+import { useSent } from "./useSent";
 import { useThreadStream } from "./useThreadStream";
 
 export interface ConversationStreamState {
@@ -111,7 +111,7 @@ export function ThreadConversation({
   const { state, reconnecting, streamError } = useThreadStream({ threadId });
   const activeRunId = state.activeRunId;
   const running = Boolean(activeRunId) && !isStreamDone(state.status);
-  const { queued, onSent } = useQueued(threadQ.data, threadId, messages, activeRunId);
+  const { queued, asked, sending, onSend, onAccepted, onFailed } = useSent(threadQ.data, threadId, messages, activeRunId);
 
   useEffect(() => {
     onStreamState?.({ running, filesWritten: state.files.length, state });
@@ -159,17 +159,24 @@ export function ThreadConversation({
         setUploadError(errorText(e));
         throw e;
       }
-      const accepted = await sendMessage.mutateAsync({
-        threadId,
-        content: [{ type: "text", text: withAttachments(text, paths) }],
-        references: refs,
-        idempotencyKey: newIdempotencyKey(),
-        approvalMode: pickedMode ?? undefined,
-        model: sendModel ?? undefined,
-      });
-      onSent(accepted);
+      const content = [{ type: "text", text: withAttachments(text, paths) }];
+      onSend([...content, ...refs.map((ref) => ({ type: "reference", ...ref }))]);
+      try {
+        const accepted = await sendMessage.mutateAsync({
+          threadId,
+          content,
+          references: refs,
+          idempotencyKey: newIdempotencyKey(),
+          approvalMode: pickedMode ?? undefined,
+          model: sendModel ?? undefined,
+        });
+        onAccepted(accepted);
+      } catch (e) {
+        onFailed();
+        throw e;
+      }
     },
-    [threadId, sendMessage, pickedMode, sendModel, uploadFile, beforeSend, onSent],
+    [threadId, sendMessage, pickedMode, sendModel, uploadFile, beforeSend, onSend, onAccepted, onFailed],
   );
 
   const lastQuestion = useMemo(() => {
@@ -327,6 +334,7 @@ export function ThreadConversation({
         renderUserMessage={renderUserMessage}
         slowStart={agent?.model_choice?.switchable === false}
         queued={queued}
+        asked={asked}
         attached={attached}
       />
 
@@ -355,6 +363,7 @@ export function ThreadConversation({
       ) : (
         <Composer
           running={running}
+          sending={sending}
           onSend={handleSend}
           onCancel={() => activeRunId && cancelRun.mutate(activeRunId)}
           toolbar={toolbar}

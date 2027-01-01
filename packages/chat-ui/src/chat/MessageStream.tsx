@@ -10,7 +10,7 @@ import { useRunTrace } from "../api/runs";
 import type { Message } from "../api/types";
 import { Markdown } from "../components/Markdown";
 import { relativeTime } from "../lib/format";
-import { endedWithoutAnswer, planConversation, timelineEntries, type ConversationEntry } from "../lib/conversation";
+import { endedWithoutAnswer, planConversation, refsOf, textOf, timelineEntries, type ConversationEntry } from "../lib/conversation";
 import type { AgentModeData, ApprovalMode, TaskDraft } from "../lib/events";
 import { byTurn, LIVE_TURN } from "../lib/turns";
 import { APPROVAL_MODE_LABEL, cliModeLabel, mcpDriftText } from "../lib/labels";
@@ -62,6 +62,7 @@ interface Props {
   renderUserMessage?: (message: Message, text: string, runId: string | null) => ReactNode | undefined;
   slowStart?: boolean;
   queued?: Progress;
+  asked?: Message;
   attached?: AttachedCard[];
 }
 
@@ -468,6 +469,7 @@ export function MessageStream({
   renderUserMessage,
   slowStart = false,
   queued,
+  asked,
   attached = NOTHING_ATTACHED,
 }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -502,6 +504,10 @@ export function MessageStream({
   const waiting = live && progressOf(live);
   const progress = waiting && preparing ? { ...waiting, kind: "sandbox" } : waiting;
   const who: Who = { name: agentName, avatarKey: agentAvatarKey, agentId };
+  const askedText = asked && textOf(asked.content);
+  const justAsked = asked && (
+    <UserMessage text={askedText!} refs={refsOf(asked.content)} custom={renderUserMessage?.(asked, askedText!, null)} />
+  );
   const runOfUser = renderUserMessage ? startedRuns(entries, showLive, liveRunId) : undefined;
 
   return (
@@ -558,6 +564,8 @@ export function MessageStream({
           </div>
         ),
       )}
+
+      {!queued && justAsked}
 
       {showLive && live && (
         <div className={styles.msg}>
@@ -637,6 +645,7 @@ export function MessageStream({
         </div>
       )}
 
+      {queued && justAsked}
       {queued && (
         <div className={styles.msg}>
           <TurnHead {...who} />
