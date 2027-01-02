@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+from typing import Any
 from uuid import uuid4
 
 import httpx
@@ -8,20 +9,27 @@ import mock_alembic
 import mock_pg
 from atlas_mcpgateway.access.key_access import KeyAccess
 from atlas_mcpgateway.access.usercenter import DATA_SERVER, DATA_TOOL, tools_by_service
-from fake_upstreams import REST_KEY, FakeMcp
-from gateway_testkit import ADMIN, ALICE, BOB, FakePermissions, apply_user_key, as_user, grant
-from test_mcp_grpc import _create_mcp, _jira
+from atlas_mcpgateway.errors import Unavailable
+from fake_upstreams import FakeMcp, jira
+from gateway_testkit import (
+    ADMIN,
+    ALICE,
+    BOB,
+    FakePermissions,
+    add_service,
+    apply_user_key,
+    as_user,
+    grant,
+    mcp_at,
+    mcp_client,
+    members_of,
+    rest_at,
+    start_draft,
+)
 
 
-async def _crm(client: httpx.AsyncClient, base: str) -> httpx.Response:
-    body = {
-        "kind": "rest",
-        "name": "crm",
-        "connection": {"base_url": f"{base}/rest/api", "spec_url": f"{base}/rest/openapi.json"},
-        "credential": {"type": "apikey", "where": "header", "key": "X-Api-Key", "secret": REST_KEY},
-        "selected": ["GET /customers/{id}", "GET /customers"],
-    }
-    return await client.post("/api/v1/services", json=body, headers=as_user(ADMIN))
+async def _crm(client: httpx.AsyncClient, base: str) -> None:
+    await add_service(client, rest_at(base), name="crm", keep=["get_customer", "search_customers"])
 
 
 def _objects() -> set[tuple[str, str]]:
@@ -38,56 +46,82 @@ def test_key_access_groups_tools_by_service() -> None:
     assert not access.touches("cr") and not access.touches("broken")
 
 
-async def _grants(client: httpx.AsyncClient, service: str) -> list[tuple[str, str, list[str]]]:
-    body = (await client.get(f"/api/v1/services/{service}/grants", headers=as_user(ADMIN))).json()
-    return [(g["key"]["id"], g["scope"], g["tools"]) for g in body["keys"]]
-
-
 async def test_deleted_tools_leave_the_scopes_and_do_not_come_back(
     client: httpx.AsyncClient, perms: FakePermissions, upstream_base: str
 ) -> None:
-    assert (await _crm(client, upstream_base)).status_code == 201
-    some, every = await apply_user_key(client, ALICE), await apply_user_key(client, BOB)
-    tools = ["get_customer", "search_customers"]
-    assert (await grant(client, "crm", some["id"], "tools", tools)).status_code == 200
-    assert (await grant(client, "crm", every["id"], "all")).status_code == 200
+    await _crm(client, upstream_base)
+    await grant(client, "crm", ALICE, ["get_customer", "search_customers"])
+    await grant(client, "crm", BOB)
     assert _objects() == {(DATA_SERVER, "crm")}, "范围不再登记到用户中心"
 
     r = await client.delete("/api/v1/services/crm/tools/get_customer", headers=as_user(ADMIN))
     assert r.status_code == 200, r.text
-    left = [(some["id"], "tools", ["search_customers"]), (every["id"], "all", [])]
-    assert sorted(await _grants(client, "crm")) == sorted(left)
+    left = {ALICE: ["search_customers"], BOB: None}
+    assert await members_of(client, "crm") == left
 
     again = {"selected": ["GET /customers/{id}"]}
     r = await client.post("/api/v1/services/crm/import", json=again, headers=as_user(ADMIN))
-    assert r.json() == ["get_customer"]
-    assert sorted(await _grants(client, "crm")) == sorted(left)
+    assert "get_customer" in {t["name"] for t in r.json()["tools"]}
+    assert await members_of(client, "crm") == left
 
 
-async def test_mcp_refresh_drops_removed_tools_from_scopes(
-    client: httpx.AsyncClient, perms: FakePermissions, fake_mcp: FakeMcp, upstream_base: str
+async def test_a_tool_the_service_takes_away_keeps_its_settings(
+    app: Any,
+    client: httpx.AsyncClient,
+    fake_mcp: FakeMcp,
+    upstream_base: str,
 ) -> None:
-    svc = _jira(fake_mcp)
-    assert (await _create_mcp(client, upstream_base)).status_code == 201
+    svc = jira(fake_mcp)
+    await add_service(client, mcp_at(upstream_base), name="jira")
     key = await apply_user_key(client, ALICE)
-    assert (await grant(client, "jira", key["id"], "tools", ["broken"])).status_code == 200
+    await grant(client, "jira", ALICE, ["broken", "create_issue"])
+    off = {"tools": ["search_issues"], "active": False}
+    await client.post("/api/v1/services/jira/tools/status", json=off, headers=as_user(ADMIN))
 
-    del svc.tools["broken"]
-    r = await client.post("/api/v1/services/jira/refresh", headers=as_user(ADMIN))
-    assert r.status_code == 200, r.text
-    assert await _grants(client, "jira") == []
+    async def refresh() -> dict[str, Any]:
+        r = await client.post("/api/v1/services/jira/refresh", headers=as_user(ADMIN))
+        assert r.status_code == 200, r.text
+        return dict(r.json())
+
+    async def usable() -> set[str]:
+        async with mcp_client(app, "jira", key["secret"]) as c:
+            return {t.name for t in await c.list_tools()}
+
+    gone = {name: svc.tools.pop(name) for name in ("broken", "search_issues")}
+    seen = await refresh()
+    assert seen["removed_tools"] == ["broken", "search_issues"]
+    assert await usable() == {"create_issue"}
+    assert await members_of(client, "jira") == {ALICE: ["broken", "create_issue"]}
+
+    svc.tools |= gone
+    back = {t["name"]: (t["status"], t["news"]) for t in (await refresh())["tools"]}
+    assert back["broken"] == ("active", None) and back["search_issues"] == ("disabled", None)
+    assert await usable() == {"broken", "create_issue"}
 
 
-async def test_register_rolls_back_when_user_center_fails(
+async def test_enabling_rolls_back_when_user_center_fails(
     client: httpx.AsyncClient, perms: FakePermissions, upstream_base: str
 ) -> None:
-    perms.down = True
-    assert (await _crm(client, upstream_base)).status_code == 503
-    perms.down = False
-    r = await client.get("/api/v1/services/crm", headers=as_user(ADMIN))
-    assert r.status_code == 404
-    assert _objects() == set()
-    assert (await _crm(client, upstream_base)).status_code == 201
+    draft = (await start_draft(client, rest_at(upstream_base)))["name"]
+    scope = {"everyone": True}
+    await client.put(f"/api/v1/services/{draft}/scope", json=scope, headers=as_user(ADMIN))
+
+    async def enable() -> int:
+        r = await client.post(f"/api/v1/services/{draft}/enable", headers=as_user(ADMIN))
+        return r.status_code
+
+    register = perms.register
+    perms.register = _down  # type: ignore[method-assign]
+    assert await enable() == 503
+    perms.register = register  # type: ignore[method-assign]
+    r = await client.get(f"/api/v1/services/{draft}", headers=as_user(ADMIN))
+    assert r.json()["status"] == "draft" and _objects() == set()
+    assert await enable() == 200
+    assert _objects() == {(DATA_SERVER, draft)}
+
+
+async def _down(*_: Any) -> None:
+    raise Unavailable("用户中心暂不可用", code="AUTHZ_UNAVAILABLE")
 
 
 def test_g0004_backfills_data_objects() -> None:

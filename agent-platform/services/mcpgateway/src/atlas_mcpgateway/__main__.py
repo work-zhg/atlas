@@ -84,7 +84,7 @@ async def _with_catalog(
     upstream = UpstreamGateway(settings, kms)
     try:
         async with get_sessionmaker()() as session:
-            catalog = wiring.catalog(session, settings, uc, upstream, platform=platform)
+            catalog = wiring.catalog(session, uc, upstream, platform=platform)
             result = await fn(catalog, uc)
             await session.commit()
             return result
@@ -95,8 +95,11 @@ async def _with_catalog(
         await get_engine().dispose()
 
 
+_STATES = {"draft": "草稿", "enabled": "启用", "disabled": "停用"}
+
+
 def _print_service(row: Any) -> None:
-    state = ("启用" if row.status == "enabled" else "停用") + ("（平台）" if row.platform else "")
+    state = _STATES[row.status] + ("（平台）" if row.platform else "")
     fetched = f"  拉取失败：{row.fetch_error}" if row.fetch_error else ""
     print(f"{row.name:<16} {row.kind:<5} {row.visibility:<8} {state}{fetched}")
 
@@ -143,7 +146,7 @@ def _service_command(args: argparse.Namespace) -> int:
     if args.action == "list":
 
         async def _list(catalog: ServiceCatalog, _: UserCenterGateway) -> None:
-            rows = await catalog.list()
+            rows = await catalog.list(drafts=True)
             tools = await catalog.tools_of(rows)
             for row in rows:
                 _print_service(row)

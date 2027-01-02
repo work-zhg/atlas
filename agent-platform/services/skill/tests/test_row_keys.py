@@ -5,18 +5,18 @@ from uuid import UUID
 
 import mock_alembic
 import pytest
-from atlas_skill.check.package import RawPackage
 from atlas_skill.db.models import SkillVersion
 from atlas_skill.db.session import get_sessionmaker
-from atlas_skill.versions.service import SkillService
-from skill_testkit import skill_files
+from skill_testkit import Desk, skill_files
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 
-async def test_one_pending_upload_per_skill_is_enforced_by_the_database(storage, settings) -> None:  # type: ignore[no-untyped-def]
+async def test_one_draft_per_skill_is_enforced_by_the_database(desk: Desk) -> None:
+    await desk.upload(skill_files())
     async with get_sessionmaker()() as session:
-        svc = SkillService(session=session, storage=storage, settings=settings)
-        row = await svc.ingest(RawPackage(files=skill_files()), source="tenant", actor="alice")
+        row = await session.scalar(select(SkillVersion))
+        assert row is not None
         twin = {c: getattr(row, c) for c in ("description", "frontmatter", "content_hash")}
         session.add(
             SkillVersion(
@@ -32,7 +32,7 @@ async def test_one_pending_upload_per_skill_is_enforced_by_the_database(storage,
                 **twin,
             )
         )
-        with pytest.raises(IntegrityError, match="uq_skill_version_pending"):
+        with pytest.raises(IntegrityError, match="uq_skill_version_draft"):
             await session.flush()
 
 
@@ -64,3 +64,18 @@ def test_c0006_backfills_row_keys(monkeypatch: pytest.MonkeyPatch) -> None:
         assert ("s.tenant_uuid = v.tenant_uuid" in steps[fill]) == (table == "skill_version")
         order = [f"add_column {column}", steps[fill], f"alter_column {column}", "drop_column slug"]
         assert [s for s in steps if s in order] == order
+
+
+def test_c0008_turns_waiting_uploads_into_drafts() -> None:
+    module = importlib.import_module("atlas_skill.migrations.versions.c0008_drafts")
+    kinds = {
+        "SKILL.md": "doc",
+        "scripts/a": "script",
+        "lib/b.py": "script",
+        "requirements.txt": "dependency",
+        "package.json": "dependency",
+        "assets/Logo.PNG": "binary",
+        "scripts/template.docx": "binary",
+    }
+    assert {path: module._kind({"path": path}) for path in kinds} == kinds
+    assert module._kind({"path": "bin/run", "executable": True}) == "script"

@@ -1,0 +1,313 @@
+.oneLine {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.now {
+  margin-top: 4px;
+  color: var(--fg-3);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.now[data-warn] {
+  color: var(--warning);
+}
+
+.faint {
+  color: var(--fg-3);
+  font-size: 12.5px;
+}
+
+.mono,
+.toolName {
+  font-family: var(--mono);
+}
+
+.toolName {
+  color: var(--primary-text);
+  font-weight: 500;
+}
+
+.welcomeActions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.muted {
+  margin: 0 0 12px;
+  color: var(--fg-3);
+  font-size: 13px;
+  white-space: pre-line;
+}
+
+.column {
+  max-width: 860px;
+  margin: 0 auto;
+}
+
+.field {
+  margin-bottom: 12px;
+}
+
+.fieldLabel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.field > .fieldLabel {
+  margin-top: 0;
+}
+
+.paramName {
+  color: var(--fg-3);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.fieldLabel .faint {
+  font-weight: 400;
+}
+
+.pairFields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.hint {
+  color: var(--fg-3);
+  font-size: 12.5px;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.result {
+  margin-top: 14px;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.wide {
+  width: 100%;
+}
+
+.off {
+  color: var(--fg-3);
+}
+
+.off .toolName {
+  color: inherit;
+}
+
+.toolLinks {
+  display: inline-flex;
+  gap: 14px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.modalTitle {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.text {
+  padding: 9px 12px;
+  background: var(--bg-code);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  font-size: 13px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mapping {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+
+.pre {
+  max-height: 320px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  background: var(--bg-code);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ok {
+  color: var(--success);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.bad {
+  color: var(--danger);
+  font-size: 12.5px;
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.done {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--success);
+  font-size: 13px;
+}
+
+.groupHead {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.groupHead > :first-child {
+  flex: 1;
+  min-width: 200px;
+}
+
+.members,
+.picks {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.members li,
+.picks li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13.5px;
+}
+
+.members li > b {
+  flex: 1;
+  min-width: 0;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.picks {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.picks li > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.picks b {
+  margin-right: 8px;
+  font-weight: 550;
+}
+
+.agentIcon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.nothing {
+  margin: 0;
+  padding: 18px 0;
+  color: var(--fg-3);
+  text-align: center;
+}
+
+.suggesting {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--fg-3);
+  font-size: 13px;
+}
+
+.command {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  background: var(--bg-code);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+
+.command pre {
+  flex: 1;
+  min-width: 0;
+  max-height: 260px;
+  margin: 0;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.once {
+  margin-top: 6px;
+  color: var(--warning);
+  font-size: 12.5px;
+}
+
+@media (max-width: 760px) {
+  .pairFields {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,7 +1,7 @@
 "use client";
 
-import { McpUserKeysPage } from "@/features/catalog/McpKeys";
+import { KeysPage } from "@/features/mcp/KeysPage";
 
 export default function Page() {
-  return <McpUserKeysPage />;
+  return <KeysPage />;
 }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：MCP 网关 - 网关服务 - 领域总览</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：MCP 网关 - 网关服务 - 领域总览",
-  "description": "五个领域只画对外入口、跨领域的扩展点和共享内核，看依赖方向；入口组件怎么调各领域见 component-server.html，领域内部见各自的 code-*.html",
+  "description": "六个领域只画对外入口、跨领域的扩展点和共享内核，看依赖方向；入口组件怎么调各领域见 component-server.html，领域内部见各自的 code-*.html",
   "component": "网关服务",
   "package": "atlas_mcpgateway（领域总览）",
-  "overview": "网关服务分五个领域。工具调用是数据面，一个 MCP 请求进来先认人后办事；它依赖另外四个：服务目录（网关上有哪些服务、工具长什么样）、API Key（谁在调）、授权（这把 Key 能用什么）、上游接入（怎么连上游、怎么把 REST / gRPC 转成工具）。管理动作由管理接口直接调目录、Key、授权，三者都写进共享内核里的管理审计。\n\n依赖只往下：API Key → 授权 → 服务目录 → 上游接入。有两处依赖倒置：目录经 CatalogEvents 让授权登记负责人、清理 Key 的范围，上游接入经 Upstream 挂三种上游。用户中心只经授权的防腐层访问。图上每个元素第一行写着它属于哪个领域。\n\n服务、Key、审计和登记过的数据对象都归租户：管理接口、内部接口先核对请求头写的租户再进入它；数据面先按 Key 认出租户，再在这个租户里找服务，别的租户的同名服务找不到。租户的停用、恢复、删除和系统任务走运营接口（运营接口库），不属于这五个领域。",
+  "overview": "网关服务分六个领域。工具调用是数据面，一个 MCP 请求进来先认人后办事；它依赖另外四个：服务目录（网关上有哪些服务、工具长什么样）、API Key（谁在调）、授权（这把 Key 能用什么）、上游接入（怎么连上游、怎么把 REST / gRPC 转成工具）。接入服务管一个服务启用之前：识别、存草稿、启用。管理动作由管理接口直接调接入、目录、Key、授权，都写进共享内核里的管理审计。\n\n依赖只往下：接入服务 → 授权的可用范围 → API Key → 授权 → 服务目录 → 上游接入。有两处依赖倒置：目录经 CatalogEvents 让授权登记负责人、清理 Key 的范围，上游接入经 Upstream 挂三种上游。用户中心只经授权的防腐层访问。图上每个元素第一行写着它属于哪个领域。\n\n服务、Key、审计和登记过的数据对象都归租户：管理接口、内部接口先核对请求头写的租户再进入它；数据面先按 Key 认出租户，再在这个租户里找服务，别的租户的同名服务找不到。租户的停用、恢复、删除和系统任务走运营接口（运营接口库），不属于这六个领域。",
   "elements": [
     {
       "id": "inv",
@@ -41,7 +41,7 @@
       "name": "ToolInvocation",
       "stereotype": "应用服务",
       "at": [
-        2.2,
+        2.4,
         0.3
       ],
       "responsibility": "【工具调用】数据面：准入（Key → 服务 → Key 的范围 → 绑定的人有没有效）、列工具、调工具（范围、参数校验、交给上游接入），拒绝带 reason 和 forwarded，身份由网关重写，只接 Trace。详见 code-invocation.html。",
@@ -54,7 +54,7 @@
       "methods": [
         [
           "+",
-          "admit · visible_tools · execute"
+          "admit · visible_tools · execute · try_out"
         ]
       ]
     },
@@ -77,7 +77,11 @@
       "methods": [
         [
           "+",
-          "apply · ensure_client · reset · block · delete"
+          "apply · reserve · ensure_client · of_agents"
+        ],
+        [
+          "+",
+          "reset · block · delete"
         ],
         [
           "+",
@@ -94,7 +98,7 @@
         0.0,
         3.65
       ],
-      "responsibility": "【授权】Key 能用什么（记在网关，每次现查）、绑定的人还有没有效（只记「有效」30 秒）、给 Key 授权、负责人、管理端操作码。人的事问用户中心。详见 code-access.html。",
+      "responsibility": "【授权】Key 能用什么（记在网关，每次现查）、绑定的人还有没有效（只记「有效」30 秒）、范围怎么落到 Key 上、负责人、管理端操作码。人的事问用户中心。详见 code-access.html。",
       "attributes": [
         [
           "",
@@ -104,7 +108,15 @@
       "methods": [
         [
           "+",
-          "accesses(keys) · operator · set_scopes(key, changes, *, operator) · with_ownership(op) -> Operator"
+          "accesses(keys) · on(services)"
+        ],
+        [
+          "+",
+          "set_members · remove_members"
+        ],
+        [
+          "+",
+          "operator · with_ownership(op) -> Operator"
         ]
       ]
     },
@@ -117,7 +129,7 @@
         1.65,
         5.25
       ],
-      "responsibility": "【授权】接住目录事件：在用户中心登记 McpServer（登记人成为负责人）、改名；工具删除时从 Key 的范围里去掉。",
+      "responsibility": "【授权】接住目录事件：启用时在用户中心登记 McpServer（接入的人成为负责人）、改名；管理员删除工具时从 Key 的范围里去掉。",
       "attributes": [
         [
           "",
@@ -127,7 +139,7 @@
       "methods": [
         [
           "+",
-          "service_registered · service_renamed · tools_removed"
+          "service_registered · service_renamed · tools_deleted"
         ]
       ]
     },
@@ -163,7 +175,7 @@
         3.05,
         2.3
       ],
-      "responsibility": "【服务目录】服务和工具的登记、修改、停用，REST、gRPC 的工具编辑，MCP 代理的定义同步（租约、锁行、指纹比对）。登记、改名、删工具时发目录事件。详见 code-catalog.html。",
+      "responsibility": "【服务目录】服务和工具的修改、停用，REST、gRPC 的工具编辑，MCP 代理的定义同步（租约、锁行、指纹比对），连接好不好。启用、改名、删工具时发目录事件。详见 code-catalog.html。",
       "attributes": [
         [
           "",
@@ -173,11 +185,11 @@
       "methods": [
         [
           "+",
-          "discover · register · update · set_enabled"
+          "add · register · update · set_enabled"
         ],
         [
           "+",
-          "工具编辑 · claim_due · refresh"
+          "工具开关和编辑 · claim_due · refresh · check"
         ]
       ]
     },
@@ -200,7 +212,7 @@
       "methods": [
         [
           "+",
-          "service_registered · service_renamed · tools_removed"
+          "service_registered · service_renamed · tools_deleted"
         ]
       ]
     },
@@ -272,6 +284,60 @@
           "record(actor, action, target, **detail)"
         ]
       ]
+    },
+    {
+      "id": "onb",
+      "kind": "class",
+      "name": "Onboarding",
+      "at": [
+        4.95,
+        0.3
+      ],
+      "stereotype": "应用服务",
+      "responsibility": "【接入服务】只填地址：识别怎么连、有哪些工具，存成草稿；启用时登记和授权；更换凭据、改地址先连得上才换。详见 code-connect.html。",
+      "attributes": [
+        [
+          "",
+          "领域：接入服务"
+        ]
+      ],
+      "methods": [
+        [
+          "+",
+          "start · enable · discard"
+        ],
+        [
+          "+",
+          "swap_credential · move"
+        ]
+      ]
+    },
+    {
+      "id": "sscope",
+      "kind": "class",
+      "name": "ServiceScopes",
+      "at": [
+        -1.6,
+        1.9
+      ],
+      "stereotype": "应用服务",
+      "responsibility": "【授权】一个服务谁能用：全企业，或者指定的智能体和成员。唯一能授权的地方；草稿的范围记在草稿上，启用的写到各自的 Key 上。详见 code-access.html。",
+      "attributes": [
+        [
+          "",
+          "领域：授权"
+        ]
+      ],
+      "methods": [
+        [
+          "+",
+          "read · every"
+        ],
+        [
+          "+",
+          "set_everyone · put · remove · adopt"
+        ]
+      ]
     }
   ],
   "relationships": [
@@ -303,7 +369,7 @@
     {
       "from": "auth",
       "to": "cat",
-      "description": "校验工具名"
+      "description": "占住服务行"
     },
     {
       "from": "auth",
@@ -353,52 +419,73 @@
       "from": "auth",
       "to": "audit",
       "description": "记"
+    },
+    {
+      "from": "onb",
+      "to": "cat",
+      "description": "存草稿、登记"
+    },
+    {
+      "from": "onb",
+      "to": "gw",
+      "description": "识别"
+    },
+    {
+      "from": "sscope",
+      "to": "keys",
+      "description": "取成员、智能体的 Key"
+    },
+    {
+      "from": "sscope",
+      "to": "auth",
+      "description": "落到 Key 上",
+      "labelAt": 0.3
     }
   ],
   "capabilities": [
     {
       "name": "调用一个工具",
       "entry": "ToolInvocation.admit · execute",
-      "callers": "MCP 端点（Atlas、会话 Pod、外部客户端）、管理接口（试调）",
+      "callers": "MCP 端点（Atlas、会话 Pod、外部客户端）",
       "description": "工具调用 → API Key（认 Key）→ 服务目录（服务、工具）→ 授权（Key 的范围；绑定的人有没有效，没确认过才问用户中心）→ 上游接入"
     },
     {
-      "name": "登记一个服务",
-      "entry": "ServiceCatalog.register",
-      "callers": "管理接口、运维命令行",
-      "description": "服务目录 → 上游接入（发现）→ 存库 → 目录事件 → 授权在用户中心登记 McpServer；任何一步失败整个登记回滚"
+      "name": "接入一个服务",
+      "entry": "Onboarding.start · enable",
+      "callers": "管理接口",
+      "description": "上游接入（识别）→ 存成草稿 → 启用：目录事件 → 授权在用户中心登记 McpServer、把草稿上的范围写到 Key 上；任何一步失败整个启用回滚"
     },
     {
-      "name": "给 Key 授权",
-      "entry": "Authorization.set_scopes",
+      "name": "设置可用范围",
+      "entry": "ServiceScopes.set_everyone · put · remove",
       "callers": "管理接口",
-      "description": "查操作的人是不是服务的负责人 → 占住这把 Key 和服务 → 写范围、记审计，提交后马上生效"
+      "description": "查操作的人是不是服务的负责人 → 取这几个智能体、成员的 Key → 占住 Key 和服务 → 写范围、记审计，提交后马上生效"
     },
     {
       "name": "刷新 MCP 代理的定义",
       "entry": "ServiceCatalog.claim_due · refresh",
       "callers": "维护任务（跨租户领，逐个进入服务所属的租户刷新）",
-      "description": "服务目录领租约 → 上游接入拉 tools/list → 比对 → 删掉的工具经目录事件让授权从 Key 的范围里去掉"
+      "description": "服务目录领租约 → 上游接入拉 tools/list → 比对、写定义，记下有什么变化；上游删掉的工具只打标记，授权留着"
     },
     {
       "name": "智能体 Key 与「能用什么」",
-      "entry": "ApiKeys.ensure_client · client_key，Authorization.accesses，ServiceCatalog.callable_tools",
+      "entry": "ApiKeys.ensure_client · client_key，Authorization.accesses，ServiceCatalog.tools_of",
       "callers": "内部接口（Atlas）",
       "description": "内部接口把三者拼起来：Key 原文、此刻能用的服务和工具；和数据面查同一张范围表"
     }
   ],
   "decisions": [
     {
-      "decision": "五个领域，依赖只往下",
-      "reason": "工具调用 → 服务目录、API Key、授权、上游接入；API Key → 授权 → 服务目录 → 上游接入。数据面只编排不含规则；上游接入不认识任何领域，换一种上游只动它；授权是唯一认识用户中心的地方。"
+      "decision": "六个领域，依赖只往下",
+      "reason": "工具调用 → 服务目录、API Key、授权、上游接入；接入服务 → 服务目录、授权、上游接入；API Key → 授权 → 服务目录 → 上游接入。数据面只编排不含规则；上游接入不认识任何领域，换一种上游只动它；授权是唯一认识用户中心的地方。"
     },
     {
       "decision": "服务目录对授权只发事件（依赖倒置）",
       "reason": "目录要是直接调用户中心，而授权又依赖目录，两边就互相认识。目录定义 CatalogEvents、授权实现，没有环；同一个事务里同步分发：用户中心登记失败，服务就登记不上，不引入消息队列。"
     },
     {
-      "decision": "API Key 依赖授权，授权不依赖 API Key 的服务",
-      "reason": "范围按 Key 的编号记，属于授权；删 Key 时由 API Key 让授权把范围一起删掉。授权只读 Key 这一行，不调 ApiKeys，没有环。"
+      "decision": "API Key 依赖授权，授权里只有可用范围认识 API Key",
+      "reason": "范围按 Key 的编号记，属于授权；删 Key 时由 API Key 让授权把范围一起删掉。可用范围说的是人和智能体，要先换成他们的 Key，所以它在 API Key 之上；它下面的 Authorization 只认 Key 这一行，不调 ApiKeys，没有环。"
     },
     {
       "decision": "上游接入只收值对象",
@@ -406,7 +493,7 @@
     },
     {
       "decision": "审计是共享内核，和业务写在同一个事务里",
-      "reason": "三个领域的管理动作都要记，格式一样；放在同一个事务里，回滚的操作不会留下审计。只记管理动作：调用的排查靠 Trace。"
+      "reason": "接入、目录、Key、授权的管理动作都要记，格式一样；放在同一个事务里，回滚的操作不会留下审计。只记管理动作：调用的排查靠 Trace。"
     },
     {
       "decision": "不用 Redis",

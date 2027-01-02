@@ -95,7 +95,7 @@ class GatewaySettings(ServiceSettings):
     )
 
     client_types: dict[str, str] = param(
-        {"Agent": "atlas", "Service": "atlas"},
+        {"Agent": "atlas", "Service": "atlas,skill"},
         name="client_key.types",
         description=(t("config.clientTypes")),
     )

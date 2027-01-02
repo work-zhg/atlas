@@ -19,7 +19,7 @@ export const GW_EFFECT: Record<GwEffect, { label: string; color: string }> = {
 };
 
 export const GW_CREDENTIAL_TYPES: Record<GwKind, CredentialType[]> = {
-  mcp: ["none", "bearer", "header", "oauth2"],
+  mcp: ["none", "bearer", "header", "basic", "oauth2"],
   rest: ["none", "apikey", "bearer", "basic", "oauth2"],
   grpc: ["none", "metadata", "mtls"],
 };

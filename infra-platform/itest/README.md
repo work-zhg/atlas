@@ -24,7 +24,7 @@
    | `db_host`、`db_port`、`db_user`、`db_password` | 隧道和只读账号 |
    | `platform_password` | 平台管理员的密码。开关企业、跑运营中心的用例要用，测完删掉 |
    | `chat_model` | 用哪个模型，不写就是默认的 |
-   | `tools_url`、`tools_token` | 假的 MCP 服务 |
+   | `tools_url`、`tools_token` | 假的 MCP 服务。要改工具、口令或者断开的用例用 `/box/<编号>/mcp`，每条用例一份，互不影响 |
    | `gitea` | 两台测试 Gitea 的地址、端口和管理员 |
    | `server_shell` | 一个脚本，把第一个参数当命令在服务器上执行。对照原始日志、内存、磁盘时用 |
 

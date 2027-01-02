@@ -30,7 +30,7 @@
       "tag": "技能作者",
       "name": "技能作者",
       "color": "#297e06",
-      "description": "上传技能包（SKILL.md 加脚本、参考资料）；上传的技能要经本组织的审核人审查才发布。",
+      "description": "上传技能包，按检查结果修改，没有风险就自己发布；有风险又不改的申请审批。",
       "at": [
         0.35,
         0.0
@@ -42,7 +42,7 @@
       "tag": "技能管理员",
       "name": "技能管理员",
       "color": "#1a849c",
-      "description": "审查别人上传的技能，停用、启用、紧急下架、重新检查，从技能市场安装，查看审计。",
+      "description": "审批有风险的草稿，停用、启用、紧急下架，从技能市场安装，查看审计。",
       "at": [
         1.55,
         0.0
@@ -76,7 +76,7 @@
       "shape": "server",
       "technology": "Python / FastAPI",
       "name": "技能服务",
-      "description": "管理接口：上传、审查、停用、下架、技能市场、看包内文件和审计；给 Agent 平台的内部接口：本租户的技能目录、版本、下架清单，开通企业时按清单从市场装技能；给运营中心的运营接口：技能市场发布、租户的创建和删除。",
+      "description": "管理接口：上传成草稿、安全检查、审批、发布、停用、下架、技能市场、看包内文件和审计；给 Agent 平台的内部接口：本租户的技能目录、版本、下架清单，开通企业时按清单从市场装技能；给运营中心的运营接口：技能市场发布、租户的创建和删除。",
       "at": [
         0.35,
         1.4
@@ -88,7 +88,7 @@
       "shape": "server",
       "technology": "Python / argparse",
       "name": "运维命令行",
-      "description": "迁移技能库；给租户发布、审查、改状态、登记已有技能；发布到技能市场、从市场装进租户。和接口调同一套领域代码。",
+      "description": "迁移技能库；给租户发布技能、改状态、登记已有技能；发布到技能市场、从市场装进租户。和接口调同一套领域代码。",
       "at": [
         1.95,
         1.1
@@ -100,7 +100,7 @@
       "shape": "database",
       "technology": "PostgreSQL 16",
       "name": "技能库",
-      "description": "技能、技能版本（状态、文件清单、检查结果）、审计（都带租户），以及技能市场的两张表（skill_*、market_* 表）。",
+      "description": "技能、技能版本和草稿、检查结果、批准记录、审计（都带租户），以及技能市场的两张表（skill_*、market_* 表）。",
       "at": [
         1.15,
         2.75
@@ -112,7 +112,7 @@
       "shape": "bucket",
       "technology": "S3 兼容对象存储（MinIO）",
       "name": "技能包存储",
-      "description": "{租户}/_skills/{slug}/{版本}/ 是已发布的包，只增不改；{租户}/_skills_drafts/{上传 id}/ 是待审查的草稿；_market/skills/ 是技能市场。",
+      "description": "{租户}/_skills/{slug}/{版本}/ 是已发布的包，只增不改；{租户}/_skills_drafts/{上传 id}/ 是还没有发布的草稿；_market/skills/ 是技能市场。",
       "at": [
         -0.45,
         2.65
@@ -128,6 +128,17 @@
         -1.2,
         0.0
       ]
+    },
+    {
+      "id": "models",
+      "kind": "system",
+      "name": "模型平台",
+      "color": "#8411bd",
+      "description": "管理模型和调用 Key，把模型调用转发给供应商；安全检查用企业自己的模型。",
+      "at": [
+        3.4,
+        2.75
+      ]
     }
   ],
   "relationships": [
@@ -140,7 +151,7 @@
     {
       "from": "admin",
       "to": "server",
-      "description": "审查、停用、下架，看审计",
+      "description": "审批、停用、下架，看审计",
       "technology": "JSON/HTTPS（同上）"
     },
     {
@@ -181,7 +192,7 @@
     {
       "from": "cli",
       "to": "db",
-      "description": "迁移；发布、审查、登记",
+      "description": "迁移；发布、登记",
       "technology": "SQL/TCP（asyncpg，迁移账号）"
     },
     {
@@ -195,6 +206,13 @@
       "to": "server",
       "description": "技能市场发布；开通时创建、关闭时删除租户",
       "technology": "JSON/HTTP（运营接口，签名）"
+    },
+    {
+      "from": "server",
+      "to": "models",
+      "description": "安全检查时问大模型",
+      "labelAt": 0.6,
+      "technology": "JSON/HTTP（Anthropic 消息格式）"
     }
   ]
 }

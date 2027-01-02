@@ -1,9 +1,15 @@
 export type {
-  AuditOut as AuditEntry,
+  CheckItemOut as CheckItem,
+  CheckOut as Check,
+  DraftBrief,
+  DraftOut as Draft,
+  FindingOut as Finding,
   MarketSkillOut as MarketSkill,
   MeOut as SkMe,
-  SkillDetailOut as ManagedSkill,
+  SkillDetailOut as Skill,
   SkillFile,
+  SkillListOut as SkillList,
   SkillSummaryOut as SkillSummary,
-  SkillVersionAdminOut as ManagedSkillVersion,
+  SkillVersionAdminOut as SkillVersion,
+  UnfinishedOut as Unfinished,
 } from "@atlas/api-types/skill";

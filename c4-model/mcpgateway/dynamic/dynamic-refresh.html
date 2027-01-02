@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dynamic View</title>
+<title>动态图：MCP 网关 - 刷新 MCP 代理的定义</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：MCP 网关 - 刷新 MCP 代理的定义",
-  "description": "参与者按组件图拆。维护任务定期重新拉 MCP 代理的工具定义：多副本按租约分着拉，上游删掉的工具从所有 Key 的范围里去掉。管理端「立即刷新」从 refresh 开始，10 秒内只能一次",
+  "description": "参与者按组件图拆。维护任务定期重新拉 MCP 代理的工具定义：多副本按租约分着拉，有变化记在工具上、等管理员看。页面上的「同步」从 refresh 开始，10 秒内只能一次",
   "boundaries": [
     {
       "id": "gwsys",
@@ -70,13 +70,6 @@
       "kind": "component",
       "name": "上游接入",
       "technology": "httpx + FastMCP 客户端 + grpcio",
-      "in": "srvB"
-    },
-    {
-      "id": "access",
-      "kind": "component",
-      "name": "授权",
-      "technology": "httpx",
       "in": "srvB"
     },
     {
@@ -135,7 +128,7 @@
       "to": "catalog",
       "description": "全部工具定义",
       "details": {
-        "note": "拉取失败（连不上、超过 100 页）→ 只记 fetch_error、推进 fetched_at、清租约，保留旧定义。"
+        "note": "拉取失败（连不上、凭据不对、超过 100 页）→ 保留旧定义、推进 fetched_at、清租约，记一次连接失败：凭据不对马上标出来，连不上连续三次才标。"
       }
     },
     {
@@ -152,30 +145,13 @@
       "to": "catalog",
       "description": "按指纹比对",
       "details": {
-        "note": "新增的登记；变了的把旧版留在 previous；上游没了的标 removed_at（留行）；算新的 content_hash。没有复核，拉到就生效。"
-      }
-    },
-    {
-      "from": "catalog",
-      "to": "access",
-      "description": "tools_removed(jira, [删掉的工具])",
-      "details": {
-        "note": "同一个事务里同步分发；没有删掉的工具就不发。"
-      }
-    },
-    {
-      "from": "access",
-      "to": "db",
-      "description": "从范围里去掉这些工具",
-      "technology": "SQL/TCP",
-      "details": {
-        "note": "先占住服务这一行，和正在改授权的排队。只删点名授了这个工具的行；授了全部工具的不受影响。同名的工具以后再出现，要重新授权。"
+        "note": "新增的登记，会删除数据的不启用；变了的把旧版留在 previous；上游没了的标 removed_at（留行，授权也留着，回来时接着用）；已启用的变成会删除数据的自动停用。都记在 news 里，页面上显示「有什么变化」。"
       }
     },
     {
       "from": "catalog",
       "to": "db",
-      "description": "写定义，清租约，提交",
+      "description": "写定义，清掉连接失败的记录和租约，提交",
       "technology": "SQL/TCP",
       "details": {
         "note": "Atlas 下次读元数据时按指纹比对，提示定义变化。"

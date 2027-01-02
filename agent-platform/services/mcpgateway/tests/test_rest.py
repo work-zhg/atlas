@@ -12,64 +12,63 @@ from gateway_testkit import (
     ADMIN,
     ALICE,
     BOB,
+    CRM,
     TEST_TENANT,
     FakePermissions,
+    add_service,
     apply_user_key,
     as_user,
     grant,
     mcp_client,
+    rest_at,
+    start_draft,
 )
 from mcp.shared.exceptions import MCPError
 
-
-def _rest(base: str, **over: Any) -> dict[str, Any]:
-    return {
-        "kind": "rest",
-        "connection": {"base_url": f"{base}/rest/api", "spec_url": f"{base}/rest/openapi.json"},
-        "credential": {"type": "apikey", "where": "header", "key": "X-Api-Key", "secret": REST_KEY},
-        **over,
-    }
+KEPT = (*CRM, "always_fail")
 
 
-async def _create(client: httpx.AsyncClient, base: str, **over: Any) -> httpx.Response:
-    body = _rest(
-        base,
-        name="crm",
-        display_name="客户管理",
-        selected=["GET /customers/{id}", "GET /customers", "POST /tickets", "GET /fail"],
-        **over,
-    )
-    return await client.post("/api/v1/services", json=body, headers=as_user(ADMIN))
+async def _create(client: httpx.AsyncClient, base: str, **over: Any) -> dict[str, Any]:
+    return await add_service(client, rest_at(base), name="crm", keep=KEPT, **over)
 
 
-async def test_discover_lists_operations_and_marks_unsupported(
-    client: httpx.AsyncClient, upstream_base: str
-) -> None:
-    r = await client.post("/api/v1/discover", json=_rest(upstream_base), headers=as_user(ADMIN))
-    assert r.status_code == 200, r.text
-    tools = {t["key"]: t for t in r.json()["tools"]}
-    assert tools["GET /customers/{id}"]["name"] == "get_customer"
-    assert tools["GET /customers/{id}"]["effect"] == "read"
-    assert tools["DELETE /customers/{id}"]["effect"] == "destructive"
-    ticket = tools["POST /tickets"]["input_schema"]
-    assert set(ticket["properties"]) == {"customer_id", "title", "priority"}
-    assert set(ticket["required"]) == {"customer_id", "title"}
-    assert "multipart/form-data" in tools["POST /attachments"]["unsupported"]
-
-
-async def test_discover_needs_manager(client: httpx.AsyncClient, upstream_base: str) -> None:
-    r = await client.post("/api/v1/discover", json=_rest(upstream_base), headers=as_user(ALICE))
-    assert r.status_code == 403
-
-
-async def test_create_registers_owner_and_tools(
+async def test_every_operation_becomes_a_tool(
     client: httpx.AsyncClient, perms: FakePermissions, upstream_base: str
 ) -> None:
-    r = await _create(client, upstream_base)
-    assert r.status_code == 201, r.text
-    body = r.json()
-    assert body["kind"] == "rest" and body["visibility"] == "private"
-    assert body["credential"] == {
+    r = await client.post("/api/v1/services", json=rest_at(upstream_base), headers=as_user(ALICE))
+    assert r.status_code == 403
+    draft = await start_draft(client, rest_at(upstream_base))
+    assert draft["display_name"] == "CRM" and draft["skipped"] == ["POST /attachments"]
+    tools = {t["name"]: t for t in draft["tools"]}
+    assert {n: (t["effect"], t["status"]) for n, t in tools.items()} == {
+        "get_customer": ("read", "active"),
+        "search_customers": ("read", "active"),
+        "create_ticket": ("write", "active"),
+        "always_fail": ("read", "active"),
+        "delete_customer": ("destructive", "disabled"),
+    }
+    ticket = tools["create_ticket"]["input_schema"]
+    assert set(ticket["properties"]) == {"customer_id", "title", "priority"}
+    assert set(ticket["required"]) == {"customer_id", "title"}
+    assert tools["get_customer"]["mapping"]["path"] == "/customers/{id}"
+
+    again = f"/api/v1/services/{draft['name']}/rediscover"
+    found = (await client.post(again, json={}, headers=as_user(ADMIN))).json()["tools"]
+    upload = next(t for t in found if t["key"] == "POST /attachments")
+    assert "multipart/form-data" in upload["unsupported"]
+    chosen = {"selected": ["POST /attachments"]}
+    url = f"/api/v1/services/{draft['name']}/import"
+    r = await client.post(url, json=chosen, headers=as_user(ADMIN))
+    assert r.status_code == 400 and "不支持转换" in r.json()["message"]
+    assert perms.objects == {}, "草稿不登记到用户中心"
+
+
+async def test_enabling_registers_the_owner_and_hides_the_secret(
+    client: httpx.AsyncClient, perms: FakePermissions, upstream_base: str
+) -> None:
+    body = await _create(client, upstream_base)
+    assert (body["status"], body["everyone"]) == ("enabled", False)
+    assert body["manage"]["credential"] == {
         "type": "apikey",
         "key": "X-Api-Key",
         "where": "header",
@@ -79,39 +78,21 @@ async def test_create_registers_owner_and_tools(
         "cert": None,
         "hint": f"••••{REST_KEY[-4:]}",
     }
-    assert {t["name"] for t in body["tools"]} == {
-        "get_customer",
-        "search_customers",
-        "create_ticket",
-        "always_fail",
-    }
-    get = next(t for t in body["tools"] if t["name"] == "get_customer")
-    assert get["mapping"]["path"] == "/customers/{id}"
-    assert get["annotations"] == {"readOnlyHint": True}
     assert perms.owners_of(DATA_SERVER, "crm") == {ADMIN}
-
-
-async def test_create_refuses_unsupported_operation(
-    client: httpx.AsyncClient, upstream_base: str
-) -> None:
-    body = _rest(upstream_base, name="crm", selected=["POST /attachments"])
-    r = await client.post("/api/v1/services", json=body, headers=as_user(ADMIN))
-    assert r.status_code == 400
-    assert "不支持转换" in r.json()["message"]
 
 
 async def test_private_service_needs_grant_and_tool_level_grant_filters(
     app: Any, client: httpx.AsyncClient, fake_rest: FakeRest, upstream_base: str
 ) -> None:
-    assert (await _create(client, upstream_base)).status_code == 201
+    await _create(client, upstream_base, pass_identity=True)
     key = await apply_user_key(client, ALICE)
 
     with pytest.raises(Exception) as denied:
         async with mcp_client(app, "crm", key["secret"]) as c:
             await c.list_tools()
-    assert "没有被授权" in str(denied.value)
+    assert "没有权限使用" in str(denied.value)
 
-    r = await grant(client, "crm", key["id"], "tools", ["get_customer", "search_customers"])
+    r = await grant(client, "crm", ALICE, ["get_customer", "search_customers"])
     assert r.status_code == 200, r.text
 
     audit = {"X-Uid": BOB, "X-Run-Id": "run-1", "X-Thread-Id": "thread-1", "X-Other": "x"}
@@ -140,9 +121,9 @@ async def test_private_service_needs_grant_and_tool_level_grant_filters(
 async def test_call_maps_query_body_pick_and_errors(
     app: Any, client: httpx.AsyncClient, fake_rest: FakeRest, upstream_base: str
 ) -> None:
-    assert (await _create(client, upstream_base)).status_code == 201
+    await _create(client, upstream_base)
     key = await apply_user_key(client, ALICE)
-    assert (await grant(client, "crm", key["id"], "all")).status_code == 200
+    assert (await grant(client, "crm", ALICE)).status_code == 200
     r = await client.patch(
         "/api/v1/services/crm/tools/search_customers",
         json={"mapping": {"pick": "$.items"}},
@@ -178,11 +159,9 @@ async def test_call_maps_query_body_pick_and_errors(
 async def test_manual_tool_with_fixed_params(
     app: Any, client: httpx.AsyncClient, fake_rest: FakeRest, upstream_base: str
 ) -> None:
-    body = _rest(upstream_base, name="crm2", visibility="public")
-    body["connection"]["spec_url"] = ""
-    r = await client.post("/api/v1/services", json=body, headers=as_user(ADMIN))
-    assert r.status_code == 201, r.text
-    assert r.json()["tools"] == []
+    draft = await start_draft(client, rest_at(upstream_base, address=""))
+    assert draft["tools"] == []
+    name = draft["name"]
     tool = {
         "name": "top_customers",
         "description": "A 级客户",
@@ -196,17 +175,21 @@ async def test_manual_tool_with_fixed_params(
             ],
         },
     }
-    r = await client.post("/api/v1/services/crm2/tools", json=tool, headers=as_user(ADMIN))
+    r = await client.post(f"/api/v1/services/{name}/tools", json=tool, headers=as_user(ADMIN))
     assert r.status_code == 201, r.text
     assert set(r.json()["input_schema"]["properties"]) == {"limit"}
 
     bad = {**tool, "name": "bad", "mapping": {"method": "GET", "path": "/customers/{id}"}}
-    r = await client.post("/api/v1/services/crm2/tools", json=bad, headers=as_user(ADMIN))
+    r = await client.post(f"/api/v1/services/{name}/tools", json=bad, headers=as_user(ADMIN))
     assert r.status_code == 400
     assert "{id}" in r.json()["message"]
 
+    everyone = {"everyone": True}
+    await client.put(f"/api/v1/services/{name}/scope", json=everyone, headers=as_user(ADMIN))
+    r = await client.post(f"/api/v1/services/{name}/enable", headers=as_user(ADMIN))
+    assert r.status_code == 200, r.text
     key = await apply_user_key(client, BOB)
-    async with mcp_client(app, "crm2", key["secret"]) as c:
+    async with mcp_client(app, name, key["secret"]) as c:
         await c.call_tool_mcp("top_customers", {"limit": 3})
     assert fake_rest.seen[-1][2] == {"q": "A 级", "limit": "3"}
 
@@ -214,10 +197,14 @@ async def test_manual_tool_with_fixed_params(
 async def test_disabled_tool_and_bad_key(
     app: Any, client: httpx.AsyncClient, upstream_base: str
 ) -> None:
-    assert (await _create(client, upstream_base, visibility="public")).status_code == 201
+    await _create(client, upstream_base, everyone=True)
     key = await apply_user_key(client, ALICE)
-    r = await client.post("/api/v1/services/crm/tools/always_fail/disable", headers=as_user(ADMIN))
-    assert r.status_code == 200 and r.json()["callable"] is False
+    off = {"tools": ["always_fail"], "active": False}
+    r = await client.post("/api/v1/services/crm/tools/status", json=off, headers=as_user(ADMIN))
+    assert [t["name"] for t in r.json()["tools"] if t["status"] == "disabled"] == [
+        "always_fail",
+        "delete_customer",
+    ]
     async with mcp_client(app, "crm", key["secret"]) as c:
         assert "always_fail" not in {t.name for t in await c.list_tools()}
         with pytest.raises(MCPError) as unknown:
@@ -253,13 +240,16 @@ async def test_add_service_from_spec_file(
     upstream_base: str,
 ) -> None:
     from atlas_mcpgateway import wiring
-    from atlas_mcpgateway.__main__ import add_service
+    from atlas_mcpgateway.catalog import provision
     from atlas_mcpgateway.db.session import get_sessionmaker
-    from atlas_mcpgateway.settings import get_settings
 
     spec = {
-        **_rest(upstream_base, name="search", display_name="搜索", visibility="private"),
+        "kind": "rest",
+        "name": "search",
+        "display_name": "搜索",
         "pass_identity": False,
+        "connection": {"base_url": f"{upstream_base}/rest/api", "spec_url": ""},
+        "credential": {"type": "apikey", "where": "header", "key": "X-Api-Key", "secret": REST_KEY},
         "tools": [
             {
                 "name": "find_customer",
@@ -282,18 +272,17 @@ async def test_add_service_from_spec_file(
             }
         ],
     }
-    spec["connection"]["spec_url"] = ""
     for expected in (True, False):
         with TenantScope.enter(UUID(TEST_TENANT)):
             async with get_sessionmaker()() as session:
-                catalog = wiring.catalog(session, get_settings(), perms, app.state.upstream)
-                row = await add_service(catalog, spec, owner=ADMIN)
+                catalog = wiring.catalog(session, perms, app.state.upstream)
+                row = await provision.add_service(catalog, spec, owner=ADMIN)
                 await session.commit()
         assert (row is not None) is expected
     assert perms.owners_of(DATA_SERVER, "search") == {ADMIN}
 
     key = await apply_user_key(client, BOB)
-    assert (await grant(client, "search", key["id"], scope="all")).status_code == 200
+    assert (await grant(client, "search", BOB)).status_code == 200
     async with mcp_client(app, "search", key["secret"]) as c:
         assert [t.name for t in await c.list_tools()] == ["find_customer"]
         await c.call_tool_mcp("find_customer", {"query": "云帆"})

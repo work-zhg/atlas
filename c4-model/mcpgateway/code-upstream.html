@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：MCP 网关 - 网关服务 - 上游接入</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -58,7 +58,7 @@
       "methods": [
         [
           "+",
-          "discover(spec) -> Discovered"
+          "discover(spec, *, timeout_s) -> Discovered"
         ],
         [
           "+",
@@ -66,9 +66,14 @@
         ],
         [
           "+",
-          "check_addresses(spec) · probe(url)"
+          "check_addresses(spec) · probe(url, *, platform)"
+        ],
+        [
+          "+",
+          "seal(secret) · unseal(spec)"
         ]
-      ]
+      ],
+      "source": "upstream/gateway.py"
     },
     {
       "id": "up",
@@ -100,7 +105,7 @@
         0.5,
         3.95
       ],
-      "responsibility": "已有的远程 MCP Server（Streamable HTTP 或旧版 SSE），网关作为客户端。用 legacy 握手，几乎所有 MCP Server 都支持。每次调用开一个上游会话：initialize → tools/call → 关闭，直接发 tools/call、不按输出定义校验（那会多拉一次 tools/list）。上游回 JSON-RPC 错误和连不上分开报。",
+      "responsibility": "已有的远程 MCP Server（Streamable HTTP 或旧版 SSE），网关作为客户端。用 legacy 握手，几乎所有 MCP Server 都支持。每次调用开一个上游会话：initialize → tools/call → 关闭，直接发 tools/call、不按输出定义校验（那会多拉一次 tools/list）。连不上时从对方的回答里认出原因：回的是 401 就读出认证方式，回的不是 MCP 的格式就是地址不对。跳转到别的主机时不带凭据。",
       "methods": [
         [
           "+",
@@ -110,7 +115,8 @@
           "+",
           "call：一次调用一个上游会话"
         ]
-      ]
+      ],
+      "source": "upstream/mcp.py"
     },
     {
       "id": "rest",
@@ -121,7 +127,7 @@
         1.6,
         3.95
       ],
-      "responsibility": "OpenAPI 的一个操作 = 一个工具。支持 OpenAPI 3.x 与 Swagger 2.0（JSON、YAML），只解析文档内的 $ref；文件上传、表单、二进制下载标成不支持。参数是对象或列表时，写明里面有哪些项（items、properties），最多 5 层：从 OpenAPI 导入的自动带上，手工登记的写在映射里。调用按映射把参数放进路径、查询、请求头、请求体，固定值照发；只取 pick 指定的字段，超过 limit_kb 截断并注明；非 2xx 作为工具错误（isError）带状态码和响应摘要返回。",
+      "responsibility": "OpenAPI 的一个操作 = 一个工具。支持 OpenAPI 3.x 与 Swagger 2.0（JSON、YAML），只解析文档内的 $ref；从文档里读出名称、基地址、要哪种认证。文件上传、表单、二进制下载标成不支持。参数是对象或列表时，写明里面有哪些项（items、properties），最多 5 层：从 OpenAPI 导入的自动带上，手工登记的写在映射里。调用按映射把参数放进路径、查询、请求头、请求体，固定值照发；只取 pick 指定的字段，超过 limit_kb 截断并注明；非 2xx 作为工具错误（isError）带状态码和响应摘要返回。",
       "methods": [
         [
           "+",
@@ -131,7 +137,8 @@
           "+",
           "call：按映射拼请求，pick、截断"
         ]
-      ]
+      ],
+      "source": "upstream/rest.py、upstream/document.py"
     },
     {
       "id": "grpc",
@@ -152,7 +159,8 @@
           "+",
           "call：动态消息，一元、服务端流"
         ]
-      ]
+      ],
+      "source": "upstream/grpc.py"
     },
     {
       "id": "spec",
@@ -278,7 +286,7 @@
         3.85,
         1.65
       ],
-      "responsibility": "发现的结果：MCP 代理是上游 tools/list 的全部工具，原样（全部登记，由服务目录规范化成 ToolDefinition）；REST 是 OpenAPI 的操作、gRPC 是描述里的方法（管理员挑，不支持的标出来）；gRPC 还带要存库的描述。",
+      "responsibility": "发现的结果：MCP 代理是上游 tools/list 的全部工具，原样；REST 是 OpenAPI 的操作、gRPC 是描述里的方法（不支持的标出来）；gRPC 还带要存库的描述。另外带上服务自己报的名称、说明、基地址、要哪种认证，接入时用。",
       "attributes": [
         [
           "+",
@@ -286,20 +294,29 @@
         ],
         [
           "+",
+          "title · about · base_url"
+        ],
+        [
+          "+",
+          "wants: AuthHint | None"
+        ],
+        [
+          "+",
           "descriptor · services"
         ]
-      ]
+      ],
+      "source": "upstream/spec.py"
     },
     {
       "id": "fail",
       "kind": "enum",
-      "name": "UpstreamFailure",
+      "name": "UpstreamFailure · ConnectProblem",
       "stereotype": "值对象",
       "at": [
         3.85,
         2.85
       ],
-      "responsibility": "失败分开报，工具调用据此告诉调用方请求有没有转发、能不能安全重试。工具自己失败不在这里，是 isError 的结果，原样返回。",
+      "responsibility": "失败分开报，工具调用据此告诉调用方请求有没有转发、能不能安全重试。连不上的带着原因（ConnectProblem）：域名找不到、地址没有放行、要登录、凭据不对、不是 MCP……接入、同步、调用用同一份，页面才说得清是谁的问题。工具自己失败不在这里，是 isError 的结果，原样返回。",
       "attributes": [
         [
           "+",
@@ -316,19 +333,24 @@
         [
           "+",
           "DiscoveryFailed：拉取、解析定义失败"
+        ],
+        [
+          "+",
+          "problem: ConnectProblem · auth: AuthHint"
         ]
-      ]
+      ],
+      "source": "upstream/__init__.py、upstream/problems.py"
     },
     {
       "id": "catalog",
       "kind": "class",
-      "name": "ServiceCatalog",
+      "name": "ServiceCatalog · Detector",
       "external": true,
-      "source": "服务目录领域",
+      "source": "服务目录、接入服务领域",
       "methods": [
         [
           "+",
-          "预览、登记、重新导入、刷新"
+          "接入时识别、重新导入、同步"
         ]
       ],
       "at": [
@@ -345,7 +367,7 @@
       "methods": [
         [
           "+",
-          "execute：调工具（数据面、试调）"
+          "execute · try_out"
         ]
       ],
       "at": [
@@ -439,19 +461,19 @@
     {
       "name": "发现工具",
       "entry": "discover(spec)",
-      "callers": "服务目录（预览、登记、重新导入、刷新）",
-      "description": "MCP 拉 tools/list；REST 取 OpenAPI 解析成操作，没给地址就是空的（手工添加）；gRPC 服务端反射或解析上传的描述文件。失败抛 DiscoveryFailed，原因给管理员看"
+      "callers": "接入服务（识别）、服务目录（登记、重新导入、同步）",
+      "description": "MCP 拉 tools/list；REST 取 OpenAPI 解析成操作，没给地址就是空的（手工添加）；gRPC 服务端反射或解析描述文件。失败抛 DiscoveryFailed，带着原因"
     },
     {
       "name": "调用工具",
       "entry": "call(spec, binding, arguments, identity)",
-      "callers": "工具调用（数据面、试调）",
+      "callers": "工具调用（数据面、试用）",
       "description": "注入上游凭据，带上调用者身份（identity 是已经算好的请求头）和追踪上下文；结果统一成 MCP 的 CallToolResult"
     },
     {
       "name": "校验上游凭据",
       "entry": "UpstreamCredential.validate(kind, raw, secret, *, previous)",
-      "callers": "服务目录（登记、改凭据）",
+      "callers": "管理接口（接入、更换凭据）",
       "description": "这种服务能不能用这种凭据、必填的字段齐不齐；不填值、类型没变时沿用原来的"
     }
   ],
@@ -495,6 +517,10 @@
     {
       "decision": "上游地址不能指向平台内部",
       "reason": "上游地址是租户填的。回环、链路本地（含云厂商的元数据地址）、私有网段、运营商级 NAT 一律不连；登记、改连接时查一次，每次连接前按解析出来的 IP 再查一次。私有化部署里上游确实在内网的，按网段放开（upstream_allow_cidrs）。平台服务（例如知识库）不查：只能由运维命令行登记，地址不是租户填的。"
+    },
+    {
+      "decision": "跳转到别的主机时不带凭据",
+      "reason": "凭据是给填写的那个地址用的，跟着跳转就会交给别人。"
     }
   ]
 }

@@ -20,6 +20,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Index,
+    Integer,
     LargeBinary,
     MetaData,
     String,
@@ -37,6 +38,7 @@ from ..keys.owner import KeyOwner
 from ..keys.secret import KeySecret
 from ..upstream.credentials import UpstreamCredential
 from ..upstream.kinds import Effect
+from ..upstream.problems import ConnectProblem
 from ..upstream.spec import ToolBinding, UpstreamSpec
 
 NAMING_CONVENTION = {
@@ -47,8 +49,9 @@ NAMING_CONVENTION = {
 }
 
 type Visibility = Literal["public", "private"]
-type ServiceStatus = Literal["enabled", "disabled"]
+type ServiceStatus = Literal["draft", "enabled", "disabled"]
 type ToolStatus = Literal["active", "disabled"]
+type ToolNews = Literal["added", "changed", "stopped", "removed"]
 type KeyType = Literal["user", "client"]
 DATA_SERVER = "McpServer"
 DATA_TOOL = "McpTool"
@@ -89,7 +92,7 @@ class _ServiceColumns:
     credential_tail: Mapped[str] = mapped_column(String(8), default="", nullable=False)
     credential_secret: Mapped[str | None] = mapped_column(Text, nullable=True)
     descriptor: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
-    pass_identity: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    pass_identity: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     status: Mapped[ServiceStatus] = mapped_column(String(16), default="enabled", nullable=False)
     created_by: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     updated_by: Mapped[str] = mapped_column(String(64), default="", nullable=False)
@@ -101,8 +104,19 @@ class _ServiceColumns:
     content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     changed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     refresh_claimed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    failing_since: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    failure_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    failure_kind: Mapped[ConnectProblem | None] = mapped_column(String(24), nullable=True)
 
-    def upstream_spec(self, *, descriptor: bytes | None = None) -> UpstreamSpec:
+    @property
+    def drafting(self) -> bool:
+        return self.status == "draft"
+
+    def upstream_spec(self, *, file: bytes | None = None, again: bool = False) -> UpstreamSpec:
+        by_reflection = self.connection.get("discovery") == "reflection"
+        known = None if again and by_reflection else self.descriptor
         return UpstreamSpec(
             kind=self.kind,
             connection=dict(self.connection or {}),
@@ -111,7 +125,7 @@ class _ServiceColumns:
                 None if self.credential_secret_kms else self.credential_secret,
                 sealed=self.credential_secret_kms,
             ),
-            descriptor=descriptor if descriptor is not None else self.descriptor,
+            descriptor=known if file is None else file,
             platform=self.platform,
         )
 
@@ -121,13 +135,15 @@ def _service_rules(*unique: str) -> tuple[SchemaItem, ...]:
         UniqueConstraint(*unique),
         CheckConstraint("kind IN ('mcp','rest','grpc')", name="kind"),
         CheckConstraint("visibility IN ('public','private')", name="visibility"),
-        CheckConstraint("status IN ('enabled','disabled')", name="status"),
+        CheckConstraint("status IN ('draft','enabled','disabled')", name="status"),
     )
 
 
 class McpService(TenantOwned, _ServiceColumns, _Row, Base):
     __tablename__ = "mcp_service"
     __table_args__ = _service_rules("tenant_uuid", "name")
+
+    draft_scope: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable)
 
 
 class McpPlatformService(_ServiceColumns, _Row, Base):
@@ -150,9 +166,19 @@ class _ToolColumns:
     previous: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
     changed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     removed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    scene: Mapped[str] = mapped_column(Text, default="", server_default="", nullable=False)
+    news: Mapped[ToolNews | None] = mapped_column(String(16), nullable=True)
 
     def callable(self) -> bool:
         return self.status == "active" and self.removed_at is None and not self.issues
+
+    def told(self) -> str:
+        return f"{self.scene}\n{self.description}".strip() if self.scene else self.description
+
+    def told_annotations(self) -> dict[str, Any] | None:
+        if self.effect != "destructive":
+            return self.annotations
+        return {**(self.annotations or {}), "readOnlyHint": False, "destructiveHint": True}
 
     def binding(self) -> ToolBinding:
         return ToolBinding(self.name, dict(self.mapping or {}))
@@ -193,7 +219,7 @@ class ApiKey(TenantOwned, _Row, Base):
         Boolean, default=False, server_default=false(), nullable=False
     )
     subject_uid: Mapped[UUID | None] = mapped_column(UUIDType, unique=True, nullable=True)
-    secret_digest: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    secret_digest: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
     secret_tail: Mapped[str] = mapped_column(String(8), default="", nullable=False)
     secret_kms: Mapped[str | None] = mapped_column(Text, nullable=True)
     secret: Mapped[str | None] = mapped_column(String(80), unique=True, nullable=True)
@@ -212,6 +238,10 @@ class ApiKey(TenantOwned, _Row, Base):
             name=name[:200],
             moved=True,
         )
+
+    @property
+    def issued(self) -> bool:
+        return self.secret_digest is not None
 
     @property
     def holder(self) -> UUID | None:

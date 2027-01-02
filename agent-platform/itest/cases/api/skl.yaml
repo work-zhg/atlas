@@ -1,0 +1,27 @@
+- id: SKL-A01
+  title: 绕过检查和审批
+  p: P0
+  kind: 反向
+  goal: 页面上点不了的，直接调接口也不行；批准的是那时的内容，改了要重新来
+  who: 甲构建者、另一位上传技能的人、甲管理员
+  given: 甲构建者的一份草稿，有一处风险没有修改
+  steps:
+    - POST /skill/api/v1/skills/{slug}/draft/publish 甲构建者直接发布: 409
+    - POST /skill/api/v1/skills/{slug}/draft/approve 甲构建者自己批准: 403
+    - GET /skill/api/v1/skills/{slug}/draft 另一位读这份草稿: 404
+    - PUT /skill/api/v1/skills/{slug}/draft/files/{path} 另一位改里面的文件: 409，说明谁在改
+    - PUT /skill/api/v1/skills/{slug}/draft/files/{path} 甲构建者申请审批以后再改文件: 409
+    - POST /skill/api/v1/skills/{slug}/draft/publish 批准以后，在同一个文件里又加一处风险，再发布: 409
+  data:
+    - skill.skill_version 这个包: {行数: 1, status: draft, published_by: 空}
+- id: SKL-A02
+  title: 上传不合规的技能包
+  p: P1
+  kind: 反向
+  goal: 有问题的包不留下任何东西，写明是哪里不对
+  who: 甲构建者
+  steps:
+    - POST /skill/api/v1/skills 依次上传不是 zip 的文件、没有 SKILL.md 的包、路径带 .. 的包、带可执行程序的包: 都返回 400 SCAN_BLOCKED，写明是哪一处
+    - POST /skill/api/v1/skills 上传 SKILL.md 里没有 description 的包: 返回 400 SCAN_BLOCKED
+  data:
+    - skill.skill_version 这几个包: {行数: 0}

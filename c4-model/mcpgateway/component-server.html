@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Component View</title>
+<title>组件图：MCP 网关 - 网关服务</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "组件图：MCP 网关 - 网关服务",
-  "description": "组件按领域拆：工具调用、服务目录、上游接入、API Key、授权五个领域，前面是五个入口（领域之间的类级依赖见 code-domains.html）。各领域读写自己的表（都带租户，按当前租户自动过滤），图中不画网关库；运营接口删租户时按序分批删各领域的表，图中未画；管理审计是共享内核，服务目录、API Key、授权的管理动作都记进去，图中未画；Trace 发往 OTel Collector，图中未画。代码按领域分包：access/、catalog/、invocation/、keys/、upstream/，api/ 是入口，wiring.py 是组合根",
+  "description": "组件按领域拆：接入服务、工具调用、服务目录、上游接入、API Key、授权六个领域，前面是五个入口（领域之间的类级依赖见 code-domains.html）。各领域读写自己的表（都带租户，按当前租户自动过滤），图中不画网关库；运营接口删租户时按序分批删各领域的表，图中未画；管理审计是共享内核，服务目录、API Key、授权的管理动作都记进去，图中未画；Trace 发往 OTel Collector，图中未画。代码按领域分包：access/、catalog/、invocation/、keys/、onboarding/、upstream/，api/ 是入口，wiring.py 是组合根",
   "system": "MCP 网关",
   "container": "网关服务",
   "elements": [
@@ -31,7 +31,7 @@
       "tag": "员工",
       "name": "员工",
       "color": "#297e06",
-      "description": "在控制台的 MCP 页面申请自己的用户 Key、看能用哪些服务和工具；作为服务的所有者，给 Key 授权。",
+      "description": "看企业里有哪些服务，创建自己的 API Key 在 Claude Code 等工具里用；作为服务的负责人，设置可用范围。",
       "at": [
         -0.1,
         0.0
@@ -43,7 +43,7 @@
       "tag": "MCP 管理员",
       "name": "MCP 管理员",
       "color": "#1a849c",
-      "description": "登记 MCP 服务，配置连接和上游凭据，挑选和编辑工具，管理全部 API Key。",
+      "description": "接入 MCP 服务，开关和试用工具，设置可用范围，更换凭据，停用成员的 API Key。",
       "at": [
         0.85,
         0.0
@@ -78,7 +78,7 @@
       "color": "#bf101d",
       "description": "用户、组织与权限的唯一数据源，负责统一登录。",
       "at": [
-        -1.2,
+        -1.75,
         3.9
       ]
     },
@@ -98,7 +98,7 @@
       "kind": "component",
       "name": "管理接口",
       "technology": "FastAPI Router",
-      "description": "/api/v1：服务、工具、试调、授权、所有者和 Key，给控制台的 MCP 页面。",
+      "description": "/api/v1：接入服务、工具、试用、可用范围、负责人和 Key，给控制台的 MCP 页面。",
       "at": [
         0.6,
         1.3
@@ -153,7 +153,7 @@
       "kind": "component",
       "name": "服务目录",
       "technology": "SQLAlchemy 异步",
-      "description": "服务和工具的登记、修改、停用（服务名租户内唯一；平台服务部署时登记、所有租户可见），MCP 代理的定义同步和定义指纹；发目录事件。",
+      "description": "服务和工具的修改、停用（服务名租户内唯一；平台服务部署时登记、所有租户可见），MCP 代理的定义同步和定义指纹；判断连接失败和恢复；发目录事件。",
       "at": [
         1.5,
         3.9
@@ -186,7 +186,7 @@
       "kind": "component",
       "name": "授权",
       "technology": "httpx",
-      "description": "Key 能用什么（记在网关库，每次现查），谁能给 Key 授权，服务的负责人，管理员操作码，Key 绑定的人有没有效（只记「有效」30 秒）；用户中心的唯一出口。",
+      "description": "可用范围：全企业，或者指定的智能体和成员，记在 Key 上（网关库，每次现查）；谁能改范围，负责人，管理员操作码，Key 绑定的人有没有效（只记「有效」30 秒）；用户中心的唯一出口。",
       "at": [
         0.2,
         3.9
@@ -199,7 +199,7 @@
       "color": "#8a6d00",
       "description": "管平台本身的独立系统：开通、停用、关闭租户，分配额，维护系统参数；看不到租户的业务内容。",
       "at": [
-        -1.2,
+        -1.75,
         5.1
       ]
     },
@@ -224,19 +224,30 @@
         2.2,
         6.4
       ]
+    },
+    {
+      "id": "onboard",
+      "kind": "component",
+      "name": "接入服务",
+      "technology": "SQLAlchemy 异步",
+      "description": "只填地址，认出传输方式、认证方式和工具；先存成草稿，启用时才登记和授权；更换凭据、改地址先连得上才换。",
+      "at": [
+        -0.55,
+        2.6
+      ]
     }
   ],
   "relationships": [
     {
       "from": "employee",
       "to": "mgmt",
-      "description": "申请用户 Key，给 Key 授权",
+      "description": "看服务，创建 API Key",
       "technology": "JSON/HTTPS（经 nginx）"
     },
     {
       "from": "admin",
       "to": "mgmt",
-      "description": "登记服务，改连接和工具，管理 Key",
+      "description": "接入服务，改连接和工具，设置可用范围",
       "technology": "JSON/HTTPS（经 nginx）"
     },
     {
@@ -265,12 +276,12 @@
     {
       "from": "mgmt",
       "to": "invoke",
-      "description": "试调"
+      "description": "试用"
     },
     {
       "from": "mgmt",
       "to": "catalog",
-      "description": "登记、修改、停用，管工具"
+      "description": "修改、停用，管工具，同步"
     },
     {
       "from": "mgmt",
@@ -280,7 +291,7 @@
     {
       "from": "mgmt",
       "to": "access",
-      "description": "操作码、授权、所有者"
+      "description": "操作码、可用范围、负责人"
     },
     {
       "from": "internal",
@@ -295,7 +306,8 @@
     {
       "from": "internal",
       "to": "access",
-      "description": "Key 能用什么"
+      "description": "Key 能用什么",
+      "labelAt": 0.35
     },
     {
       "from": "maint",
@@ -371,6 +383,28 @@
       "to": "kms",
       "description": "加密、解密智能体 Key 原文",
       "technology": "JSON/HTTP"
+    },
+    {
+      "from": "mgmt",
+      "to": "onboard",
+      "description": "识别、存草稿、启用"
+    },
+    {
+      "from": "onboard",
+      "to": "catalog",
+      "description": "建服务和工具",
+      "labelAt": 0.45
+    },
+    {
+      "from": "onboard",
+      "to": "access",
+      "description": "启用时登记、授权"
+    },
+    {
+      "from": "onboard",
+      "to": "upstream",
+      "description": "试着连",
+      "labelAt": 0.22
     }
   ]
 }

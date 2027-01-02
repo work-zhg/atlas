@@ -1,11 +1,8 @@
 from __future__ import annotations
 
-from typing import Any
-
 import httpx
 import pytest
 from atlas_mcpgateway.upstream.guard import UpstreamBlocked, address_guard, upstream_errors
-from fake_upstreams import REST_KEY
 from gateway_testkit import (
     ADMIN,
     ALICE,
@@ -13,23 +10,20 @@ from gateway_testkit import (
     OTHER_TENANT,
     TEST_TENANT,
     USERS_ELSEWHERE,
+    add_service,
     apply_user_key,
     as_user,
     in_tenant,
+    mcp_at,
     ops_request,
+    rest_at,
 )
 
 
-def _rest(base: str, name: str = "crm", **over: Any) -> dict[str, Any]:
-    return {
-        "kind": "rest",
-        "name": name,
-        "visibility": "public",
-        "connection": {"base_url": f"{base}/rest/api", "spec_url": f"{base}/rest/openapi.json"},
-        "credential": {"type": "apikey", "where": "header", "key": "X-Api-Key", "secret": REST_KEY},
-        "selected": ["GET /customers/{id}"],
-        **over,
-    }
+async def _crm(
+    client: httpx.AsyncClient, base: str, name: str = "crm", tenant: str = TEST_TENANT
+) -> None:
+    await add_service(client, rest_at(base), name=name, everyone=True, tenant=tenant)
 
 
 async def _tools_list(client: httpx.AsyncClient, service: str, secret: str) -> httpx.Response:
@@ -47,14 +41,9 @@ async def test_services_and_keys_stay_in_their_tenant(
     client: httpx.AsyncClient, upstream_base: str
 ) -> None:
     theirs = in_tenant(OTHER_TENANT, **as_user(ADMIN))
-    r = await client.post("/api/v1/services", json=_rest(upstream_base), headers=as_user(ADMIN))
-    assert r.status_code == 201, r.text
-    r = await client.post(
-        "/api/v1/services", json=_rest(upstream_base, "only-a"), headers=as_user(ADMIN)
-    )
-    assert r.status_code == 201, r.text
-    r = await client.post("/api/v1/services", json=_rest(upstream_base), headers=theirs)
-    assert r.status_code == 201, r.text
+    await _crm(client, upstream_base)
+    await _crm(client, upstream_base, "only-a")
+    await _crm(client, upstream_base, tenant=OTHER_TENANT)
 
     listed = (await client.get("/api/v1/services", headers=theirs)).json()
     assert [s["name"] for s in listed] == ["crm"]
@@ -81,11 +70,11 @@ async def test_a_user_cannot_claim_another_tenant(client: httpx.AsyncClient) -> 
 
 async def test_upstream_addresses_cannot_point_inside(client: httpx.AsyncClient) -> None:
     for base in ("http://169.254.169.254", "http://10.96.0.1:8080", "http://[fd00::1]"):
-        body = _rest(base, name="inner")
-        body["connection"]["spec_url"] = ""
-        r = await client.post("/api/v1/services", json=body, headers=as_user(ADMIN))
-        assert r.status_code == 400, (base, r.text)
-        assert "内部网络" in r.json()["message"]
+        for where in (rest_at(base), rest_at(base, address=""), mcp_at(base)):
+            r = await client.post("/api/v1/services", json=where, headers=as_user(ADMIN))
+            assert r.status_code == 400, (base, r.text)
+            assert r.json()["message"] == "平台不能访问这个内网地址"
+            assert r.json()["details"]["problem"] == "not_allowed"
 
 
 async def test_address_guard_rules() -> None:
@@ -101,12 +90,8 @@ async def test_delete_removes_only_this_tenants_data(
     client: httpx.AsyncClient, upstream_base: str
 ) -> None:
     theirs = in_tenant(OTHER_TENANT, **as_user(ADMIN))
-    assert (
-        await client.post("/api/v1/services", json=_rest(upstream_base), headers=as_user(ADMIN))
-    ).status_code == 201
-    assert (
-        await client.post("/api/v1/services", json=_rest(upstream_base), headers=theirs)
-    ).status_code == 201
+    await _crm(client, upstream_base)
+    await _crm(client, upstream_base, tenant=OTHER_TENANT)
     await apply_user_key(client, ALICE)
 
     path = f"/ops/v1/tenants/{TEST_TENANT}"

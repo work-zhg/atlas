@@ -16,6 +16,8 @@ from ..upstream import DiscoveryFailed
 from ..upstream.gateway import UpstreamGateway
 from ..upstream.kinds import ServiceKind
 from .definitions import ToolDefinition, content_hash, normalize
+from .effects import EffectPolicy
+from .health import ServiceHealth
 from .repository import ServiceRepository
 
 logger = logging.getLogger(__name__)
@@ -32,7 +34,7 @@ def tool_from(d: ToolDefinition, model: Any = McpTool) -> AnyTool:
         effect=d.effect,
         digest=d.digest,
         issues=list(d.issues),
-        status="active",
+        status="active" if EffectPolicy.default_on(d.effect) else "disabled",
     )
 
 
@@ -50,7 +52,7 @@ class DefinitionSync:
             now=now,
         )
 
-    async def refresh(self, row: AnyService, *, manual: bool = False) -> list[str]:
+    async def refresh(self, row: AnyService, *, manual: bool = False) -> None:
         if row.kind != ServiceKind.MCP:
             raise Invalid(t("refresh.proxyOnly"))
         config = gateway_config()
@@ -61,26 +63,27 @@ class DefinitionSync:
                 raise TooSoon(t("refresh.tooSoon", count=least), service=row.name)
         timeout = await config.get(DISCOVERY_TIMEOUT_S)
         try:
-            found = await self._upstream.discover(row.upstream_spec(), timeout_s=timeout)
-            error = None
+            tools = (await self._upstream.discover(row.upstream_spec(), timeout_s=timeout)).tools
+            failure = None
         except DiscoveryFailed as exc:
-            found, error = None, said(exc)
+            tools, failure = [], exc
         await self._repo.lock(row)
         row.fetched_at = utcnow()
         row.refresh_claimed_at = None
-        if found is None:
-            logger.warning("MCP 服务 %s 刷新失败，继续使用旧定义：%s", row.name, error)
-            row.fetch_problem = error
-            return []
+        if failure is not None:
+            logger.warning("MCP 服务 %s 刷新失败，继续使用旧定义：%s", row.name, failure)
+            row.fetch_problem = said(failure)
+            ServiceHealth.failed(row, failure.problem)
+            return
         row.fetch_problem = None
-        return await self.apply(row, [normalize(row.name, t) for t in found.tools])
+        ServiceHealth.recovered(row)
+        await self.apply(row, [normalize(row.name, t) for t in tools])
 
-    async def apply(self, svc: AnyService, defs: Sequence[ToolDefinition]) -> list[str]:
+    async def apply(self, svc: AnyService, defs: Sequence[ToolDefinition]) -> None:
         session = self._repo.session
         rows = {t.name: t for t in await self._repo.tools(svc, include_removed=True)}
         now = utcnow()
         changed: list[str] = []
-        removed: list[str] = []
         seen: set[str] = set()
         for d in defs:
             if d.name in seen:
@@ -89,7 +92,7 @@ class DefinitionSync:
             row = rows.get(d.name)
             if row is None:
                 row = tool_from(d)
-                row.service_uuid = svc.uuid
+                row.service_uuid, row.news = svc.uuid, "added"
                 rows[d.name] = row
                 session.add(row)
                 changed.append(d.name)
@@ -102,18 +105,21 @@ class DefinitionSync:
                     "digest": row.digest,
                 }
                 row.changed_at = now
+                row.news = row.news if row.news == "added" else "changed"
                 changed.append(d.name)
             elif row.removed_at is not None:
+                row.news = None
                 changed.append(d.name)
+            if d.effect == "destructive" and row.effect != "destructive" and row.callable():
+                row.status, row.news = "disabled", "stopped"
             row.description, row.input_schema = d.description, d.input_schema
             row.annotations, row.digest, row.effect = d.annotations, d.digest, d.effect
             row.issues = list(d.issues)
             row.removed_at = None
         for name, row in rows.items():
             if name not in seen and row.removed_at is None:
-                row.removed_at = now
+                row.removed_at, row.news = now, "removed"
                 changed.append(name)
-                removed.append(name)
         digest = content_hash(r.digest for r in rows.values() if r.removed_at is None)
         if digest != svc.content_hash:
             if svc.content_hash is not None:
@@ -121,4 +127,3 @@ class DefinitionSync:
             svc.content_hash = digest
             svc.changed_at = now
         await session.flush()
-        return removed

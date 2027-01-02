@@ -52,3 +52,6 @@ atlas_usercenter.uc_session
 atlas_usercenter.uc_tenant
 atlas_usercenter.uc_user
 atlas_usercenter.uc_login_log
+atlas.description_subject
+atlas.description_test
+atlas_skill.skill_approval

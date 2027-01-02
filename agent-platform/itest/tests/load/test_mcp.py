@@ -10,41 +10,25 @@ import pytest
 from atlas_itest.cluster import Cluster
 from atlas_itest.kit import until
 from atlas_itest.load import Server
-from conftest import MEMBER, Lab
+from conftest import MCP, MEMBER, Lab, Outside
 
-GW = "/mcp/api/v1"
 PRESS = Path(__file__).with_name("mcp_press.py")
 SECONDS, MORE_MS, READY_S = 60, 100, 120
 
 
 @pytest.mark.case("MCP-L01")
-def test_mcp_l01(lab: Lab, cluster: Cluster, server: Server, kept: Callable[[Any], None]) -> None:
-    token = lab.config.tools_token
+def test_mcp_l01(
+    lab: Lab, outside: Outside, cluster: Cluster, server: Server, kept: Callable[[Any], None]
+) -> None:
+    token = outside.token
     tools = f"http://{cluster.address('fake-tools', 'atlas-itest')}:18090"
     member = lab.api(MEMBER)
-    mine = member.get(f"{GW}/keys/me")
-    fresh = member.post(f"{GW}/keys/{'me/reset' if mine else 'me'}")
+    mine = member.get(f"{MCP}/keys/me")
+    fresh = member.post(f"{MCP}/keys/{'me/reset' if mine else 'me'}")
     key = {"key": fresh["secret"]}
 
-    def service(what: str, wait_ms: int) -> str:
-        body = {
-            "kind": "mcp",
-            "connection": {
-                "url": f"{lab.config.tools_url}/mcp-{wait_ms}ms",
-                "transport": "streamable",
-            },
-            "credential": {"type": "bearer", "secret": token},
-            "descriptor": None,
-            "name": lab.slug()[:24],
-            "display_name": lab.named(what),
-            "description": what,
-            "visibility": "public",
-            "pass_identity": True,
-            "selected": [],
-        }
-        return lab.admin.post(f"{GW}/services", body)["name"]
-
-    fast, slow = service("快的", 50), service("慢的", 10_000)
+    fast = outside.service("快的", "/mcp-50ms", pass_identity=True)
+    slow = outside.service("慢的", "/mcp-10000ms", pass_identity=True)
     through = f"{lab.config.base_url}/mcp/mcp"
 
     def press(*lanes: dict[str, Any]) -> dict[str, Any]:
@@ -84,10 +68,10 @@ def test_mcp_l01(lab: Lab, cluster: Cluster, server: Server, kept: Callable[[Any
         "MCP 网关": server.peak("atlas-mcpgateway", began),
         **server.summary(began),
     }
-    status = member.get(f"{GW}/keys/me")["status"]
+    status = member.get(f"{MCP}/keys/me")["status"]
     kept({**found, "Key": status})
     for name in (fast, slow):
-        lab.admin.post(f"{GW}/services/{name}/disable")
+        lab.admin.post(f"{MCP}/services/{name}/disable")
     failed = {
         f"{tier} {name}": r["没成"]
         for tier, rows in found.items()

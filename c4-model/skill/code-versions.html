@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：技能应用 - 技能服务 - 技能版本</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：技能应用 - 技能服务 - 技能版本",
-  "description": "技能和版本的状态机、审查、发布流水线和运行时目录；领域总览见 code-domains.html",
+  "description": "发布以后的版本：状态机、发布、运行时目录；发布之前见 code-drafts.html，领域总览见 code-domains.html",
   "component": "技能版本",
   "package": "atlas_skill.versions",
-  "overview": "技能版本管一个技能从上传到下架的全过程。上传先过包检查，合格的写进草稿区、记一条「待审查」；另一个人审查通过后，分配版本号、拷到发布区，成为不可变的已发布版本。之后只能停用、启用或紧急下架，内容永不再改，要改就发新版本。运行时（Atlas）只看得见已发布、停用、下架的版本。\n\n它不自己检查包（包检查），不直接碰对象存储（技能仓库），也不判断调用人有没有操作码（访问控制，入口里判）；四眼原则这类审查规则在这里。",
+  "overview": "技能版本管一个技能发布以后的全过程。草稿可以发布以后，分配版本号、拷到发布区，成为不可变的已发布版本。之后只能停用、启用或紧急下架，内容永不再改，要改就上传新版本。运行时（Atlas）只看得见已发布、停用、下架的版本。\n\n它不管上传、修改、审批（草稿与审批），不自己检查包（安全检查），不直接碰对象存储（技能仓库），也不判断调用人有没有操作码（访问控制，入口里判）。",
   "elements": [
     {
       "id": "svc",
@@ -44,41 +44,34 @@
         1.6,
         0.35
       ],
-      "responsibility": "技能版本的唯一入口，接口和命令行都调它。写：上传、审查、停用 / 启用 / 下架、重新检查、登记已有技能、接收技能市场装进来的版本；读：给运行时的目录（只有已发布、停用、下架的）和给管理页的列表（每个技能只给最新一版和待审查的上传）、详情、包内文件。写操作和审计在同一个事务里，调用方用 commit() 在响应前提交，提交之后才删草稿。",
+      "responsibility": "已发布版本的唯一入口，接口和命令行都调它。写：停用、启用、下架，登记已有技能，接收技能市场装进来的版本；读：给运行时的目录（只有已发布、停用、下架的）、给页面的版本列表、详情、包内文件。写操作和审计在同一个事务里。",
       "methods": [
-        [
-          "+",
-          "ingest(pkg, *, source, actor, origin_url) -> SkillVersion"
-        ],
-        [
-          "+",
-          "review(upload_id, *, reviewer, approve, note)"
-        ],
         [
           "+",
           "change_status(slug, version, *, action, actor, reason)"
         ],
         [
           "+",
-          "rescan(slug, version, *, actor) · adopt(slug, version, *, actor)"
+          "adopt(slug, version, *, actor)"
         ],
         [
           "+",
-          "install_from_market(MarketPackage, *, actor) · installed_from_market()"
+          "install_from_market(pkg, *, actor) · installed_from_market()"
         ],
         [
           "+",
-          "catalog() · runtime_versions(slug) · runtime_version(slug, v) · revoked()"
+          "catalog() · revoked()"
         ],
         [
           "+",
-          "summaries(user) · admin_detail(slug) · read_file(row, path)"
+          "runtime_versions(slug) · runtime_version(slug, v) · runtime_versions_of(refs)"
         ],
         [
           "+",
-          "commit()  # 提交，然后删这次发布、被拒的草稿"
+          "overview() · detail(slug) · read_file(slug, v, path)"
         ]
-      ]
+      ],
+      "source": "versions/service.py"
     },
     {
       "id": "skill",
@@ -89,7 +82,7 @@
         0.45,
         2.45
       ],
-      "responsibility": "一个技能和它的全部版本。slug 来自 SKILL.md 的 name，在租户内唯一，是智能体配置和对象存储路径里的引用，不能改；来源建时定，之后的版本必须同一来源。版本号在发布时才分配（当前最大 + 1），被拒的上传不占号，版本清单里就不会有说不清的空洞。同一时间只能有一个待审查的上传。",
+      "responsibility": "一个技能和它的全部版本。slug 来自 SKILL.md 的 name，在租户内唯一，是智能体配置和对象存储路径里的引用，不能改；来源建时定。版本号在发布时才分配（当前最大 + 1），草稿不占号。同一时间只能有一份草稿。",
       "attributes": [
         [
           "+",
@@ -99,7 +92,8 @@
           "+",
           "source: SkillSource"
         ]
-      ]
+      ],
+      "source": "db/models.py"
     },
     {
       "id": "ver",
@@ -110,11 +104,11 @@
         1.85,
         4.15
       ],
-      "responsibility": "一次上传和它发布后的版本。发布后描述、内容哈希、文件清单、存储位置永不修改，只有状态可变——运行时据此按版本永久缓存。状态转换只在这里：待审查 → 发布 / 被拒；发布 ⇄ 停用；发布或停用 → 下架（必须写原因，不可撤销，要恢复只能发新版本）。",
+      "responsibility": "一份草稿和它发布后的版本。发布后描述、内容哈希、文件清单、存储位置永不修改，只有状态可变——运行时据此按版本永久缓存。状态转换只在这里：草稿 ⇄ 待审批；草稿 → 发布；发布 ⇄ 停用；发布或停用 → 下架（必须写原因，不可撤销，要恢复只能发新版本）。草稿的动作画在 code-drafts.html。",
       "attributes": [
         [
           "+",
-          "uuid（上传 id）· version: int | None · status"
+          "uuid · version: int | None · status"
         ],
         [
           "+",
@@ -122,7 +116,7 @@
         ],
         [
           "+",
-          "scan: ScanReport · status_reason"
+          "scan_result · status_reason"
         ],
         [
           "+",
@@ -132,7 +126,7 @@
       "methods": [
         [
           "+",
-          "review(reviewer, note, *, approve) · publish_as(version, storage_key, *, actor)"
+          "publish_as(version, storage_key, *, actor)"
         ],
         [
           "+",
@@ -142,7 +136,8 @@
           "+",
           "runtime_visible -> bool · slug"
         ]
-      ]
+      ],
+      "source": "db/models.py"
     },
     {
       "id": "status",
@@ -150,18 +145,22 @@
       "name": "VersionStatus",
       "stereotype": "值对象",
       "at": [
-        0.4,
+        1.2,
         5.85
       ],
-      "responsibility": "没有草稿、扫描中这类中间态：检查是同步做完的，多一个中间态只会多一种「进程重启后卡在半路」。运行时只看得见后三种。",
+      "responsibility": "草稿要不要修改、查完没有，不是状态，由检查结果算（见 code-drafts.html 的 DraftStage）。运行时只看得见后三种。",
       "attributes": [
         [
           "",
-          "pending_review：等人工审查"
+          "draft：草稿"
         ],
         [
           "",
-          "rejected：草稿已删，行留作记录"
+          "pending_review：等技能管理员审批"
+        ],
+        [
+          "",
+          "rejected：以前被拒的上传留下的记录，不再产生"
         ],
         [
           "",
@@ -175,26 +174,27 @@
           "",
           "revoked：装配时跳过，不可撤销"
         ]
-      ]
+      ],
+      "source": "versions/status.py"
     },
     {
       "id": "source",
       "kind": "enum",
-      "name": "SkillSource",
+      "name": "技能来源（source 列）",
       "stereotype": "值对象",
       "at": [
         -0.85,
         4.15
       ],
-      "responsibility": "上传只能选 tenant、imported，一律人工审查；第三方导入的必须给出处。market 是从技能市场装进来的（版本号与市场一致，不能在租户里上传新版本），builtin 只剩多租户之前登记的（adopt）。",
+      "responsibility": "上传的一律是 tenant。market 是从技能市场装进来的（版本号与市场一致），builtin 是多租户之前登记的（adopt）；这两种不能在租户里改。",
       "attributes": [
         [
           "",
-          "tenant：本组织写的"
+          "tenant：本企业上传的"
         ],
         [
           "",
-          "imported：第三方，必须给出处"
+          "imported：以前第三方导入的"
         ],
         [
           "",
@@ -202,71 +202,10 @@
         ],
         [
           "",
-          "builtin：多租户之前登记的，不能再上传"
-        ]
-      ]
-    },
-    {
-      "id": "report",
-      "kind": "class",
-      "name": "ScanReport",
-      "stereotype": "值对象",
-      "at": [
-        3.3,
-        5.85
-      ],
-      "responsibility": "每层检查的结果和人工审查的结论；规则升级后重新检查，结果只追加到 history，不改版本内容。",
-      "attributes": [
-        [
-          "+",
-          "archive · structure · content · similarity"
-        ],
-        [
-          "+",
-          "review · history"
+          "builtin：多租户之前登记的"
         ]
       ],
-      "methods": [
-        [
-          "+",
-          "reviewed(结论, 审查人, 时间, 备注)"
-        ],
-        [
-          "+",
-          "rescanned(content, 谁, 时间)  # 只追加"
-        ]
-      ]
-    },
-    {
-      "id": "policy",
-      "kind": "class",
-      "name": "ReviewPolicy",
-      "stereotype": "策略",
-      "at": [
-        -0.55,
-        1.15
-      ],
-      "responsibility": "租户上传的一律人工审查，没有例外：多租户以后没有内置上传，产品自带的技能走技能市场。从市场装的技能不能在租户里上传新版本，其余之后的版本必须同一来源。审查人不能是上传人（四眼原则），本机单人开发可以打开 allow_self_review。",
-      "attributes": [
-        [
-          "-",
-          "allow_self_review = false"
-        ]
-      ],
-      "methods": [
-        [
-          "+",
-          "check_source(source, origin_url)"
-        ],
-        [
-          "+",
-          "check_new_version(skill, source)"
-        ],
-        [
-          "+",
-          "check_reviewer(reviewer, uploader)"
-        ]
-      ]
+      "source": "db/models.py"
     },
     {
       "id": "pipeline",
@@ -277,13 +216,14 @@
         3.3,
         2.45
       ],
-      "responsibility": "发布：锁住技能行 → 分配版本号 → 交给技能仓库拷到发布区（先清残留、拷完核对对象数）→ 改行（版本号、状态、存储位置）。草稿不在这里删：返回草稿前缀，SkillService 提交之后再删。",
+      "responsibility": "发布：锁住技能行 → 分配版本号 → 交给技能仓库拷到发布区（先清残留、拷完核对对象数）→ 改行（版本号、状态、存储位置）→ 记审计。草稿目录不在这里删：返回草稿目录，DraftService 提交之后再删。",
       "methods": [
         [
           "+",
-          "publish(version, *, actor) -> 草稿前缀"
+          "publish(row, *, actor) -> 草稿目录"
         ]
-      ]
+      ],
+      "source": "versions/pipeline.py"
     },
     {
       "id": "repo",
@@ -294,7 +234,7 @@
         -0.55,
         -0.05
       ],
-      "responsibility": "读写 skill、skill_version（版本按 skill_uuid 引用技能）。发布、上传时锁技能行（FOR UPDATE），审查、改状态时锁版本行；运行时的查询结构性地只取已发布、停用、下架的版本。",
+      "responsibility": "读写 skill、skill_version（版本按 skill_uuid 引用技能）。发布、改草稿时锁技能行（FOR UPDATE），改状态时锁版本行；运行时的查询结构性地只取已发布、停用、下架的版本。",
       "methods": [
         [
           "+",
@@ -302,17 +242,22 @@
         ],
         [
           "+",
-          "by_upload(upload_id, *, lock) · version(slug, v, *, lock) · released(slug, v)"
+          "version(slug, v, *, lock) · released(slug, v) · released_many(refs)"
         ],
         [
           "+",
-          "pending_of(skill) · same_content(skill, hash) · max_version(skill)"
+          "draft_of(skill) · drafts() · in_use(skill)"
         ],
         [
           "+",
-          "versions(skill, *, runtime) · revoked() · published_descriptions(except_skill)"
+          "same_content(skill, hash) · max_version(skill)"
+        ],
+        [
+          "+",
+          "versions(skill, *, runtime) · latest_released() · revoked()"
         ]
-      ]
+      ],
+      "source": "versions/repository.py"
     },
     {
       "id": "callers",
@@ -323,11 +268,11 @@
       "methods": [
         [
           "+",
-          "写、运行时目录、管理页查看"
+          "停用、下架、运行时目录、页面查看"
         ]
       ],
       "at": [
-        1.6,
+        0.9,
         -1.15
       ]
     },
@@ -336,15 +281,11 @@
       "kind": "class",
       "name": "PackageCheck",
       "external": true,
-      "source": "包检查领域",
+      "source": "安全检查领域",
       "methods": [
         [
           "+",
-          "load_zip · load_dir"
-        ],
-        [
-          "+",
-          "parse · content_scan · similarity_scan"
+          "parse · by_rules"
         ]
       ],
       "at": [
@@ -378,7 +319,7 @@
       "methods": [
         [
           "+",
-          "put_draft · publish · delete"
+          "publish · delete"
         ],
         [
           "+",
@@ -397,7 +338,7 @@
       "external": true,
       "source": "技能市场领域",
       "at": [
-        3.4,
+        2.1,
         -1.15
       ],
       "methods": [
@@ -406,6 +347,23 @@
           "install：装成本租户的已发布版本"
         ]
       ]
+    },
+    {
+      "id": "drafts",
+      "kind": "class",
+      "name": "DraftService",
+      "at": [
+        3.3,
+        -1.15
+      ],
+      "source": "草稿与审批领域",
+      "methods": [
+        [
+          "+",
+          "publish(slug)"
+        ]
+      ],
+      "external": true
     }
   ],
   "relationships": [
@@ -422,13 +380,8 @@
     },
     {
       "from": "svc",
-      "to": "policy",
-      "description": "要不要审查、四眼"
-    },
-    {
-      "from": "svc",
       "to": "skill",
-      "description": "creates"
+      "description": "登记、安装时 creates"
     },
     {
       "from": "svc",
@@ -437,14 +390,8 @@
     },
     {
       "from": "svc",
-      "to": "pipeline",
-      "type": "association",
-      "description": "发布"
-    },
-    {
-      "from": "svc",
       "to": "check",
-      "description": "读包、检查"
+      "description": "登记时检查"
     },
     {
       "from": "svc",
@@ -454,13 +401,13 @@
     {
       "from": "svc",
       "to": "store",
-      "description": "写草稿、读文件",
+      "description": "读文件",
       "labelAt": 0.65
     },
     {
       "from": "pipeline",
       "to": "store",
-      "description": "拷到发布区、删草稿"
+      "description": "拷到发布区"
     },
     {
       "from": "pipeline",
@@ -487,30 +434,18 @@
       "description": "status"
     },
     {
-      "from": "ver",
-      "to": "report",
-      "type": "association",
-      "description": "scan"
-    },
-    {
       "from": "market",
       "to": "svc",
       "description": "install_from_market"
+    },
+    {
+      "from": "drafts",
+      "to": "pipeline",
+      "type": "association",
+      "description": "发布"
     }
   ],
   "capabilities": [
-    {
-      "name": "上传",
-      "entry": "ingest(pkg, *, source, actor, origin_url)",
-      "callers": "管理接口（skill:upload 或 skill:review）、运维命令行（skill publish）",
-      "description": "包检查第 1、2 层不过直接拒、不留记录；来源只能是 tenant、imported；同一技能已有待审查的、内容和已发布的某版完全相同，都拒；写草稿、插行（待审查）"
-    },
-    {
-      "name": "审查",
-      "entry": "review(upload_id, *, reviewer, approve, note)",
-      "callers": "管理接口（skill:review）、运维命令行",
-      "description": "四眼原则；通过就发布，不通过行留作记录；两种都在提交之后删草稿"
-    },
     {
       "name": "停用、启用、紧急下架",
       "entry": "change_status(slug, version, *, action, actor, reason)",
@@ -518,26 +453,32 @@
       "description": "停用只挡新引用；下架必须写原因、不可撤销，Atlas 一分钟内在装配时跳过"
     },
     {
-      "name": "重新检查、登记已有技能",
-      "entry": "rescan · adopt",
-      "callers": "管理接口（rescan）、运维命令行（adopt）",
-      "description": "rescan 结果只追加；adopt 把桶根 _skills/ 里多租户之前手工放的包登记进当前租户（来源 builtin），只读对象、算哈希、不移动"
+      "name": "发布",
+      "entry": "PublishPipeline.publish(row, *, actor)",
+      "callers": "草稿与审批",
+      "description": "版本号这时才分配；拷完核对对象数，对不上就不改行"
+    },
+    {
+      "name": "登记已有技能",
+      "entry": "adopt(slug, version, *, actor)",
+      "callers": "运维命令行",
+      "description": "把桶根 _skills/ 里多租户之前手工放的包登记进当前租户（来源 builtin），只读对象、算哈希、不移动"
     },
     {
       "name": "从技能市场装",
-      "entry": "install_from_market(MarketPackage, *, actor)",
+      "entry": "install_from_market(pkg, *, actor)",
       "callers": "技能市场（管理接口的安装、运营中心开通租户时装默认）",
       "description": "装成本租户来源 market 的已发布版本，版本号与市场一致；拷到本租户的发布区并核对；装过就什么都不做；租户已有同名、来源不是 market 的技能报冲突"
     },
     {
       "name": "运行时目录",
-      "entry": "catalog · runtime_versions · runtime_version · revoked",
+      "entry": "catalog · runtime_versions · runtime_versions_of · revoked",
       "callers": "内部接口（Atlas）",
-      "description": "只有已发布、停用、下架的；待审查、被拒的在这里不存在，不是靠运行时自觉过滤"
+      "description": "只有已发布、停用、下架的；草稿在这里不存在，不是靠运行时自觉过滤"
     },
     {
       "name": "管理页查看",
-      "entry": "admin_list · admin_detail · read_file",
+      "entry": "overview · detail · read_file",
       "callers": "管理接口（能访问「技能」应用的人）",
       "description": "包内文件只认文件清单里的路径，不让请求拼出任意对象键；超过 1 MB 不在线看"
     }
@@ -545,27 +486,27 @@
   "decisions": [
     {
       "decision": "发布后版本内容永不修改",
-      "reason": "Atlas 按版本把描述、文件清单永久缓存在内存和磁盘里，会话按版本钉死；内容一变，缓存、会话副本、审查结论就都对不上了。要改只能发新版本。"
+      "reason": "Atlas 按版本把描述、文件清单永久缓存在内存和磁盘里，会话按版本钉死；内容一变，缓存、会话副本、检查结果就都对不上了。要改只能发新版本。"
     },
     {
       "decision": "版本号发布时才分配",
-      "reason": "被拒的上传不占号；否则版本清单里会出现「v4 不存在」，使用者分不清是被拒了还是丢了。"
+      "reason": "草稿不占号；否则版本清单里会出现「v4 不存在」，使用者分不清是没发布还是丢了。"
     },
     {
-      "decision": "租户上传的一律人工审查，审查人不能是上传人",
-      "reason": "技能里的脚本会在沙箱里执行，描述会进模型的上下文；机械检查必然漏报（逻辑正确、意图不良的代码），只能把可疑处指给另一个人看。"
+      "decision": "没有风险的自己发布，有风险又不改的才审批",
+      "reason": "检查查不出来的问题，另一个人看一眼也很难看出来，一律审批只会让人习惯性点同意；把人的时间留给查到了风险、又确实要留着的那几处。"
     },
     {
       "decision": "没有内置上传，产品自带的技能走技能市场",
-      "reason": "来源是审查规则的输入，不能由被审查的人自己填：作者要是能选「内置」免审，有 skill:upload 的人就能绕过审查发布任何纯文本技能。产品自带的技能由运营中心发布到技能市场，租户从市场拷贝。"
+      "reason": "来源决定能不能改，不能由上传的人自己填。产品自带的技能由运营中心发布到技能市场，租户从市场拷贝。"
     },
     {
       "decision": "停用和下架分开",
       "reason": "停用是「别再新用了」，已经引用的智能体照常；下架是止损，所有引用在装配时跳过，但不让会话失败。下架不可撤销，避免「下了又上」让人分不清现在的状态。"
     },
     {
-      "decision": "先写对象再插行，提交之后再删草稿",
-      "reason": "反过来就会出现「有行无对象」，审查人打开就是 404；插行失败只会留下孤儿对象，可以清理。草稿要是在提交前删，提交失败时行回滚成待审查、草稿却没了；被拒的上传同理。"
+      "decision": "先写对象再改行，提交之后再删旧目录",
+      "reason": "反过来就会出现「有行无对象」，打开就是 404；改行失败只会留下孤儿对象，可以清理。草稿目录要是在提交前删，提交失败时行回滚成草稿、文件却没了。"
     },
     {
       "decision": "运行时目录结构性地看不到草稿",
@@ -576,12 +517,12 @@
       "reason": "按项目约定统一成自增 id + uuid、表间用 xxx_uuid：版本用 skill_uuid 引用技能，版本的 uuid 就是上传 id。slug + 版本号是智能体配置和对象存储路径里的引用，接口上不换。"
     },
     {
-      "decision": "同一技能只能有一个待审查的上传，用部分唯一索引兜底",
-      "reason": "只靠锁技能行后再查不够：技能第一次上传时还没有行可锁，两个并发上传都会查到「没有待审查的」。部分唯一索引让这条规则在数据库里成立，后到的那个返回 409。"
+      "decision": "同一技能只能有一份草稿，用部分唯一索引兜底",
+      "reason": "只靠锁技能行后再查不够：技能第一次上传时还没有行可锁，两个并发上传都会查到「没有草稿」。部分唯一索引让这条规则在数据库里成立，后到的那个返回 409。"
     },
     {
       "decision": "slug 和版本号在租户内",
-      "reason": "技能归租户，各租户各自上传、审查、编排版本号；运行时只看得到本租户的技能（包括它从技能市场装的）。"
+      "reason": "技能归租户，各租户各自上传、发布、编排版本号；运行时只看得到本租户的技能（包括它从技能市场装的）。"
     }
   ],
   "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成），表间引用的列叫 xxx_uuid。对外（接口、智能体配置、对象存储路径）仍用 slug + 版本号：它们不能改，是现成的业务标识。表间不建外键约束，连线是逻辑引用，由代码维护。人员字段存用户中心用户 id 的字符串。",
@@ -620,13 +561,13 @@
         {
           "name": "source",
           "type": "varchar(16)",
-          "description": "tenant / imported / market / builtin（多租户之前登记的）"
+          "description": "tenant / market / builtin（多租户之前登记的）/ imported（以前第三方导入的）"
         },
         {
           "name": "origin_url",
           "type": "text",
           "nullable": true,
-          "description": "imported 必填：第三方出处"
+          "description": "以前第三方导入的出处"
         },
         {
           "name": "created_by",
@@ -657,7 +598,7 @@
     },
     {
       "name": "skill_version",
-      "description": "对应实体 SkillVersion（含值对象 ScanReport）；CHECK：发布过的（published / disabled / revoked）必须有版本号",
+      "description": "对应实体 SkillVersion；CHECK：发布过的（published / disabled / revoked）必须有版本号",
       "at": [
         1.25,
         0
@@ -674,7 +615,7 @@
           "name": "uuid",
           "type": "uuid",
           "key": "UK",
-          "description": "上传 id，草稿路径里用它"
+          "description": "逻辑主键"
         },
         {
           "name": "tenant_uuid",
@@ -695,7 +636,7 @@
         {
           "name": "status",
           "type": "varchar(16)",
-          "description": "pending_review / rejected / published / disabled / revoked"
+          "description": "draft / pending_review / rejected / published / disabled / revoked"
         },
         {
           "name": "description",
@@ -709,7 +650,7 @@
         {
           "name": "storage_key",
           "type": "text",
-          "description": "草稿：{租户}/_skills_drafts/{uuid}/；发布后：{租户}/_skills/{slug}/{version}/（多租户之前的在桶根 _skills/）"
+          "description": "草稿：{租户}/_skills_drafts/{编号}/，每次修改换一个编号；发布后：{租户}/_skills/{slug}/{version}/（多租户之前的在桶根 _skills/）"
         },
         {
           "name": "content_hash",
@@ -731,12 +672,47 @@
         {
           "name": "files",
           "type": "jsonb",
-          "description": "[{path, size, sha256, executable}]；发布后不改"
+          "description": "[{path, size, sha256, executable, kind}]；发布后不改"
         },
         {
           "name": "scan_result",
           "type": "jsonb",
-          "description": "各层检查结果、审查结论、重新检查的历史"
+          "description": "发布时的检查结果；草稿的结果现算，不存在这里"
+        },
+        {
+          "name": "origin",
+          "type": "varchar(16)",
+          "default": "upload",
+          "description": "upload / description（只改描述）"
+        },
+        {
+          "name": "base_version",
+          "type": "integer",
+          "nullable": true,
+          "description": "从哪个版本改的"
+        },
+        {
+          "name": "check_state",
+          "type": "varchar(16)",
+          "default": "done",
+          "description": "pending / done：还要不要检查"
+        },
+        {
+          "name": "check_claimed_at",
+          "type": "timestamptz",
+          "nullable": true,
+          "description": "哪个副本正在检查；10 分钟没有进展就让别的接手"
+        },
+        {
+          "name": "submit_reason",
+          "type": "text",
+          "nullable": true,
+          "description": "申请审批的理由"
+        },
+        {
+          "name": "submitted_at",
+          "type": "timestamptz",
+          "nullable": true
         },
         {
           "name": "uploaded_by",
@@ -745,7 +721,8 @@
         {
           "name": "reviewed_by",
           "type": "varchar(255)",
-          "nullable": true
+          "nullable": true,
+          "description": "批准或者没有批准的人"
         },
         {
           "name": "reviewed_at",
@@ -755,7 +732,8 @@
         {
           "name": "review_note",
           "type": "text",
-          "nullable": true
+          "nullable": true,
+          "description": "没有批准时的说明"
         },
         {
           "name": "status_reason",
@@ -795,12 +773,12 @@
           "unique": true
         },
         {
-          "name": "uq_skill_version_pending",
+          "name": "uq_skill_version_draft",
           "columns": [
             "skill_uuid"
           ],
           "unique": true,
-          "description": "WHERE status = 'pending_review'：一个技能同时只能有一个待审查的上传"
+          "description": "WHERE status IN ('draft','pending_review')：一个技能同时只能有一份草稿"
         },
         {
           "name": "ix_skill_version_skill_status",

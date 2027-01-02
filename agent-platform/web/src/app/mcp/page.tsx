@@ -1,7 +1,7 @@
 "use client";
 
-import { McpPage } from "@/features/catalog/McpPage";
+import { ServicesPage } from "@/features/mcp/ServicesPage";
 
 export default function Page() {
-  return <McpPage />;
+  return <ServicesPage />;
 }

@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 TOKEN = os.environ.get("FAKE_TOOLS_TOKEN", "")
 SEEN: deque[dict[str, Any]] = deque(maxlen=500)
+BOXES: dict[str, dict[str, Any]] = {}
 TOOLS = [
     {
         "name": "query",
@@ -58,6 +59,8 @@ def openapi(base: str) -> dict[str, Any]:
         "openapi": "3.0.3",
         "info": {"title": "订单服务", "version": "1.0"},
         "servers": [{"url": base}],
+        "components": {"securitySchemes": {"token": {"type": "http", "scheme": "bearer"}}},
+        "security": [{"token": []}],
         "paths": {
             "/orders/{order_id}": {
                 "get": {
@@ -87,12 +90,16 @@ def called(name: str, given: dict[str, Any]) -> dict[str, Any]:
         text, wrong = f"客户「{given.get('name')}」的编号是 C-1024", False
     elif name == "order":
         text, wrong = f"已给 {given.get('customer')} 下单 {given.get('count')} 件", False
-    else:
+    elif name == "broken":
         text, wrong = "库存系统正在盘点，暂时查不了", True
+    else:
+        text, wrong = f"{name} 已处理", False
     return {"content": [{"type": "text", "text": text}], "isError": wrong}
 
 
-def answered(method: str, params: dict[str, Any]) -> dict[str, Any] | None:
+def answered(
+    method: str, params: dict[str, Any], tools: list[dict[str, Any]]
+) -> dict[str, Any] | None:
     if method == "initialize":
         return {
             "protocolVersion": params.get("protocolVersion", "2025-06-18"),
@@ -100,7 +107,7 @@ def answered(method: str, params: dict[str, Any]) -> dict[str, Any] | None:
             "serverInfo": {"name": "fake-tools", "version": "1.0"},
         }
     if method == "tools/list":
-        return {"tools": TOOLS}
+        return {"tools": tools}
     if method == "tools/call":
         return called(params["name"], params.get("arguments") or {})
     return {} if method == "ping" else None
@@ -128,8 +135,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(200, {"ok": True})
         if url.path == "/openapi.json":
             return self._reply(200, openapi(f"http://{self.headers.get('Host')}"))
-        if self.headers.get("Authorization") != f"Bearer {TOKEN}":
+        inside = re.fullmatch(r"/box/([\w-]+)/mcp", url.path)
+        box = BOXES.get(inside.group(1), {}) if inside else {}
+        if box.get("down"):
+            self.close_connection = True
+            return None
+        if self.headers.get("Authorization") != f"Bearer {box.get('token', TOKEN)}":
             return self._reply(401, {"error": "要带凭据"})
+        if change := re.fullmatch(r"/set/([\w-]+)", url.path):
+            BOXES[change.group(1)] = body or {}
+            return self._reply(200, {"ok": True})
         if url.path == "/log":
             wanted = query.get("mark", "")
             return self._reply(
@@ -140,6 +155,8 @@ class Handler(BaseHTTPRequestHandler):
             if isinstance(body, dict) and body.get("method") == "tools/call":
                 time.sleep(int(found.group(1) or 0) / 1000)
             return self._rpc(body)
+        if inside:
+            return self._rpc(body, box.get("tools"))
         if found := re.fullmatch(r"/orders/([^/]+)", url.path):
             caller = self.headers.get("X-Auth-Uid", "")
             order = {"id": found.group(1), "status": "已发货", "caller": caller, **query}
@@ -148,12 +165,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(200, {"id": "O-2048", **(body or {})})
         return self._reply(404, {"error": "没有这个地址"})
 
-    def _rpc(self, body: Any) -> None:
+    def _rpc(self, body: Any, tools: list[dict[str, Any]] | None = None) -> None:
         if not isinstance(body, dict):
             return self._reply(405 if self.command != "POST" else 400, {"error": "只收 JSON-RPC"})
         if "id" not in body:
             return self._reply(202)
-        result = answered(body["method"], body.get("params") or {})
+        result = answered(body["method"], body.get("params") or {}, tools or TOOLS)
         reply: dict[str, Any] = {"jsonrpc": "2.0", "id": body["id"]}
         if result is None:
             return self._reply(200, reply | {"error": {"code": -32601, "message": "没有这个方法"}})

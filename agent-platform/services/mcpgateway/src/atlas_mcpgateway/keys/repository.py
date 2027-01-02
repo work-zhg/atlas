@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Collection, Sequence
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, case, func, or_, select
+from sqlalchemy import ColumnElement, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import ApiKey
@@ -42,28 +42,20 @@ class ApiKeyRepository:
     async def page(
         self,
         *,
-        key_type: str | None = None,
         status: str | None = None,
         q: str | None = None,
-        client_codes: Collection[str] = (),
         mine: UUID | None = None,
         limit: int,
         offset: int = 0,
     ) -> tuple[Sequence[ApiKey], int]:
-        where: list[ColumnElement[bool]] = []
-        if key_type:
-            where.append(ApiKey.key_type == key_type)
+        where: list[ColumnElement[bool]] = [
+            ApiKey.key_type == "user",
+            ApiKey.secret_digest.is_not(None),
+        ]
         if status:
             where.append(ApiKey.status == status)
         if needle := (q or "").strip():
-            where.append(
-                or_(
-                    ApiKey.name.icontains(needle, autoescape=True),
-                    ApiKey.client_code.icontains(needle, autoescape=True),
-                )
-            )
-        if client_codes:
-            where.append(ApiKey.client_code.in_(client_codes))
+            where.append(ApiKey.name.icontains(needle, autoescape=True))
         first = [case((ApiKey.user_uuid == mine, 0), else_=1)] if mine is not None else []
         rows = await self._session.scalars(
             select(ApiKey)
@@ -89,9 +81,25 @@ class ApiKeyRepository:
                     ApiKey.client_type == client_type,
                     ApiKey.client_code.in_(codes),
                 )
+                .order_by(ApiKey.id)
                 .with_for_update()
             )
         )
+
+    async def find_clients(self, client_type: str, q: str, *, limit: int) -> Sequence[ApiKey]:
+        where = [ApiKey.key_type == "client", ApiKey.client_type == client_type]
+        if needle := q.strip():
+            where.append(ApiKey.name.icontains(needle, autoescape=True))
+        rows = await self._session.scalars(
+            select(ApiKey).where(*where).order_by(ApiKey.name, ApiKey.id).limit(limit)
+        )
+        return rows.all()
+
+    async def of_users(self, uids: Collection[UUID]) -> dict[UUID, ApiKey]:
+        rows = await self._session.scalars(
+            select(ApiKey).where(ApiKey.key_type == "user", ApiKey.user_uuid.in_(uids))
+        )
+        return {row.user_uuid: row for row in rows if row.user_uuid is not None}
 
     async def add(self, key: ApiKey, *, nested: bool = False) -> None:
         self._session.add(key)
@@ -100,6 +108,10 @@ class ApiKeyRepository:
                 await self._session.flush()
         else:
             await self._session.flush()
+
+    async def add_all(self, keys: Collection[ApiKey]) -> None:
+        self._session.add_all(keys)
+        await self._session.flush()
 
     async def delete(self, key: ApiKey) -> None:
         await self._session.delete(key)

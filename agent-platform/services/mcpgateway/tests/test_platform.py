@@ -26,6 +26,8 @@ from gateway_testkit import (
     as_user,
     in_tenant,
     mcp_client,
+    rest_at,
+    start_draft,
 )
 from pydantic import SecretStr
 
@@ -69,6 +71,7 @@ def _platform_spec(base: str, name: str = "kb", **over: Any) -> dict[str, Any]:
                 },
             }
         ],
+        "pass_identity": True,
         **over,
     }
 
@@ -84,7 +87,7 @@ async def _register_platform(spec: dict[str, Any], settings: Any = None) -> Any:
     upstream = UpstreamGateway(settings, KmsClient(LOCAL_KMS))
     try:
         async with get_sessionmaker()() as s:
-            catalog = wiring.catalog(s, settings, FakePermissions(), upstream, platform=True)
+            catalog = wiring.catalog(s, FakePermissions(), upstream, platform=True)
             row = await add_service(catalog, spec, owner="ops-cli")
             await s.commit()
             return row
@@ -105,13 +108,20 @@ async def test_a_platform_service_is_visible_to_every_tenant_and_read_only(
     detail = (await client.get("/api/v1/services/kb", headers=as_user(ADMIN))).json()
     assert detail["platform"] is True and detail["can_manage"] is False
     r = await client.patch("/api/v1/services/kb", json={"description": "x"}, headers=as_user(ADMIN))
-    assert r.status_code == 403 and "平台服务" in r.json()["message"]
+    assert r.status_code == 403 and "由平台提供" in r.json()["message"]
     r = await client.post("/api/v1/services/kb/disable", headers=as_user(ADMIN))
     assert r.status_code == 403
-    body = {**_platform_spec(upstream_base), "visibility": "public", "selected": []}
-    body.pop("tools")
-    r = await client.post("/api/v1/services", json=body, headers=as_user(ADMIN))
-    assert r.status_code == 409 and "平台服务" in r.json()["message"]
+    for path, method, body in (
+        ("scope", "GET", None),
+        ("scope", "PUT", {"everyone": False}),
+        ("tools/get_customer/call", "POST", {"arguments": {"id": "C1"}}),
+    ):
+        url = f"/api/v1/services/kb/{path}"
+        r = await client.request(method, url, json=body, headers=as_user(ADMIN))
+        assert r.status_code == 403, (path, r.text)
+    mine = (await start_draft(client, rest_at(upstream_base)))["name"]
+    r = await client.patch(f"/api/v1/services/{mine}", json={"name": "kb"}, headers=as_user(ADMIN))
+    assert r.status_code == 409 and "平台提供的服务占用" in r.json()["message"]
     assert await _register_platform(_platform_spec(upstream_base)) is None
 
 
@@ -140,17 +150,9 @@ async def test_metadata_includes_platform_services_only_when_asked_by_name(
 async def test_platform_names_are_reserved_and_only_rest_or_grpc(
     client: httpx.AsyncClient, upstream_base: str
 ) -> None:
-    body = {
-        "kind": "rest",
-        "name": "crm",
-        "visibility": "public",
-        "connection": {"base_url": f"{upstream_base}/rest/api", "spec_url": ""},
-        "credential": {"type": "none"},
-        "selected": [],
-    }
-    assert (
-        await client.post("/api/v1/services", json=body, headers=as_user(ADMIN))
-    ).status_code == 201
+    draft = (await start_draft(client, rest_at(upstream_base)))["name"]
+    renamed = {"name": "crm"}
+    await client.patch(f"/api/v1/services/{draft}", json=renamed, headers=as_user(ADMIN))
     with pytest.raises(Conflict):
         await _register_platform(_platform_spec(upstream_base, name="crm"))
     with pytest.raises(Invalid, match="平台服务只能是 REST、gRPC"):
@@ -209,29 +211,6 @@ async def test_an_agent_key_says_who_it_acts_for_only_with_an_identity_grant(
     assert await _identity_of_call(app, fake_rest, key, **claimed) == (None, None)
     headers = fake_rest.seen[-1][3]
     assert headers["x-run-id"] == "run-1" and headers["x-tenant-id"] == TEST_TENANT
-
-
-async def test_trying_someone_elses_key_does_not_act_as_them(
-    client: httpx.AsyncClient, fake_rest: FakeRest, upstream_base: str
-) -> None:
-    await _register_platform(_platform_spec(upstream_base))
-    alice, admin = await apply_user_key(client, ALICE), await apply_user_key(client, ADMIN)
-    robot = (await agent_key(client, "agt_1"))["key_uid"]
-
-    async def tried(key_id: str, by: str) -> tuple[str | None, str | None]:
-        r = await client.post(
-            "/api/v1/services/kb/tools/get_customer/call",
-            json={"key_id": key_id, "arguments": {"id": "C1"}},
-            headers=as_user(by),
-        )
-        assert r.json()["result"]["structuredContent"]["id"] == "C1", r.text
-        sent = fake_rest.seen[-1][3]
-        return sent.get("x-auth-uid"), sent.get("x-uid")
-
-    assert await tried(alice["id"], ALICE) == (ALICE, ALICE)
-    assert await tried(admin["id"], ADMIN) == (ADMIN, ADMIN)
-    assert await tried(alice["id"], ADMIN) == (None, None)
-    assert await tried(robot, ADMIN) == (None, None)
 
 
 async def test_a_bad_identity_grant_is_rejected(
@@ -328,7 +307,7 @@ async def test_atlas_provisions_a_service_into_a_new_tenant(
     assert r.json() == {"name": "search", "created": True}
     assert perms.owners_of(DATA_SERVER, "search") == {ALICE}
     mine = (await client.get("/api/v1/services/search", headers=as_user(ALICE))).json()
-    assert (mine["platform"], mine["visibility"], mine["tool_count"]) == (False, "public", 1)
+    assert (mine["platform"], mine["everyone"], mine["tool_count"]) == (False, True, 1)
     other = in_tenant(OTHER_TENANT, **as_user(ADMIN))
     assert (await client.get("/api/v1/services/search", headers=other)).status_code == 404
     again = await client.put("/internal/services/search", json=body, headers=ATLAS)

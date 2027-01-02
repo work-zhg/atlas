@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：MCP 网关 - 网关服务 - API Key</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -44,15 +44,23 @@
         1.55,
         0.35
       ],
-      "responsibility": "API Key 的唯一入口：本人申请用户 Key，应用为智能体申请 Key（幂等，要说明绑定谁），重置、停用、启用、改名、删除，以及数据面每个请求的认 Key。管理动作记审计，不记原文。",
+      "responsibility": "API Key 的唯一入口：本人申请用户 Key，应用为智能体申请 Key（幂等，要说明绑定谁），给成员授权时先留一把没有原文的，重置、停用、启用、改名、删除，以及数据面每个请求的认 Key。管理动作记审计，不记原文。",
       "methods": [
         [
           "+",
-          "apply(uid, *, actor) -> (ApiKey, secret)"
+          "apply(uid, *, actor) -> (ApiKey, 原文)"
         ],
         [
           "+",
-          "ensure_client(*, client_type, client_code, name, holder, actor) -> (ApiKey, created)"
+          "reserve(uids, *, actor) -> dict[UUID, ApiKey]"
+        ],
+        [
+          "+",
+          "ensure_client(*, client_type, client_code, name, holder, actor)"
+        ],
+        [
+          "+",
+          "of_agents(wanted, *, actor, may_create) · find_agents(q, *, limit)"
         ],
         [
           "+",
@@ -64,13 +72,14 @@
         ],
         [
           "+",
-          "authenticate(secret) -> ApiKey | None"
+          "authenticate(secret) -> ApiKey | None · reveal(key)"
         ],
         [
           "+",
-          "user_key(uid) · client_key(type, code) · page(*, key_type, status, q, client_codes, mine, limit, offset) -> tuple[list[ApiKey], int] · by_ids(uuids)"
+          "user_key(uid) · client_key(type, code) · page(…) · by_ids(uuids)"
         ]
-      ]
+      ],
+      "source": "keys/service.py"
     },
     {
       "id": "key",
@@ -81,7 +90,7 @@
         1.55,
         2.3
       ],
-      "responsibility": "一把 API Key。holder 是它绑定的用户中心身份，申请时定下，不能改；重置只换原文，绑定和范围不变。用户 Key 一人一把；智能体 Key 按客户端类型 + 编码唯一。原文只在申请、重置时返回给用户一次，智能体 Key 的原文只经内部接口给所属应用。",
+      "responsibility": "一把 API Key。holder 是它绑定的用户中心身份，建时定下，不能改；重置只换原文，绑定和范围不变。用户 Key 一人一把；智能体 Key 按客户端类型 + 编码唯一。管理员先把一位成员加进可用范围、本人还没来创建时，这一行没有原文（issued 为假），范围照记；本人创建时在同一行上发出原文。原文只在申请、重置时返回给用户一次，智能体 Key 的原文只经内部接口给所属应用。",
       "attributes": [
         [
           "+",
@@ -107,7 +116,7 @@
       "methods": [
         [
           "+",
-          "rotate() -> 新原文"
+          "rotate() -> 新原文 · issued -> bool"
         ],
         [
           "+",
@@ -121,7 +130,8 @@
           "+",
           "target  # KeyOwner：key:user:… / key:client:…"
         ]
-      ]
+      ],
+      "source": "db/models.py"
     },
     {
       "id": "owner",
@@ -205,7 +215,7 @@
         -0.45,
         0.35
       ],
-      "responsibility": "客户端类型 → 能建、取、删这一类 Key 的应用（按请求头 X-Caller-App 认），现在只有 Agent → atlas。管理员可以在页面上为已登记类型的客户端补申请。",
+      "responsibility": "客户端类型 → 能建、取、删这一类 Key 的应用（按请求头 X-Caller-App 认），现在只有 Agent → atlas。",
       "attributes": [
         [
           "-",
@@ -236,7 +246,7 @@
       "methods": [
         [
           "+",
-          "get(uuid) · owned_by(KeyOwner) · page(filter)"
+          "get(uuid) · owned_by(KeyOwner) · page(*, status, q, mine, …)"
         ],
         [
           "+",
@@ -244,9 +254,14 @@
         ],
         [
           "+",
-          "by_ids(uuids) · clients(type, codes) · add · delete"
+          "by_ids · clients(type, codes) · of_users(uids) · find_clients"
+        ],
+        [
+          "+",
+          "add · add_all · delete"
         ]
-      ]
+      ],
+      "source": "keys/repository.py"
     },
     {
       "id": "routes",
@@ -257,7 +272,7 @@
       "methods": [
         [
           "+",
-          "我的 Key、全部 Key、补申请"
+          "我的 Key、全部成员的 Key"
         ],
         [
           "+",
@@ -289,17 +304,21 @@
     {
       "id": "authz",
       "kind": "class",
-      "name": "Authorization",
+      "name": "Authorization · ServiceScopes",
       "external": true,
       "source": "授权领域",
       "methods": [
         [
           "+",
-          "person(uid)"
+          "person · people"
         ],
         [
           "+",
           "forget_key(key)  # 删范围"
+        ],
+        [
+          "+",
+          "添加成员、智能体时取 Key"
         ]
       ],
       "at": [
@@ -386,12 +405,18 @@
       "name": "申请用户 Key",
       "entry": "apply(uid, *, actor)",
       "callers": "管理接口（本人）",
-      "description": "一人一把，绑定本人；用户中心里找不到、已停用或是数字员工不能申请；原文只返回这一次。范围是空的，只能用公开服务"
+      "description": "一人一把，绑定本人；用户中心里找不到、已停用或是数字员工不能申请；原文只返回这一次。负责人已经把他加进哪些服务的可用范围，创建以后就能用"
+    },
+    {
+      "name": "给谁授权就取谁的 Key",
+      "entry": "reserve · of_agents",
+      "callers": "授权（可用范围里添加成员、智能体）",
+      "description": "成员还没有 Key 的留一把没有原文的；智能体没有 Key 的，由 MCP 管理员补建（要说明绑定的数字员工）。一次查一批"
     },
     {
       "name": "智能体 Key",
       "entry": "ensure_client · client_key · rename · delete",
-      "callers": "内部接口（Atlas 建、改名、删智能体时）、管理接口（管理员补申请）",
+      "callers": "内部接口（Atlas 建、改名、删智能体时）",
       "description": "按客户端类型 + 编码幂等，重试不会建出两把；新建时必须给绑定的数字员工，已停用或不是数字员工就拒绝；只有客户端类型的所属应用能调；内部接口获取时带上原文，能用的服务由它再问授权和目录拼出来"
     },
     {
@@ -443,6 +468,10 @@
     {
       "decision": "智能体 Key 的原文交 KMS 加密后存库，用户 Key 只存摘要",
       "reason": "Atlas 要拿原文去调网关，智能体 Key 只能由网关保管，所以存密文、来取时才向 KMS 解密；用户 Key 只在申请、重置时把原文返回一次，之后谁也取不回来，忘了就重置。数据面认 Key 只看摘要，不用 KMS：KMS 用不了时照常调工具，只是不能新建、重置和取 Key。"
+    },
+    {
+      "decision": "先授权、后建 Key 也行",
+      "reason": "管理员设置可用范围时，成员多半还没来创建 Key。要求先建 Key，管理员就得一个个去催；先留一行，本人来了直接能用。页面上的 Key 列表不显示这样的行。"
     }
   ],
   "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成 uuid7），接口和表间引用都用它，引用列叫 xxx_uuid。表间不建外键约束，连线是逻辑引用，由代码维护；引用别的领域的表时只写列说明，不画连线。人员字段存用户中心用户 id 的字符串。",
@@ -537,7 +566,8 @@
         {
           "name": "secret_digest",
           "type": "varchar(64)",
-          "description": "Key 原文的摘要；数据面只按它认 Key"
+          "description": "原文的摘要，认 Key 用；空 = 先留着、本人还没有创建",
+          "nullable": true
         },
         {
           "name": "secret_tail",

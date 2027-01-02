@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 import httpx
 from atlas_servicekit import internal_client
@@ -33,14 +34,28 @@ class SkillClient:
     async def post(self, path: str, body: Any) -> Any:
         return await self._request("POST", path, json=body)
 
-    async def _request(self, method: str, path: str, **kw: Any) -> Any:
+    async def read_as(self, who: UUID, path: str) -> Any | None:
+        return await self._request("GET", path, who=who, missing_ok=True)
+
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        who: UUID | None = None,
+        missing_ok: bool = False,
+        **kw: Any,
+    ) -> Any:
+        headers = _headers() if who is None else {**_headers(), "X-Uid": str(who)}
         try:
             async with internal_client(
                 "skill", timeout=_TIMEOUT, transport=self._transport
             ) as client:
-                resp = await client.request(method, f"{self._base}{path}", headers=_headers(), **kw)
+                resp = await client.request(method, f"{self._base}{path}", headers=headers, **kw)
         except httpx.HTTPError as exc:
             raise SkillServiceUnavailable(t("skill.unavailable", name=type(exc).__name__)) from exc
+        if resp.status_code == 404 and missing_ok:
+            return None
         if resp.status_code >= 400:
             raise SkillServiceUnavailable(
                 t("skill.status", status_code=resp.status_code, resp=resp.text[:200])

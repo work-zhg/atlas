@@ -1,3 +1,5 @@
 {
-  "uc.base_url": "http://atlas-usercenter.atlas-system.svc.cluster.local:8080"
+  "uc.base_url": "http://atlas-usercenter.atlas-system.svc.cluster.local:8080",
+  "model.platform_url": "http://atlas-modelgateway.atlas-system.svc.cluster.local:8080",
+  "model.gateway_url": "http://atlas-llmgateway.atlas-system.svc.cluster.local:8080"
 }

@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Collection, Sequence
+
+from ..access.authorization import Access
 from ..access.key_access import KeyAccess
-from ..access.scopes import GrantScope, KeyScope
-from ..catalog.definitions import content_hash, model_name, read_only, schema_from_params
-from ..catalog.service import Preview
+from ..access.service_scope import MemberKind, ServiceScope
+from ..catalog.definitions import content_hash, model_name, schema_from_params
+from ..catalog.failures import failing_text
 from ..db.models import AnyService, AnyTool, ApiKey, KeyStatus
 from ..i18n import t
 from ..keys.secret import KeySecret
@@ -11,20 +15,24 @@ from ..upstream import grpc as grpc_up
 from ..upstream import rest as rest_up
 from ..upstream.credentials import hint
 from ..upstream.kinds import ServiceKind
+from ..upstream.problems import ConnectProblem
+from ..upstream.spec import Discovered
 from .schemas import (
     CredentialOut,
     DiscoveredOut,
     DiscoveredToolOut,
-    KeyGrantOut,
+    FailingOut,
     KeyOut,
-    KeyRefOut,
+    ManageOut,
+    MemberOut,
     MetadataServiceOut,
     MetadataToolOut,
     MyAccessOut,
+    NewsOut,
+    OwnerOut,
+    ScopeOut,
     ServiceDetailOut,
     ServiceOut,
-    ServiceScopeOut,
-    ToolBriefOut,
     ToolOut,
 )
 
@@ -37,112 +45,135 @@ def credential_out(svc: AnyService) -> CredentialOut:
     )
 
 
-def my_access(
-    svc: AnyService, *, owner: bool, access: KeyAccess | None, has_key: bool
-) -> MyAccessOut:
+def my_access(svc: AnyService, *, owner: bool, access: KeyAccess | None) -> MyAccessOut:
     if svc.visibility == "public":
         return MyAccessOut(owner=owner, scope="public")
-    if not has_key:
-        return MyAccessOut(owner=owner, scope="no_key")
-    if access is None:
-        return MyAccessOut(owner=owner, scope="none")
+    if access is None or not access.touches(svc.name):
+        return MyAccessOut(owner=owner)
     if svc.name in access.servers:
         return MyAccessOut(owner=owner, scope="all")
-    tools = sorted(access.tools_of(svc.name))
-    return MyAccessOut(owner=owner, scope="tools" if tools else "none", tools=tools)
+    return MyAccessOut(owner=owner, scope="tools", tools=sorted(access.tools_of(svc.name)))
 
 
-def service_out(svc: AnyService, tools: list[AnyTool], my: MyAccessOut | None = None) -> ServiceOut:
-    current = [t for t in tools if t.removed_at is None]
+def owners_out(access: Access | None) -> list[OwnerOut]:
+    owners = access.owners if access is not None else []
+    return [OwnerOut(user_id=e.subject_id, name=e.subject_name) for e in owners]
+
+
+def scope_out(scope: ServiceScope, access: Access | None, *, can_edit: bool) -> ScopeOut:
+    return ScopeOut(
+        everyone=scope.everyone,
+        members=[
+            MemberOut(
+                kind=m.kind,
+                id=m.id,
+                name=m.name,
+                tools=None if m.tools is None else list(m.tools),
+            )
+            for m in scope.members
+        ],
+        owners=owners_out(access),
+        can_edit=can_edit,
+    )
+
+
+def _failing(svc: AnyService) -> FailingOut | None:
+    if svc.failing_since is None:
+        return None
+    problem = ConnectProblem(svc.failure_kind or ConnectProblem.UNREACHABLE)
+    return FailingOut(problem=problem, text=failing_text(problem), since=svc.failing_since)
+
+
+def _news(tools: Sequence[AnyTool]) -> NewsOut:
+    added = [tool for tool in tools if tool.news == "added"]
+    counted = Counter(tool.news for tool in tools)
+    return NewsOut(
+        added=len(added),
+        added_off=sum(tool.status != "active" for tool in added),
+        changed=counted["changed"],
+        stopped=counted["stopped"],
+        removed=counted["removed"],
+    )
+
+
+def service_out(
+    svc: AnyService,
+    tools: Sequence[AnyTool],
+    *,
+    scope: ServiceScope,
+    access: Access | None,
+    my: MyAccessOut,
+    manages: bool,
+) -> ServiceOut:
+    current = [tool for tool in tools if tool.removed_at is None]
+    manage = ManageOut(
+        connection={k: v for k, v in svc.connection.items() if k != "skipped"},
+        credential=credential_out(svc),
+        pass_identity=svc.pass_identity,
+        people=len(scope.of(MemberKind.PERSON)),
+        news=_news(tools),
+    )
     return ServiceOut(
         name=svc.name,
         display_name=svc.display_name,
         description=svc.description,
         kind=ServiceKind(svc.kind),
-        visibility=svc.visibility,
-        enabled=svc.status == "enabled",
-        connection=dict(svc.connection or {}),
-        credential=credential_out(svc),
-        pass_identity=svc.pass_identity,
-        created_by=svc.created_by,
+        status=svc.status,
+        platform=svc.platform,
+        everyone=scope.everyone,
+        agents=[m.id for m in scope.of(MemberKind.AGENT)],
+        owners=owners_out(access),
+        failing=_failing(svc),
+        fetched_at=svc.fetched_at,
+        tool_count=len(current),
+        active_tool_count=sum(tool.callable() for tool in current),
+        my=my,
+        manage=manage if manages and not svc.platform else None,
         created_at=svc.created_at,
         updated_at=svc.updated_at,
-        fetched_at=svc.fetched_at,
-        fetch_error=svc.fetch_problem,
-        changed_at=svc.changed_at,
-        tool_count=len(current),
-        active_tool_count=sum(1 for t in current if t.callable()),
-        my=my or MyAccessOut(),
-        platform=svc.platform,
     )
 
 
-def tool_out(service: str, t: AnyTool) -> ToolOut:
+def tool_out(tool: AnyTool, *, manages: bool = True) -> ToolOut:
     return ToolOut(
-        name=t.name,
-        model_name=model_name(service, t.name),
-        description=t.description,
-        input_schema=t.input_schema,
-        annotations=t.annotations,
-        effect=t.effect,
-        mapping=t.mapping,
-        status=t.status,
-        issues=list(t.issues),
-        digest=t.digest,
-        changed_at=t.changed_at,
-        previous=t.previous,
-        callable=t.callable(),
+        name=tool.name,
+        scene=tool.scene,
+        description=tool.description,
+        input_schema=tool.input_schema,
+        effect=tool.effect,
+        status=tool.status,
+        callable=tool.callable(),
+        issues=list(tool.issues),
+        news=tool.news if manages else None,
+        changed_at=tool.changed_at,
+        mapping=tool.mapping if manages else None,
     )
-
-
-def tool_brief(t: AnyTool) -> ToolBriefOut:
-    return ToolBriefOut(name=t.name, description=t.description, effect=t.effect, status=t.status)
 
 
 def service_detail(
-    svc: AnyService,
-    tools: list[AnyTool],
-    *,
-    my: MyAccessOut,
-    can_manage: bool,
-    can_assign: bool,
+    out: ServiceOut, svc: AnyService, tools: Sequence[AnyTool], *, can_manage: bool
 ) -> ServiceDetailOut:
-    current = [t for t in tools if t.removed_at is None]
+    manages = out.manage is not None
+    current = [tool for tool in tools if tool.removed_at is None]
     return ServiceDetailOut(
-        **service_out(svc, tools, my).model_dump(),
-        tools=[tool_out(svc.name, t) for t in current],
-        removed_tools=sorted(t.name for t in tools if t.removed_at is not None),
+        **out.model_dump(),
+        tools=[tool_out(x, manages=manages) for x in current if manages or x.callable()],
+        removed_tools=[tool.name for tool in tools if manages and tool.news == "removed"],
+        skipped=list(svc.connection.get("skipped") or ()) if manages else [],
         can_manage=can_manage and not svc.platform,
-        can_assign=can_assign and not svc.platform,
+        can_assign=out.my.owner and not svc.platform,
     )
 
 
-def discovered_out(preview: Preview, *, existing: set[str] | None = None) -> DiscoveredOut:
-    existing = existing or set()
-    found = preview.found
-    items: list[DiscoveredToolOut] = []
-    if found.kind == "mcp":
-        items = [
-            DiscoveredToolOut(
-                key=d.name,
-                name=d.name,
-                label=d.name,
-                description=d.description,
-                effect=d.effect,
-                input_schema=d.input_schema,
-                issues=list(d.issues),
-                exists=d.name in existing,
-            )
-            for d in preview.definitions
-        ]
-    elif found.kind == "rest":
+def discovered_out(found: Discovered, existing: Collection[str]) -> DiscoveredOut:
+    if found.kind == ServiceKind.REST:
         items = [_operation_out(o, existing) for o in found.operations]
     else:
         items = [_method_out(m, existing) for m in found.methods]
     return DiscoveredOut(kind=ServiceKind(found.kind), tools=items, services=found.services)
 
 
-def _operation_out(o: rest_up.Operation, existing: set[str]) -> DiscoveredToolOut:
+def _operation_out(o: rest_up.Operation, existing: Collection[str]) -> DiscoveredToolOut:
     return DiscoveredToolOut(
         key=o.key,
         name=o.name,
@@ -155,7 +186,7 @@ def _operation_out(o: rest_up.Operation, existing: set[str]) -> DiscoveredToolOu
     )
 
 
-def _method_out(m: grpc_up.Method, existing: set[str]) -> DiscoveredToolOut:
+def _method_out(m: grpc_up.Method, existing: Collection[str]) -> DiscoveredToolOut:
     return DiscoveredToolOut(
         key=m.key,
         name=m.name,
@@ -169,59 +200,17 @@ def _method_out(m: grpc_up.Method, existing: set[str]) -> DiscoveredToolOut:
     )
 
 
-def key_ref(k: ApiKey) -> KeyRefOut:
-    return KeyRefOut(
-        id=k.uuid,
-        key_type=k.key_type,
-        name=k.name,
-        status=KeyStatus(k.status),
-        holder_uid=k.holder,
-        client_code=k.client_code,
-    )
-
-
-def key_grant_out(key: ApiKey, held: KeyScope) -> KeyGrantOut:
-    return KeyGrantOut(key=key_ref(key), scope=held.scope, tools=list(held.tools))
-
-
-def scopes_of(access: KeyAccess | None, services: dict[str, AnyService]) -> list[ServiceScopeOut]:
-    if access is None:
-        return []
-    out: list[ServiceScopeOut] = []
-    for name, svc in sorted(services.items()):
-        if svc.visibility != "private":
-            continue
-        if name in access.servers:
-            out.append(
-                ServiceScopeOut(service=name, display_name=svc.display_name, scope=GrantScope.ALL)
-            )
-        elif tools := sorted(access.tools_of(name)):
-            out.append(
-                ServiceScopeOut(
-                    service=name, display_name=svc.display_name, scope=GrantScope.TOOLS, tools=tools
-                )
-            )
-    return out
-
-
-def key_out(
-    k: ApiKey, grants: list[ServiceScopeOut] | None = None, *, holder_active: bool | None = None
-) -> KeyOut:
+def key_out(key: ApiKey, *, holder_active: bool | None = None) -> KeyOut:
+    assert key.user_uuid is not None
     return KeyOut(
-        id=k.uuid,
-        key_type=k.key_type,
-        user_uid=k.user_uuid,
-        client_type=k.client_type,
-        client_code=k.client_code,
-        name=k.name,
-        holder_uid=k.holder,
+        id=key.uuid,
+        user_uid=key.user_uuid,
+        name=key.name,
+        masked=KeySecret.mask(key.secret_tail),
+        status=KeyStatus(key.status),
         holder_active=holder_active,
-        masked=KeySecret.mask(k.secret_tail),
-        status=KeyStatus(k.status),
-        created_by=k.created_by,
-        created_at=k.created_at,
-        rotated_at=k.rotated_at,
-        grants=grants or [],
+        created_at=key.created_at,
+        rotated_at=key.rotated_at,
     )
 
 
@@ -234,10 +223,10 @@ def metadata_out(svc: AnyService, tools: list[AnyTool]) -> MetadataServiceOut:
             MetadataToolOut(
                 name=tool.name,
                 model_name=model_name(svc.name, tool.name),
-                description=tool.description,
+                description=tool.told(),
                 input_schema=tool.input_schema,
-                annotations=tool.annotations,
-                read_only=read_only(tool.annotations),
+                annotations=tool.told_annotations(),
+                read_only=tool.effect == "read",
                 effect=tool.effect,
                 digest=tool.digest,
                 issues=issues,
@@ -259,5 +248,5 @@ def metadata_out(svc: AnyService, tools: list[AnyTool]) -> MetadataServiceOut:
         changed_at=svc.changed_at,
         content_hash=svc.content_hash or content_hash(tool.digest for tool in current),
         tools=out_tools,
-        removed_tools=sorted(tool.name for t in tools if tool.removed_at is not None),
+        removed_tools=sorted(tool.name for tool in tools if tool.removed_at is not None),
     )

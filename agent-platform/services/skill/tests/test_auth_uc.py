@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator
-from uuid import uuid4
 
 import httpx
 import pytest
@@ -65,7 +64,7 @@ async def test_uc_identity_headers_and_operations(
     member = {"X-Uid": "u-member"}
     assert (await client.get("/api/v1/skills", headers=member)).status_code == 200
     assert (await client.get("/api/v1/audit", headers=member)).status_code == 403
-    r = await client.post(f"/api/v1/skill-uploads/{uuid4()}/approve", json={}, headers=member)
+    r = await client.post("/api/v1/skills/demo/draft/approve", headers=member)
     assert r.status_code == 403
 
     me = (await client.get("/api/v1/me", headers=member)).json()
@@ -77,9 +76,7 @@ async def test_uc_identity_headers_and_operations(
     me = (await client.get("/api/v1/me", headers=on_behalf)).json()
     assert (me["uid"], me["can_review"]) == ("u-member", True)
 
-    r = await client.post(
-        f"/api/v1/skill-uploads/{uuid4()}/approve", json={"note": "ok"}, headers=reviewer
-    )
+    r = await client.post("/api/v1/skills/demo/draft/approve", headers=reviewer)
     assert r.status_code == 404, r.text
 
     assert sum(1 for c in uc_mode if c["auth_uid"] == "u-reviewer") == 1

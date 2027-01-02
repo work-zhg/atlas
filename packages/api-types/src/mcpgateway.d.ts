@@ -44,6 +44,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description 已启用的全企业都看得到，不能使用的也列出来；草稿、停用的只有管理员和负责人看得到。 */
         get: {
             parameters: {
                 query?: never;
@@ -65,6 +66,11 @@ export interface paths {
             };
         };
         put?: never;
+        /**
+         * @description 接入的第一步：连接成功就存成草稿，里面是读取到的全部工具。
+         *
+         *     连不上返回 CONNECT_FAILED，details 里是原因、怎么处理；需要凭据的带着是哪种，填好再来一次。
+         */
         post: {
             parameters: {
                 query?: never;
@@ -74,7 +80,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["ServiceIn"];
+                    "application/json": components["schemas"]["ConnectIn"];
                 };
             };
             responses: {
@@ -85,83 +91,6 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["ServiceDetailOut"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/service-tools": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description {服务名: 工具}：我看得到的私有服务。给一把 Key 配多个服务时选工具用，一次给全。 */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            [key: string]: components["schemas"]["ToolBriefOut"][];
-                        };
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/discover": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["DiscoverIn"];
-                };
-            };
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["DiscoveredOut"];
                     };
                 };
             };
@@ -203,7 +132,31 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        delete?: never;
+        /** @description 只能删除草稿：启用过的服务停用就行，设置都还在。 */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            [key: string]: boolean;
+                        };
+                    };
+                };
+            };
+        };
         options?: never;
         head?: never;
         patch: {
@@ -253,7 +206,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["ConnectionIn"];
+                    "application/json": components["schemas"]["MoveIn"];
                 };
             };
             responses: {
@@ -283,6 +236,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
+        /** @description 先用新的凭据连一次，连接成功才替换；连接失败的服务跟着恢复。 */
         put: {
             parameters: {
                 query?: never;
@@ -399,6 +353,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** @description 立即从 MCP 服务同步一次工具。连不上时沿用原来的，原因在 failing 里。 */
         post: {
             parameters: {
                 query?: never;
@@ -436,7 +391,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description 测试连接：按保存的连接和凭据发现一次工具（不写库）。 */
+        /** @description 按保存的地址和凭据连接一次。成功时连接失败的状态跟着清掉，失败返回 CONNECT_FAILED。 */
         post: {
             parameters: {
                 query?: never;
@@ -454,7 +409,45 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["TestOut"];
+                        "application/json": components["schemas"]["ServiceDetailOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/services/{name}/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 「知道了」：同步带来的变化不再提示。 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ServiceDetailOut"];
                     };
                 };
             };
@@ -474,6 +467,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** @description 重新读取接口文档或 gRPC 服务，列出全部接口，exists 为真的已经添加过。 */
         post: {
             parameters: {
                 query?: never;
@@ -536,7 +530,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": string[];
+                        "application/json": components["schemas"]["ServiceDetailOut"];
                     };
                 };
             };
@@ -578,6 +572,88 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["ToolOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/services/{name}/descriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DescribeIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ServiceDetailOut"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/services/{name}/tools/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ToolSwitchIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ServiceDetailOut"];
                     };
                 };
             };
@@ -654,82 +730,6 @@ export interface paths {
         };
         trace?: never;
     };
-    "/api/v1/services/{name}/tools/{tool}/enable": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    name: string;
-                    tool: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ToolOut"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/services/{name}/tools/{tool}/disable": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    name: string;
-                    tool: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ToolOut"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/services/{name}/tools/{tool}/call": {
         parameters: {
             query?: never;
@@ -739,11 +739,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * @description 试调：和真实调用一样认 Key、看范围、校验参数、调上游。会真的执行有副作用的工具。
-         *
-         *     管理员能拿任意一把 Key 试，但试的不是自己的 Key 时，不告诉上游是谁在调用：不能借别人的身份。
-         */
+        /** @description 试用：不需要 Key，草稿、没有启用的工具也能试。会真的执行，每次都留下记录。 */
         post: {
             parameters: {
                 query?: never;
@@ -777,7 +773,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/services/{name}/grants": {
+    "/api/v1/services/{name}/scope": {
         parameters: {
             query?: never;
             header?: never;
@@ -801,40 +797,23 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ServerGrantsOut"];
+                        "application/json": components["schemas"]["ScopeOut"];
                     };
                 };
             };
         };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/services/{name}/grants/{key_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
         put: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
                     name: string;
-                    key_id: string;
                 };
                 cookie?: never;
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["GrantIn"];
+                    "application/json": components["schemas"]["EveryoneIn"];
                 };
             };
             responses: {
@@ -844,11 +823,69 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ServerGrantsOut"];
+                        "application/json": components["schemas"]["ScopeOut"];
                     };
                 };
             };
         };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/services/{name}/scope/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description 添加智能体和成员，或者改他们能用的工具，立即生效。成员没有 API Key 也能添加。 */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MembersIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ScopeOut"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/services/{name}/scope/members/{kind}/{member}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
         post?: never;
         delete: {
             parameters: {
@@ -856,7 +893,8 @@ export interface paths {
                 header?: never;
                 path: {
                     name: string;
-                    key_id: string;
+                    kind: components["schemas"]["MemberKind"];
+                    member: string;
                 };
                 cookie?: never;
             };
@@ -868,7 +906,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ServerGrantsOut"];
+                        "application/json": components["schemas"]["ScopeOut"];
                     };
                 };
             };
@@ -908,7 +946,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ServerGrantsOut"];
+                        "application/json": components["schemas"]["ScopeOut"];
                     };
                 };
             };
@@ -947,11 +985,49 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ServerGrantsOut"];
+                        "application/json": components["schemas"]["ScopeOut"];
                     };
                 };
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 可以添加进可用范围的智能体，自己看不到的也在里面。按名称排序，最多 50 个。 */
+        get: {
+            parameters: {
+                query?: {
+                    q?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AgentRefOut"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -994,49 +1070,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/key-options": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description 下拉框里选 Key：匹配的前 limit 把。更多的靠输入关键字缩小，不翻页。 */
-        get: {
-            parameters: {
-                query?: {
-                    key_type?: components["schemas"]["KeyType"] | null;
-                    status?: components["schemas"]["KeyStatus"] | null;
-                    q?: string | null;
-                    /** @description 只要这些客户端编码的：查谁已经有 Key */
-                    client_code?: string[];
-                    limit?: number;
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["KeyRefOut"][];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/keys/me": {
         parameters: {
             query?: never;
@@ -1065,6 +1098,7 @@ export interface paths {
             };
         };
         put?: never;
+        /** @description 每人一把。原文只在这次返回；之前已经授权过的服务，建好就能用。 */
         post: {
             parameters: {
                 query?: never;
@@ -1085,28 +1119,7 @@ export interface paths {
                 };
             };
         };
-        delete: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            [key: string]: boolean;
-                        };
-                    };
-                };
-            };
-        };
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1121,6 +1134,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** @description 旧的立即失效，能用的服务不变。 */
         post: {
             parameters: {
                 query?: never;
@@ -1224,11 +1238,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description 新申请的在前，自己的用户 Key 排在最前。 */
+        /** @description 全部成员的 Key，新建的在前，自己的排在最前。智能体的 Key 由系统自己管理，不在这里。 */
         get: {
             parameters: {
                 query?: {
-                    key_type?: components["schemas"]["KeyType"] | null;
                     status?: components["schemas"]["KeyStatus"] | null;
                     q?: string | null;
                     limit?: number;
@@ -1253,117 +1266,6 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/client-types": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ClientTypeOut"][];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/client-keys": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["ClientKeyIn"];
-                };
-            };
-            responses: {
-                /** @description Successful Response */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["KeyOut"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/keys/{key_id}/reset": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    key_id: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["KeyOut"];
-                    };
-                };
-            };
-        };
         delete?: never;
         options?: never;
         head?: never;
@@ -1438,108 +1340,6 @@ export interface paths {
                 };
             };
         };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/keys/{key_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    key_id: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            [key: string]: boolean;
-                        };
-                    };
-                };
-            };
-        };
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/keys/{key_id}/grants": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    key_id: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ServiceScopeOut"][];
-                    };
-                };
-            };
-        };
-        /** @description 分配权限：只改列出来的服务；每个都要是自己能授权的。 */
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    key_id: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["KeyGrantsIn"];
-                };
-            };
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ServiceScopeOut"][];
-                    };
-                };
-            };
-        };
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2099,6 +1899,10 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AgentRefOut: {
+            id: string;
+            name: string;
+        };
         /** @description {客户端编码: 绑定的用户中心身份}，一次最多 500 个。 */
         ClientHoldersIn: {
             client_type: string;
@@ -2110,18 +1914,6 @@ export interface components {
             bound: number;
             without_key: string[];
             bound_to_other: string[];
-        };
-        /** @description holder_uid：这把 Key 绑定谁，智能体的数字员工。 */
-        ClientKeyIn: {
-            client_type: string;
-            client_code: string;
-            name?: string;
-            /** Format: uuid */
-            holder_uid: string;
-        };
-        ClientTypeOut: {
-            code: string;
-            apps: string[];
         };
         ConfigOut: {
             key: string;
@@ -2155,13 +1947,26 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
-        ConnectionIn: {
-            connection: {
-                [key: string]: unknown;
-            };
-            pass_identity?: boolean;
+        /**
+         * @description 要接入的服务在哪。只填地址，别的由系统识别。
+         *
+         *     address：MCP 地址、接口文档地址、gRPC 的 host:port。
+         *     base_url：HTTP 接口的调用地址，接口文档里没有写时才要填。
+         *     file：接口文档或 gRPC 描述文件的内容（base64），代替从地址上读。
+         *     credential：空是没有给，服务要求时返回 CONNECT_FAILED，details.auth 是要哪种。
+         */
+        ConnectIn: {
+            kind: components["schemas"]["ServiceKind"];
+            address?: string;
+            base_url?: string;
+            file?: string | null;
+            credential?: components["schemas"]["CredentialIn"] | null;
         };
-        /** @description 上游凭据。secret 留空 = 沿用原来的（类型没变时）。 */
+        /**
+         * @description 连不上一个服务的原因。页面按它说明是哪里的问题、找谁处理。
+         * @enum {string}
+         */
+        ConnectProblem: "host_unknown" | "not_allowed" | "unreachable" | "login_required" | "credential_rejected" | "not_mcp" | "not_api_document" | "bad_descriptor" | "base_url_missing" | "no_reflection" | "service_error";
         CredentialIn: {
             type?: components["schemas"]["CredentialType"];
             key?: string | null;
@@ -2184,13 +1989,12 @@ export interface components {
         };
         /** @enum {string} */
         CredentialType: "none" | "apikey" | "bearer" | "header" | "basic" | "oauth2" | "metadata" | "mtls";
-        DiscoverIn: {
-            kind: components["schemas"]["ServiceKind"];
-            connection: {
-                [key: string]: unknown;
+        /** @description 一次保存几处描述，没有给的不动。description 是服务说明，scenes 是 {工具名: 适用场景}。 */
+        DescribeIn: {
+            description?: string | null;
+            scenes?: {
+                [key: string]: string;
             };
-            credential?: components["schemas"]["CredentialIn"];
-            descriptor?: string | null;
         };
         DiscoveredOut: {
             kind: components["schemas"]["ServiceKind"];
@@ -2214,22 +2018,22 @@ export interface components {
         };
         /** @enum {string} */
         Effect: "read" | "write" | "destructive";
-        GrantIn: {
-            scope: components["schemas"]["GrantScope"];
-            tools?: string[];
+        /** @description 改成全企业时，已经添加的智能体和成员保留，改回来还在。 */
+        EveryoneIn: {
+            everyone: boolean;
         };
-        /**
-         * @description 一把 Key 在一个服务上只有一种范围。公开服务不需要授权。
-         * @enum {string}
-         */
-        GrantScope: "all" | "tools" | "none";
-        /** @enum {string} */
-        GrantedScope: "all" | "tools";
+        /** @description 连接失败。凭据被拒绝一次就算，连不上连续三次才算；恢复以后自动清掉。 */
+        FailingOut: {
+            problem: components["schemas"]["ConnectProblem"];
+            text: string;
+            /** Format: date-time */
+            since: string;
+        };
         /** @enum {string} */
         GrpcStream: "unary" | "server" | "client" | "bidi";
         ImportIn: {
             selected: string[];
-            descriptor?: string | null;
+            file?: string | null;
         };
         InstanceJobOut: {
             type: string;
@@ -2290,71 +2094,42 @@ export interface components {
             /** @description 全部实例，含回应这个请求的 */
             instances: components["schemas"]["InstanceOut"][];
         };
-        KeyGrantOut: {
-            key: components["schemas"]["KeyRefOut"];
-            scope: components["schemas"]["GrantedScope"];
-            tools: string[];
-        };
-        /** @description 一次给一把 Key 配多个服务。只改列出来的服务；自己不是所有者的服务不能列。 */
-        KeyGrantsIn: {
-            grants: components["schemas"]["ServiceGrantIn"][];
-        };
         /**
-         * @description holder_uid 是这把 Key 绑定的用户中心身份。
+         * @description 成员自己的 API Key，只给 Claude Code 这样的外部工具用。
          *
-         *     holder_active 为 false：绑定的账号已停用，Key 用不了；
-         *     为空：没有绑定，或者暂时问不到用户中心。
+         *     holder_active 为假：账号已停用，Key 用不了；为空：暂时问不到用户中心。
          */
         KeyOut: {
             /** Format: uuid */
             id: string;
-            key_type: components["schemas"]["KeyType"];
-            user_uid: string | null;
-            client_type: string | null;
-            client_code: string | null;
+            /** Format: uuid */
+            user_uid: string;
             name: string;
-            holder_uid: string | null;
-            holder_active: boolean | null;
             masked: string;
             status: components["schemas"]["KeyStatus"];
-            created_by: string;
+            holder_active: boolean | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             rotated_at: string;
-            grants: components["schemas"]["ServiceScopeOut"][];
         };
         KeyPageOut: {
             data: components["schemas"]["KeyOut"][];
             total: number;
         };
-        KeyRefOut: {
-            /** Format: uuid */
-            id: string;
-            key_type: components["schemas"]["KeyType"];
-            name: string;
-            status: components["schemas"]["KeyStatus"];
-            holder_uid: string | null;
-            client_code: string | null;
-        };
         KeySecretOut: {
             /** Format: uuid */
             id: string;
-            key_type: components["schemas"]["KeyType"];
-            user_uid: string | null;
-            client_type: string | null;
-            client_code: string | null;
+            /** Format: uuid */
+            user_uid: string;
             name: string;
-            holder_uid: string | null;
-            holder_active: boolean | null;
             masked: string;
             status: components["schemas"]["KeyStatus"];
-            created_by: string;
+            holder_active: boolean | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             rotated_at: string;
-            grants: components["schemas"]["ServiceScopeOut"][];
             secret: string;
         };
         /**
@@ -2362,16 +2137,49 @@ export interface components {
          * @enum {string}
          */
         KeyStatus: "active" | "blocked";
-        /** @enum {string} */
-        KeyType: "user" | "client";
+        /** @description 只给 MCP 管理员和负责人看的部分。 */
+        ManageOut: {
+            connection: {
+                [key: string]: unknown;
+            };
+            credential: components["schemas"]["CredentialOut"];
+            pass_identity: boolean;
+            people: number;
+            news: components["schemas"]["NewsOut"];
+        };
         /** @description 当前用户在 MCP 页面上能做什么。 */
         MeOut: {
             uid: string;
             can_manage: boolean;
-            owned_services: string[];
-            owns_all: boolean;
             has_key: boolean;
             public_url: string | null;
+        };
+        /**
+         * @description id：智能体编号，或者用户中心的用户编号。tools 为空值是全部工具，以后新增并启用的也能使用。
+         *
+         *     holder_uid：智能体的数字员工，智能体还没有 Key 时用它补建一把，要有「管理 MCP」权限。
+         */
+        MemberIn: {
+            kind: components["schemas"]["MemberKind"];
+            id: string;
+            name?: string;
+            tools?: string[] | null;
+            holder_uid?: string | null;
+        };
+        /**
+         * @description 谁：agent 是智能体，id 是智能体编号；person 是成员，id 是用户中心的用户编号。
+         * @enum {string}
+         */
+        MemberKind: "agent" | "person";
+        MemberOut: {
+            kind: components["schemas"]["MemberKind"];
+            id: string;
+            name: string;
+            tools: string[] | null;
+        };
+        /** @description 添加几个，或者改它们能用的工具；没有列出来的不动。 */
+        MembersIn: {
+            members: components["schemas"]["MemberIn"][];
         };
         MetadataOut: {
             services: components["schemas"]["MetadataServiceOut"][];
@@ -2414,14 +2222,32 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
-        /** @description 当前用户在这个服务上：是不是所有者；他的用户 Key 能用到什么。 */
+        /** @description 换地址。沿用现在的凭据，连接成功才替换。 */
+        MoveIn: {
+            address?: string;
+            base_url?: string;
+            file?: string | null;
+        };
+        /** @description 当前用户在这个服务上：是不是负责人；用自己的 API Key 能用到什么。 */
         MyAccessOut: {
             owner: boolean;
             scope: components["schemas"]["MyScope"];
             tools: string[];
         };
         /** @enum {string} */
-        MyScope: "public" | "all" | "tools" | "none" | "no_key";
+        MyScope: "public" | "all" | "tools" | "none";
+        /**
+         * @description 同步带来的、管理员还没有确认过的变化，各有几个工具。
+         *
+         *     added_off：新增的里面没有启用的；stopped：变成会删除数据，被自动停用的。
+         */
+        NewsOut: {
+            added: number;
+            added_off: number;
+            changed: number;
+            stopped: number;
+            removed: number;
+        };
         OwnerIn: {
             /** Format: uuid */
             user_id: string;
@@ -2446,7 +2272,7 @@ export interface components {
             created: boolean;
         };
         RediscoverIn: {
-            descriptor?: string | null;
+            file?: string | null;
         };
         RollbackIn: {
             to_version: number;
@@ -2459,95 +2285,74 @@ export interface components {
                 [key: string]: unknown;
             };
         };
-        ServerGrantsOut: {
+        /** @description 可用范围：全企业，或者指定的智能体和成员。can_edit 为假时只能看。 */
+        ScopeOut: {
+            everyone: boolean;
+            members: components["schemas"]["MemberOut"][];
             owners: components["schemas"]["OwnerOut"][];
-            keys: components["schemas"]["KeyGrantOut"][];
+            can_edit: boolean;
         };
+        /** @description removed_tools：服务去掉的、还没有确认过的工具；skipped：不支持转换的接口。 */
         ServiceDetailOut: {
             name: string;
             display_name: string;
             description: string;
             kind: components["schemas"]["ServiceKind"];
-            visibility: components["schemas"]["Visibility"];
-            enabled: boolean;
-            connection: {
-                [key: string]: unknown;
-            };
-            credential: components["schemas"]["CredentialOut"];
-            pass_identity: boolean;
-            created_by: string;
+            status: components["schemas"]["ServiceStatus"];
+            platform: boolean;
+            everyone: boolean;
+            agents: string[];
+            owners: components["schemas"]["OwnerOut"][];
+            failing: components["schemas"]["FailingOut"] | null;
+            fetched_at: string | null;
+            tool_count: number;
+            active_tool_count: number;
+            my: components["schemas"]["MyAccessOut"];
+            manage: components["schemas"]["ManageOut"] | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
-            fetched_at: string | null;
-            fetch_error: string | null;
-            changed_at: string | null;
-            tool_count: number;
-            active_tool_count: number;
-            my: components["schemas"]["MyAccessOut"];
-            platform: boolean;
             tools: components["schemas"]["ToolOut"][];
             removed_tools: string[];
+            skipped: string[];
             can_manage: boolean;
             can_assign: boolean;
         };
-        ServiceGrantIn: {
-            scope: components["schemas"]["GrantScope"];
-            tools?: string[];
-            service: string;
-        };
-        ServiceIn: {
-            kind: components["schemas"]["ServiceKind"];
-            connection: {
-                [key: string]: unknown;
-            };
-            credential?: components["schemas"]["CredentialIn"];
-            descriptor?: string | null;
-            name: string;
-            display_name?: string;
-            description?: string;
-            visibility?: components["schemas"]["Visibility"];
-            pass_identity?: boolean;
-            selected?: string[];
-        };
         /** @enum {string} */
         ServiceKind: "mcp" | "rest" | "grpc";
+        /**
+         * @description agents：能使用它的智能体编号，everyone 为真时所有智能体和成员都能使用。
+         *
+         *     manage 为空：当前用户不是管理员也不是负责人。
+         */
         ServiceOut: {
             name: string;
             display_name: string;
             description: string;
             kind: components["schemas"]["ServiceKind"];
-            visibility: components["schemas"]["Visibility"];
-            enabled: boolean;
-            connection: {
-                [key: string]: unknown;
-            };
-            credential: components["schemas"]["CredentialOut"];
-            pass_identity: boolean;
-            created_by: string;
+            status: components["schemas"]["ServiceStatus"];
+            platform: boolean;
+            everyone: boolean;
+            agents: string[];
+            owners: components["schemas"]["OwnerOut"][];
+            failing: components["schemas"]["FailingOut"] | null;
+            fetched_at: string | null;
+            tool_count: number;
+            active_tool_count: number;
+            my: components["schemas"]["MyAccessOut"];
+            manage: components["schemas"]["ManageOut"] | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
-            fetched_at: string | null;
-            fetch_error: string | null;
-            changed_at: string | null;
-            tool_count: number;
-            active_tool_count: number;
-            my: components["schemas"]["MyAccessOut"];
-            platform: boolean;
         };
+        /** @description name 是服务标识，只有草稿能改：启用以后它写在别的工具的配置里。 */
         ServicePatch: {
+            name?: string | null;
             display_name?: string | null;
             description?: string | null;
-            visibility?: components["schemas"]["Visibility"] | null;
-        };
-        ServiceScopeOut: {
-            service: string;
-            display_name: string;
-            scope: components["schemas"]["GrantedScope"];
-            tools: string[];
+            pass_identity?: boolean | null;
         };
         /** @description 登记文件（deploy/server/mcp-*.yaml 的格式）：服务的字段 + 要挑的工具。 */
         ServiceSpecIn: {
@@ -2564,6 +2369,8 @@ export interface components {
             selected?: string[];
             tools?: components["schemas"]["ToolSpecIn"][];
         };
+        /** @enum {string} */
+        ServiceStatus: "draft" | "enabled" | "disabled";
         SetIn: {
             value?: unknown | null;
             expected_version: number;
@@ -2597,17 +2404,6 @@ export interface components {
             };
             remaining: boolean;
         };
-        TestOut: {
-            ok: boolean;
-            detail: string;
-        };
-        /** @description 授权时选工具用。 */
-        ToolBriefOut: {
-            name: string;
-            description: string;
-            effect: components["schemas"]["Effect"];
-            status: components["schemas"]["ToolStatus"];
-        };
         ToolIn: {
             name: string;
             description: string;
@@ -2616,28 +2412,29 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** @enum {string} */
+        ToolNews: "added" | "changed" | "stopped" | "removed";
+        /**
+         * @description 描述分两段：scene 是企业补充的适用场景，description 是服务自己的说明，合起来给智能体看。
+         *
+         *     mapping：对应的接口，不是管理员时为空。
+         */
         ToolOut: {
             name: string;
-            model_name: string | null;
+            scene: string;
             description: string;
             input_schema: {
                 [key: string]: unknown;
             };
-            annotations: {
-                [key: string]: unknown;
-            } | null;
             effect: components["schemas"]["Effect"];
+            status: components["schemas"]["ToolStatus"];
+            callable: boolean;
+            issues: string[];
+            news: components["schemas"]["ToolNews"] | null;
+            changed_at: string | null;
             mapping: {
                 [key: string]: unknown;
             } | null;
-            status: components["schemas"]["ToolStatus"];
-            issues: string[];
-            digest: string;
-            changed_at: string | null;
-            previous: {
-                [key: string]: unknown;
-            } | null;
-            callable: boolean;
         };
         ToolPatch: {
             description?: string | null;
@@ -2657,19 +2454,22 @@ export interface components {
         };
         /** @enum {string} */
         ToolStatus: "active" | "disabled";
+        ToolSwitchIn: {
+            tools: string[];
+            active: boolean;
+        };
         TryIn: {
-            /** Format: uuid */
-            key_id: string;
             arguments?: {
                 [key: string]: unknown;
             };
         };
-        /** @description 试调：result 和 error 二选一。 */
+        /** @description 试用：result 和 error 二选一。 */
         TryOut: {
             result: {
                 [key: string]: unknown;
             } | null;
             error: components["schemas"]["RpcErrorOut"] | null;
+            elapsed_ms: number;
             trace_id: string | null;
         };
         UsableServiceOut: {
@@ -2685,23 +2485,22 @@ export interface components {
     headers: never;
     pathItems: never;
 }
+export type AgentRefOut = components['schemas']['AgentRefOut'];
 export type ClientHoldersIn = components['schemas']['ClientHoldersIn'];
 export type ClientHoldersOut = components['schemas']['ClientHoldersOut'];
-export type ClientKeyIn = components['schemas']['ClientKeyIn'];
-export type ClientTypeOut = components['schemas']['ClientTypeOut'];
 export type ConfigOut = components['schemas']['ConfigOut'];
 export type ConfigRevisionOut = components['schemas']['ConfigRevisionOut'];
-export type ConnectionIn = components['schemas']['ConnectionIn'];
+export type ConnectIn = components['schemas']['ConnectIn'];
+export type ConnectProblem = components['schemas']['ConnectProblem'];
 export type CredentialIn = components['schemas']['CredentialIn'];
 export type CredentialOut = components['schemas']['CredentialOut'];
 export type CredentialType = components['schemas']['CredentialType'];
-export type DiscoverIn = components['schemas']['DiscoverIn'];
+export type DescribeIn = components['schemas']['DescribeIn'];
 export type DiscoveredOut = components['schemas']['DiscoveredOut'];
 export type DiscoveredToolOut = components['schemas']['DiscoveredToolOut'];
 export type Effect = components['schemas']['Effect'];
-export type GrantIn = components['schemas']['GrantIn'];
-export type GrantScope = components['schemas']['GrantScope'];
-export type GrantedScope = components['schemas']['GrantedScope'];
+export type EveryoneIn = components['schemas']['EveryoneIn'];
+export type FailingOut = components['schemas']['FailingOut'];
 export type GrpcStream = components['schemas']['GrpcStream'];
 export type ImportIn = components['schemas']['ImportIn'];
 export type InstanceJobOut = components['schemas']['InstanceJobOut'];
@@ -2709,20 +2508,23 @@ export type InstanceOut = components['schemas']['InstanceOut'];
 export type InternalClientKeyIn = components['schemas']['InternalClientKeyIn'];
 export type InternalClientKeyOut = components['schemas']['InternalClientKeyOut'];
 export type JobsOut = components['schemas']['JobsOut'];
-export type KeyGrantOut = components['schemas']['KeyGrantOut'];
-export type KeyGrantsIn = components['schemas']['KeyGrantsIn'];
 export type KeyOut = components['schemas']['KeyOut'];
 export type KeyPageOut = components['schemas']['KeyPageOut'];
-export type KeyRefOut = components['schemas']['KeyRefOut'];
 export type KeySecretOut = components['schemas']['KeySecretOut'];
 export type KeyStatus = components['schemas']['KeyStatus'];
-export type KeyType = components['schemas']['KeyType'];
+export type ManageOut = components['schemas']['ManageOut'];
 export type MeOut = components['schemas']['MeOut'];
+export type MemberIn = components['schemas']['MemberIn'];
+export type MemberKind = components['schemas']['MemberKind'];
+export type MemberOut = components['schemas']['MemberOut'];
+export type MembersIn = components['schemas']['MembersIn'];
 export type MetadataOut = components['schemas']['MetadataOut'];
 export type MetadataServiceOut = components['schemas']['MetadataServiceOut'];
 export type MetadataToolOut = components['schemas']['MetadataToolOut'];
+export type MoveIn = components['schemas']['MoveIn'];
 export type MyAccessOut = components['schemas']['MyAccessOut'];
 export type MyScope = components['schemas']['MyScope'];
+export type NewsOut = components['schemas']['NewsOut'];
 export type OwnerIn = components['schemas']['OwnerIn'];
 export type OwnerOut = components['schemas']['OwnerOut'];
 export type PersonOut = components['schemas']['PersonOut'];
@@ -2731,28 +2533,26 @@ export type ProvisionOut = components['schemas']['ProvisionOut'];
 export type RediscoverIn = components['schemas']['RediscoverIn'];
 export type RollbackIn = components['schemas']['RollbackIn'];
 export type RpcErrorOut = components['schemas']['RpcErrorOut'];
-export type ServerGrantsOut = components['schemas']['ServerGrantsOut'];
+export type ScopeOut = components['schemas']['ScopeOut'];
 export type ServiceDetailOut = components['schemas']['ServiceDetailOut'];
-export type ServiceGrantIn = components['schemas']['ServiceGrantIn'];
-export type ServiceIn = components['schemas']['ServiceIn'];
 export type ServiceKind = components['schemas']['ServiceKind'];
 export type ServiceOut = components['schemas']['ServiceOut'];
 export type ServicePatch = components['schemas']['ServicePatch'];
-export type ServiceScopeOut = components['schemas']['ServiceScopeOut'];
 export type ServiceSpecIn = components['schemas']['ServiceSpecIn'];
+export type ServiceStatus = components['schemas']['ServiceStatus'];
 export type SetIn = components['schemas']['SetIn'];
 export type SetupItemOut = components['schemas']['SetupItemOut'];
 export type SetupOutcomeOut = components['schemas']['SetupOutcomeOut'];
 export type SetupStatus = components['schemas']['SetupStatus'];
 export type TenantCreatedOut = components['schemas']['TenantCreatedOut'];
 export type TenantPurgeOut = components['schemas']['TenantPurgeOut'];
-export type TestOut = components['schemas']['TestOut'];
-export type ToolBriefOut = components['schemas']['ToolBriefOut'];
 export type ToolIn = components['schemas']['ToolIn'];
+export type ToolNews = components['schemas']['ToolNews'];
 export type ToolOut = components['schemas']['ToolOut'];
 export type ToolPatch = components['schemas']['ToolPatch'];
 export type ToolSpecIn = components['schemas']['ToolSpecIn'];
 export type ToolStatus = components['schemas']['ToolStatus'];
+export type ToolSwitchIn = components['schemas']['ToolSwitchIn'];
 export type TryIn = components['schemas']['TryIn'];
 export type TryOut = components['schemas']['TryOut'];
 export type UsableServiceOut = components['schemas']['UsableServiceOut'];

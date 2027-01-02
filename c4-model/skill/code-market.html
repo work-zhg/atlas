@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：技能应用 - 技能服务 - 技能市场</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -44,7 +44,7 @@
         1.6,
         0.35
       ],
-      "responsibility": "技能市场的唯一入口。市场侧：上传一个版本直接发布（内容扫描照做、结果记下）、下架、列全部。租户侧（在租户的上下文里调）：市场里还能装的、本租户已经装了哪些版本；把一个版本装进本租户（幂等）、按清单装一批，装不上的逐个说明原因、不影响别的。",
+      "responsibility": "技能市场的唯一入口。市场侧：上传一个版本直接发布（规则检查照做、结果记下）、下架、列全部。租户侧（在租户的上下文里调）：市场里还能装的、本租户已经装了哪些版本；把一个版本装进本租户（幂等）、按清单装一批，装不上的逐个说明原因、不影响别的。",
       "methods": [
         [
           "+",
@@ -196,7 +196,7 @@
       "kind": "class",
       "name": "PackageCheck",
       "external": true,
-      "source": "包检查领域",
+      "source": "安全检查领域",
       "at": [
         4.9,
         2.15
@@ -204,7 +204,7 @@
       "methods": [
         [
           "+",
-          "parse · content_scan"
+          "parse · by_rules"
         ]
       ]
     },
@@ -302,7 +302,7 @@
       "name": "发布到市场",
       "entry": "publish(pkg, *, actor)",
       "callers": "运营接口、运维命令行（market publish）",
-      "description": "包检查第 1、2 层不过直接拒；内容和市场里已有的某版完全相同就拒；版本号 = 最大 + 1；写到 _market/skills/，发布即生效"
+      "description": "压缩包、文件结构不过直接拒；内容和市场里已有的某版完全相同就拒；版本号 = 最大 + 1；写到 _market/skills/，发布即生效"
     },
     {
       "name": "下架",

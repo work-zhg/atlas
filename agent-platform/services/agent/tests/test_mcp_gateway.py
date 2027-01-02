@@ -26,6 +26,7 @@ from atlas_agent.settings import get_settings
 from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.spec import AgentSpec, ModelSpec, SkillRefSpec
 
+from tests.fake_uc import TEST_TENANT
 from tests.gateway_env import (
     ADMIN,
     AGENT,
@@ -39,12 +40,15 @@ from tests.gateway_env import (
     as_user,
     assemble,
     call,
+    change_key,
     ctx,
     employee,
     grant,
+    key_of,
     register,
     register_platform,
     text_of,
+    ungrant,
 )
 
 pytestmark = pytest.mark.usefixtures("gateway_environment")
@@ -82,7 +86,7 @@ async def env(gateway: Any, upstream: FakeMcp) -> Any:
     ticket.tool("delete_ticket", "删除一张工单。", lambda _a, _h: "deleted")
     upstream.services.update({"weather": weather, "ticket": ticket})
     app, perms, c = gateway
-    await register(c, "weather", visibility="public", upstream=upstream)
+    await register(c, "weather", everyone=True, upstream=upstream)
     await register(c, "ticket", upstream=upstream)
     key = await agent_key(c)
     return app, perms, c, key
@@ -95,7 +99,7 @@ async def test_public_service_works_and_private_needs_grant(env: Any) -> None:
     reasons = {d["server"]: d["reason"] for k, d in notices if k is EventType.MCP_TOOL_SKIPPED}
     assert reasons == {"ticket": "forbidden"}
 
-    await grant(c, "ticket", key, "all")
+    await grant(c, "ticket", key)
     tools, notices, _ = await assemble(["mcp:ticket:create_ticket"])
     assert [t.name for t in tools] == ["ticket__create_ticket"]
     assert notices == []
@@ -103,14 +107,15 @@ async def test_public_service_works_and_private_needs_grant(env: Any) -> None:
 
 async def test_tool_level_grant_and_disabled_tool_are_skipped(env: Any) -> None:
     _app, _perms, c, key = env
-    await grant(c, "ticket", key, "tools", ["create_ticket"])
+    await grant(c, "ticket", key, ["create_ticket"])
     tools, notices, _ = await assemble(["mcp:ticket:create_ticket", "mcp:ticket:delete_ticket"])
     assert [t.name for t in tools] == ["ticket__create_ticket"]
     skipped = [d for k, d in notices if k is EventType.MCP_TOOL_SKIPPED]
     assert skipped[0]["tools"] == ["mcp:ticket:delete_ticket"]
     assert skipped[0]["reason"] == "forbidden"
 
-    r = await c.post("/api/v1/services/weather/tools/get_weather/disable", headers=as_user(ADMIN))
+    off = {"tools": ["get_weather"], "active": False}
+    r = await c.post("/api/v1/services/weather/tools/status", json=off, headers=as_user(ADMIN))
     assert r.status_code == 200
     reset_gateway_cache()
     tools, notices, _ = await assemble(["mcp:weather:get_weather"])
@@ -135,7 +140,7 @@ async def test_invalid_arguments_go_back_to_model_without_request(
     env: Any, upstream: FakeMcp
 ) -> None:
     _app, _perms, c, key = env
-    await grant(c, "ticket", key, "all")
+    await grant(c, "ticket", key)
     tools, _, sessions = await assemble(["mcp:ticket:create_ticket"])
     try:
         result = await call(tools, "ticket__create_ticket", titel="拼错了")
@@ -148,11 +153,11 @@ async def test_invalid_arguments_go_back_to_model_without_request(
 
 
 async def test_reset_key_is_refetched_and_retried_once(env: Any) -> None:
-    _app, _perms, c, key = env
+    _app, _perms, _c, _key = env
     tools, _, sessions = await assemble(["mcp:weather:get_weather"])
     try:
         assert "小雨" in text_of(await call(tools, "weather__get_weather", city="上海"))
-        await c.post(f"/api/v1/keys/{key['id']}/reset", headers=as_user(ADMIN))
+        await change_key(AGENT, lambda keys, key: keys.reset(key, actor=ADMIN))
         result = await call(tools, "weather__get_weather", city="上海")
     finally:
         await sessions.aclose()
@@ -161,11 +166,11 @@ async def test_reset_key_is_refetched_and_retried_once(env: Any) -> None:
 
 
 async def test_blocked_key_is_reported_and_remembered(env: Any, upstream: FakeMcp) -> None:
-    _app, _perms, c, key = env
+    _app, _perms, _c, _key = env
     tools, _, sessions = await assemble(["mcp:weather:get_weather"])
     try:
         await call(tools, "weather__get_weather", city="上海")
-        await c.post(f"/api/v1/keys/{key['id']}/block", headers=as_user(ADMIN))
+        await change_key(AGENT, lambda keys, key: keys.block(key, actor=ADMIN))
         first = await call(tools, "weather__get_weather", city="上海")
         sent = len(upstream.services["weather"].seen)
         second = await call(tools, "weather__get_weather", city="北京")
@@ -180,11 +185,11 @@ async def test_blocked_key_is_reported_and_remembered(env: Any, upstream: FakeMc
 
 async def test_revoked_grant_mid_run_is_remembered_per_service(env: Any, upstream: FakeMcp) -> None:
     _app, _perms, c, key = env
-    await grant(c, "ticket", key, "all")
+    await grant(c, "ticket", key)
     tools, _, sessions = await assemble(["mcp:ticket:create_ticket"])
     try:
         await call(tools, "ticket__create_ticket", title="一")
-        await grant(c, "ticket", key, "none")
+        await ungrant(c, "ticket", key)
         denied = await call(tools, "ticket__create_ticket", title="二")
         sent = len(upstream.services["ticket"].seen)
         again = await call(tools, "ticket__create_ticket", title="三")
@@ -197,7 +202,7 @@ async def test_revoked_grant_mid_run_is_remembered_per_service(env: Any, upstrea
 
 async def test_timeout_of_side_effect_tool_says_result_unknown(env: Any) -> None:
     _app, _perms, c, key = env
-    await grant(c, "ticket", key, "all")
+    await grant(c, "ticket", key)
     tools, _, sessions = await assemble(["mcp:ticket:create_ticket"], call_timeout_s=0.5)
     try:
         result = await call(tools, "ticket__create_ticket", title="slow")
@@ -327,14 +332,14 @@ async def test_editor_lists_only_tools_the_agent_key_can_use(env: Any) -> None:
     from atlas_agent.services.meta import EditorOptions, McpAgent
 
     _app, _perms, c, key = env
-    await grant(c, "ticket", key, "tools", ["create_ticket"])
+    await grant(c, "ticket", key, ["create_ticket"])
     settings = get_settings().model_copy(update={"mcp_gateway_url": GATEWAY})
     service = EditorOptions(None, None, settings)  # type: ignore[arg-type]
     listed = await service.list_tools(mcp_agent=McpAgent(AGENT, "测试智能体"))
     mcp = {t.name: t.available for t in listed.data if t.kind == "mcp"}
     assert mcp == {"mcp:weather:get_weather": True, "mcp:ticket:create_ticket": True}
     assert listed.mcp_subject is not None
-    assert str(listed.mcp_subject.key_id) == key["id"]
+    assert listed.mcp_subject.key_id == key.uuid
     assert listed.mcp_subject.key_status == "active"
 
     unsaved = await service.list_tools(mcp_agent=McpAgent(None, ""))
@@ -359,7 +364,7 @@ async def test_saving_new_mcp_tool_requires_grant(env: Any) -> None:
     agent = Agent(agent_uuid=AGENT, name="测试智能体", created_by_uuid=ALICE)
     with pytest.raises(InvalidReference, match="ticket__create_ticket"):
         await scope.admit(spec, previous, ReferenceTarget(agent))
-    await grant(c, "ticket", key, "all")
+    await grant(c, "ticket", key)
     await scope.admit(spec, previous, ReferenceTarget(agent))
     await scope.admit(previous, None, ReferenceTarget(None))
     with pytest.raises(InvalidReference, match="只能选公开的 MCP 服务"):
@@ -392,13 +397,8 @@ async def test_metadata_is_cached_per_tenant(monkeypatch: pytest.MonkeyPatch) ->
     assert asked == [a, b]
 
 
-async def _key_of(c: httpx.AsyncClient, agent: UUID) -> dict[str, Any] | None:
-    rows = (await c.get("/api/v1/keys", headers=as_user(ADMIN))).json()["data"]
-    return next((k for k in rows if k["client_code"] == str(agent)), None)
-
-
 async def test_a_missing_key_is_requested_for_the_digital_employee(env: Any) -> None:
-    _app, _perms, c, _key = env
+    _app, _perms, _c, _key = env
     agent = uuid4()
 
     async def nobody(_agent_id: UUID | str) -> UUID | None:
@@ -406,12 +406,12 @@ async def test_a_missing_key_is_requested_for_the_digital_employee(env: Any) -> 
 
     with pytest.raises(GatewayUnavailable, match="还没有数字员工"):
         await agent_access(GATEWAY, agent, name="新智能体", holder=nobody, ttl_s=0)
-    assert await _key_of(c, agent) is None
+    assert await key_of(agent) is None
 
     access = await agent_access(GATEWAY, agent, name="新智能体", holder=employee, ttl_s=0)
-    made = await _key_of(c, agent)
+    made = await key_of(agent)
     assert made is not None and access.key is not None
-    assert (made["id"], made["holder_uid"]) == (access.key_id, ROBOT)
+    assert (str(made.uuid), str(made.client_uid)) == (str(access.key_id), ROBOT)
 
     again = await agent_access(GATEWAY, agent, name="新智能体", holder=nobody, ttl_s=0)
     assert again.key_id == access.key_id
@@ -419,7 +419,7 @@ async def test_a_missing_key_is_requested_for_the_digital_employee(env: Any) -> 
 
 async def test_a_disabled_employee_stops_every_service_for_the_run(env: Any) -> None:
     _app, perms, c, key = env
-    await grant(c, "ticket", key, "all")
+    await grant(c, "ticket", key)
     tools, _, sessions = await assemble(["mcp:weather:get_weather", "mcp:ticket:create_ticket"])
     perms.accounts[ROBOT]["status"] = "disabled"
     try:
@@ -470,7 +470,55 @@ async def test_old_agent_keys_are_bound_to_their_digital_employees(env: Any) -> 
     done = await bind_mcp_keys(GATEWAY)
     assert (done.bound_to_other, done.failed_companies) == ([taken.slug], 0)
     assert faceless.slug in done.without_employee and archived.slug not in done.without_employee
-    bound = [await _key_of(c, a.agent_uuid) for a in (old, taken, keyless)]
-    assert bound[0] is not None and bound[0]["holder_uid"] == str(old.digital_employee_uid)
-    assert bound[1] is not None and bound[1]["holder_uid"] == str(someone)
+    bound = [await key_of(a.agent_uuid) for a in (old, taken, keyless)]
+    assert bound[0] is not None and bound[0].client_uid == old.digital_employee_uid
+    assert bound[1] is not None and bound[1].client_uid == someone
     assert bound[2] is None
+
+
+async def test_descriptions_are_read_as_the_person_and_tested_against_the_company(
+    env: Any,
+) -> None:
+    from atlas_agent.descriptions import CompanyCandidates, DescriptionSources
+    from atlas_agent.errors import Forbidden, NotFound
+    from atlas_agent.outbound import CallIdentity, use_identity
+    from atlas_agent.skills import FakeSkillDirectory, override_skill_directory
+
+    _app, _perms, c, _key = env
+    scenes = {"scenes": {"create_ticket": "用户说要报修时使用。"}}
+    await c.put("/api/v1/services/ticket/descriptions", json=scenes, headers=as_user(ADMIN))
+    settings = get_settings().model_copy(update={"mcp_gateway_url": GATEWAY})
+
+    def sources(who: str) -> DescriptionSources:
+        use_identity(CallIdentity(UUID(who), UUID(who), TEST_TENANT))
+        return DescriptionSources(settings, UUID(who))
+
+    skills = FakeSkillDirectory()
+    skills.add("sales", 1, "旧的")
+    skills.add("sales", 2, "查销量")
+    override_skill_directory(skills)
+    try:
+        with pytest.raises(Forbidden):
+            await sources(str(ALICE)).service("ticket")
+        mine = sources(ADMIN)
+        with pytest.raises(NotFound):
+            await mine.service("nothing")
+        found = await mine.service("ticket")
+        assert [(one.kind, one.target) for one in found] == [
+            ("tool", "ticket/create_ticket"),
+            ("tool", "ticket/delete_ticket"),
+            ("service", "ticket"),
+        ]
+        assert found[0].told == "用户说要报修时使用。\n在工单系统里建一张工单。"
+        assert found[0].detail == {"params": ["title"]}
+        reset_gateway_cache()
+        company = (await CompanyCandidates(settings, None).overlay()).company
+    finally:
+        use_identity(None)
+        override_skill_directory(None)
+    assert [(s.slug, s.version, s.about) for s in company.skills] == [("sales", 2, "查销量")]
+    assert {(tool.id, tool.about) for tool in company.tools} == {
+        ("mcp:ticket:create_ticket", found[0].told),
+        ("mcp:ticket:delete_ticket", "删除一张工单。"),
+        ("mcp:weather:get_weather", "查询某个城市今天的天气。"),
+    }

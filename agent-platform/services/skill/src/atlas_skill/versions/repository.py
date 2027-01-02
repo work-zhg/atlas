@@ -14,6 +14,7 @@ from ..versions.status import VersionStatus
 
 __all__ = ["SkillRepository"]
 
+_UNPUBLISHED = SkillVersion.status.in_([s.value for s in VersionStatus.unpublished()])
 _SUMMARY = load_only(
     SkillVersion.uuid,
     SkillVersion.skill_uuid,
@@ -38,15 +39,6 @@ class SkillRepository:
 
     async def skills(self) -> list[Skill]:
         return list(await self.session.scalars(select(Skill).order_by(Skill.slug)))
-
-    async def by_upload(self, upload_id: UUID, *, lock: bool = False) -> SkillVersion:
-        stmt = select(SkillVersion).where(SkillVersion.uuid == upload_id)
-        if lock:
-            stmt = stmt.with_for_update(of=SkillVersion)
-        row = await self.session.scalar(stmt)
-        if row is None:
-            raise NotFound(t("upload.notFound", upload_id=upload_id))
-        return row
 
     async def version(self, slug: str, version: int, *, lock: bool = False) -> SkillVersion:
         stmt = (
@@ -82,13 +74,30 @@ class SkillRepository:
         )
         return list(await self.session.scalars(stmt))
 
-    async def pending_of(self, skill: Skill) -> UUID | None:
+    async def draft_of(self, skill: Skill) -> SkillVersion | None:
         return await self.session.scalar(
-            select(SkillVersion.uuid).where(
-                SkillVersion.skill_uuid == skill.uuid,
-                SkillVersion.status == VersionStatus.PENDING_REVIEW,
-            )
+            select(SkillVersion).where(SkillVersion.skill_uuid == skill.uuid, _UNPUBLISHED)
         )
+
+    async def drafts(self) -> list[SkillVersion]:
+        return list(await self.session.scalars(select(SkillVersion).where(_UNPUBLISHED)))
+
+    async def in_use(self, skill: Skill) -> SkillVersion | None:
+        return await self.session.scalar(
+            select(SkillVersion)
+            .where(
+                SkillVersion.skill_uuid == skill.uuid,
+                SkillVersion.status == VersionStatus.PUBLISHED,
+            )
+            .order_by(SkillVersion.version.desc())
+            .limit(1)
+        )
+
+    async def has_versions(self, skill: Skill) -> bool:
+        found = await self.session.scalar(
+            select(SkillVersion.uuid).where(SkillVersion.skill_uuid == skill.uuid).limit(1)
+        )
+        return found is not None
 
     async def same_content(self, skill: Skill, content_hash: str) -> int | None:
         return await self.session.scalar(
@@ -126,15 +135,6 @@ class SkillRepository:
             )
         )
 
-    async def pending_uploads(self) -> list[SkillVersion]:
-        return list(
-            await self.session.scalars(
-                select(SkillVersion)
-                .options(_SUMMARY)
-                .where(SkillVersion.status == VersionStatus.PENDING_REVIEW)
-            )
-        )
-
     async def skills_uploaded_by(self, user: str) -> set[UUID]:
         return set(
             await self.session.scalars(
@@ -165,13 +165,3 @@ class SkillRepository:
                 select(SkillVersion).where(SkillVersion.status == VersionStatus.REVOKED)
             )
         )
-
-    async def published_descriptions(self, except_skill: Skill | None) -> dict[str, str]:
-        stmt = (
-            select(SkillVersion)
-            .where(SkillVersion.status == VersionStatus.PUBLISHED)
-            .order_by(SkillVersion.version)
-        )
-        if except_skill is not None:
-            stmt = stmt.where(SkillVersion.skill_uuid != except_skill.uuid)
-        return {r.slug: r.description for r in await self.session.scalars(stmt)}

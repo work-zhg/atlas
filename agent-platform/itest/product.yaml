@@ -37,8 +37,8 @@ modules:
   - {code: WSP, name: 我的工作空间, scope: 用户自己的文件区}
   - {code: KNB, name: 知识库, scope: 文档入库、检索、权限，和智能体怎么用}
   - {code: MEM, name: 记忆, scope: 记住、用上、改掉、互相看不到}
-  - {code: SKL, name: 技能, scope: 上传、审查、发布，和智能体怎么用}
-  - {code: MCP, name: MCP 网关与外部工具, scope: 接入外部服务、授权、智能体和外部程序调用}
+  - {code: SKL, name: 技能, scope: 上传、检查、审批、发布，描述的优化，和智能体怎么用}
+  - {code: MCP, name: MCP 网关与外部工具, scope: 接入外部服务、可用范围、连接失败和恢复、智能体和外部程序调用}
   - {code: MDL, name: 模型平台与模型网关, scope: 供应商账号、模型、Key、限额、用量}
   - {code: CRD, name: 智能体凭据, scope: 保存访问外部网站的凭据，不泄露}
   - {code: BOT, name: 钉钉机器人, scope: 给智能体选机器人，在钉钉里对话}

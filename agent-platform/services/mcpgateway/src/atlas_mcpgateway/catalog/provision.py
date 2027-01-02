@@ -27,7 +27,6 @@ async def add_service(
         secret=secret,
         pass_identity=bool(spec.get("pass_identity", True)),
         selected=spec.get("selected") or [],
-        descriptor=None,
         actor=owner,
     )
     tools = [
@@ -35,5 +34,5 @@ async def add_service(
         for t in spec.get("tools") or []
     ]
     if tools:
-        await catalog.add_tools(row.name, tools, actor=owner)
+        await catalog.add_tools(row.name, tools, actor=owner, trusted=True)
     return row

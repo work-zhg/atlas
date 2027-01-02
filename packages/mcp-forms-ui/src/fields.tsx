@@ -216,11 +216,13 @@ export function CredentialFields({
   value,
   onChange,
   saved,
+  required,
 }: {
   kind: GwKind;
   value: GwCredentialIn;
   onChange: (next: GwCredentialIn) => void;
   saved?: GwCredential;
+  required?: boolean;
 }) {
   const set = (patch: Partial<GwCredentialIn>) => onChange({ ...value, ...patch });
   const keeps = saved && saved.type === value.type && saved.hint;
@@ -248,7 +250,9 @@ export function CredentialFields({
           style={{ width: 280 }}
           value={value.type}
           onChange={(type) => onChange(saved && saved.type === type ? credentialOf(saved) : { type, secret: "" })}
-          options={GW_CREDENTIAL_TYPES[kind].map((t) => ({ value: t, label: GW_CREDENTIAL_LABEL[t] }))}
+          options={GW_CREDENTIAL_TYPES[kind]
+            .filter((type) => !required || type !== "none")
+            .map((type) => ({ value: type, label: GW_CREDENTIAL_LABEL[type] }))}
         />
       </FormField>
       {value.type === "apikey" &&

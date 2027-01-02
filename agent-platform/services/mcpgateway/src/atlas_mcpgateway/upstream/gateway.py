@@ -5,14 +5,13 @@ from dataclasses import replace
 from typing import Any
 
 import httpx
-from atlas_base import said
 from atlas_kmsclient import KmsClient, KmsError
 from atlas_netguard import pin
 
 from ..i18n import t
 from ..kms import UPSTREAM_KEY, seal
 from ..settings import GatewaySettings
-from . import DiscoveryFailed, UpstreamUnavailable
+from . import ConnectProblem, DiscoveryFailed, UpstreamUnavailable, describe_error
 from .base import Upstream
 from .credentials import TokenCache
 from .grpc import GrpcConverter
@@ -90,7 +89,7 @@ class UpstreamGateway:
                 auth = await self._auth(spec)
                 return await self._upstream(spec).discover(spec, auth, timeout_s=timeout_s)
         except UpstreamUnavailable as exc:
-            raise DiscoveryFailed(said(exc)) from exc
+            raise DiscoveryFailed.of(exc) from exc
 
     async def call(
         self,
@@ -104,13 +103,13 @@ class UpstreamGateway:
             auth = await self._auth(spec)
             return await self._upstream(spec).call(spec, binding, arguments, auth, identity)
 
-    async def probe(self, url: str) -> int:
+    async def probe(self, url: str, *, platform: bool = False) -> None:
+        http = self.platform_http if platform else self.http
         try:
             with upstream_errors():
-                r = await self.http.get(url, timeout=10.0)
+                await http.get(url, timeout=10.0)
         except httpx.HTTPError as exc:
-            raise UpstreamUnavailable(f"{type(exc).__name__}: {exc}") from exc
-        return r.status_code
+            raise UpstreamUnavailable(describe_error(exc)) from exc
 
     def _upstream(self, spec: UpstreamSpec) -> Upstream:
         return self._upstreams[spec.kind]
@@ -119,6 +118,10 @@ class UpstreamGateway:
         cred = spec.credential
         try:
             headers, query = await cred.http(self.platform_tokens if spec.platform else self.tokens)
+        except httpx.HTTPStatusError as exc:
+            refused = exc.response.status_code < 500
+            problem = ConnectProblem.CREDENTIAL_REJECTED if refused else ConnectProblem.UNREACHABLE
+            raise UpstreamUnavailable(t("credential.fetchFailed", exc=exc), problem) from exc
         except httpx.HTTPError as exc:
             raise UpstreamUnavailable(t("credential.fetchFailed", exc=exc)) from exc
         return UpstreamAuth(headers, query, tuple(cred.grpc_metadata()))

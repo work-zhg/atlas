@@ -16,8 +16,10 @@ from ..access.holder import HolderCheck, HolderInactive
 from ..access.identity import use_outbound
 from ..access.key_access import AccessCache, KeyAccess
 from ..access.usercenter import UserCenter
+from ..audit import AuditLog
+from ..catalog.health import CallHealth
 from ..catalog.repository import ServiceRepository
-from ..db.models import AnyService, AnyTool, ApiKey
+from ..db.models import AnyService, AnyTool, ApiKey, McpService
 from ..errors import Unavailable
 from ..i18n import t
 from ..keys.service import ApiKeys
@@ -93,6 +95,7 @@ class ToolInvocation:
         self._upstream = upstream
         self._grant_secret = grant_secret
         self._holders = HolderCheck(uc)
+        self._health = CallHealth(sessionmaker)
 
     def _authorization(self, session: AsyncSession) -> Authorization:
         return Authorization(session, self._uc, self._cache, ServiceRepository(session))
@@ -104,21 +107,16 @@ class ToolInvocation:
         *,
         audit: Mapping[str, str] | None = None,
         grant: str | None = None,
-        key: ApiKey | None = None,
-        as_holder: bool = True,
     ) -> Caller:
-        if key is None and secret is None:
+        if secret is None:
             raise Rejection(
                 Reason.KEY_MISSING,
                 t("call.keyMissing"),
             )
         async with self._sessions() as session:
-            if key is not None:
-                key = key if key.status == "active" else None
-            elif secret is not None:
-                with TenantScope.system(SystemReason.CREDENTIAL):
-                    keys = ApiKeys(session, self._authorization(session))
-                    key = await keys.authenticate(secret)
+            with TenantScope.system(SystemReason.CREDENTIAL):
+                keys = ApiKeys(session, self._authorization(session))
+                key = await keys.authenticate(secret)
             if key is None:
                 raise Rejection(Reason.KEY_INVALID, t("call.keyInvalid"))
             personal = key.key_type == "user"
@@ -134,7 +132,7 @@ class ToolInvocation:
             use_outbound(None)
             access = await self._access(key, service) if svc.visibility == "private" else None
             await self._require_holder(key)
-        holder = str(key.user_uuid) if personal and as_holder else None
+        holder = str(key.user_uuid) if personal else None
         return Caller(svc, key, access, holder, dict(audit or {}), identity)
 
     def _verified(self, grant: str, key: ApiKey) -> IdentityGrant:
@@ -198,18 +196,56 @@ class ToolInvocation:
                 tool=name,
                 key_id=str(caller.key.uuid),
             )
+        return await self._run(svc, tool, arguments, caller.identity())
+
+    async def try_out(
+        self, svc: McpService, name: str, arguments: Mapping[str, Any], *, by: str
+    ) -> dict[str, Any]:
+        CallTrace.mark(service=svc.name, tool=name)
+        async with self._catalog(svc) as catalog:
+            tool = await catalog.tool(svc, name)
+        who = CallerIdentity(tenant=svc.tenant_uuid, holder=by, pass_identity=svc.pass_identity)
+        outcome = "ok"
+        try:
+            result = await self._run(svc, tool, arguments, who)
+            outcome = "tool_error" if result.get("isError") else "ok"
+            return result
+        except Rejection as exc:
+            outcome = exc.reason.value
+            raise
+        finally:
+            await self._record_trial(svc, name, by, outcome)
+
+    async def _record_trial(self, svc: McpService, tool: str, by: str, outcome: str) -> None:
+        with TenantScope.enter(svc.tenant_uuid):
+            async with self._sessions() as session:
+                target = f"{svc.name}/{tool}"
+                AuditLog.record(
+                    session, actor=by, action="tool.try", target=target, outcome=outcome
+                )
+                await session.commit()
+
+    async def _run(
+        self,
+        svc: AnyService,
+        tool: AnyTool,
+        arguments: Mapping[str, Any],
+        who: CallerIdentity,
+    ) -> dict[str, Any]:
+        name = tool.name
         problem = ArgumentCheck.check(tool.input_schema, arguments)
         if problem is not None:
             raise Rejection(Reason.INVALID_PARAMS, problem, tool=name)
         try:
             result = await self._upstream.call(
-                svc.upstream_spec(), tool.binding(), arguments, caller.identity().headers()
+                svc.upstream_spec(), tool.binding(), arguments, who.headers()
             )
         except InvalidArguments as exc:
             raise Rejection(
                 Reason.INVALID_PARAMS, t("call.badArguments", exc=exc), tool=name
             ) from exc
         except UpstreamError as exc:
+            await self._health.succeeded(svc)
             raise Rejection(
                 Reason.UPSTREAM_ERROR,
                 t("call.upstreamError", service=svc.name, message=exc.message),
@@ -219,10 +255,12 @@ class ToolInvocation:
             ) from exc
         except UpstreamUnavailable as exc:
             logger.warning("MCP 服务 %s 的上游不可用：%s", svc.name, exc)
+            await self._health.failed(svc, exc.problem)
             raise Rejection(
                 Reason.UPSTREAM_UNAVAILABLE,
                 t("call.unavailable", service=svc.name),
                 tool=name,
             ) from exc
+        await self._health.succeeded(svc)
         CallTrace.mark(outcome="tool_error" if result.get("isError") else "ok")
         return result

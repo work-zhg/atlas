@@ -62,6 +62,9 @@ class Api:
     def patch(self, path: str, body: Any) -> Any:
         return self.call("PATCH", path, json=body)
 
+    def attempt(self, method: str, path: str, **kw: Any) -> httpx.Response:
+        return self._send(method, path, **kw)
+
     def status(self, method: str, path: str, body: Any = None) -> int:
         return self._send(method, path, json=body).status_code
 

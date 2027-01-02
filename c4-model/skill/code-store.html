@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：技能应用 - 技能服务 - 技能仓库</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -33,7 +33,7 @@
   "description": "技能包在对象存储里的布局、写草稿、发布拷贝和核对；本领域没有自己的表，领域总览见 code-domains.html",
   "component": "技能仓库",
   "package": "atlas_skill.store",
-  "overview": "技能仓库管技能包放在哪、怎么搬。上传的包先进草稿区，审查通过后拷到发布区成为不可变的版本，草稿随后删掉。发布区的布局同时是给运行时的契约：Atlas 建会话时直接从这里把包拷进会话。\n\n它不决定什么时候发布、版本号是几（技能版本），也不检查包的内容（包检查）。",
+  "overview": "技能仓库管技能包放在哪、怎么搬。上传的包先进草稿区，发布时拷到发布区成为不可变的版本，草稿随后删掉。发布区的布局同时是给运行时的契约：Atlas 建会话时直接从这里把包拷进会话。\n\n它不决定什么时候发布、版本号是几（技能版本），也不检查包的内容（安全检查）。",
   "elements": [
     {
       "id": "store",
@@ -251,7 +251,7 @@
     {
       "name": "读",
       "entry": "read · read_tree · read_legacy",
-      "callers": "技能版本（管理页看文件、登记已有技能、重新检查）",
+      "callers": "技能版本（管理页看文件、登记已有技能）、草稿与审批（改文件、检查）",
       "description": "对象不在了（存储被清过、换了桶）给 404，不给 500"
     },
     {
@@ -264,7 +264,7 @@
   "decisions": [
     {
       "decision": "发布区只增不改",
-      "reason": "运行时从这里按版本拷包，同一个路径的内容永远不变，会话副本和审查过的内容才对得上；要改就发新版本，占一个新路径。"
+      "reason": "运行时从这里按版本拷包，同一个路径的内容永远不变，会话副本和检查过的内容才对得上；要改就发新版本，占一个新路径。"
     },
     {
       "decision": "布局是和运行时的契约",
@@ -272,7 +272,7 @@
     },
     {
       "decision": "只有技能应用能写，运行时只读",
-      "reason": "发布区的内容都是审查过的；运行时能写，就能绕过审查改技能。部署时两边各给一组凭据。"
+      "reason": "发布区的内容都是检查过的；运行时能写，就能绕过检查改技能。部署时两边各给一组凭据。"
     },
     {
       "decision": "拷完核对对象数，失败时先清残留",

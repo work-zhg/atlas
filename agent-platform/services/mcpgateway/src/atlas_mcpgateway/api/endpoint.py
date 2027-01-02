@@ -93,9 +93,9 @@ class McpEndpoint:
                 mt.Tool.model_validate(
                     {
                         "name": t.name,
-                        "description": t.description,
+                        "description": t.told(),
                         "inputSchema": t.input_schema,
-                        **({"annotations": t.annotations} if t.annotations else {}),
+                        **({"annotations": told} if (told := t.told_annotations()) else {}),
                     }
                 )
                 for t in await self.invocation.visible_tools(caller)

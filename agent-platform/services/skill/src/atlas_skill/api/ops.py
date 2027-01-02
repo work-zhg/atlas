@@ -4,6 +4,7 @@ import asyncio
 from typing import Annotated, Any
 from uuid import UUID
 
+from atlas_jobs import JobScheduler
 from atlas_opsapi import (
     PREFIX,
     OperatorStamp,
@@ -20,18 +21,25 @@ from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from ..check.package import ScanBlocked
 from ..check.service import PackageCheck
-from ..db.models import Base, Skill, SkillAudit, SkillVersion
+from ..db.models import (
+    Base,
+    Skill,
+    SkillApproval,
+    SkillAudit,
+    SkillCheckResult,
+    SkillVersion,
+)
 from ..db.session import get_sessionmaker
 from ..errors import Invalid
 from ..i18n import t
 from ..market.service import MarketService
 from ..params import skill_config
 from ..schemas import MarketSkillOut, MarketVersionOut
-from ..settings import SkillSettings, get_settings
+from ..settings import get_settings
 from ..store.layout import DRAFTS_PREFIX, PUBLISHED_PREFIX
-from ..store.objects import StorageNotConfigured, make_storage
+from ..store.objects import StorageNotConfigured
 from ..versions.service import limits_of
-from .deps import MarketServiceDep
+from .deps import MarketServiceDep, app_storage
 
 __all__ = ["mount_ops"]
 
@@ -83,16 +91,8 @@ async def revoke(
     return MarketVersionOut.model_validate(row, from_attributes=True)
 
 
-def _storage(app: FastAPI, settings: SkillSettings) -> Any:
-    storage = getattr(app.state, "storage", None)
-    if storage is None:
-        storage = make_storage(settings)
-        app.state.storage = storage
-    return storage
-
-
 class SkillTenantLifecycle(TenantLifecycle):
-    purge_order = (SkillAudit, SkillVersion, Skill)
+    purge_order = (SkillAudit, SkillApproval, SkillCheckResult, SkillVersion, Skill)
 
     def __init__(self, app: FastAPI) -> None:
         super().__init__(get_sessionmaker(), base=Base)
@@ -111,7 +111,7 @@ class SkillTenantLifecycle(TenantLifecycle):
         settings = get_settings()
         async with self._sessions() as session:
             service = MarketService(
-                session=session, storage=_storage(self._app, settings), settings=settings
+                session=session, storage=app_storage(self._app, settings), settings=settings
             )
             installed = await service.install_many(refs, actor=OperatorStamp().who)
             await session.commit()
@@ -120,7 +120,7 @@ class SkillTenantLifecycle(TenantLifecycle):
     async def delete_external(self, tenant_uuid: UUID, budget: int) -> PurgeReport:
         report = PurgeReport()
         try:
-            storage = _storage(self._app, get_settings())
+            storage = app_storage(self._app, get_settings())
         except StorageNotConfigured:
             return report
         async with self._sessions() as session:
@@ -144,9 +144,9 @@ class SkillTenantLifecycle(TenantLifecycle):
         return report
 
 
-def mount_ops(app: FastAPI) -> None:
+def mount_ops(app: FastAPI, jobs: JobScheduler) -> None:
     settings = get_settings()
     key = settings.ops_api_key.get_secret_value() if settings.ops_api_key else None
     app.state.ops_guard = guard = OpsGuard(key)
-    OpsRoutes.mount(app, guard, SkillTenantLifecycle(app), config=skill_config())
+    OpsRoutes.mount(app, guard, SkillTenantLifecycle(app), config=skill_config(), jobs=jobs)
     app.include_router(router)

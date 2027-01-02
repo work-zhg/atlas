@@ -30,7 +30,7 @@
       "tag": "员工",
       "name": "员工",
       "color": "#297e06",
-      "description": "在控制台的 MCP 页面申请自己的用户 Key、看能用哪些服务和工具；作为服务的所有者，给 Key 授权。",
+      "description": "在控制台的 MCP 页面创建自己的 API Key、看企业里有哪些服务和工具；作为服务的负责人，设置可用范围。",
       "at": [
         1.65,
         0
@@ -42,7 +42,7 @@
       "tag": "MCP 管理员",
       "name": "MCP 管理员",
       "color": "#1a849c",
-      "description": "登记 MCP 服务，配置连接和上游凭据，挑选和编辑工具，管理全部 API Key。",
+      "description": "接入 MCP 服务，开关和试用工具，更换凭据，停用成员的 API Key。",
       "at": [
         0.55,
         0
@@ -88,7 +88,7 @@
       "shape": "server",
       "technology": "Python / argparse",
       "name": "运维命令行",
-      "description": "迁移网关库，按文件登记服务（写明租户，登记人成为所有者）；部署时运行。",
+      "description": "迁移网关库，按文件登记服务（写明租户，登记人成为负责人）；部署时运行。",
       "at": [
         0,
         1.35
@@ -155,13 +155,13 @@
     {
       "from": "employee",
       "to": "server",
-      "description": "申请用户 Key，看能用的服务，给 Key 授权",
+      "description": "创建 API Key，看服务，设置可用范围",
       "technology": "JSON/HTTPS（控制台的 MCP 页面，经 nginx 校验登录）"
     },
     {
       "from": "admin",
       "to": "server",
-      "description": "登记服务，改连接、凭据和工具，管理 Key",
+      "description": "接入服务，改连接、凭据和工具，管理 Key",
       "technology": "JSON/HTTPS（同上）"
     },
     {

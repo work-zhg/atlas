@@ -42,6 +42,11 @@ from .base import Base, TimestampMixin
 type TitleSource = Literal["pending", "generated", "fallback", "manual"]
 type RegistrationState = Literal["registered", "failed", "delete_pending"]
 type InstructionScope = Literal["tenant", "user"]
+type DescriptionKind = Literal["skill", "tool", "service"]
+type DescriptionState = Literal["queued", "running", "done", "unavailable"]
+type DescriptionProblem = Literal["not_configured", "unavailable"]
+type QuestionOrigin = Literal["system", "sibling", "user"]
+type SuggestionState = Literal["none", "wanted", "ready", "no_better", "dismissed"]
 
 
 def _pk() -> Mapped[int]:
@@ -1453,4 +1458,70 @@ class NotificationDelivery(TenantOwned, Base, TimestampMixin):
         UniqueConstraint("notification_uuid", "channel", name="uk_delivery_channel"),
         Index("ix_delivery_next", "next_at", postgresql_where=text("next_at IS NOT NULL")),
         Index("ix_delivery_created", "created_at"),
+    )
+
+
+class DescriptionSubject(TenantOwned, Base, TimestampMixin):
+    __tablename__ = "description_subject"
+
+    id: Mapped[int] = _pk()
+    subject_uuid: Mapped[UUID] = _logical_key()
+    kind: Mapped[DescriptionKind] = mapped_column(String(16), nullable=False)
+    target: Mapped[str] = mapped_column(String(200), nullable=False)
+    grp: Mapped[str] = mapped_column(String(100), nullable=False)
+    current_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("subject_uuid", name="uk_description_subject_uuid"),
+        UniqueConstraint("tenant_uuid", "kind", "target", name="uk_description_subject_target"),
+        Index("ix_description_subject_grp", "tenant_uuid", "grp"),
+    )
+
+
+class DescriptionQuestion(TenantOwned, Base, TimestampMixin):
+    __tablename__ = "description_question"
+
+    id: Mapped[int] = _pk()
+    question_uuid: Mapped[UUID] = _logical_key()
+    subject_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    should_use: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    origin: Mapped[QuestionOrigin] = mapped_column(String(16), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("question_uuid", name="uk_description_question_uuid"),
+        Index("ix_description_question_subject", "subject_uuid"),
+    )
+
+
+class DescriptionTest(TenantOwned, Base, TimestampMixin):
+    __tablename__ = "description_test"
+
+    id: Mapped[int] = _pk()
+    test_uuid: Mapped[UUID] = _logical_key()
+    subject_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    description_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    material: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
+    state: Mapped[DescriptionState] = mapped_column(
+        String(16), nullable=False, server_default="queued"
+    )
+    problem: Mapped[DescriptionProblem | None] = mapped_column(String(32), nullable=True)
+    answers: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False, default=dict)
+    suggestion: Mapped[str | None] = mapped_column(Text, nullable=True)
+    suggestion_state: Mapped[SuggestionState] = mapped_column(
+        String(16), nullable=False, server_default="none"
+    )
+    suggestion_answers: Mapped[dict[str, Any]] = mapped_column(
+        JSONType, nullable=False, default=dict
+    )
+    claimed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("test_uuid", name="uk_description_test_uuid"),
+        UniqueConstraint("subject_uuid", "description_hash", name="uk_description_test_hash"),
+        Index(
+            "ix_description_test_open",
+            "updated_at",
+            postgresql_where=text("state IN ('queued', 'running') OR suggestion_state = 'wanted'"),
+        ),
     )

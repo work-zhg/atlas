@@ -1,4 +1,4 @@
-from .client import SkillServiceUnavailable
+from .client import SkillClient, SkillServiceUnavailable
 from .directory import (
     FakeSkillDirectory,
     HttpSkillDirectory,
@@ -12,6 +12,7 @@ from .directory import (
 __all__ = [
     "FakeSkillDirectory",
     "HttpSkillDirectory",
+    "SkillClient",
     "SkillDirectory",
     "SkillNotFound",
     "SkillServiceUnavailable",

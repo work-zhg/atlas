@@ -77,10 +77,24 @@ class SkillSettings(ServiceSettings):
         ge=0,
         description=t("param.snapshotTtl"),
     )
-    allow_self_review: bool = param(
-        False,
-        name="review.allow_self",
-        description=t("param.selfReview"),
+    model_platform_url: str = param(
+        "",
+        name="model.platform_url",
+        restart=True,
+        description=t("param.modelPlatformUrl"),
+    )
+    model_gateway_url: str = param(
+        "",
+        name="model.gateway_url",
+        restart=True,
+        description=t("param.modelGatewayUrl"),
+    )
+    model_timeout_s: float = param(
+        90.0,
+        name="model.timeout_s",
+        restart=True,
+        ge=1,
+        description=t("param.modelTimeout"),
     )
     market_install_apps: list[str] = param(
         ["atlas"],
@@ -105,13 +119,6 @@ class SkillSettings(ServiceSettings):
         name="package.description_max_chars",
         ge=1,
         description=t("param.descriptionMax"),
-    )
-    skill_similarity_warn: float = param(
-        0.8,
-        name="package.similarity_warn",
-        ge=0,
-        le=1,
-        description=t("param.similarity"),
     )
 
     @property

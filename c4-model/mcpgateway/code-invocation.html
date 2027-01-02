@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：MCP 网关 - 网关服务 - 工具调用</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -44,11 +44,11 @@
         1.6,
         0.35
       ],
-      "responsibility": "数据面的编排，自己不含规则：准入按「认 Key（它说明了租户）→ 带了身份凭据就验签 → 这个租户里服务（或平台服务）存在且启用 → 需授权的看这把 Key 的范围 → 绑定的人还有没有效」的顺序，任何一步不过就抛 Rejection。前几步都查自己的库，最后一步才问用户中心。列工具只列可用且在范围里的；调工具先查工具在不在范围里、参数对不对，再交给上游接入，把上游的失败转成拒绝原因。每个请求独立，不开长事务，问用户中心、转发上游时不占数据库连接。",
+      "responsibility": "数据面的编排，自己不含规则：准入按「认 Key（它说明了租户）→ 带了身份凭据就验签 → 这个租户里服务（或平台服务）存在且启用 → 需授权的看这把 Key 的范围 → 绑定的人还有没有效」的顺序，任何一步不过就抛 Rejection。前几步都查自己的库，最后一步才问用户中心。列工具只列可用且在范围里的；调工具先查工具在不在范围里、参数对不对，再交给上游接入，把上游的失败转成拒绝原因，成败都告诉服务目录的 CallHealth。试用跳过认 Key 和范围这几道，其余和真实调用一样，每次记审计。每个请求独立，不开长事务，问用户中心、转发上游时不占数据库连接。",
       "methods": [
         [
           "+",
-          "admit(service, secret, *, audit, grant, key, as_holder) -> Caller"
+          "admit(service, secret, *, audit, grant) -> Caller"
         ],
         [
           "+",
@@ -57,8 +57,13 @@
         [
           "+",
           "execute(caller, name, arguments) -> CallToolResult"
+        ],
+        [
+          "+",
+          "try_out(svc, name, arguments, *, by) -> CallToolResult"
         ]
-      ]
+      ],
+      "source": "invocation/service.py"
     },
     {
       "id": "caller",
@@ -108,7 +113,7 @@
         1.6,
         4.2
       ],
-      "responsibility": "带给上游的身份，由网关写：智能体带了身份凭据，X-Auth-Uid、X-Uid 取凭据里的按谁判、发起人；智能体没带，两个都不写，要认人的上游会拒绝；用户 Key，两个都写本人。X-Tenant-Id 是 Key 所在的租户；照转 X-Run-Id、X-Thread-Id，会话号以凭据里的为准。调用方自己带来的 X-Uid 一律不看。服务关了「传递调用者身份」就什么都不带。",
+      "responsibility": "带给上游的身份，由网关写：智能体带了身份凭据，X-Auth-Uid、X-Uid 取凭据里的按谁判、发起人；智能体没带，两个都不写，要认人的上游会拒绝；用户 Key，两个都写本人。X-Tenant-Id 是 Key 所在的租户；照转 X-Run-Id、X-Thread-Id，会话号以凭据里的为准。调用方自己带来的 X-Uid 一律不看。服务没有打开「传递使用者身份」就什么都不带，这是默认。",
       "attributes": [
         [
           "+",
@@ -270,17 +275,17 @@
     {
       "id": "trial",
       "kind": "class",
-      "name": "试调",
+      "name": "试用",
       "external": true,
       "source": "管理接口组件",
       "methods": [
         [
           "+",
-          "管理员任选一把 Key，其他人用自己的"
+          "MCP 管理员，不要 Key"
         ],
         [
           "+",
-          "试别人的用户 Key 时不写身份"
+          "没启用的工具、草稿里的工具也能试"
         ]
       ],
       "at": [
@@ -291,13 +296,17 @@
     {
       "id": "catalog",
       "kind": "class",
-      "name": "ServiceCatalog",
+      "name": "ServiceRepository · CallHealth",
       "external": true,
       "source": "服务目录领域",
       "methods": [
         [
           "+",
-          "get(name) · callable_tools(service)"
+          "find(name) · tools · find_tool"
+        ],
+        [
+          "+",
+          "failed · succeeded"
         ]
       ],
       "at": [
@@ -383,7 +392,7 @@
     {
       "from": "trial",
       "to": "inv",
-      "description": "admit · execute"
+      "description": "try_out"
     },
     {
       "from": "endpoint",
@@ -430,7 +439,7 @@
     {
       "from": "inv",
       "to": "catalog",
-      "description": "服务、可用的工具"
+      "description": "服务、工具；调用的成败"
     },
     {
       "from": "inv",
@@ -461,8 +470,8 @@
   "capabilities": [
     {
       "name": "准入",
-      "entry": "admit(service, secret, *, audit, grant, key, as_holder)",
-      "callers": "MCP 端点（每个请求，交给 SDK 之前）、管理接口（试调）",
+      "entry": "admit(service, secret, *, audit, grant)",
+      "callers": "MCP 端点（每个请求，交给 SDK 之前）",
       "description": "认 Key（Authorization: Bearer，确定租户）→ 带了 X-Identity-Grant 就验签 → 这个租户里服务存在且启用 → 需授权的服务看这把 Key 的范围，一点都没有就拒绝 → 绑定的人还有没有效（公开服务也要过）；不过就抛 Rejection，说清是哪一道"
     },
     {
@@ -474,8 +483,14 @@
     {
       "name": "调工具",
       "entry": "execute(caller, name, arguments)",
-      "callers": "MCP 端点（tools/call）、管理接口（试调）",
+      "callers": "MCP 端点（tools/call）",
       "description": "工具存在且可用 → 在不在范围里 → 校验参数 → 上游接入；结果是 CallToolResult，工具自己失败是 isError 的结果，原样返回"
+    },
+    {
+      "name": "试用一个工具",
+      "entry": "try_out(svc, name, arguments, *, by)",
+      "callers": "管理接口（MCP 管理员）",
+      "description": "确认能用再启用：不要 Key、不看范围，没启用的也能试；参数校验、上游的错误和真实调用一样。谁试了哪个工具、成没成功记进审计，不记参数和结果"
     }
   ],
   "decisions": [
@@ -501,7 +516,7 @@
     },
     {
       "decision": "身份由网关重写，别的请求头不转发",
-      "reason": "调用方的 Key 不能流到上游；上游看到的身份是网关确认过的。第三方服务（例如 SerpApi）关掉「传递调用者身份」，不把内部 uid 发出去。"
+      "reason": "调用方的 Key 不能流到上游；上游看到的身份是网关确认过的。默认不告诉服务是谁在用，不把内部 uid 发给第三方（例如 SerpApi）；自建系统要按人区分数据时才打开「传递使用者身份」。"
     },
     {
       "decision": "按谁判由身份凭据给出，不认调用方写的请求头",
@@ -516,16 +531,16 @@
       "reason": "Key 绑定张三，用它做的事就是张三做的：能做的不超过他在页面上能做的，操作记录也写他。Key 泄露了别人也能以他的名义做事，所以停用和重置当场生效。"
     },
     {
-      "decision": "试调别人的用户 Key 不写身份",
-      "reason": "管理员可以拿任意一把 Key 试调，用来查「这把 Key 怎么用不了」。试别人的用户 Key 时要是也写本人，管理员就能冒充他去改报表、告警。"
+      "decision": "试用写的是管理员自己的身份",
+      "reason": "要按人区分数据的系统，看到的就是试用的这位管理员；试用不能冒充别的成员。"
     },
     {
       "decision": "身份凭据只说明身份，不授予服务",
       "reason": "能用哪些服务、哪些工具只有一个来源：Key 的范围。凭据要是也带服务范围，网关就有两套判定。所以凭据里只有会话、按谁判、发起人和租户。"
     },
     {
-      "decision": "试调走同一段逻辑",
-      "reason": "管理端试调和数据面的判权、校验、错误码完全一样，管理员看到的就是 Atlas 会遇到的。"
+      "decision": "试用和真实调用走同一段转发",
+      "reason": "参数校验、上游的错误、注入凭据完全一样，管理员看到的就是智能体会遇到的。只跳过认 Key 和范围：试用时多半还没给谁授权。"
     },
     {
       "decision": "只接 Trace，不记调用记录",

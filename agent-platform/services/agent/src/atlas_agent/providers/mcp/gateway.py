@@ -134,6 +134,10 @@ class McpGatewayClient:
         body = await self._request("GET", "/internal/metadata", params=params, rejected=True)
         return list(body["services"])
 
+    async def service(self, name: str) -> dict[str, Any] | None:
+        found = await self._request("GET", f"/api/v1/services/{name}", missing_ok=True)
+        return dict(found) if found is not None else None
+
     async def provision(self, spec: Mapping[str, Any], owner: UUID | str) -> bool:
         name = str(spec.get("name") or "")
         body = await self._request(

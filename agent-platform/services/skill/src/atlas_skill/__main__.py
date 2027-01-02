@@ -3,7 +3,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import getpass
-import json
 import sys
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -16,15 +15,20 @@ from atlas_lifecycle import ServiceSchema
 from atlas_servicekit import Service
 from atlas_tenancy import TenantScope, tenant_log_fields
 
-from .check.package import ScanBlocked
-from .check.service import PackageCheck
+from .access.control import SKILL_REVIEW, SKILL_UPLOAD, Principal
+from .check.package import RawPackage, ScanBlocked
+from .check.reviewer import ModelReviewer
+from .check.service import PackageCheck, SafetyCheck
 from .db.session import get_engine, get_sessionmaker
+from .drafts.runner import CheckRunner
+from .drafts.service import DraftService
 from .market.service import MarketService
 from .params import CONFIG_KEYS
+from .providers.model_platform import CheckModel
+from .schemas import CheckOut
 from .settings import get_settings
 from .store.objects import make_storage
 from .versions.service import SkillService, limits_of
-from .versions.status import VersionStatus
 
 SCHEMA = ServiceSchema(
     Path(__file__).resolve().parent / "migrations",
@@ -56,18 +60,10 @@ def _skill_args(parser: argparse.ArgumentParser) -> None:
     _actor_arg(parser)
     parser.add_argument("--tenant", required=True, help="技能所属租户的 uuid")
     skill = parser.add_subparsers(dest="action", required=True)
-    publish = skill.add_parser("publish")
+    publish = skill.add_parser("publish", help="上传、检查，没有风险就发布")
     publish.add_argument("path")
-    publish.add_argument("--source", default="tenant", choices=["tenant", "imported"])
-    publish.add_argument("--origin-url")
-    publish.add_argument("--reviewed-by", help="含脚本时必须：审查人（不能是自己）")
-    publish.add_argument("--note")
-    for name in ("approve", "reject"):
-        p = skill.add_parser(name)
-        p.add_argument("upload_id")
-        p.add_argument("--reviewer")
-        p.add_argument("--note", required=True)
-    for name in ("disable", "enable", "revoke", "adopt", "rescan"):
+    publish.add_argument("--approve-reason", help="有风险也发布：写明为什么，记在审批记录里")
+    for name in ("disable", "enable", "revoke", "adopt"):
         p = skill.add_parser(name)
         p.add_argument("slug")
         p.add_argument("version", type=int)
@@ -98,25 +94,52 @@ async def _with_service(fn: Callable[[SkillService], Awaitable[Any]]) -> Any:
         async with get_sessionmaker()() as session:
             service = SkillService(session=session, storage=storage, settings=settings)
             result = await fn(service)
-            await service.commit()
+            await session.commit()
             return result
     finally:
         await get_engine().dispose()
 
 
+async def _publish(pkg: RawPackage, *, actor: str, reason: str | None) -> tuple[Any, CheckOut]:
+    settings = get_settings()
+    storage = make_storage(settings)
+    model = CheckModel.of(settings)
+    runner = CheckRunner(get_sessionmaker(), lambda: storage, SafetyCheck(ModelReviewer(model)))
+    who = Principal(actor, frozenset({SKILL_UPLOAD, SKILL_REVIEW}))
+    try:
+        async with get_sessionmaker()() as session:
+            drafts = DraftService(session=session, storage=storage, settings=settings, who=who)
+            draft = await drafts.upload(pkg)
+            await drafts.commit()
+            await runner.run(draft.uuid)
+            await session.refresh(draft)
+            if reason and not (await drafts.report(draft)).clean:
+                await drafts.submit(draft.slug, reason)
+                await drafts.approve(draft.slug)
+            report = await drafts.report(draft)
+            if report.clean:
+                draft = await drafts.publish(draft.slug)
+            await drafts.commit()
+            return draft, report.out()
+    finally:
+        await model.aclose()
+        await get_engine().dispose()
+
+
 def _print_version(row: Any) -> None:
-    content = row.scan_result.get("content", {})
-    similar = row.scan_result.get("similarity", {})
-    print(f"{row.slug}  状态={row.status}  版本={row.version or '-'}  上传 id={row.uuid}")
+    print(f"{row.slug}  状态={row.status}  版本={row.version or '-'}")
     print(f"  {row.file_count} 个文件 · {row.size_bytes} 字节 · 含脚本={row.has_scripts}")
     print(f"  {row.content_hash}")
-    for hit in content.get("hits", [])[:20]:
-        print(f"  ⚠ {hit}")
-    for hit in similar.get("hits", []):
-        print(f"  ⚠ {hit}")
 
 
-def _load(path: Path) -> Any:
+def _print_check(check: CheckOut) -> None:
+    for one in check.risks:
+        print(f"  ✗ {one.path} 第 {one.line} 行 [{one.item}] {one.text}")
+    for left in check.unfinished:
+        print(f"  ? {left.path} [{left.item}] 没有查完")
+
+
+def _load(path: Path) -> RawPackage:
     limits = limits_of(get_settings())
     if path.is_dir():
         return PackageCheck.load_dir(path, limits)
@@ -184,41 +207,14 @@ def _skill_command(args: argparse.Namespace) -> int:
     actor = _actor(args)
 
     if args.action == "publish":
-        pkg = _load(Path(args.path))
-
-        async def _publish(svc: SkillService) -> Any:
-            row = await svc.ingest(pkg, source=args.source, actor=actor, origin_url=args.origin_url)
-            if row.status == VersionStatus.PENDING_REVIEW and args.reviewed_by:
-                row = await svc.review(
-                    row.uuid,
-                    reviewer=args.reviewed_by,
-                    approve=True,
-                    note=args.note or "命令行发布时审查通过",
-                )
-            return row
-
-        row = asyncio.run(_with_service(_publish))
-        _print_version(row)
-        if row.status == VersionStatus.PENDING_REVIEW:
-            print(
-                "\n待本租户的审核人审查。审查后执行：\n"
-                f"  python -m atlas_skill skill --tenant {args.tenant} approve {row.uuid}"
-                " --reviewer <审查人> --note <意见>"
-            )
-        return 0
-
-    if args.action in ("approve", "reject"):
-        row = asyncio.run(
-            _with_service(
-                lambda svc: svc.review(
-                    UUID(args.upload_id),
-                    reviewer=args.reviewer or actor,
-                    approve=args.action == "approve",
-                    note=args.note,
-                )
-            )
+        row, check = asyncio.run(
+            _publish(_load(Path(args.path)), actor=actor, reason=args.approve_reason)
         )
         _print_version(row)
+        _print_check(check)
+        if row.version is None:
+            print("\n没有发布：上面的风险要先改掉，或者用 --approve-reason 写明为什么可以发布")
+            return 1
         return 0
 
     if args.action in ("disable", "enable", "revoke"):
@@ -239,21 +235,12 @@ def _skill_command(args: argparse.Namespace) -> int:
         _print_version(row)
         return 0
 
-    if args.action == "rescan":
-        row = asyncio.run(
-            _with_service(lambda svc: svc.rescan(args.slug, args.version, actor=actor))
-        )
-        print(json.dumps(row.scan_result["history"][-1], ensure_ascii=False, indent=2))
-        return 0
-
     if args.action == "list":
-        items = asyncio.run(_with_service(lambda svc: svc.admin_list()))
-        for item in items:
+        for skill, versions in asyncio.run(_with_service(lambda svc: svc.overview())):
             states = ", ".join(
-                f"v{v.version}:{v.status}" if v.version else f"{v.status}({str(v.id)[:8]})"
-                for v in item.versions
+                f"v{v.version}:{v.status}" if v.version else v.status for v in versions
             )
-            print(f"{item.slug:<28} {item.source:<9} latest={item.latest or '-':<4} {states}")
+            print(f"{skill.slug:<28} {skill.source:<9} {states}")
         return 0
 
     raise AssertionError(args.action)

@@ -9,6 +9,7 @@ from typing import Any
 
 from ..i18n import t
 from ..upstream.kinds import Effect
+from .effects import EffectPolicy
 
 __all__ = [
     "SERVICE_NAME_PATTERN",
@@ -85,7 +86,7 @@ class ToolDefinition:
 
     @property
     def effect(self) -> Effect:
-        return effect_of(self.annotations)
+        return EffectPolicy.judge(effect_of(self.annotations), self.name)
 
 
 def check(service: str, name: str, schema: Mapping[str, Any]) -> list[str]:

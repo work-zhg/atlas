@@ -11,12 +11,14 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import httpx
 import pytest
 from atlas_itest.api import Api
 from atlas_itest.browser import button
 from atlas_itest.company import Company
 from atlas_itest.config import Config
 from atlas_itest.db import Database
+from atlas_itest.inside import post_inside
 from atlas_itest.kit import Kit, settle, until
 from playwright.sync_api import Locator, Page, expect
 
@@ -35,6 +37,7 @@ PEOPLE = {
     NOBODY: {},
 }
 ATLAS = "/atlas/v1"
+MCP = "/mcp/api/v1"
 UI = "/atlas-ui"
 IDLE_LIMIT_S = 20
 ANSWER_LIMIT_S = 300
@@ -227,6 +230,96 @@ def ui(lab: Lab, page_as: Callable[[Company, str, str], Page]) -> Callable[[str,
     return lambda who, path: page_as(lab.company, who, f"{UI}{path}")
 
 
+FAKE_TOOLS = "http://127.0.0.1:8080"
+
+
+@dataclass
+class Outside:
+    lab: Lab
+
+    @property
+    def url(self) -> str:
+        return self.lab.config.tools_url
+
+    @property
+    def token(self) -> str:
+        return self.lab.config.tools_token
+
+    def draft(
+        self, what: str, path: str = "/mcp", kind: str = "mcp", **known: Any
+    ) -> dict[str, Any]:
+        credential = {"type": "bearer", "secret": self.token}
+        where = {"kind": kind, "address": f"{self.url}{path}", "credential": credential}
+        made = self.lab.admin.post(f"{MCP}/services", where)
+        about = {
+            "name": self.lab.slug()[:24],
+            "display_name": self.lab.named(what),
+            "description": what,
+        }
+        return self.lab.admin.patch(f"{MCP}/services/{made['name']}", about | known)
+
+    def enable(self, name: str, *members: dict[str, Any]) -> None:
+        api, service = self.lab.admin, f"{MCP}/services/{name}"
+        if members:
+            self.let(name, *members)
+        else:
+            api.put(f"{service}/scope", {"everyone": True})
+        api.post(f"{service}/enable")
+
+    def let(self, name: str, *members: dict[str, Any]) -> None:
+        self.lab.admin.put(f"{MCP}/services/{name}/scope/members", {"members": list(members)})
+
+    def service(
+        self, what: str, path: str = "/mcp", members: tuple[dict[str, Any], ...] = (), **known: Any
+    ) -> str:
+        name = self.draft(what, path, **known)["name"]
+        self.enable(name, *members)
+        return name
+
+    def person(self, who: str, *tools: str) -> dict[str, Any]:
+        chosen = list(tools) or None
+        return {"kind": "person", "id": self.lab[who].id, "name": who, "tools": chosen}
+
+    def agent(self, agent: Agent, *tools: str) -> dict[str, Any]:
+        chosen = list(tools) or None
+        return {"kind": "agent", "id": agent.id, "name": agent.name, "tools": chosen}
+
+    def rpc(
+        self, service: str, secret: str, method: str, params: Any = None, **headers: str
+    ) -> httpx.Response:
+        return httpx.post(
+            f"{self.lab.config.base_url}/mcp/mcp/{service}",
+            json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}},
+            headers={
+                "Authorization": f"Bearer {secret}",
+                "Accept": "application/json, text/event-stream",
+                **headers,
+            },
+            timeout=60,
+            trust_env=False,
+        )
+
+    def called(self, service: str, tool: str, secret: str, given: dict[str, Any]) -> bool:
+        params = {"name": tool, "arguments": given}
+        answer = self.rpc(service, secret, "tools/call", params)
+        if answer.status_code != httpx.codes.OK:
+            return False
+        result = answer.json().get("result")
+        return result is not None and not result.get("isError")
+
+    def change(self, box: str, **state: Any) -> None:
+        head = {"authorization": f"Bearer {self.token}"}
+        answer = post_inside(self.lab.config, f"{FAKE_TOOLS}/set/{box}", state, head)
+        assert answer.status == 200, answer
+
+
+@pytest.fixture
+def outside(lab: Lab) -> Outside:
+    if not lab.config.tools_url:
+        pytest.skip("没有假的外部服务")
+    return Outside(lab)
+
+
 @dataclass(frozen=True)
 class Catalog:
     service: str
@@ -239,38 +332,28 @@ GATEWAY_LAG_S = 90
 
 
 @pytest.fixture
-def catalog(lab: Lab) -> Iterator[Catalog]:
-    url, services = lab.config.tools_url, "/mcp/api/v1/services"
-    if not url:
-        pytest.skip("没有假的外部服务")
-    body = {
-        "kind": "rest",
-        "connection": {"base_url": url, "spec_url": f"{url}/openapi.json"},
-        "credential": {"type": "bearer", "secret": lab.config.tools_token},
-        "name": lab.slug()[:24],
-        "display_name": lab.named("订单服务"),
-        "description": "订单和各部门的登记表",
-        "visibility": "public",
-        "selected": ["GET /orders/{order_id}"],
-    }
-    made = lab.admin.post(services, body)
-    name, order = made["name"], made["tools"][0]["name"]
+def catalog(lab: Lab, outside: Outside) -> Iterator[Catalog]:
+    about = "订单和各部门的登记表"
+    made = outside.draft("订单服务", "/openapi.json", "rest", description=about)
+    service = f"{MCP}/services/{made['name']}"
+    (order,) = [t["name"] for t in made["tools"] if t["effect"] == "read"]
+    others = [t["name"] for t in made["tools"] if t["name"] != order]
+    lab.admin.post(f"{service}/tools/status", {"tools": others, "active": False})
     forms = [f"form_{n:02d}" for n in range(1, MANY_TOOLS)]
     for n, form in enumerate(forms, 1):
         about = f"按编号查第 {n} 号登记表的内容，只在用户说出「{n} 号登记表」时用"
         where = {"method": "GET", "path": f"/forms/{n}"}
-        lab.admin.post(
-            f"{services}/{name}/tools", {"name": form, "description": about, "mapping": where}
-        )
-    listed = tuple(f"mcp:{name}:{one}" for one in (order, *forms))
+        lab.admin.post(f"{service}/tools", {"name": form, "description": about, "mapping": where})
+    outside.enable(made["name"])
+    listed = tuple(f"mcp:{made['name']}:{one}" for one in (order, *forms))
 
     def offered() -> bool:
         found = lab.api(BUILDER).get(f"{ATLAS}/tools")["data"]
         return set(listed) <= {t["name"] for t in found}
 
     until(offered, GATEWAY_LAG_S, 3)
-    yield Catalog(name, order, listed)
-    lab.admin.post(f"{services}/{name}/disable")
+    yield Catalog(made["name"], order, listed)
+    lab.admin.post(f"{service}/disable")
 
 
 def goto(lab: Lab, page: Page, path: str) -> None:

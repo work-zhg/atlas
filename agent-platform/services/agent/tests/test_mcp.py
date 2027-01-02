@@ -81,7 +81,7 @@ async def env(gateway: Any, upstream: FakeMcp) -> Any:
     upstream.services[SRV] = _service()
     await register(c, SRV, upstream=upstream)
     key = await agent_key(c)
-    await grant(c, SRV, key, "all")
+    await grant(c, SRV, key)
     return app, perms, c, key
 
 
@@ -288,7 +288,7 @@ async def test_catalog_endpoint_includes_mcp(gateway: Any, upstream: FakeMcp) ->
     _app, _perms, c = gateway
     upstream.services[SRV] = _service()
     upstream.services["secret"] = _service()
-    await register(c, SRV, visibility="public", upstream=upstream)
+    await register(c, SRV, everyone=True, upstream=upstream)
     await register(c, "secret", upstream=upstream)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=_app_with_gateway(GATEWAY)),

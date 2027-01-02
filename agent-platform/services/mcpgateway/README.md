@@ -1,6 +1,6 @@
 # MCP 网关（mcpgateway）
 
-MCP 网关：MCP 服务的唯一入口——连 MCP Server、把 REST / gRPC 转成工具、API Key、按授权调用。设计见 `agent-platform/doc/design/mcp-design.html`，C4 图见 `c4-model/mcpgateway/`。
+MCP 网关：MCP 服务的唯一入口——连 MCP Server、把 REST / gRPC 转成工具、API Key、按授权调用。设计见 `agent-platform/doc/design/mcp-design.html`，连接服务、工具说明、可用范围见 `agent-platform/doc/design/skill-mcp-manage-design.html`，C4 图见 `c4-model/mcpgateway/`。
 
 ## 在本机跑
 
@@ -30,8 +30,9 @@ make mcpgw-serve      # http://localhost:8070
 | 401、403 | Key 停用或过期了；Key 没有这个服务或工具的授权（改了授权马上生效）；原因是 `holder_inactive` 的，是 Key 绑定的人、数字员工或企业停用了（停用最多 30 秒生效，重新启用马上恢复） |
 | 工具列表是旧的 | 定时任务 `mcpgateway.tool_refresh` 会定期重拉；马上要就跑 `service refresh` |
 | `KMS_*` | KMS 不可用，或密钥 `mcp.upstream` 没给这个调用方授权 |
-| `UPSTREAM_ADDRESS` | 上游地址落在不许连的网段。内网的上游要在启动配置 `upstream_allow_cidrs` 里放行 |
-| `DISCOVERY_FAILED` | 连上了但拉不到工具：上游的凭据，或地址少了路径 |
+| `CONNECT_FAILED` | 连接服务、换地址、换凭据时连不上。原因在 `details.problem`：`not_allowed` 是内网地址没放行，要加进启动配置 `upstream_allow_cidrs`；其余的页面上写了找谁处理 |
+| 页面显示「连接失败」 | 凭据被拒绝一次，或连续 3 次连不上，就会标上；换了凭据、或下一次连上，自动恢复。只影响显示和提醒，不拦调用 |
+| 同步以后有工具停用了 | 服务把这个工具改成了会删除数据的，网关自动停用，等管理员看过再启用。页面上有提示，点「知道了」才消失 |
 
 ## 用户中心登记
 
@@ -56,7 +57,7 @@ make mcpgw-serve      # http://localhost:8070
 
 | 编码 | 名称 | 英文名称 | 说明 |
 |---|---|---|---|
-| `McpServer` | MCP 服务 | MCP services | 一个 MCP 服务一条：Owner 授给人 = 负责人（能给 Key 授权）。Key 能用哪些工具不在这里，记在网关的 `mcp_key_scope` |
+| `McpServer` | MCP 服务 | MCP services | 一个 MCP 服务一条：Owner 授给人 = 负责人（能改可用范围）。Key 能用哪些工具不在这里，记在网关的 `mcp_key_scope` |
 
 以前还有一个 `McpTool`（MCP 工具），现在不用录。已经录了的，等 `retire-stand-ins` 清完替身再停用它：搬旧 Key 的时候还要读。
 
@@ -66,7 +67,7 @@ make mcpgw-serve      # http://localhost:8070
 |---|---|---|---|
 | `MCP_ADMIN` | MCP 管理员 | MCP administrator | `mcp:manage` |
 
-MCP 管理员要给不是自己的服务授权，还要在租户的用户中心里拿到「全部 MCP 服务 · 所有者」这条数据权限。
+MCP 管理员连接的服务，负责人就是自己。要改别人负责的服务的可用范围，先在用户中心拿到「全部 MCP 服务 · 所有者」这条数据权限，或让负责人把自己加进去。
 
 ## Key 归谁、能用什么
 

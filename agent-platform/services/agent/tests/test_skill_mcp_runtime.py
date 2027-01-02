@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import httpx
 import pytest
-from atlas_agent.errors import InvalidReference
+from atlas_agent.descriptions import DescriptionSources
+from atlas_agent.errors import InvalidReference, NotFound
 from atlas_agent.providers.filesystem.skill_copy import SkillResolver, SkillUnavailable
 from atlas_agent.providers.mcp import (
     AgentAccess,
@@ -40,7 +43,7 @@ from atlas_engine.runtime.skill_events import SkillLoadTracker, skill_slugs_of
 from atlas_skill.schemas import SkillCatalogItem, SkillVersionBrief, SkillVersionOut
 from atlas_tenancy import TenantScope
 
-from tests.fake_uc import AS_USER, TEST_TENANT
+from tests.fake_uc import AS_USER, TEST_TENANT, TEST_USER
 
 
 async def _pin(spec: Any, *, settings: Any, redis: Any, previous: Any = None) -> Any:
@@ -265,6 +268,11 @@ async def test_first_fetch_failure_and_not_found() -> None:
         await server.directory(None).get("demo", 1)
 
 
+class _NothingWrong:
+    async def ask(self, system: str, user: str) -> str:
+        return '{"findings": []}'
+
+
 @pytest.fixture
 async def real_skill_app(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Any]:
     import os
@@ -279,6 +287,8 @@ async def real_skill_app(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Any]:
     from moto import mock_aws
 
     def snapshot(req: httpx.Request) -> httpx.Response:
+        if req.url.path.endswith("/users/batch"):
+            return httpx.Response(200, json=[])
         user = {"status": "active", "tenant_id": req.headers.get("x-tenant-id")}
         ops = ["skill:upload", "skill:review"]
         return httpx.Response(200, json={"can_access": True, "permissions": ops, "user": user})
@@ -292,7 +302,7 @@ async def real_skill_app(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Any]:
             client = boto3.client("s3", region_name="us-east-1")
             client.create_bucket(Bucket="contract-bucket")
             storage = S3SkillStorage(client, "contract-bucket")
-            yield create_app(storage=storage, uc=uc), storage
+            yield create_app(storage=storage, uc=uc, model=_NothingWrong()), storage
     finally:
         await skill_engine().dispose()
         skill_engine.cache_clear()
@@ -318,11 +328,11 @@ async def test_contract_against_real_skill_app(real_skill_app: Any) -> None:
         resp = await c.post(
             "/api/v1/skills",
             files={"file": ("s.zip", buf.getvalue(), "application/zip")},
-            data={"source": "tenant"},
         )
         assert resp.status_code == 201, resp.text
-        approve = f"/api/v1/skill-uploads/{resp.json()['id']}/approve"
-        ok = await c.post(approve, json={"note": "ok"}, headers={"X-Uid": str(uuid.uuid4())})
+        while (await c.get("/api/v1/skills/demo/draft")).json()["stage"] == "checking":
+            await asyncio.sleep(0.005)
+        ok = await c.post("/api/v1/skills/demo/draft/publish")
         assert ok.status_code == 200, ok.text
 
     directory = HttpSkillDirectory(
@@ -339,6 +349,18 @@ async def test_contract_against_real_skill_app(real_skill_app: Any) -> None:
         ("demo", 1): latest
     }
     assert latest.storage_key == f"{TEST_TENANT}/_skills/demo/1/"
+
+    settings = _settings(skill_base_url="http://skill")
+    reader = DescriptionSources(
+        settings, UUID(TEST_USER), skills=SkillClient("http://skill", transport=transport)
+    )
+    found = await reader.skill("demo")
+    assert (found.description, found.detail) == (
+        "契约测试用的技能",
+        {"manual": "body", "files": []},
+    )
+    with pytest.raises(NotFound):
+        await reader.skill("nope")
 
 
 def _spec(**kw: Any) -> AgentSpecIn:

@@ -3,72 +3,73 @@ from __future__ import annotations
 import json
 from typing import Any
 
-import httpx
 import pytest
-from conftest import ADMIN, MEMBER, Lab
+from conftest import ADMIN, MCP, MEMBER, Lab, Outside
 
-GW = "/mcp/api/v1"
 GW_DB = "atlas_mcpgateway"
+INSIDE = (
+    "127.0.0.1:8080",
+    "atlas-agent.default.svc.cluster.local:8080",
+    "10.96.0.1",
+    "169.254.169.254",
+    "localtest.me",
+)
 
 
-def service(lab: Lab, what: str, pass_identity: bool) -> tuple[str, str]:
-    url = lab.config.tools_url
-    body = {
-        "kind": "rest",
-        "connection": {"base_url": url, "spec_url": f"{url}/openapi.json"},
-        "credential": {"type": "bearer", "secret": lab.config.tools_token},
-        "name": lab.slug()[:24],
-        "display_name": lab.named(what),
-        "description": what,
-        "visibility": "public",
-        "pass_identity": pass_identity,
-        "selected": ["GET /orders/{order_id}"],
-    }
-    made = lab.admin.post(f"{GW}/services", body)
-    return made["name"], made["tools"][0]["name"]
+def orders(outside: Outside, what: str, pass_identity: bool) -> tuple[str, str]:
+    made = outside.draft(what, "/openapi.json", "rest", pass_identity=pass_identity)
+    outside.enable(made["name"])
+    (reading,) = [t["name"] for t in made["tools"] if t["effect"] == "read"]
+    return made["name"], reading
 
 
 def fresh_key(lab: Lab, who: str) -> str:
     api = lab.api(who)
-    return api.post(f"{GW}/keys/{'me/reset' if api.get(f'{GW}/keys/me') else 'me'}")["secret"]
+    return api.post(f"{MCP}/keys/{'me/reset' if api.get(f'{MCP}/keys/me') else 'me'}")["secret"]
 
 
-def through_mcp(
-    lab: Lab, name: str, tool: str, secret: str, headers: dict[str, str]
+def order_through(
+    outside: Outside, name: str, tool: str, secret: str, headers: dict[str, str]
 ) -> dict[str, Any]:
-    response = httpx.post(
-        f"{lab.config.base_url}/mcp/mcp/{name}",
-        json={
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {"name": tool, "arguments": {"order_id": f"O{lab.mark}"}},
-        },
-        headers={
-            "Authorization": f"Bearer {secret}",
-            "Accept": "application/json, text/event-stream",
-            **headers,
-        },
-        timeout=60,
-        trust_env=False,
-    )
+    params = {"name": tool, "arguments": {"order_id": f"O{outside.lab.mark}"}}
+    response = outside.rpc(name, secret, "tools/call", params, **headers)
     assert response.status_code == 200, response.text
     said = response.json()
     assert "error" not in said, said
     return json.loads(said["result"]["content"][0]["text"])
 
 
+@pytest.mark.case("MCP-A02")
+def test_mcp_a02(lab: Lab, outside: Outside) -> None:
+    name = outside.service("客户系统")
+    services = f"{MCP}/services"
+    for where in INSIDE:
+        body = {"kind": "mcp", "address": f"http://{where}/mcp"}
+        assert lab.admin.refusal("POST", services, body) == (400, "CONNECT_FAILED"), where
+        sheet = {"kind": "rest", "address": f"{outside.url}/openapi.json"}
+        base = {"base_url": f"http://{where}", "credential": {"type": "none"}}
+        assert lab.admin.refusal("POST", services, sheet | base) == (400, "CONNECT_FAILED"), where
+        moved = lab.admin.refusal(
+            "PUT", f"{services}/{name}/connection", {"address": body["address"]}
+        )
+        assert moved == (400, "CONNECT_FAILED"), where
+    kept = lab.rows(
+        "SELECT name, connection::text AS connection FROM mcp_service WHERE tenant_uuid = %(t)s",
+        GW_DB,
+        t=lab.company.id,
+    )
+    assert [k["name"] for k in kept if any(where in k["connection"] for where in INSIDE)] == []
+
+
 @pytest.mark.case("MCP-A04")
-def test_mcp_a04(lab: Lab) -> None:
-    if not lab.config.tools_url:
-        pytest.skip("没有假的外部服务")
-    told, tool = service(lab, "认人的订单服务", True)
-    blind, same = service(lab, "不认人的订单服务", False)
+def test_mcp_a04(lab: Lab, outside: Outside) -> None:
+    told, tool = orders(outside, "认人的订单服务", True)
+    blind, same = orders(outside, "不认人的订单服务", False)
     secret = fresh_key(lab, MEMBER)
     forged = {"X-Uid": lab[ADMIN].id, "X-Auth-Uid": lab[ADMIN].id}
-    order = through_mcp(lab, told, tool, secret, forged)
+    order = order_through(outside, told, tool, secret, forged)
     assert (order["id"], order["caller"]) == (f"O{lab.mark}", str(lab[MEMBER].id))
-    assert through_mcp(lab, blind, same, secret, forged)["caller"] == ""
+    assert order_through(outside, blind, same, secret, forged)["caller"] == ""
     kept = lab.rows(
         "SELECT client_uid::text AS holder FROM mcp_api_key"
         " WHERE key_type = 'user' AND client_uid = %(u)s",
@@ -76,3 +77,29 @@ def test_mcp_a04(lab: Lab) -> None:
         u=lab[MEMBER].id,
     )
     assert kept == [{"holder": str(lab[MEMBER].id)}]
+
+
+@pytest.mark.case("MCP-A05")
+def test_mcp_a05(lab: Lab, outside: Outside) -> None:
+    name, draft = outside.service("客户系统"), outside.draft("没启用的")["name"]
+    member, service = lab.api(MEMBER), f"{MCP}/services/{name}"
+    secret = {"type": "bearer", "secret": "demo_someone_else"}
+    for method, path, body in (
+        ("POST", f"{MCP}/services", {"kind": "mcp", "address": f"{outside.url}/mcp"}),
+        ("PATCH", service, {"display_name": "改掉"}),
+        ("PUT", f"{service}/credential", secret),
+        ("PUT", f"{service}/scope", {"everyone": False}),
+        ("POST", f"{service}/disable", None),
+        ("POST", f"{service}/tools/query/call", {"arguments": {"name": "一"}}),
+    ):
+        assert member.refusal(method, path, body)[0] == 403, (method, path)
+    seen = member.get(service)
+    assert {t["name"] for t in seen["tools"]} == {"query", "order", "broken"}
+    assert seen["manage"] is None
+    assert outside.url not in str(seen)
+    assert member.refusal("GET", f"{MCP}/services/{draft}")[0] == 404
+    (kept,) = lab.rows(
+        "SELECT status, visibility, updated_by FROM mcp_service WHERE name = %(n)s", GW_DB, n=name
+    )
+    assert (kept["status"], kept["visibility"]) == ("enabled", "public")
+    assert kept["updated_by"] == lab[ADMIN].id

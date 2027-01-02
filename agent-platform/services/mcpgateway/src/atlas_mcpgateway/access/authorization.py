@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
 from uuid import UUID
 
@@ -13,11 +13,11 @@ from ..db.models import AnyService, ApiKey
 from ..errors import Forbidden, Invalid, Unauthorized
 from ..i18n import t
 from .key_access import AccessCache, KeyAccess
-from .scopes import KeyScope, KeyScopes, ScopeChange
+from .scopes import KeyScope, KeyScopes, tool_names
 from .unmoved import UnmovedKeys
 from .usercenter import DATA_SERVER, AclEntry, UserCenter
 
-__all__ = ["MCP_MANAGE", "Authorization", "Operator", "ServerGrants"]
+__all__ = ["MCP_MANAGE", "Access", "Authorization", "Operator"]
 
 MCP_MANAGE = "mcp:manage"
 
@@ -45,7 +45,7 @@ class Operator:
 
 
 @dataclass(frozen=True)
-class ServerGrants:
+class Access:
     owners: list[AclEntry]
     keys: list[KeyScope]
 
@@ -96,32 +96,53 @@ class Authorization:
             raise Forbidden(t("grant.anyForbidden"))
         return op
 
-    async def grants_of(self, svc: AnyService) -> ServerGrants:
-        acl = (await self._uc.acl(DATA_SERVER, [svc.name]))[svc.name]
-        keys = await self._scopes.on_service(svc.uuid) + await self._unmoved.on_service(svc, acl)
-        return ServerGrants(_owners(acl), keys)
+    async def on(self, services: Collection[AnyService]) -> dict[str, Access]:
+        mine = [s for s in services if not s.platform and not s.drafting]
+        acl = await self._uc.acl(DATA_SERVER, [s.name for s in mine])
+        old = await self._unmoved.on(mine, acl)
+        held = await self._scopes.on([s.uuid for s in mine])
+        return {
+            s.name: Access(_owners(acl[s.name]), held[s.uuid] + old.get(s.uuid, [])) for s in mine
+        }
 
-    async def set_scopes(
-        self, key: ApiKey, changes: Sequence[ScopeChange], *, operator: str
+    async def set_members(
+        self,
+        svc: AnyService,
+        wanted: Mapping[UUID, Collection[str] | None],
+        *,
+        operator: str,
     ) -> None:
-        services = [c.service for c in changes]
-        key = await self._scopes.lock(key)
-        if not key.moved:
-            await self._unmoved.move(key, actor=operator, touching=services)
-        await self._services.lock_many(services)
-        tools = await self._services.tools_of(services)
-        changes = [c.checked({t.name for t in tools[c.service.uuid]}) for c in changes]
-        await self._scopes.put(key.uuid, changes)
-        for c in changes:
-            AuditLog.record(
-                self._s,
-                actor=operator,
-                action="grant.set",
-                target=f"{c.service.name}:{key.uuid}",
-                key=key.target,
-                scope=c.scope.value,
-                tools=list(c.tools),
-            )
+        keys = await self._lock(svc, wanted, operator)
+        await self._scopes.put_on(svc.uuid, {k: tool_names(tools) for k, tools in wanted.items()})
+        AuditLog.record(
+            self._s,
+            actor=operator,
+            action="scope.set",
+            target=svc.name,
+            members={k.target: list(tool_names(wanted[k.uuid])) for k in keys},
+        )
+
+    async def remove_members(
+        self, svc: AnyService, keys: Collection[UUID], *, operator: str
+    ) -> None:
+        rows = await self._lock(svc, keys, operator)
+        await self._scopes.put_on(svc.uuid, {k: () for k in keys})
+        AuditLog.record(
+            self._s,
+            actor=operator,
+            action="scope.remove",
+            target=svc.name,
+            members=[k.target for k in rows],
+        )
+
+    async def _lock(self, svc: AnyService, keys: Collection[UUID], operator: str) -> list[ApiKey]:
+        rows = await self._scopes.lock(keys)
+        # 逐个：只有以前的旧 Key 要先搬过来，搬一把要核对一把
+        for key in rows:
+            if not key.moved:
+                await self._unmoved.move(key, actor=operator, touching=[svc])
+        await self._services.lock_many([svc])
+        return rows
 
     async def forget_key(self, key: ApiKey) -> None:
         await self._scopes.forget(key.uuid)
@@ -143,6 +164,9 @@ class Authorization:
 
     async def person(self, uid: str) -> UserDetail | None:
         return await self._uc.user(uid)
+
+    async def people(self, uids: Collection[str]) -> dict[str, UserInfo]:
+        return await self._uc.users(uids) if uids else {}
 
     async def search_people(self, q: str) -> list[UserInfo]:
         return await self._uc.search_users(q)

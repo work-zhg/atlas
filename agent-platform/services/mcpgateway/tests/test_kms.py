@@ -19,41 +19,24 @@ from gateway_testkit import (
     ADMIN,
     ATLAS,
     TEST_TENANT,
+    add_service,
     agent_key,
     as_user,
     grant,
     mcp_client,
+    rest_at,
 )
 from mcp.shared.exceptions import MCPError
 from sqlalchemy import select, update
 
 
 async def _service(client: httpx.AsyncClient, base: str) -> None:
-    r = await client.post(
-        "/api/v1/services",
-        json={
-            "kind": "rest",
-            "name": "crm",
-            "connection": {
-                "base_url": f"{base}/rest/api",
-                "spec_url": f"{base}/rest/openapi.json",
-            },
-            "credential": {
-                "type": "apikey",
-                "where": "header",
-                "key": "X-Api-Key",
-                "secret": REST_KEY,
-            },
-            "selected": ["GET /customers/{id}"],
-        },
-        headers=as_user(ADMIN),
-    )
-    assert r.status_code == 201, r.text
+    await add_service(client, rest_at(base), name="crm", keep=["get_customer"])
 
 
 async def _agent(client: httpx.AsyncClient) -> dict[str, Any]:
     key = await agent_key(client, "agent-1")
-    r = await grant(client, "crm", str(key["key_uid"]), "all")
+    r = await grant(client, "crm", "agent-1")
     assert r.status_code == 200, r.text
     return key
 
@@ -112,7 +95,7 @@ async def test_secrets_are_sealed_and_used_at_call_time(
     assert result.is_error is False
     assert fake_rest.seen[-1][3]["x-api-key"] == REST_KEY
     page = (await client.get("/api/v1/services/crm", headers=as_user(ADMIN))).json()
-    assert page["credential"]["hint"] == f"••••{REST_KEY[-4:]}"
+    assert page["manage"]["credential"]["hint"] == f"••••{REST_KEY[-4:]}"
 
 
 async def test_upstream_secret_denied_is_upstream_unavailable(

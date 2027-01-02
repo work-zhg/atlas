@@ -6,12 +6,12 @@ import logging
 import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal
 
 from atlas_engine.contracts.spec import ModelSpec
 from atlas_engine.runtime.models import complete
 
-from ..services.model_access import ModelResolver
+from ..services.model_access import ModelResolver, ResolvedModel
 from .candidates import Candidates, SkillCandidate, ToolCandidate, one_line
 from .keywords import KeywordIndex
 
@@ -20,21 +20,32 @@ if TYPE_CHECKING:
     from ..executor.run_models import RunModels
     from ..settings import Settings
 
-__all__ = ["CapabilitySelector", "Choice", "Pick", "model_asker"]
+__all__ = [
+    "ABOUT_CHARS",
+    "SELECT_PURPOSE",
+    "WHOLE_SERVICE_TOOLS",
+    "Ask",
+    "CapabilitySelector",
+    "Choice",
+    "Pick",
+    "ask_found",
+    "model_asker",
+    "picks_of",
+]
 
 logger = logging.getLogger(__name__)
 
-PURPOSE = "capability_select"
+SELECT_PURPOSE = "capability_select"
 MAX_SKILLS = 3
 MAX_TOOLS = 10
 
-_ABOUT_CHARS = 300
+ABOUT_CHARS = 300
 _AGENT_CHARS = 300
 _NEED_CHARS = 2000
 _MAX_OUTPUT_TOKENS = 1024
 _NARROW_OVER = 300
 _NARROW_TO = 50
-_WHOLE_SERVICE_TOOLS = 10
+WHOLE_SERVICE_TOOLS = 10
 _FALLBACK_PICKS = 3
 _JSON = re.compile(r"\{.*\}", re.S)
 
@@ -69,7 +80,7 @@ def picks_of(candidates: Candidates) -> dict[str, Pick]:
     rows: list[Pick] = []
     for server, tools in candidates.by_server().items():
         title = tools[0].title
-        if 1 < len(tools) <= _WHOLE_SERVICE_TOOLS:
+        if 1 < len(tools) <= WHOLE_SERVICE_TOOLS:
             label = f"{title}（整个服务，{len(tools)} 个工具）"
             about = candidates.purposes.get(server) or ""
             rows.append(Pick(label, about, tools=tuple(tools), whole=True))
@@ -107,7 +118,7 @@ class CapabilitySelector:
 
     def _prompt(self, need: str, picks: dict[str, Pick], owned: Sequence[str]) -> str:
         rows = "\n".join(
-            f"{key}｜{one_line(p.label, 120)}｜{one_line(p.about, _ABOUT_CHARS)}"
+            f"{key}｜{one_line(p.label, 120)}｜{one_line(p.about, ABOUT_CHARS)}"
             for key, p in picks.items()
         )
         have = "、".join(one_line(name, 80) for name in owned) or "没有"
@@ -161,26 +172,46 @@ def _narrowed(need: str, candidates: Candidates) -> Candidates:
     )
 
 
+async def ask_found(
+    build_model: ModelBuilder,
+    found: ResolvedModel,
+    prompt: str,
+    *,
+    max_tokens: int = _MAX_OUTPUT_TOKENS,
+) -> str:
+    chat = build_model(
+        ModelSpec(
+            model=found.model,
+            provider=found.provider,  # type: ignore[arg-type]
+            max_output_tokens=max_tokens,
+            params={"thinking": "off"},
+        ),
+        base_url=found.endpoint.base_url,
+        api_key=found.endpoint.api_key,
+        headers=found.endpoint.headers,
+    )
+    return (await complete(chat, prompt)).text
+
+
 def model_asker(
     settings: Settings, build_model: ModelBuilder, own: ModelSpec, models: RunModels
 ) -> Ask:
     async def ask(prompt: str) -> str:
-        found = await ModelResolver(settings).for_purpose(PURPOSE)
+        found = await ModelResolver(settings).for_purpose(SELECT_PURPOSE)
+        if found is not None:
+            return await ask_found(build_model, found, prompt)
         entry = models.entry(own.model)
-        quiet: dict[str, Any] = {"thinking": "off"}
-        if found is None and (entry is None or "thinking" not in entry.param_keys):
-            quiet = {}
-        endpoint = found.endpoint if found is not None else models.endpoint
+        quiet = entry is not None and "thinking" in entry.param_keys
         chat = build_model(
             ModelSpec(
-                model=found.model if found is not None else own.model,
-                provider="anthropic" if found is None else found.provider,  # type: ignore[arg-type]
+                model=own.model,
+                provider="anthropic",
                 max_output_tokens=_MAX_OUTPUT_TOKENS,
-                params=quiet,
+                params={"thinking": "off"} if quiet else {},
             ),
-            base_url=endpoint.base_url,
-            api_key=endpoint.api_key,
-            headers=endpoint.headers,
+            base_url=models.endpoint.base_url,
+            api_key=models.endpoint.api_key,
+            headers=models.endpoint.headers,
         )
         return (await complete(chat, prompt)).text
 

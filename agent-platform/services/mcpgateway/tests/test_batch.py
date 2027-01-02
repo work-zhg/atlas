@@ -21,39 +21,29 @@ from gateway_testkit import (
     ATLAS,
     BOB,
     FakePermissions,
+    add_service,
     agent_key,
     apply_user_key,
     as_user,
     grant,
+    members_of,
 )
 from sqlalchemy import event
 
 TOOLS = ["get_customer", "search_customers"]
 
 
-async def _rest(client: httpx.AsyncClient, base: str, name: str, **kw: Any) -> None:
-    body = {
-        "kind": "rest",
-        "name": name,
-        "visibility": "private",
-        "connection": {"base_url": base},
-        "credential": {"type": "none"},
-        **kw,
-    }
-    r = await client.post("/api/v1/services", json=body, headers=as_user(ADMIN))
-    assert r.status_code == 201, r.text
-    for tool in TOOLS:
-        r = await client.post(
-            f"/api/v1/services/{name}/tools",
-            json={
-                "name": tool,
-                "description": "查",
-                "effect": "read",
-                "mapping": {"method": "GET", "path": "/x", "params": []},
-            },
-            headers=as_user(ADMIN),
-        )
-        assert r.status_code == 201, r.text
+def _by_hand(base: str) -> dict[str, Any]:
+    return {"kind": "rest", "base_url": base}
+
+
+def _tool(name: str) -> dict[str, Any]:
+    mapping = {"method": "GET", "path": "/x", "params": []}
+    return {"name": name, "description": "查", "effect": "read", "mapping": mapping}
+
+
+async def _rest(client: httpx.AsyncClient, base: str, name: str) -> None:
+    await add_service(client, _by_hand(base), name=name, tools=[_tool(x) for x in TOOLS])
 
 
 class Count:
@@ -89,96 +79,88 @@ async def _cost(client: httpx.AsyncClient, perms: FakePermissions, *reqs: Any) -
 async def test_cost_does_not_grow_with_rows(
     client: httpx.AsyncClient, perms: FakePermissions, upstream_base: str
 ) -> None:
-    mine = await apply_user_key(client, ALICE)
-    key = (await agent_key(client, "a0"))["key_uid"]
+    await agent_key(client, "a0")
 
-    async def grow(names: list[str], agents: list[str]) -> None:
+    async def grow(names: list[str], agents: list[str], people: list[str]) -> None:
         for name in names:
             await _rest(client, upstream_base, name)
-            assert (await grant(client, name, mine["id"], "tools", TOOLS)).status_code == 200
+            assert (await grant(client, name, ALICE, TOOLS)).status_code == 200
         for code in agents:
-            k = (await agent_key(client, code))["key_uid"]
-            assert (await grant(client, names[0], k, "tools", TOOLS)).status_code == 200
+            await agent_key(client, code)
+            assert (await grant(client, "one", code, TOOLS)).status_code == 200
+        for uid in people:
+            perms.accounts[uid] = {**perms.accounts[BOB], "id": uid}
+            assert (await grant(client, "one", uid, TOOLS)).status_code == 200
+            await apply_user_key(client, uid)
 
-    def requests(services: list[str]) -> list[Any]:
-        scopes = {"grants": [{"service": s, "scope": "tools", "tools": TOOLS} for s in services]}
-        none = {"grants": [{"service": s, "scope": "none", "tools": []} for s in services]}
+    def requests(members: list[str]) -> list[Any]:
+        given = [{"kind": "agent", "id": m, "tools": TOOLS} for m in members]
         client_key = "/internal/client-keys?client_type=Agent&client_code=a0"
+        scope = "/api/v1/services/one/scope"
         return [
             ("GET", "/api/v1/keys?limit=100", as_user(ADMIN), None),
             ("GET", "/api/v1/services", as_user(ALICE), None),
-            ("GET", "/api/v1/services/one/grants", as_user(ADMIN), None),
-            ("PUT", f"/api/v1/keys/{key}/grants", as_user(ADMIN), scopes),
-            ("PUT", f"/api/v1/keys/{key}/grants", as_user(ADMIN), none),
+            ("GET", "/api/v1/services", as_user(ADMIN), None),
+            ("GET", scope, as_user(ADMIN), None),
+            ("PUT", f"{scope}/members", as_user(ADMIN), {"members": given}),
             ("GET", "/internal/metadata", ATLAS, None),
             ("GET", client_key, ATLAS, None),
         ]
 
-    await grow(["one"], ["a1"])
-    before = await _cost(client, perms, *requests(["one"]))
-    names = ["two", "three", "four"]
-    await grow(names, ["b1", "b2", "b3"])
-    after = await _cost(client, perms, *requests(["one", *names]))
+    await grow(["one"], ["a1"], [ADMIN])
+    before = await _cost(client, perms, *requests(["a1"]))
+    names, agents = ["two", "three", "four"], ["b1", "b2", "b3"]
+    people = [f"00000000-0000-7000-8000-0000000001{i:02d}" for i in range(3)]
+    await grow(names, agents, people)
+    after = await _cost(client, perms, *requests(["a1", *agents]))
     assert [c[1:] for c in after] == [c[1:] for c in before], list(zip(before, after, strict=True))
-    listed = (await client.get("/api/v1/keys?limit=100", headers=as_user(ADMIN))).json()
-    by_id = {k["id"]: {g["service"] for g in k["grants"]} for k in listed["data"]}
-    assert by_id[mine["id"]] == {"one", *names} and by_id[key] == set()
+    listed = (await client.get("/api/v1/services", headers=as_user(ALICE))).json()
+    assert {s["name"]: s["my"]["tools"] for s in listed} == dict.fromkeys(["one", *names], TOOLS)
 
 
-async def test_keys_are_paged_searched_and_mine_first(client: httpx.AsyncClient) -> None:
+async def test_keys_are_paged_searched_and_mine_first(
+    client: httpx.AsyncClient, perms: FakePermissions
+) -> None:
     await apply_user_key(client, ADMIN)
-    await apply_user_key(client, BOB)
+    await agent_key(client, "c0")
     for i in range(5):
-        await agent_key(client, f"c{i}", name=f"客服 {i}" if i % 2 else f"100% {i}")
+        uid = f"00000000-0000-7000-8000-0000000002{i:02d}"
+        name = f"客服 {i}" if i % 2 else f"100% {i}"
+        perms.accounts[uid] = {**perms.accounts[BOB], "id": uid, "name": name}
+        await apply_user_key(client, uid)
 
     async def names(query: str) -> tuple[list[str], int]:
         r = (await client.get(f"/api/v1/keys?{query}", headers=as_user(ADMIN))).json()
         return [k["name"] for k in r["data"]], r["total"]
 
-    assert await names("limit=3") == (["管理员", "100% 4", "客服 3"], 7)
-    assert await names("limit=3&offset=3") == (["100% 2", "客服 1", "100% 0"], 7)
-    assert await names("limit=3&offset=6") == (["bob"], 7)
-    assert await names("key_type=client&q=客服") == (["客服 3", "客服 1"], 2)
+    assert await names("limit=3") == (["管理员", "100% 4", "客服 3"], 6)
+    assert await names("limit=3&offset=3") == (["100% 2", "客服 1", "100% 0"], 6)
+    assert await names("q=客服") == (["客服 3", "客服 1"], 2)
     assert (await names("q=100%25"))[1] == 3
     assert await names("status=blocked") == ([], 0)
     assert (await client.get("/api/v1/keys?limit=500", headers=as_user(ADMIN))).status_code == 422
 
-    options = await client.get(
-        "/api/v1/key-options?key_type=client&client_code=c0&client_code=zz", headers=as_user(ADMIN)
-    )
-    assert [k["client_code"] for k in options.json()] == ["c0"]
-    assert (
-        len((await client.get("/api/v1/key-options?limit=2", headers=as_user(ADMIN))).json()) == 2
-    )
 
-
-async def test_scopes_of_several_services_change_together(
+async def test_several_members_change_together(
     client: httpx.AsyncClient, upstream_base: str
 ) -> None:
-    for name in ("one", "two"):
-        await _rest(client, upstream_base, name)
-    key = await apply_user_key(client, ALICE)
+    await _rest(client, upstream_base, "one")
+    await agent_key(client, "agt_1")
 
-    async def put(*grants: tuple[str, str, list[str]]) -> httpx.Response:
-        body = {"grants": [{"service": s, "scope": k, "tools": t} for s, k, t in grants]}
-        return await client.put(
-            f"/api/v1/keys/{key['id']}/grants", json=body, headers=as_user(ADMIN)
-        )
+    async def put(*members: tuple[str, str, list[str] | None]) -> httpx.Response:
+        body = {"members": [{"kind": k, "id": i, "tools": tools} for k, i, tools in members]}
+        url = "/api/v1/services/one/scope/members"
+        return await client.put(url, json=body, headers=as_user(ADMIN))
 
-    r = await put(("one", "all", []), ("two", "tools", TOOLS))
-    assert [(s["service"], s["scope"]) for s in r.json()] == [("one", "all"), ("two", "tools")]
-    r = await put(("one", "tools", TOOLS[:1]), ("two", "tools", TOOLS[1:]))
-    assert [(s["service"], s["tools"]) for s in r.json()] == [
-        ("one", TOOLS[:1]),
-        ("two", TOOLS[1:]),
-    ]
-    before = r.json()
-    r = await put(("one", "none", []), ("two", "tools", ["nope"]))
+    await put(("agent", "agt_1", None), ("person", ALICE, TOOLS))
+    assert await members_of(client, "one") == {"agt_1": None, ALICE: TOOLS}
+    await put(("agent", "agt_1", TOOLS[:1]), ("person", BOB, None))
+    now = {"agt_1": TOOLS[:1], ALICE: TOOLS, BOB: None}
+    assert await members_of(client, "one") == now
+
+    r = await put(("agent", "agt_1", None), ("person", ALICE, ["nope"]))
     assert r.status_code == 400
-    now = await client.get(f"/api/v1/keys/{key['id']}/grants", headers=as_user(ALICE))
-    assert now.json() == before
-    assert (await put(("one", "all", []), ("one", "none", []))).status_code == 400
-    assert (await put(("nope", "all", []))).status_code == 404
+    assert await members_of(client, "one") == now, "一个不对，都不改"
 
 
 class _Center:

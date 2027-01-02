@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dynamic View</title>
+<title>动态图：MCP 网关 - 接入一个服务</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -35,19 +35,19 @@
 -->
 <script type="application/json" id="c4-model">
 {
-  "title": "动态图：MCP 网关 - 登记一个服务",
-  "description": "参与者按组件图拆。MCP 管理员登记一个 MCP 代理（示例 jira）：先预览，再登记；登记人成为所有者。REST、gRPC 转换多一步挑选工具，运维命令行按文件登记走同一个 register",
+  "title": "动态图：MCP 网关 - 接入一个服务",
+  "description": "三步：连接服务、检查工具、设置可用范围；启用以前谁都用不到",
   "boundaries": [
     {
-      "id": "gwsys",
+      "id": "gw",
       "name": "MCP 网关",
       "type": "Software System"
     },
     {
-      "id": "srvB",
+      "id": "gwB",
       "name": "网关服务",
-      "type": "Container: Python / FastAPI + MCP SDK",
-      "in": "gwsys"
+      "type": "Container: Python / FastAPI",
+      "in": "gw"
     }
   ],
   "participants": [
@@ -56,35 +56,35 @@
       "kind": "person",
       "name": "MCP 管理员",
       "tag": "MCP 管理员",
-      "color": "#1a849c"
+      "color": "#297e06"
     },
     {
       "id": "mgmt",
       "kind": "component",
       "name": "管理接口",
       "technology": "FastAPI Router",
-      "in": "srvB"
+      "in": "gwB"
     },
     {
-      "id": "access",
+      "id": "on",
+      "kind": "component",
+      "name": "接入服务",
+      "technology": "SQLAlchemy 异步",
+      "in": "gwB"
+    },
+    {
+      "id": "up",
+      "kind": "component",
+      "name": "上游接入",
+      "technology": "fastmcp / httpx / grpcio",
+      "in": "gwB"
+    },
+    {
+      "id": "authz",
       "kind": "component",
       "name": "授权",
       "technology": "httpx",
-      "in": "srvB"
-    },
-    {
-      "id": "catalog",
-      "kind": "component",
-      "name": "服务目录",
-      "technology": "SQLAlchemy 异步",
-      "in": "srvB"
-    },
-    {
-      "id": "upstream",
-      "kind": "component",
-      "name": "上游接入",
-      "technology": "httpx + FastMCP 客户端 + grpcio",
-      "in": "srvB"
+      "in": "gwB"
     },
     {
       "id": "db",
@@ -92,159 +92,138 @@
       "name": "网关库",
       "technology": "PostgreSQL 16",
       "shape": "database",
-      "in": "gwsys"
+      "in": "gw"
     },
     {
-      "id": "usercenter",
+      "id": "biz",
+      "kind": "system",
+      "name": "上游服务",
+      "color": "#ed8609"
+    },
+    {
+      "id": "uc",
       "kind": "system",
       "name": "用户中心",
       "color": "#bf101d"
-    },
-    {
-      "id": "upstream_sys",
-      "kind": "system",
-      "name": "上游服务",
-      "color": "#5b6770"
     }
   ],
   "messages": [
     {
       "from": "admin",
       "to": "mgmt",
-      "description": "预览：POST /api/v1/discover",
-      "technology": "JSON/HTTPS（经 nginx，校验登录后写 X-Uid）",
+      "description": "POST /api/v1/services（只有地址）",
+      "technology": "JSON/HTTPS",
       "details": {
-        "note": "填类型、连接和上游凭据，先看能转换成哪些工具。"
+        "example": "{\"kind\": \"mcp\", \"address\": \"https://crm.example.com/mcp\"}"
       }
     },
     {
       "from": "mgmt",
-      "to": "access",
-      "description": "operator(uid, auth_uid, 租户)：有没有 mcp:manage"
+      "to": "on",
+      "description": "start(where, credential, actor)"
     },
     {
-      "from": "access",
-      "to": "usercenter",
-      "description": "授权快照",
-      "technology": "JSON/HTTP（GET /open/v1/users/{auth_uid}/authz）",
+      "from": "on",
+      "to": "up",
+      "description": "先按 streamable 问，不认再按 SSE"
+    },
+    {
+      "from": "up",
+      "to": "biz",
+      "description": "initialize、tools/list",
+      "technology": "MCP/HTTPS",
       "details": {
-        "note": "按（人, 租户）缓存 30 秒；人不在请求头写的租户里、账号停用 → 401，没有 mcp:manage → 403。"
+        "note": "域名找不到、内网没放行、不是 MCP、连不上，各给一个原因和怎么办。"
       }
     },
     {
-      "from": "mgmt",
-      "to": "catalog",
-      "description": "discover(类型, 连接, 凭据)"
-    },
-    {
-      "from": "catalog",
-      "to": "upstream",
-      "description": "discover(spec)",
-      "details": {
-        "note": "先校验服务名、连接和凭据（这种服务能不能用这种凭据）。"
-      }
-    },
-    {
-      "from": "upstream",
-      "to": "upstream_sys",
-      "description": "initialize → tools/list",
-      "technology": "MCP/HTTP（Streamable HTTP，legacy 握手，带上游凭据）",
-      "details": {
-        "note": "分页最多 100 页，15 秒内拉完；REST 是取 OpenAPI，gRPC 是服务端反射。"
-      }
-    },
-    {
-      "from": "upstream",
-      "to": "catalog",
-      "description": "Discovered：上游的全部工具"
-    },
-    {
-      "from": "catalog",
-      "to": "mgmt",
-      "description": "预览，不写库",
-      "details": {
-        "note": "每个工具带不合规的原因（工具名不符合模型侧规则、参数定义不是对象）。"
-      }
+      "from": "biz",
+      "to": "up",
+      "description": "401，WWW-Authenticate: Bearer",
+      "technology": "HTTPS"
     },
     {
       "from": "mgmt",
       "to": "admin",
-      "description": "能转换成哪些工具",
-      "technology": "JSON/HTTPS"
+      "description": "400 CONNECT_FAILED：需要凭据，认证方式已经选好",
+      "technology": "JSON/HTTPS",
+      "details": {
+        "note": "什么都没有存。",
+        "example": "{\"problem\": \"login_required\", \"hint\": \"…\", \"auth\": {\"type\": \"bearer\"}}"
+      }
     },
     {
       "from": "admin",
       "to": "mgmt",
-      "description": "登记：POST /api/v1/services",
-      "technology": "JSON/HTTPS（经 nginx，校验登录后写 X-Uid）",
+      "description": "POST /api/v1/services：地址加凭据",
+      "technology": "JSON/HTTPS",
       "details": {
-        "example": "{\"kind\": \"mcp\", \"name\": \"jira\", \"display_name\": \"Jira\", \"visibility\": \"private\",\n \"connection\": {\"url\": \"http://jira-mcp.internal/mcp\", \"transport\": \"streamable\"},\n \"credential\": {\"type\": \"bearer\", \"secret\": \"…\"}, \"pass_identity\": true}"
+        "note": "再识别一次，连得上才存。凭据用 KMS 加密。"
       }
     },
     {
-      "from": "mgmt",
-      "to": "catalog",
-      "description": "register(draft, selected, actor = X-Uid)",
-      "details": {
-        "note": "服务名在租户内不能和已有的重复，停用的也算：服务名是工具名前缀和用户中心里的数据标识。"
-      }
-    },
-    {
-      "from": "catalog",
-      "to": "upstream",
-      "description": "discover(spec)：以登记时拉到的为准"
-    },
-    {
-      "from": "upstream",
-      "to": "upstream_sys",
-      "description": "initialize → tools/list",
-      "technology": "MCP/HTTP"
-    },
-    {
-      "from": "catalog",
+      "from": "on",
       "to": "db",
-      "description": "写 mcp_service、mcp_tool（未提交）",
+      "description": "建草稿：名称、标识、全部工具，会删除数据的不启用",
       "technology": "SQL/TCP",
       "details": {
-        "note": "MCP 代理的工具全部登记，记下 fetched_at 和 content_hash；REST、gRPC 只登记管理员挑的。"
-      }
-    },
-    {
-      "from": "catalog",
-      "to": "access",
-      "description": "service_registered(jira, owner = 登记人)",
-      "details": {
-        "note": "CatalogEvents，同一个事务里同步分发。"
-      }
-    },
-    {
-      "from": "access",
-      "to": "usercenter",
-      "description": "登记 McpServer / jira，登记人为 OWNER",
-      "technology": "JSON/HTTP（POST /open/v1/data-permissions/batch）",
-      "details": {
-        "note": "用户中心里已有没人管的同名对象（旧版本或上次登记到一半留下的）→ 先删掉再登记：网关库是服务存在与否的事实源。失败就整个登记回滚，不会出现没人能管的服务。"
-      }
-    },
-    {
-      "from": "access",
-      "to": "db",
-      "description": "记下登记过的 McpServer",
-      "technology": "SQL/TCP"
-    },
-    {
-      "from": "catalog",
-      "to": "db",
-      "description": "记审计 service.create，提交",
-      "technology": "SQL/TCP",
-      "details": {
-        "note": "响应前提交：管理员马上刷新列表也能看到。"
+        "note": "标识从地址里取，被占用就加序号；两个人同时接入同一个地址，各得一份草稿。"
       }
     },
     {
       "from": "mgmt",
       "to": "admin",
-      "description": "201 服务详情（含工具）",
+      "description": "201 草稿和工具",
+      "technology": "JSON/HTTPS",
+      "details": {
+        "note": "页面进入第 2 步，同时请 Agent 服务测试描述。中途离开，其他 MCP 管理员能接着做。"
+      }
+    },
+    {
+      "from": "admin",
+      "to": "mgmt",
+      "description": "开关工具、试用、改名称和标识",
+      "technology": "JSON/HTTPS",
+      "details": {
+        "note": "试用不要 Key，没启用的工具也能试，记审计。"
+      }
+    },
+    {
+      "from": "admin",
+      "to": "mgmt",
+      "description": "PUT …/scope · …/scope/members：设置可用范围",
+      "technology": "JSON/HTTPS",
+      "details": {
+        "note": "还是草稿，先记在草稿上。"
+      }
+    },
+    {
+      "from": "admin",
+      "to": "mgmt",
+      "description": "POST …/enable",
+      "technology": "JSON/HTTPS"
+    },
+    {
+      "from": "on",
+      "to": "authz",
+      "description": "登记服务、按草稿上的范围授权"
+    },
+    {
+      "from": "authz",
+      "to": "uc",
+      "description": "登记 McpServer，接入的人成为负责人",
+      "technology": "JSON/HTTP（开放接口）"
+    },
+    {
+      "from": "on",
+      "to": "db",
+      "description": "范围写到各自的 Key 上，状态改成已启用，记审计",
+      "technology": "SQL/TCP"
+    },
+    {
+      "from": "mgmt",
+      "to": "admin",
+      "description": "200 已启用，马上能用",
       "technology": "JSON/HTTPS"
     }
   ]

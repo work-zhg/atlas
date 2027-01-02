@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dynamic View</title>
+<title>动态图：MCP 网关 - 调用一个工具</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -243,7 +243,7 @@
     {
       "from": "invoke",
       "to": "catalog",
-      "description": "callable_tools(serpapi)",
+      "description": "find_tool(serpapi, google_search)：可用？",
       "details": {
         "note": "可用 = 启用、没被删除、没有不合规的原因。"
       }
@@ -261,7 +261,7 @@
       "to": "upstream",
       "description": "call(spec, binding, arguments, identity)",
       "details": {
-        "note": "spec、binding 由服务目录从服务和工具转出；serpapi 关了「传递调用者身份」，identity 为空，不把内部 uid 发给第三方。"
+        "note": "spec、binding 由服务目录从服务和工具转出；serpapi 没有打开「传递使用者身份」（默认不打开），identity 为空，不把内部 uid 发给第三方。"
       }
     },
     {
@@ -301,7 +301,7 @@
       "description": "200 JSON",
       "technology": "HTTPS",
       "details": {
-        "note": "只取 $.organic_results，超过 32 KB 截断。非 2xx 也作为工具结果返回（isError = true，带状态码和摘要）；连不上 → upstream_unavailable，forwarded = false。"
+        "note": "只取 $.organic_results，超过 32 KB 截断。非 2xx 也作为工具结果返回（isError = true，带状态码和摘要）；连不上 → upstream_unavailable，forwarded = false，并记一次连接失败；调通了就清掉。"
       }
     },
     {

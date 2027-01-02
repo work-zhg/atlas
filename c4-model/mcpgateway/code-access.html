@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：MCP 网关 - 网关服务 - 授权</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：MCP 网关 - 网关服务 - 授权",
-  "description": "一把 Key 能用什么、绑定的人还有没有效、谁能给 Key 授权、服务的负责人；领域总览见 code-domains.html",
+  "description": "一个服务谁能用、一把 Key 能用什么、绑定的人还有没有效、服务的负责人；领域总览见 code-domains.html",
   "component": "授权",
   "package": "atlas_mcpgateway.access",
-  "overview": "一把 Key 能用哪些服务、哪些工具，记在网关自己的库里，判断时只看这把 Key，不看它绑定的人有什么权限。一把 Key 在一个服务上只有三种情况：全部工具（含以后新增的）、若干个工具、没有授权。公开服务不用授权。\n\n人的事归用户中心，这里是网关唯一问它的地方：绑定的人还有没有效，操作的人能不能管理网关（操作码 mcp:manage），谁是服务的负责人（数据编码 McpServer 上的 Owner）。给 Key 授权不经过用户中心，所以操作的人是不是负责人由网关自己查：只有 mcp:manage、不是负责人，也没有「全部 MCP 服务 · 所有者」的，不能授权。\n\n以前每把 Key 在用户中心有一个数字员工（替身），范围授给它。这些旧数据怎么判断、怎么搬、怎么清，见 code-access-move.html。",
+  "overview": "授权回答两个方向的问题。页面上问「这个服务谁能用」：全企业，或者指定的智能体和成员，各能用全部还是哪几个工具，这叫可用范围，也是唯一能授权的地方。调用时问「这把 Key 能用什么」：范围记在网关自己的库里，判断时只看这把 Key，不看它绑定的人有什么权限。一位成员、一个智能体各只有一把 Key，所以给谁授权就是写在谁的 Key 上；还没有 Key 的成员，先给他留一把没有原文的。\n\n人的事归用户中心，这里是网关唯一问它的地方：绑定的人还有没有效，操作的人能不能管理网关（操作码 mcp:manage），谁是服务的负责人（数据编码 McpServer 上的 Owner）。改可用范围不经过用户中心，所以操作的人是不是负责人由网关自己查：只有 mcp:manage、不是负责人，也没有「全部 MCP 服务 · 所有者」的，改不了已启用的服务。\n\n以前每把 Key 在用户中心有一个数字员工（替身），范围授给它。这些旧数据怎么判断、怎么搬、怎么清，见 code-access-move.html。",
   "elements": [
     {
       "id": "auth",
@@ -42,9 +42,9 @@
       "stereotype": "应用服务",
       "at": [
         1.7,
-        0.35
+        2.35
       ],
-      "responsibility": "授权的唯一入口，回答四件事：一批 Key 各能用什么；一个人能不能管理网关、能给哪些服务授权；给 Key 改范围；增删负责人。改范围时先占住这把 Key，没搬的先搬完再改。",
+      "responsibility": "范围怎么落到 Key 上，人的事怎么问：一批 Key 各能用什么；一批服务各有谁能用、负责人是谁；一个人能不能管理网关、能改哪些服务；增删负责人。改范围时先占住这些 Key，没搬的先搬完再改。",
       "methods": [
         [
           "+",
@@ -52,29 +52,34 @@
         ],
         [
           "+",
+          "on(services) -> dict[服务, Access(owners, keys)]"
+        ],
+        [
+          "+",
+          "set_members(svc, wanted, *, operator)"
+        ],
+        [
+          "+",
+          "remove_members(svc, keys, *, operator)"
+        ],
+        [
+          "+",
           "operator(uid, auth_uid, tenant) · with_ownership(op)"
         ],
         [
           "+",
-          "require_assign(op, *services) · require_viewer · require_grantor"
+          "require_assign(op, *services) · require_viewer"
         ],
         [
           "+",
-          "set_scopes(key, changes, *, operator)"
+          "add_owner · remove_owner(svc, user, *, operator)"
         ],
         [
           "+",
-          "grants_of(service) -> ServerGrants(owners, [KeyScope])"
-        ],
-        [
-          "+",
-          "add_owner · remove_owner(service, user, *, operator)"
-        ],
-        [
-          "+",
-          "person · search_people"
+          "person · people · search_people · forget_key"
         ]
-      ]
+      ],
+      "source": "access/authorization.py"
     },
     {
       "id": "access",
@@ -83,7 +88,7 @@
       "stereotype": "值对象",
       "at": [
         -0.6,
-        3.6
+        4.6
       ],
       "responsibility": "一把 Key 能用哪些服务的全部工具（含以后新增的）、哪些服务的若干个工具。工具按服务分组。",
       "attributes": [
@@ -105,32 +110,8 @@
           "+",
           "touches(service) -> bool"
         ]
-      ]
-    },
-    {
-      "id": "scope",
-      "kind": "class",
-      "name": "GrantScope",
-      "stereotype": "值对象",
-      "at": [
-        -0.6,
-        0.35
       ],
-      "responsibility": "一把 Key 在一个服务上只有一种范围：全部工具，或者若干个工具，或者没有。公开服务不需要授权。",
-      "attributes": [
-        [
-          "+",
-          "all"
-        ],
-        [
-          "+",
-          "tools(names)"
-        ],
-        [
-          "+",
-          "none"
-        ]
-      ]
+      "source": "access/key_access.py"
     },
     {
       "id": "operator",
@@ -139,9 +120,9 @@
       "stereotype": "值对象",
       "at": [
         -0.6,
-        1.75
+        3.1
       ],
-      "responsibility": "管理端的操作人：X-Uid 谁在用，X-Auth-Uid 按谁判；授权快照里的人必须在请求头写的租户里。操作码 mcp:manage 管能不能登记服务、管全部 Key；能给哪个服务授权只看是不是它的负责人（或有「全部 MCP 服务 · 所有者」），有 mcp:manage 也不例外。",
+      "responsibility": "管理端的操作人：X-Uid 谁在用，X-Auth-Uid 按谁判；授权快照里的人必须在请求头写的租户里。操作码 mcp:manage 管能不能接入服务、管全部 Key；能改哪个已启用服务的可用范围，只看是不是它的负责人（或有「全部 MCP 服务 · 所有者」），有 mcp:manage 也不例外。",
       "attributes": [
         [
           "+",
@@ -165,7 +146,8 @@
           "+",
           "grants_anything -> bool"
         ]
-      ]
+      ],
+      "source": "access/authorization.py"
     },
     {
       "id": "handler",
@@ -173,16 +155,21 @@
       "name": "CatalogEventHandler",
       "stereotype": "领域服务",
       "at": [
-        3.75,
-        2.2
+        3.1,
+        4.25
       ],
-      "responsibility": "接住目录事件：登记服务时在用户中心登记 McpServer、登记人成为负责人（已有没人管的同名对象就清掉重来）；改显示名同步改名；工具删除时从所有 Key 的范围里去掉它，同名的工具以后再出现要重新授权。",
+      "responsibility": "接住目录事件：启用一个新服务时在用户中心登记 McpServer、接入的人成为负责人（已有没人管的同名对象就清掉重来）；改显示名同步改名；管理员删除工具时从所有 Key 的范围里去掉它，同名的工具以后再出现要重新授权。",
       "methods": [
         [
           "+",
-          "service_registered · service_renamed · tools_removed"
+          "service_registered · service_renamed"
+        ],
+        [
+          "+",
+          "tools_deleted"
         ]
-      ]
+      ],
+      "source": "access/handler.py"
     },
     {
       "id": "uc",
@@ -190,8 +177,8 @@
       "name": "UserCenterGateway",
       "stereotype": "防腐层",
       "at": [
-        3.75,
-        4.05
+        4.6,
+        4.25
       ],
       "responsibility": "用户中心开放接口的唯一客户端：负责人（McpServer 的授权）、用户（查、批量查、选人）、授权快照；为了搬旧数据，还能读出、注销网关以前建的替身。带上本次请求的身份请求头，X-Caller-App 写 mcp-gateway。错误映射只有一份：不可达和 5xx → 503，不放行。",
       "methods": [
@@ -215,23 +202,28 @@
           "+",
           "stand_ins · stand_in_grants · retire_stand_in"
         ]
-      ]
+      ],
+      "source": "access/usercenter.py"
     },
     {
       "id": "routes",
       "kind": "class",
-      "name": "管理接口 · 内部接口",
+      "name": "管理接口 · 内部接口 · Onboarding",
       "external": true,
-      "source": "入口组件",
+      "source": "入口组件、接入服务领域",
       "methods": [
         [
           "+",
-          "操作人、授权、负责人；Key 能用什么"
+          "看、改可用范围；启用时授权"
+        ],
+        [
+          "+",
+          "操作人、负责人；Key 能用什么"
         ]
       ],
       "at": [
-        0.0,
-        -1.05
+        0.4,
+        -1.15
       ]
     },
     {
@@ -247,8 +239,8 @@
         ]
       ],
       "at": [
-        1.75,
-        -1.05
+        4.9,
+        -1.15
       ]
     },
     {
@@ -260,12 +252,16 @@
       "methods": [
         [
           "+",
-          "申请时查申请人；删除时一起删范围"
+          "of_agents · reserve：给谁授权就取谁的 Key"
+        ],
+        [
+          "+",
+          "申请时查人；删除时一起删范围"
         ]
       ],
       "at": [
-        3.45,
-        -1.05
+        3.4,
+        -1.15
       ]
     },
     {
@@ -281,29 +277,29 @@
         ],
         [
           "+",
-          "tools_removed"
+          "tools_deleted"
         ]
       ],
       "at": [
-        5.55,
-        2.2
+        3.1,
+        6.1
       ]
     },
     {
       "id": "catalog",
       "kind": "class",
-      "name": "ServiceCatalog",
+      "name": "ServiceRepository",
       "external": true,
       "source": "服务目录领域",
       "methods": [
         [
           "+",
-          "get · tools(service)"
+          "tools(svc) · lock_many(services)"
         ]
       ],
       "at": [
-        5.3,
-        0.35
+        -2.6,
+        2.2
       ]
     },
     {
@@ -319,8 +315,8 @@
         ]
       ],
       "at": [
-        5.3,
-        1.15
+        -2.6,
+        1.2
       ]
     },
     {
@@ -329,14 +325,14 @@
       "name": "KeyScopes",
       "stereotype": "仓储",
       "at": [
-        1.75,
-        2.35
+        0.9,
+        4.25
       ],
       "responsibility": "读写 mcp_key_scope：每把 Key 在每个服务上的范围。每次调用现查，不缓存，所以授权、收回对下一次调用就生效。",
       "methods": [
         [
           "+",
-          "lock(key) -> ApiKey  # 改范围前先占住这把 Key"
+          "lock(keys) -> list[ApiKey]  # 改范围前先占住"
         ],
         [
           "+",
@@ -344,11 +340,11 @@
         ],
         [
           "+",
-          "on_service(service) -> list[KeyScope]"
+          "on(services) -> dict[UUID, list[KeyScope]]"
         ],
         [
           "+",
-          "put(key, changes)"
+          "put(key, held) · put_on(service, held)"
         ],
         [
           "+",
@@ -363,8 +359,8 @@
       "name": "HolderCheck",
       "stereotype": "领域服务",
       "at": [
-        1.75,
-        4.05
+        4.6,
+        2.35
       ],
       "responsibility": "Key 绑定的人（或数字员工）现在还有没有效：账号没停用、企业没停用、企业能用 MCP 网关。只问有没有效，不看他有什么权限。只记「有效」30 秒，不记「无效」：停用最多晚 30 秒生效，重新启用马上恢复。问不到时说「暂时确认不了」，不说没有权限。",
       "methods": [
@@ -378,28 +374,107 @@
         ]
       ],
       "source": "access/holder.py"
+    },
+    {
+      "id": "sscope",
+      "kind": "class",
+      "name": "ServiceScopes",
+      "at": [
+        1.7,
+        0.35
+      ],
+      "stereotype": "应用服务",
+      "source": "access/service_scope.py",
+      "responsibility": "可用范围的唯一入口，也是唯一的授权入口。草稿的范围记在草稿上，只有 MCP 管理员能改；启用时一次写到 Key 上。已启用的只有负责人能改。一次只加、只去掉提交的这几个，两位管理员各加各的互不影响；切成全企业时原来添加的保留。",
+      "methods": [
+        [
+          "+",
+          "read(svc) · every(services, granted)"
+        ],
+        [
+          "+",
+          "set_everyone(svc, everyone, *, operator)"
+        ],
+        [
+          "+",
+          "put(svc, members, *, operator)"
+        ],
+        [
+          "+",
+          "remove(svc, kind, member, *, operator)"
+        ],
+        [
+          "+",
+          "adopt(svc, scope, *, operator)"
+        ]
+      ]
+    },
+    {
+      "id": "sval",
+      "kind": "class",
+      "name": "ServiceScope · Member",
+      "at": [
+        -0.6,
+        0.35
+      ],
+      "stereotype": "值对象",
+      "source": "access/service_scope.py",
+      "responsibility": "一个服务的可用范围：是不是全企业，加上指定的智能体和成员；每个能用全部工具，或者哪几个。",
+      "attributes": [
+        [
+          "+",
+          "everyone · members"
+        ],
+        [
+          "+",
+          "kind: agent | person · id · name"
+        ],
+        [
+          "+",
+          "tools: 全部 | 若干个"
+        ]
+      ],
+      "methods": [
+        [
+          "+",
+          "having(members) · without(kind, member)"
+        ]
+      ]
     }
   ],
   "relationships": [
     {
       "from": "routes",
-      "to": "auth",
-      "description": "管理端、内部接口"
+      "to": "sscope",
+      "description": "看、改可用范围"
+    },
+    {
+      "from": "invoke",
+      "to": "holder",
+      "description": "有没有效"
     },
     {
       "from": "invoke",
       "to": "auth",
-      "description": "accesses"
+      "description": "accesses",
+      "labelAt": 0.25
     },
     {
-      "from": "keys",
+      "from": "sscope",
+      "to": "sval",
+      "description": "creates"
+    },
+    {
+      "from": "sscope",
       "to": "auth",
-      "description": "查申请人、删范围"
+      "type": "association",
+      "description": "落到 Key 上、负责人"
     },
     {
-      "from": "auth",
-      "to": "scope",
-      "description": "set_scopes"
+      "from": "sscope",
+      "to": "keys",
+      "description": "取成员、智能体的 Key",
+      "labelAt": 0.75
     },
     {
       "from": "auth",
@@ -409,8 +484,8 @@
     {
       "from": "auth",
       "to": "scopes",
-      "description": "读写范围",
-      "type": "association"
+      "type": "association",
+      "description": "读写范围"
     },
     {
       "from": "scopes",
@@ -420,25 +495,26 @@
     {
       "from": "auth",
       "to": "uc",
-      "description": "负责人、用户、快照",
       "type": "association",
-      "labelAt": 0.7
+      "description": "负责人、用户、快照"
     },
     {
       "from": "holder",
       "to": "uc",
-      "description": "授权快照",
-      "type": "association"
-    },
-    {
-      "from": "auth",
-      "to": "catalog",
-      "description": "校验工具名"
+      "type": "association",
+      "description": "授权快照"
     },
     {
       "from": "auth",
       "to": "audit",
-      "description": "记管理动作"
+      "description": "记管理动作",
+      "labelAt": 0.3
+    },
+    {
+      "from": "auth",
+      "to": "catalog",
+      "description": "占住服务行",
+      "labelAt": 0.7
     },
     {
       "from": "handler",
@@ -449,14 +525,27 @@
       "from": "handler",
       "to": "uc",
       "description": "登记、改名"
-    },
-    {
-      "from": "handler",
-      "to": "scopes",
-      "description": "去掉删了的工具"
     }
   ],
   "capabilities": [
+    {
+      "name": "看可用范围",
+      "entry": "ServiceScopes.read · every",
+      "callers": "管理接口（管理员、负责人）",
+      "description": "全企业还是指定的；每个智能体、每位成员能用全部还是哪几个工具。一页的服务一次取完"
+    },
+    {
+      "name": "改可用范围",
+      "entry": "set_everyone · put · remove",
+      "callers": "管理接口（负责人；草稿是 MCP 管理员）",
+      "description": "占住 Key 和服务两行，校验工具名，写范围、记审计；提交以后马上生效。还没有 Key 的成员也能添加；智能体没有 Key 的，由 MCP 管理员补上"
+    },
+    {
+      "name": "启用时授权",
+      "entry": "adopt(svc, scope, *, operator)",
+      "callers": "接入服务",
+      "description": "把草稿上的范围一次写到各自的 Key 上"
+    },
     {
       "name": "一把 Key 能用什么",
       "entry": "accesses(keys)",
@@ -476,14 +565,8 @@
       "description": "授权快照里的操作码（按人和租户缓存）；人不在请求头写的租户里、账号停用 → 401，没有权限 → 403；是哪些服务的负责人按需再问，不缓存"
     },
     {
-      "name": "给 Key 授权",
-      "entry": "set_scopes(key, changes, *, operator)",
-      "callers": "管理接口",
-      "description": "只有服务的负责人；占住 Key 和服务两行，校验工具名，整组替换这把 Key 在这些服务上的范围，记审计；提交以后马上生效"
-    },
-    {
       "name": "负责人",
-      "entry": "add_owner · remove_owner · grants_of",
+      "entry": "add_owner · remove_owner · on",
       "callers": "管理接口",
       "description": "负责人必须是人，记在用户中心的 McpServer 上；最后一个不能移除"
     },
@@ -491,7 +574,7 @@
       "name": "跟随目录",
       "entry": "CatalogEvents（实现）",
       "callers": "服务目录（同一个事务里同步分发）",
-      "description": "登记 McpServer（失败则整个登记回滚）、改名、从范围里去掉删了的工具"
+      "description": "登记 McpServer（失败则整个启用回滚）、改名、从范围里去掉删了的工具"
     }
   ],
   "decisions": [
@@ -517,15 +600,27 @@
     },
     {
       "decision": "是不是负责人由网关自己查",
-      "reason": "以前给 Key 授权要写用户中心，由它按操作人再拦一道。现在写自己的库，没有这一道，网关不查，有 mcp:manage 的人就能给任何服务授权，管理员的权限悄悄变大。"
+      "reason": "以前给 Key 授权要写用户中心，由它按操作人再拦一道。现在写自己的库，没有这一道，网关不查，有 mcp:manage 的人就能改任何服务的可用范围，管理员的权限悄悄变大。"
     },
     {
-      "decision": "工具删除时从范围里去掉，同名的再出现要重新授权",
-      "reason": "同一个名字的工具，回来时做的事可能已经不一样了。"
+      "decision": "管理员删除工具时从范围里去掉，同名的再出现要重新授权",
+      "reason": "同一个名字的工具，重新建的做的事可能已经不一样了。上游自己删掉又回来的不算：那是同一个工具，授权留着。"
     },
     {
       "decision": "用户中心的调用收在一个防腐层",
       "reason": "身份透传、错误映射、不可用即拒绝的口径只有一份。"
+    },
+    {
+      "decision": "只从服务这一边授权",
+      "reason": "以前服务页、Key 页都能授权，出了问题要到两个地方找。现在只有「可用范围」一个入口，Key 页只管创建、重置、停用。"
+    },
+    {
+      "decision": "切成全企业不清掉指定的名单",
+      "reason": "改回来时原来添加的还在，不用重新加一遍。"
+    },
+    {
+      "decision": "一次只改提交的几个，不整份提交",
+      "reason": "整份提交会让后保存的人冲掉先保存的人加的成员。"
     }
   ],
   "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成 uuid7），接口和表间引用都用它，引用列叫 xxx_uuid。表间不建外键约束，连线是逻辑引用，由代码维护；引用别的领域的表时只写列说明，不画连线。人员字段存用户中心用户 id 的字符串。",

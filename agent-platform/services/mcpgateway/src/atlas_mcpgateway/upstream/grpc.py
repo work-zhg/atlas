@@ -30,6 +30,8 @@ from opentelemetry.trace import SpanKind
 
 from ..i18n import t
 from . import (
+    AuthHint,
+    ConnectProblem,
     DiscoveryFailed,
     InvalidArguments,
     UpstreamUnavailable,
@@ -187,7 +189,11 @@ class Channels:
 
 
 async def reflect(
-    channel: grpc.aio.Channel, *, metadata: Sequence[tuple[str, str]], timeout_s: float
+    channel: grpc.aio.Channel,
+    *,
+    metadata: Sequence[tuple[str, str]],
+    timeout_s: float,
+    with_credential: bool = False,
 ) -> bytes:
     stub = reflection_pb2_grpc.ServerReflectionStub(channel)
     files: dict[str, descriptor_pb2.FileDescriptorProto] = {}
@@ -198,10 +204,11 @@ async def reflect(
             await call.write(reflection_pb2.ServerReflectionRequest(**kw))
             resp = await call.read()
             if resp is grpc.aio.EOF:
-                raise DiscoveryFailed(t("grpc.reflectionEnded"))
+                raise DiscoveryFailed(t("grpc.reflectionEnded"), ConnectProblem.SERVICE_ERROR)
             if resp.HasField("error_response"):
                 raise DiscoveryFailed(
-                    t("grpc.reflectionError", error_message=resp.error_response.error_message)
+                    t("grpc.reflectionError", error_message=resp.error_response.error_message),
+                    ConnectProblem.SERVICE_ERROR,
                 )
             return resp
 
@@ -226,12 +233,17 @@ async def reflect(
         await call.done_writing()
     except grpc.aio.AioRpcError as exc:
         if exc.code() == grpc.StatusCode.UNIMPLEMENTED:
-            raise DiscoveryFailed(t("grpc.reflectionOff")) from exc
+            raise DiscoveryFailed(t("grpc.reflectionOff"), ConnectProblem.NO_REFLECTION) from exc
+        problem = ConnectProblem.UNREACHABLE
+        if exc.code() == grpc.StatusCode.UNAUTHENTICATED:
+            problem = ConnectProblem.refused(with_credential=with_credential)
         raise DiscoveryFailed(
-            t("grpc.reflectionFailed", name=exc.code().name, details=exc.details())
+            t("grpc.reflectionFailed", name=exc.code().name, details=exc.details()),
+            problem,
+            AuthHint("metadata", key="authorization"),
         ) from exc
     if not files:
-        raise DiscoveryFailed(t("grpc.noServices"))
+        raise DiscoveryFailed(t("grpc.noServices"), ConnectProblem.SERVICE_ERROR)
     return descriptor_pb2.FileDescriptorSet(file=list(files.values())).SerializeToString()
 
 
@@ -247,7 +259,7 @@ def load_pool(data: bytes) -> descriptor_pool.DescriptorPool:
     try:
         fds = descriptor_pb2.FileDescriptorSet.FromString(data)
     except Exception as exc:
-        raise DiscoveryFailed(t("grpc.badDescriptor")) from exc
+        raise DiscoveryFailed(t("grpc.badDescriptor"), ConnectProblem.BAD_DESCRIPTOR) from exc
     files = {f.name: f for f in fds.file}
     pool = descriptor_pool.DescriptorPool()
     added: set[str] = set()
@@ -256,13 +268,15 @@ def load_pool(data: bytes) -> descriptor_pool.DescriptorPool:
         if name in added:
             return
         if depth > 50:
-            raise DiscoveryFailed(t("grpc.circular"))
+            raise DiscoveryFailed(t("grpc.circular"), ConnectProblem.BAD_DESCRIPTOR)
         proto = files.get(name)
         if proto is None:
             try:
                 found = descriptor_pool.Default().FindFileByName(name)
             except KeyError as exc:
-                raise DiscoveryFailed(t("grpc.dependencyMissing", name=name)) from exc
+                raise DiscoveryFailed(
+                    t("grpc.dependencyMissing", name=name), ConnectProblem.BAD_DESCRIPTOR
+                ) from exc
             proto = descriptor_pb2.FileDescriptorProto()
             found.CopyToProto(proto)
         for dep in proto.dependency:
@@ -380,6 +394,7 @@ async def call(
     arguments: Mapping[str, Any],
     *,
     metadata: Sequence[tuple[str, str]],
+    with_credential: bool = False,
 ) -> dict[str, Any]:
     request_cls = message_factory.GetMessageClass(pool.FindMessageTypeByName(mapping["request"]))
     response_cls = message_factory.GetMessageClass(pool.FindMessageTypeByName(mapping["response"]))
@@ -422,6 +437,10 @@ async def call(
     except grpc.aio.AioRpcError as exc:
         if exc.code() == grpc.StatusCode.UNAVAILABLE:
             raise UpstreamUnavailable(f"gRPC UNAVAILABLE: {exc.details()}") from exc
+        if exc.code() == grpc.StatusCode.UNAUTHENTICATED and with_credential:
+            raise UpstreamUnavailable(
+                f"gRPC UNAUTHENTICATED: {exc.details()}", ConnectProblem.CREDENTIAL_REJECTED
+            ) from exc
         return tool_result(f"gRPC {exc.code().name}: {exc.details() or ''}".strip(), is_error=True)
     except grpc.RpcError as exc:
         raise UpstreamUnavailable(describe_error(exc)) from exc
@@ -463,10 +482,19 @@ class GrpcConverter:
         data = spec.descriptor
         if data is None:
             data = await reflect(
-                await self._channel(spec), metadata=auth.metadata, timeout_s=timeout_s
+                await self._channel(spec),
+                metadata=auth.metadata,
+                timeout_s=timeout_s,
+                with_credential=spec.credential.given,
             )
+        found = methods(data)
+        services = services_in(data)
         return Discovered(
-            "grpc", methods=methods(data), descriptor=data, services=services_in(data)
+            "grpc",
+            methods=found,
+            descriptor=data,
+            services=services,
+            title=services[0].rpartition(".")[2] if services else "",
         )
 
     async def call(
@@ -492,4 +520,5 @@ class GrpcConverter:
                 mapping,
                 arguments,
                 metadata=metadata,
+                with_credential=spec.credential.given,
             )

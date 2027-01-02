@@ -22,6 +22,7 @@ from atlas_mcpgateway.errors import (
     Unavailable,
 )
 from atlas_ucclient import AuthzSnapshot, CreatedDigital, DigitalGrants, HeldData, UserInfo
+from fake_upstreams import MCP_TOKEN, REST_KEY
 
 ADMIN = "00000000-0000-7000-8000-00000000000a"
 ALICE = "00000000-0000-7000-8000-0000000000a1"
@@ -59,6 +60,7 @@ def ops_request(method: str, path: str, body: object = None) -> dict[str, Any]:
 
 
 ATLAS = {"X-Caller-App": "atlas"}
+_BY_ADMIN = {"X-Uid": ADMIN}
 
 
 @dataclass
@@ -364,20 +366,99 @@ async def agent_key(
     return dict(r.json())
 
 
+CRM = ("get_customer", "search_customers", "create_ticket")
+
+
+def rest_at(base: str, **over: Any) -> dict[str, Any]:
+    return {
+        "kind": "rest",
+        "address": f"{base}/rest/openapi.json",
+        "base_url": f"{base}/rest/api",
+        "credential": {"type": "apikey", "where": "header", "key": "X-Api-Key", "secret": REST_KEY},
+        **over,
+    }
+
+
+def mcp_at(base: str, name: str = "jira", **over: Any) -> dict[str, Any]:
+    credential = {"type": "bearer", "secret": MCP_TOKEN}
+    return {"kind": "mcp", "address": f"{base}/mcp/{name}", "credential": credential, **over}
+
+
+async def start_draft(
+    client: Any, where: dict[str, Any], *, tenant: str = TEST_TENANT
+) -> dict[str, Any]:
+    r = await client.post("/api/v1/services", json=where, headers=in_tenant(tenant, **_BY_ADMIN))
+    assert r.status_code == 201, r.text
+    return dict(r.json())
+
+
+async def add_service(
+    client: Any,
+    where: dict[str, Any],
+    *,
+    name: str,
+    keep: Collection[str] | None = None,
+    everyone: bool = False,
+    tools: Sequence[dict[str, Any]] = (),
+    tenant: str = TEST_TENANT,
+    **changes: Any,
+) -> dict[str, Any]:
+    headers = in_tenant(tenant, **_BY_ADMIN)
+
+    async def ask(method: str, path: str, body: Any = None) -> dict[str, Any]:
+        r = await client.request(method, f"/api/v1/services/{path}", json=body, headers=headers)
+        assert r.status_code in (200, 201), r.text
+        return dict(r.json())
+
+    draft = await start_draft(client, where, tenant=tenant)
+    await ask("PATCH", draft["name"], {"name": name, **changes})
+    for tool in tools:
+        await ask("POST", f"{name}/tools", tool)
+    found = [t["name"] for t in draft["tools"]]
+    wanted = found if keep is None else list(keep)
+    for active, chosen in ((True, wanted), (False, [n for n in found if n not in wanted])):
+        if chosen:
+            await ask("POST", f"{name}/tools/status", {"tools": chosen, "active": active})
+    await ask("PUT", f"{name}/scope", {"everyone": True})
+    out = await ask("POST", f"{name}/enable")
+    if not everyone:
+        await ask("PUT", f"{name}/scope", {"everyone": False})
+        out = await ask("GET", name)
+    return out
+
+
+def _kind(member: str) -> str:
+    return "person" if member.count("-") == 4 else "agent"
+
+
 async def grant(
     client: Any,
     service: str,
-    key_id: str,
-    scope: str,
-    tools: list[str] | None = None,
+    member: str,
+    tools: Sequence[str] | None = None,
     *,
     by: str = ADMIN,
+    kind: str | None = None,
 ) -> Any:
+    given = {"kind": kind or _kind(member), "id": member, "tools": tools}
     return await client.put(
-        f"/api/v1/services/{service}/grants/{key_id}",
-        json={"scope": scope, "tools": tools or []},
+        f"/api/v1/services/{service}/scope/members",
+        json={"members": [given]},
         headers=as_user(by),
     )
+
+
+async def revoke(
+    client: Any, service: str, member: str, *, by: str = ADMIN, kind: str | None = None
+) -> Any:
+    path = f"/api/v1/services/{service}/scope/members/{kind or _kind(member)}/{member}"
+    return await client.delete(path, headers=as_user(by))
+
+
+async def members_of(client: Any, service: str, *, by: str = ADMIN) -> dict[str, list[str] | None]:
+    r = await client.get(f"/api/v1/services/{service}/scope", headers=as_user(by))
+    assert r.status_code == 200, r.text
+    return {m["id"]: m["tools"] for m in r.json()["members"]}
 
 
 def mcp_client(app: Any, service: str, key: str | None, **headers: str) -> Any:

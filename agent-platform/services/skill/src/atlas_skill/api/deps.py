@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+from functools import partial
 from typing import Annotated
 from uuid import UUID
 
 from atlas_tenancy import TenantScope, parse_tenant
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access.control import AccessControl, Principal
 from ..db.session import get_session
+from ..drafts.board import SkillBoard
+from ..drafts.runner import CheckRunner
+from ..drafts.service import DraftService
 from ..errors import Forbidden, Unauthorized
 from ..i18n import t
 from ..market.service import MarketService
@@ -18,11 +22,15 @@ from ..versions.service import SkillService
 
 __all__ = [
     "AccessDep",
+    "CheckRunnerDep",
+    "DraftServiceDep",
     "MarketServiceDep",
     "PrincipalDep",
     "SessionDep",
+    "SkillBoardDep",
     "SkillServiceDep",
     "StorageDep",
+    "app_storage",
     "current_principal",
     "require_any",
     "verified_tenant",
@@ -32,15 +40,18 @@ SessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]
 SettingsDep = Annotated[SkillSettings, Depends(get_settings)]
 
 
-def get_storage(request: Request, settings: SettingsDep) -> SkillStorage:
-    storage = getattr(request.app.state, "storage", None)
+def app_storage(app: FastAPI, settings: SkillSettings) -> SkillStorage:
+    storage = getattr(app.state, "storage", None)
     if storage is None:
-        try:
-            storage = make_storage(settings)
-        except StorageNotConfigured as exc:
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
-        request.app.state.storage = storage
+        storage = app.state.storage = make_storage(settings)
     return storage
+
+
+def get_storage(request: Request, settings: SettingsDep) -> SkillStorage:
+    try:
+        return app_storage(request.app, settings)
+    except StorageNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 StorageDep = Annotated[SkillStorage, Depends(get_storage)]
@@ -88,6 +99,36 @@ async def current_principal(
 
 
 PrincipalDep = Annotated[Principal, Depends(current_principal)]
+
+
+def get_board(session: SessionDep, storage: StorageDep, who: PrincipalDep) -> SkillBoard:
+    return SkillBoard(session=session, storage=storage, who=who)
+
+
+def get_draft_service(
+    request: Request,
+    session: SessionDep,
+    storage: StorageDep,
+    settings: SettingsDep,
+    access: AccessDep,
+    who: PrincipalDep,
+) -> DraftService:
+    return DraftService(
+        session=session,
+        storage=storage,
+        settings=settings,
+        who=who,
+        names=partial(access.names, request.headers),
+    )
+
+
+def get_runner(request: Request) -> CheckRunner:
+    return request.app.state.check_runner
+
+
+SkillBoardDep = Annotated[SkillBoard, Depends(get_board)]
+DraftServiceDep = Annotated[DraftService, Depends(get_draft_service)]
+CheckRunnerDep = Annotated[CheckRunner, Depends(get_runner)]
 
 
 def require_any(*ops: str):

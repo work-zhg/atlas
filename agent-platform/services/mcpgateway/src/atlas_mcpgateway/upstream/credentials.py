@@ -20,7 +20,7 @@ type CredentialType = Literal[
 ]
 
 BY_KIND: dict[str, tuple[CredentialType, ...]] = {
-    "mcp": ("none", "bearer", "header", "oauth2"),
+    "mcp": ("none", "bearer", "header", "basic", "oauth2"),
     "rest": ("none", "apikey", "bearer", "basic", "oauth2"),
     "grpc": ("none", "metadata", "mtls"),
 }
@@ -74,6 +74,10 @@ class UpstreamCredential:
     sealed: str | None = field(default=None, repr=False)
 
     validate = staticmethod(_validate)
+
+    @property
+    def given(self) -> bool:
+        return self.type != "none"
 
     @classmethod
     def of(

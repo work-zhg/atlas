@@ -23,10 +23,11 @@ export interface AgentListParams {
   limit?: number;
 }
 
-export function useAgents(params: AgentListParams = {}) {
+export function useAgents(params: AgentListParams = {}, enabled = true) {
   const { q, status, model, scope, limit = 200 } = params;
   return useQuery({
     queryKey: [...qk.agents.list(status), { q, model, scope, limit }],
+    enabled,
     queryFn: async (): Promise<Page<Agent>> => {
       const data: Agent[] = [];
       let cursor: string | undefined;

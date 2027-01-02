@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dynamic View</title>
+<title>动态图：技能应用 - 上传、检查、发布</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -35,8 +35,8 @@
 -->
 <script type="application/json" id="c4-model">
 {
-  "title": "动态图：技能应用 - 上传并审查发布",
-  "description": "参与者按组件图拆。技能作者上传一个本组织的技能（来源 tenant），检查后进草稿区待审查；技能管理员审查通过后，分配版本号、拷到发布区，提交之后删草稿",
+  "title": "动态图：技能应用 - 上传、检查、发布",
+  "description": "参与者按组件图拆。上传成草稿，后台检查；没有风险的上传人自己发布，有风险又不改的申请审批",
   "boundaries": [
     {
       "id": "sksys",
@@ -73,31 +73,17 @@
       "in": "srvB"
     },
     {
-      "id": "access",
+      "id": "drafts",
       "kind": "component",
-      "name": "访问控制",
-      "technology": "FastAPI 依赖 + httpx",
-      "in": "srvB"
-    },
-    {
-      "id": "versions",
-      "kind": "component",
-      "name": "技能版本",
+      "name": "草稿与审批",
       "technology": "SQLAlchemy 异步",
       "in": "srvB"
     },
     {
       "id": "check",
       "kind": "component",
-      "name": "包检查",
-      "technology": "Python 模块（纯函数）",
-      "in": "srvB"
-    },
-    {
-      "id": "store",
-      "kind": "component",
-      "name": "技能仓库",
-      "technology": "boto3",
+      "name": "安全检查",
+      "technology": "规则 + 大模型",
       "in": "srvB"
     },
     {
@@ -116,157 +102,141 @@
       "in": "sksys"
     },
     {
-      "id": "usercenter",
+      "id": "models",
       "kind": "system",
-      "name": "用户中心",
-      "color": "#bf101d"
+      "name": "模型平台",
+      "color": "#8411bd"
     }
   ],
   "messages": [
     {
       "from": "author",
       "to": "mgmt",
-      "description": "POST /api/v1/skills（multipart：zip、source = tenant）",
-      "technology": "multipart/HTTPS（经 nginx，校验登录后写 X-Uid）",
+      "description": "POST /api/v1/skills（multipart：zip）",
+      "technology": "multipart/HTTPS",
       "details": {
-        "note": "请求体按上限读（20 MB + 1 字节），超了直接拒，不整个读进内存。"
+        "note": "要有 skill:upload 或 skill:review。只选文件，名称和描述从 SKILL.md 里读。"
       }
     },
     {
       "from": "mgmt",
-      "to": "access",
-      "description": "principal：要有 skill:upload 或 skill:review",
-      "details": {
-        "note": "来源只能是 tenant、imported：没有内置上传（产品自带的走技能市场）。带上 X-Tenant-Id：之后都在这个租户里。"
-      }
+      "to": "drafts",
+      "description": "upload(pkg, actor)"
     },
     {
-      "from": "access",
-      "to": "usercenter",
-      "description": "授权快照",
-      "technology": "JSON/HTTP（GET /open/v1/users/{auth_uid}/authz）",
-      "details": {
-        "note": "成功结果缓存 30 秒；租户没开通「技能」应用 → 403。"
-      }
-    },
-    {
-      "from": "mgmt",
-      "to": "versions",
-      "description": "ingest(archive, source, actor)"
-    },
-    {
-      "from": "versions",
+      "from": "drafts",
       "to": "check",
-      "description": "load_zip · parse：第 1、2 层",
+      "description": "压缩包、文件结构：不过就 400",
       "details": {
-        "note": "zip 炸弹、符号链接、路径穿越、二进制可执行文件、超限；SKILL.md 和 frontmatter 不合规。不过就抛 ScanBlocked → 400，不留任何记录。"
+        "note": "传不上来的不留记录。已有别人的草稿 → 409，写明是谁在改。"
       }
     },
     {
-      "from": "versions",
-      "to": "db",
-      "description": "锁技能行；查待审查的上传、内容相同的已发布版本",
-      "technology": "SQL/TCP",
-      "details": {
-        "note": "同一技能已有待审查的、内容和已发布的某版完全相同 → 409。第一次上传还没有技能行可锁，并发时由部分唯一索引兜底。"
-      }
-    },
-    {
-      "from": "versions",
-      "to": "check",
-      "description": "content_scan · similarity_scan：只记警告",
-      "details": {
-        "note": "密钥、下载即执行、注入特征……；描述和别的技能相似度 ≥ 0.8。"
-      }
-    },
-    {
-      "from": "versions",
-      "to": "store",
-      "description": "put_draft(上传 id, files)"
-    },
-    {
-      "from": "store",
+      "from": "drafts",
       "to": "oss",
-      "description": "PUT {租户}/_skills_drafts/{上传 id}/…",
-      "technology": "S3 API/HTTP",
-      "details": {
-        "note": "先写对象再插行：插行失败只留下孤儿对象，不会有「有行无对象」。"
-      }
+      "description": "PUT {企业}/_skills_drafts/{编号}/…",
+      "technology": "S3 API/HTTP"
     },
     {
-      "from": "versions",
+      "from": "drafts",
       "to": "db",
-      "description": "插 skill_version（待审查、没有版本号），记审计 skill.upload，提交",
-      "technology": "SQL/TCP",
-      "details": {
-        "note": "一律人工审查。响应前提交。"
-      }
+      "description": "插草稿行（等检查），记审计，提交",
+      "technology": "SQL/TCP"
     },
     {
       "from": "mgmt",
       "to": "author",
-      "description": "201 待审查（检查报告）",
+      "description": "201 草稿，正在检查",
+      "technology": "JSON/HTTPS",
+      "details": {
+        "note": "页面每隔几秒取一次草稿；离开页面不影响检查。同时请 Agent 服务测试描述，见 ../../agent/dynamic/dynamic-description-test.html。"
+      }
+    },
+    {
+      "from": "check",
+      "to": "db",
+      "description": "认领等检查的草稿，找出没有结果的文件",
+      "technology": "SQL/TCP",
+      "details": {
+        "note": "提交以后马上由本副本做；副本中途没了，10 分钟没有进展以后由别的副本接着做，已有结果的文件跳过。"
+      }
+    },
+    {
+      "from": "check",
+      "to": "models",
+      "description": "遮住口令，逐个文件问大模型",
+      "technology": "JSON/HTTP（Anthropic 消息格式）",
+      "details": {
+        "note": "规则已经先查过。大模型只能加，不能减。没有设置模型或调不通：标成没有查完。"
+      }
+    },
+    {
+      "from": "check",
+      "to": "db",
+      "description": "每个文件查完就存结果，最后标成查完",
+      "technology": "SQL/TCP"
+    },
+    {
+      "from": "author",
+      "to": "mgmt",
+      "description": "POST …/draft/fixes：按建议修改",
       "technology": "JSON/HTTPS"
+    },
+    {
+      "from": "mgmt",
+      "to": "drafts",
+      "description": "apply_fixes：改这几行，只重查这个文件"
+    },
+    {
+      "from": "author",
+      "to": "mgmt",
+      "description": "POST …/draft/submit：不改，写明理由申请审批",
+      "technology": "JSON/HTTPS",
+      "details": {
+        "note": "提交以后内容锁住，要改先撤回。",
+        "example": "{\"reason\": \"这个技能就是用来检查 .env 有没有漏填\"}"
+      }
     },
     {
       "from": "admin",
       "to": "mgmt",
-      "description": "POST /api/v1/skill-uploads/{上传 id}/approve",
-      "technology": "JSON/HTTPS（经 nginx，校验登录后写 X-Uid）",
+      "description": "POST …/draft/approve",
+      "technology": "JSON/HTTPS",
       "details": {
-        "note": "要 skill:review（访问控制，图中省略）。审查人先在页面上看包内文件和检查报告。",
-        "example": "{\"note\": \"看过脚本，只读本地文件，没有网络访问\"}"
+        "note": "可以批准自己的，审计里留下记录。不通过：回到草稿，附上说明。"
       }
     },
     {
-      "from": "mgmt",
-      "to": "versions",
-      "description": "review(上传 id, reviewer, approve = true)"
+      "from": "drafts",
+      "to": "db",
+      "description": "按文件指纹记批准，草稿变成可以发布",
+      "technology": "SQL/TCP"
     },
     {
-      "from": "versions",
+      "from": "author",
+      "to": "mgmt",
+      "description": "POST …/draft/publish",
+      "technology": "JSON/HTTPS"
+    },
+    {
+      "from": "drafts",
       "to": "db",
-      "description": "锁版本行；四眼：审查人 ≠ 上传人；锁技能行，版本号 = 最大 + 1",
+      "description": "锁行，重新算状态；分配版本号",
       "technology": "SQL/TCP",
       "details": {
-        "note": "被拒的上传不占版本号。不通过：状态改成 rejected，行留作记录，提交之后删草稿。"
+        "note": "不是可以发布就 409，直接调接口也一样。"
       }
     },
     {
-      "from": "versions",
-      "to": "store",
-      "description": "publish(草稿, slug, 版本号, 文件数)"
-    },
-    {
-      "from": "store",
+      "from": "drafts",
       "to": "oss",
-      "description": "清残留 → COPY 到 {租户}/_skills/{slug}/{版本}/ → LIST 核对对象数",
-      "technology": "S3 API/HTTP",
-      "details": {
-        "note": "目标前缀非空、库里没有这个版本 = 上次失败的残留，先清；数目不对就删掉目标、整个发布失败。"
-      }
-    },
-    {
-      "from": "versions",
-      "to": "db",
-      "description": "status = published、存储位置指向发布区，记审计 skill.publish，提交",
-      "technology": "SQL/TCP",
-      "details": {
-        "note": "从这一刻起描述、文件清单、内容哈希永不再改。"
-      }
-    },
-    {
-      "from": "versions",
-      "to": "store",
-      "description": "delete(草稿)（提交之后）",
-      "details": {
-        "note": "删失败只留下孤儿对象，不影响已发布的版本。"
-      }
+      "description": "COPY 到 {企业}/_skills/{slug}/{版本}/，核对数量",
+      "technology": "S3 API/HTTP"
     },
     {
       "from": "mgmt",
-      "to": "admin",
-      "description": "200 已发布 vN",
+      "to": "author",
+      "description": "200 已发布第 N 版",
       "technology": "JSON/HTTPS"
     }
   ]

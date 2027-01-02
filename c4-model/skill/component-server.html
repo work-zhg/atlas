@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Component View</title>
+<title>组件图：技能应用 - 技能服务</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "组件图：技能应用 - 技能服务",
-  "description": "组件按领域拆：技能版本、包检查、技能仓库、访问控制、技能市场五个领域，前面是三个入口（领域之间的类级依赖见 code-domains.html）。技能版本、技能市场读写技能库（技能和审计都带租户，按当前租户自动过滤），图中不画；运营接口删租户时分批删表，图中未画；审计是共享内核，技能版本的写操作都记进去，管理接口按 audit:view 查看，图中未画。运维命令行调的是同一套领域代码。代码按领域分包：access/、check/、store/、versions/、market/，api/ 是入口",
+  "description": "组件按领域拆：草稿与审批、技能版本、安全检查、技能仓库、访问控制、技能市场六个领域，前面是三个入口（领域之间的类级依赖见 code-domains.html）。技能版本、技能市场读写技能库（技能和审计都带租户，按当前租户自动过滤），图中不画；运营接口删租户时分批删表，图中未画；审计是共享内核，技能版本的写操作都记进去，管理接口按 audit:view 查看，图中未画。运维命令行调的是同一套领域代码。代码按领域分包：access/、check/、drafts/、store/、versions/、market/，api/ 是入口",
   "system": "技能应用",
   "container": "技能服务",
   "elements": [
@@ -31,7 +31,7 @@
       "tag": "技能作者",
       "name": "技能作者",
       "color": "#297e06",
-      "description": "上传技能包（SKILL.md 加脚本、参考资料）；上传的技能要经本组织的审核人审查才发布。",
+      "description": "上传技能包，按检查结果修改，没有风险就自己发布；有风险又不改的申请审批。",
       "at": [
         0.0,
         0
@@ -43,7 +43,7 @@
       "tag": "技能管理员",
       "name": "技能管理员",
       "color": "#1a849c",
-      "description": "审查别人上传的技能，停用、启用、紧急下架、重新检查，从技能市场安装，查看审计。",
+      "description": "审批有风险的草稿，停用、启用、紧急下架，从技能市场安装，查看审计。",
       "at": [
         1.2,
         0
@@ -67,7 +67,7 @@
       "color": "#bf101d",
       "description": "用户、组织与权限的唯一数据源，负责统一登录。",
       "at": [
-        -2.1,
+        -2.3,
         2.6
       ]
     },
@@ -77,7 +77,7 @@
       "shape": "bucket",
       "technology": "S3 兼容对象存储（MinIO）",
       "name": "技能包存储",
-      "description": "{租户}/_skills/{slug}/{版本}/ 是已发布的包，只增不改；{租户}/_skills_drafts/ 是待审查的草稿；_market/skills/ 是技能市场。",
+      "description": "{租户}/_skills/{slug}/{版本}/ 是已发布的包，只增不改；{租户}/_skills_drafts/ 是草稿；_market/skills/ 是技能市场。",
       "at": [
         5.75,
         3.9
@@ -88,7 +88,7 @@
       "kind": "component",
       "name": "管理接口",
       "technology": "FastAPI Router",
-      "description": "/api/v1：技能列表与详情、看包内文件、上传、审查、停用 / 启用 / 下架 / 重新检查、技能市场、审计；给控制台的技能页面。写操作在响应前提交。",
+      "description": "/api/v1：技能列表与详情、看包内文件、上传、改草稿、审批、停用 / 启用 / 下架、技能市场、审计；给控制台的技能页面。写操作在响应前提交。",
       "at": [
         0.6,
         1.3
@@ -112,7 +112,7 @@
       "technology": "FastAPI 依赖 + httpx",
       "description": "调用身份、租户、操作码 skill:upload / skill:review / audit:view；授权快照按人和租户缓存 30 秒。",
       "at": [
-        -0.6,
+        -1.0,
         2.6
       ]
     },
@@ -121,7 +121,7 @@
       "kind": "component",
       "name": "技能版本",
       "technology": "SQLAlchemy 异步",
-      "description": "技能和版本的状态机：上传、审查（四眼原则）、发布时分配版本号、停用 / 启用 / 下架、重新检查、登记已有技能、接收市场装进来的版本；提交之后删草稿；运行时目录。",
+      "description": "已发布的版本：停用 / 启用 / 下架、接收市场装进来的版本、运行时目录；发布时分配版本号、拷到发布区。",
       "at": [
         1.75,
         2.6
@@ -130,9 +130,9 @@
     {
       "id": "check",
       "kind": "component",
-      "name": "包检查",
-      "technology": "Python 模块（纯函数）",
-      "description": "第 1 层归档安全、第 2 层结构（不过就拒）、第 3 层内容模式和描述相似度（只记警告）。",
+      "name": "安全检查",
+      "technology": "规则 + 大模型",
+      "description": "16 项检查。压缩包、文件结构不过就传不上来；其余按文件内容的指纹查一次记一次，规则先查、大模型补漏。",
       "at": [
         0.9,
         3.9
@@ -181,6 +181,39 @@
         3.45,
         2.6
       ]
+    },
+    {
+      "id": "drafts",
+      "kind": "component",
+      "name": "草稿与审批",
+      "technology": "SQLAlchemy 异步",
+      "description": "从上传到发布：修改、按建议修改、改描述、申请、批准、发布；走到哪一步由检查结果和批准记录算出来。",
+      "at": [
+        0.45,
+        2.6
+      ]
+    },
+    {
+      "id": "jobs",
+      "kind": "component",
+      "name": "检查任务",
+      "technology": "atlas_jobs 实例任务",
+      "description": "上传、修改以后马上检查；副本中途没了，定时由别的副本接着做。",
+      "at": [
+        -0.55,
+        3.9
+      ]
+    },
+    {
+      "id": "models",
+      "kind": "system",
+      "name": "模型平台",
+      "color": "#8411bd",
+      "description": "管理模型和调用 Key，把模型调用转发给供应商；安全检查用企业自己的模型。",
+      "at": [
+        0.15,
+        5.2
+      ]
     }
   ],
   "relationships": [
@@ -193,7 +226,7 @@
     {
       "from": "admin",
       "to": "mgmt",
-      "description": "审查、停用、下架，看审计",
+      "description": "审批、停用、下架，看审计",
       "technology": "JSON/HTTPS（经 nginx）"
     },
     {
@@ -210,17 +243,12 @@
     {
       "from": "mgmt",
       "to": "versions",
-      "description": "上传、审查、改状态、查看"
+      "description": "上传、审批、改状态、查看"
     },
     {
       "from": "internal",
       "to": "versions",
       "description": "运行时目录"
-    },
-    {
-      "from": "versions",
-      "to": "check",
-      "description": "读包、检查"
     },
     {
       "from": "versions",
@@ -275,6 +303,37 @@
       "from": "internal",
       "to": "market",
       "description": "按清单装"
+    },
+    {
+      "from": "mgmt",
+      "to": "drafts",
+      "description": "上传、修改、审批、发布"
+    },
+    {
+      "from": "drafts",
+      "to": "versions",
+      "description": "发布"
+    },
+    {
+      "from": "drafts",
+      "to": "check",
+      "description": "拦、取结果"
+    },
+    {
+      "from": "jobs",
+      "to": "check",
+      "description": "检查等着的草稿"
+    },
+    {
+      "from": "drafts",
+      "to": "store",
+      "description": "写草稿、改文件"
+    },
+    {
+      "from": "check",
+      "to": "models",
+      "description": "遮住口令后问",
+      "technology": "JSON/HTTP（Anthropic 消息格式）"
     }
   ]
 }

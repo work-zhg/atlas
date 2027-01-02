@@ -8,7 +8,7 @@ import pytest
 from atlas_skill.db.session import get_engine, get_sessionmaker
 from atlas_skill.settings import get_settings
 from atlas_tenancy import TenantScope
-from skill_testkit import OPS_KEY, TEST_TENANT
+from skill_testkit import OPS_KEY, TEST_TENANT, Desk, FakeModel
 
 TEST_DB = "atlas_skill_test"
 TEST_URL = f"postgresql+asyncpg://unit-test.invalid/{TEST_DB}"
@@ -89,3 +89,13 @@ def storage() -> Iterator[object]:
 @pytest.fixture
 def settings():  # type: ignore[no-untyped-def]
     return get_settings()
+
+
+@pytest.fixture
+def model() -> FakeModel:
+    return FakeModel()
+
+
+@pytest.fixture
+def desk(storage, settings, model) -> Desk:  # type: ignore[no-untyped-def]
+    return Desk(storage, settings, model)

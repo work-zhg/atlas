@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>System Context View</title>
+<title>系统上下文图：技能应用</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -29,7 +29,7 @@
       "tag": "技能作者",
       "name": "技能作者",
       "color": "#297e06",
-      "description": "上传技能包（SKILL.md 加脚本、参考资料）；上传的技能要经本组织的审核人审查才发布。",
+      "description": "上传技能包，按检查结果修改，没有风险就自己发布；有风险又不改的申请审批。",
       "at": [
         0.45,
         0
@@ -41,7 +41,7 @@
       "tag": "技能管理员",
       "name": "技能管理员",
       "color": "#1a849c",
-      "description": "审查别人上传的技能，停用、启用、紧急下架、重新检查，从技能市场安装，查看审计。",
+      "description": "审批有风险的草稿，停用、启用、紧急下架，从技能市场安装，查看审计。",
       "at": [
         1.55,
         0
@@ -56,7 +56,7 @@
         1.25
       ],
       "name": "技能应用",
-      "description": "技能包的唯一所有者：上传、检查、审查、发布、停用和下架；产品自带的技能放在技能市场，租户拷贝安装；智能体按版本引用本租户发布的技能。"
+      "description": "技能包的唯一所有者：上传、安全检查、审批、发布、停用和下架；产品自带的技能放在技能市场，租户拷贝安装；智能体按版本引用本租户发布的技能。"
     },
     {
       "id": "agent",
@@ -90,6 +90,17 @@
         2.3,
         0.0
       ]
+    },
+    {
+      "id": "models",
+      "kind": "system",
+      "name": "模型平台",
+      "color": "#8411bd",
+      "description": "管理模型和调用 Key，把模型调用转发给供应商；安全检查用企业自己的模型。",
+      "at": [
+        1.0,
+        2.5
+      ]
     }
   ],
   "relationships": [
@@ -101,7 +112,7 @@
     {
       "from": "admin",
       "to": "skill",
-      "description": "审查、停用、下架，看审计"
+      "description": "审批、停用、下架，看审计"
     },
     {
       "from": "agent",
@@ -117,6 +128,11 @@
       "from": "ops",
       "to": "skill",
       "description": "发布技能市场；开通时创建、关闭时删除租户"
+    },
+    {
+      "from": "skill",
+      "to": "models",
+      "description": "安全检查时问大模型"
     }
   ]
 }

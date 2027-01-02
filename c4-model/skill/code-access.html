@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：技能应用 - 技能服务 - 访问控制</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -33,7 +33,7 @@
   "description": "调用身份、租户和操作码；授权在用户中心，本领域没有自己的表，领域总览见 code-domains.html",
   "component": "访问控制",
   "package": "atlas_skill.access",
-  "overview": "访问控制回答「这个人能不能用技能应用、能做哪类事」：身份来自 nginx 写的请求头，操作码来自用户中心的授权快照。三个操作码 skill:upload、skill:review、audit:view 登记在「技能」应用名下，预置成技能作者、技能管理员两个角色。\n\n它只给入口用，领域不依赖它；四眼原则这类和具体某个上传有关的规则在技能版本。",
+  "overview": "访问控制回答「这个人能不能用技能应用、能做哪类事」：身份来自 nginx 写的请求头，操作码来自用户中心的授权快照。三个操作码 skill:upload、skill:review、audit:view 登记在「技能」应用名下，预置成技能作者、技能管理员两个角色。\n\n它只给入口用，领域不依赖它；草稿是谁的、现在能不能改这类规则在草稿与审批。",
   "elements": [
     {
       "id": "ac",
@@ -61,7 +61,7 @@
         -0.35,
         1.95
       ],
-      "responsibility": "这次调用的人：X-Uid 记成上传人、审查人、审计里的操作人（四眼原则比的就是它），以及按 X-Auth-Uid 取到的操作码。操作码登记在「技能」应用名下，由运营人员组合成技能作者、技能管理员两个角色：skill:upload 上传；skill:review 审查、停用、启用、下架、重新检查、从技能市场安装；audit:view 查看审计。",
+      "responsibility": "这次调用的人：X-Uid 记成上传人、审批人、审计里的操作人，以及按 X-Auth-Uid 取到的操作码。操作码登记在「技能」应用名下，由运营人员组合成技能作者、技能管理员两个角色：skill:upload 上传；skill:review 审批、停用、启用、下架、从技能市场安装；audit:view 查看审计。",
       "attributes": [
         [
           "+",
@@ -161,8 +161,8 @@
     {
       "name": "操作码",
       "entry": "require_any(*operations)",
-      "callers": "管理接口（上传、审查、改状态、看审计）",
-      "description": "上传要 skill:upload 或 skill:review；审查、停用、启用、下架、重新检查、从技能市场安装要 skill:review；看审计要 audit:view"
+      "callers": "管理接口（上传、审批、改状态、看审计）",
+      "description": "上传要 skill:upload 或 skill:review；审批、停用、启用、下架、从技能市场安装要 skill:review；看审计要 audit:view"
     }
   ],
   "decisions": [
@@ -172,11 +172,11 @@
     },
     {
       "decision": "查看不要操作码，写要",
-      "reason": "能访问「技能」应用的人都可以看有哪些技能、看包里的内容，选技能时心里有数；上传、审查、下架才需要相应的角色。"
+      "reason": "能访问「技能」应用的人都可以看有哪些技能、看包里的内容，选技能时心里有数；上传、审批、下架才需要相应的角色。"
     },
     {
-      "decision": "四眼原则不在这里",
-      "reason": "访问控制只回答「这个人能不能审查」；「这个人能不能审查这一个上传」要看上传人是谁，是技能版本的规则。"
+      "decision": "草稿是谁的不在这里判断",
+      "reason": "访问控制只回答「这个人能不能审批」；「这个人能不能改这一份草稿」要看上传人是谁，是草稿与审批的规则。"
     },
     {
       "decision": "授权快照只缓存成功的结果",

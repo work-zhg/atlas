@@ -1,0 +1,52 @@
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass
+from functools import partial
+from typing import TYPE_CHECKING
+
+from ..capability.selector import SELECT_PURPOSE, Ask, ask_found
+from ..services.model_access import ModelResolver
+from .writer import Write
+
+if TYPE_CHECKING:
+    from ..db.models import DescriptionProblem
+    from ..domain.model_builder import ModelBuilder
+    from ..settings import Settings
+
+__all__ = ["CompanyModel", "ModelDesk", "ModelNotReady"]
+
+_WRITING_TOKENS = 4096
+_WRITING_S = 120.0
+
+
+class ModelNotReady(RuntimeError):
+    def __init__(self, problem: DescriptionProblem) -> None:
+        super().__init__(problem)
+        self.problem = problem
+
+
+@dataclass(frozen=True)
+class ModelDesk:
+    ask: Ask
+    write: Write
+
+
+class CompanyModel:
+    def __init__(self, settings: Settings, build_model: ModelBuilder) -> None:
+        self._settings = settings
+        self._build_model = build_model
+
+    async def open(self) -> ModelDesk:
+        if not await ModelResolver.purpose_configured(SELECT_PURPOSE):
+            raise ModelNotReady("not_configured")
+        found = await ModelResolver(self._settings).for_purpose(SELECT_PURPOSE)
+        if found is None:
+            raise ModelNotReady("unavailable")
+        ask = partial(ask_found, self._build_model, found)
+
+        async def write(prompt: str) -> str:
+            async with asyncio.timeout(_WRITING_S):
+                return await ask(prompt, max_tokens=_WRITING_TOKENS)
+
+        return ModelDesk(ask, write)

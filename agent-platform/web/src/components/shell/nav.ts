@@ -13,6 +13,9 @@ export interface Access {
   gw?: GwMe;
   mg?: MgMe;
   tasksWaiting?: number;
+  skillsForMe?: number;
+  skillsToReview?: number;
+  servicesFailing?: number;
 }
 
 export interface NavItem {
@@ -34,6 +37,8 @@ export interface Platform {
 }
 
 const under = (prefix: string) => (p: string) => p === prefix || p.startsWith(`${prefix}/`);
+
+const MY_SKILLS = ["/skills/mine", "/skills/upload", "/skills/improve"];
 
 export const PLATFORMS: Platform[] = [
   {
@@ -67,13 +72,14 @@ export const PLATFORMS: Platform[] = [
     items: [
       { href: "/skills", icon: "grid", label: t("nav.skillPlaza"), match: (p) => p === "/skills" },
       { href: "/skills/market", icon: "store", label: t("nav.skillMarket"), match: under("/skills/market") },
-      { href: "/skills/mine", icon: "upload", label: t("nav.myUploads"), match: under("/skills/mine") },
+      { href: "/skills/mine", icon: "upload", label: t("nav.myUploads"), match: (p) => MY_SKILLS.some((at) => under(at)(p)), badge: (a) => a.skillsForMe },
       {
         href: "/skills/review",
         icon: "shield",
         label: t("nav.toReview"),
         match: under("/skills/review"),
         visible: (a) => !!a.sk?.can_review,
+        badge: (a) => a.skillsToReview,
       },
     ],
   },
@@ -88,16 +94,10 @@ export const PLATFORMS: Platform[] = [
         href: "/mcp",
         icon: "plug",
         label: t("nav.services"),
-        match: (p) => p === "/mcp" || under("/mcp/services")(p),
+        match: (p) => under("/mcp")(p) && !under("/mcp/keys")(p),
+        badge: (a) => a.servicesFailing,
       },
-      { href: "/mcp/keys", icon: "key", label: t("nav.myKeys"), match: under("/mcp/keys") },
-      {
-        href: "/mcp/agent-keys",
-        icon: "bot",
-        label: t("nav.agentKeys"),
-        match: under("/mcp/agent-keys"),
-        visible: (a) => !!a.gw?.can_manage,
-      },
+      { href: "/mcp/keys", icon: "key", label: "API Key", match: under("/mcp/keys") },
     ],
   },
   {

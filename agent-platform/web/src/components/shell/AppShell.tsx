@@ -10,13 +10,15 @@ import { Icon, SiderButton, SiderMask, useSider } from "@atlas/ui";
 import { logout as ucLogout } from "@atlas/web-core";
 
 import { t } from "@/i18n";
-import { useGwMe } from "@/api/mcp-gateway";
+import { useGwMe, useGwServices } from "@/api/mcp-gateway";
 import { useMgMe } from "@/api/model-gateway";
 import { useUnread } from "@/api/notifications";
-import { useSkMe } from "@/api/skill-app";
+import { useSkills, useSkMe } from "@/api/skill-app";
 import { openThreadSearch, ThreadHistory } from "@/features/chat/ThreadHistory";
 import { CredentialNav } from "@/features/credentials/CredentialNav";
+import { isFailing } from "@/features/mcp/status";
 import { Bell } from "@/features/notifications/Bell";
+import { needsMe } from "@/features/skills/status";
 import { can, useMe } from "@/lib/session";
 
 import { AppSwitcher, UserAvatar, ucProfileUrl, useLanguageMenu } from "@atlas/shell-ui";
@@ -39,7 +41,19 @@ export function AppShell({ children }: { children: ReactNode }) {
   const languages = useLanguageMenu();
   const chats = can(me, "chat:use");
   const { data: news } = useUnread(chats && !BARE(pathname));
-  const access: Access = { me, sk, gw, mg, tasksWaiting: news?.tasks_waiting };
+  const current = platformOf(pathname);
+  const skills = useSkills(!!sk && current === "skills").data?.skills ?? [];
+  const services = useGwServices(!!gw?.can_manage && current === "mcp").data ?? [];
+  const access: Access = {
+    me,
+    sk,
+    gw,
+    mg,
+    tasksWaiting: news?.tasks_waiting,
+    skillsForMe: skills.filter(needsMe).length,
+    skillsToReview: skills.filter((one) => one.draft?.stage === "in_review").length,
+    servicesFailing: services.filter(isFailing).length,
+  };
 
   const inEditor = isEditorPath(pathname);
   const sider = useSider(MIN_KEY, inEditor);
@@ -64,7 +78,6 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   if (BARE(pathname)) return <div className={styles.bare}>{children}</div>;
 
-  const current = platformOf(pathname);
   const platforms = PLATFORMS.filter((p) => p.visible(access));
   const primary = platforms.filter((p) => !p.primary || p.primary(access) || p.id === current);
   const more = platforms.filter((p) => !primary.includes(p));
@@ -179,7 +192,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <Icon name={it.icon} size={16} />
                   <span className={styles.label}>{it.label}</span>
                   {!!badge && (
-                    <span className={styles.badge} aria-label={t("task.waitingCount", { count: badge })}>
+                    <span className={styles.badge} aria-label={t("nav.waitingCount", { count: badge })}>
                       {badge}
                     </span>
                   )}

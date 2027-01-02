@@ -8,8 +8,7 @@ from atlas_mcpgateway.catalog.definitions import schema_from_params
 from atlas_mcpgateway.errors import Invalid
 from atlas_mcpgateway.upstream import rest
 from fake_upstreams import FakeRest
-from gateway_testkit import ADMIN, BOB, apply_user_key, as_user, mcp_client
-from test_rest import _rest
+from gateway_testkit import BOB, add_service, apply_user_key, mcp_client, rest_at
 
 STEPS = {
     "name": "steps",
@@ -165,15 +164,13 @@ def test_a_definition_that_refers_to_itself_stops() -> None:
 async def test_nested_arguments_reach_the_upstream_as_they_are(
     app: Any, client: httpx.AsyncClient, fake_rest: FakeRest, upstream_base: str
 ) -> None:
-    body = _rest(upstream_base, name="flows", visibility="public")
-    body["connection"]["spec_url"] = ""
-    r = await client.post("/api/v1/services", json=body, headers=as_user(ADMIN))
-    assert r.status_code == 201, r.text
     mapping = {**_mapping(STEPS), "path": "/tickets"}
     tool = {"name": "build", "description": "建流程", "effect": "write", "mapping": mapping}
-    r = await client.post("/api/v1/services/flows/tools", json=tool, headers=as_user(ADMIN))
-    assert r.status_code == 201, r.text
-    assert r.json()["input_schema"]["properties"]["steps"]["items"] == STEPS["items"]
+    flows = await add_service(
+        client, rest_at(upstream_base, address=""), name="flows", tools=[tool], everyone=True
+    )
+    [built] = flows["tools"]
+    assert built["input_schema"]["properties"]["steps"]["items"] == STEPS["items"]
     key = await apply_user_key(client, BOB)
     steps = [{"name": "初审", "reviewers": ["法务"]}]
     async with mcp_client(app, "flows", key["secret"]) as c:

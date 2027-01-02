@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import os
 import sys
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
 import httpx
@@ -19,6 +19,7 @@ from atlas_agent.providers.mcp.gateway import (
     reset_gateway_cache,
 )
 from atlas_engine.contracts.events import EventType
+from sqlalchemy import select
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "mcpgateway/tests"))
 from fake_upstreams import (
@@ -29,9 +30,23 @@ from fake_upstreams import (
     http_upstreams,
     serve_in_thread,
 )
-from gateway_testkit import ADMIN, ATLAS, ROBOT, FakePermissions, as_user
+from gateway_testkit import (
+    ADMIN,
+    ROBOT,
+    FakePermissions,
+    add_service,
+    as_user,
+    mcp_at,
+    revoke,
+)
+from gateway_testkit import agent_key as new_key
+from gateway_testkit import grant as put_member
 
 from tests.fake_uc import TEST_TENANT, TEST_USER
+
+if TYPE_CHECKING:
+    from atlas_mcpgateway.db.models import ApiKey
+    from atlas_mcpgateway.keys.service import ApiKeys
 
 __all__ = [
     "ADMIN",
@@ -49,14 +64,17 @@ __all__ = [
     "as_user",
     "assemble",
     "call",
+    "change_key",
     "ctx",
     "employee",
     "gateway",
     "gateway_environment",
     "grant",
+    "key_of",
     "register",
     "register_platform",
     "text_of",
+    "ungrant",
     "upstream",
 ]
 
@@ -147,17 +165,11 @@ async def gateway(
 
 
 async def register(
-    c: httpx.AsyncClient, name: str, *, visibility: str = "private", upstream: FakeMcp | None = None
+    c: httpx.AsyncClient, name: str, *, everyone: bool = False, upstream: FakeMcp | None = None
 ) -> None:
-    body = {
-        "kind": "mcp",
-        "name": name,
-        "visibility": visibility,
-        "connection": {"url": f"{_BASE['url']}/mcp/{name}", "transport": "streamable"},
-        "credential": {"type": "bearer", "secret": MCP_TOKEN},
-    }
-    r = await c.post("/api/v1/services", json=body, headers=as_user(ADMIN))
-    assert r.status_code == 201, r.text
+    at = mcp_at(_BASE["url"], name)
+    changes = {"display_name": name, "pass_identity": True}
+    await add_service(c, at, name=name, everyone=everyone, **changes)
     if upstream is not None:
         upstream.services[name].seen.clear()
 
@@ -199,43 +211,59 @@ async def register_platform(name: str) -> None:
     upstream = UpstreamGateway(get_settings(), KmsClient(LOCAL_KMS))
     try:
         async with get_sessionmaker()() as s:
-            catalog = wiring.catalog(s, get_settings(), FakePermissions(), upstream, platform=True)
+            catalog = wiring.catalog(s, FakePermissions(), upstream, platform=True)
             await add_service(catalog, spec, owner="ops-cli")
             await s.commit()
     finally:
         await upstream.aclose()
 
 
-async def agent_key(c: httpx.AsyncClient, agent: UUID = AGENT) -> dict[str, Any]:
-    r = await c.post(
-        "/internal/client-keys",
-        json={
-            "client_type": "Agent",
-            "client_code": str(agent),
-            "name": "测试智能体",
-            "holder_uid": ROBOT,
-        },
-        headers=ATLAS,
-    )
-    assert r.status_code == 200, r.text
-    keys = (await c.get("/api/v1/keys", headers=as_user(ADMIN))).json()["data"]
-    return dict(next(k for k in keys if k["client_code"] == str(agent)))
+async def agent_key(c: httpx.AsyncClient, agent: UUID = AGENT) -> ApiKey:
+    await new_key(c, str(agent), name="测试智能体")
+    key = await key_of(agent)
+    assert key is not None
+    return key
+
+
+async def key_of(agent: UUID) -> ApiKey | None:
+    from atlas_mcpgateway.db.models import ApiKey
+    from atlas_mcpgateway.db.session import get_sessionmaker
+
+    async with get_sessionmaker()() as s:
+        return (
+            await s.execute(select(ApiKey).where(ApiKey.client_code == str(agent)))
+        ).scalar_one_or_none()
+
+
+async def change_key(agent: UUID, how: Callable[[ApiKeys, ApiKey], Awaitable[Any]]) -> None:
+    from atlas_kmsclient import KmsClient
+    from atlas_mcpgateway import wiring
+    from atlas_mcpgateway.access.key_access import AccessCache
+    from atlas_mcpgateway.db.models import ApiKey
+    from atlas_mcpgateway.db.session import get_sessionmaker
+
+    from tests.conftest import LOCAL_KMS
+
+    async with get_sessionmaker()() as s:
+        uc = FakePermissions()
+        keys = wiring.api_keys(s, uc, AccessCache(uc, 0), KmsClient(LOCAL_KMS))
+        key = (await s.execute(select(ApiKey).where(ApiKey.client_code == str(agent)))).scalar_one()
+        await how(keys, key)
+        await s.commit()
 
 
 async def grant(
-    c: httpx.AsyncClient,
-    service: str,
-    key: dict[str, Any],
-    scope: str,
-    tools: list[str] | None = None,
+    c: httpx.AsyncClient, service: str, key: ApiKey, tools: list[str] | None = None
 ) -> None:
-    r = await c.put(
-        f"/api/v1/services/{service}/grants/{key['id']}",
-        json={"scope": scope, "tools": tools or []},
-        headers=as_user(ADMIN),
-    )
+    r = await put_member(c, service, str(key.client_code), tools, kind="agent")
     assert r.status_code == 200, r.text
-    forget_access(key["client_code"])
+    forget_access(str(key.client_code))
+
+
+async def ungrant(c: httpx.AsyncClient, service: str, key: ApiKey) -> None:
+    r = await revoke(c, service, str(key.client_code), kind="agent")
+    assert r.status_code == 200, r.text
+    forget_access(str(key.client_code))
 
 
 def ctx(user: UUID = ALICE) -> CallContext:

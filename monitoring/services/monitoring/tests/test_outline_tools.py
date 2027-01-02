@@ -62,7 +62,7 @@ def test_the_skill_market_accepts_the_package() -> None:
     package = PackageCheck.load_dir(PACKAGE, Limits(1024 * 1024, 20, 256 * 1024))
     parsed = PackageCheck.parse(package, description_max=1024)
     assert parsed.slug == "business-alerts" == SERVICE["name"] and not parsed.has_scripts
-    assert not PackageCheck.content_scan(package).hits
+    assert not PackageCheck.by_rules(package, parsed).risks
 
 
 def test_the_skill_names_every_tool_and_every_answer() -> None:

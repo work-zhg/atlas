@@ -8,14 +8,21 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
-import yaml
 from atlas_base import joined, localize
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind
 
 from ..errors import Invalid
 from ..i18n import t
-from . import DiscoveryFailed, UpstreamUnavailable, describe_error, tool_result, trace_headers
+from . import (
+    ConnectProblem,
+    UpstreamUnavailable,
+    describe_error,
+    document,
+    tool_result,
+    trace_headers,
+)
+from .document import METHODS
 from .kinds import Effect
 from .shape import PARAM_TYPES, clean, deref, inner_of, resolve, type_of
 from .spec import Discovered, ToolBinding, UpstreamAuth, UpstreamSpec
@@ -29,13 +36,10 @@ __all__ = [
     "call",
     "check_name",
     "effect_of_method",
-    "fetch_spec",
-    "load_spec",
     "parse",
     "validate",
 ]
 
-METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 TOOL_NAME_PATTERN = r"^[a-z][a-z0-9_]{0,63}$"
 _LOCATIONS = ("path", "query", "header", "body")
 _DEFAULT_LIMIT_KB = 32
@@ -75,38 +79,8 @@ class Operation:
         }
 
 
-async def fetch_spec(
-    http: httpx.AsyncClient,
-    url: str,
-    *,
-    headers: Mapping[str, str],
-    query: Mapping[str, str],
-    timeout_s: float = 15.0,
-) -> dict[str, Any]:
-    try:
-        r = await http.get(url, headers=dict(headers), params=dict(query), timeout=timeout_s)
-    except httpx.HTTPError as exc:
-        raise DiscoveryFailed(t("rest.definitionFailed", exc=describe_error(exc))) from exc
-    if r.status_code >= 400:
-        raise DiscoveryFailed(t("rest.definitionStatus", status=r.status_code))
-    return load_spec(r.text)
-
-
-def load_spec(text: str) -> dict[str, Any]:
-    try:
-        doc = json.loads(text)
-    except ValueError:
-        try:
-            doc = yaml.safe_load(text)
-        except yaml.YAMLError as exc:
-            raise DiscoveryFailed(t("rest.unreadable")) from exc
-    if not isinstance(doc, dict) or not isinstance(doc.get("paths"), dict):
-        raise DiscoveryFailed(t("rest.notOpenApi"))
-    return doc
-
-
 def parse(doc: Mapping[str, Any]) -> list[Operation]:
-    swagger2 = str(doc.get("swagger") or "").startswith("2")
+    swagger2 = document.ApiDocument(doc).swagger2
     ops: list[Operation] = []
     taken: set[str] = set()
     for path, item in doc["paths"].items():
@@ -337,6 +311,7 @@ async def call(
     *,
     headers: Mapping[str, str],
     query: Mapping[str, str],
+    with_credential: bool = False,
 ) -> dict[str, Any]:
     path_values: dict[str, str] = {}
     q: dict[str, Any] = {}
@@ -376,6 +351,10 @@ async def call(
         raise UpstreamUnavailable(describe_error(exc)) from exc
     limit_kb = int(mapping.get("limit_kb") or _DEFAULT_LIMIT_KB)
     content_type = r.headers.get("content-type", "").lower()
+    if r.status_code == 401 and with_credential:
+        raise UpstreamUnavailable(
+            t("upstream.refused", status=r.status_code), ConnectProblem.CREDENTIAL_REJECTED
+        )
     if r.status_code >= 300:
         excerpt = r.text[:2000]
         return tool_result(f"HTTP {r.status_code}\n{excerpt}".strip(), is_error=True)
@@ -404,16 +383,27 @@ class RestConverter:
         self, spec: UpstreamSpec, auth: UpstreamAuth, *, timeout_s: float
     ) -> Discovered:
         url = spec.connection.get("spec_url")
-        if not url:
+        if spec.descriptor is not None:
+            doc = document.read(spec.descriptor)
+        elif url:
+            doc = await document.fetch(
+                self._client(spec),
+                str(url),
+                headers=auth.headers,
+                query=auth.query,
+                with_credential=spec.credential.given,
+                timeout_s=timeout_s,
+            )
+        else:
             return Discovered("rest")
-        doc = await fetch_spec(
-            self._client(spec),
-            str(url),
-            headers=auth.headers,
-            query=auth.query,
-            timeout_s=timeout_s,
+        return Discovered(
+            "rest",
+            operations=parse(doc.raw),
+            title=doc.title,
+            about=doc.about,
+            base_url=doc.base_url,
+            wants=doc.wants,
         )
-        return Discovered("rest", operations=parse(doc))
 
     async def call(
         self,
@@ -439,4 +429,5 @@ class RestConverter:
                 arguments,
                 headers={**auth.headers, **identity},
                 query=auth.query,
+                with_credential=spec.credential.given,
             )

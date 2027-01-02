@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from .credentials import UpstreamCredential
+from .problems import AuthHint
 
 if TYPE_CHECKING:
     from .grpc import Method
@@ -58,3 +59,7 @@ class Discovered:
     methods: list[Method] = field(default_factory=list)
     descriptor: bytes | None = None
     services: list[str] = field(default_factory=list)
+    title: str = ""
+    about: str = ""
+    base_url: str = ""
+    wants: AuthHint | None = None

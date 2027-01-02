@@ -34,7 +34,7 @@ from ..maintainer import KmsRewrap, ToolRefresh
 from ..params import gateway_config
 from ..settings import get_settings
 from ..upstream.gateway import UpstreamGateway
-from . import admin, internal
+from . import internal, keys, scope, services
 from .endpoint import McpEndpoint
 
 __all__ = ["create_app"]
@@ -79,7 +79,7 @@ def create_app(*, uc: UserCenter | None = None) -> FastAPI:
         app.state.mcp_endpoint = endpoint
         if settings.maintainer_tick_s > 0:
             jobs.register(
-                ToolRefresh(settings, app.state.uc, upstream),
+                ToolRefresh(app.state.uc, upstream),
                 scope="instance",
                 every=settings.maintainer_tick_s,
             )
@@ -112,7 +112,8 @@ def create_app(*, uc: UserCenter | None = None) -> FastAPI:
     for path in _MCP_PATHS:
         app.add_route(path, route, methods=["GET", "POST", "DELETE"], include_in_schema=False)
 
-    app.include_router(admin.router)
+    for part in (services, scope, keys):
+        app.include_router(part.router)
     app.include_router(internal.router)
     _mount_ops(app, jobs)
     install(app, catalog=CATALOG)

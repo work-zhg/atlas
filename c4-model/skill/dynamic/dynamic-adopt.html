@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dynamic View</title>
+<title>动态图：技能应用 - 登记已有技能</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -136,9 +136,9 @@
     {
       "from": "cversions",
       "to": "ccheck",
-      "description": "content_scan：只记警告",
+      "description": "by_rules：只用规则查，结果记下来",
       "details": {
-        "note": "描述相似度不比：它本来就已经在用了。"
+        "note": "不问大模型、不拦：它本来就已经在用了。"
       }
     },
     {
@@ -147,7 +147,7 @@
       "description": "锁技能行（没有就建，来源 builtin）；插 skill_version，记审计 skill.adopt，提交",
       "technology": "SQL/TCP",
       "details": {
-        "note": "状态直接是 published，版本号 = 目录名；审查结论记成 adopted，审查人、发布人都是执行命令的人。"
+        "note": "状态直接是 published，版本号 = 目录名；审批说明写「登记已有技能（adopt）」，审批人、发布人都是执行命令的人。"
       }
     },
     {

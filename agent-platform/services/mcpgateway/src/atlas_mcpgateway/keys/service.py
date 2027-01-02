@@ -15,7 +15,7 @@ from ..db.models import ApiKey
 from ..errors import Conflict, Invalid, NotFound, Unavailable
 from ..i18n import t
 from ..kms import CLIENT_KEY, seal
-from .owner import KeyOwner
+from .owner import AGENT, KeyOwner
 from .repository import ApiKeyRepository
 from .secret import KeySecret
 
@@ -73,37 +73,68 @@ class ApiKeys:
     async def page(
         self,
         *,
-        key_type: str | None = None,
         status: str | None = None,
         q: str | None = None,
-        client_codes: Collection[str] = (),
         mine: UUID | None = None,
         limit: int,
         offset: int = 0,
     ) -> tuple[Sequence[ApiKey], int]:
-        return await self._repo.page(
-            key_type=key_type,
-            status=status,
-            q=q,
-            client_codes=client_codes,
-            mine=mine,
-            limit=limit,
-            offset=offset,
-        )
+        return await self._repo.page(status=status, q=q, mine=mine, limit=limit, offset=offset)
 
     async def by_ids(self, uuids: Collection[UUID]) -> dict[UUID, ApiKey]:
         return {k.uuid: k for k in await self._repo.by_ids(uuids)}
 
     async def apply(self, uid: UUID, *, actor: str) -> tuple[ApiKey, str]:
-        if await self.user_key(uid) is not None:
+        found = await self.user_key(uid)
+        if found is not None and found.issued:
             raise Conflict(t("key.alreadyHave"))
         info = await self._authz.person(str(uid))
         if info is None or info.get("status") != "active":
             raise Invalid(t("key.youMissing"))
         if info.get("user_type") == "digital":
             raise Invalid(t("key.digitalEmployee"))
-        key = ApiKey.of(KeyOwner.user(uid), str(info.get("name") or info.get("account") or uid))
-        return key, await self._create(key, actor=actor)
+        if found is None:
+            found = ApiKey.of(KeyOwner.user(uid), info["name"])
+            return found, await self._create(found, actor=actor)
+        secret = await self._issue(found)
+        found.created_by = actor
+        self._audit_created(found, actor)
+        return found, secret
+
+    async def reserve(self, uids: Collection[UUID], *, actor: str) -> dict[UUID, ApiKey]:
+        found = await self._repo.of_users(uids)
+        missing = [uid for uid in uids if uid not in found]
+        people = await self._authz.people([str(uid) for uid in missing])
+        for uid in missing:
+            person = people.get(str(uid))
+            if person is None:
+                raise Invalid(t("member.missing"))
+            if person["status"] != "active":
+                raise Invalid(t("member.inactive", name=person["name"]))
+            if person["user_type"] == "digital":
+                raise Invalid(t("member.mustBePerson", name=person["name"]))
+            found[uid] = ApiKey.of(KeyOwner.user(uid), person["name"])
+            found[uid].created_by = actor
+        await self._repo.add_all([found[uid] for uid in missing])
+        return found
+
+    async def find_agents(self, q: str, *, limit: int) -> Sequence[ApiKey]:
+        return await self._repo.find_clients(AGENT, q, limit=limit)
+
+    async def of_agents(
+        self, wanted: Mapping[str, tuple[str, UUID | None]], *, actor: str, may_create: bool
+    ) -> dict[str, ApiKey]:
+        found = {str(k.client_code): k for k in await self._repo.clients(AGENT, list(wanted))}
+        # 逐个：建智能体时就有 Key 了，只补当时没有建成的
+        for code, (name, holder) in wanted.items():
+            if code in found:
+                continue
+            if holder is None or not may_create:
+                raise Invalid(t("member.agentWithoutKey", name=name or code))
+            found[code], _ = await self.ensure_client(
+                client_type=AGENT, client_code=code, name=name, holder=holder, actor=actor
+            )
+        return found
 
     async def ensure_client(
         self, *, client_type: str, client_code: str, name: str, holder: UUID | None, actor: str
@@ -163,6 +194,10 @@ class ApiKeys:
         secret = await self._issue(key)
         key.status, key.created_by = "active", actor
         await self._repo.add(key, nested=nested)
+        self._audit_created(key, actor)
+        return secret
+
+    def _audit_created(self, key: ApiKey, actor: str) -> None:
         AuditLog.record(
             self.session,
             actor=actor,
@@ -170,7 +205,6 @@ class ApiKeys:
             target=key.target,
             holder=str(key.holder),
         )
-        return secret
 
     async def _issue(self, key: ApiKey) -> str:
         secret = key.rotate()

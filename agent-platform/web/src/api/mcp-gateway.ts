@@ -2,81 +2,62 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
-  ClientKeyIn,
-  ConnectionIn,
-  DiscoverIn,
-  GrantIn,
+  ConnectIn,
+  ConnectProblem,
+  CredentialIn,
+  CredentialType,
+  DescribeIn,
   ImportIn,
-  KeyGrantsIn,
-  KeyOut,
-  ServiceIn,
+  KeyStatus,
+  MemberIn,
+  MemberOut,
+  MoveIn,
   ServicePatch,
+  ServiceOut,
   ToolIn,
   ToolPatch,
 } from "@atlas/api-types/mcpgateway";
-import type { GwCredentialIn, GwRestMapping } from "@atlas/mcp-forms-ui";
 
-import { t } from "@/i18n";
 import { mcpGatewayHttp as gw } from "@/lib/http";
 
-export {
-  GW_CREDENTIAL_LABEL,
-  GW_CREDENTIAL_TYPES,
-  GW_EFFECT,
-  GW_KIND,
-  type GwCredential,
-  type GwCredentialIn,
-  type GwEffect,
-  type GwKind,
-  type GwRestMapping,
-  type GwRestParam,
-  type GwVisibility,
-} from "@atlas/mcp-forms-ui";
-
 export type {
+  ConnectIn as GwConnect,
+  ConnectProblem as GwConnectProblem,
   DiscoveredOut as GwDiscovered,
   DiscoveredToolOut as GwDiscoveredTool,
-  KeyGrantOut as GwKeyGrant,
   KeyOut as GwKey,
-  KeyRefOut as GwKeyRef,
-  KeySecretOut as GwKeySecret,
   MeOut as GwMe,
-  MyAccessOut as GwMyAccess,
+  MemberIn as GwMemberIn,
+  MemberKind as GwMemberKind,
+  MemberOut as GwMember,
+  MoveIn as GwMove,
   OwnerOut as GwOwner,
-  RpcErrorOut as GwRpcError,
-  ServerGrantsOut as GwServerGrants,
+  PersonOut as GwPerson,
+  ScopeOut as GwScope,
   ServiceDetailOut as GwServiceDetail,
-  ServiceIn as GwServiceIn,
+  ServiceKind as GwKind,
   ServiceOut as GwService,
-  ServiceScopeOut as GwServiceScope,
-  ToolBriefOut as GwToolBrief,
+  ToolIn as GwToolIn,
   ToolOut as GwTool,
-  TryOut as GwTryOut,
+  ToolPatch as GwToolPatch,
+  TryOut as GwTried,
 } from "@atlas/api-types/mcpgateway";
 
-export type GwToolIn = Omit<ToolIn, "mapping"> & { mapping: GwRestMapping };
+export type GwManage = NonNullable<ServiceOut["manage"]>;
 
-export const GW_KEY_STATUS: Record<KeyOut["status"], { label: string; color: string }> = {
-  active: { label: t("common.normal"), color: "success" },
-  blocked: { label: t("common.disabled"), color: "default" },
-};
+export type GwCredentialIn = CredentialIn & { type: CredentialType };
 
-export const GW_CLIENT_TYPE: Record<string, string> = { Agent: t("common.agent") };
+export interface ConnectDetails {
+  problem?: ConnectProblem;
+  hint?: string;
+  auth?: GwCredentialIn;
+}
 
 export interface GwKeyQuery {
-  key_type: KeyOut["key_type"];
-  status?: KeyOut["status"];
+  status?: KeyStatus;
   q?: string;
   limit: number;
   offset: number;
-}
-
-export interface GwKeyOptionQuery {
-  key_type?: KeyOut["key_type"];
-  status?: KeyOut["status"];
-  q?: string;
-  client_code?: string[];
-  limit?: number;
 }
 
 const ROOT = "mcpgw";
@@ -84,14 +65,11 @@ const k = {
   me: [ROOT, "me"] as const,
   services: [ROOT, "services"] as const,
   service: (name: string) => [ROOT, "service", name] as const,
-  grants: (name: string) => [ROOT, "grants", name] as const,
-  serviceTools: [ROOT, "service-tools"] as const,
-  keyOptions: (query: GwKeyOptionQuery) => [ROOT, "key-options", query] as const,
+  scope: (name: string) => [ROOT, "scope", name] as const,
   myKey: [ROOT, "keys", "me"] as const,
   keys: (query: GwKeyQuery) => [ROOT, "keys", "list", query] as const,
-  keyGrants: (id: string) => [ROOT, "keys", "grants", id] as const,
-  clientTypes: [ROOT, "client-types"] as const,
   users: (q: string) => [ROOT, "users", q] as const,
+  agents: (q: string) => [ROOT, "agents", q] as const,
 };
 
 export function useGwMe() {
@@ -103,42 +81,44 @@ export function useGwMe() {
   });
 }
 
-export function useGwServices() {
+export function useGwServices(enabled = true) {
   return useQuery({
     queryKey: k.services,
     queryFn: () => gw.get("/api/v1/services"),
     staleTime: 15_000,
     retry: 1,
-  });
-}
-
-export function useGwService(name: string | undefined) {
-  return useQuery({
-    queryKey: k.service(name ?? ""),
-    queryFn: () => gw.get(`/api/v1/services/${name}`),
-    enabled: !!name,
-  });
-}
-
-export function useGwGrants(name: string, enabled: boolean) {
-  return useQuery({
-    queryKey: k.grants(name),
-    queryFn: () => gw.get(`/api/v1/services/${name}/grants`),
     enabled,
   });
 }
 
-export function useGwServiceTools() {
+export function useGwService(name: string) {
   return useQuery({
-    queryKey: k.serviceTools,
-    queryFn: () => gw.get("/api/v1/service-tools"),
+    queryKey: k.service(name),
+    queryFn: () => gw.get(`/api/v1/services/${name}`),
   });
 }
 
-export function useGwKeyOptions(query: GwKeyOptionQuery, enabled = true) {
+export function useGwScope(name: string, enabled = true) {
   return useQuery({
-    queryKey: k.keyOptions(query),
-    queryFn: () => gw.get("/api/v1/key-options", { ...query }),
+    queryKey: k.scope(name),
+    queryFn: () => gw.get(`/api/v1/services/${name}/scope`),
+    enabled,
+  });
+}
+
+export function useGwUsers(q: string, enabled: boolean) {
+  return useQuery({
+    queryKey: k.users(q),
+    queryFn: () => gw.get("/api/v1/users", { q }),
+    enabled: enabled && q.length > 0,
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useGwAgents(q: string, enabled: boolean) {
+  return useQuery({
+    queryKey: k.agents(q),
+    queryFn: () => gw.get("/api/v1/agents", { q }),
     enabled,
     placeholderData: (prev) => prev,
   });
@@ -157,131 +137,95 @@ export function useGwKeys(query: GwKeyQuery, enabled: boolean) {
   });
 }
 
-export function useGwKeyGrants(id: string | undefined) {
-  return useQuery({
-    queryKey: k.keyGrants(id ?? ""),
-    queryFn: () => gw.get(`/api/v1/keys/${id}/grants`),
-    enabled: !!id,
-  });
-}
+const TOUCHED: unknown[] = [ROOT, "tools", "descriptions"];
 
-export function useGwClientTypes(enabled: boolean) {
-  return useQuery({
-    queryKey: k.clientTypes,
-    queryFn: () => gw.get("/api/v1/client-types"),
-    enabled,
-    staleTime: 300_000,
-  });
-}
-
-export function useGwUsers(q: string) {
-  return useQuery({
-    queryKey: k.users(q),
-    queryFn: () => gw.get("/api/v1/users", { q }),
-    enabled: q.trim().length > 0,
-  });
-}
-
-function useDone() {
+function useGwMutation<I, O>(mutationFn: (input: I) => Promise<O>, goneName?: (input: I, out: O) => string | false) {
   const qc = useQueryClient();
-  return () => {
-    void qc.invalidateQueries({ queryKey: [ROOT] });
-    void qc.invalidateQueries({ queryKey: ["tools"] });
-  };
-}
-
-function useGwMutation<I, O>(fn: (input: I) => Promise<O>) {
-  const done = useDone();
-  return useMutation({ mutationFn: fn, onSuccess: done });
-}
-
-export function useGwDiscover() {
   return useMutation({
-    mutationFn: (body: DiscoverIn) =>
-      gw.post("/api/v1/discover", body),
+    mutationFn,
+    onSettled: (out, error, input) => {
+      const gone = !error && goneName?.(input, out as O);
+      void qc.invalidateQueries({
+        predicate: ({ queryKey }) => TOUCHED.includes(queryKey[0]) && !(gone && queryKey.includes(gone)),
+      });
+    },
   });
 }
 
-export function useCreateGwService() {
-  return useGwMutation((body: ServiceIn) => gw.post("/api/v1/services", body));
+export function useConnectService() {
+  return useGwMutation((body: ConnectIn) => gw.post("/api/v1/services", body));
 }
 
-export function useGwServiceActions(name: string) {
+export function useDiscardDraft() {
+  return useGwMutation(
+    (name: string) => gw.del(`/api/v1/services/${name}`),
+    (name) => name,
+  );
+}
+
+export function useServiceActions(name: string) {
   const base = `/api/v1/services/${name}` as const;
   return {
-    patch: useGwMutation((body: ServicePatch) =>
-      gw.patch(base, body),
+    patch: useGwMutation(
+      (body: ServicePatch) => gw.patch(base, body),
+      (_, saved) => saved.name !== name && name,
     ),
-    connection: useGwMutation((body: ConnectionIn) =>
-      gw.put(`${base}/connection`, body),
-    ),
-    credential: useGwMutation((body: GwCredentialIn) => gw.put(`${base}/credential`, body)),
-    setEnabled: useGwMutation((on: boolean) => gw.post(`${base}/${on ? "enable" : "disable"}`)),
+    move: useGwMutation((body: MoveIn) => gw.put(`${base}/connection`, body)),
+    credential: useGwMutation((body: CredentialIn) => gw.put(`${base}/credential`, body)),
+    enable: useGwMutation(() => gw.post(`${base}/enable`)),
+    disable: useGwMutation(() => gw.post(`${base}/disable`)),
     refresh: useGwMutation(() => gw.post(`${base}/refresh`)),
-    test: useMutation({ mutationFn: () => gw.post(`${base}/test`) }),
+    test: useGwMutation(() => gw.post(`${base}/test`)),
+    acknowledge: useGwMutation(() => gw.post(`${base}/acknowledge`)),
+    describe: useGwMutation((body: DescribeIn) => gw.put(`${base}/descriptions`, body)),
     rediscover: useMutation({
-      mutationFn: (descriptor: string | null) => gw.post(`${base}/rediscover`, { descriptor }),
+      mutationFn: (file: string | null) => gw.post(`${base}/rediscover`, { file }),
     }),
-    importTools: useGwMutation((body: ImportIn) =>
-      gw.post(`${base}/import`, body),
-    ),
+    importTools: useGwMutation((body: ImportIn) => gw.post(`${base}/import`, body)),
   };
 }
 
-export function useGwToolActions(service: string) {
+export function useToolActions(service: string) {
   const base = `/api/v1/services/${service}/tools` as const;
   return {
-    add: useGwMutation((body: GwToolIn) => gw.post(base, body)),
-    update: useGwMutation(
-      (input: { tool: string } & Omit<ToolPatch, "mapping"> & { mapping?: GwRestMapping }) => {
-        const { tool, ...body } = input;
-        return gw.patch(`${base}/${tool}`, body);
-      },
+    add: useGwMutation((body: ToolIn) => gw.post(base, body)),
+    switch: useGwMutation(({ tools, active }: { tools: string[]; active: boolean }) =>
+      gw.post(`${base}/status`, { tools, active }),
     ),
+    update: useGwMutation(({ tool, ...body }: ToolPatch & { tool: string }) => gw.patch(`${base}/${tool}`, body)),
     remove: useGwMutation((tool: string) => gw.del(`${base}/${tool}`)),
-    setEnabled: useGwMutation((input: { tool: string; on: boolean }) =>
-      gw.post(`${base}/${input.tool}/${input.on ? "enable" : "disable"}`),
-    ),
     call: useMutation({
-      mutationFn: (input: { tool: string; key_id: string; arguments: Record<string, unknown> }) =>
-        gw.post(`${base}/${input.tool}/call`, { key_id: input.key_id, arguments: input.arguments }),
+      mutationFn: ({ tool, args }: { tool: string; args: Record<string, unknown> }) =>
+        gw.post(`${base}/${tool}/call`, { arguments: args }),
     }),
   };
 }
 
-export function useGwGrantActions(service: string) {
+export function useScopeActions(service: string) {
   const base = `/api/v1/services/${service}` as const;
   return {
-    set: useGwMutation((input: GrantIn & { key_id: string }) =>
-      gw.put(`${base}/grants/${input.key_id}`, { scope: input.scope, tools: input.tools }),
+    everyone: useGwMutation((everyone: boolean) => gw.put(`${base}/scope`, { everyone })),
+    put: useGwMutation((members: MemberIn[]) => gw.put(`${base}/scope/members`, { members })),
+    remove: useGwMutation(({ kind, id }: Pick<MemberOut, "kind" | "id">) =>
+      gw.del(`${base}/scope/members/${kind}/${id}`),
     ),
-    revoke: useGwMutation((keyId: string) => gw.del(`${base}/grants/${keyId}`)),
     addOwner: useGwMutation((userId: string) => gw.post(`${base}/owners`, { user_id: userId })),
     removeOwner: useGwMutation((userId: string) => gw.del(`${base}/owners/${userId}`)),
   };
 }
 
-export function useGwMyKeyActions() {
+export function useMyKeyActions() {
   return {
-    apply: useGwMutation(() => gw.post("/api/v1/keys/me")),
+    create: useGwMutation(() => gw.post("/api/v1/keys/me")),
     reset: useGwMutation(() => gw.post("/api/v1/keys/me/reset")),
-    setBlocked: useGwMutation((blocked: boolean) => gw.post(`/api/v1/keys/me/${blocked ? "block" : "unblock"}`)),
-    remove: useGwMutation(() => gw.del("/api/v1/keys/me")),
+    block: useGwMutation(() => gw.post("/api/v1/keys/me/block")),
+    unblock: useGwMutation(() => gw.post("/api/v1/keys/me/unblock")),
   };
 }
 
-export function useGwKeyActions() {
+export function useKeyActions() {
   return {
-    createClient: useGwMutation((body: ClientKeyIn) =>
-      gw.post("/api/v1/client-keys", body),
-    ),
-    act: useGwMutation((input: { id: string; action: "reset" | "block" | "unblock" }) =>
-      gw.post(`/api/v1/keys/${input.id}/${input.action}`),
-    ),
-    remove: useGwMutation((id: string) => gw.del(`/api/v1/keys/${id}`)),
-    setGrants: useGwMutation(
-      (input: KeyGrantsIn & { id: string }) =>
-        gw.put(`/api/v1/keys/${input.id}/grants`, { grants: input.grants }),
-    ),
+    block: useGwMutation((id: string) => gw.post(`/api/v1/keys/${id}/block`)),
+    unblock: useGwMutation((id: string) => gw.post(`/api/v1/keys/${id}/unblock`)),
   };
 }

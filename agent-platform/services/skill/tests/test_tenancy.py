@@ -15,20 +15,16 @@ from atlas_skill.store.layout import StorageLayout
 from atlas_skill.versions.service import SkillService
 from atlas_tenancy import TenantScope
 from conftest import BLOCKED_TENANTS
-from skill_testkit import OTHER_TENANT, TEST_TENANT, make_zip, ops_signed, skill_files
+from skill_testkit import OTHER_TENANT, TEST_TENANT, Desk, make_zip, ops_signed, skill_files
 
 
 def _pkg(**kw) -> RawPackage:  # type: ignore[no-untyped-def]
     return RawPackage(files=skill_files(**kw))
 
 
-async def _release(tenant: str, pkg: RawPackage, storage, settings) -> None:  # type: ignore[no-untyped-def]
+async def _release(tenant: str, files: dict[str, bytes], storage, settings) -> None:  # type: ignore[no-untyped-def]
     with TenantScope.enter(UUID(tenant)):
-        async with get_sessionmaker()() as s:
-            svc = SkillService(s, storage, settings)
-            row = await svc.ingest(pkg, source="tenant", actor="a")
-            await svc.review(row.uuid, reviewer="reviewer", approve=True, note="ok")
-            await svc.commit()
+        await Desk(storage, settings).release(files)
 
 
 async def _publish_market(storage, settings, **kw) -> int:  # type: ignore[no-untyped-def]
@@ -56,8 +52,8 @@ async def _ops(client: httpx.AsyncClient, method: str, path: str, **kw) -> httpx
 
 
 async def test_same_slug_in_two_tenants_is_two_skills(storage, settings) -> None:  # type: ignore[no-untyped-def]
-    await _release(TEST_TENANT, _pkg(body="A 的\n"), storage, settings)
-    await _release(OTHER_TENANT, _pkg(body="B 的\n"), storage, settings)
+    await _release(TEST_TENANT, skill_files(body="A 的\n"), storage, settings)
+    await _release(OTHER_TENANT, skill_files(body="B 的\n"), storage, settings)
 
     for tenant in (TEST_TENANT, OTHER_TENANT):
         with TenantScope.enter(UUID(tenant)):
@@ -71,7 +67,7 @@ async def test_same_slug_in_two_tenants_is_two_skills(storage, settings) -> None
 
 
 async def test_runtime_sees_only_its_tenant(client: httpx.AsyncClient, storage, settings) -> None:  # type: ignore[no-untyped-def]
-    await _release(OTHER_TENANT, _pkg(), storage, settings)
+    await _release(OTHER_TENANT, skill_files(), storage, settings)
     assert (await client.get("/internal/skills/catalog")).json() == []
     assert (await client.get("/internal/skills/demo/versions/1")).status_code == 404
     other = {"X-Tenant-Id": OTHER_TENANT}
@@ -99,10 +95,11 @@ async def test_install_copies_market_version_into_tenant(storage, settings) -> N
         svc = SkillService(s, storage, settings)
         [item] = await svc.catalog()
         assert (item.slug, item.source, item.latest) == ("browser", "market", 1)
-        with pytest.raises(Conflict, match="技能市场"):
-            await svc.ingest(_pkg(name="browser", body="改一下\n"), source="tenant", actor="a")
         listing = await MarketService(s, storage, settings).for_tenant()
         assert [(m.slug, m.installed) for m in listing] == [("browser", [1])]
+    async with Desk(storage, settings).drafts() as drafts:
+        with pytest.raises(Conflict, match="技能市场"):
+            await drafts.upload(_pkg(name="browser", body="改一下\n"))
 
     with TenantScope.enter(UUID(OTHER_TENANT)):
         async with get_sessionmaker()() as s:
@@ -125,7 +122,7 @@ async def test_install_refuses_own_skill_with_same_slug_and_revoked_versions(
     storage, settings
 ) -> None:  # type: ignore[no-untyped-def]
     await _publish_market(storage, settings)
-    await _release(TEST_TENANT, _pkg(name="browser"), storage, settings)
+    await _release(TEST_TENANT, skill_files(name="browser"), storage, settings)
     async with get_sessionmaker()() as s:
         with pytest.raises(Conflict, match="同名"):
             await MarketService(s, storage, settings).install("browser", None, actor="admin")
@@ -183,7 +180,7 @@ async def test_atlas_installs_a_list_from_the_market(  # type: ignore[no-untyped
 ) -> None:
     await _publish_market(storage, settings)
     await _publish_market(storage, settings, name="song-download")
-    await _release(TEST_TENANT, _pkg(name="song-download"), storage, settings)
+    await _release(TEST_TENANT, skill_files(name="song-download"), storage, settings)
     atlas = {"X-Caller-App": "atlas"}
     body = {"skills": ["browser", "song-download", "nope", "browser@9"]}
     resp = await client.post("/internal/market/install", json=body, headers=atlas)
@@ -220,8 +217,8 @@ async def test_blocked_tenant_gets_no_permission(client: httpx.AsyncClient) -> N
 async def test_purge_deletes_only_this_tenants_rows_and_objects(
     client: httpx.AsyncClient, storage, settings
 ) -> None:  # type: ignore[no-untyped-def]
-    await _release(TEST_TENANT, _pkg(), storage, settings)
-    await _release(OTHER_TENANT, _pkg(), storage, settings)
+    await _release(TEST_TENANT, skill_files(), storage, settings)
+    await _release(OTHER_TENANT, skill_files(), storage, settings)
     storage.put_tree(StorageLayout.legacy("legacy", 1), skill_files(name="legacy"))
     async with get_sessionmaker()() as s:
         await SkillService(s, storage, settings).adopt("legacy", 1, actor="ops")

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：技能应用 - 技能服务 - 领域总览</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -33,7 +33,7 @@
   "description": "五个领域只画对外入口、契约和共享内核，看依赖方向；入口组件怎么调各领域见 component-server.html，领域内部见各自的 code-*.html",
   "component": "技能服务",
   "package": "atlas_skill（领域总览）",
-  "overview": "技能服务分五个领域。技能版本是核心：技能和版本的状态机、审查、发布；它依赖包检查（这个包合不合法、有什么可疑处）和技能仓库（包放在对象存储的哪里、怎么搬）。访问控制给入口判身份和操作码，领域不依赖它。技能市场放产品自带的技能，不属于任何租户：运营中心发布，租户拷贝安装，装进租户的那一步交给技能版本。\n\n和运行时的契约有两条：内部接口给的元数据只有已发布、停用、下架的版本；发布区的布局 {租户}/_skills/{slug}/{版本}/ 只增不改，Atlas 按版本记着的 storage_key 直接从这里拷包。图上每个元素第一行写着它属于哪个领域。\n\n技能、版本和审计都归租户：slug、版本号在租户内，接口先核对请求头写的租户再进入它，对象存储的第一层目录是租户。租户的停用、恢复、删除和技能市场的发布走运营接口（运营接口库）。",
+  "overview": "技能服务分六个领域。草稿与审批管发布之前：上传、修改、检查、申请审批、发布；它把草稿的内容交给安全检查（有没有要修改或者审批的风险），发布交给技能版本。技能版本是核心：已发布版本的状态机和给运行时的目录。技能仓库管包放在对象存储的哪里、怎么搬。访问控制给入口判身份和操作码，领域不依赖它。技能市场放产品自带的技能，不属于任何租户：运营中心发布，租户拷贝安装，装进租户的那一步交给技能版本。\n\n和运行时的契约有两条：内部接口给的元数据只有已发布、停用、下架的版本；发布区的布局 {租户}/_skills/{slug}/{版本}/ 只增不改，Atlas 按版本记着的 storage_key 直接从这里拷包。图上每个元素第一行写着它属于哪个领域。\n\n技能、版本和审计都归租户：slug、版本号在租户内，接口先核对请求头写的租户再进入它，对象存储的第一层目录是租户。租户的停用、恢复、删除和技能市场的发布走运营接口（运营接口库）。",
   "elements": [
     {
       "id": "svc",
@@ -41,10 +41,10 @@
       "name": "SkillService",
       "stereotype": "应用服务",
       "at": [
-        1.0,
+        2.75,
         0.3
       ],
-      "responsibility": "【技能版本】上传、审查（四眼原则）、停用 / 启用 / 下架、重新检查、登记已有技能；运行时目录只给已发布、停用、下架的版本。详见 code-versions.html。",
+      "responsibility": "【技能版本】停用 / 启用 / 下架、登记已有技能、接收市场装进来的；运行时目录只给已发布、停用、下架的版本。详见 code-versions.html。",
       "attributes": [
         [
           "",
@@ -54,15 +54,15 @@
       "methods": [
         [
           "+",
-          "ingest · review · change_status · rescan · adopt"
+          "change_status · adopt · install_from_market"
         ],
         [
           "+",
-          "install_from_market · commit"
+          "catalog · runtime_versions · revoked"
         ],
         [
           "+",
-          "catalog · runtime_versions · runtime_version · revoked"
+          "overview · detail · read_file"
         ]
       ]
     },
@@ -75,7 +75,7 @@
         2.75,
         1.95
       ],
-      "responsibility": "【技能版本】锁技能行、分配版本号、拷到发布区并核对、改行；草稿交回 SkillService，提交之后再删。",
+      "responsibility": "【技能版本】锁技能行、分配版本号、拷到发布区并核对、改行；草稿目录交回 DraftService，提交之后再删。",
       "attributes": [
         [
           "",
@@ -85,34 +85,34 @@
       "methods": [
         [
           "+",
-          "publish(version, *, actor) -> 草稿前缀"
+          "publish(row, *, actor) -> 草稿目录"
         ]
       ]
     },
     {
       "id": "check",
       "kind": "class",
-      "name": "PackageCheck",
+      "name": "SafetyCheck · PackageCheck",
       "stereotype": "应用服务",
       "at": [
         -0.6,
         1.95
       ],
-      "responsibility": "【包检查】读包时做第 1 层归档安全，第 2 层结构不过就拒；第 3 层内容模式和描述相似度只记警告。纯函数。详见 code-check.html。",
+      "responsibility": "【安全检查】上传时先拦压缩包和文件结构的问题，不过就传不上来；其余 14 项规则先查、大模型补漏，结果按内容指纹记。详见 code-check.html。",
       "attributes": [
         [
           "",
-          "领域：包检查"
+          "领域：安全检查"
         ]
       ],
       "methods": [
         [
           "+",
-          "load_zip · load_dir · parse"
+          "load_zip · load_dir · parse · by_rules"
         ],
         [
           "+",
-          "content_scan · similarity_scan"
+          "examine(target, …) -> CheckResult"
         ]
       ]
     },
@@ -257,29 +257,66 @@
           "领域：技能市场"
         ]
       ]
+    },
+    {
+      "id": "drafts",
+      "kind": "class",
+      "name": "DraftService · CheckRunner",
+      "at": [
+        0.7,
+        0.3
+      ],
+      "stereotype": "应用服务",
+      "responsibility": "【草稿与审批】上传成草稿、修改、后台检查、申请、批准、发布。没有风险的上传人自己发布，有风险又不改的要技能管理员批准。详见 code-drafts.html。",
+      "attributes": [
+        [
+          "",
+          "领域：草稿与审批"
+        ]
+      ],
+      "methods": [
+        [
+          "+",
+          "upload · edit_file · apply_fixes · describe"
+        ],
+        [
+          "+",
+          "submit · withdraw · approve · reject"
+        ],
+        [
+          "+",
+          "publish · discard"
+        ],
+        [
+          "+",
+          "kick · sweep"
+        ]
+      ]
     }
   ],
   "relationships": [
     {
-      "from": "svc",
+      "from": "drafts",
       "to": "check",
       "description": "读包、检查"
     },
     {
-      "from": "svc",
+      "from": "drafts",
       "to": "pipeline",
       "type": "association",
       "description": "发布"
     },
     {
-      "from": "svc",
+      "from": "drafts",
       "to": "store",
-      "description": "草稿、读文件"
+      "description": "写草稿、读文件",
+      "labelAt": 0.7
     },
     {
-      "from": "svc",
+      "from": "drafts",
       "to": "audit",
-      "description": "记"
+      "description": "记",
+      "labelAt": 0.35
     },
     {
       "from": "pipeline",
@@ -304,22 +341,21 @@
     },
     {
       "from": "market",
-      "to": "check",
-      "description": "读包、检查",
-      "labelAt": 0.3
-    },
-    {
-      "from": "market",
       "to": "store",
       "description": "写市场"
+    },
+    {
+      "from": "svc",
+      "to": "audit",
+      "description": "记"
     }
   ],
   "capabilities": [
     {
-      "name": "上传并审查发布",
-      "entry": "SkillService.ingest · review",
+      "name": "上传、检查、发布",
+      "entry": "DraftService.upload · approve · publish",
       "callers": "管理接口、运维命令行",
-      "description": "包检查 → 技能仓库写草稿 → 待审查；另一个人审查通过 → 发布流水线拷到发布区、分配版本号；提交之后删草稿"
+      "description": "写成草稿，马上在后台检查；没有风险或者批准过的才能发布：拷到发布区、分配版本号；提交之后删草稿目录"
     },
     {
       "name": "运行时目录",
@@ -361,7 +397,7 @@
     },
     {
       "decision": "审计是共享内核，和业务写在同一个事务里",
-      "reason": "上传、审查、发布、改状态、重新检查、登记都要记，格式一样；同一个事务里写，回滚的操作不会留下审计，提交了的一定有审计。"
+      "reason": "上传、修改、申请、审批、发布、改状态、登记都要记，格式一样；同一个事务里写，回滚的操作不会留下审计，提交了的一定有审计。"
     },
     {
       "decision": "一个请求一个事务，响应前提交",
@@ -369,7 +405,7 @@
     },
     {
       "decision": "不用 Redis",
-      "reason": "并发只发生在同一个技能上（两个人同时上传、同时审查），用数据库行锁就够；运行时那边的缓存在 Atlas 里。"
+      "reason": "并发只发生在同一个技能上（两个人同时上传、同时审批），用数据库行锁就够；运行时那边的缓存在 Atlas 里。"
     },
     {
       "decision": "技能市场不分租户，装进租户就是租户的",
@@ -412,7 +448,7 @@
         {
           "name": "action",
           "type": "varchar(64)",
-          "description": "skill.upload、skill.approve、skill.reject、skill.publish、skill.disable、skill.revoke、skill.rescan、skill.adopt …"
+          "description": "skill.upload、skill.edit、skill.fix、skill.describe、skill.submit、skill.withdraw、skill.approve、skill.reject、skill.publish、skill.discard、skill.disable、skill.revoke、skill.adopt、skill.install …"
         },
         {
           "name": "target_kind",
@@ -428,7 +464,7 @@
           "name": "detail",
           "type": "jsonb",
           "default": "'{}'",
-          "description": "上传 id、版本、内容哈希、原因、审查意见"
+          "description": "版本、内容哈希、原因、改了哪些文件、审批说明"
         },
         {
           "name": "created_at",

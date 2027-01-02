@@ -6,7 +6,9 @@ from uuid import UUID
 from ..errors import Invalid
 from ..i18n import t
 
-__all__ = ["KeyOwner"]
+__all__ = ["AGENT", "KeyOwner"]
+
+AGENT = "Agent"
 
 _CODE_MAX = 128
 

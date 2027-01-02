@@ -23,7 +23,6 @@ from ..schemas import (
 from ..settings import SkillSettings
 from ..store.objects import SkillStorage
 from ..store.store import SkillStore
-from ..versions.report import ScanReport
 from ..versions.service import MarketPackage, SkillService
 from ..versions.status import VersionStatus
 
@@ -91,9 +90,7 @@ class MarketService:
             file_count=len(parsed.files),
             has_scripts=parsed.has_scripts,
             files=parsed.files,
-            scan_result=ScanReport.of(PackageCheck.content_scan(pkg))
-            .reviewed("market", actor, now)
-            .as_json(),
+            scan_result=PackageCheck.by_rules(pkg, parsed).out().model_dump(mode="json"),
             published_by=actor,
             published_at=now,
         )

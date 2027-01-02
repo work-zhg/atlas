@@ -6,44 +6,39 @@ import httpx
 import mock_pg
 import pytest
 from atlas_mcpgateway.access.usercenter import DATA_SERVER
-from fake_upstreams import REST_KEY
 from gateway_testkit import (
     ADMIN,
     ALICE,
     ATLAS,
     BOB,
     CAROL,
+    CRM,
     ROBOT,
     FakePermissions,
+    add_service,
     agent_key,
     apply_user_key,
     as_user,
     grant,
     mcp_client,
+    members_of,
+    rest_at,
+    revoke,
 )
 
 
-async def _crm(client: httpx.AsyncClient, base: str, *, visibility: str = "private") -> None:
-    body = {
-        "kind": "rest",
-        "name": "crm",
-        "visibility": visibility,
-        "connection": {"base_url": f"{base}/rest/api", "spec_url": f"{base}/rest/openapi.json"},
-        "credential": {"type": "apikey", "where": "header", "key": "X-Api-Key", "secret": REST_KEY},
-        "selected": ["GET /customers/{id}", "GET /customers", "POST /tickets"],
-    }
-    r = await client.post("/api/v1/services", json=body, headers=as_user(ADMIN))
-    assert r.status_code == 201, r.text
+async def _crm(client: httpx.AsyncClient, base: str, *, everyone: bool = False) -> None:
+    await add_service(client, rest_at(base), name="crm", keep=CRM, everyone=everyone)
 
 
 async def test_user_key_lifecycle(
     app: Any, client: httpx.AsyncClient, perms: FakePermissions, upstream_base: str
 ) -> None:
-    await _crm(client, upstream_base, visibility="public")
+    await _crm(client, upstream_base, everyone=True)
     key = await apply_user_key(client, ALICE)
     assert key["secret"].startswith("mk-")
     assert key["masked"] == f"mk-…{key['secret'][-4:]}"
-    assert key["holder_uid"] == ALICE
+    assert key["user_uid"] == ALICE
     assert perms.stand_in_rows == {}
     again = await client.post("/api/v1/keys/me", headers=as_user(ALICE))
     assert again.status_code == 409
@@ -53,7 +48,7 @@ async def test_user_key_lifecycle(
 
     reset = (await client.post("/api/v1/keys/me/reset", headers=as_user(ALICE))).json()
     assert reset["secret"] != key["secret"]
-    assert (reset["id"], reset["holder_uid"]) == (key["id"], ALICE)
+    assert (reset["id"], reset["user_uid"]) == (key["id"], ALICE)
     with pytest.raises(Exception, match="API Key 无效或已停用"):
         async with mcp_client(app, "crm", key["secret"]) as c:
             await c.list_tools()
@@ -66,22 +61,57 @@ async def test_user_key_lifecycle(
     async with mcp_client(app, "crm", reset["secret"]) as c:
         assert await c.list_tools()
 
-    assert (await client.delete("/api/v1/keys/me", headers=as_user(ALICE))).status_code == 200
+
+async def test_a_member_can_be_added_before_having_a_key(
+    app: Any, client: httpx.AsyncClient, upstream_base: str
+) -> None:
+    await _crm(client, upstream_base)
+    r = await grant(client, "crm", ALICE, ["get_customer"])
+    assert r.status_code == 200, r.text
+    [member] = r.json()["members"]
+    assert member == {"kind": "person", "id": ALICE, "name": "alice", "tools": ["get_customer"]}
+
+    me = (await client.get("/api/v1/me", headers=as_user(ALICE))).json()
+    assert me["has_key"] is False
     assert (await client.get("/api/v1/keys/me", headers=as_user(ALICE))).json() is None
+    assert (await client.get("/api/v1/keys", headers=as_user(ADMIN))).json()["total"] == 0
+    for action in ("reset", "block"):
+        r = await client.post(f"/api/v1/keys/me/{action}", headers=as_user(ALICE))
+        assert r.status_code == 404
 
-
-async def test_admin_cannot_reset_or_delete_user_key(client: httpx.AsyncClient) -> None:
     key = await apply_user_key(client, ALICE)
-    assert (
-        await client.post(f"/api/v1/keys/{key['id']}/reset", headers=as_user(ADMIN))
-    ).status_code == 403
-    assert (
-        await client.delete(f"/api/v1/keys/{key['id']}", headers=as_user(ADMIN))
-    ).status_code == 403
-    assert (
-        await client.post(f"/api/v1/keys/{key['id']}/block", headers=as_user(ADMIN))
-    ).status_code == 200
+    async with mcp_client(app, "crm", key["secret"]) as c:
+        assert [t.name for t in await c.list_tools()] == ["get_customer"]
+
+
+async def test_who_cannot_be_added(
+    client: httpx.AsyncClient, perms: FakePermissions, upstream_base: str
+) -> None:
+    await _crm(client, upstream_base)
+    perms.accounts[BOB]["status"] = "disabled"
+    nobody = "00000000-0000-7000-8000-00000000dead"
+    for who, said in ((BOB, "已停用"), (ROBOT, "数字员工"), (nobody, "找不到这位成员")):
+        r = await grant(client, "crm", who)
+        assert r.status_code == 400 and said in r.json()["message"], r.text
+    for tools, said in (([], "至少选择一个工具"), (["nope"], "没有工具")):
+        r = await grant(client, "crm", ALICE, tools)
+        assert r.status_code == 400 and said in r.json()["message"], r.text
+    assert await members_of(client, "crm") == {}
+
+
+async def test_managers_can_only_block_the_keys_of_members(client: httpx.AsyncClient) -> None:
+    key = await apply_user_key(client, ALICE)
+    robot = (await agent_key(client, "agt_1"))["key_uid"]
+    listed = (await client.get("/api/v1/keys", headers=as_user(ADMIN))).json()
+    assert [k["id"] for k in listed["data"]] == [key["id"]] and "secret" not in listed["data"][0]
     assert (await client.get("/api/v1/keys", headers=as_user(ALICE))).status_code == 403
+
+    for action, status in (("block", "blocked"), ("unblock", "active")):
+        url = f"/api/v1/keys/{key['id']}/{action}"
+        assert (await client.post(url, headers=as_user(BOB))).status_code == 403
+        assert (await client.post(url, headers=as_user(ADMIN))).json()["status"] == status
+    r = await client.post(f"/api/v1/keys/{robot}/block", headers=as_user(ADMIN))
+    assert r.status_code == 403 and "由系统管理" in r.json()["message"]
 
 
 async def test_agent_key_via_internal_api(
@@ -94,8 +124,7 @@ async def test_agent_key_via_internal_api(
     assert (await agent_key(client, "agt_1"))["key_uid"] == view["key_uid"]
     assert perms.stand_in_rows == {}
 
-    kid = view["key_uid"]
-    assert (await grant(client, "crm", kid, "tools", ["get_customer"])).status_code == 200
+    assert (await grant(client, "crm", "agt_1", ["get_customer"])).status_code == 200
     got = (
         await client.get(
             "/internal/client-keys",
@@ -155,33 +184,63 @@ async def test_an_agent_key_is_bound_to_a_digital_employee_for_good(
         assert r.status_code == 200 and r.json()["key_uid"] == key
     r = await _internal_key(client, "agt_1", ALICE)
     assert r.status_code == 409 and "绑定不能改" in r.json()["message"]
-    [row] = (await client.get("/api/v1/keys", headers=as_user(ADMIN))).json()["data"]
-    assert (row["holder_uid"], row["holder_active"]) == (ROBOT, True)
+    [row] = mock_pg.rows("mcp_api_key")
+    assert str(row["client_uid"]) == ROBOT
 
 
-async def test_admin_applies_key_for_agent(client: httpx.AsyncClient) -> None:
-    body = {
-        "client_type": "Agent",
-        "client_code": "agt_9",
-        "name": "数据分析助手",
-        "holder_uid": ROBOT,
-    }
-    r = await client.post("/api/v1/client-keys", json=body, headers=as_user(ADMIN))
-    assert r.status_code == 201, r.text
-    assert "secret" not in r.json() and r.json()["holder_uid"] == ROBOT
-    assert (
-        await client.post("/api/v1/client-keys", json=body, headers=as_user(ADMIN))
-    ).status_code == 409
+async def test_an_agent_without_a_key_gets_one_when_a_manager_adds_it(
+    client: httpx.AsyncClient, perms: FakePermissions, upstream_base: str
+) -> None:
+    await _crm(client, upstream_base)
+    await client.post(
+        "/api/v1/services/crm/owners", json={"user_id": CAROL}, headers=as_user(ADMIN)
+    )
+    agent = {"kind": "agent", "id": "agt_9", "name": "数据分析助手"}
+
+    async def add(by: str, **more: str) -> httpx.Response:
+        body = {"members": [{**agent, **more}]}
+        url = "/api/v1/services/crm/scope/members"
+        return await client.put(url, json=body, headers=as_user(by))
+
+    for r in (await add(ADMIN), await add(CAROL, holder_uid=ROBOT)):
+        assert r.status_code == 400 and "「数据分析助手」还没有准备好" in r.json()["message"]
+    assert (await add(ADMIN, holder_uid=ROBOT)).status_code == 200
+    got = await client.get(
+        "/internal/client-keys",
+        params={"client_type": "Agent", "client_code": "agt_9"},
+        headers=ATLAS,
+    )
+    assert got.json()["servers"] == [{"name": "crm", "tools": sorted(CRM)}]
+    assert (await add(CAROL)).status_code == 200
+
+
+async def test_agents_can_be_found_by_whoever_sets_the_scope(
+    client: httpx.AsyncClient, upstream_base: str
+) -> None:
+    await _crm(client, upstream_base)
+    await agent_key(client, "a-1", name="销售助手")
+    await agent_key(client, "a-2", name="客服助手")
+    await apply_user_key(client, ALICE)
+
+    async def found(q: str) -> list[str]:
+        r = await client.get("/api/v1/agents", params={"q": q}, headers=as_user(ADMIN))
+        assert r.status_code == 200, r.text
+        return sorted(one["id"] for one in r.json())
+
+    assert await found("") == ["a-1", "a-2"]
+    assert await found("销售") == ["a-1"]
+    assert (await client.get("/api/v1/agents", headers=as_user(ALICE))).status_code == 403
 
 
 async def test_metadata_marks_disabled_tools(client: httpx.AsyncClient, upstream_base: str) -> None:
     await _crm(client, upstream_base)
-    await client.post("/api/v1/services/crm/tools/create_ticket/disable", headers=as_user(ADMIN))
+    off = {"tools": ["create_ticket"], "active": False}
+    await client.post("/api/v1/services/crm/tools/status", json=off, headers=as_user(ADMIN))
     meta = (await client.get("/internal/metadata")).json()["services"][0]
     assert meta["review_required"] is False
     tools = {t["name"]: t for t in meta["tools"]}
     assert tools["create_ticket"]["status"] == "invalid"
-    assert tools["create_ticket"]["issues"] == ["MCP 管理员已停用这个工具"]
+    assert tools["create_ticket"]["issues"] == ["MCP 管理员没有启用这个工具"]
     assert tools["get_customer"]["status"] == "ok"
 
 
@@ -189,32 +248,26 @@ async def test_only_owners_grant_and_take_back(
     client: httpx.AsyncClient, perms: FakePermissions, upstream_base: str
 ) -> None:
     await _crm(client, upstream_base)
-    key = await apply_user_key(client, ALICE)
-    assert (await grant(client, "crm", key["id"], "all", by=CAROL)).status_code == 403
+    assert (await grant(client, "crm", ALICE, by=CAROL)).status_code == 403
 
     r = await client.post(
         "/api/v1/services/crm/owners", json={"user_id": CAROL}, headers=as_user(ADMIN)
     )
     assert r.status_code == 200, r.text
     assert {o["user_id"] for o in r.json()["owners"]} == {ADMIN, CAROL}
-    r = await grant(client, "crm", key["id"], "tools", ["get_customer"], by=CAROL)
+    r = await grant(client, "crm", ALICE, ["get_customer"], by=CAROL)
     assert r.status_code == 200, r.text
-    [given] = r.json()["keys"]
-    assert (given["key"]["id"], given["scope"], given["tools"]) == (
-        key["id"],
-        "tools",
-        ["get_customer"],
-    )
+    assert await members_of(client, "crm", by=CAROL) == {ALICE: ["get_customer"]}
 
     await client.post("/api/v1/services/crm/owners", json={"user_id": BOB}, headers=as_user(CAROL))
-    r = await grant(client, "crm", key["id"], "all", by=BOB)
-    assert [(g["scope"], g["tools"]) for g in r.json()["keys"]] == [("all", [])]
-    r = await client.delete(f"/api/v1/services/crm/grants/{key['id']}", headers=as_user(BOB))
-    assert r.json()["keys"] == []
+    await grant(client, "crm", ALICE, by=BOB)
+    assert await members_of(client, "crm") == {ALICE: None}
+    r = await revoke(client, "crm", ALICE, by=BOB)
+    assert r.json()["members"] == []
 
     r = await client.delete(f"/api/v1/services/crm/owners/{BOB}", headers=as_user(ADMIN))
     assert perms.owners_of(DATA_SERVER, "crm") == {ADMIN, CAROL}
-    assert (await grant(client, "crm", key["id"], "all", by=BOB)).status_code == 403
+    assert (await grant(client, "crm", ALICE, by=BOB)).status_code == 403
     assert set(perms.objects) == {(DATA_SERVER, "crm")}
 
 
@@ -222,7 +275,6 @@ async def test_managing_mcp_is_not_enough_to_grant(
     client: httpx.AsyncClient, perms: FakePermissions, upstream_base: str
 ) -> None:
     await _crm(client, upstream_base)
-    key = await apply_user_key(client, ALICE)
     await client.post(
         "/api/v1/services/crm/owners", json={"user_id": CAROL}, headers=as_user(ADMIN)
     )
@@ -230,22 +282,23 @@ async def test_managing_mcp_is_not_enough_to_grant(
     r = await client.delete(f"/api/v1/services/crm/owners/{ADMIN}", headers=as_user(CAROL))
     assert r.status_code == 200, r.text
 
-    assert (await grant(client, "crm", key["id"], "all", by=ADMIN)).status_code == 403
-    body = {"grants": [{"service": "crm", "scope": "all"}]}
-    r = await client.put(f"/api/v1/keys/{key['id']}/grants", json=body, headers=as_user(ADMIN))
+    assert (await grant(client, "crm", ALICE, by=ADMIN)).status_code == 403
+    assert (await revoke(client, "crm", ALICE, by=ADMIN)).status_code == 403
+    r = await client.put(
+        "/api/v1/services/crm/scope", json={"everyone": True}, headers=as_user(ADMIN)
+    )
     assert r.status_code == 403
-    for path in (f"grants/{key['id']}", f"owners/{CAROL}"):
-        r = await client.delete(f"/api/v1/services/crm/{path}", headers=as_user(ADMIN))
-        assert r.status_code == 403
-    assert (await grant(client, "crm", key["id"], "all", by=CAROL)).status_code == 200
+    r = await client.delete(f"/api/v1/services/crm/owners/{CAROL}", headers=as_user(ADMIN))
+    assert r.status_code == 403
+    assert (await grant(client, "crm", ALICE, by=CAROL)).status_code == 200
 
-    r = await client.get("/api/v1/services/crm/grants", headers=as_user(ADMIN))
-    assert r.status_code == 200 and len(r.json()["keys"]) == 1
+    shown = await client.get("/api/v1/services/crm/scope", headers=as_user(ADMIN))
+    assert shown.status_code == 200 and shown.json()["can_edit"] is False
+    assert len(shown.json()["members"]) == 1
     detail = (await client.get("/api/v1/services/crm", headers=as_user(ADMIN))).json()
     assert (detail["can_manage"], detail["can_assign"]) == (True, False)
-    assert (
-        await client.get("/api/v1/services/crm/grants", headers=as_user(ALICE))
-    ).status_code == 403
+    r = await client.get("/api/v1/services/crm/scope", headers=as_user(ALICE))
+    assert r.status_code == 403
 
 
 async def test_the_key_decides_not_the_person(
@@ -254,76 +307,65 @@ async def test_the_key_decides_not_the_person(
     await _crm(client, upstream_base)
     alice, bob = await apply_user_key(client, ALICE), await apply_user_key(client, BOB)
     perms.give(DATA_SERVER, "crm", BOB)
-    await grant(client, "crm", alice["id"], "all")
+    await grant(client, "crm", ALICE)
 
     async with mcp_client(app, "crm", alice["secret"]) as c:
         assert len(await c.list_tools()) == 3
-    with pytest.raises(Exception, match="没有被授权"):
+    with pytest.raises(Exception, match="没有权限使用"):
         async with mcp_client(app, "crm", bob["secret"]) as c:
             await c.list_tools()
 
 
-async def test_key_side_assignment_only_touches_assignable_services(
+async def test_members_stay_when_a_service_opens_to_everyone_and_back(
+    app: Any, client: httpx.AsyncClient, upstream_base: str
+) -> None:
+    await _crm(client, upstream_base)
+    alice, bob = await apply_user_key(client, ALICE), await apply_user_key(client, BOB)
+    await grant(client, "crm", ALICE, ["get_customer"])
+
+    async def open_to(everyone: bool) -> None:
+        r = await client.put(
+            "/api/v1/services/crm/scope", json={"everyone": everyone}, headers=as_user(ADMIN)
+        )
+        assert r.status_code == 200 and r.json()["everyone"] is everyone
+
+    await open_to(True)
+    for key in (alice, bob):
+        async with mcp_client(app, "crm", key["secret"]) as c:
+            assert len(await c.list_tools()) == 3
+    await open_to(False)
+    async with mcp_client(app, "crm", alice["secret"]) as c:
+        assert [t.name for t in await c.list_tools()] == ["get_customer"]
+    with pytest.raises(Exception, match="没有权限使用"):
+        async with mcp_client(app, "crm", bob["secret"]) as c:
+            await c.list_tools()
+
+
+async def test_everyone_sees_what_is_enabled_but_not_how_it_is_connected(
     client: httpx.AsyncClient, upstream_base: str
 ) -> None:
     await _crm(client, upstream_base)
-    key = await apply_user_key(client, ALICE)
-    body = {
-        "grants": [
-            {"service": "crm", "scope": "tools", "tools": ["get_customer", "search_customers"]}
-        ]
-    }
-    denied = await client.put(f"/api/v1/keys/{key['id']}/grants", json=body, headers=as_user(BOB))
-    assert denied.status_code == 403
-    r = await client.put(f"/api/v1/keys/{key['id']}/grants", json=body, headers=as_user(ADMIN))
-    assert r.status_code == 200, r.text
-    assert r.json() == [
-        {
-            "service": "crm",
-            "display_name": "crm",
-            "scope": "tools",
-            "tools": ["get_customer", "search_customers"],
-        }
-    ]
-    listed = (await client.get("/api/v1/keys", headers=as_user(ADMIN))).json()["data"]
-    assert listed[0]["grants"][0]["tools"] == ["get_customer", "search_customers"]
-    mine = (await client.get(f"/api/v1/keys/{key['id']}/grants", headers=as_user(ALICE))).json()
-    assert mine[0]["service"] == "crm"
+    await agent_key(client, "agt_1")
+    await grant(client, "crm", "agt_1")
+    await grant(client, "crm", BOB, ["get_customer"])
 
+    for who, scope, tools in ((ALICE, "none", []), (BOB, "tools", ["get_customer"])):
+        [seen] = (await client.get("/api/v1/services", headers=as_user(who))).json()
+        assert seen["my"] == {"owner": False, "scope": scope, "tools": tools}
+        assert seen["manage"] is None and seen["agents"] == ["agt_1"]
+        assert [o["name"] for o in seen["owners"]] == ["管理员"]
+        detail = (await client.get("/api/v1/services/crm", headers=as_user(who))).json()
+        assert detail["manage"] is None and detail["skipped"] == []
+        assert sorted(t["name"] for t in detail["tools"]) == sorted(CRM)
+        assert all(t["mapping"] is None for t in detail["tools"])
+    [seen] = (await client.get("/api/v1/services", headers=as_user(ADMIN))).json()
+    assert seen["manage"]["people"] == 1 and seen["manage"]["credential"]["hint"]
 
-async def test_public_service_cannot_be_granted_and_visibility(
-    client: httpx.AsyncClient, upstream_base: str
-) -> None:
-    await _crm(client, upstream_base, visibility="public")
-    key = await apply_user_key(client, ALICE)
-    assert (await grant(client, "crm", key["id"], "all")).status_code == 400
-    listed = (await client.get("/api/v1/services", headers=as_user(ALICE))).json()
-    assert [s["my"]["scope"] for s in listed] == ["public"]
-    await client.patch(
-        "/api/v1/services/crm", json={"visibility": "private"}, headers=as_user(ADMIN)
-    )
-    assert (await client.get("/api/v1/services", headers=as_user(ALICE))).json() == []
-    assert (await client.get("/api/v1/services/crm", headers=as_user(ALICE))).status_code == 404
-
-
-async def test_try_call_uses_the_same_checks(client: httpx.AsyncClient, upstream_base: str) -> None:
-    await _crm(client, upstream_base)
-    key = await apply_user_key(client, ALICE)
-    body = {"key_id": key["id"], "arguments": {"id": "C1"}}
-    r = await client.post(
-        "/api/v1/services/crm/tools/get_customer/call", json=body, headers=as_user(ADMIN)
-    )
-    assert r.json()["error"]["data"]["reason"] == "forbidden"
-    assert len(r.json()["trace_id"]) == 32
-    await grant(client, "crm", key["id"], "all")
-    r = await client.post(
-        "/api/v1/services/crm/tools/get_customer/call", json=body, headers=as_user(ALICE)
-    )
-    assert r.json()["result"]["structuredContent"]["id"] == "C1"
-    other = await client.post(
-        "/api/v1/services/crm/tools/get_customer/call", json=body, headers=as_user(BOB)
-    )
-    assert other.status_code == 403
+    await client.post("/api/v1/services/crm/disable", headers=as_user(ADMIN))
+    assert (await client.get("/api/v1/services", headers=as_user(BOB))).json() == []
+    assert (await client.get("/api/v1/services/crm", headers=as_user(BOB))).status_code == 404
+    [seen] = (await client.get("/api/v1/services", headers=as_user(ADMIN))).json()
+    assert seen["status"] == "disabled"
 
 
 async def test_user_center_down_denies(
@@ -331,7 +373,7 @@ async def test_user_center_down_denies(
 ) -> None:
     await _crm(client, upstream_base)
     key = await apply_user_key(client, ALICE)
-    await grant(client, "crm", key["id"], "all")
+    await grant(client, "crm", ALICE)
     perms.down = True
     r = await client.post(
         "/mcp/crm",
@@ -350,7 +392,7 @@ async def test_spans_carry_gateway_attributes(
 ) -> None:
     await _crm(client, upstream_base)
     key = await apply_user_key(client, ALICE)
-    await grant(client, "crm", key["id"], "tools", ["get_customer"])
+    await grant(client, "crm", ALICE, ["get_customer"])
     spans.clear()
     async with mcp_client(app, "crm", key["secret"]) as c:
         await c.call_tool_mcp("get_customer", {"id": "C1"})

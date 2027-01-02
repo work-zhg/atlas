@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：MCP 网关 - 网关服务 - 授权：搬旧数据</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -48,7 +48,7 @@
       "methods": [
         [
           "+",
-          "accesses(keys) · on_service(svc, on_server)"
+          "accesses(keys) · on(services, acl)"
         ],
         [
           "+",
@@ -147,7 +147,7 @@
       "methods": [
         [
           "+",
-          "accesses · set_scopes"
+          "accesses · on · set_members"
         ]
       ],
       "at": [
@@ -268,7 +268,7 @@
   "capabilities": [
     {
       "name": "照旧判断",
-      "entry": "UnmovedKeys.accesses · on_service",
+      "entry": "UnmovedKeys.accesses · on",
       "callers": "授权（没搬的 Key）",
       "description": "问用户中心替身被授了什么，缓存 30 秒；企业停用时答「没有」"
     },

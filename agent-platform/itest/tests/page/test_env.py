@@ -21,7 +21,7 @@ Ui = Callable[[str, str], Page]
 Watch = Callable[..., PageProblems]
 NewContext = Callable[..., BrowserContext]
 LOGIN = re.compile("/uc-ui/login")
-CLOSED = {"模型账号": "/models/accounts", "企业设置": "/settings", "技能审查": "/skills/review"}
+CLOSED = {"模型账号": "/models/accounts", "企业设置": "/settings", "技能审批": "/skills/review"}
 
 
 @pytest.mark.case("ENV-P02")

@@ -169,7 +169,7 @@ async def services(gateway: Any, upstream: FakeMcp) -> Any:
     ticket.tool("delete_ticket", "删除一张工单。", lambda _a, _h: "deleted")
     upstream.services.update({"weather": weather, "ticket": ticket})
     _app, _perms, c = gateway
-    await register(c, "weather", visibility="public", upstream=upstream)
+    await register(c, "weather", everyone=True, upstream=upstream)
     await register(c, "ticket", upstream=upstream)
     await register_platform("teamflow")
     return c
@@ -206,7 +206,7 @@ async def test_candidates_are_what_the_agent_may_use_and_can_use(
     services: Any, skills: FakeSkillDirectory
 ) -> None:
     key = await agent_key(services)
-    await grant(services, "ticket", key, "tools", ["create_ticket"])
+    await grant(services, "ticket", key, ["create_ticket"])
     skills.add("flow", 1)
     skills.add("flow", 2, description="画流程")
     skills.add("gone", 1)

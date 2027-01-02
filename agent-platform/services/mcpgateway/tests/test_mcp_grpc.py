@@ -5,86 +5,44 @@ from typing import Any
 
 import httpx
 import pytest
-from fake_upstreams import (
-    GRPC_TOKEN,
-    MCP_TOKEN,
-    FakeGrpc,
-    FakeMcp,
-    FakeMcpService,
-    RpcFailure,
-    ToolFailure,
+from atlas_mcpgateway.catalog import health
+from fake_upstreams import GRPC_TOKEN, MCP_TOKEN, FakeGrpc, FakeMcp, jira
+from gateway_testkit import (
+    ADMIN,
+    ALICE,
+    BOB,
+    add_service,
+    apply_user_key,
+    as_user,
+    grant,
+    mcp_at,
+    mcp_client,
+    start_draft,
 )
-from gateway_testkit import ADMIN, ALICE, apply_user_key, as_user, grant, mcp_client
 from mcp.shared.exceptions import MCPError
 from opentelemetry import trace
 
 
-def _jira(fake_mcp: FakeMcp) -> FakeMcpService:
-    svc = FakeMcpService()
-    svc.tool(
-        "search_issues",
-        "用 JQL 搜索问题",
-        lambda args, h: f"找到 1 个：{args['jql']} 主体={h.get('x-auth-uid')}",
-        properties={"jql": {"type": "string"}},
-        annotations={"readOnlyHint": True},
-    )
-
-    def create(args: dict[str, Any], _h: dict[str, str]) -> str:
-        if not args.get("summary"):
-            raise ToolFailure("summary 不能为空")
-        return "ATLAS-1"
-
-    svc.tool("create_issue", "新建问题", create, properties={"summary": {"type": "string"}})
-
-    def boom(_a: dict[str, Any], _h: dict[str, str]) -> str:
-        raise RpcFailure("上游内部错误")
-
-    svc.tool("broken", "总是出错", boom, annotations={"destructiveHint": True})
-    fake_mcp.services["jira"] = svc
-    return svc
-
-
-async def _create_mcp(client: httpx.AsyncClient, base: str, **over: Any) -> httpx.Response:
-    body = {
-        "kind": "mcp",
-        "name": "jira",
-        "connection": {"url": f"{base}/mcp/jira", "transport": "streamable"},
-        "credential": {"type": "bearer", "secret": MCP_TOKEN},
-        **over,
+async def test_every_tool_of_an_mcp_service_is_read_with_its_effect(
+    client: httpx.AsyncClient, fake_mcp: FakeMcp, upstream_base: str
+) -> None:
+    jira(fake_mcp)
+    draft = await start_draft(client, mcp_at(upstream_base))
+    tools = {t["name"]: (t["effect"], t["status"]) for t in draft["tools"]}
+    assert tools == {
+        "search_issues": ("read", "active"),
+        "create_issue": ("write", "active"),
+        "broken": ("destructive", "disabled"),
     }
-    return await client.post("/api/v1/services", json=body, headers=as_user(ADMIN))
-
-
-async def test_mcp_proxy_registers_all_tools_with_effects(
-    client: httpx.AsyncClient, fake_mcp: FakeMcp, upstream_base: str
-) -> None:
-    _jira(fake_mcp)
-    r = await _create_mcp(client, upstream_base)
-    assert r.status_code == 201, r.text
-    tools = {t["name"]: t for t in r.json()["tools"]}
-    assert set(tools) == {"search_issues", "create_issue", "broken"}
-    assert tools["search_issues"]["effect"] == "read"
-    assert tools["create_issue"]["effect"] == "write"
-    assert tools["broken"]["effect"] == "destructive"
-    assert all(t["callable"] for t in tools.values())
-
-
-async def test_mcp_proxy_refuses_bad_credential(
-    client: httpx.AsyncClient, fake_mcp: FakeMcp, upstream_base: str
-) -> None:
-    _jira(fake_mcp)
-    r = await _create_mcp(client, upstream_base, credential={"type": "bearer", "secret": "wrong"})
-    assert r.status_code == 400
-    assert r.json()["code"] == "DISCOVERY_FAILED"
 
 
 async def test_mcp_proxy_call_injects_credential_identity_and_trace(
     app: Any, client: httpx.AsyncClient, fake_mcp: FakeMcp, upstream_base: str
 ) -> None:
-    svc = _jira(fake_mcp)
-    assert (await _create_mcp(client, upstream_base)).status_code == 201
+    svc = jira(fake_mcp)
+    await add_service(client, mcp_at(upstream_base), name="jira", pass_identity=True)
     key = await apply_user_key(client, ALICE)
-    assert (await grant(client, "jira", key["id"], "all")).status_code == 200
+    assert (await grant(client, "jira", ALICE)).status_code == 200
     with trace.get_tracer("test").start_as_current_span("atlas run") as root:
         trace_id = format(root.get_span_context().trace_id, "032x")
         async with mcp_client(app, "jira", key["secret"]) as c:
@@ -114,10 +72,10 @@ async def test_mcp_proxy_call_injects_credential_identity_and_trace(
 async def test_mcp_refresh_picks_up_new_and_removed_tools(
     app: Any, client: httpx.AsyncClient, fake_mcp: FakeMcp, upstream_base: str
 ) -> None:
-    svc = _jira(fake_mcp)
-    assert (await _create_mcp(client, upstream_base)).status_code == 201
+    svc = jira(fake_mcp)
+    await add_service(client, mcp_at(upstream_base), name="jira")
     key = await apply_user_key(client, ALICE)
-    assert (await grant(client, "jira", key["id"], "all")).status_code == 200
+    assert (await grant(client, "jira", ALICE)).status_code == 200
 
     svc.tool("add_comment", "评论", lambda a, _h: "ok", properties={"body": {"type": "string"}})
     del svc.tools["broken"]
@@ -133,59 +91,53 @@ async def test_mcp_refresh_picks_up_new_and_removed_tools(
 async def test_mcp_tools_cannot_be_edited(
     client: httpx.AsyncClient, fake_mcp: FakeMcp, upstream_base: str
 ) -> None:
-    _jira(fake_mcp)
-    assert (await _create_mcp(client, upstream_base)).status_code == 201
+    jira(fake_mcp)
+    await add_service(client, mcp_at(upstream_base), name="jira")
     r = await client.patch(
         "/api/v1/services/jira/tools/create_issue", json={"effect": "read"}, headers=as_user(ADMIN)
     )
     assert r.status_code == 400
 
 
-async def _create_grpc(client: httpx.AsyncClient, address: str, **over: Any) -> httpx.Response:
-    body = {
-        "kind": "grpc",
-        "name": "order",
-        "visibility": "public",
-        "connection": {"address": address, "tls": "plaintext", "discovery": "reflection"},
-        "credential": {"type": "metadata", "key": "Authorization", "secret": GRPC_TOKEN},
-        "selected": [
-            "demo.v1.OrderService/GetOrder",
-            "demo.v1.OrderService/ListItems",
-            "demo.v1.OrderService/DeleteOrder",
-        ],
-        **over,
-    }
-    return await client.post("/api/v1/services", json=body, headers=as_user(ADMIN))
+def _grpc_at(address: str, **over: Any) -> dict[str, Any]:
+    credential = {"type": "metadata", "key": "Authorization", "secret": GRPC_TOKEN}
+    return {"kind": "grpc", "address": address, "credential": credential, **over}
 
 
 async def test_grpc_reflection_lists_methods(
     client: httpx.AsyncClient, fake_grpc: FakeGrpc
 ) -> None:
-    body = {
-        "kind": "grpc",
-        "connection": {"address": fake_grpc.address, "tls": "plaintext", "discovery": "reflection"},
-        "credential": {"type": "metadata", "key": "authorization", "secret": GRPC_TOKEN},
+    draft = await start_draft(client, _grpc_at(f"grpc://{fake_grpc.address}"))
+    assert draft["manage"]["connection"] == {
+        "address": fake_grpc.address,
+        "discovery": "reflection",
+        "services": ["demo.v1.OrderService"],
+        "tls": "plaintext",
     }
-    r = await client.post("/api/v1/discover", json=body, headers=as_user(ADMIN))
-    assert r.status_code == 200, r.text
-    found = r.json()
-    assert found["services"] == ["demo.v1.OrderService"]
-    tools = {t["key"]: t for t in found["tools"]}
-    assert tools["demo.v1.OrderService/GetOrder"]["name"] == "get_order"
-    assert tools["demo.v1.OrderService/GetOrder"]["effect"] == "read"
-    assert tools["demo.v1.OrderService/DeleteOrder"]["effect"] == "destructive"
-    assert tools["demo.v1.OrderService/ListItems"]["stream"] == "server"
-    assert tools["demo.v1.OrderService/Chat"]["unsupported"] == "双向流"
-    schema = tools["demo.v1.OrderService/GetOrder"]["input_schema"]
+    assert draft["skipped"] == ["demo.v1.OrderService/Chat"]
+    tools = {t["name"]: t for t in draft["tools"]}
+    assert {n: (t["effect"], t["status"]) for n, t in tools.items()} == {
+        "get_order": ("read", "active"),
+        "list_items": ("read", "active"),
+        "delete_order": ("destructive", "disabled"),
+    }
+    schema = tools["get_order"]["input_schema"]
     assert schema == {"type": "object", "properties": {"order_id": {"type": "string"}}}
+
+    again = f"/api/v1/services/{draft['name']}/rediscover"
+    found = (await client.post(again, json={}, headers=as_user(ADMIN))).json()
+    assert found["services"] == ["demo.v1.OrderService"]
+    methods = {t["key"].partition("/")[2]: t for t in found["tools"]}
+    assert methods["ListItems"]["stream"] == "server" and methods["ListItems"]["exists"] is True
+    assert methods["Chat"]["unsupported"] == "双向流"
 
 
 async def test_grpc_unary_stream_and_errors(
     app: Any, client: httpx.AsyncClient, fake_grpc: FakeGrpc
 ) -> None:
-    r = await _create_grpc(client, fake_grpc.address)
-    assert r.status_code == 201, r.text
-    assert r.json()["connection"]["services"] == ["demo.v1.OrderService"]
+    await add_service(
+        client, _grpc_at(fake_grpc.address), name="order", everyone=True, pass_identity=True
+    )
     key = await apply_user_key(client, ALICE)
     async with mcp_client(app, "order", key["secret"]) as c:
         order = await c.call_tool_mcp("get_order", {"order_id": "O-1"})
@@ -215,47 +167,26 @@ async def test_grpc_unary_stream_and_errors(
     assert metadata["x-uid"] == ALICE
 
 
-async def test_grpc_descriptor_upload(
-    app: Any, client: httpx.AsyncClient, fake_grpc: FakeGrpc
+async def test_grpc_upstream_down_is_unavailable_and_marked_after_three_times(
+    app: Any,
+    client: httpx.AsyncClient,
+    fake_grpc: FakeGrpc,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    descriptor = base64.b64encode(fake_grpc.descriptor_set()).decode()
-    r = await _create_grpc(
-        client,
-        fake_grpc.address,
-        name="order2",
-        connection={"address": fake_grpc.address, "tls": "plaintext", "discovery": "descriptor"},
-        descriptor=descriptor,
-        selected=["demo.v1.OrderService/GetOrder"],
-    )
-    assert r.status_code == 201, r.text
+    monkeypatch.setattr(health, "RECORD_EVERY_S", 0)
+    file = base64.b64encode(fake_grpc.descriptor_set()).decode()
+    await add_service(client, _grpc_at("127.0.0.1:1", file=file), name="order", everyone=True)
     key = await apply_user_key(client, ALICE)
-    async with mcp_client(app, "order2", key["secret"]) as c:
-        assert [t.name for t in await c.list_tools()] == ["get_order"]
 
-    no_file = await _create_grpc(
-        client,
-        fake_grpc.address,
-        name="order3",
-        connection={"address": fake_grpc.address, "tls": "plaintext", "discovery": "descriptor"},
-    )
-    assert no_file.status_code == 400
+    async def failing() -> Any:
+        r = await client.get("/api/v1/services/order", headers=as_user(BOB))
+        return r.json()["failing"]
 
-
-async def test_grpc_upstream_down_is_unavailable(
-    app: Any, client: httpx.AsyncClient, fake_grpc: FakeGrpc
-) -> None:
-    descriptor = base64.b64encode(fake_grpc.descriptor_set()).decode()
-    r = await _create_grpc(
-        client,
-        "127.0.0.1:1",
-        connection={"address": "127.0.0.1:1", "tls": "plaintext", "discovery": "descriptor"},
-        descriptor=descriptor,
-        selected=["demo.v1.OrderService/GetOrder"],
-    )
-    assert r.status_code == 201, r.text
-    key = await apply_user_key(client, ALICE)
-    async with mcp_client(app, "order", key["secret"]) as c:
-        with pytest.raises(MCPError) as down:
-            await c.call_tool_mcp("get_order", {"order_id": "O-1"})
-    assert down.value.error.code == -32050
-    assert down.value.error.data["reason"] == "upstream_unavailable"
+    for since in (False, False, True):
+        async with mcp_client(app, "order", key["secret"]) as c:
+            with pytest.raises(MCPError) as down:
+                await c.call_tool_mcp("get_order", {"order_id": "O-1"})
+        assert down.value.error.code == -32050
+        assert down.value.error.data["reason"] == "upstream_unavailable"
+        assert (await failing() is not None) is since
+    assert (await failing())["text"] == "连接不上服务"

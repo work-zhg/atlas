@@ -12,19 +12,20 @@ from atlas_mcpgateway.db.models import ApiKey, McpDataObject, McpService
 from atlas_mcpgateway.db.session import get_sessionmaker
 from atlas_tenancy import TenantScope
 from atlas_ucclient import HeldData
-from fake_upstreams import REST_KEY
 from gateway_testkit import (
-    ADMIN,
     ALICE,
     ATLAS,
+    CRM,
     ROBOT,
     TEST_TENANT,
     FakePermissions,
+    add_service,
     agent_key,
     apply_user_key,
-    as_user,
     grant,
     mcp_client,
+    members_of,
+    rest_at,
 )
 from sqlalchemy import select, update
 
@@ -32,22 +33,9 @@ GET, SEARCH = "get_customer", "search_customers"
 
 
 @pytest.fixture(autouse=True)
-async def _crm(client: httpx.AsyncClient, upstream_base: str) -> None:
-    body = {
-        "kind": "rest",
-        "name": "crm",
-        "connection": {
-            "base_url": f"{upstream_base}/rest/api",
-            "spec_url": f"{upstream_base}/rest/openapi.json",
-        },
-        "credential": {"type": "apikey", "where": "header", "key": "X-Api-Key", "secret": REST_KEY},
-        "selected": ["GET /customers/{id}", "GET /customers", "POST /tickets"],
-    }
+async def _services(client: httpx.AsyncClient, upstream_base: str) -> None:
     for name in ("crm", "erp"):
-        r = await client.post(
-            "/api/v1/services", json={**body, "name": name}, headers=as_user(ADMIN)
-        )
-        assert r.status_code == 201, r.text
+        await add_service(client, rest_at(upstream_base), name=name, keep=CRM)
 
 
 async def _as_before(
@@ -80,9 +68,9 @@ async def _as_before(
     return stand_in
 
 
-async def _scopes(client: httpx.AsyncClient, key_id: str) -> dict[str, tuple[str, list[str]]]:
-    r = await client.get(f"/api/v1/keys/{key_id}/grants", headers=as_user(ADMIN))
-    return {g["service"]: (g["scope"], g["tools"]) for g in r.json()}
+async def _scopes(client: httpx.AsyncClient, member: str) -> dict[str, list[str] | None]:
+    held = {name: await members_of(client, name) for name in ("crm", "erp")}
+    return {name: members[member] for name, members in held.items() if member in members}
 
 
 async def _bind(client: httpx.AsyncClient, **holders: str) -> dict[str, Any]:
@@ -103,13 +91,12 @@ async def test_old_keys_work_the_same_before_and_after_the_move(
     alice, robot = await apply_user_key(client, ALICE), await agent_key(client, "agt_1")
     await _as_before(perms, alice["id"], servers=("erp",), tools=(f"crm/{GET}", f"crm/{SEARCH}"))
     await _as_before(perms, robot["key_uid"], tools=(f"crm/{SEARCH}",))
-    mine = {"crm": ("tools", [GET, SEARCH]), "erp": ("all", [])}
+    mine = {"crm": [GET, SEARCH], "erp": None}
 
     async def look() -> tuple[Any, ...]:
-        shown = (await client.get("/api/v1/services/crm/grants", headers=as_user(ADMIN))).json()
         return (
-            await _scopes(client, alice["id"]),
-            {g["key"]["id"]: g["tools"] for g in shown["keys"]},
+            await _scopes(client, ALICE),
+            await members_of(client, "crm"),
             await _tools(app, "crm", alice["secret"]),
             await _tools(app, "crm", robot["key"]),
             len(await _tools(app, "erp", alice["secret"])),
@@ -118,7 +105,7 @@ async def test_old_keys_work_the_same_before_and_after_the_move(
     before = await look()
     assert before == (
         mine,
-        {alice["id"]: [GET, SEARCH], robot["key_uid"]: [SEARCH]},
+        {ALICE: [GET, SEARCH], "agt_1": [SEARCH]},
         {GET, SEARCH},
         {SEARCH},
         3,
@@ -146,7 +133,7 @@ async def test_a_suspended_company_moves_too(
     perms.companies_off.add(TEST_TENANT)
     assert await move_keys(perms) == MoveReport(total=1)
     perms.companies_off.clear()
-    assert await _scopes(client, alice["id"]) == {"crm": ("all", [])}
+    assert await _scopes(client, ALICE) == {"crm": None}
 
 
 async def test_what_no_longer_exists_is_left_out_and_named(
@@ -156,7 +143,7 @@ async def test_what_no_longer_exists_is_left_out_and_named(
     await _as_before(perms, alice["id"], servers=("gone",), tools=(f"crm/{GET}", "crm/old"))
     report = await move_keys(perms)
     assert report.left == {} and list(report.skipped.values()) == [("crm/old", "gone")]
-    assert await _scopes(client, alice["id"]) == {"crm": ("tools", [GET])}
+    assert await _scopes(client, ALICE) == {"crm": [GET]}
 
 
 async def test_a_key_that_cannot_be_moved_stays_as_it_was(
@@ -194,13 +181,13 @@ async def test_changing_an_old_key_moves_it_first(
 ) -> None:
     robot = (await agent_key(client, "agt_1"))["key_uid"]
     await _as_before(perms, robot, servers=("erp",), tools=(f"crm/{GET}",))
-    r = await grant(client, "crm", robot, "all")
+    r = await grant(client, "crm", "agt_1")
     assert r.status_code == 409 and "还没有绑定" in r.json()["message"]
 
     await _bind(client, agt_1=ROBOT)
-    r = await grant(client, "crm", robot, "tools", [SEARCH])
+    r = await grant(client, "crm", "agt_1", [SEARCH])
     assert r.status_code == 200, r.text
-    assert await _scopes(client, robot) == {"crm": ("tools", [SEARCH]), "erp": ("all", [])}
+    assert await _scopes(client, "agt_1") == {"crm": [SEARCH], "erp": None}
     assert await move_keys(perms) == MoveReport()
     assert await _bind(client, agt_1=ALICE) == {
         "bound": 0,

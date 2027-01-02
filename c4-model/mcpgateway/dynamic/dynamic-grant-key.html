@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dynamic View</title>
+<title>动态图：MCP 网关 - 设置可用范围</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -35,8 +35,8 @@
 -->
 <script type="application/json" id="c4-model">
 {
-  "title": "动态图：MCP 网关 - 给 Key 授权",
-  "description": "参与者按组件图拆。服务的负责人给一把 Key 授一个工具：用户中心只回答他是不是负责人，范围写在网关自己的库里，提交后马上生效",
+  "title": "动态图：MCP 网关 - 设置可用范围",
+  "description": "参与者按组件图拆。服务的负责人把一位成员加进可用范围，只给一个工具：用户中心只回答他是不是负责人，范围写在网关自己的库里这位成员的 Key 上，提交后马上生效",
   "boundaries": [
     {
       "id": "gwsys",
@@ -105,17 +105,17 @@
     {
       "from": "employee",
       "to": "mgmt",
-      "description": "PUT /api/v1/services/serpapi/grants/{key_id}",
+      "description": "PUT /api/v1/services/serpapi/scope/members",
       "technology": "JSON/HTTPS（经 nginx，校验登录后写 X-Uid）",
       "details": {
-        "note": "员工是 serpapi 的负责人，给一个智能体的 Key 只授 google_search 这一个工具。",
-        "example": "{\"scope\": \"tools\", \"tools\": [\"google_search\"]}"
+        "note": "员工是 serpapi 的负责人。一次只提交要添加或者要改的几个，别人加的不受影响。",
+        "example": "{\"members\": [{\"kind\": \"person\", \"id\": \"…\", \"tools\": [\"google_search\"]}]}"
       }
     },
     {
       "from": "mgmt",
       "to": "access",
-      "description": "operator(uid, auth_uid, 租户) · require_assign(serpapi)"
+      "description": "put(serpapi, [成员: google_search], operator)"
     },
     {
       "from": "access",
@@ -123,26 +123,29 @@
       "description": "授权快照；这个人是哪些服务的负责人",
       "technology": "JSON/HTTP（开放接口）",
       "details": {
-        "note": "GET /users/{id}/authz；POST /data-permissions/accessible/batch（McpServer，OWNER，含「全部 MCP 服务 · 所有者」）。不是负责人 → 403，有 mcp:manage 也一样。"
+        "note": "GET /users/{id}/authz；POST /data-permissions/accessible/batch（McpServer，OWNER，含「全部 MCP 服务 · 所有者」）。不是负责人 → 403，有 mcp:manage 也一样。还是草稿的服务不问这一条：MCP 管理员就能改，范围记在草稿上，到此为止。"
       }
     },
     {
-      "from": "mgmt",
+      "from": "access",
+      "to": "catalog",
+      "description": "tools(serpapi)：工具名都在？"
+    },
+    {
+      "from": "access",
       "to": "keys",
-      "description": "get(key_id)"
+      "description": "reserve([这位成员])",
+      "details": {
+        "note": "一位成员、一个智能体各只有一把 Key。智能体的 Key 建智能体时就有，没有的由 MCP 管理员补上。"
+      }
     },
     {
       "from": "keys",
       "to": "db",
-      "description": "查 Key",
-      "technology": "SQL/TCP"
-    },
-    {
-      "from": "mgmt",
-      "to": "access",
-      "description": "set_scopes(key, [serpapi: tools[google_search]], operator)",
+      "description": "查这位成员的 Key；没有就先留一把",
+      "technology": "SQL/TCP",
       "details": {
-        "note": "公开服务不需要授权（400）。"
+        "note": "留的这一把没有原文，不能用来调用；本人以后创建 Key 时，在同一行上发出原文。已停用的成员、数字员工不能添加。"
       }
     },
     {
@@ -156,13 +159,8 @@
     },
     {
       "from": "access",
-      "to": "catalog",
-      "description": "tools_of([serpapi])：工具名都在？"
-    },
-    {
-      "from": "access",
       "to": "db",
-      "description": "换掉这把 Key 在 serpapi 上的范围，记审计 grant.set",
+      "description": "换掉这把 Key 在 serpapi 上的范围，记审计 scope.set",
       "technology": "SQL/TCP",
       "details": {
         "note": "删掉原来的行，写新的行，在一个事务里。"
@@ -171,7 +169,7 @@
     {
       "from": "mgmt",
       "to": "access",
-      "description": "grants_of(serpapi)"
+      "description": "scope(serpapi)：提交以后重新读一遍"
     },
     {
       "from": "access",
@@ -182,23 +180,13 @@
     {
       "from": "access",
       "to": "db",
-      "description": "哪些 Key 能用 serpapi",
+      "description": "哪些 Key 能用 serpapi，各是谁的",
       "technology": "SQL/TCP"
-    },
-    {
-      "from": "access",
-      "to": "mgmt",
-      "description": "负责人，[(Key 的编号, 范围)]"
-    },
-    {
-      "from": "mgmt",
-      "to": "keys",
-      "description": "by_ids(编号) → 名字、类型"
     },
     {
       "from": "mgmt",
       "to": "employee",
-      "description": "200 负责人和授权的 Key",
+      "description": "200 可用范围和负责人",
       "technology": "JSON/HTTPS",
       "details": {
         "note": "响应前已提交：下一次调用就按新的范围判。"

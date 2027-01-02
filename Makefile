@@ -48,8 +48,7 @@ serve:   ; uv run watchfiles "python -m atlas_agent serve" agent-platform/servic
 # 技能应用（技能包的上传、审查、发布）。库是同一 PG 上的 atlas_skill（make up 会建）。
 #   用户中心里是独立应用「技能」：操作码、角色由运营人员在运营中心录入应用目录（见各服务 README「用户中心登记」）
 skill-migrate: ; uv run python -m atlas_skill migrate
-# 本机单人开发：允许审自己传的技能（系统参数 review.allow_self，只写还没设过的）
-skill-serve:   ; echo '{"review.allow_self": true}' | uv run python -m atlas_skill params seed - && uv run python -m atlas_skill serve
+skill-serve:   ; uv run python -m atlas_skill serve
 # 记忆服务（doc/memory-design.html §3）。库是同一 PG 上的 atlas_memory（make up 会建）。
 #   首次：make memory-migrate && make memory-scopes；atlas-server 的系统参数 memory.base_url 设成 http://127.0.0.1:8060
 #   ★ 「用户」作用域打开了数据权限开关：数据编码 MemoryUser 由运营人员在运营中心录入应用目录（见各服务 README「用户中心登记」）

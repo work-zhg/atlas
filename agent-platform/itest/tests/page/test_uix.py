@@ -39,8 +39,8 @@ FLAT = {
     "共享凭据": "/credentials/shared",
     "知识库": "/knowledge",
     "MCP 服务": "/mcp",
-    "MCP 我的 Key": "/mcp/keys",
-    "MCP 智能体 Key": "/mcp/agent-keys",
+    "连接 MCP 服务": "/mcp/connect",
+    "API Key": "/mcp/keys",
     "个性化": "/me",
     "记忆": "/memories",
     "模型": "/models",
@@ -49,9 +49,10 @@ FLAT = {
     "模型 Key 管理": "/models/keys",
     "模型接入 Key": "/models/client-keys",
     "技能广场": "/skills",
+    "上传技能": "/skills/upload",
     "技能市场": "/skills/market",
     "我上传的技能": "/skills/mine",
-    "技能审查": "/skills/review",
+    "技能审批": "/skills/review",
     "企业设置": "/settings",
     "企业参数": "/settings/configs",
     "统一指令": "/settings/instructions",
@@ -60,7 +61,7 @@ CLOSED = {
     "模型账号": "/models/accounts",
     "企业设置": "/settings",
     "企业参数": "/settings/configs",
-    "技能审查": "/skills/review",
+    "技能审批": "/skills/review",
 }
 
 
@@ -85,8 +86,13 @@ def inner_pages(lab: Lab) -> dict[str, str]:
         found["知识库详情"] = f"/knowledge/{filled[0]['id']}"
         found["文档"] = f"/knowledge/{filled[0]['id']}/documents/{doc['id']}"
     services = api.get("/mcp/api/v1/services")
-    if services:
-        found["MCP 服务详情"] = f"/mcp/services/{services[0]['name']}"
+    for status, where, path in (
+        ("enabled", "MCP 服务详情", "/mcp/services"),
+        ("draft", "接着连接 MCP 服务", "/mcp/connect"),
+    ):
+        one = next((s["name"] for s in services if s["status"] == status), None)
+        if one:
+            found[where] = f"{path}/{one}"
     return found
 
 
@@ -208,9 +214,12 @@ def test_uix_p06(lab: Lab, ui: Ui, screens: Screens) -> None:
     page.wait_for_timeout(500)
     screens.take(page, "成员的菜单")
     menu = page.locator("body").inner_text()
-    wrong += [
-        f"菜单里有「{word}」" for word in ("模型账号", "企业设置", "技能审查") if word in menu
-    ]
+    wrong += [f"菜单里有「{word}」" for word in ("模型账号", "企业设置") if word in menu]
+    goto(lab, page, "/skills")
+    skills = page.get_by_role("complementary", name="技能菜单")
+    expect(skills).to_contain_text("技能广场")
+    if "待审批" in skills.inner_text():
+        wrong.append("菜单里有「待审批」")
     goto(lab, page, "/agents")
     quiet(page)
     if button(page, "创建智能体").count():

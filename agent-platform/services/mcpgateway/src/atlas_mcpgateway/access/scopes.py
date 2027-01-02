@@ -1,86 +1,54 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Collection, Sequence
-from dataclasses import dataclass, replace
-from enum import StrEnum
-from typing import Literal
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.models import ALL_TOOLS, AnyService, ApiKey, McpKeyScope, McpService
-from ..errors import Invalid, NotFound
+from ..db.models import ALL_TOOLS, ApiKey, McpKeyScope, McpService
+from ..errors import NotFound
 from ..i18n import t
 from .key_access import KeyAccess
 
-__all__ = ["GrantScope", "GrantedScope", "KeyScope", "KeyScopes", "ScopeChange"]
-
-
-class GrantScope(StrEnum):
-    """一把 Key 在一个服务上只有一种范围。公开服务不需要授权。"""
-
-    ALL = "all"
-    TOOLS = "tools"
-    NONE = "none"
-
-
-type GrantedScope = Literal[GrantScope.ALL, GrantScope.TOOLS]
+__all__ = ["KeyScope", "KeyScopes", "tool_names"]
 
 
 @dataclass(frozen=True)
 class KeyScope:
     key: UUID
-    scope: GrantedScope
-    tools: tuple[str, ...] = ()
+    tools: tuple[str, ...] | None = None
 
     @classmethod
     def of(cls, key: UUID, names: Collection[str]) -> KeyScope:
-        if ALL_TOOLS in names:
-            return cls(key, GrantScope.ALL)
-        return cls(key, GrantScope.TOOLS, tuple(sorted(names)))
+        return cls(key, None if ALL_TOOLS in names else tuple(sorted(names)))
 
 
-@dataclass(frozen=True)
-class ScopeChange:
-    service: AnyService
-    scope: GrantScope
-    tools: tuple[str, ...] = ()
-
-    def checked(self, existing: Collection[str]) -> ScopeChange:
-        if self.service.visibility == "public" and self.scope is not GrantScope.NONE:
-            raise Invalid(t("grant.publicService"))
-        if self.scope is not GrantScope.TOOLS:
-            return replace(self, tools=())
-        wanted = tuple(dict.fromkeys(self.tools))
-        unknown = [n for n in wanted if n not in existing]
-        if unknown:
-            raise Invalid(t("tool.missingFrom", service=self.service.name, unknown=list(unknown)))
-        if not wanted:
-            raise Invalid(t("grant.selectTool"))
-        return replace(self, tools=wanted)
-
-    @property
-    def names(self) -> tuple[str, ...]:
-        return (ALL_TOOLS,) if self.scope is GrantScope.ALL else self.tools
+def tool_names(tools: Collection[str] | None) -> tuple[str, ...]:
+    return (ALL_TOOLS,) if tools is None else tuple(tools)
 
 
 class KeyScopes:
     def __init__(self, session: AsyncSession) -> None:
         self._s = session
 
-    async def lock(self, key: ApiKey) -> ApiKey:
+    async def lock(self, keys: Collection[UUID]) -> list[ApiKey]:
         await self._s.flush()
-        row = await self._s.scalar(
-            select(ApiKey)
-            .where(ApiKey.uuid == key.uuid)
-            .with_for_update()
-            .execution_options(populate_existing=True)
+        rows = list(
+            await self._s.scalars(
+                select(ApiKey)
+                .where(ApiKey.uuid.in_(list(keys)))
+                .order_by(ApiKey.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
         )
-        if row is None:
-            raise NotFound(t("key.missing"), key=str(key.uuid))
-        return row
+        gone = set(keys) - {row.uuid for row in rows}
+        if gone:
+            raise NotFound(t("key.missing"), key=str(min(gone)))
+        return rows
 
     async def of(self, keys: Collection[UUID]) -> dict[UUID, KeyAccess]:
         if not keys:
@@ -95,28 +63,38 @@ class KeyScopes:
             held[key][service].add(tool)
         return {k: KeyAccess.of(held.get(k, {})) for k in keys}
 
-    async def on_service(self, service: UUID) -> list[KeyScope]:
+    async def on(self, services: Collection[UUID]) -> dict[UUID, list[KeyScope]]:
         rows = await self._s.execute(
-            select(McpKeyScope.key_uuid, McpKeyScope.tool_name).where(
-                McpKeyScope.service_uuid == service
+            select(McpKeyScope.service_uuid, McpKeyScope.key_uuid, McpKeyScope.tool_name).where(
+                McpKeyScope.service_uuid.in_(list(services))
             )
         )
-        held: dict[UUID, set[str]] = defaultdict(set)
-        for key, tool in rows:
-            held[key].add(tool)
-        return [KeyScope.of(key, names) for key, names in held.items()]
+        held: dict[UUID, dict[UUID, set[str]]] = {s: defaultdict(set) for s in services}
+        for service, key, tool in rows:
+            held[service][key].add(tool)
+        return {s: [KeyScope.of(k, names) for k, names in of.items()] for s, of in held.items()}
 
-    async def put(self, key: UUID, changes: Sequence[ScopeChange]) -> None:
+    async def put(self, key: UUID, held: Mapping[UUID, Collection[str]]) -> None:
         await self._s.execute(
             delete(McpKeyScope).where(
-                McpKeyScope.key_uuid == key,
-                McpKeyScope.service_uuid.in_([c.service.uuid for c in changes]),
+                McpKeyScope.key_uuid == key, McpKeyScope.service_uuid.in_(list(held))
             )
         )
+        await self._write((key, service, names) for service, names in held.items())
+
+    async def put_on(self, service: UUID, held: Mapping[UUID, Collection[str]]) -> None:
+        await self._s.execute(
+            delete(McpKeyScope).where(
+                McpKeyScope.service_uuid == service, McpKeyScope.key_uuid.in_(list(held))
+            )
+        )
+        await self._write((key, service, names) for key, names in held.items())
+
+    async def _write(self, rows: Iterable[tuple[UUID, UUID, Collection[str]]]) -> None:
         self._s.add_all(
-            McpKeyScope(key_uuid=key, service_uuid=c.service.uuid, tool_name=name)
-            for c in changes
-            for name in c.names
+            McpKeyScope(key_uuid=key, service_uuid=service, tool_name=name)
+            for key, service, names in rows
+            for name in names
         )
         await self._s.flush()
 

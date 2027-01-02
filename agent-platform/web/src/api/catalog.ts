@@ -13,22 +13,6 @@ export function useSkillCatalog() {
   });
 }
 
-export function useSkillReferences(slug: string | undefined) {
-  return useQuery({
-    queryKey: qk.catalog.skillRefs(slug ?? ""),
-    queryFn: () => http.get(`/v1/skills/${slug}/references`),
-    enabled: !!slug,
-  });
-}
-
-export function useSkillUsage(days = 7) {
-  return useQuery({
-    queryKey: qk.catalog.skillUsage(days),
-    queryFn: () => http.get("/v1/skills/usage", { days }),
-    staleTime: 60_000,
-  });
-}
-
 export function useMcpServers() {
   return useQuery({
     queryKey: qk.catalog.mcp,

@@ -3,10 +3,16 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 
-from atlas_netguard import AddressBlocked, AddressError, AddressGuard, AddressPolicy
+from atlas_netguard import (
+    AddressBlocked,
+    AddressError,
+    AddressGuard,
+    AddressPolicy,
+    AddressUnresolvable,
+)
 
 from ..i18n import t
-from . import UpstreamUnavailable
+from . import ConnectProblem, UpstreamUnavailable
 
 __all__ = ["UpstreamBlocked", "address_guard", "as_upstream_error", "upstream_errors"]
 
@@ -20,9 +26,12 @@ def address_guard(allow_cidrs: Iterable[str] = ()) -> AddressGuard:
 
 
 def as_upstream_error(exc: AddressError) -> UpstreamUnavailable:
+    message = t("upstream.badAddress", exc=exc)
     if isinstance(exc, AddressBlocked):
-        return UpstreamBlocked(t("upstream.badAddress", exc=exc))
-    return UpstreamUnavailable(t("upstream.badAddress", exc=exc))
+        return UpstreamBlocked(message, ConnectProblem.NOT_ALLOWED)
+    if isinstance(exc, AddressUnresolvable):
+        return UpstreamUnavailable(message, ConnectProblem.HOST_UNKNOWN)
+    return UpstreamUnavailable(message)
 
 
 @contextmanager

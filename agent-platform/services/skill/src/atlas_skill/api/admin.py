@@ -2,32 +2,32 @@ from __future__ import annotations
 
 import mimetypes
 from typing import Annotated, Literal
-from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
+from atlas_base.context import current_locale
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy import select
 
 from ..access.control import AUDIT_VIEW, SKILL_REVIEW, SKILL_UPLOAD, Principal
-from ..check.package import ScanBlocked
-from ..check.service import PackageCheck
+from ..check.words import CHECK_ITEMS
 from ..db.models import SkillAudit
-from ..i18n import t
+from ..sample import SAMPLE_NAME, sample_package
 from ..schemas import (
     AuditOut,
+    CheckItemOut,
+    DescriptionSourceOut,
     MarketInstalled,
     MarketSkillOut,
     MeOut,
-    ReviewDecisionIn,
     SkillDetailOut,
-    SkillSummaryOut,
+    SkillListOut,
     SkillVersionAdminOut,
     StatusChangeIn,
 )
-from ..versions.service import limits_of
 from .deps import (
     AccessDep,
     MarketServiceDep,
     SessionDep,
+    SkillBoardDep,
     SkillServiceDep,
     current_principal,
     require_any,
@@ -37,13 +37,8 @@ from .deps import (
 router = APIRouter(prefix="/api/v1", tags=["admin"], dependencies=[Depends(verified_tenant)])
 
 SkillReader = Annotated[Principal, Depends(current_principal)]
-SkillUploader = Annotated[Principal, Depends(require_any(SKILL_UPLOAD, SKILL_REVIEW))]
 SkillReviewer = Annotated[Principal, Depends(require_any(SKILL_REVIEW))]
 Auditor = Annotated[Principal, Depends(require_any(AUDIT_VIEW))]
-
-
-def _admin_out(row: object) -> SkillVersionAdminOut:
-    return SkillVersionAdminOut.model_validate(row, from_attributes=True)
 
 
 @router.get("/me")
@@ -57,18 +52,36 @@ async def me(principal: SkillReader) -> MeOut:
     )
 
 
-@router.get("/skills", response_model=list[SkillSummaryOut])
-async def list_skills(service: SkillServiceDep, principal: SkillReader) -> list[SkillSummaryOut]:
-    """技能列表：每个技能一条摘要。不分页：一个企业几十个，页面要整份排序、计数。"""
-    return await service.summaries(principal.user)
+@router.get("/check-items", response_model=list[CheckItemOut])
+async def check_items(_: SkillReader) -> list[CheckItemOut]:
+    """安全检查有哪些项，每项查什么、发现以后怎么处理。"""
+    return CHECK_ITEMS
+
+
+@router.get("/sample", response_class=Response)
+async def sample(_: SkillReader) -> Response:
+    """示例技能包，第一次上传的人照着改。"""
+    return Response(
+        content=sample_package(current_locale()),
+        media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{SAMPLE_NAME}"},
+    )
+
+
+@router.get("/skills", response_model=SkillListOut)
+async def list_skills(request: Request, board: SkillBoardDep, access: AccessDep) -> SkillListOut:
+    """技能列表：每个技能一条摘要，带上自己能看到的草稿。不分页：一个企业几十个，页面要整份排序、计数。"""
+    listed = SkillListOut(skills=await board.skills())
+    listed.people = await access.names(request.headers, listed.mentioned())
+    return listed
 
 
 @router.get("/skills/{slug}", response_model=SkillDetailOut)
 async def get_skill(
     slug: str, request: Request, service: SkillServiceDep, access: AccessDep, _: SkillReader
 ) -> SkillDetailOut:
-    """一个技能的全部版本，带文件清单和检查结果；people 是里面各个用户编号的名字。"""
-    detail = await service.admin_detail(slug)
+    """一个技能的全部已发布版本，带文件清单和检查结果；people 是里面各个用户编号的名字。"""
+    detail = await service.detail(slug)
     detail.people = await access.names(request.headers, detail.mentioned())
     return detail
 
@@ -84,72 +97,29 @@ def _file_response(path: str, body: bytes) -> Response:
 async def read_published_file(
     slug: str, version: int, path: str, service: SkillServiceDep, _: SkillReader
 ) -> Response:
-    row = await service.version_for_view(slug=slug, version=version)
-    return _file_response(path, await service.read_file(row, path))
+    return _file_response(path, await service.read_file(slug, version, path))
 
 
-@router.get("/skill-uploads/{upload_id}/files/{path:path}", response_class=Response)
-async def read_upload_file(
-    upload_id: UUID, path: str, service: SkillServiceDep, _: SkillReader
-) -> Response:
-    """审查人看待审查的包。"""
-    row = await service.version_for_view(upload_id=upload_id)
-    return _file_response(path, await service.read_file(row, path))
-
-
-@router.post("/skills", response_model=SkillVersionAdminOut, status_code=201)
-async def upload_skill(
-    service: SkillServiceDep,
-    principal: SkillUploader,
-    file: Annotated[UploadFile, File(description="技能包 zip")],
-    source: Annotated[Literal["tenant", "imported"], Form()] = "tenant",
-    origin_url: Annotated[str | None, Form()] = None,
-) -> SkillVersionAdminOut:
-    limits = limits_of(service.settings)
-    data = await file.read(limits.max_bytes + 1)
-    if len(data) > limits.max_bytes:
-        raise ScanBlocked("archive", [t("upload.tooLarge", max_bytes=limits.max_bytes)])
-    pkg = PackageCheck.load_zip(data, limits)
-    row = await service.ingest(pkg, source=source, actor=principal.user, origin_url=origin_url)
-    await service.commit()
-    return _admin_out(row)
-
-
-@router.post("/skill-uploads/{upload_id}/approve", response_model=SkillVersionAdminOut)
-async def approve(
-    upload_id: UUID, body: ReviewDecisionIn, service: SkillServiceDep, principal: SkillReviewer
-) -> SkillVersionAdminOut:
-    row = await service.review(upload_id, reviewer=principal.user, approve=True, note=body.note)
-    await service.commit()
-    return _admin_out(row)
-
-
-@router.post("/skill-uploads/{upload_id}/reject", response_model=SkillVersionAdminOut)
-async def reject(
-    upload_id: UUID, body: ReviewDecisionIn, service: SkillServiceDep, principal: SkillReviewer
-) -> SkillVersionAdminOut:
-    row = await service.review(upload_id, reviewer=principal.user, approve=False, note=body.note)
-    await service.commit()
-    return _admin_out(row)
+@router.get("/skills/{slug}/description", response_model=DescriptionSourceOut)
+async def description_source(slug: str, board: SkillBoardDep) -> DescriptionSourceOut:
+    """写描述、测描述要看的内容。本人有草稿时给草稿的，否则给正在使用的版本的。"""
+    return await board.description_source(slug)
 
 
 @router.post("/skills/{slug}/versions/{version}/{action}", response_model=SkillVersionAdminOut)
 async def change_status(
     slug: str,
     version: int,
-    action: Literal["disable", "enable", "revoke", "rescan"],
+    action: Literal["disable", "enable", "revoke"],
     service: SkillServiceDep,
     principal: SkillReviewer,
     body: StatusChangeIn | None = None,
 ) -> SkillVersionAdminOut:
-    if action == "rescan":
-        row = await service.rescan(slug, version, actor=principal.user)
-    else:
-        row = await service.change_status(
-            slug, version, action=action, actor=principal.user, reason=body.reason if body else None
-        )
-    await service.commit()
-    return _admin_out(row)
+    row = await service.change_status(
+        slug, version, action=action, actor=principal.user, reason=body.reason if body else None
+    )
+    await service.session.commit()
+    return SkillVersionAdminOut.model_validate(row, from_attributes=True)
 
 
 @router.get("/market/skills", response_model=list[MarketSkillOut])

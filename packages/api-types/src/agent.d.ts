@@ -3960,6 +3960,300 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/descriptions/weak": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 哪些技能、哪些服务的描述该改。列表页用，只看测过的，不会开始测试。 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WeakDescriptionsOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/descriptions/skills/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 本人有草稿时是草稿的描述，否则是正在使用的版本的。能修改这个技能的人才能看。 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    slug: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DescriptionOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** @description 打开页面、上传或者改了描述以后调。测过的直接给结果，没有测过的排上，在后台做。 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    slug: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DescriptionOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/descriptions/services/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 不带测试问题；看某一个工具的用它的 id 取。 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ServiceDescriptionsOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** @description 已启用的工具和服务说明。没有测过、改过描述的才测。 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ServiceDescriptionsOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/descriptions/{description_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    description_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DescriptionOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/descriptions/{description_id}/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description 改「应该使用」、加题。以后换了描述接着用这批题；新加的马上试一遍。 */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    description_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["QuestionsIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DescriptionOut"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/descriptions/{description_id}/suggestion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 请系统写一段，用同一批题再试一遍。没有比现在好的，suggestion_state 是 no_better。 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    description_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DescriptionOut"];
+                    };
+                };
+            };
+        };
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    description_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DescriptionOut"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/directory/users": {
         parameters: {
             query?: never;
@@ -7386,6 +7680,14 @@ export interface components {
             created_at: string;
             note: string;
         };
+        AnswerOut: {
+            /** @description 选中了它 */
+            used: boolean;
+            /** @description 该用时选中、不该用时没选 */
+            right: boolean;
+            /** @description 选中了哪些，空 = 一个也没选 */
+            picked: string[];
+        };
         AnyRule: components["schemas"]["EveryInterval"] | components["schemas"]["CalendarTime"] | components["schemas"]["Once"] | components["schemas"]["CronTime"];
         AnyRuleInput: components["schemas"]["EveryIntervalInput"] | components["schemas"]["CalendarTimeInput"] | components["schemas"]["OnceInput"] | components["schemas"]["CronTimeInput"];
         /** @description 业务应用申请一个应用工作空间：编号由应用生成（同一个编号重复申请得到同一个）。 */
@@ -7853,6 +8155,44 @@ export interface components {
         DeliveryReason: "quiet" | "no_bot" | "refused" | "undelivered" | "seen" | "expired";
         /** @enum {string} */
         DeliveryStatus: "pending" | "accepted" | "delivered" | "failed" | "skipped" | "merged";
+        /** @enum {string} */
+        DescriptionKind: "skill" | "tool" | "service";
+        /** @description 一段描述的测试结果。state 为 untested 时还没有排上；questions 只在看单个时给。 */
+        DescriptionOut: {
+            id: string | null;
+            kind: components["schemas"]["DescriptionKind"];
+            name: string;
+            /** @description 能改的那一段；工具的是企业补充的适用场景 */
+            description: string;
+            /** @description 挑选时最多读几个字 */
+            limit: number;
+            state: components["schemas"]["DescriptionState"] | "untested";
+            progress: components["schemas"]["DescriptionProgressOut"] | null;
+            /** @description 没有测试的原因 */
+            problem: components["schemas"]["DescriptionProblemOut"] | null;
+            score: components["schemas"]["ScoreOut"] | null;
+            suggestion: components["schemas"]["DescriptionSuggestionOut"] | null;
+            suggestion_state: components["schemas"]["SuggestionState"];
+            questions: components["schemas"]["QuestionOut"][] | null;
+        };
+        /** @enum {string} */
+        DescriptionProblem: "not_configured" | "unavailable";
+        DescriptionProblemOut: {
+            code: components["schemas"]["DescriptionProblem"];
+            message: string;
+        };
+        DescriptionProgressOut: {
+            /** @enum {string} */
+            step: "questions" | "testing" | "suggesting";
+            done: number;
+            total: number;
+        };
+        /** @enum {string} */
+        DescriptionState: "queued" | "running" | "done" | "unavailable";
+        DescriptionSuggestionOut: {
+            text: string;
+            score: components["schemas"]["ScoreOut"];
+        };
         /** @description 新建本机 CLI 会话时的一台电脑：只有在线、装了这种 CLI 的能选（selectable）。 */
         DeviceChoiceOut: {
             /** Format: uuid */
@@ -8705,6 +9045,25 @@ export interface components {
             selected?: string[];
             other?: string | null;
         };
+        /** @description 带 id 是改「应该使用」，不带是加一题。 */
+        QuestionIn: {
+            id?: string | null;
+            text?: string;
+            should_use?: boolean;
+        };
+        QuestionOut: {
+            /** Format: uuid */
+            id: string;
+            text: string;
+            should_use: boolean;
+            /** @description 现在的描述试出来的；空 = 还没试 */
+            current: components["schemas"]["AnswerOut"] | null;
+            /** @description 建议的描述试出来的 */
+            suggested: components["schemas"]["AnswerOut"] | null;
+        };
+        QuestionsIn: {
+            questions: components["schemas"]["QuestionIn"][];
+        };
         /** @description 免打扰时段，按本人的时区；start 比 end 晚 = 跨过零点。 */
         QuietHours: {
             start: components["schemas"]["_Clock"];
@@ -8940,6 +9299,17 @@ export interface components {
         ScheduledTaskPageOut: {
             data: components["schemas"]["ScheduledTaskOut"][];
             total: number;
+        };
+        ScoreOut: {
+            total: number;
+            wrong: number;
+            /** @description 答对九成以上 */
+            good: boolean;
+        };
+        ServiceDescriptionsOut: {
+            /** @description 启用 2～10 个工具的服务才测它的说明 */
+            service: components["schemas"]["DescriptionOut"] | null;
+            tools: components["schemas"]["DescriptionOut"][];
         };
         ServiceModelIn: {
             client_type: string;
@@ -9190,6 +9560,8 @@ export interface components {
         };
         /** @enum {string} */
         SubjectType: "USER" | "DEPT";
+        /** @enum {string} */
+        SuggestionState: "none" | "wanted" | "ready" | "no_better" | "dismissed";
         TakeoverLoginOut: {
             saved: boolean;
             sites: string[];
@@ -9589,6 +9961,14 @@ export interface components {
         UserStatus: "active" | "disabled";
         /** @enum {string} */
         UserType: "human" | "digital";
+        /** @description 测试结果不好、又写出了更好的。没有测过的不在里面。 */
+        WeakDescriptionsOut: {
+            skills: string[];
+            /** @description 服务标识 → 几处，工具和服务说明各算一处 */
+            services: {
+                [key: string]: number;
+            };
+        };
         /** @enum {integer} */
         Weekday: 1 | 2 | 3 | 4 | 5 | 6 | 7;
         Weekdays: components["schemas"]["Weekday"][];
@@ -9720,6 +10100,7 @@ export type AgentUpdate = components['schemas']['AgentUpdate'];
 export type AgentVersionDetailOut = components['schemas']['AgentVersionDetailOut'];
 export type AgentVersionListOut = components['schemas']['AgentVersionListOut'];
 export type AgentVersionOut = components['schemas']['AgentVersionOut'];
+export type AnswerOut = components['schemas']['AnswerOut'];
 export type AnyRule = components['schemas']['AnyRule'];
 export type AnyRuleInput = components['schemas']['AnyRuleInput'];
 export type AppWorkspaceIn = components['schemas']['AppWorkspaceIn'];
@@ -9782,6 +10163,13 @@ export type DefaultAgentIn = components['schemas']['DefaultAgentIn'];
 export type DefaultAgentOut = components['schemas']['DefaultAgentOut'];
 export type DeliveryReason = components['schemas']['DeliveryReason'];
 export type DeliveryStatus = components['schemas']['DeliveryStatus'];
+export type DescriptionKind = components['schemas']['DescriptionKind'];
+export type DescriptionOut = components['schemas']['DescriptionOut'];
+export type DescriptionProblem = components['schemas']['DescriptionProblem'];
+export type DescriptionProblemOut = components['schemas']['DescriptionProblemOut'];
+export type DescriptionProgressOut = components['schemas']['DescriptionProgressOut'];
+export type DescriptionState = components['schemas']['DescriptionState'];
+export type DescriptionSuggestionOut = components['schemas']['DescriptionSuggestionOut'];
 export type DeviceChoiceOut = components['schemas']['DeviceChoiceOut'];
 export type DeviceListOut = components['schemas']['DeviceListOut'];
 export type DeviceOut = components['schemas']['DeviceOut'];
@@ -9894,6 +10282,9 @@ export type ProjectList = components['schemas']['ProjectList'];
 export type ProjectRoot = components['schemas']['ProjectRoot'];
 export type PurgeOut = components['schemas']['PurgeOut'];
 export type QuestionAnswerIn = components['schemas']['QuestionAnswerIn'];
+export type QuestionIn = components['schemas']['QuestionIn'];
+export type QuestionOut = components['schemas']['QuestionOut'];
+export type QuestionsIn = components['schemas']['QuestionsIn'];
 export type QuietHours = components['schemas']['QuietHours'];
 export type QuotaIn = components['schemas']['QuotaIn'];
 export type QuotaOut = components['schemas']['QuotaOut'];
@@ -9922,6 +10313,8 @@ export type ScheduledTaskCreate = components['schemas']['ScheduledTaskCreate'];
 export type ScheduledTaskIn = components['schemas']['ScheduledTaskIn'];
 export type ScheduledTaskOut = components['schemas']['ScheduledTaskOut'];
 export type ScheduledTaskPageOut = components['schemas']['ScheduledTaskPageOut'];
+export type ScoreOut = components['schemas']['ScoreOut'];
+export type ServiceDescriptionsOut = components['schemas']['ServiceDescriptionsOut'];
 export type ServiceModelIn = components['schemas']['ServiceModelIn'];
 export type ServiceModelOut = components['schemas']['ServiceModelOut'];
 export type SetIn = components['schemas']['SetIn'];
@@ -9952,6 +10345,7 @@ export type SubAgentBriefOut = components['schemas']['SubAgentBriefOut'];
 export type SubAgentSpecIn = components['schemas']['SubAgentSpecIn'];
 export type SubAgentSpecInInput = components['schemas']['SubAgentSpecInInput'];
 export type SubjectType = components['schemas']['SubjectType'];
+export type SuggestionState = components['schemas']['SuggestionState'];
 export type TakeoverLoginOut = components['schemas']['TakeoverLoginOut'];
 export type TakeoverNote = components['schemas']['TakeoverNote'];
 export type TakeoverOut = components['schemas']['TakeoverOut'];
@@ -10003,6 +10397,7 @@ export type UsageBasis = components['schemas']['UsageBasis'];
 export type UsageOut = components['schemas']['UsageOut'];
 export type UserStatus = components['schemas']['UserStatus'];
 export type UserType = components['schemas']['UserType'];
+export type WeakDescriptionsOut = components['schemas']['WeakDescriptionsOut'];
 export type Weekday = components['schemas']['Weekday'];
 export type Weekdays = components['schemas']['Weekdays'];
 export type WorkspaceDirOut = components['schemas']['WorkspaceDirOut'];

@@ -36,6 +36,7 @@ class FakeMcpService:
         default_factory=dict
     )
     seen: list[tuple[str, dict[str, str], dict[str, Any]]] = field(default_factory=list)
+    token: str = MCP_TOKEN
 
     def tool(
         self,
@@ -69,7 +70,7 @@ class FakeMcp:
         svc = self.services.get(request.path_params["name"])
         if svc is None:
             return Response(status_code=404)
-        if request.headers.get("authorization") != f"Bearer {MCP_TOKEN}":
+        if request.headers.get("authorization") != f"Bearer {svc.token}":
             return Response(status_code=401)
         if request.method != "POST":
             return Response(status_code=405)
@@ -114,6 +115,31 @@ class FakeMcp:
             {"jsonrpc": "2.0", "id": rid, "result": result},
             headers={"mcp-session-id": "upstream-session"},
         )
+
+
+def jira(fake_mcp: FakeMcp) -> FakeMcpService:
+    svc = FakeMcpService()
+    svc.tool(
+        "search_issues",
+        "用 JQL 搜索问题",
+        lambda args, h: f"找到 1 个：{args['jql']} 主体={h.get('x-auth-uid')}",
+        properties={"jql": {"type": "string"}},
+        annotations={"readOnlyHint": True},
+    )
+
+    def create(args: dict[str, Any], _h: dict[str, str]) -> str:
+        if not args.get("summary"):
+            raise ToolFailure("summary 不能为空")
+        return "ATLAS-1"
+
+    svc.tool("create_issue", "新建问题", create, properties={"summary": {"type": "string"}})
+
+    def boom(_a: dict[str, Any], _h: dict[str, str]) -> str:
+        raise RpcFailure("上游内部错误")
+
+    svc.tool("broken", "总是出错", boom, annotations={"destructiveHint": True})
+    fake_mcp.services["jira"] = svc
+    return svc
 
 
 OPENAPI: dict[str, Any] = {

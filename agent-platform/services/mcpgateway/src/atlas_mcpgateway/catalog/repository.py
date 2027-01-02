@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import (
@@ -31,51 +31,39 @@ class ServiceRepository:
         self.service_model: Any = McpPlatformService if platform else McpService
         self.tool_model: Any = McpPlatformTool if platform else McpTool
 
-    async def list(self) -> list[AnyService]:
+    async def list(self, *, drafts: bool = False) -> list[AnyService]:
         model = self.service_model
-        return list(await self.session.scalars(select(model).order_by(model.name)))
+        stmt = select(model).order_by(model.name)
+        if not drafts:
+            stmt = stmt.where(model.status != "draft")
+        return list(await self.session.scalars(stmt))
 
     async def platform_services(self) -> builtins.list[McpPlatformService]:
         return list(
             await self.session.scalars(select(McpPlatformService).order_by(McpPlatformService.name))
         )
 
-    async def find(self, name: str) -> AnyService | None:
-        row = await self.session.scalar(
-            select(self.service_model).where(self.service_model.name == name)
-        )
-        if row is None and not self.platform:
-            row = await self.find_platform(name)
+    async def find(self, name: str, *, drafts: bool = False) -> AnyService | None:
+        return (await self.named([name], drafts=drafts)).get(name)
+
+    async def get(self, name: str, *, drafts: bool = False) -> AnyService:
+        row = await self.find(name, drafts=drafts)
+        if row is None:
+            raise NotFound(t("service.missing", name=name), service=name)
         return row
 
-    async def find_platform(self, name: str) -> McpPlatformService | None:
-        return await self.session.scalar(
-            select(McpPlatformService).where(McpPlatformService.name == name)
-        )
-
-    async def get(self, name: str) -> AnyService:
-        return (await self.get_many([name]))[name]
-
-    async def named(self, names: Collection[str]) -> dict[str, AnyService]:
-        out: dict[str, AnyService] = {
-            r.name: r
-            for r in await self.session.scalars(
-                select(self.service_model).where(self.service_model.name.in_(names))
-            )
-        }
+    async def named(self, names: Collection[str], *, drafts: bool = False) -> dict[str, AnyService]:
+        model = self.service_model
+        stmt = select(model).where(model.name.in_(names))
+        if not drafts:
+            stmt = stmt.where(model.status != "draft")
+        out: dict[str, AnyService] = {r.name: r for r in await self.session.scalars(stmt)}
         rest = [n for n in names if n not in out]
         if rest and not self.platform:
             found = await self.session.scalars(
                 select(McpPlatformService).where(McpPlatformService.name.in_(rest))
             )
             out |= {r.name: r for r in found}
-        return out
-
-    async def get_many(self, names: Collection[str]) -> dict[str, AnyService]:
-        out = await self.named(names)
-        for name in names:
-            if name not in out:
-                raise NotFound(t("service.missing", name=name), service=name)
         return out
 
     def _tool_model(self, svc: AnyService) -> Any:
@@ -115,6 +103,29 @@ class ServiceRepository:
         if row is None:
             raise NotFound(t("tool.missing", service=svc.name, name=name), tool=name)
         return row
+
+    async def tools_named(self, svc: AnyService, names: Collection[str]) -> builtins.list[AnyTool]:
+        model = self._tool_model(svc)
+        found = {
+            row.name: row
+            for row in await self.session.scalars(
+                select(model).where(
+                    model.service_uuid == svc.uuid,
+                    model.name.in_(names),
+                    model.removed_at.is_(None),
+                )
+            )
+        }
+        missing = [n for n in names if n not in found]
+        if missing:
+            raise NotFound(t("tool.missing", service=svc.name, name=missing[0]), tool=missing[0])
+        return [found[n] for n in names]
+
+    async def remove(self, svc: AnyService) -> None:
+        model = self._tool_model(svc)
+        await self.session.execute(delete(model).where(model.service_uuid == svc.uuid))
+        await self.session.delete(svc)
+        await self.session.flush()
 
     async def lock(self, svc: AnyService) -> None:
         await self.session.flush()

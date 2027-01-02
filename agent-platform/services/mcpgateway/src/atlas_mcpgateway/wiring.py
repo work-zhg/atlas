@@ -10,7 +10,6 @@ from .access.usercenter import UserCenter
 from .catalog.repository import ServiceRepository
 from .catalog.service import ServiceCatalog
 from .keys.service import ApiKeys
-from .settings import GatewaySettings
 from .upstream.gateway import UpstreamGateway
 
 __all__ = ["api_keys", "authorization", "catalog"]
@@ -18,15 +17,12 @@ __all__ = ["api_keys", "authorization", "catalog"]
 
 def catalog(
     session: AsyncSession,
-    settings: GatewaySettings,
     uc: UserCenter,
     upstream: UpstreamGateway,
     *,
     platform: bool = False,
 ) -> ServiceCatalog:
-    return ServiceCatalog(
-        session, settings, upstream, CatalogEventHandler(session, uc), platform=platform
-    )
+    return ServiceCatalog(session, upstream, CatalogEventHandler(session, uc), platform=platform)
 
 
 def authorization(session: AsyncSession, uc: UserCenter, cache: AccessCache) -> Authorization:

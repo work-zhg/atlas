@@ -1,7 +1,7 @@
 "use client";
 
-import { SkillsPage } from "@/features/catalog/SkillsPage";
+import { SkillPlazaPage } from "@/features/skills/SkillPlazaPage";
 
 export default function Page() {
-  return <SkillsPage view="market" />;
+  return <SkillPlazaPage />;
 }

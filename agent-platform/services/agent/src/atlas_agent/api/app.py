@@ -20,6 +20,13 @@ from ..browser.component import BrowserComponent
 from ..capacity import CapacityService
 from ..cli.runtime import CliRuntime
 from ..db.session import get_sessionmaker
+from ..descriptions import (
+    SWEEP_EVERY_S,
+    CompanyCandidates,
+    CompanyModel,
+    DescriptionJob,
+    DescriptionRunner,
+)
 from ..device.gateway import DeviceGateway
 from ..device.sessions import DeviceSessions
 from ..executor.compose import build_executor, register_jobs
@@ -121,8 +128,20 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             every=5.0,
         )
         jobs.register(ReminderCleanupJob(get_sessionmaker()), scope="instance", every=3600.0)
+    descriptions = DescriptionRunner(
+        get_sessionmaker(),
+        CompanyCandidates(settings, shared_redis()),
+        CompanyModel(settings, executor.model_builder),
+    )
+    app.state.descriptions = descriptions
     if executes:
         _register_schedules(app, jobs, settings)
+        jobs.register(
+            DescriptionJob(descriptions),
+            scope="instance",
+            every=SWEEP_EVERY_S,
+            jitter=SWEEP_EVERY_S / 4,
+        )
     jobs.start()
     watch_jobs(jobs)
 
@@ -160,6 +179,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             yield
     finally:
         await live_params.stop()
+        await descriptions.aclose()
         await executor.shutdown()
         await jobs.stop()
         if bots is not None:

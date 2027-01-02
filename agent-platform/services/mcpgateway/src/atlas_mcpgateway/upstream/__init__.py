@@ -7,9 +7,14 @@ from typing import Any
 from atlas_base import Text, said
 from opentelemetry import propagate
 
+from .problems import AuthHint, ConnectProblem
+
 __all__ = [
+    "AuthHint",
+    "ConnectProblem",
     "DiscoveryFailed",
     "InvalidArguments",
+    "NotConnected",
     "UpstreamError",
     "UpstreamFailure",
     "UpstreamUnavailable",
@@ -24,7 +29,18 @@ class UpstreamFailure(Exception):
     pass
 
 
-class UpstreamUnavailable(UpstreamFailure):
+class NotConnected(UpstreamFailure):
+    def __init__(
+        self,
+        message: str,
+        problem: ConnectProblem = ConnectProblem.UNREACHABLE,
+        auth: AuthHint | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.problem, self.auth = problem, auth
+
+
+class UpstreamUnavailable(NotConnected):
     pass
 
 
@@ -34,8 +50,10 @@ class UpstreamError(UpstreamFailure):
         self.code, self.message, self.data = code, message, data
 
 
-class DiscoveryFailed(UpstreamFailure):
-    pass
+class DiscoveryFailed(NotConnected):
+    @classmethod
+    def of(cls, cause: NotConnected, message: str | None = None) -> DiscoveryFailed:
+        return cls(message or said(cause), cause.problem, cause.auth)
 
 
 class InvalidArguments(UpstreamFailure):

@@ -15,7 +15,6 @@ from .access.usercenter import UserCenter
 from .db.models import ApiKey, McpPlatformService, McpService
 from .db.session import get_sessionmaker
 from .i18n import t
-from .settings import GatewaySettings
 from .upstream.gateway import UpstreamGateway
 
 logger = logging.getLogger(__name__)
@@ -23,15 +22,11 @@ logger = logging.getLogger(__name__)
 __all__ = ["KmsRewrap", "ToolRefresh", "refresh_due", "rewrap_secrets"]
 
 
-async def refresh_due(
-    settings: GatewaySettings,
-    uc: UserCenter,
-    upstream: UpstreamGateway,
-) -> list[str]:
+async def refresh_due(uc: UserCenter, upstream: UpstreamGateway) -> list[str]:
     sessionmaker = get_sessionmaker()
     with TenantScope.system(SystemReason.SWEEP):
         async with sessionmaker() as session:
-            due = await wiring.catalog(session, settings, uc, upstream).claim_due()
+            due = await wiring.catalog(session, uc, upstream).claim_due()
             await session.commit()
     done: list[str] = []
     # 逐个：每个服务是一个不同的上游，各自一个事务，一个出错不影响别的
@@ -39,7 +34,7 @@ async def refresh_due(
         try:
             with TenantScope.enter(tenant):
                 async with sessionmaker() as session:
-                    catalog = wiring.catalog(session, settings, uc, upstream)
+                    catalog = wiring.catalog(session, uc, upstream)
                     await catalog.refresh(await catalog.get(name))
                     await session.commit()
             done.append(name)
@@ -52,16 +47,11 @@ class ToolRefresh(Job):
     type = "mcpgateway.tool_refresh"
     description = t("job.refresh")
 
-    def __init__(
-        self,
-        settings: GatewaySettings,
-        uc: UserCenter,
-        upstream: UpstreamGateway,
-    ) -> None:
-        self._settings, self._uc, self._upstream = settings, uc, upstream
+    def __init__(self, uc: UserCenter, upstream: UpstreamGateway) -> None:
+        self._uc, self._upstream = uc, upstream
 
     async def execute(self, ctx: JobContext, params: NoParams) -> None:
-        await refresh_due(self._settings, self._uc, self._upstream)
+        await refresh_due(self._uc, self._upstream)
 
 
 async def rewrap_secrets(kms: KmsClient) -> int:
