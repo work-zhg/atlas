@@ -9,7 +9,7 @@
   model: 每 0.3 秒出一个字，回答「你好，我是测试助手」，用量是输入 120、输出 30
   steps:
     - 在首页选这个智能体，输入「你好」，点「发送」: 马上看到自己的消息，回答一段一段出现，发送按钮变成「停止」
-    - 等回答写完: 按钮变回「发送」，左边「最近对话」里多了这一条
+    - 等回答写完: 按钮变回「发送」，左边「最近对话」里多了这一条；不刷新，几秒内换成概括出来的标题
     - 刷新页面: 一问一答都还在，内容和刷新前一样
   api:
     - GET /atlas/v1/threads/{thread_id}/messages: 正好 2 条，先用户后助手，内容和页面一致
@@ -19,7 +19,7 @@
     - agent.thread 这个会话: {行数: 1, status: active, message_count: 2, created_by_uuid: 甲成员一}
     - agent.message 这个会话: {行数: 2, kind: 先 user 后 reply}
     - agent.run 这一轮: {行数: 1, status: succeeded, input_tokens: 120, output_tokens: 30, step_count: 1, finished_at: 有值}
-    - agent.run_event 这一轮: {seq: 从 1 开始递增 没有重复 最后一个等于 run.last_seq, type: 第一条是 run.started 最后一条是 run.finished}
+    - agent.run_event 这一轮: {seq: 从 1 开始递增 没有重复 最后一个等于 run.last_seq, type: 第一条是 run.started 最后两条是 run.finished 和 thread.title_generated}
     - modelgateway.gw_model_call 这一轮: {行数: 1, status: ok, input_tokens: 120, output_tokens: 30}
 - id: RUN-P02
   title: 多轮对话带着前面的内容

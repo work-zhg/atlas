@@ -441,7 +441,8 @@ def test_agt_p09(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     page.reload()
     expect(unmet).to_be_visible()
     (run,) = lab.runs(chat.thread)
-    reason = lab.events(run["uuid"])[-1]["data"]["unmet"]
+    (finished,) = lab.events(run["uuid"], "run.finished")
+    reason = finished["data"]["unmet"]
     assert reason
     expect(unmet).to_contain_text(reason)
     button(unmet, "继续处理").click()

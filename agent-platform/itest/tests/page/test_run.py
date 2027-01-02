@@ -26,6 +26,9 @@ Ui = Callable[[str, str], Page]
 Watch = Callable[..., PageProblems]
 
 
+TITLED = "thread.title_generated"
+
+
 def in_order(events: list[dict[str, Any]], last_seq: int) -> None:
     seqs = [e["seq"] for e in events]
     assert seqs == sorted(set(seqs))
@@ -64,6 +67,10 @@ def test_run_p01(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     chat.wait_answered()
     expect(history_item(page, chat.thread)).to_be_visible()
     screens.take(page, "回答写完")
+    (ended,) = lab.runs(chat.thread)
+    until(lambda: lab.events(ended["uuid"], TITLED), 60)
+    (titled,) = lab.events(ended["uuid"], TITLED)
+    expect(history_item(page, chat.thread)).to_contain_text(titled["data"]["title"])
     answer = chat.answers.last.inner_text().strip()
     page.reload()
     expect(chat.answers).to_have_count(1)
@@ -84,7 +91,11 @@ def test_run_p01(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     assert run["finished_at"]
     events = lab.events(run["uuid"])
     in_order(events, run["last_seq"])
-    assert (events[0]["type"], events[-1]["type"]) == ("run.started", "run.finished")
+    assert [events[0]["type"], *(e["type"] for e in events[-2:])] == [
+        "run.started",
+        "run.finished",
+        TITLED,
+    ]
     (call,) = calls(lab, thread)
     assert call["status"] == "ok"
     billed = call["input_tokens"] + call["cache_hit_tokens"] + call["cache_write_tokens"]

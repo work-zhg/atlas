@@ -17,6 +17,7 @@ from atlas_engine.contracts import (
     UnsupportedProtocol,
 )
 from atlas_engine.contracts.calls import CallResult, Outcome, results_entry
+from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.ledger import Entry, EntryKind, ToolDefinition
 from atlas_engine.contracts.model import (
     ModelRequest,
@@ -28,6 +29,8 @@ from atlas_engine.contracts.model import (
     user_says,
 )
 from atlas_engine.contracts.spec import ModelSpec
+from atlas_engine.kernel.emit import emitting
+from atlas_engine.kernel.page import PageWriter
 from atlas_engine.model import ModelClient, ModelConnection, speaks
 
 PROTOCOLS = ("anthropic", "openai")
@@ -169,6 +172,23 @@ async def test_both_protocols_build_the_same_reply(protocol: str) -> None:
         7,
     )
     assert reply.protocol == protocol
+
+
+@pytest.mark.parametrize("protocol", PROTOCOLS)
+async def test_one_thought_is_shown_as_one_block(protocol: str) -> None:
+    say = SAYS[protocol]
+    wire = Wire(say(("think", "先想想"), ("text", "好")), say(("think", "再想"), ("text", "行")))
+    model, page = client(wire, protocol), PageWriter()
+    shown: list[tuple[EventType, dict[str, Any]]] = []
+    with emitting(lambda kind, data: shown.append((kind, data))):
+        for _ in range(2):
+            page.asking()
+            pieces, _reply = await read(model)
+            for piece in pieces:
+                page.piece(piece)
+            page.seal()
+    closed = [data for kind, data in shown if kind is EventType.THINKING_COMPLETED]
+    assert [(one["block"], one["redacted"]) for one in closed] == [(0, False), (1, False)]
 
 
 @pytest.mark.parametrize("protocol", PROTOCOLS)

@@ -50,12 +50,14 @@ export function Composer({
 
   const send = async () => {
     if (!canSend) return;
+    const sent = text.trim();
     setSending(true);
+    setText("");
     try {
-      await onSend(text.trim(), files);
-      setText("");
-      setFiles([]);
+      await onSend(sent, files);
+      setFiles((now) => now.filter((f) => !files.includes(f)));
     } catch {
+      setText((now) => (now.trim() ? `${sent}\n${now.trim()}` : sent));
     } finally {
       setSending(false);
     }
@@ -103,8 +105,8 @@ export function Composer({
       <View style={s.box}>
         <TextInput
           style={s.input}
-          value={echoed ? "" : text}
-          onChangeText={echoed ? undefined : setText}
+          value={text}
+          onChangeText={setText}
           placeholder={placeholder}
           placeholderTextColor={C.ink4}
           multiline

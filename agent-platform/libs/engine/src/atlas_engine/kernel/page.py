@@ -48,6 +48,7 @@ class PageWriter:
         self._thinking = Thinking()
         self._asked_at = clock()
         self._thinking_from = 0
+        self._closed: set[int] = set()
         self._spoke = False
         self._thought = False
         self._step = ""
@@ -71,6 +72,7 @@ class PageWriter:
         self._answer.seal()
         self._asked_at = self._clock()
         self._thinking_from = self._thinking.block
+        self._closed.clear()
         self._spoke = False
         self._step = ""
 
@@ -80,8 +82,9 @@ class PageWriter:
             case ThinkingPiece(text=text) if text:
                 self._begin_thinking()
                 self._send(self._thinking.add(text, now))
-            case BlockPiece(block=block):
+            case BlockPiece(index=index, block=block) if index not in self._closed:
                 if block.get("type") == "redacted_thinking" or block.get("signature"):
+                    self._closed.add(index)
                     self._begin_thinking()
                     self._send(self._thinking.seal(now))
             case TextPiece(text=text) if text:
@@ -97,6 +100,7 @@ class PageWriter:
     def retract(self, reason: str, *, attempt: int = 0) -> None:
         shown = self._step or self._thinking.active or self._thinking.block > self._thinking_from
         self._thinking.retract(self._thinking_from)
+        self._closed.clear()
         self._answer.retract()
         self._step, self._spoke, self._asked_at = "", False, self._clock()
         if shown:

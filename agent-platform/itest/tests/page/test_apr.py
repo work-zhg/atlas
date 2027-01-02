@@ -121,6 +121,11 @@ def three_writes(lab: Lab, ui: Ui, watch: Watch, what: str) -> tuple[Chat, list[
     return chat, names
 
 
+def decided(lab: Lab, run: str, names: list[str]) -> list[str]:
+    kept = {a["args"]["file_path"].rsplit("/", 1)[-1]: a["status"] for a in lab.approvals(run)}
+    return [kept[n] for n in names]
+
+
 def outcomes(lab: Lab, run: str) -> list[str]:
     events = lab.events(run, "tool.completed", "tool.failed")
     assert len({e["data"]["call_id"] for e in events}) == len(events)
@@ -149,7 +154,7 @@ def test_apr_p03(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     run = ended(lab, chat.thread)
     kept = lab.files(MEMBER, chat.thread)
     assert [n in kept for n in names] == [True, True, False]
-    assert [a["status"] for a in lab.approvals(run["uuid"])] == ["approved", "approved", "rejected"]
+    assert decided(lab, run["uuid"], names) == ["approved", "approved", "rejected"]
     assert outcomes(lab, run["uuid"]) == ["done", "done", "not_run"]
 
 
@@ -355,7 +360,7 @@ def test_apr_p10(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     screens.take(page, "刷新以后")
     run = ended(lab, chat.thread)
     assert not set(names) & set(lab.files(MEMBER, chat.thread))
-    assert [a["status"] for a in lab.approvals(run["uuid"])] == ["rejected", "approved", "expired"]
+    assert decided(lab, run["uuid"], names) == ["rejected", "approved", "expired"]
     assert outcomes(lab, run["uuid"]) == ["not_run"] * 3
 
 

@@ -76,8 +76,8 @@ class _PersonGate(Gate):
         )
         if status != "pending":
             return self._told(call, approval_id, {"status": status})
-        ask_event(call, approval_id=approval_id, **ask)
-        return Held({"reason": "approval", "token": approval_id})
+        shown = ask_event(call, approval_id=approval_id, **ask)
+        return Held({"reason": "approval", "token": approval_id}, ask=shown)
 
     def _nobody(self) -> str:
         raise NotImplementedError

@@ -5,9 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from atlas_engine.contracts.calls import CallResult, Outcome, ToolCall
-from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.suspension import Wait
-from atlas_engine.kernel.emit import emit
 from atlas_engine.kernel.turn import Turn
 
 __all__ = [
@@ -38,6 +36,7 @@ class Refused:
 class Held:
     wait: Wait
     blocks: bool = True
+    ask: dict[str, Any] | None = None
 
 
 type Ruling = Pass | Refused | Held
@@ -128,7 +127,7 @@ def ask_event(
     reason: str | None,
     execution_modes: Sequence[str] | None = None,
     ordered: bool = False,
-) -> None:
+) -> dict[str, Any]:
     event: dict[str, Any] = {
         "approval_id": approval_id,
         "tool_name": call.name,
@@ -142,4 +141,4 @@ def ask_event(
     }
     if execution_modes is not None:
         event["execution_modes"] = list(execution_modes)
-    emit(EventType.APPROVAL_REQUIRED, event)
+    return event

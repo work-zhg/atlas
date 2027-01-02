@@ -347,7 +347,7 @@
     <h3>图 1　段 1：单子要审批，停下来</h3>
     <ol>
       <li><span class="n">1</span>模型说完，回答记进账本，<code>call_1</code> 记进单子登记（<code>tool_call</code>，状态 open）。</li>
-      <li><span class="n">2</span><code>CallScheduler</code> 让 <code>call_1</code> 过一遍关卡。<code>PermissionGate</code> 看到手动模式下要删文件，登记审批 A（编号由 run 和单子算出来，重复登记还是同一条），发 <code>approval.required</code>，然后回一个「先扣下」。这张单子不执行、不写结果。</li>
+      <li><span class="n">2</span><code>CallScheduler</code> 让 <code>call_1</code> 过一遍关卡。<code>PermissionGate</code> 看到手动模式下要删文件，登记审批 A（编号由 run 和单子算出来，重复登记还是同一条），回一个「先扣下」，带上要问用户的内容。同一批都判断完，<code>CallScheduler</code> 再按模型给的顺序逐张发 <code>approval.required</code>，页面上卡片的先后就是执行的先后。这张单子不执行、不写结果。</li>
       <li><span class="n">3</span>同一批的其他单子照常：只读的一起跑（最多 4 张同时跑），不归审批管的改动按顺序做。排在 <code>call_1</code> 后面改东西的先不做，要按模型给的顺序来。</li>
       <li><span class="n">4</span>能做的都做完了，<code>TurnLoop</code> 以「挂起」结束，交出 <code>waiting_on</code>。执行器先落库（图 2）再发布 <code>run.suspended</code>，看到它就说明库里已经是 suspended。</li>
     </ol>

@@ -198,7 +198,7 @@ class PermissionGate(Gate):
         )
         if status != "pending":
             return self._settle(call, {"status": status})
-        ask_event(
+        shown = ask_event(
             call,
             approval_id=approval_id,
             args=call.args,
@@ -208,7 +208,7 @@ class PermissionGate(Gate):
             execution_modes=modes,
             ordered=self._toolbox.changes(call.name),
         )
-        return Held({"reason": "approval", "token": approval_id})
+        return Held({"reason": "approval", "token": approval_id}, ask=shown)
 
     def _settle(self, call: ToolCall, outcome: Mapping[str, Any] | str) -> Ruling:
         given = {"status": outcome} if isinstance(outcome, str) else outcome

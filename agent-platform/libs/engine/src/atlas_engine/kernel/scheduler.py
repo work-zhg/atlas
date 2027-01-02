@@ -7,9 +7,11 @@ from typing import Any
 
 from atlas_engine.contracts import ApprovalGate
 from atlas_engine.contracts.calls import CallRecord, CallResult, CallStatus, Outcome, ToolCall
+from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.journal import Change, JournalBroken, Started, merged
 from atlas_engine.contracts.permission import ToolEffect
 from atlas_engine.contracts.tools import CallContext, OnBreak, ToolSpec
+from atlas_engine.kernel.emit import emit
 from atlas_engine.kernel.gates.base import GateStack, Held, Pass, Refused, Ruling
 from atlas_engine.kernel.page import PageWriter
 from atlas_engine.kernel.runner import CallRunner, Ran
@@ -46,6 +48,11 @@ def _stopped(record: CallRecord, *, broke: bool) -> CallResult:
         text = STOPPED_CHANGING if started else STOPPED_BEFORE
     outcome = Outcome.UNKNOWN if started else Outcome.NOT_RUN
     return CallResult(record.call.id, record.call.name, text, outcome)
+
+
+def _show(ruling: Ruling) -> None:
+    if isinstance(ruling, Held) and ruling.ask is not None:
+        emit(EventType.APPROVAL_REQUIRED, ruling.ask)
 
 
 class CallScheduler:
@@ -127,6 +134,8 @@ class _Shift:
         ]
         # 逐个：每张单子各有各的关卡，审核模型一次只看一张
         rulings = await asyncio.gather(*(self._rule(record) for record in asked))
+        for ruling in rulings:
+            _show(ruling)
         return {record.call.id: ruling for record, ruling in zip(asked, rulings, strict=True)}
 
     async def _rule(self, record: CallRecord) -> Ruling:
@@ -186,6 +195,7 @@ class _Shift:
         if isinstance(ruling, Refused):
             await self._finish(record, Ran(ruling.result, ruling.state))
         elif isinstance(ruling, Held):
+            _show(ruling)
             self._turn.waits[record.call.id] = ruling.wait
             self._held = self._held or ruling.blocks
         else:

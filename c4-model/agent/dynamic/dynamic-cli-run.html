@@ -429,7 +429,7 @@
         <tr><td><code>todos.updated</code></td><td><code>write_todos</code> 做完以后（全量）</td><td><code>plan</code>（全量）</td></tr>
         <tr><td><code>usage.updated</code></td><td>每次模型调用网关报回来的用量，累加</td><td>prompt 响应里的 usage，换成「输入含缓存」的口径</td></tr>
         <tr><td><code>context.usage</code></td><td><code>ContextGate</code> 在模型每说完一步以后发（平台自己算）</td><td><code>usage_update</code>：CLI 报的已用和窗口，basis = cli</td></tr>
-        <tr><td><code>approval.required</code></td><td><code>PermissionGate</code> 扣下单子时发，这一批能做的都做完以后挂起</td><td><code>permission.ask</code> 接到平台审批时由 CLI 运行时发出</td></tr>
+        <tr><td><code>approval.required</code></td><td><code>PermissionGate</code> 扣下单子，<code>CallScheduler</code> 等同一批都判断完，按先后发；这一批能做的都做完以后挂起</td><td><code>permission.ask</code> 接到平台审批时由 CLI 运行时发出</td></tr>
         <tr><td><code>agent.mode</code></td><td>计划获批、模式变了</td><td>这一轮 CLI 实际生效的权限模式（可能被适配器降级）</td></tr>
         <tr><td><code>session.lost</code></td><td>不产出</td><td>CLI 会话没能恢复，新建了</td></tr>
         <tr><td><code>skill.loaded</code></td><td>SkillLoadTracker：读了钉死版本的 SKILL.md</td><td>同一个 SkillLoadTracker</td></tr>

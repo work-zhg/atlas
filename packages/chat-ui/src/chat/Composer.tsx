@@ -149,27 +149,28 @@ export function Composer({
     const text = value.trim();
     if (!text || (running && !interject) || disabled || busy) return;
     const result = onSend(text, files, refs);
+    setValue("");
     if (result instanceof Promise) {
       setBusy(true);
       try {
         await result;
       } catch {
+        const typed = ref.current?.value.trim();
+        setValue(typed ? `${text}\n${typed}` : text);
         return;
       } finally {
         setBusy(false);
       }
     }
-    setValue("");
-    setFiles([]);
-    references?.replace([]);
-    if (ref.current) ref.current.style.height = "auto";
+    setFiles((now) => now.filter((f) => !files.includes(f)));
+    refs.forEach((r) => references?.remove(r));
   };
 
   useEffect(() => {
     if (!ref.current) return;
-    if (!sending && ref.current.value) grow(ref.current);
+    if (value) grow(ref.current);
     else ref.current.style.height = "auto";
-  }, [sending]);
+  }, [value]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Escape" && running && onCancel && !value && !e.nativeEvent.isComposing) {
@@ -223,15 +224,11 @@ export function Composer({
         className={styles.composerInput}
         rows={size === "large" ? 2 : 1}
         style={size === "large" ? { minHeight: 56 } : undefined}
-        value={sending ? "" : value}
-        readOnly={sending}
+        value={value}
         disabled={disabled}
         placeholder={placeholder}
         autoFocus={autoFocus}
-        onChange={(e) => {
-          setValue(e.target.value);
-          grow(e.target);
-        }}
+        onChange={(e) => setValue(e.target.value)}
         onKeyDown={onKeyDown}
         onPaste={onPaste}
         aria-label={t("composer.inputLabel")}
@@ -267,7 +264,7 @@ export function Composer({
             <Icon name="stop" size={14} />
           </button>
         )}
-        {(!running || !onCancel || (interject && value.trim())) && (
+        {(!running || !onCancel || (interject && (busy || value.trim()))) && (
           <button
             type="button"
             className={styles.send}

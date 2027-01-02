@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
@@ -78,6 +79,24 @@ async def test_asking_says_what_and_why_and_remembers_what_it_waits_for() -> Non
     ]
     assert len(rig.model.requests) == 1 and rig.results() == {}
     assert [event.seq for event in rig.events] == list(range(1, len(rig.events) + 1))
+
+
+async def test_cards_come_in_the_order_the_calls_will_run() -> None:
+    tool = Outside(effect=ToolEffect.EXTERNAL)
+    steps = asks(*(call(c, "mail__send", n=n) for n, c in enumerate("abc", 1)))
+    rig = Rig(Script(steps, Say("好")), [tool], mode="manual")
+    check, answered = rig.gate.check, []
+
+    async def slower_first(**asked: Any) -> str:
+        for _ in range(9 // asked["args"]["n"]):
+            await asyncio.sleep(0)
+        answered.append(asked["tool_call_id"])
+        return await check(**asked)
+
+    rig.gate.check = slower_first
+    await rig.run()
+    assert answered == ["c", "b", "a"]
+    assert [e["tool_call_id"] for e in rig.of(EventType.APPROVAL_REQUIRED)] == ["a", "b", "c"]
 
 
 @pytest.mark.parametrize(

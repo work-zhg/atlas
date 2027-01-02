@@ -1212,6 +1212,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                   value={spec.completion}
                   maxLength={specLimits?.completion_chars}
                   showCount={specLimits != null}
+                  style={{ marginBottom: 18 }}
                   placeholder={t("studio.completionExample")}
                   onChange={(e) => patch({ completion: e.target.value })}
                 />
