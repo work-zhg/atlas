@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ToolCall } from "./run-reducer";
-import { isFailed, stepsTitle, stepView, toolLabel, type StepVocab } from "./steps";
+import { isFailed, stepsMark, stepsTitle, stepView, toolLabel, type StepVocab } from "./steps";
 
 const vocab: StepVocab = {
   search: { icon: "search", label: "查找文件", target: ["pattern", "path"] },
@@ -39,8 +39,9 @@ describe("stepView", () => {
     const failed = call({ status: "error", outcome: "failed" });
     expect([ok, notRun, unknown, failed].map(isFailed)).toEqual([false, false, false, true]);
     expect(stepsTitle([ok, notRun], vocab)).toBe("已完成 1 个步骤");
-    expect(stepsTitle([notRun], vocab)).toBe("1 个步骤没有执行");
-    expect(stepsTitle([ok, unknown], vocab)).toBe("已完成 2 个步骤，1 个不确定是否完成");
+    expect(stepsTitle([notRun], vocab)).toBe("1 个步骤未执行");
+    expect([[ok, notRun], [notRun], [ok, unknown], [failed]].map(stepsMark)).toEqual(["check", "ban", "alert", "alert"]);
+    expect(stepsTitle([ok, unknown], vocab)).toBe("已完成 1 个步骤，1 个结果未知");
     expect(stepsTitle([ok, failed, unknown], vocab)).toBe("已完成 3 个步骤，1 个没成功");
   });
 });

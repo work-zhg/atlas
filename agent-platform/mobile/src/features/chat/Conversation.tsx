@@ -16,7 +16,7 @@ import { useSent } from "@atlas/chat-ui/src/chat/useSent";
 import { useThreadStream } from "@atlas/chat-ui/src/chat/useThreadStream";
 import { useViewing } from "@atlas/chat-ui/src/chat/useViewing";
 import { useAtlasHttp } from "@atlas/chat-ui/src/client";
-import { interjectionsIn, planConversation, textOf } from "@atlas/chat-ui/src/lib/conversation";
+import { interjectionsIn, planConversation, textOf, waitsFor } from "@atlas/chat-ui/src/lib/conversation";
 import type { ApprovalMode } from "@atlas/chat-ui/src/lib/events";
 import { compactNumber, durationMs } from "@atlas/chat-ui/src/lib/format";
 import { progressOf } from "@atlas/chat-ui/src/lib/progress";
@@ -141,6 +141,7 @@ export function Conversation({ threadId }: { threadId: string }) {
     },
     [client, threadId, say, toast],
   );
+  const onSay = running ? undefined : (text: string) => void handleSend(text, []).catch(() => undefined);
   const lastQuestion = useMemo(() => {
     const interjected = interjectionsIn(messages);
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -312,6 +313,7 @@ export function Conversation({ threadId }: { threadId: string }) {
                     said={e.said}
                     traceEnabled={e.traceEnabled}
                     fallback={e.useLiveFallback ? live : undefined}
+                    onSay={e.canRegenerate ? onSay : undefined}
                   />
                   <MessageActions
                     threadId={threadId}
@@ -338,7 +340,7 @@ export function Conversation({ threadId }: { threadId: string }) {
                 {live.status === "suspended" && live.pendingApprovals.length === 0 && (
                   <Text style={s.note}>{t("chat.waitingSubAgentsNote")}</Text>
                 )}
-                <TurnEnd state={live} />
+                <TurnEnd state={live} onSay={onSay} />
               </View>
             )}
             {sent.queued && justAsked}
@@ -366,7 +368,7 @@ export function Conversation({ threadId }: { threadId: string }) {
               </View>
             ) : (
               <>
-                <QueuedInputs interjection={interjection} needsDecision={state.pendingApprovals.length > 0} />
+                <QueuedInputs interjection={interjection} waitsFor={waitsFor(state.pendingApprovals)} />
                 <Composer
                   placeholder={running && interjectable ? t("input.placeholder") : t("chat.replyTo", { name: agentName })}
                   running={running}

@@ -55,6 +55,7 @@ export const I = {
   pencil: Icons.Pencil,
   trash: Icons.Trash2,
   alert: Icons.CircleAlert,
+  ban: Icons.Ban,
   warn: Icons.TriangleAlert,
   list: Icons.List,
   help: Icons.CircleHelp,

@@ -5,7 +5,7 @@ import { Icon, type IconName } from "@atlas/ui";
 import { t } from "../i18n";
 import type { ToolCall } from "../lib/run-reducer";
 import { useToolSteps } from "../api/tools";
-import { isFailed, stepDuration, stepsTitle, stepView } from "../lib/steps";
+import { isFailed, stepDuration, stepsMark, stepsTitle, stepView } from "../lib/steps";
 import styles from "./chat.module.css";
 import { MemoryNotice } from "./MemoryNotice";
 import { useUnfolded } from "./unfolded";
@@ -82,7 +82,7 @@ function Step({ id, call, live }: { id: string; call: ToolCall; live: boolean })
 export function Steps({ id, calls, live }: { id: string; calls: ToolCall[]; live: boolean }) {
   const vocab = useToolSteps();
   const running = live && calls.some((c) => c.status === "running");
-  const failed = calls.some((c) => (isFailed(c) || c.outcome === "unknown") && !isAutoDenied(c));
+  const mark = stepsMark(calls);
   const [open, toggle] = useUnfolded(id, running);
 
   return (
@@ -91,7 +91,7 @@ export function Steps({ id, calls, live }: { id: string; calls: ToolCall[]; live
         {running ? (
           <span className={styles.spin} />
         ) : (
-          <Icon name={failed ? "alert" : "check"} size={15} style={{ color: failed ? "var(--warning)" : "var(--fg-3)" }} />
+          <Icon name={mark} size={15} style={{ color: mark === "alert" ? "var(--warning)" : "var(--fg-3)" }} />
         )}
         <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           {stepsTitle(calls, vocab, live)}

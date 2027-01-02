@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 __all__ = [
+    "STAGE_FINISH",
     "STAGE_PREPARE",
     "STAGE_SANDBOX",
     "STAGE_SELECT",
@@ -15,6 +16,7 @@ __all__ = [
 STAGE_PREPARE = "prepare"
 STAGE_SELECT = "select"
 STAGE_SANDBOX = "sandbox"
+STAGE_FINISH = "finish"
 
 
 @dataclass(frozen=True)

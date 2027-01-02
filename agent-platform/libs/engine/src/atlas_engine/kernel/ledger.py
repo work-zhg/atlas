@@ -34,7 +34,7 @@ IMAGE_PLACEHOLDER_NO_PATH = "[图片已移出上下文]"
 DOCUMENT_PLACEHOLDER = "[文件已移出上下文：{path}。要再看，用 read_file 重新读]"
 
 _MEDIA = ("image", "document")
-MISSING_RESULT = "没有找到这张单子的结果，不知道做没做成。请先检查当前状态，再决定是否重试。"
+MISSING_RESULT = "没有找到这次调用的结果，不知道做没做成。请先检查当前状态，再决定是否重试。"
 
 
 class LedgerView:

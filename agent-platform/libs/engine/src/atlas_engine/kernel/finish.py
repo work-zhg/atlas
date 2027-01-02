@@ -7,10 +7,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from atlas_engine.contracts.capability import STAGE_FINISH
 from atlas_engine.contracts.ledger import Entry
 from atlas_engine.contracts.model import Model, ModelRequest, user_says
 from atlas_engine.kernel.context.blocks import note
 from atlas_engine.kernel.context.skeleton import skeleton_summary
+from atlas_engine.kernel.emit import stage
 from atlas_engine.kernel.tools.todo import open_todos, todo_lines
 from atlas_engine.kernel.turn import Turn, notice
 
@@ -95,8 +97,9 @@ class FinishCheck:
         )
         request = ModelRequest([user_says(asked)], system=CHECK_RULES, max_output=_MAX_OUTPUT)
         try:
-            async with asyncio.timeout(self._timeout_s):
-                reply = await self._model.ask(request)
+            with stage(STAGE_FINISH):
+                async with asyncio.timeout(self._timeout_s):
+                    reply = await self._model.ask(request)
             return _verdict(reply.text)
         except Exception as exc:
             logger.warning("完成检查没做成，放行：%s", type(exc).__name__, exc_info=True)

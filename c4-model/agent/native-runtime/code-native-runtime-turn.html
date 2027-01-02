@@ -261,7 +261,7 @@
       "name": "FinishCheck",
       "stereotype": "策略",
       "source": "kernel/finish.py",
-      "responsibility": "答完之前再查一遍：插话、待办、完成标准。最多打回 3 次；检查坏了就放行。",
+      "responsibility": "答完之前再查一遍：插话、待办、完成标准。最多打回 3 次；检查坏了就放行。对照完成标准的时候发 stage.started（finish），页面显示「正在检查完成标准」。",
       "methods": [
         [
           "+",

@@ -72,6 +72,7 @@ async def test_asking_says_what_and_why_and_remembers_what_it_waits_for() -> Non
     assert "手动模式" in asked["reason"]
     assert (shown["tool_name"], shown["args"]) == ("mail__send", {"n": 1})
     assert shown["approval_kind"] == "tool" and shown["accepts_feedback"] is True
+    assert shown["ordered"] is True
     assert rig.last.data["waiting_on"] == [
         {"tool_call_id": "a", "reason": "approval", "token": token}
     ]

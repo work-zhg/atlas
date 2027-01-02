@@ -127,6 +127,7 @@ def ask_event(
     source: str,
     reason: str | None,
     execution_modes: Sequence[str] | None = None,
+    ordered: bool = False,
 ) -> None:
     event: dict[str, Any] = {
         "approval_id": approval_id,
@@ -137,6 +138,7 @@ def ask_event(
         "approval_kind": kind,
         "source": source,
         "accepts_feedback": True,
+        "ordered": ordered,
     }
     if execution_modes is not None:
         event["execution_modes"] = list(execution_modes)

@@ -61,6 +61,15 @@ describe("系统正在做什么", () => {
     expect(progressOf(play(...calling, [9, "run.suspended", { waiting_on: [] }], [20, "run.started"]))).toMatchObject({ kind: "prepare", sinceMs: T0 + 20_000 });
   });
 
+  it("说完以后在检查完成标准；没通过要接着做，又回到等模型", () => {
+    const answered = [[0, "run.started"], [1, "stage.completed", { stage: "prepare", duration_ms: 1 }], [1, "message.delta", { text: "做完了" }], [2, "stage.started", { stage: "finish" }]] as [number, string, Record<string, unknown>?][];
+    expect(progressOf(play(...answered))).toEqual({ kind: "finish", sinceMs: T0 + 2000, total: undefined });
+    expect(progressText({ kind: "finish", sinceMs: 0 }, 400)).toBe("正在检查完成标准…");
+    const checked = [...answered, [4, "stage.completed", { stage: "finish", duration_ms: 2000 }]] as typeof answered;
+    expect(progressOf(play(...checked))).toMatchObject({ kind: "model", sinceMs: T0 + 4000 });
+    expect(progressOf(play(...checked, [5, "run.finished"]))).toBeUndefined();
+  });
+
   it("满 1 秒才显示秒数，等模型超过 10 秒换一句", () => {
     expect(progressText({ kind: "select", sinceMs: 0, total: 86 }, 400)).toBe("正在从 86 个技能和工具中挑选…");
     expect(progressText({ kind: "model", sinceMs: 0 }, 2300)).toBe("正在等待模型回复… 2 秒");

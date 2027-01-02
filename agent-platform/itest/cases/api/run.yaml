@@ -78,3 +78,22 @@
   data:
     - agent.run 这 10 个会话: {行数: 10, status: succeeded}
     - agent.message 每个会话助手的回答: {行数: 1, content: 只有自己的编号}
+- id: RUN-A06
+  title: 待处理的消息只有本人能动
+  p: P0
+  kind: 反向
+  goal: 别人看不到也改不了；已经处理的改不了，只能撤回一次
+  who: 甲成员一，再换成甲成员二
+  given: 甲成员一有一个正在等批准的会话
+  model: 批准后回答「好了」
+  steps:
+    - POST /atlas/v1/threads/{thread_id}/runs 带 interject: 202，status 是 waiting；同一个幂等键再发一次，返回同一条
+    - GET /atlas/v1/threads/{thread_id}/inputs: 正好 1 条，状态是 waiting
+    - 换成甲成员二，查、改、撤回、发: 都是 404
+    - PATCH /atlas/v1/threads/{thread_id}/inputs/{input_id}: 200，内容是改过的
+    - DELETE /atlas/v1/threads/{thread_id}/inputs/{input_id}: 204；再删一次 404
+    - 再发一条，批准以后等这一轮结束，再改、再撤回: 都是 409
+  data:
+    - agent.run 这个会话: {行数: 1, status: succeeded}
+    - agent.pending_input 这个会话: {行数: 0}
+    - agent.message 这个会话里用户说的: {行数: 2}

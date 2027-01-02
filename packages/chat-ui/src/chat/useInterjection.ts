@@ -30,6 +30,7 @@ export interface Interjection {
   withdraw: (input: PendingInput) => Promise<void>;
   takeBack: (input: PendingInput) => Promise<void>;
   sendNow: (input: PendingInput) => Promise<void>;
+  resend: (input: PendingInput) => Promise<void>;
 }
 
 export function useInterjection({ threadId, enabled, running, delivered, cancel, send, putBack }: InterjectionOptions): Interjection {
@@ -77,6 +78,13 @@ export function useInterjection({ threadId, enabled, running, delivered, cancel,
     [attempt, remove, putBack],
   );
 
+  const resend = useCallback(
+    async (input: PendingInput) => {
+      if ((await attempt(() => remove(input.id))) && !(await attempt(() => send(input.content)))) putBack(input.content);
+    },
+    [attempt, remove, send, putBack],
+  );
+
   const sendNow = useCallback(
     async (input: PendingInput) => {
       setError(undefined);
@@ -94,10 +102,8 @@ export function useInterjection({ threadId, enabled, running, delivered, cancel,
   useEffect(() => {
     if (!stopping || running) return;
     setStopping(undefined);
-    void attempt(() => remove(stopping.id)).then(async (free) => {
-      if (free && !(await attempt(() => send(stopping.content)))) putBack(stopping.content);
-    });
-  }, [stopping, running, attempt, remove, send, putBack]);
+    void resend(stopping);
+  }, [stopping, running, resend]);
 
   return {
     waiting: left.filter((one) => one.status === "waiting"),
@@ -109,5 +115,6 @@ export function useInterjection({ threadId, enabled, running, delivered, cancel,
     withdraw,
     takeBack,
     sendNow,
+    resend,
   };
 }

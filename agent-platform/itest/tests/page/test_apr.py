@@ -107,42 +107,50 @@ def test_apr_p02(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     assert lab.events(run["uuid"], "file.written") == []
 
 
-@pytest.mark.case("APR-P03")
-def test_apr_p03(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
+def three_writes(lab: Lab, ui: Ui, watch: Watch, what: str) -> tuple[Chat, list[str]]:
     prompt = f"{WORKER}要写几个文件时，在同一次回复里同时发起全部写文件的调用，不要一个一个来。"
-    chat = new_chat(lab, ui, MEMBER, lab.agent("一次三个", prompt, FILE_TOOLS, mode="manual"))
-    page = chat.page
-    watch(page)
+    chat = new_chat(lab, ui, MEMBER, lab.agent(what, prompt, FILE_TOOLS, mode="manual"))
+    watch(chat.page)
     names = [f"{n}{lab.mark}.txt" for n in "甲乙丙"]
     chat.send(
         f"同时写三个文件：{names[0]}、{names[1]}、{names[2]}，内容都是「一」。"
         "有没写成的不要重试。最后只回复「完成」"
     )
     waiting(chat, 3)
+    expect(card(chat, names[0])).to_contain_text("拒绝后，后面 2 项不会执行")
+    return chat, names
+
+
+def outcomes(lab: Lab, run: str) -> list[str]:
+    events = lab.events(run, "tool.completed", "tool.failed")
+    assert len({e["data"]["call_id"] for e in events}) == len(events)
+    return [e["data"]["outcome"] for e in events]
+
+
+@pytest.mark.case("APR-P03")
+def test_apr_p03(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
+    chat, names = three_writes(lab, ui, watch, "一次三个")
+    page = chat.page
     screens.take(page, "三张卡片")
-    button(card(chat, names[0]), "批准执行").click()
-    waiting(chat, 2)
+    button(card(chat, names[1]), "批准执行").click()
+    expect(card(chat, names[1])).to_contain_text("已批准，等待前一项")
     page.wait_for_timeout(3000)
-    assert lab.runs(chat.thread)[-1]["status"] == "suspended"
-    button(card(chat, names[1]), "拒绝").click()
+    assert names[1] not in lab.files(MEMBER, chat.thread)
+    screens.take(page, "先批准第二个")
+    button(card(chat, names[0]), "批准执行").click()
+    until(lambda: set(names[:2]) <= set(lab.files(MEMBER, chat.thread)), 60, 1)
+    expect(card(chat, names[1])).not_to_contain_text("等待前一项")
+    suspended(lab, chat.thread)
     waiting(chat, 1)
-    button(card(chat, names[2]), "批准执行").click()
+    screens.take(page, "前两个做完")
+    button(card(chat, names[2]), "拒绝").click()
     chat.wait_answered()
     screens.take(page, "答复完")
     run = ended(lab, chat.thread)
     kept = lab.files(MEMBER, chat.thread)
-    assert [n in kept for n in names] == [True, False, True]
-    assert sorted(a["status"] for a in lab.approvals(run["uuid"])) == [
-        "approved",
-        "approved",
-        "rejected",
-    ]
-    started = {e["data"]["call_id"] for e in lab.events(run["uuid"], "tool.started")}
-    closed = [
-        e["data"]["call_id"] for e in lab.events(run["uuid"], "tool.completed", "tool.failed")
-    ]
-    assert len(closed) == 3
-    assert started <= set(closed)
+    assert [n in kept for n in names] == [True, True, False]
+    assert [a["status"] for a in lab.approvals(run["uuid"])] == ["approved", "approved", "rejected"]
+    assert outcomes(lab, run["uuid"]) == ["done", "done", "not_run"]
 
 
 @pytest.mark.case("APR-P04")
@@ -321,3 +329,53 @@ def test_apr_p09(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     run = ended(lab, chat.thread)
     kept = lab.approvals(run["uuid"])
     assert [a["status"] for a in kept] == ["approved", "approved"]
+
+
+@pytest.mark.case("APR-P10")
+def test_apr_p10(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
+    chat, names = three_writes(lab, ui, watch, "拒绝第一个")
+    page = chat.page
+    button(card(chat, names[1]), "批准执行").click()
+    expect(card(chat, names[1])).to_contain_text("已批准，等待前一项")
+    button(card(chat, names[0]), "拒绝").click()
+
+    def shown() -> None:
+        expect(card(chat, names[0])).to_contain_text("已拒绝", timeout=60_000)
+        expect(card(chat, names[1])).to_contain_text("已批准，未执行", timeout=60_000)
+        expect(card(chat, names[2])).to_contain_text("未执行", timeout=60_000)
+        expect(card(chat, names[2]).get_by_role("button", name="批准执行")).to_have_count(0)
+        for name in names[1:]:
+            expect(card(chat, name)).to_contain_text("前一项操作未完成，此项未执行")
+
+    shown()
+    screens.take(page, "拒绝第一个以后")
+    chat.wait_answered()
+    page.reload()
+    shown()
+    screens.take(page, "刷新以后")
+    run = ended(lab, chat.thread)
+    assert not set(names) & set(lab.files(MEMBER, chat.thread))
+    assert [a["status"] for a in lab.approvals(run["uuid"])] == ["rejected", "approved", "expired"]
+    assert outcomes(lab, run["uuid"]) == ["not_run"] * 3
+
+
+@pytest.mark.case("APR-P11")
+def test_apr_p11(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
+    chat = new_chat(lab, ui, MEMBER, lab.agent("边批边说", WORKER, FILE_TOOLS, mode="manual"))
+    page, name = chat.page, f"{lab.mark}.txt"
+    watch(page)
+    chat.send(write_file(name, "一", "写好了"))
+    waiting(chat)
+    chat.send("回复的最后再加一句：已归档")
+    expect(chat.queue).to_contain_text("待处理 1 条")
+    expect(chat.queue).to_contain_text("完成上方的确认后处理")
+    screens.take(page, "等批准时补充")
+    button(chat.approvals.first, "批准执行").click()
+    chat.wait_answered()
+    expect(chat.queue).to_have_count(0)
+    expect(chat.answers.last).to_contain_text("已归档")
+    expect(chat.mine).to_have_count(2)
+    screens.take(page, "批准以后")
+    assert name in lab.files(MEMBER, chat.thread)
+    assert [r["status"] for r in lab.runs(chat.thread)] == ["succeeded"]
+    assert lab.pending(chat.thread) == []

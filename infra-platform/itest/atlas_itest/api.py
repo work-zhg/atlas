@@ -30,9 +30,9 @@ class Api:
             raise ApiError("POST", path, response)
 
     def _send(self, method: str, path: str, **kw: Any) -> httpx.Response:
-        headers = {}
+        headers = dict(kw.pop("headers", None) or {})
         if method not in READ_ONLY:
-            headers = {
+            headers |= {
                 "Origin": self._base_url,
                 "X-UC-CSRF": self._http.cookies.get("uc_csrf") or "",
             }

@@ -15,7 +15,7 @@ export interface Progress {
 
 const SLOW_MS = 10_000;
 const BRIEF_MS = 500;
-const USUALLY_BRIEF = new Set(["queue", "sandbox"]);
+const USUALLY_BRIEF = new Set(["queue", "sandbox", "finish"]);
 
 export function progressOf(live: RunState): Progress | undefined {
   if (live.status !== "running") return undefined;
@@ -50,6 +50,8 @@ function doing({ kind, total, retrying }: Progress, elapsedMs: number): string {
       return total ? t("progress.select", { count: total }) : t("progress.selectSome");
     case "sandbox":
       return t("progress.sandbox");
+    case "finish":
+      return t("progress.finish");
     case "model":
       return elapsedMs < SLOW_MS ? t("progress.model") : t("progress.modelSlow");
     default:

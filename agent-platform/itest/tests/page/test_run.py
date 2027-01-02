@@ -474,3 +474,93 @@ def test_run_p11(lab: Lab, ui: Ui, watch: Watch, screens: Screens, gateway: Gate
     last = lab.runs(chat.thread)[-1]
     assert last["error_kind"] == "capability_unavailable"
     assert "模型管理员" in last["error_message"]
+
+
+def at_work(lab: Lab, ui: Ui, watch: Watch, what: str, seconds: int) -> Chat:
+    chat = new_chat(lab, ui, MEMBER, lab.agent(what, WORKER, ["bash"]))
+    watch(chat.page)
+    chat.send(f"用命令工具执行一次 sleep {seconds}，执行完只回复「好了」")
+    running = chat.page.get_by_text(re.compile(f"正在.*sleep {seconds}"))
+    expect(running.first).to_be_visible(timeout=240_000)
+    return chat
+
+
+def said_by_user(lab: Lab, thread: str) -> list[str]:
+    return [body_text(m) for m in lab.messages(thread) if m["role"] == "user"]
+
+
+@pytest.mark.case("RUN-P15")
+def test_run_p15(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
+    chat = at_work(lab, ui, watch, "边做边说", 25)
+    page, more = chat.page, "回复的最后再加一句：已核对"
+    chat.send(more)
+    expect(chat.queue).to_contain_text("待处理 1 条")
+    expect(chat.queue).to_contain_text("当前步骤完成后处理")
+    expect(chat.queued(more)).to_be_visible()
+    screens.take(page, "待处理")
+    expect(chat.queue).to_have_count(0, timeout=120_000)
+    chat.wait_answered()
+    expect(chat.answers.last).to_contain_text("已核对")
+    expect(chat.mine).to_have_count(2)
+    screens.take(page, "处理以后")
+    answer = chat.answers.last.inner_text()
+    page.reload()
+    expect(chat.answers.last).to_have_text(answer)
+    expect(chat.mine).to_have_count(2)
+    screens.take(page, "刷新以后")
+    thread = chat.thread
+    (run,) = lab.runs(thread)
+    assert run["status"] == "succeeded"
+    assert said_by_user(lab, thread)[1] == more
+    assert lab.pending(thread) == []
+    (taken,) = lab.events(run["uuid"], "input.taken")
+    (done,) = lab.events(run["uuid"], "tool.completed")
+    assert taken["seq"] > done["seq"]
+
+
+@pytest.mark.case("RUN-P16")
+def test_run_p16(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
+    chat = at_work(lab, ui, watch, "改了再说", 25)
+    page = chat.page
+    chat.send("回复的最后再加一句：改之前")
+    chat.send("回复的最后再加一句：要撤回的")
+    expect(chat.queue).to_contain_text("待处理 2 条")
+    screens.take(page, "两条")
+    chat.queued("改之前").get_by_role("button", name="修改").click()
+    chat.queue.get_by_role("textbox", name="修改").fill("回复的最后再加一句：改之后")
+    chat.queue.get_by_role("button", name="保存").click()
+    expect(chat.queued("改之后")).to_be_visible()
+    chat.queued("要撤回的").get_by_role("button", name="撤回").click()
+    expect(chat.queue).to_contain_text("待处理 1 条")
+    screens.take(page, "改好、撤回以后")
+    chat.wait_answered()
+    answer = chat.answers.last.inner_text()
+    assert "改之后" in answer
+    assert "要撤回的" not in answer
+    screens.take(page, "处理以后")
+    assert said_by_user(lab, chat.thread)[1:] == ["回复的最后再加一句：改之后"]
+    assert lab.pending(chat.thread) == []
+
+
+@pytest.mark.case("RUN-P17")
+def test_run_p17(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
+    chat = at_work(lab, ui, watch, "不等了", 90)
+    page = chat.page
+    chat.send("不用命令工具，只回复「甲」")
+    chat.send("不用命令工具，只回复「乙」")
+    chat.queued("「甲」").get_by_role("button", name="停止并发送").click()
+    expect(chat.queue).to_contain_text("未发送 1 条", timeout=60_000)
+    expect(chat.queued("「乙」")).to_be_visible()
+    until(lambda: len(lab.runs(chat.thread)) == 2, 60, 1)
+    chat.wait_answered()
+    expect(chat.answers.last).to_contain_text("甲")
+    expect(page.get_by_text("已取消").first).to_be_visible()
+    screens.take(page, "停止并发送以后")
+    chat.queued("「乙」").get_by_role("button", name="发送", exact=True).click()
+    expect(chat.queue).to_have_count(0, timeout=30_000)
+    chat.wait_answered(2)
+    expect(chat.answers.last).to_contain_text("乙")
+    screens.take(page, "发送第二条以后")
+    statuses = [r["status"] for r in lab.runs(chat.thread)]
+    assert statuses == ["cancelled", "succeeded", "succeeded"]
+    assert lab.pending(chat.thread) == []

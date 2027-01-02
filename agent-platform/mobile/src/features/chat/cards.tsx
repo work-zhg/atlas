@@ -15,6 +15,7 @@ import type {
   Todo,
 } from "@atlas/chat-ui/src/lib/events";
 import { type ArgField, argFields, knownCall } from "@atlas/chat-ui/src/lib/approval-args";
+import type { ApprovalOrder } from "@atlas/chat-ui/src/lib/conversation";
 import { compactNumber, durationMs } from "@atlas/chat-ui/src/lib/format";
 import { ApiError } from "@atlas/web-core";
 import { APPROVAL_MODE_LABEL, cliModeLabel, mcpDriftText } from "@atlas/chat-ui/src/lib/labels";
@@ -143,7 +144,12 @@ function takeoverResultText(r: TakeoverResult): string {
   return t("takeover.resultExpired");
 }
 
-export function ApprovalCard({ approval, waiting, behind }: { approval: PendingApproval; waiting: boolean; behind: boolean }) {
+function titleOf(isPlan: boolean, open: boolean): string {
+  if (isPlan) return open ? t("approval.planPending") : t("approval.plan");
+  return open ? t("approval.needsYou") : t("approval.operation");
+}
+
+export function ApprovalCard({ approval, waiting, order }: { approval: PendingApproval; waiting: boolean; order: ApprovalOrder }) {
   const vocab = useToolSteps();
   const decide = useDecideApproval();
   const [decided, setDecided] = useState<{ decision: "approved" | "rejected"; mode?: ExecutionMode } | null>(null);
@@ -176,8 +182,13 @@ export function ApprovalCard({ approval, waiting, behind }: { approval: PendingA
     );
   };
 
+  const open = waiting && !decided && !closedElsewhere;
+  const skipped = order.notRun && decided?.decision !== "rejected";
+
   let status: { tone: Tone; label: string };
-  if (decided?.decision === "approved" && behind) {
+  if (skipped) {
+    status = { tone: "default", label: decided ? t("approval.approvedNotRun") : t("step.notRun") };
+  } else if (decided?.decision === "approved" && order.behind) {
     status = { tone: "primary", label: t("approval.approvedBehind") };
   } else if (decided?.decision === "approved") {
     status = { tone: "success", label: decided.mode ? t("approval.approvedMode", { mode: APPROVAL_MODE_LABEL[decided.mode] }) : t("approval.approved") };
@@ -191,7 +202,7 @@ export function ApprovalCard({ approval, waiting, behind }: { approval: PendingA
     <View style={[s.card, canDecide && s.cardWarn]}>
       <View style={s.cardHead}>
         <Icon name={isPlan ? "list" : "shield"} size={18} />
-        <Text style={s.cardTitle}>{isPlan ? t("approval.planPending") : t("approval.needsYou")}</Text>
+        <Text style={s.cardTitle}>{titleOf(isPlan, open)}</Text>
         {!isPlan && (
           <Text style={s.muted} numberOfLines={1}>
             {toolLabel(approval.toolName, vocab)}
@@ -203,6 +214,8 @@ export function ApprovalCard({ approval, waiting, behind }: { approval: PendingA
       </View>
       {approval.reason && !isPlan ? <Text style={s.text}>{approval.reason}</Text> : null}
       {isPlan ? <PlanView args={approval.args} /> : <ArgsView name={approval.toolName} args={approval.args} />}
+
+      {skipped && order.afterFailure ? <Text style={s.hint}>{t("approval.afterFailure")}</Text> : null}
 
       {canDecide && isPlan && modes.length > 0 && (
         <>
@@ -227,7 +240,7 @@ export function ApprovalCard({ approval, waiting, behind }: { approval: PendingA
               maxLength={4000}
               value={feedback}
               onChangeText={setFeedback}
-              placeholder={isPlan ? t("approval.planFeedbackHint") : t("approval.rejectReasonHint")}
+              placeholder={isPlan ? t("approval.planFeedbackHint") : undefined}
               placeholderTextColor={C.ink4}
             />
           </>
@@ -253,9 +266,8 @@ export function ApprovalCard({ approval, waiting, behind }: { approval: PendingA
               {t("approval.approve")}
             </Button>
           </View>
-          <Text style={s.hint}>
-            {isPlan ? t("approval.planApproveNote") : t("approval.rejectNote")}
-          </Text>
+          {isPlan && <Text style={s.hint}>{t("approval.planApproveNote")}</Text>}
+          {order.following > 0 && <Text style={s.hint}>{t("approval.rejectStops", { count: order.following })}</Text>}
         </>
       )}
       {decide.isError && !decided ? <Text style={s.error}>{t("card.submitFailed", { message: decide.error.message })}</Text> : null}

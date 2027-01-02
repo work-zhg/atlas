@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Message } from "../api/types";
-import { endedWithoutAnswer, isBehind, planConversation } from "./conversation";
+import { endedWithoutAnswer, orderOf, planConversation, waitsFor } from "./conversation";
 import { readDraft, saveDraft } from "./draft";
-import { initialRunState, type PendingApproval, type RunState } from "./run-reducer";
+import type { CallOutcome } from "./events";
+import { initialRunState, type PendingApproval, type RunState, type TimelineItem, type ToolCall } from "./run-reducer";
 
 const run = (over: Partial<RunState>) => ({ status: "succeeded", text: "", blocks: [], toolCalls: [], ...over }) as unknown as RunState;
 
@@ -84,17 +85,49 @@ describe("中途插的话", () => {
   });
 });
 
-describe("已允许，等前一张", () => {
-  const card = (id: string, callId: string) => ({ approvalId: id, toolCallId: callId, runId: "r1" }) as unknown as PendingApproval;
-  const first = card("a1", "c1");
-  const second = card("a2", "c2");
-  const calls = (status: "running" | "ok") => [{ callId: "c2", name: "bash", status, depth: 0 }] as RunState["toolCalls"];
+describe("几项要确认的操作按顺序执行", () => {
+  const card = (n: number, ordered = true) => ({ approvalId: `a${n}`, kind: "tool", toolCallId: `c${n}`, runId: "r1", ordered }) as PendingApproval;
+  const [first, second, third] = [card(1), card(2), card(3)];
+  const asked = (...cards: PendingApproval[]): TimelineItem[] => cards.map(({ approvalId }) => ({ kind: "approval", approvalId }));
+  const call = (n: number, status: "running" | "ok" | "error", outcome?: CallOutcome) => ({ callId: `c${n}`, name: "bash", status, outcome, depth: 0 }) as ToolCall;
+  const all: RunState = {
+    ...initialRunState,
+    approvals: [first, second, third],
+    pendingApprovals: [first, second, third],
+    timeline: asked(first, second, third),
+    toolCalls: [call(1, "running"), call(2, "running"), call(3, "running")],
+  };
+  const order = (one: PendingApproval, live: RunState) => orderOf(one, live, live);
 
-  it("排在前面的还没决定，这一张也还没做完，才算在等", () => {
-    const live: RunState = { ...initialRunState, approvals: [first, second], pendingApprovals: [first], toolCalls: calls("running") };
-    expect(isBehind(second, live, live)).toBe(true);
-    expect(isBehind(first, live, live)).toBe(false);
-    expect(isBehind(second, { ...live, toolCalls: calls("ok") }, live)).toBe(false);
-    expect(isBehind(second, live, { ...live, pendingApprovals: [] })).toBe(false);
+  it("前面还有没决定的，才算在等；拒绝之前说清后面几项不会执行", () => {
+    const live = { ...all, pendingApprovals: [first, third] };
+    expect(order(first, live)).toMatchObject({ behind: false, following: 2 });
+    expect(order(second, live)).toMatchObject({ behind: true, following: 1 });
+    expect(order(second, { ...live, pendingApprovals: [third] }).behind).toBe(false);
+    expect(order(first, { ...live, toolCalls: [call(1, "running"), call(2, "ok", "done"), call(3, "running")] }).following).toBe(1);
+  });
+
+  it("前一项没有完成，后面的写明未执行和原因", () => {
+    const live = { ...all, pendingApprovals: [], toolCalls: [call(1, "error", "not_run"), call(2, "error", "not_run"), call(3, "error", "not_run")] };
+    expect(order(first, live)).toMatchObject({ notRun: true, afterFailure: false });
+    expect(order(second, live)).toMatchObject({ notRun: true, afterFailure: true, behind: false, following: 0 });
+    expect(order(second, { ...live, status: "cancelled" }).afterFailure).toBe(false);
+  });
+
+  it("只和同一批的比：上一批拒绝过，不算这一批的原因", () => {
+    const live = { ...all, pendingApprovals: [], timeline: [...asked(first), { kind: "tool", callId: "c2" } as TimelineItem, ...asked(second)], toolCalls: [call(1, "error", "not_run"), call(2, "error", "not_run")] };
+    expect(order(second, live)).toMatchObject({ notRun: true, afterFailure: false });
+  });
+
+  it("不按顺序执行的（命令行智能体）不说这些", () => {
+    const loose = [card(1, false), card(2, false)];
+    const live = { ...all, approvals: loose, pendingApprovals: loose, timeline: asked(...loose) };
+    expect(loose.map((one) => order(one, live))).toMatchObject([{ behind: false, following: 0 }, { behind: false, following: 0 }]);
+  });
+
+  it("在等提问还是在等确认，说法不一样", () => {
+    expect(waitsFor([])).toBeUndefined();
+    expect(waitsFor([first])).toBe("decision");
+    expect(waitsFor([{ ...first, kind: "question" }])).toBe("answer");
   });
 });

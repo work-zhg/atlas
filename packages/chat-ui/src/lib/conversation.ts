@@ -204,11 +204,47 @@ export function itemKey(item: TimelineItem): string {
   }
 }
 
-export function isBehind(approval: PendingApproval, live: RunState, root: RunState): boolean {
-  const call = live.toolCalls.find((c) => c.callId === approval.toolCallId);
-  if (call && call.status !== "running") return false;
-  const before = live.approvals.slice(0, live.approvals.findIndex((a) => a.approvalId === approval.approvalId));
-  return before.some((a) => root.pendingApprovals.some((p) => p.approvalId === a.approvalId));
+export type WaitsFor = "answer" | "decision";
+
+export function waitsFor(pending: PendingApproval[]): WaitsFor | undefined {
+  const first = pending[0];
+  return first && (first.kind === "question" ? "answer" : "decision");
+}
+
+export interface ApprovalOrder {
+  behind: boolean;
+  notRun: boolean;
+  afterFailure: boolean;
+  following: number;
+}
+
+function endOf(live: RunState, { toolCallId }: PendingApproval): ToolCall | SubagentRun | undefined {
+  const end = live.toolCalls.find((c) => c.callId === toolCallId) ?? live.subagents.find((s) => s.runId === toolCallId);
+  return end?.status === "running" ? undefined : end;
+}
+
+function askedTogether(live: RunState, { approvalId }: PendingApproval): [before: PendingApproval[], after: PendingApproval[]] {
+  const at = live.timeline.findIndex((item) => item.kind === "approval" && item.approvalId === approvalId);
+  const run = (items: TimelineItem[]) => {
+    const stop = items.findIndex((item) => item.kind !== "approval");
+    const ids = new Set((stop < 0 ? items : items.slice(0, stop)).flatMap((item) => (item.kind === "approval" ? [item.approvalId] : [])));
+    return live.approvals.filter((a) => ids.has(a.approvalId));
+  };
+  return at < 0 ? [[], []] : [run(live.timeline.slice(0, at).reverse()), run(live.timeline.slice(at + 1))];
+}
+
+export function orderOf(approval: PendingApproval, live: RunState, root: RunState): ApprovalOrder {
+  const end = endOf(live, approval);
+  const notRun = end?.outcome === "not_run";
+  if (!approval.ordered) return { behind: false, notRun, afterFailure: false, following: 0 };
+  const [before, after] = askedTogether(live, approval);
+  const stopped = live.status === "cancelled" || live.status === "failed";
+  return {
+    behind: !end && before.some((a) => root.pendingApprovals.some((p) => p.approvalId === a.approvalId)),
+    notRun,
+    afterFailure: notRun && !stopped && before.some((a) => a.ordered && endOf(live, a)?.status === "error"),
+    following: after.filter((a) => a.ordered && !endOf(live, a)).length,
+  };
 }
 
 export function endedWithoutAnswer(state: RunState): boolean {

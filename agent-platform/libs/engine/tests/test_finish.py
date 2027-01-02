@@ -10,6 +10,8 @@ from atlas_engine.kernel.loop import End
 from harness import Rig, Say, Script, asks, call, reader
 from test_recovery import replied, when
 
+STAGES = (EventType.STAGE_STARTED, EventType.STAGE_COMPLETED)
+
 
 def interrupts(rig: Rig, kind: EventType, *texts: str) -> None:
     left = list(texts)
@@ -84,6 +86,14 @@ async def test_a_standard_not_met_sends_it_back_with_the_reason() -> None:
     assert "unmet" not in rig.last.data
     shown = rig.caps["checker"].requests[1].entries[0].text
     assert "test：成功" in shown and "做好了" not in shown
+
+
+async def test_the_page_is_told_while_the_check_runs() -> None:
+    rig = await checked([Say("做完了")], verdict(True)).run()
+    stages = [d["stage"] for kind in STAGES for d in rig.of(kind)]
+    assert stages == ["finish", "finish"]
+    rig = await Rig(Script(Say("做完了"))).run()
+    assert not any(rig.of(kind) for kind in STAGES)
 
 
 async def test_after_three_returns_it_is_let_through_and_said_so() -> None:

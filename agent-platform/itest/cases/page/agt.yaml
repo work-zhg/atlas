@@ -123,3 +123,36 @@
     - 取消刚才选的，再发布: 提示已发布
   data:
     - agent.agent_version 这个智能体，发布被拦下以后: {行数: 1, version: 1}
+- id: AGT-P08
+  title: 设置完成标准
+  p: P0
+  kind: 正向
+  goal: 没达到标准的回答不会直接交给用户，智能体先补上
+  who: 甲构建者
+  given: 一个已发布的智能体，没有设置完成标准
+  model: 第 1 次只回答问题；检查模型说缺少结尾那句；第 2 次补上；检查通过
+  steps:
+    - 打开编辑页，展开「完成标准」: 写着「未设置」
+    - 填「回答的最后一行必须是：以上内容仅供参考」，发布: 写着「已设置」，提示已发布
+    - 和它聊一轮: 最后的回答里有「以上内容仅供参考」，没有「未达到完成标准」
+    - 检查的时候: 显示「正在检查完成标准」
+  upstream: 每次回答以后有一次检查的请求，里面有完成标准和最后的回答
+  data:
+    - agent.agent_version 这个智能体最新的版本: {spec: completion 是填的内容}
+    - agent.run_event 聊的那一轮: {type: stage.started 里有 finish}
+    - agent.run 聊的那一轮: {status: succeeded}
+- id: AGT-P09
+  title: 做不到完成标准
+  p: P1
+  kind: 异常
+  goal: 补做 3 次还没达到，回答照样给用户，写明差在哪里，可以接着处理
+  who: 甲成员一
+  given: 智能体的完成标准是「回答里必须有当天的日期」，人设写着不管说什么都只回复「好的」
+  model: 每次都回答「好的」；检查模型每次都说没有日期
+  steps:
+    - 发一条消息: 得到「好的」，下方写着「未达到完成标准」和原因
+    - 刷新: 说明还在
+    - 点「继续处理」: 自动发出一条写着原因的消息，开始新的一轮
+  data:
+    - agent.run_event 第一轮: {type: 最后一条是 run.finished，unmet 有值}
+    - agent.run 这个会话: {行数: 2, status: succeeded}

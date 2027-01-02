@@ -40,19 +40,21 @@
   title: 一次要批准三件事
   p: P0
   kind: 正向
-  goal: 全部答复完才继续，批了哪些就只做哪些
+  goal: 按顺序执行，批准一项做一项，后面的先批准也要等前面的
   who: 甲成员一
   given: 执行前确认选手动
   model: 第 1 次同时调用三次写文件，写 1.txt、2.txt、3.txt；第 2 次回答「完成」
   steps:
-    - 发消息: 出现三张确认卡片
-    - 批准第 1 个: 还在等，没有继续
-    - 拒绝第 2 个，批准第 3 个: 接着继续，出现「完成」
-    - 打开「文件」: 只有 1.txt 和 3.txt
+    - 发消息: 出现三张确认卡片，第 1 张写着拒绝后后面 2 项不会执行
+    - 先批准第 2 个: 显示「已批准，等待前一项」，没有 2.txt
+    - 批准第 1 个: 接连写好 1.txt 和 2.txt，第 2 张变成「已批准」，还在等第 3 个
+    - 拒绝第 3 个: 接着继续，出现「完成」
+    - 打开「文件」: 只有 1.txt 和 2.txt
   upstream: 第 2 次请求里有 3 个工具结果，和 3 次调用一一对应
   data:
     - agent.approval 这一轮: {行数: 3, status: 两条 approved 一条 rejected}
-    - 工作空间: 有 1.txt 和 3.txt，没有 2.txt
+    - agent.run 批准前两个以后: {status: suspended}
+    - 工作空间: 有 1.txt 和 2.txt，没有 3.txt
 - id: APR-P04
   title: 两个窗口同时答复
   p: P1
@@ -151,3 +153,35 @@
   data:
     - agent.approval 这一轮: {行数: 2, status: approved}
     - agent.run 这一轮: {status: succeeded}
+- id: APR-P10
+  title: 前一项被拒绝，后面的不执行
+  p: P0
+  kind: 反向
+  goal: 前一项没做成，排在后面的改动不做，也不再要用户确认
+  who: 甲成员一
+  given: 执行前确认选手动
+  model: 第 1 次同时调用三次写文件，写 1.txt、2.txt、3.txt；第 2 次回答「完成」
+  steps:
+    - 出现三张确认卡片后先批准第 2 个: 显示「已批准，等待前一项」
+    - 拒绝第 1 个: 第 2 张变成「已批准，未执行」，第 3 张变成「未执行」，没有按钮，都写着前一项操作未完成
+    - 等回答写完再刷新: 三张卡片的状态不变
+    - 打开「文件」: 三个文件都没有
+  upstream: 第 2 次请求里有 3 个工具结果，都写明没有执行
+  data:
+    - agent.approval 这一轮，按顺序: {行数: 3, status: rejected、approved、expired}
+    - agent.run_event 这一轮: {type: tool.failed 有三条，outcome 都是 not_run}
+    - 工作空间: 三个文件都没有
+- id: APR-P11
+  title: 等批准时补充要求
+  p: P1
+  kind: 正向
+  goal: 等批准的时候说的话不会丢，批准以后再处理
+  who: 甲成员一
+  given: 执行前确认选手动
+  model: 第 1 次写文件；批准后回答「写好了」，末尾加上用户补充的那句
+  steps:
+    - 出现确认卡片后再发「最后加一句：已归档」: 消息在输入框上方，写着「完成上方的确认后处理」
+    - 点批准: 文件写好，消息移到回答里，回答末尾有「已归档」
+  data:
+    - agent.run 这个会话: {行数: 1, status: succeeded}
+    - agent.pending_input 这个会话: {行数: 0}

@@ -11,6 +11,7 @@ atlas.memory_user_setting
 atlas.message
 atlas.notification
 atlas.notification_delivery
+atlas.pending_input
 atlas.reminder_setting
 atlas.run
 atlas.run_event

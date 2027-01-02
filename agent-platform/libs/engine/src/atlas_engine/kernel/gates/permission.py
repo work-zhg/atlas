@@ -206,6 +206,7 @@ class PermissionGate(Gate):
             source=source,
             reason=reason,
             execution_modes=modes,
+            ordered=self._toolbox.changes(call.name),
         )
         return Held({"reason": "approval", "token": approval_id})
 

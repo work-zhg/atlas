@@ -10,7 +10,7 @@ import { useRunTrace } from "../api/runs";
 import type { Message } from "../api/types";
 import { Markdown } from "../components/Markdown";
 import { relativeTime } from "../lib/format";
-import { endedWithoutAnswer, isBehind, planConversation, refsOf, textOf, timelineEntries, type ConversationEntry, type Said } from "../lib/conversation";
+import { endedWithoutAnswer, orderOf, planConversation, refsOf, textOf, timelineEntries, type ConversationEntry, type Said } from "../lib/conversation";
 import type { AgentModeData, ApprovalMode, TaskDraft } from "../lib/events";
 import { byTurn, LIVE_TURN } from "../lib/turns";
 import { APPROVAL_MODE_LABEL, cliModeLabel, mcpDriftText } from "../lib/labels";
@@ -56,7 +56,7 @@ interface Props {
   threadId: string;
   feedback?: boolean;
   onRegenerate?: () => void;
-  onRetry?: () => void;
+  onSay?: OnSay;
   onReuse?: (text: string, refs: ChatRef[]) => void;
   failureHint?: ReactNode;
   renderUserMessage?: (message: Message, text: string, runId: string | null) => ReactNode | undefined;
@@ -65,6 +65,8 @@ interface Props {
   asked?: Message;
   attached?: AttachedCard[];
 }
+
+type OnSay = (text: string) => void;
 
 export interface AttachedCard {
   key: string;
@@ -173,7 +175,7 @@ function LiveItem({
           />
         );
       }
-      return <ApprovalCard approval={approval} waiting={waiting} behind={isBehind(approval, live, root)} />;
+      return <ApprovalCard approval={approval} waiting={waiting} order={orderOf(approval, live, root)} />;
     }
     case "todos":
       return live.todos.length > 0 ? <TodoCard todos={live.todos} /> : null;
@@ -371,13 +373,13 @@ function AssistantTurnBody({
   said,
   traceEnabled,
   fallback,
-  onRetry,
+  onSay,
 }: {
   message: Message;
   said: Said[];
   traceEnabled: boolean;
   fallback?: RunState;
-  onRetry?: () => void;
+  onSay?: OnSay;
 }) {
   const traceQ = useRunTrace(message.run_id ?? undefined, traceEnabled);
   const state = (traceEnabled ? traceQ.data : undefined) ?? fallback;
@@ -401,18 +403,33 @@ function AssistantTurnBody({
       {state.status === "cancelled" && (
         <Alert type="info" showIcon style={{ marginTop: "var(--s-3)" }} message={t("common.canceled")} />
       )}
-      {spoken.length === 0 && endedWithoutAnswer(state) && <NoAnswer onRetry={onRetry} />}
-      <Unmet reason={state.unmet} />
+      {spoken.length === 0 && endedWithoutAnswer(state) && <NoAnswer onSay={onSay} />}
+      <Unmet reason={state.unmet} onSay={onSay} />
     </>
   );
 }
 
-function Unmet({ reason }: { reason: string | undefined }) {
+function Unmet({ reason, onSay }: { reason: string | undefined; onSay?: OnSay }) {
   if (!reason) return null;
-  return <Alert type="warning" showIcon style={{ marginTop: "var(--s-3)" }} message={t("turn.unmet")} description={reason} />;
+  return (
+    <Alert
+      type="warning"
+      showIcon
+      style={{ marginTop: "var(--s-3)" }}
+      message={t("turn.unmet")}
+      description={reason}
+      action={
+        onSay && (
+          <Button size="small" onClick={() => onSay(t("turn.goOnWith", { reason }))}>
+            {t("turn.goOn")}
+          </Button>
+        )
+      }
+    />
+  );
 }
 
-function NoAnswer({ onRetry }: { onRetry?: () => void }) {
+function NoAnswer({ onSay }: { onSay?: OnSay }) {
   return (
     <Alert
       type="warning"
@@ -421,8 +438,8 @@ function NoAnswer({ onRetry }: { onRetry?: () => void }) {
       message={t("turn.noAnswer")}
       description={t("turn.incompleteHint")}
       action={
-        onRetry && (
-          <Button size="small" onClick={onRetry}>
+        onSay && (
+          <Button size="small" onClick={() => onSay(t("chat.continue"))}>
             {t("common.retry")}
           </Button>
         )
@@ -501,7 +518,7 @@ export function MessageStream({
   threadId,
   feedback = false,
   onRegenerate,
-  onRetry,
+  onSay,
   onReuse,
   failureHint,
   renderUserMessage,
@@ -589,7 +606,7 @@ export function MessageStream({
               said={e.said}
               traceEnabled={e.traceEnabled}
               fallback={e.useLiveFallback ? live : undefined}
-              onRetry={e.canRegenerate ? onRetry : undefined}
+              onSay={e.canRegenerate ? onSay : undefined}
             />
             <Attached cards={cards.get(e.message.id)} />
             <MessageActions
@@ -666,8 +683,8 @@ export function MessageStream({
                 </>
               }
               action={
-                onRetry && (
-                  <Button size="small" onClick={onRetry}>
+                onSay && (
+                  <Button size="small" onClick={() => onSay(t("chat.continue"))}>
                     {t("common.retry")}
                   </Button>
                 )
@@ -675,8 +692,8 @@ export function MessageStream({
             />
           )}
 
-          {endedWithoutAnswer(live) && <NoAnswer onRetry={onRetry} />}
-          <Unmet reason={live.unmet} />
+          {endedWithoutAnswer(live) && <NoAnswer onSay={onSay} />}
+          <Unmet reason={live.unmet} onSay={onSay} />
 
           {live.status === "cancelled" && (
             <Alert type="info" showIcon style={{ marginTop: "var(--s-3)" }} message={t("common.canceled")} />

@@ -322,6 +322,7 @@ export interface ApprovalRequiredData {
   source?: string;
   execution_modes?: ApprovalMode[];
   accepts_feedback?: boolean;
+  ordered?: boolean;
   run_id?: string;
 }
 
@@ -387,7 +388,7 @@ interface Envelope<T extends string, D> {
   data: D;
 }
 
-export type StageName = "prepare" | "select" | "sandbox" | (string & {});
+export type StageName = "prepare" | "select" | "sandbox" | "finish" | (string & {});
 
 export interface StageStartedData {
   stage: StageName;

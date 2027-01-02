@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import type { ToolCall } from "@atlas/chat-ui/src/lib/run-reducer";
 import { useToolSteps } from "@atlas/chat-ui/src/api/tools";
-import { isFailed, stepDuration, stepsTitle, stepView } from "@atlas/chat-ui/src/lib/steps";
+import { isFailed, stepDuration, stepsMark, stepsTitle, stepView, type StepsMark } from "@atlas/chat-ui/src/lib/steps";
 import { t } from "@/i18n";
 import { Button, Icon, iconOf, Sheet, Spin } from "@/components/ui";
 import { C, F, MONO } from "@/theme";
@@ -17,6 +17,8 @@ function stopNote(call: ToolCall): string | undefined {
   return call.outcome === "unknown" ? t("step.unknown") : undefined;
 }
 
+const MARK_COLOR: Record<StepsMark, string> = { alert: C.warning, ban: C.ink4, check: C.success };
+
 const WRITES_FILE = new Set(["write_file", "edit_file"]);
 
 function filePathOf(call: ToolCall): string | undefined {
@@ -28,7 +30,7 @@ function filePathOf(call: ToolCall): string | undefined {
 export function Steps({ calls, live }: { calls: ToolCall[]; live: boolean }) {
   const vocab = useToolSteps();
   const running = live && calls.some((c) => c.status === "running");
-  const failed = calls.some((c) => (isFailed(c) || c.outcome === "unknown") && !isAutoDenied(c));
+  const mark = stepsMark(calls);
   const [open, setOpen] = useState(running);
   const touched = useRef(false);
   useEffect(() => {
@@ -44,7 +46,7 @@ export function Steps({ calls, live }: { calls: ToolCall[]; live: boolean }) {
           setOpen((o) => !o);
         }}
       >
-        {running ? <Spin /> : <Icon name={failed ? "alert" : "check"} size={16} color={failed ? C.warning : C.success} />}
+        {running ? <Spin /> : <Icon name={mark} size={16} color={MARK_COLOR[mark]} />}
         <Text style={s.headText} numberOfLines={1}>
           {stepsTitle(calls, vocab, live)}
         </Text>

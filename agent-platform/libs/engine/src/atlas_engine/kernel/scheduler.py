@@ -22,15 +22,13 @@ __all__ = ["CallScheduler", "closed_results"]
 logger = logging.getLogger(__name__)
 
 AFTER_FAILURE = (
-    "前一张改东西的单子（{name}）没有确认成功，这张没有执行。看完前面的结果以后，需要的话重新开单。"
+    "前面的操作（{name}）没有成功，这一步没有执行。看过前面的结果以后，需要的话重新调用。"
 )
-TAKEN_OVER = (
-    "执行 {name} 的时候机器换了一台，不知道它做没做成。请先检查现在的状态，确认没有做，再重新开单。"
-)
-STOPPED_BEFORE = "用户点了停止，这张没有执行。"
+TAKEN_OVER = "执行 {name} 时中断，不知道是否已经完成。请先检查现在的状态，确认没有做，再重新调用。"
+STOPPED_BEFORE = "用户点了停止，这一步没有执行。"
 STOPPED_READING = "用户点了停止，没有等它的结果。"
 STOPPED_CHANGING = "用户点了停止的时候它正在做，可能已经做了。继续之前先检查现在的状态。"
-BROKE_BEFORE = "这次运行出错停下了，这张没有执行。"
+BROKE_BEFORE = "这次运行出错停下了，这一步没有执行。"
 BROKE_CHANGING = "这次运行出错停下的时候它正在做，可能已经做了。继续之前先检查现在的状态。"
 _GRACE_S = 10.0
 _WAITED_FOR = (ToolEffect.WRITE, ToolEffect.PLAN, ToolEffect.EXECUTE)

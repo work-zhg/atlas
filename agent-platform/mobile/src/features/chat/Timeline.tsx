@@ -1,9 +1,9 @@
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useRunTrace } from "@atlas/chat-ui/src/api/runs";
 import type { Message } from "@atlas/chat-ui/src/api/types";
 import { chartLabel, chartTitle } from "@atlas/chat-ui/src/lib/chart";
-import { isBehind, textOf, timelineEntries, type Said } from "@atlas/chat-ui/src/lib/conversation";
+import { orderOf, textOf, timelineEntries, type Said } from "@atlas/chat-ui/src/lib/conversation";
 import type { ChartSnapshot } from "@atlas/chat-ui/src/lib/events";
 import type { RunState, TimelineItem } from "@atlas/chat-ui/src/lib/run-reducer";
 import { t } from "@/i18n";
@@ -89,7 +89,7 @@ function LiveItem({
       return approval.kind === "question" ? (
         <QuestionCard approval={approval} waiting={waiting} answered={live.answers[approval.approvalId]} />
       ) : (
-        <ApprovalCard approval={approval} waiting={waiting} behind={isBehind(approval, live, root)} />
+        <ApprovalCard approval={approval} waiting={waiting} order={orderOf(approval, live, root)} />
       );
     }
     case "todos":
@@ -134,7 +134,8 @@ export function TurnTimeline({ state, root = state, streaming }: { state: RunSta
   );
 }
 
-export function TurnEnd({ state }: { state: RunState }) {
+export function TurnEnd({ state, onSay }: { state: RunState; onSay?: (text: string) => void }) {
+  const { unmet } = state;
   if (state.status === "failed" && state.error) {
     return (
       <View style={s.err}>
@@ -144,11 +145,16 @@ export function TurnEnd({ state }: { state: RunState }) {
     );
   }
   if (state.status === "cancelled") return <Text style={s.note}>{t("common.canceled")}</Text>;
-  if (state.unmet) {
+  if (unmet) {
     return (
       <View style={[s.err, { backgroundColor: C.warningWeak }]}>
         <Icon name="alert" size={18} color={C.warningInk} />
-        <Text style={[s.errText, { color: C.warningInk }]}>{t("chat.unmet", { reason: state.unmet })}</Text>
+        <Text style={[s.errText, { color: C.warningInk }]}>{t("chat.unmet", { reason: unmet })}</Text>
+        {onSay && (
+          <Pressable hitSlop={8} accessibilityRole="button" onPress={() => onSay(t("chat.goOnWith", { reason: unmet }))}>
+            <Text style={s.goOn}>{t("chat.goOn")}</Text>
+          </Pressable>
+        )}
       </View>
     );
   }
@@ -160,11 +166,13 @@ export function AssistantTurnBody({
   said,
   traceEnabled,
   fallback,
+  onSay,
 }: {
   message: Message;
   said: Said[];
   traceEnabled: boolean;
   fallback?: RunState;
+  onSay?: (text: string) => void;
 }) {
   const traceQ = useRunTrace(message.run_id ?? undefined, traceEnabled);
   const state = (traceEnabled ? traceQ.data : undefined) ?? fallback;
@@ -175,7 +183,7 @@ export function AssistantTurnBody({
     <>
       <TurnTimeline state={settled} streaming={false} />
       {!hasText && <SpokenText said={said.filter((one) => one.kind === "text")} />}
-      <TurnEnd state={state} />
+      <TurnEnd state={state} onSay={onSay} />
     </>
   );
 }
@@ -195,6 +203,7 @@ const s = StyleSheet.create({
   },
   err: { flexDirection: "row", gap: 10, alignItems: "flex-start", backgroundColor: C.dangerWeak, borderRadius: 14, padding: 12, marginBottom: 12 },
   errText: { flex: 1, color: C.dangerInk, fontSize: F.md, lineHeight: 21 },
+  goOn: { fontSize: F.md, lineHeight: 21, fontWeight: "600", color: C.primary },
   note: { fontSize: F.sm, color: C.ink3, marginBottom: 12 },
   chart: { flexDirection: "row", gap: 8, alignItems: "center", borderWidth: 1, borderColor: C.line, borderRadius: 14, padding: 12, marginBottom: 12 },
   chartText: { flex: 1, fontSize: F.sm, color: C.ink2 },

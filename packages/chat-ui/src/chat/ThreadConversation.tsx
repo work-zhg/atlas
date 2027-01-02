@@ -14,7 +14,7 @@ import { flattenMessages, useMessages, useThread } from "../api/threads";
 import type { Message } from "../api/types";
 import { avatarBackground, avatarLetter } from "../lib/avatar";
 import type { ApprovalMode } from "../lib/events";
-import { interjectionsIn, refsOf, textOf } from "../lib/conversation";
+import { interjectionsIn, refsOf, textOf, waitsFor } from "../lib/conversation";
 import { isStreamDone, type RunState } from "../lib/run-reducer";
 import { ChangeCard, HiddenCard } from "../references/ChangeCard";
 import { ChatContext } from "../references/chat";
@@ -69,8 +69,6 @@ function withAttachments(text: string, paths: string[]): string {
   if (paths.length === 0) return text;
   return t("chat.withAttachments", { text, paths: paths.map((p) => `- ${p}`).join("\n") });
 }
-
-const RETRY_TEXT = t("chat.continue");
 
 function cardsOf(source: ReferenceSource, { projects, changes, hidden }: Changes): AttachedCard[] {
   const known = new Map(projects.map((p) => [p.id, p]));
@@ -219,7 +217,7 @@ export function ThreadConversation({
     send: (content) => say(content.filter((b) => b.type !== "reference"), refsOf(content)),
     putBack,
   });
-  const onRetry = !running && !readOnly ? () => void handleSend(RETRY_TEXT).catch(() => undefined) : undefined;
+  const onSay = !running && !readOnly ? (text: string) => void handleSend(text).catch(() => undefined) : undefined;
 
   const modeSelector = approval && !hideModePicker && (
     <ModePicker
@@ -345,7 +343,7 @@ export function ThreadConversation({
           threadId={threadId}
           feedback={feedback}
           onRegenerate={onRegenerate}
-          onRetry={onRetry}
+          onSay={onSay}
           onReuse={onReuse}
           failureHint={failureHint}
           renderUserMessage={renderUserMessage}
@@ -382,7 +380,7 @@ export function ThreadConversation({
         <Composer
           running={running}
           interject={interjectable}
-          above={<QueuedInputs interjection={interjection} needsDecision={state.pendingApprovals.length > 0} />}
+          above={<QueuedInputs interjection={interjection} waitsFor={waitsFor(state.pendingApprovals)} />}
           sending={sent.sending}
           onSend={handleSend}
           onCancel={() => activeRunId && cancelRun.mutate(activeRunId)}

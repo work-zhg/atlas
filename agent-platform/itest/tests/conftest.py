@@ -148,6 +148,12 @@ class Lab(Kit):
         )
         return [r for r in rows if not types or r["type"] in types]
 
+    def pending(self, thread: str) -> list[dict[str, Any]]:
+        return self.rows(
+            "SELECT status, content FROM pending_input WHERE thread_uuid = %(t)s ORDER BY id",
+            t=thread,
+        )
+
     def approvals(self, run: str) -> list[dict[str, Any]]:
         return self.rows("SELECT * FROM approval WHERE run_uuid = %(r)s ORDER BY id", r=run)
 
@@ -423,12 +429,14 @@ class Chat:
     def __init__(self, page: Page) -> None:
         self.page = page
         self.box = page.get_by_label("消息输入框")
-        self.send_button = page.get_by_role("button", name="发送", exact=True)
+        composer = page.locator("[class*='composerInner']")
+        self.send_button = composer.get_by_role("button", name="发送", exact=True)
         self.stop_button = page.get_by_role("button", name="停止", exact=True)
         self.mine = page.locator("[class*='userMsg']")
         self.answers = page.locator("[class*='prose']:not([class*='proseAside'])")
         self.steps = page.locator("[class*='stepsHead']")
         self.approvals = page.locator("[class*='chat_approval__']")
+        self.queue = page.get_by_role("group", name="待处理的消息")
 
     def send(self, text: str) -> None:
         before = self.page.url
@@ -462,6 +470,9 @@ class Chat:
         found = re.search(r"/chat/([0-9a-f-]{36})", self.page.url)
         assert found, self.page.url
         return found.group(1)
+
+    def queued(self, text: str) -> Locator:
+        return self.queue.locator("[class*='queueItem']").filter(has_text=text)
 
     def open_steps(self) -> Locator:
         for head in self.steps.all():

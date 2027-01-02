@@ -106,6 +106,7 @@ export interface PendingApproval {
   reason: string;
   executionModes: ApprovalMode[];
   acceptsFeedback: boolean;
+  ordered?: boolean;
   runId?: string;
 }
 
@@ -365,6 +366,7 @@ function approvalOf(a: ApprovalRequiredData): Omit<PendingApproval, "runId"> {
     reason: a.reason ?? "",
     executionModes: a.execution_modes ?? [],
     acceptsFeedback: a.accepts_feedback ?? false,
+    ordered: a.ordered ?? false,
   };
 }
 
@@ -432,6 +434,13 @@ function withoutApprovalsOf(list: PendingApproval[], runId: string): PendingAppr
   return list.filter((a) => a.runId !== runId);
 }
 
+function withoutCall(list: PendingApproval[], event: AnyTraceEvent): PendingApproval[] {
+  const { call_id, suspended } = event.data as { call_id?: string; suspended?: boolean };
+  if (suspended) return list;
+  const left = list.filter((a) => a.runId !== event.run_id || !a.toolCallId || a.toolCallId !== call_id);
+  return left.length === list.length ? list : left;
+}
+
 function applySubEvent(base: RunState, event: AnyTraceEvent): RunState {
   const sub = applyRunEvent(base.subRuns[event.run_id] ?? initialRunState, event);
   const next = { ...base, subRuns: { ...base.subRuns, [event.run_id]: sub } };
@@ -454,6 +463,11 @@ function applySubEvent(base: RunState, event: AnyTraceEvent): RunState {
       const id = (event.data as QuestionAnsweredData | TakeoverSettledData).approval_id;
       return { ...next, pendingApprovals: base.pendingApprovals.filter((a) => a.approvalId !== id) };
     }
+
+    case EventType.ToolCompleted:
+    case EventType.ToolFailed:
+    case EventType.SubagentFinished:
+      return { ...next, pendingApprovals: withoutCall(base.pendingApprovals, event) };
 
     case EventType.RunFinished:
     case EventType.RunFailed:
@@ -495,6 +509,7 @@ function freshTurn(): Omit<RunState, "lastSeq" | "missingSeqs" | "activeRunId"> 
 }
 
 export const PREPARE = "prepare";
+const FINISH = "finish";
 
 const MAX_MISSING = 64;
 
@@ -674,6 +689,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
       return awaitModel(
         {
           ...base,
+          pendingApprovals: withoutCall(base.pendingApprovals, event),
           toolCalls: upsertTool(base.toolCalls, t.call_id, {
             status: "ok",
             outcome: t.outcome,
@@ -692,6 +708,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
       return awaitModel(
         {
           ...base,
+          pendingApprovals: withoutCall(base.pendingApprovals, event),
           toolCalls: upsertTool(base.toolCalls, t.call_id, {
             status: "error",
             outcome: t.outcome,
@@ -731,6 +748,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
       const stillWaiting = Boolean(d.suspended);
       const next = {
         ...base,
+        pendingApprovals: withoutCall(base.pendingApprovals, event),
         subagents: upsertSubagent(base.subagents, runId, {
           status: stillWaiting ? "running" : failed ? "error" : "ok",
           outcome: d.outcome as CallOutcome | undefined,
@@ -789,6 +807,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
         stages: base.stages.filter((_, i) => i !== at),
         waitingSinceMs: base.waitingSinceMs === undefined ? undefined : tsOf(event),
       };
+      if (s.stage === FINISH) return awaitModel(next, event);
       return s.skills?.length || s.mcp?.length ? withNotice(next, event) : next;
     }
 

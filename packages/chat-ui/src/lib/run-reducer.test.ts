@@ -280,6 +280,20 @@ describe("自己的循环带来的事件", () => {
     expect(s.pendingApprovals.map((a) => a.approvalId)).toEqual(["a1"]);
   });
 
+  it("操作有了结果，它的审批就不再等：前一项被拒绝时，后面没决定的一并收走", () => {
+    const ask = (id: string, callId: string) => ({ approval_id: id, tool_name: "bash", tool_call_id: callId, args: {}, ordered: true });
+    const notRun = (callId: string) => ({ call_id: callId, name: "bash", outcome: "not_run" });
+    const waiting = [at(0, "run.started"), at(1, "approval.required", ask("a1", "c1")), at(2, "approval.required", ask("a2", "c2"))];
+    const left = (s: RunState) => s.pendingApprovals.map((a) => a.approvalId);
+    expect(left(run(...waiting, at(3, "tool.failed", notRun("c1"))))).toEqual(["a2"]);
+    expect(left(run(...waiting, at(3, "tool.failed", notRun("c1")), at(3, "tool.failed", notRun("c2"))))).toEqual([]);
+    expect(run(...waiting).approvals.every((a) => a.ordered)).toBe(true);
+
+    const child = [at(0, "run.started"), at(1, "approval.required", ask("s1", "c1"), "sub1", 1), at(2, "approval.required", ask("a1", "c1"))];
+    expect(left(run(...child, at(3, "tool.completed", { call_id: "c1", name: "bash" }, "sub1", 1)))).toEqual(["a1"]);
+    expect(left(run(...child, at(3, "subagent.finished", { subagent_run_id: "c1", call_id: "c1", outcome: "not_run", failed: true })))).toEqual(["s1"]);
+  });
+
   it("结局照事件里写的记：没有执行、不确定是否完成都不算失败", () => {
     const s = run(
       at(0, "run.started"),

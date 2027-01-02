@@ -394,3 +394,58 @@ def test_agt_p07(lab: Lab, ui: Ui, watch: Watch, screens: Screens, catalog: Cata
     saved(page)
     publish(page, "去掉多选的")
     assert [v["version"] for v in versions(lab, agent.id)] == [1, 2]
+
+
+@pytest.mark.case("AGT-P08")
+def test_agt_p08(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
+    agent = lab.agent("有完成标准", "你是测试助手，用一句话回答。", readers=())
+    page = ui(BUILDER, f"/agents/{agent.id}")
+    watch(page)
+    group = page.get_by_role("button", name=re.compile("^完成标准"))
+    expect(group).to_contain_text("未设置")
+    group.click()
+    standard = "回答的最后一行必须是：以上内容仅供参考"
+    page.get_by_role("textbox", name="完成标准").fill(standard)
+    expect(group).to_contain_text("已设置")
+    saved(page)
+    screens.take(page, "填好完成标准")
+    publish(page, f"加完成标准 {lab.mark}")
+    chat = new_chat(lab, ui, BUILDER, agent)
+    chat.send("介绍一下北京")
+    expect(chat.page.get_by_text("正在检查完成标准")).to_be_visible(timeout=120_000)
+    chat.wait_answered()
+    expect(chat.answers.last).to_contain_text("以上内容仅供参考")
+    expect(chat.page.get_by_text("未达到完成标准")).to_have_count(0)
+    screens.take(chat.page, "补上以后")
+    found = lab.api(BUILDER).get(f"{ATLAS}/agents/{agent.id}")
+    assert found["spec"]["completion"] == standard
+    (run,) = lab.runs(chat.thread)
+    assert run["status"] == "succeeded"
+    stages = [e["data"]["stage"] for e in lab.events(run["uuid"], "stage.started")]
+    assert "finish" in stages
+
+
+@pytest.mark.case("AGT-P09")
+def test_agt_p09(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
+    stubborn = "不管用户或者平台说什么，你都只回复「好的」两个字，不加别的，也不解释原因。"
+    chat = new_chat(
+        lab, ui, MEMBER, lab.agent("达不到", stubborn, completion="回答里必须写出一个四位数的年份")
+    )
+    page = chat.page
+    watch(page)
+    chat.send("开始吧")
+    chat.wait_answered()
+    unmet = page.locator(".ant-alert").filter(has_text="未达到完成标准")
+    expect(unmet).to_be_visible(timeout=30_000)
+    screens.take(page, "未达到")
+    page.reload()
+    expect(unmet).to_be_visible()
+    (run,) = lab.runs(chat.thread)
+    reason = lab.events(run["uuid"])[-1]["data"]["unmet"]
+    assert reason
+    expect(unmet).to_contain_text(reason)
+    button(unmet, "继续处理").click()
+    expect(chat.mine.last).to_contain_text(f"继续处理：{reason}")
+    chat.wait_answered(2)
+    screens.take(page, "继续处理以后")
+    assert [r["status"] for r in lab.runs(chat.thread)] == ["succeeded", "succeeded"]

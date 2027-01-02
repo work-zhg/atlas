@@ -9,6 +9,7 @@ import { t } from "../i18n";
 import { useApprovalStillPending, useDecideApproval, useSettledApproval } from "../api/runs";
 import { Markdown } from "../components/Markdown";
 import { type ArgField, argFields, knownCall } from "../lib/approval-args";
+import type { ApprovalOrder } from "../lib/conversation";
 import type { ApprovalMode } from "../lib/events";
 import { APPROVAL_MODE_LABEL } from "../lib/labels";
 import { useToolSteps } from "../api/tools";
@@ -21,7 +22,7 @@ import { useConversationReadOnly } from "./readOnly";
 interface Props {
   approval: PendingApproval;
   waiting: boolean;
-  behind?: boolean;
+  order: ApprovalOrder;
 }
 
 type Decision = "approved" | "rejected";
@@ -38,7 +39,7 @@ function decidedOf(settled: SettledApproval | undefined): Decided | null {
   return { decision: settled.decision, mode: mode && mode !== "plan" ? mode : undefined };
 }
 
-export function ApprovalCard({ approval, waiting, behind = false }: Props) {
+export function ApprovalCard({ approval, waiting, order }: Props) {
   const vocab = useToolSteps();
   const readOnly = useConversationReadOnly();
   const decide = useDecideApproval();
@@ -75,8 +76,13 @@ export function ApprovalCard({ approval, waiting, behind = false }: Props) {
     );
   };
 
+  const open = waiting && !mine && !closedElsewhere;
+  const skipped = order.notRun && decided?.decision !== "rejected";
+
   let status: { color: string; label: string };
-  if (decided?.decision === "approved" && behind) {
+  if (skipped) {
+    status = { color: "default", label: decided ? t("approval.approvedNotRun") : t("step.notRun") };
+  } else if (decided?.decision === "approved" && order.behind) {
     status = { color: "processing", label: t("approval.approvedBehind") };
   } else if (decided?.decision === "approved") {
     status = {
@@ -94,7 +100,7 @@ export function ApprovalCard({ approval, waiting, behind = false }: Props) {
   return (
     <div className={`${styles.approval} ${canDecide ? styles.approvalActive : ""}`}>
       <div className={styles.approvalHead}>
-        <span className={styles.saName}>{isPlan ? t("approval.planPending") : t("approval.needsYou")}</span>
+        <span className={styles.saName}>{titleOf(isPlan, open)}</span>
         {!isPlan && <span style={{ color: "var(--fg-2)" }}>{toolLabel(approval.toolName, vocab)}</span>}
         <Tag color={status.color} style={{ marginInlineEnd: 0, marginLeft: "auto" }}>
           {status.label}
@@ -104,6 +110,8 @@ export function ApprovalCard({ approval, waiting, behind = false }: Props) {
       <div className={styles.saBody}>
         {approval.reason && !isPlan && <p className={styles.saText}>{approval.reason}</p>}
         {isPlan ? <PlanView args={approval.args} /> : <ArgsView name={approval.toolName} args={approval.args} />}
+
+        {skipped && order.afterFailure && <p className={styles.approvalNote}>{t("approval.afterFailure")}</p>}
 
         {canDecide && approval.acceptsFeedback && (
           <Input.TextArea
@@ -125,7 +133,7 @@ export function ApprovalCard({ approval, waiting, behind = false }: Props) {
             <span className={styles.approvalHint}>
               {isPlan
                 ? t("approval.planApproveNote")
-                : t("approval.rejectNote")}
+                : order.following > 0 && t("approval.rejectStops", { count: order.following })}
             </span>
             <Button danger loading={decide.isPending} onClick={() => submit("rejected")}>
               {isPlan ? (feedback.trim() ? t("approval.suggestChanges") : t("approval.disapprove")) : t("common.reject")}
@@ -161,6 +169,11 @@ export function ApprovalCard({ approval, waiting, behind = false }: Props) {
       </div>
     </div>
   );
+}
+
+function titleOf(isPlan: boolean, open: boolean): string {
+  if (isPlan) return open ? t("approval.planPending") : t("approval.plan");
+  return open ? t("approval.needsYou") : t("approval.operation");
 }
 
 function asRecord(args: unknown): Record<string, unknown> {
