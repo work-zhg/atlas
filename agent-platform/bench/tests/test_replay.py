@@ -14,10 +14,7 @@ from openai.types.chat import ChatCompletion
 
 _IMAGE = "sandbox:test"
 _PREFIX = "Error: Sandbox unavailable. "
-_SOURCES = [
-    REPO_ROOT / "agent-platform/libs/engine/src/atlas_engine/contracts/messages.py",
-    REPO_ROOT / "agent-platform/services/agent/src/atlas_agent/sandbox/exec/__init__.py",
-]
+_SOURCE = REPO_ROOT / "agent-platform/services/agent/src/atlas_agent/sandbox/exec/__init__.py"
 
 
 def _string_constants(path: Path) -> set[str]:
@@ -37,7 +34,7 @@ def test_plan_scenarios_load() -> None:
 
 
 def test_platform_texts_in_scenarios_match_the_platform_source() -> None:
-    constants = set().union(*(_string_constants(p) for p in _SOURCES))
+    constants = _string_constants(_SOURCE)
     for sc in load_scenarios("sandbox-plan"):
         for step in sc.history:
             if step.tool != "execute" or "[Command succeeded" in step.result:

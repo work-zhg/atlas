@@ -62,10 +62,7 @@ USES: dict[str, tuple[str, ...]] = {
     "wiki/skill/tests": ("atlas-gitdoc", "atlas-skill"),
 }
 READS: dict[str, tuple[str, ...]] = {
-    "agent-platform/bench/tests": (
-        "agent-platform/libs/engine/src/atlas_engine/contracts",
-        "agent-platform/services/agent/src/atlas_agent/sandbox/exec",
-    ),
+    "agent-platform/bench/tests": ("agent-platform/services/agent/src/atlas_agent/sandbox/exec",),
     "agent-platform/device/connector/tests": (
         "packages/chat-ui/src/lib/labels.ts",
         "packages/chat-ui/src/locales",

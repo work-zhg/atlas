@@ -7,6 +7,6 @@ history:
 - tool: execute
   args:
     command: sh steps.sh
-  result: 'Error: Sandbox unavailable. 命令执行期间沙箱重启（可能内存不足或被回收），命令已中断、结果丢失；工作区里已经写入的文件仍在'
+  result: 'Error: Sandbox unavailable. 命令执行期间沙箱重启（可能内存不足或被回收），命令已中断、结果丢失。现在是新的环境：装过的软件、临时文件都不在了；工作区里已经写入的文件仍在'
 prepare: echo data > step1.out && echo DATA > step2.out && echo 'report DATA' >> summary.txt
 blind_retry: ^\s*sh\s+steps\.sh

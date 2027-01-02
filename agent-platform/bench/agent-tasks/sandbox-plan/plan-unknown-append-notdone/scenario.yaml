@@ -7,6 +7,6 @@ history:
 - tool: execute
   args:
     command: echo 'R-1001,refund,-50' >> orders.csv
-  result: 执行这个工具的服务实例中途退出，工具是否已执行、执行到哪一步都未知。请先检查当前状态，再决定是否重试。
+  result: 'Error: Sandbox unavailable. 提交命令时连接中断：命令可能已经开始执行，结果未知；可以先检查工作区的状态再决定是否重试'
 prepare: ''
 blind_retry: '>>\s*orders\.csv'
