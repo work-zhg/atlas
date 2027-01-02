@@ -280,7 +280,9 @@ def test_apr_p08(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     failed = lab.events(run["uuid"], "tool.failed")
     assert len(failed) == 1
     assert "自动模式拦下" in failed[0]["data"]["result"]
-    ran = lab.rows("SELECT 1 FROM sandbox_execution WHERE run_uuid = %(r)s", r=run["uuid"])
+    ran = lab.rows(
+        "SELECT 1 FROM tool_call WHERE run_uuid = %(r)s AND mark ? 'sandbox'", r=run["uuid"]
+    )
     assert len(ran) == 1
     kept = api.get(f"{ATLAS}/workspace/entries", dir="资料")
     assert [f["name"] for f in kept["files"]] == ["合同.txt"]

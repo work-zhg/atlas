@@ -21,6 +21,7 @@ class _Segment:
     start_seq: int = 0
     base_depth: int = 0
     approval_mode: str | None = None
+    undecided: tuple[str, ...] = ()
 
 
 async def run_agent(

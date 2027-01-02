@@ -14,7 +14,6 @@ atlas.notification_delivery
 atlas.reminder_setting
 atlas.run
 atlas.run_event
-atlas.sandbox_execution
 atlas.scheduled_task
 atlas.scheduled_task_fire
 atlas.scheduled_task_told
@@ -22,6 +21,7 @@ atlas.skill_usage_daily
 atlas.storage_usage
 atlas.thread
 atlas.thread_context
+atlas.tool_call
 atlas.user_sandbox
 atlas_knowledge.kb_child_chunk
 atlas_knowledge.kb_dataset

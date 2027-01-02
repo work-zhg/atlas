@@ -87,7 +87,7 @@ def test_sbx_p02(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     (run,) = lab.runs(chat.thread)
     assert run["status"] == "succeeded"
     ran = lab.rows(
-        "SELECT sandbox_uuid::text AS s FROM sandbox_execution WHERE run_uuid = %(r)s",
+        "SELECT mark->>'sandbox' AS s FROM tool_call WHERE run_uuid = %(r)s AND mark ? 'sandbox'",
         r=run["uuid"],
     )
     assert len(ran) == 3

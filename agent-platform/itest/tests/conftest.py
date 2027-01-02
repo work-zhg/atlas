@@ -135,7 +135,11 @@ class Lab(Kit):
         )
 
     def messages(self, thread: str) -> list[dict[str, Any]]:
-        return self.rows("SELECT * FROM message WHERE thread_uuid = %(t)s ORDER BY id", t=thread)
+        return self.rows(
+            "SELECT *, CASE kind WHEN 'reply' THEN 'assistant' ELSE 'user' END AS role FROM message"
+            " WHERE thread_uuid = %(t)s AND kind IN ('user', 'reply') ORDER BY seq",
+            t=thread,
+        )
 
     def events(self, run: str, *types: str) -> list[dict[str, Any]]:
         rows = self.rows(

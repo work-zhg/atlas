@@ -133,7 +133,7 @@
   data:
     - agent.run 这一轮: {status: succeeded}
     - agent.run_event 这一轮: {type: 第一条命令是 tool.completed 第二条是 tool.failed}
-    - agent.sandbox_execution 这一轮: {行数: 1}
+    - agent.tool_call 这一轮执行过的命令: {行数: 1, mark: 有沙箱编号}
 - id: APR-P09
   title: 智能体向用户提问
   p: P0

@@ -313,8 +313,10 @@ def test_run_p12(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     for text in asked:
         expect(chat.mine.filter(has_text=text[:30])).to_have_count(1)
     (kept,) = lab.rows("SELECT * FROM thread_context WHERE thread_uuid = %(t)s", t=thread)
-    assert kept["summary"]
-    assert (kept["compact_count"], kept["failure_count"]) == (1, 0)
+    assert kept["compact_count"] == 1
+    assert lab.rows(
+        "SELECT 1 FROM message WHERE thread_uuid = %(t)s AND kind = 'rewrite'", t=thread
+    )
     assert len(lab.messages(thread)) == 10
 
 

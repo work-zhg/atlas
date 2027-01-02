@@ -29,4 +29,4 @@
   data:
     - agent.run 这一轮: {status: suspended, waiting_on: 有一条是 approval}
     - agent.approval 这一条: {行数: 1, status: pending, source: judge_failed}
-    - agent.sandbox_execution 这一轮: {行数: 0}
+    - agent.tool_call 这一轮执行过的命令: {行数: 0}

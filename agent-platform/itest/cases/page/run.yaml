@@ -17,7 +17,7 @@
   upstream: 主对话只收到 1 次请求，最后一条用户消息是「你好」
   data:
     - agent.thread 这个会话: {行数: 1, status: active, message_count: 2, created_by_uuid: 甲成员一}
-    - agent.message 这个会话: {行数: 2, role: 先 user 后 assistant}
+    - agent.message 这个会话: {行数: 2, kind: 先 user 后 reply}
     - agent.run 这一轮: {行数: 1, status: succeeded, input_tokens: 120, output_tokens: 30, step_count: 1, finished_at: 有值}
     - agent.run_event 这一轮: {seq: 从 1 开始递增 没有重复 最后一个等于 run.last_seq, type: 第一条是 run.started 最后一条是 run.finished}
     - modelgateway.gw_model_call 这一轮: {行数: 1, status: ok, input_tokens: 120, output_tokens: 30}
@@ -48,7 +48,7 @@
     - 等回答写完: 只有一个回答
   upstream: 主对话只收到 1 次请求
   data:
-    - agent.message 这个会话里用户说的: {行数: 1, role: user}
+    - agent.message 这个会话里用户说的: {行数: 1, kind: user}
     - agent.run 这个会话: {行数: 1, status: succeeded}
 - id: RUN-P04
   title: 回答到一半停止
@@ -190,8 +190,9 @@
     - 往上翻: 前 4 轮的原文都还在
   upstream: 压缩后的那次请求里有摘要，没有被压缩的原文
   data:
-    - agent.thread_context 这个会话: {行数: 1, summary: 有值, compact_count: 1, failure_count: 0}
-    - agent.message 这个会话: {行数: 10}
+    - agent.thread_context 这个会话: {行数: 1, compact_count: 1}
+    - agent.message 这个会话压缩时写的: {kind: rewrite, content: 有摘要}
+    - agent.message 这个会话的问和答: {行数: 10}
 - id: RUN-P13
   title: 回答到一半刷新，换窗口接着看
   p: P0
