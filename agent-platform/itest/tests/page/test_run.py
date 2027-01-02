@@ -51,7 +51,7 @@ def test_run_p01(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     chat = Chat(page)
     chat.pick("选择智能体", agent.name)
     expect(page.get_by_role("button", name="选择智能体")).to_contain_text(agent.name)
-    question = "用四句话介绍北京"
+    question = "用二十句话介绍北京"
     chat.send(question)
     expect(chat.mine).to_contain_text(question)
     expect(chat.stop_button).to_be_visible()
