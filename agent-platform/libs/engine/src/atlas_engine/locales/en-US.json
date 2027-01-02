@@ -1,5 +1,5 @@
 {
-  "action.delegate": "Hand work to a subagent",
+  "action.delegate": "Delegate a task to a subagent",
   "action.delete": "Delete files in the workspace",
   "action.execute": "Run commands",
   "action.external": "Call an external tool",

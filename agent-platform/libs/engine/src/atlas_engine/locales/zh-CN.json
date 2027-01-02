@@ -1,5 +1,5 @@
 {
-  "action.delegate": "派活给子智能体",
+  "action.delegate": "委派任务给子智能体",
   "action.delete": "删除工作区文件",
   "action.execute": "执行命令",
   "action.external": "调用外部工具",

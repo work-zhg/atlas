@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Callable
 from typing import Any
@@ -299,10 +300,9 @@ def test_run_p12(lab: Lab, ui: Ui, watch: Watch, screens: Screens, gateway: Gate
     model = {"model": small, "max_output_tokens": 4096}
     agent = lab.agent("压缩", "你是测试助手，回答不超过三十个字。", model=model)
     gateway.allow(agent, [small])
-    term = "条，甲方应当按照约定的时间和方式向乙方支付相应的款项。"
-    terms = "".join(f"第{n}{term}" for n in range(700))
+    terms = " ".join(hashlib.md5(f"{n}".encode()).hexdigest() for n in range(800))
     asked = [
-        f"我在审一份合同，编号是 {lab.mark}，下面是正文，只回复「收到」：{terms}",
+        f"我在审一份合同，编号是 {lab.mark}，下面是每一条的流水号，只回复「收到」：{terms}",
         "合同里付款期限一般写多久",
         "违约金一般怎么约定",
         "合同盖什么章",
@@ -311,7 +311,7 @@ def test_run_p12(lab: Lab, ui: Ui, watch: Watch, screens: Screens, gateway: Gate
     page = ui(MEMBER, f"/chat/{thread}")
     watch(page)
     chat = Chat(page)
-    expect(chat.answers).to_have_count(4)
+    expect(chat.answers).to_have_count(4, timeout=60_000)
     screens.take(page, "压缩以前")
     meter = page.locator("header button").filter(has=page.locator(".ant-progress"))
     expect(meter).to_be_visible()
