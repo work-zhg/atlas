@@ -76,6 +76,9 @@ export const reachOfService = ({ everyone, agents, manage }: GwService): Reach =
   people: manage?.people ?? 0,
 });
 
+export const agentsOf = (scope?: GwScope) =>
+  (scope?.members ?? []).filter((one) => one.kind === "agent").map((one) => one.name);
+
 export const reachOf = ({ everyone, members }: GwScope): Reach => {
   const agents = members.filter((one) => one.kind === "agent").length;
   return { everyone, agents, people: members.length - agents };

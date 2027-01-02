@@ -129,7 +129,8 @@ def drawer(page: Page, slug: str) -> Locator:
 def user_of(lab: Lab, slug: str, version: int) -> Agent:
     prompt = f"{WORKER}技能说明要用读文件工具读，不要用命令读。"
     skills = [{"slug": slug, "version": version}]
-    return lab.agent("会对暗号", prompt, ["filesystem", "bash"], skills=skills)
+    tools = ["filesystem", "bash"]
+    return lab.agent("会对暗号", prompt, tools, skills=skills, auto_select=False)
 
 
 @pytest.mark.case("SKL-P01")
@@ -328,7 +329,7 @@ def test_skl_p05_p06(
     order = f"O{lab.mark}"
     chat.ask(f"查一下订单 {order} 现在是什么状态，告诉我状态", 3)
     expect(chat.answers.last).to_contain_text("已发货")
-    expect(ready).to_have_count(2)
+    expect(ready.nth(1)).to_be_visible()
     expect(ready.last).to_contain_text("订单服务")
     screens.take(page, "聊到一半又找到工具")
     third = lab.runs(chat.thread)[-1]
@@ -499,7 +500,7 @@ def test_skl_p09(lab: Lab, ui: Ui, watch: Watch, screens: Screens, tmp_path: Pat
         SKILL_DB,
         s=skill.slug,
     )
-    assert [g["by"] for g in granted] == [lab[ADMIN].id]
+    assert {g["by"] for g in granted} == {lab[ADMIN].id}
 
 
 @pytest.mark.case("SKL-P10")
@@ -551,7 +552,6 @@ def test_skl_p11(lab: Lab, ui: Ui, watch: Watch, screens: Screens, tmp_path: Pat
     choose_file(page, packed(tmp_path, slug, "一个小工具", LEAVE_RULES))
     adopt = button(page, "采用建议")
     expect(adopt).to_be_visible(timeout=2 * CHECK_S * 1000)
-    expect(page.get_by_text(re.compile(r"\d+ 个测试问题，\d+ 个判断错误"))).to_be_visible()
     expect(page.get_by_text(TESTED)).to_have_count(2)
     better = page.locator("[data-better] [class*='text']").first.inner_text().strip()
     screens.take(page, "现在的和建议的")

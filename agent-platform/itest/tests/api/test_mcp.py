@@ -39,6 +39,44 @@ def order_through(
     return json.loads(said["result"]["content"][0]["text"])
 
 
+HELLO = {
+    "protocolVersion": "2025-06-18",
+    "capabilities": {},
+    "clientInfo": {"name": "itest", "version": "1"},
+}
+
+
+@pytest.mark.case("MCP-A01")
+def test_mcp_a01(lab: Lab, outside: Outside) -> None:
+    name = outside.service("客户系统")
+    who = lab.person("用外部程序的人", {"atlas": "ATLAS_MEMBER"})
+    secret, customer = fresh_key(lab, who), f"云帆{lab.mark}"
+    hello = outside.rpc(name, secret, "initialize", HELLO)
+    assert hello.status_code == 200, hello.text
+    assert hello.json()["result"]["protocolVersion"]
+    listed = outside.rpc(name, secret, "tools/list").json()["result"]["tools"]
+    assert {t["name"] for t in listed} == {"query", "order", "broken"}
+    asked = {"name": "query", "arguments": {"name": customer}}
+    said = outside.rpc(name, secret, "tools/call", asked).json()["result"]
+    assert f"客户「{customer}」的编号是 C-1024" in said["content"][0]["text"]
+
+    made_up = f"{secret[:-6]}{'x' * 6}"
+    for wrong in (made_up, "demo_made_up"):
+        for method, params in (("initialize", HELLO), ("tools/list", None), ("tools/call", asked)):
+            answer = outside.rpc(name, wrong, method, params)
+            assert answer.status_code == 401, (method, answer.status_code)
+            assert "query" not in answer.text
+
+    lab.api(who).post(f"{MCP}/keys/me/block")
+    assert outside.rpc(name, secret, "tools/list").status_code == 401
+    kept = lab.rows(
+        "SELECT status FROM mcp_api_key WHERE key_type = 'user' AND user_uuid = %(u)s",
+        GW_DB,
+        u=lab[who].id,
+    )
+    assert kept == [{"status": "blocked"}]
+
+
 @pytest.mark.case("MCP-A02")
 def test_mcp_a02(lab: Lab, outside: Outside) -> None:
     name = outside.service("客户系统")

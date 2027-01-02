@@ -21,7 +21,7 @@ import styles from "./mcp.module.css";
 import { ScopeBox } from "./ScopeBox";
 import { newsText, tagOf } from "./status";
 import { type Show, ToolTable } from "./ToolTable";
-import { ownersText, reachOfService, scopeText } from "./words";
+import { agentsOf, ownersText, reachOfService, scopeText } from "./words";
 
 type Tab = "tools" | "scope" | "connection";
 
@@ -109,6 +109,7 @@ function Managed({ service }: { service: GwServiceDetail }) {
       />
       <Banner
         service={service}
+        agents={agentsOf(scopeQ.data)}
         enabling={enable.isPending}
         onEnable={turnOn}
         onScope={tab === "scope" ? undefined : () => turnTo("scope")}
@@ -147,17 +148,17 @@ function Managed({ service }: { service: GwServiceDetail }) {
 
 interface BannerProps {
   service: GwServiceDetail;
+  agents: string[];
   enabling: boolean;
   onEnable: () => void;
   onScope?: () => void;
   onNew?: () => void;
 }
 
-function Banner({ service, enabling, onEnable, onScope, onNew }: BannerProps) {
+function Banner({ service, agents, enabling, onEnable, onScope, onNew }: BannerProps) {
   const { message } = AntdApp.useApp();
   const { acknowledge } = useServiceActions(service.name);
   const [swapping, setSwapping] = useState(false);
-  const affected = useAgents({ status: "enabled" }).data?.data.filter((one) => service.agents.includes(one.id)) ?? [];
   const { failing, manage, can_manage } = service;
   const news = manage?.news;
   const said = news ? newsText(news) : "";
@@ -200,7 +201,7 @@ function Banner({ service, enabling, onEnable, onScope, onNew }: BannerProps) {
         >
           {service.everyone
             ? t("mcp.affectsEveryone")
-            : affected.length > 0 && t("mcp.affectedAgents", { agents: affected.map((one) => one.name).join(t("common.listSeparator")) })}
+            : agents.length > 0 && t("mcp.affectedAgents", { agents: agents.join(t("common.listSeparator")) })}
         </Notice>
         {swapping && <CredentialModal service={service} onClose={() => setSwapping(false)} />}
       </>

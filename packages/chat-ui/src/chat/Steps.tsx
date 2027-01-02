@@ -1,7 +1,6 @@
 "use client";
 
 import { Icon, type IconName } from "@atlas/ui";
-import { useEffect, useRef, useState } from "react";
 
 import { t } from "../i18n";
 import type { ToolCall } from "../lib/run-reducer";
@@ -9,6 +8,7 @@ import { useToolSteps } from "../api/tools";
 import { isFailed, stepDuration, stepsTitle, stepView } from "../lib/steps";
 import styles from "./chat.module.css";
 import { MemoryNotice } from "./MemoryNotice";
+import { useUnfolded } from "./unfolded";
 
 const isAutoDenied = (call: ToolCall) => call.errorKind === "auto_mode_denied";
 
@@ -42,8 +42,8 @@ function detail(call: ToolCall): string {
   return parts.join("\n\n") || t("step.noDetails");
 }
 
-function Step({ call, live }: { call: ToolCall; live: boolean }) {
-  const [open, setOpen] = useState(false);
+function Step({ id, call, live }: { id: string; call: ToolCall; live: boolean }) {
+  const [open, toggle] = useUnfolded(id);
   const v = stepView(call, useToolSteps());
   const denied = isAutoDenied(call);
   const running = live && call.status === "running";
@@ -51,7 +51,7 @@ function Step({ call, live }: { call: ToolCall; live: boolean }) {
   const iconClass = failed ? styles.stepIconErr : denied || call.outcome === "unknown" ? styles.stepIconWarn : "";
   return (
     <div className={styles.step}>
-      <button type="button" className={styles.stepRow} onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+      <button type="button" className={styles.stepRow} onClick={toggle} aria-expanded={open}>
         <span className={`${styles.stepIcon} ${iconClass}`}>
           <Icon name={failed ? "x" : (v.icon as IconName)} size={14} />
         </span>
@@ -79,27 +79,15 @@ function Step({ call, live }: { call: ToolCall; live: boolean }) {
   );
 }
 
-export function Steps({ calls, live }: { calls: ToolCall[]; live: boolean }) {
+export function Steps({ id, calls, live }: { id: string; calls: ToolCall[]; live: boolean }) {
   const vocab = useToolSteps();
   const running = live && calls.some((c) => c.status === "running");
   const failed = calls.some((c) => (isFailed(c) || c.outcome === "unknown") && !isAutoDenied(c));
-  const [open, setOpen] = useState(running);
-  const touched = useRef(false);
-  useEffect(() => {
-    if (!touched.current) setOpen(running);
-  }, [running]);
+  const [open, toggle] = useUnfolded(id, running);
 
   return (
     <div className={styles.steps}>
-      <button
-        type="button"
-        className={styles.stepsHead}
-        aria-expanded={open}
-        onClick={() => {
-          touched.current = true;
-          setOpen((o) => !o);
-        }}
-      >
+      <button type="button" className={styles.stepsHead} aria-expanded={open} onClick={toggle}>
         {running ? (
           <span className={styles.spin} />
         ) : (
@@ -113,7 +101,7 @@ export function Steps({ calls, live }: { calls: ToolCall[]; live: boolean }) {
       {open && (
         <div className={styles.stepsBody}>
           {calls.map((c) => (
-            <Step key={c.callId} call={c} live={live} />
+            <Step key={c.callId} id={`${id}/${c.callId}`} call={c} live={live} />
           ))}
         </div>
       )}

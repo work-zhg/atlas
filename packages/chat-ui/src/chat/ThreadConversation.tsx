@@ -30,6 +30,7 @@ import { ModePicker } from "./ModePicker";
 import { QueuedInputs } from "./QueuedInputs";
 import { ConversationReadOnly } from "./readOnly";
 import { TaskDraftCard, type RenderTaskDraft } from "./taskDraft";
+import { KeepUnfolded } from "./unfolded";
 import { useInterjection } from "./useInterjection";
 import { useSay } from "./useSay";
 import { useSent } from "./useSent";
@@ -327,31 +328,33 @@ export function ThreadConversation({
         </div>
       )}
 
-      <MessageStream
-        messages={messages}
-        loading={messagesQ.isPending}
-        hasMore={Boolean(messagesQ.hasNextPage)}
-        loadingMore={messagesQ.isFetchingNextPage}
-        onLoadMore={() => void messagesQ.fetchNextPage()}
-        live={activeRunId ? state : undefined}
-        liveRunId={activeRunId}
-        agentName={agent?.agent_name ?? t("chat.assistant")}
-        agentAvatarKey={agent?.agent_avatar_key ?? "general"}
-        agentId={agent?.agent_id}
-        reconnecting={reconnecting}
-        streamError={streamError}
-        threadId={threadId}
-        feedback={feedback}
-        onRegenerate={onRegenerate}
-        onRetry={onRetry}
-        onReuse={onReuse}
-        failureHint={failureHint}
-        renderUserMessage={renderUserMessage}
-        slowStart={agent?.model_choice?.switchable === false}
-        queued={sent.queued}
-        asked={sent.asked}
-        attached={attached}
-      />
+      <KeepUnfolded>
+        <MessageStream
+          messages={messages}
+          loading={messagesQ.isPending}
+          hasMore={Boolean(messagesQ.hasNextPage)}
+          loadingMore={messagesQ.isFetchingNextPage}
+          onLoadMore={() => void messagesQ.fetchNextPage()}
+          live={activeRunId ? state : undefined}
+          liveRunId={activeRunId}
+          agentName={agent?.agent_name ?? t("chat.assistant")}
+          agentAvatarKey={agent?.agent_avatar_key ?? "general"}
+          agentId={agent?.agent_id}
+          reconnecting={reconnecting}
+          streamError={streamError}
+          threadId={threadId}
+          feedback={feedback}
+          onRegenerate={onRegenerate}
+          onRetry={onRetry}
+          onReuse={onReuse}
+          failureHint={failureHint}
+          renderUserMessage={renderUserMessage}
+          slowStart={agent?.model_choice?.switchable === false}
+          queued={sent.queued}
+          asked={sent.asked}
+          attached={attached}
+        />
+      </KeepUnfolded>
 
       {notice && (
         <div style={{ maxWidth: 820, margin: "0 auto", padding: "0 var(--s-6)", width: "100%" }}>{notice}</div>

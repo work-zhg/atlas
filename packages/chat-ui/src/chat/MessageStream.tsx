@@ -111,12 +111,14 @@ function Interjected({ content }: { content: Message["content"] }) {
 }
 
 function LiveItem({
+  turn,
   item,
   live,
   root,
   isLast,
   streaming,
 }: {
+  turn: string;
   item: TimelineItem;
   live: RunState;
   root: RunState;
@@ -139,7 +141,7 @@ function LiveItem({
     }
     case "thinking": {
       const block = live.thinking[item.block];
-      return block ? <ThinkingBlock block={block} live={streaming} /> : null;
+      return block ? <ThinkingBlock id={`${turn}/thinking:${item.block}`} block={block} live={streaming} /> : null;
     }
     case "tool":
       return null;
@@ -329,21 +331,23 @@ function SubRun({
 }) {
   return (
     <SubAgentCard run={run} sub={sub}>
-      {sub && <TurnTimeline state={sub} root={root} streaming={streaming} />}
+      {sub && <TurnTimeline turn={run.runId} state={sub} root={root} streaming={streaming} />}
     </SubAgentCard>
   );
 }
 
-function DraftSlot({ draft, call }: { draft: TaskDraft; call: ToolCall }) {
+function DraftSlot({ id, draft, call }: { id: string; draft: TaskDraft; call: ToolCall }) {
   const render = useContext(TaskDraftCard);
-  return render ? render(draft) : <Steps calls={[call]} live={false} />;
+  return render ? render(draft) : <Steps id={id} calls={[call]} live={false} />;
 }
 
 function TurnTimeline({
+  turn,
   state,
   root = state,
   streaming,
 }: {
+  turn: string;
   state: RunState;
   root?: RunState;
   streaming: boolean;
@@ -351,12 +355,12 @@ function TurnTimeline({
   return (
     <>
       {timelineEntries(state, root).map((e): ReactNode => {
-        if (e.kind === "steps") return <Steps key={e.key} calls={e.calls} live={streaming} />;
+        if (e.kind === "steps") return <Steps key={e.key} id={`${turn}/${e.key}`} calls={e.calls} live={streaming} />;
         if (e.kind === "chart") return <ChartCard key={e.key} chart={e.chart} />;
         if (e.kind === "taskNotice") return <TaskNoticeCard key={e.key} notice={e.notice} />;
-        if (e.kind === "taskDraft") return <DraftSlot key={e.key} draft={e.draft} call={e.call} />;
+        if (e.kind === "taskDraft") return <DraftSlot key={e.key} id={`${turn}/${e.key}`} draft={e.draft} call={e.call} />;
         if (e.kind === "orphan") return <SubRun key={e.key} run={e.run} sub={e.sub} root={root} streaming={streaming} />;
-        return <LiveItem key={e.key} item={e.item} live={state} root={root} isLast={e.isLast} streaming={streaming} />;
+        return <LiveItem key={e.key} turn={turn} item={e.item} live={state} root={root} isLast={e.isLast} streaming={streaming} />;
       })}
     </>
   );
@@ -383,7 +387,7 @@ function AssistantTurnBody({
   const hasText = state.timeline.some((t) => t.kind === "text");
   return (
     <>
-      <TurnTimeline state={settled} streaming={false} />
+      <TurnTimeline turn={message.run_id ?? message.id} state={settled} streaming={false} />
       {!hasText && <SpokenText said={spoken} />}
       {state.status === "failed" && state.error && (
         <Alert
@@ -620,7 +624,7 @@ export function MessageStream({
             />
           )}
 
-          <TurnTimeline state={live} streaming={!isStreamDone(live.status)} />
+          <TurnTimeline turn={liveRunId ?? ""} state={live} streaming={!isStreamDone(live.status)} />
           <Attached cards={cards.get(LIVE_TURN)} />
 
           {live.status === "running" &&

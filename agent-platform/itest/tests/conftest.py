@@ -67,6 +67,11 @@ class Lab(Kit):
         assert self.sign_in is not None
         return self.sign_in(self.company, who)
 
+    def model_title(self) -> str:
+        listed = self.api(BUILDER).get(f"{ATLAS}/models")["data"]
+        (title,) = [m["display_name"] for m in listed if m["model"] == self.config.chat_model]
+        return title
+
     def spec(self, prompt: str, tools: list[str], **more: Any) -> dict[str, Any]:
         model = {"model": self.config.chat_model, "max_output_tokens": 4096}
         return {"system_prompt": prompt, "model": model, "tool_names": tools, **more}

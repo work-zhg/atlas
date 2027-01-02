@@ -4,11 +4,12 @@ import logging
 import resource
 from typing import Any
 
-__all__ = ["GRACEFUL_S", "raise_open_files", "serve"]
+__all__ = ["GRACEFUL_S", "KEEP_ALIVE_S", "raise_open_files", "serve"]
 
 logger = logging.getLogger(__name__)
 
 GRACEFUL_S = 20
+KEEP_ALIVE_S = 100
 OPEN_FILES = 65536
 
 
@@ -28,4 +29,5 @@ def raise_open_files(want: int = OPEN_FILES) -> int:
 def serve(app: Any, *, host: str, port: int, graceful_s: int = GRACEFUL_S, **options: Any) -> None:
     import uvicorn
 
+    options.setdefault("timeout_keep_alive", KEEP_ALIVE_S)
     uvicorn.run(app, host=host, port=port, timeout_graceful_shutdown=graceful_s, **options)
