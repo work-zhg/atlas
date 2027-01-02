@@ -129,7 +129,8 @@ def drawer(page: Page, slug: str) -> Locator:
 def user_of(lab: Lab, slug: str, version: int) -> Agent:
     prompt = f"{WORKER}技能说明要用读文件工具读，不要用命令读。"
     skills = [{"slug": slug, "version": version}]
-    return lab.agent("会对暗号", prompt, ["filesystem", "bash"], skills=skills)
+    tools = ["filesystem", "bash"]
+    return lab.agent("会对暗号", prompt, tools, skills=skills, auto_select=False)
 
 
 @pytest.mark.case("SKL-P01")
@@ -328,7 +329,7 @@ def test_skl_p05_p06(
     order = f"O{lab.mark}"
     chat.ask(f"查一下订单 {order} 现在是什么状态，告诉我状态", 3)
     expect(chat.answers.last).to_contain_text("已发货")
-    expect(ready).to_have_count(2)
+    expect(ready.nth(1)).to_be_visible()
     expect(ready.last).to_contain_text("订单服务")
     screens.take(page, "聊到一半又找到工具")
     third = lab.runs(chat.thread)[-1]

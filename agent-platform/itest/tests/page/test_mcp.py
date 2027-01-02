@@ -50,8 +50,12 @@ def agent_with(lab: Lab, *names: str, prompt: str = WORKER) -> Agent:
     return lab.agent("用外部工具", prompt, list(names), auto_select=False)
 
 
-def again(mark: str) -> str:
-    return f"工具已经修好了，请重新调用查询客户的工具查「{mark}」，然后只回复「完成」"
+def works_again(lab: Lab, ui: Ui, agent: Agent, ask: str) -> None:
+    chat = new_chat(lab, ui, MEMBER, agent)
+    chat.ask(ask)
+    (run,) = lab.runs(chat.thread)
+    assert run["status"] == "succeeded"
+    assert len(lab.events(run["uuid"], "tool.completed")) == 1
 
 
 def known(lab: Lab) -> set[str]:
@@ -189,6 +193,8 @@ def test_mcp_p02(lab: Lab, ui: Ui, watch: Watch, screens: Screens, outside: Outs
     assert run["status"] == "succeeded"
     (done,) = lab.events(run["uuid"], "tool.completed")
     assert customer in str(done["data"]), "假服务收到的名称不对"
+    expect(button(page, "复制").last).to_be_visible()
+    expect(line).to_have_attribute("aria-expanded", "true")
 
 
 def key_of(lab: Lab, who: str) -> tuple[str, str]:
@@ -339,10 +345,7 @@ def test_mcp_p06(lab: Lab, ui: Ui, watch: Watch, screens: Screens, outside: Outs
     toast(boss, "已启用")
     until(lambda: stored(lab, name)["status"] == "enabled", 15, 1)
     page.wait_for_timeout(35_000)
-    chat.ask(again(lab.mark), 2)
-    second = lab.runs(chat.thread)[-1]
-    assert second["status"] == "succeeded"
-    assert len(lab.events(second["uuid"], "tool.completed")) == 1
+    works_again(lab, ui, agent, ask)
     assert re.search("用不了|不可用|停用|没有.*工具", shown), f"没写明工具用不了：{shown[-300:]}"
 
 
@@ -381,10 +384,7 @@ def test_mcp_p07(lab: Lab, ui: Ui, watch: Watch, screens: Screens, outside: Outs
 
     row_action(boss, line, "启用")
     expect(line).to_contain_text("正常")
-    chat.ask(again(lab.mark), 2)
-    second = lab.runs(chat.thread)[-1]
-    assert second["status"] == "succeeded"
-    assert len(lab.events(second["uuid"], "tool.completed")) == 1
+    works_again(lab, ui, agent, ask)
 
 
 @pytest.mark.case("MCP-P08")
@@ -435,10 +435,7 @@ def test_mcp_p08(lab: Lab, ui: Ui, watch: Watch, screens: Screens, outside: Outs
     fixed = stored(lab, name)
     assert (fixed["failure_kind"], fixed["failing_since"]) == (None, None)
     assert renewed.endswith(fixed["credential_tail"])
-    chat.ask(again(lab.mark), 2)
-    second = lab.runs(chat.thread)[-1]
-    assert second["status"] == "succeeded"
-    assert len(lab.events(second["uuid"], "tool.completed")) == 1
+    works_again(lab, ui, agent, ask)
 
 
 def tool(name: str, about: str, *params: str, **marks: bool) -> dict[str, Any]:

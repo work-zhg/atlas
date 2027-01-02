@@ -21,6 +21,7 @@ from conftest import (
     Pipe,
     asked,
     drawer,
+    let_see_views,
     panel,
     shut,
     talk,
@@ -31,7 +32,8 @@ from playwright.sync_api import Page, expect
 
 Ui = Callable[..., Page]
 Watch = Callable[..., PageProblems]
-ADMIN, MEMBER = "甲管理员", "甲成员一"
+ADMIN, MEMBER, ANALYST = "甲管理员", "甲成员一", "甲报表管理员"
+PEOPLE = {MEMBER: {"atlas": "ATLAS_MEMBER"}, ANALYST: {"report": "REPORT_ADMIN"}}
 LIVE, STOPPED = "当天更新", "当天的数据停在"
 TOPIC = "模型用量与费用"
 BEHIND_S = 1200
@@ -52,8 +54,9 @@ def test_liv_p01(
     screens: Screens,
 ) -> None:
     label = os.environ.get("ITEST_COMPANY", "jia")
-    company = settle(config, label, {MEMBER: {"atlas": "ATLAS_MEMBER"}}, ADMIN)
-    boss = api_as(company, ADMIN)
+    company = settle(config, label, PEOPLE, ADMIN)
+    let_see_views(api_as(company, ADMIN), company.people[ANALYST].id)
+    boss = api_as(company, ANALYST)
     before = pipe.counted(today()).get(company.id, (0,))[0]
     answered = talk(api_as(company, MEMBER))
     until(lambda: pipe.counted(today()).get(company.id, (0,))[0] > before, 60, 2)
@@ -70,7 +73,7 @@ def test_liv_p01(
     print("数据截至", view["data_until"])
     assert datetime.fromisoformat(view["data_until"]) >= answered - timedelta(minutes=1)
     assert view["late"] is False
-    page = page_as(company, ADMIN, "/report-ui/views")
+    page = page_as(company, ANALYST, "/report-ui/views")
     watch(page)
     quiet(page)
     line = page.locator("tbody tr.ant-table-row").filter(has_text=MINE)

@@ -61,6 +61,13 @@ def talk(api: Api) -> datetime:
     return datetime.now(UTC)
 
 
+def let_see_views(admin: Api, person_id: str) -> None:
+    (views,) = [t["id"] for t in admin.get("/uc/api/v1/data-types") if t["code"] == "DataView"]
+    subjects = [{"type": "user", "id": person_id}]
+    body = {"level": "READ", "subjects": subjects, "include_sub": False}
+    admin.post(f"/uc/api/v1/data-types/{views}/acl", body)
+
+
 def asked(api: Api, sql: str) -> list[dict[str, Any]]:
     got = api.post(f"{REPORT}/datasets/run", {"origin": "view", "query": sql})
     names = [c["name"] for c in got["columns"]]
