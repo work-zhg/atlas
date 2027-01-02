@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：Agent 平台 - Agent 服务 - 模型接入</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - 模型接入",
-  "description": "Agent 服务对接自研模型平台（/internal）与自研模型网关（/universal）：管理智能体和租户系统功能的客户端 Key、可用模型、会话粘滞端点与错误解释（多租户隔离设计见 ../opscenter/design-tenant-isolation.html）。",
+  "description": "Agent 服务对接自研模型平台（/internal）与自研模型网关（两种协议各走自己的原生入口）：管理智能体和租户系统功能的客户端 Key、可用模型、会话粘滞端点与错误解释（多租户隔离设计见 ../opscenter/design-tenant-isolation.html）。",
   "component": "模型接入",
   "package": "atlas_agent.providers.llm · services.service_models",
-  "overview": "模型接入回答「这一次模型调用连哪、带哪把客户端 Key、哪些模型能用、带什么请求头」。每个智能体在自研模型平台上有一把客户端 Key（client_type=Agent，client_code=智能体 id），管理员在模型平台分配模型后生效；原生智能体每段开始前、CLI 智能体开会话时，这里调模型平台的 API Key 功能接口取最新客户端 Key、核验本轮用到的主模型与压缩模型都在有效模型里，交出指向自研模型网关（/universal）的端点并附带 X-Session-Id 会话头（让网关按会话做一致性粘滞选路并关联调用记录）。\n\n会话标题、记忆补记、自动模式判断器等租户系统功能按用途绑定本租户的一把 Service 客户端 Key 与模型，没配或暂不可用时优雅降级。模型调用一律走 Anthropic Messages 协议发给自研模型网关，参数裁剪、思考档位改写与跨供应商协议转换全部由模型网关承担。",
+  "overview": "模型接入回答「这一次模型调用连哪、带哪把客户端 Key、哪些模型能用、带什么请求头」。每个智能体在自研模型平台上有一把客户端 Key（client_type=Agent，client_code=智能体 id），管理员在模型平台分配模型后生效；原生智能体每段开始前、CLI 智能体开会话时，这里调模型平台的 API Key 功能接口取最新客户端 Key、核验本轮用到的主模型与压缩模型都在有效模型里，交出指向自研模型网关的端点并附带 X-Session-Id 会话头（让网关按会话做一致性粘滞选路并关联调用记录）。\n\n会话标题、记忆补记、自动审批、完成检查、挑技能这些系统功能，按用途绑定本租户的一把 Service 客户端 Key 与模型，没配或暂不可用时优雅降级。原生智能体按模型标着的协议，直接走网关上那种协议的原生入口，由引擎的适配器写请求；CLI 智能体照旧走 /universal，由网关转换。",
   "elements": [
     {
       "id": "native",
@@ -74,7 +74,7 @@
       "kind": "class",
       "name": "ModelResolver",
       "stereotype": "应用服务",
-      "responsibility": "运行时模型解析入口：按智能体或租户系统用途拉取最新客户端 Key，校验所需模型均已分配且可用，拼装带 X-Session-Id 的自研模型网关端点与模型规格。",
+      "responsibility": "运行时模型解析入口：按智能体或租户系统用途拉取最新客户端 Key，校验所需模型均已分配、可用、标了协议，拼装带 X-Session-Id 的自研模型网关端点与模型规格。",
       "methods": [
         [
           "+",
@@ -162,7 +162,7 @@
       "kind": "class",
       "name": "ServiceModelRepository",
       "stereotype": "仓储",
-      "responsibility": "读写租户表 service_model：记录本租户每种系统功能（会话标题、记忆补记、自动审批判断器）绑定了哪把客户端 Key 和哪个模型，带 60 秒租户级进程内缓存。",
+      "responsibility": "读写租户表 service_model：记录本租户每种系统功能（会话标题、记忆补记、自动审批、完成检查、挑技能）绑定了哪把客户端 Key 和哪个模型，带 60 秒租户级进程内缓存。",
       "methods": [
         [
           "+",
@@ -184,7 +184,7 @@
       "attributes": [
         [
           "+",
-          "purpose: title | memory_backfill | approval_judge"
+          "purpose: title | memory_backfill | approval_judge | completion_check | capability_select"
         ],
         [
           "+",
@@ -192,7 +192,7 @@
         ]
       ],
       "at": [
-        6.7,
+        6.9,
         2.5
       ],
       "source": "db/models.py"
@@ -200,9 +200,9 @@
     {
       "id": "runmodels",
       "kind": "class",
-      "name": "RunModels · ModelEndpoint",
+      "name": "RunModels · GatewayModels",
       "stereotype": "值对象",
-      "responsibility": "交给原生引擎的一轮模型配置：端点指向自研模型网关（model_gateway_url，如 http://atlas-llmgateway:8080/universal）+ 客户端 Key + X-Session-Id 头；统一用 Anthropic 格式发起调用，挂载 ModelSpanObserver 遥测回调。",
+      "responsibility": "交给原生引擎的模型。RunModels 是这一轮的配置：网关地址、客户端 Key、会话头、各模型的规格。GatewayModels 拿它造出引擎的 ModelClient：同一个进程共用一组长连接，挂上遥测。没有标协议、或者标的协议引擎还不支持，就不造，直接说明原因。",
       "attributes": [
         [
           "+",
@@ -217,13 +217,17 @@
         [
           "+",
           "entry(model) · sees_images(model)"
+        ],
+        [
+          "+",
+          "(spec, entry, endpoint) -> Model"
         ]
       ],
       "at": [
         -0.2,
         2.5
       ],
-      "source": "executor/run_models.py · providers/llm/model_platform.py"
+      "source": "executor/run_models.py"
     },
     {
       "id": "key",
@@ -258,22 +262,32 @@
       "kind": "class",
       "name": "PlatformModel",
       "stereotype": "值对象",
-      "responsibility": "模型平台给出的可调用模型规格：模型名、显示名、供应商、最大输入窗口、最大输出与是否支持看图 supports_vision（供计算机使用等工具装配判断）；未填窗口上限时回退读本地 model_catalog 表。",
+      "responsibility": "模型平台给出的可调用模型规格：模型名、显示名、说哪种协议、最大输入窗口、最大输出、看不看得懂图、收不收得下对话中间加的说明和工具。没标协议的在哪里都选不到；未填窗口上限时回退读本地 model_catalog 表。",
       "attributes": [
         [
           "+",
-          "name · display_name · provider"
+          "name · display_name · provider · protocol"
         ],
         [
           "+",
-          "max_input_tokens · max_output_tokens · supports_vision"
+          "max_input_tokens · max_output_tokens"
+        ],
+        [
+          "+",
+          "supports_vision · inline_notes · inline_tools"
         ]
       ],
       "at": [
         -0.2,
         4.35
       ],
-      "source": "providers/llm/model_platform.py"
+      "source": "providers/llm/model_platform.py",
+      "methods": [
+        [
+          "+",
+          "usable -> bool · traits(window) -> ModelTraits"
+        ]
+      ]
     },
     {
       "id": "catalog",
@@ -294,30 +308,12 @@
       "source": "repositories/model_catalog.py"
     },
     {
-      "id": "failure",
-      "kind": "class",
-      "name": "GatewayFailureExplainer",
-      "stereotype": "策略",
-      "responsibility": "模型网关的错误类别（key_invalid、model_forbidden、key_limit、no_route、model_busy）→ 给用户看的说明：Key 换了就重发，模型被移出 Key、到了限额就找管理员，线路都不行就换模型，正忙就稍后再试。认不出来的交给引擎按状态码分类。",
-      "methods": [
-        [
-          "+",
-          "explain(exc) -> EngineError | None"
-        ]
-      ],
-      "at": [
-        -1.9,
-        2.5
-      ],
-      "source": "agent-platform/libs/engine · runtime/failures.py"
-    },
-    {
       "id": "svcmodels",
       "kind": "class",
       "name": "ServiceModelService",
       "stereotype": "应用服务",
       "source": "services/service_models.py",
-      "responsibility": "管理本租户的系统功能（会话标题、记忆补记、自动模式判断器）用哪把 Key 的哪个模型：列出（带现在能不能用、为什么）、设置、清除。设置时要求平台上已有这把 Key 并分配了这个模型，配错当场报；提交后通知各副本。每种用途叫什么、用哪把 Key、没配时怎么降级，只在这里的用途表里登记一份，列出时一起给页面。",
+      "responsibility": "管理本租户的系统功能（会话标题、记忆补记、自动审批、完成检查、挑技能）用哪把 Key 的哪个模型：列出（带现在能不能用、为什么）、设置、清除。设置时要求平台上已有这把 Key 并分配了这个模型，配错当场报；提交后通知各副本。每种用途叫什么、用哪把 Key、没配时怎么降级，只在这里的用途表里登记一份，列出时一起给页面。",
       "methods": [
         [
           "+",
@@ -331,6 +327,23 @@
       "at": [
         6.7,
         0.65
+      ]
+    },
+    {
+      "id": "engine",
+      "kind": "class",
+      "name": "ModelClient",
+      "external": true,
+      "source": "原生运行时 · 问模型领域",
+      "methods": [
+        [
+          "+",
+          "按协议写请求、读回答；归类错误"
+        ]
+      ],
+      "at": [
+        -1.9,
+        2.5
       ]
     }
   ],
@@ -417,12 +430,6 @@
       "multiplicity": "1..*"
     },
     {
-      "from": "runmodels",
-      "to": "failure",
-      "type": "uses",
-      "description": "解释网关拒绝原因"
-    },
-    {
       "from": "resolver",
       "to": "catalog",
       "type": "uses",
@@ -434,6 +441,12 @@
       "to": "platform",
       "type": "uses",
       "description": "设置时核对 Key 和模型"
+    },
+    {
+      "from": "runmodels",
+      "to": "engine",
+      "type": "uses",
+      "description": "造出来交给引擎"
     }
   ],
   "capabilities": [
@@ -441,7 +454,7 @@
       "name": "原生智能体本段模型装配",
       "entry": "ModelResolver.resolve",
       "callers": "原生运行时（每段开始）、会话手动压缩",
-      "description": "从模型平台拉最新客户端 Key 并通过准入检查，注入模型网关 /universal 地址与 X-Session-Id 会话粘滞头"
+      "description": "从模型平台拉最新客户端 Key 并通过准入检查，给出模型网关地址与 X-Session-Id 会话粘滞头；模型没有标协议就不开跑，说明原因"
     },
     {
       "name": "CLI 智能体模型环境变量",
@@ -464,8 +477,8 @@
   ],
   "decisions": [
     {
-      "decision": "统一走自研模型网关 /universal 的 Anthropic Messages 协议，参数适配下沉网关",
-      "reason": "原生引擎与 Claude Code CLI 只维护一套 Anthropic 调用协议，思考档位、温度裁剪和跨 OpenAI / Gemini 协议转换全部由自研模型网关按上游规则完成，Agent 服务不再耦合各家供应商的参数脾气。"
+      "decision": "原生智能体按模型的协议走原生入口，不让网关转换",
+      "reason": "转一遍就会丢东西：带签名的思考、缓存标记、对话中间加的说明，别的协议里没有对应的写法。模型清单里标着每个模型说哪种协议，引擎各配一个适配器；参数裁剪和换线路还是网关的事。CLI 智能体只会说自己那一种，照旧走 /universal。"
     },
     {
       "decision": "每次调用携带 X-Session-Id，由模型网关做无状态会话粘滞",

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dynamic View</title>
+<title>动态图：Agent 平台 - 一个 Run</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -96,7 +96,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：Agent 平台 - 一个 Run",
-  "description": "原生智能体的一轮：从打开会话订阅事件流、发一条消息，到 run.finished 推回控制台。Redis 经事件中继组件访问，图中省略这一跳；上下文装配（指令、记忆、技能）、取消检查、审批挂起未画，挂起见原生运行时和审批的代码图",
+  "description": "原生智能体的一轮：从打开会话订阅事件流、发一条消息，到 run.finished 推回控制台。Redis 经事件中继组件访问，图中省略这一跳；上下文装配（指令、记忆、技能）、取消检查、审批挂起未画，挂起见 dynamic-approval.html，中途插话见 dynamic-interjection.html",
   "boundaries": [
     {
       "id": "platform",
@@ -142,7 +142,7 @@
     {
       "id": "native",
       "kind": "component",
-      "technology": "atlas_engine 内核 / LangGraph",
+      "technology": "atlas_engine（自己的循环）",
       "in": "server",
       "name": "原生运行时"
     },
@@ -296,7 +296,7 @@
     {
       "from": "conv",
       "to": "db",
-      "description": "同一事务写用户消息和 run 行（queued）",
+      "description": "同一事务把用户的话记进账本、写 run 行（queued）",
       "technology": "SQL/TCP"
     },
     {
@@ -334,15 +334,18 @@
       "from": "native",
       "to": "model",
       "description": "带智能体的客户端 Key 流式调用模型",
-      "technology": "Anthropic Messages API / HTTPS",
+      "technology": "按模型的协议 / HTTPS + SSE",
       "details": {
-        "note": "模型客户端由原生运行时按规格和端点建，参数按能力决定传不传；经模型平台（LiteLLM）转发给供应商。"
+        "note": "ModelClient 按模型标着的协议找适配器，走网关上那种协议的原生入口。没接通就重拨，说到一半断了就收回半截、从头再问，合起来最多 3 次；换线路是网关的事。"
       }
     },
     {
       "from": "native",
       "to": "tools",
-      "description": "执行模型请求的工具"
+      "description": "先把回答和单子记进账本，再跑工具",
+      "details": {
+        "note": "挨着的只读单子一起跑，最多 4 张；改东西的一张一张来。每张单子开始前、有结果后各记一次登记，机器没了也知道做到哪了。"
+      }
     },
     {
       "from": "tools",
@@ -383,19 +386,19 @@
     {
       "from": "executor",
       "to": "db",
-      "description": "每个工具轮次一个检查点：消息、事件归档、序号水位",
+      "description": "每次改动写一次库：账本、单子登记、状态、已经发布的事件",
       "technology": "SQL/TCP",
       "details": {
-        "note": "一个事务，带租约围栏（owner 不是自己就写不进去）；接管的实例按库里的这些重建，不依赖上一个进程的内存。"
+        "note": "SegmentJournal：一个事务，第一条写是租约围栏（owner 不是自己就写不进去）。接手的实例照着账本和登记接着做，不依赖上一个进程的内存。"
       }
     },
     {
       "from": "executor",
       "to": "db",
-      "description": "收尾：终态、用量、回答先落库",
+      "description": "收尾：终态、用量先落库；同一次写库里看有没有插话",
       "technology": "SQL/TCP",
       "details": {
-        "note": "前端收到 run.finished 就会去取最终用量，所以先落库、后发布。"
+        "note": "前端收到 run.finished 就会去取最终用量，所以先落库、后发布。正好又有插话，就不结束，记进账本接着跑。会话标题在放开会话以后另外起，不让用户等。"
       }
     },
     {
@@ -434,7 +437,7 @@
     </svg>
 
     <h2>这一轮涉及的表</h2>
-    <p>上面时序图里写着「数据库」的那几步，读写的都是同一个 PostgreSQL 库里的这 9 张表。图里只画关键列，完整的表结构见各组件代码图：智能体管理（<code>agents/code-agents-config</code>）、会话管理（<code>conversation/code-conversation-thread</code>）、Run 执行器（<code>executor/code-executor-segment</code>）、原生运行时（<code>native-runtime/code-native-runtime-turn</code>、<code>-context</code>）、模型接入（<code>code-model-access</code>）。</p>
+    <p>上面时序图里写着「数据库」的那几步，读写的都是同一个 PostgreSQL 库里的这 10 张表。图里只画关键列，完整的表结构见各组件代码图：智能体管理（<code>agents/code-agents-config</code>）、会话管理（<code>conversation/code-conversation-thread</code>）、Run 执行器（<code>executor/code-executor-segment</code>）、原生运行时（<code>native-runtime/code-native-runtime</code>）、模型接入（<code>code-model-access</code>）。</p>
 
     <h3>ER 图</h3>
     <svg width="1240" viewBox="0 0 1240 1090" role="img" aria-label="一个 Run 涉及的表">
@@ -611,20 +614,20 @@
       </g>
       <g>
       <rect class="er-box" x="990" y="40" width="230" height="150" rx="3"/>
-      <rect class="er-head" x="990" y="40" width="230" height="32" rx="3"/>
+      <rect class="er-head-w" x="990" y="40" width="230" height="32" rx="3"/>
       <text class="er-name" x="1000" y="61">thread_context</text>
-      <text class="er-owner" x="1210" y="60">原生运行时</text>
+      <text class="er-owner" x="1210" y="60">会话管理</text>
       <text class="er-key" x="1000" y="91">UK</text>
       <text class="er-col" x="1030" y="91">thread_uuid</text>
       <text class="er-type" x="1210" y="91">UUIDType</text>
-      <text class="er-col null" x="1030" y="113">summary</text>
-      <text class="er-type" x="1210" y="113">Text</text>
-      <text class="er-col null" x="1030" y="135">summary_upto</text>
-      <text class="er-type" x="1210" y="135">UTCDateTime</text>
+      <text class="er-col null" x="1030" y="113">opening</text>
+      <text class="er-type" x="1210" y="113">JSONType</text>
+      <text class="er-col" x="1030" y="135">compacted_to</text>
+      <text class="er-type" x="1210" y="135">Integer</text>
       <text class="er-col" x="1030" y="157">compact_count</text>
       <text class="er-type" x="1210" y="157">Integer</text>
-      <text class="er-col" x="1030" y="179">failure_count</text>
-      <text class="er-type" x="1210" y="179">Integer</text>
+      <text class="er-col null" x="1030" y="179">loaded</text>
+      <text class="er-type" x="1210" y="179">JSONType</text>
       </g>
       <g>
       <rect class="er-box" x="350" y="350" width="260" height="194" rx="3"/>
@@ -640,14 +643,14 @@
       <text class="er-key" x="360" y="445">FK</text>
       <text class="er-col null" x="390" y="445">run_uuid</text>
       <text class="er-type" x="600" y="445">UUIDType</text>
-      <text class="er-col" x="390" y="467">role</text>
-      <text class="er-type" x="600" y="467">String(16)</text>
+      <text class="er-col" x="390" y="467">seq</text>
+      <text class="er-type" x="600" y="467">Integer</text>
       <text class="er-col" x="390" y="489">kind</text>
       <text class="er-type" x="600" y="489">String(16)</text>
       <text class="er-col" x="390" y="511">content</text>
       <text class="er-type" x="600" y="511">JSONType</text>
-      <text class="er-col" x="390" y="533">created_at</text>
-      <text class="er-type" x="600" y="533">UTCDateTime</text>
+      <text class="er-col null" x="390" y="533">protocol</text>
+      <text class="er-type" x="600" y="533">String(32)</text>
       </g>
       <g>
       <rect class="er-box" x="690" y="350" width="260" height="238" rx="3"/>
@@ -710,7 +713,7 @@
       <rect class="er-box" x="990" y="690" width="230" height="128" rx="3"/>
       <rect class="er-head-w" x="990" y="690" width="230" height="32" rx="3"/>
       <text class="er-name" x="1000" y="711">run_state</text>
-      <text class="er-owner" x="1210" y="710">原生运行时</text>
+      <text class="er-owner" x="1210" y="710">Run 执行器</text>
       <text class="er-key" x="1000" y="741">FK</text>
       <text class="er-col" x="1030" y="741">run_uuid</text>
       <text class="er-type" x="1210" y="741">UUIDType</text>
@@ -720,6 +723,41 @@
       <text class="er-type" x="1210" y="785">JSONType</text>
       <text class="er-foot" x="1030" y="807">(run_uuid, key) 唯一</text>
       </g>
+      <g>
+      <rect class="er-box" x="990" y="330" width="230" height="260" rx="3"/>
+      <rect class="er-head-w" x="990" y="330" width="230" height="32" rx="3"/>
+      <text class="er-name" x="1000" y="351">tool_call</text>
+      <text class="er-owner" x="1210" y="350">Run 执行器</text>
+      <text class="er-key" x="1000" y="381">FK</text>
+      <text class="er-col" x="1030" y="381">run_uuid</text>
+      <text class="er-type" x="1210" y="381">UUIDType</text>
+      <text class="er-col" x="1030" y="403">call_id</text>
+      <text class="er-type" x="1210" y="403">String(128)</text>
+      <text class="er-col" x="1030" y="425">position</text>
+      <text class="er-type" x="1210" y="425">Integer</text>
+      <text class="er-col" x="1030" y="447">tool</text>
+      <text class="er-type" x="1210" y="447">String(128)</text>
+      <text class="er-col" x="1030" y="469">args</text>
+      <text class="er-type" x="1210" y="469">JSONType</text>
+      <text class="er-col" x="1030" y="491">changes</text>
+      <text class="er-type" x="1210" y="491">Boolean</text>
+      <text class="er-col" x="1030" y="513">status</text>
+      <text class="er-type" x="1210" y="513">String(16)</text>
+      <text class="er-col null" x="1030" y="535">mark</text>
+      <text class="er-type" x="1210" y="535">JSONType</text>
+      <text class="er-col null" x="1030" y="557">result</text>
+      <text class="er-type" x="1210" y="557">JSONType</text>
+      <text class="er-foot" x="1030" y="579">(run_uuid, call_id) 唯一</text>
+      </g>
+      <path class="er-ln" d="M1105 590 L1105 640 L780 640 L780 690"/>
+      <line class="er-ln" x1="1105" y1="606" x2="1113" y2="590"/>
+      <line class="er-ln" x1="1105" y1="606" x2="1097" y2="590"/>
+      <line class="er-ln" x1="1105" y1="606" x2="1105" y2="590"/>
+      <circle class="er-ring" cx="1105" cy="614" r="5"/>
+      <line class="er-ln" x1="773" y1="682" x2="787" y2="682"/>
+      <line class="er-ln" x1="773" y1="676" x2="787" y2="676"/>
+      <rect x="900" y="630" width="66" height="20" fill="#fff"/>
+      <text class="er-lab" x="933" y="644">run_uuid</text>
       <line class="er-ln" x1="20" y1="1012" x2="80" y2="1012"/>
       <line class="er-ln" x1="72" y1="1019" x2="72" y2="1005"/>
       <line class="er-ln" x1="66" y1="1019" x2="66" y2="1005"/>
@@ -752,25 +790,26 @@
         <tr><td><code>agent</code></td><td>智能体；<code>current_version_uuid</code> 指向当前版本</td><td><b>5</b> 读：取当前版本；按 <code>auth_subject</code> 定这一轮按谁的权限判，结果记进 <code>run.auth_uid</code></td></tr>
         <tr><td><code>agent_version</code></td><td>配置版本，只追加；<code>spec</code> 是配置快照</td><td><b>5</b> 读当前版本的 <code>spec</code> 定审批模式，版本号记进 <code>run.agent_version_uuid</code>。<b>10</b> 按 run 记下的版本读 <code>spec</code>，不重新取当前版本：排队期间改了配置也不影响这一轮</td></tr>
         <tr><td><code>model_catalog</code></td><td>每个模型实测的能力和兜底的规格，按模型名查</td><td><b>11</b> 读 <code>spec</code> 里主模型、压缩模型的能力，决定参数传不传；窗口和最大输出以模型平台登记的为准，没登记才用这里的。表里没有的模型按什么都不支持处理</td></tr>
-        <tr><td><code>thread</code></td><td>会话；子智能体的会话也在这张表。事件流归根会话（<code>root_thread_uuid</code>，为空就是自己）</td><td><b>1</b> 确认会话存在。<b>5</b> 读所属智能体和会话记住的 <code>approval_mode</code>。<b>7</b> 请求带了审批模式就写回 <code>approval_mode</code>，作用于之后的消息。<b>18</b> 写生成的标题（用户改过名的不覆盖），刷新 <code>message_count</code>、<code>updated_at</code></td></tr>
-        <tr><td><code>thread_context</code></td><td>会话的摘要和覆盖边界，一个会话最多一行；没压缩过就没有</td><td><b>10</b> 读：覆盖边界之前的消息用摘要代替，不再读原文。这一轮只读，压缩时才写（图里没画）</td></tr>
-        <tr><td><code>message</code></td><td>消息，只追加；<code>content</code> 是原始的 content blocks</td><td><b>7</b> 插入用户消息（user / chat）。<b>10</b> 按 <code>created_at</code> 读摘要边界之后的历史，最后一条 chat 的用户消息就是这一轮的输入。<b>17</b> 插入这一个工具轮次的模型回复（带 tool_use）和工具结果（user / tool_result）。<b>18</b> 插入剩下的，即最终回答</td></tr>
+        <tr><td><code>thread</code></td><td>会话；子智能体的会话也在这张表。事件流归根会话（<code>root_thread_uuid</code>，为空就是自己）</td><td><b>1</b> 确认会话存在。<b>5</b> 读所属智能体和会话记住的 <code>approval_mode</code>。<b>7</b> 请求带了审批模式就写回 <code>approval_mode</code>，作用于之后的消息。<b>18</b> 刷新 <code>message_count</code>、<code>updated_at</code></td></tr>
+        <tr><td><code>thread_context</code></td><td>这个会话发给模型的开头（系统提示词和工具清单），还有压缩到了第几条。一个会话最多一行</td><td><b>10</b> 读：有存下来的开头就原样用。<b>17</b> 会话第一次开跑时，把算好的开头存下来；压缩过就写新的开头和边界（图里没画压缩）</td></tr>
+        <tr><td><code>message</code></td><td>账本，只追加，按 <code>seq</code> 排。<code>kind</code> 分五种：用户的话、模型的回答、工具的结果、平台说明、改写；<code>content</code> 是内容块。图片只存放在哪个文件</td><td><b>7</b> 记一条用户的话。<b>10</b> 按 <code>seq</code> 读压缩边界之后的。<b>13</b>、<b>17</b> 模型说完就记一条回答，单子在里面；这一批单子都有结果了，记一条工具的结果。<b>18</b> 最后的回答和终态在同一次写库里</td></tr>
+        <tr><td><code>tool_call</code></td><td>单子登记：模型开的每张单子一行，记着开始了没有、结果是什么</td><td><b>17</b> 和回答同一次写库建行；改东西的单子动手之前先记「开始了」，做完一张记一张结果。机器没了，接手的实例照着它一张张判断。这一批的结果进了账本，就删掉这几行</td></tr>
         <tr><td><code>run</code></td><td>一轮的执行记录：状态、租约、序号水位、用量。行由会话管理建，之后只由执行器改</td><td><b>5</b> 查会话里有没有 queued / running / suspended 的 run，有就 409。<b>7</b> 插入 queued 行，带版本、<code>auth_uid</code>、审批模式。<b>9</b> 抢锁：<code>status</code> = running，写 <code>owner</code>、<code>lease_until</code>，之后每 1/3 个租约续一次。<b>17</b> 租约围栏（<code>owner</code> 不是自己就整个回滚），推进 <code>last_seq</code>。<b>18</b> 终态、用量（<code>step_count</code> 和各类 tokens）、<code>finished_at</code>，清掉租约</td></tr>
         <tr><td><code>run_event</code></td><td>事件归档。Redis 是实时通道，这里是历史；按（根会话, <code>thread_seq</code>）唯一</td><td><b>1</b> 读 <code>thread_seq</code> &gt; 游标的归档段。<b>10</b> 读这条会话流归档到的最大 <code>thread_seq</code>，作为 Redis 序号键丢失时的水位（见下面事件中继原理的图 2）。<b>17</b> 归档这一批事件（<code>message.delta</code> 除外）。<b>18</b> 归档剩下的，包括 <code>run.finished</code></td></tr>
-        <tr><td><code>run_state</code></td><td>跨段的图 state（如 todos），一个 run 的一个字段一行</td><td><b>10</b> 读回上一段写下的字段，新 run 没有行。<b>17</b>、<b>18</b> 写回这一段变了的字段，和写下它的那条工具结果同一个事务</td></tr>
+        <tr><td><code>run_state</code></td><td>跨段的状态：待办、用掉的步数和用量、读过的文件是哪一版。一个 run 的一个字段一行</td><td><b>10</b> 读回上一段写下的，新 run 没有行。<b>17</b> 写变了的字段，和写下它的那条结果在同一次写库里</td></tr>
       </tbody>
     </table>
 
-    <p style="margin-top: 16px"><b>写库是三个事务。</b>每个事务里的表要么一起写进去，要么都不写：</p>
+    <p style="margin-top: 16px"><b>一次写库是一个事务。</b>里面的表要么一起写进去，要么都不写：</p>
     <ul style="margin: 8px 0 0; padding-left: 20px; font-size: 14px; line-height: 1.7">
-      <li><b>7</b> 提交一轮：<code>message</code>（用户消息）、<code>run</code>（queued 行）、<code>thread</code>（审批模式）。失败就释放第 6 步占的会话锁。</li>
-      <li><b>17</b> 检查点：<code>run</code>（围栏、<code>last_seq</code>）、<code>message</code>、<code>run_state</code>、<code>run_event</code>。第一条写是围栏，接管的实例和假死复活的旧实例不会双写。</li>
-      <li><b>18</b> 收尾：<code>message</code>、<code>run_state</code>、<code>thread</code>（标题、计数）、<code>run</code>（终态、用量，带围栏）、<code>run_event</code>。提交之后才发布 <code>run.finished</code>（第 19 步），所以前端收到它再来取用量，读到的一定是终态。</li>
+      <li><b>7</b> 提交一轮：<code>message</code>（用户的话）、<code>run</code>（queued 行）、<code>thread</code>（审批模式）。失败就释放第 6 步占的会话锁。</li>
+      <li><b>17</b> 每次改动：<code>run</code>（围栏、<code>last_seq</code>）、<code>message</code>、<code>tool_call</code>、<code>run_state</code>、<code>thread_context</code>、<code>run_event</code> 里这次要写的那几张。第一条写是围栏，接手的实例和假死复活的旧实例不会双写。</li>
+      <li><b>18</b> 收尾：<code>message</code>（最后的回答）、<code>thread</code>（计数）、<code>run</code>（终态、用量，带围栏）、<code>run_event</code>。提交之后才发布 <code>run.finished</code>（第 19 步），所以前端收到它再来取用量，读到的一定是终态。标题在这以后另外写，不占着会话。</li>
     </ul>
-    <p style="margin-top: 8px">没画的表：<code>approval</code> 在审批挂起时才有行（这张图没画挂起），第 18 步收尾时会把这个 run 还没决定的审批作废；<code>cli_session</code> 只有 CLI 智能体用；<code>instruction</code>（持久指令）在上下文装配时读，这张图没画装配。<code>thread.root_thread_uuid</code>、<code>run.parent_run_uuid</code> 这类自引用只在子智能体时用到，不画连线。</p>
+    <p style="margin-top: 8px">没画的表：<code>approval</code> 在审批挂起时才有行（这张图没画挂起），第 18 步收尾时会把这个 run 还没决定的审批作废；<code>pending_input</code> 在用户中途插话时才有行（见 <code>dynamic-interjection</code>）；<code>cli_session</code> 只有 CLI 智能体用；<code>instruction</code>（持久指令）在上下文装配时读，这张图没画装配。<code>thread.root_thread_uuid</code>、<code>run.parent_run_uuid</code> 这类自引用只在子智能体时用到，不画连线。</p>
 
     <h2>事件中继原理</h2>
-    <p>一句话：写的一方给每个事件盖上<b>会话序号</b>（<code>thread_seq</code>），写进根会话的那<b>一条</b> Redis 流；看的一方连在任何实例上，先读数据库里的归档段，再接上 Redis 段，两段只认 <code>thread_seq</code> 这一个游标；断线后带着最后的 <code>thread_seq</code> 重连。所以「在哪个实例上跑」和「在哪个实例上看」无关。Redis 里只放丢了也能恢复的东西。上面时序图里「订阅会话流」「事件盖序号后发布」「检查点」「收尾先落库再发布」这几步，靠的就是这些机制。下面五张图的场景比时序图多一个并行委派的子 run，用来说明多个生产者：会话 <code>T</code>，父 run <code>R</code> 跑在实例 A，子 run <code>S1</code> 跑在实例 C，用户的浏览器连在实例 B。</p>
+    <p>一句话：写的一方给每个事件盖上<b>会话序号</b>（<code>thread_seq</code>），写进根会话的那<b>一条</b> Redis 流；看的一方连在任何实例上，先读数据库里的归档段，再接上 Redis 段，两段只认 <code>thread_seq</code> 这一个游标；断线后带着最后的 <code>thread_seq</code> 重连。所以「在哪个实例上跑」和「在哪个实例上看」无关。Redis 里只放丢了也能恢复的东西。上面时序图里「订阅会话流」「事件盖序号后发布」「每次改动写一次库」「收尾先落库再发布」这几步，靠的就是这些机制。下面五张图的场景比时序图多一个并行委派的子 run，用来说明多个生产者：会话 <code>T</code>，父 run <code>R</code> 跑在实例 A，子 run <code>S1</code> 跑在实例 C，用户的浏览器连在实例 B。</p>
 
     <h3>图 1　写在哪、读在哪都无关：一个根会话一条流</h3>
     <svg width="1240" viewBox="0 0 1240 400" role="img" aria-label="跨实例的写入与读取">
@@ -802,7 +841,7 @@
 
       <rect class="bnd" x="300" y="292" width="480" height="92" rx="6"/>
       <text class="t-head" x="316" y="316">Postgres · run_event 归档</text>
-      <text class="t-lab" x="316" y="342">检查点、段收尾时批量落库，主键（根会话, thread_seq）</text>
+      <text class="t-lab" x="316" y="342">每次改动写库时一起落库，主键（根会话, thread_seq）</text>
       <text class="t-lab" x="316" y="364">delta（打字效果）不归档：回放时正文看 message.completed</text>
 
       <rect class="node" x="850" y="146" width="200" height="64" rx="4"/>
@@ -834,7 +873,7 @@
     <ol>
       <li><span class="n">1</span>盖号：每发一个事件，先在 <code>thread:seq:{T}</code> 上取下一个会话序号。R 和 S1 在不同实例上同时写，号只能在 Redis 里统一分（图 2）。</li>
       <li><span class="n">2</span>发布：带着会话序号 XADD 进根会话的那一条流。不管是哪个实例、哪个 run（包括子孙 run 的过程和审批弹窗），同一个会话的事件都在这一条里，不用把子 run 的事件「冒泡」转发到父流。</li>
-      <li><span class="n">3</span>归档：执行器在每个检查点、每段收尾时把这一批事件按 <code>thread_seq</code> 落进 run_event。所以归档总比 Redis 晚一截（图 4、图 5）。</li>
+      <li><span class="n">3</span>归档：执行器每次改动写库时，把这之前发布的事件按 <code>thread_seq</code> 落进 run_event。所以归档总比 Redis 晚一截（图 4、图 5）。</li>
       <li><span class="n">4</span>读归档段：用户的事件流连在哪个实例都行。会话管理先读 run_event 里游标之后的事件，读完立刻还掉数据库连接。</li>
       <li><span class="n">5</span>读 Redis 段：再从这条流按 <code>thread_seq</code> 接着读，读完已有的就阻塞等新的（图 3）。</li>
       <li><span class="n">6</span>推给浏览器：SSE 帧的 <code>id</code> 就是 <code>thread_seq</code>。断线后浏览器自动带 <code>Last-Event-ID</code> 重连，连到哪个实例，都从这个号之后接着读。</li>
@@ -976,7 +1015,7 @@ data: {"seq": 15, "thread_seq": 42, "run_id": "…R…", "ts": "2026-11-05T10:21
       <li><span class="n">1</span>归档段：读 run_event 里 <code>thread_seq &gt; 游标</code> 的事件，一次读完，随后立刻还掉数据库连接，之后几个小时只占一个 Redis 连接。游标推进到读到的最大号。首连（没有 <code>Last-Event-ID</code>）只回放最近 500 条，免得打开老会话时灌进几万个事件；重连补的是断线那段缺口，不截断。</li>
       <li><span class="n">2</span>Redis 段：从流头 XRANGE 读完已有的，再 XREAD 阻塞等新的，全按 <code>thread_seq</code> 过滤，不认 Redis 的条目 id。和归档重叠的部分自然被跳过；归档读完到开始读 Redis 之间新发布的事件也不会丢，因为 XRANGE 是从流头读起的。</li>
     </ol>
-    <p>两段缺一不可：Redis 只留最近约 1 万条，老游标（老标签页、长时间断线）之前的事件只在归档里；归档又比 Redis 晚一个检查点，最新的那一截只在 Redis 里。流不因 <code>run.finished</code> 结束，一轮完了还有下一轮，中间还夹着挂起等待。只有两种情况会结束：客户端断开；本实例停机，这时在下一帧后发 <code>retry: 1000</code> 结束，浏览器一秒后带游标重连到别的实例。</p>
+    <p>两段缺一不可：Redis 只留最近约 1 万条，老游标（老标签页、长时间断线）之前的事件只在归档里；归档又比 Redis 晚一次写库，最新的那一截只在 Redis 里。流不因 <code>run.finished</code> 结束，一轮完了还有下一轮，中间还夹着挂起等待。只有两种情况会结束：客户端断开；本实例停机，这时在下一帧后发 <code>retry: 1000</code> 结束，浏览器一秒后带游标重连到别的实例。</p>
 
     <h3>图 4　收尾事件：先盖号，再落库，最后发布</h3>
     <svg width="1240" viewBox="0 0 1240 450" role="img" aria-label="收尾事件的顺序">
@@ -1000,7 +1039,7 @@ data: {"seq": 15, "thread_seq": 42, "run_id": "…R…", "ts": "2026-11-05T10:21
       <path class="e" d="M150 110 H468" marker-end="url(#pr-a)"/>
       <text x="190" y="100">普通事件：取号 + XADD，马上可见</text>
       <path class="e" d="M150 160 H788" marker-end="url(#pr-a)"/>
-      <text x="190" y="150">检查点：消息 + 这批事件归档（一个事务）</text>
+      <text x="190" y="150">写库：账本 + 这批事件归档（一个事务）</text>
       <path class="e-hot" d="M150 210 H468" marker-end="url(#pr-h)"/>
       <text class="hot" x="190" y="200">run.finished：只取号 45，先不发</text>
       <path class="e-hot" d="M150 260 H788" marker-end="url(#pr-h)"/>
@@ -1022,7 +1061,7 @@ data: {"seq": 15, "thread_seq": 42, "run_id": "…R…", "ts": "2026-11-05T10:21
     </svg>
     <ol>
       <li><span class="n">1</span>普通事件盖号后立刻发布，前端马上能看到。</li>
-      <li><span class="n">2</span>归档跟着检查点走（模型说完一轮、或一批工具结果收齐），和那批消息在同一个事务里。</li>
+      <li><span class="n">2</span>归档跟着每次改动走（模型说完一步、一张单子有了结果、这一批收齐），和那次改动在同一个事务里。</li>
       <li><span class="n">3</span>收尾事件（终态、挂起）先只盖号：归档按 <code>thread_seq</code> 落库（它是主键的一半），这个号必须在落库事务之前定下来。</li>
       <li><span class="n">4</span>收尾事务一起写：剩下的消息、run 的终态和用量、事件归档（包括这条收尾事件）。</li>
       <li><span class="n">5</span>落库之后才发布。</li>
@@ -1033,7 +1072,7 @@ data: {"seq": 15, "thread_seq": 42, "run_id": "…R…", "ts": "2026-11-05T10:21
     <h3>图 5　接管：发布了、还没归档的那一截从 Redis 找回来</h3>
     <svg width="1240" viewBox="0 0 1240 290" role="img" aria-label="接管时补扫">
       <path class="brace-a" d="M140 60 V54 H364 V60"/>
-      <text class="t-lab mid" x="252" y="46">已归档：检查点记下 last_seq = 30</text>
+      <text class="t-lab mid" x="252" y="46">已归档：上一次写库记下 last_seq = 30</text>
       <path class="brace-b" d="M364 60 V54 H588 V60"/>
       <text class="t-hot mid" x="476" y="46">已发布到 Redis、用户已看到，还没归档</text>
       <text class="t-lab b" x="20" y="93">run R 的事件</text>
@@ -1045,7 +1084,7 @@ data: {"seq": 15, "thread_seq": 42, "run_id": "…R…", "ts": "2026-11-05T10:21
       <rect class="band-b" x="420" y="70" width="56" height="36"/><text class="mid" x="448" y="93">32</text>
       <rect class="band-b" x="476" y="70" width="56" height="36"/><text class="mid" x="504" y="93">33</text>
       <rect class="band-b" x="532" y="70" width="56" height="36"/><text class="mid" x="560" y="93">34</text>
-      <text class="t-hot b" x="604" y="94" style="font-size:15px">✗ 实例 A 在这里被杀（下一个检查点之前）</text>
+      <text class="t-hot b" x="604" y="94" style="font-size:15px">✗ 实例 A 在这里被杀（下一次写库之前）</text>
 
       <path class="e-link" d="M476 106 V178" marker-end="url(#pr-h)"/>
       <text class="t-hot" x="486" y="146">从流里找回</text>
@@ -1065,7 +1104,7 @@ data: {"seq": 15, "thread_seq": 42, "run_id": "…R…", "ts": "2026-11-05T10:21
       <rect class="node" x="970" y="180" width="250" height="60" rx="4"/>
       <text class="t-name" x="1095" y="205">从 35 接着数</text>
       <text class="t-sub" x="1095" y="225">发 run.resumed，序号不重</text>
-      <text class="t-lab" x="20" y="272">以上和接管的检查点在同一个事务里做；第一条写是租约围栏：租约已不在本实例，就整个回滚</text>
+      <text class="t-lab" x="20" y="272">以上在接手的第一次写库里做；第一条写是租约围栏：租约已不在本实例，就整个回滚</text>
     </svg>
     <p>整条流扫一遍有 MAXLEN 封顶，而且只在接管时发生，不在热路径上。不补的话，这一截事件用户实时看到过，刷新后却从历史里消失（后面的事件归档了，游标越过了它们）；run 内序号也会从 31 重新数，和已经发出的 31…34 撞号。</p>
 

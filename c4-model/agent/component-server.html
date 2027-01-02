@@ -222,18 +222,18 @@
         3.2
       ],
       "name": "Run 执行器",
-      "description": "派发 Run：在接请求的实例上抢锁（租约）开跑；续租约、写检查点；挂起的 run 等到了就放回排队、就地抢锁；满了、发版、崩溃这类异常由每个实例都跑的兜底任务从库里拉；接管时收拾现场；按智能体类型交给对应的运行时。"
+      "description": "派发 Run：在接请求的实例上抢锁（租约）开跑；续租约、每次改动写一次库；挂起的 run 等到了就放回排队、就地抢锁；满了、发版、崩溃这类异常由每个实例都跑的兜底任务从库里拉；接管时收拾现场；按智能体类型交给对应的运行时。"
     },
     {
       "id": "native",
       "kind": "component",
-      "technology": "atlas_engine 内核 / LangGraph",
+      "technology": "atlas_engine（自己的循环）",
       "at": [
         1.2,
         4.7
       ],
       "name": "原生运行时",
-      "description": "在进程内跑原生智能体的一段：按槽位叠中间件、调用模型和工具、管理上下文；要等外部的事（审批、提问、子智能体）就挂起本段。"
+      "description": "在进程内跑原生智能体的一段：一步步调用模型和工具、过关卡、管理上下文；要等外部的事（审批、提问、子智能体）就挂起本段。"
     },
     {
       "id": "acp",
@@ -618,7 +618,7 @@
     {
       "from": "native",
       "to": "conversation",
-      "description": "起子 run、生成标题"
+      "description": "起子 run"
     },
     {
       "from": "approval",
@@ -644,7 +644,7 @@
       "from": "native",
       "to": "model",
       "description": "调用大模型",
-      "technology": "Anthropic Messages API"
+      "technology": "按模型的协议"
     },
     {
       "from": "api",

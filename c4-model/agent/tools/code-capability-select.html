@@ -38,21 +38,21 @@
     {
       "id": "mw",
       "kind": "class",
-      "name": "CapabilityMiddleware",
+      "name": "CapabilityGate",
       "external": true,
-      "source": "运行引擎 · kernel/middleware/capability.py",
+      "source": "运行引擎 · kernel/gates/capability.py",
       "methods": [
         [
           "+",
-          "tools：tool_search(need)"
+          "admit：tool_search(need) 由它代答"
         ],
         [
           "+",
-          "awrap_model_call：藏起没加载的工具，附上目录"
+          "admit：没加载就被调用的，先加载，这一次不执行"
         ],
         [
           "+",
-          "awrap_tool_call：没加载就被调用的，先加载"
+          "工具清单：没加载的藏起来，目录写在开头里"
         ]
       ],
       "at": [
@@ -485,14 +485,14 @@
     {
       "name": "没加载就被调用",
       "entry": "SegmentPool.claim(tool)",
-      "callers": "CapabilityMiddleware",
+      "callers": "CapabilityGate",
       "description": "先加载，请模型按完整的参数说明重新调用；这一次不执行"
     }
   ],
   "decisions": [
     {
       "decision": "候选工具在装配时全部登记，没加载的只是对模型隐藏",
-      "reason": "LangGraph 的工具节点建图时就定了。登记只用缓存里的定义，不连对方系统；中途加载因此只是「不再隐藏」，不用重建图、不打断正在跑的一轮。"
+      "reason": "登记只用缓存里的定义，不连对方系统；中途加载因此只是「不再隐藏」，不打断正在跑的一轮。发给模型的开头不动，新工具的完整用法加在账本末尾。"
     },
     {
       "decision": "隐藏的检查排在审批前面",

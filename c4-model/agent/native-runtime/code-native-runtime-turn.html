@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：Agent 平台 - Agent 服务 - 原生运行时 - 一轮的编排</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -29,22 +29,23 @@
 -->
 <script type="application/json" id="c4-model">
 {
-  "title": "代码图：Agent 平台 - Agent 服务 - 原生运行时 - 一轮的编排",
-  "description": "原生智能体怎么跑一段：装配、按槽位叠中间件、建图、驱动产出事件。",
   "component": "原生运行时",
+  "title": "代码图：Agent 平台 - Agent 服务 - 原生运行时 - 一轮的编排",
   "package": "原生运行时 · 一轮的编排",
-  "overview": "一轮的编排回答「原生智能体怎么跑一段」。Run 执行器把一段要跑的东西（Segment）交进来；这里先解析模型，再解析这一轮能用的知识集，然后问三个领域要本段的能力：工具面、挂起与人机协作、上下文管理。各领域交出工具、带槽位的中间件和提示词段，由 MiddlewareStack 按槽位排好顺序，GraphBuilder 建出图，TurnDriver 驱动它并产出 TraceEvent 流。\n\n它不管 Run 怎么派发、续租、接管、落检查点（Run 执行器管），也不管每种能力内部怎么做（各领域管）；它只保证顺序：模型先于一切，中间件顺序只在一处定，段末带出挂起现场和跨段 state。",
+  "description": "原生智能体怎么跑一段：装配、循环、问模型、排单子、收尾。",
+  "overview": "一段从 Segment 开始：会话的账本、上一批还没收齐的单子、在等的东西、带过来的状态。CapabilityAssembly 并行准备模型、工具、记忆、审批，交给 TurnBuilder 装成一个 TurnLoop。\n\n循环只有一条主线。有没收齐的单子，先把它们做完；没有就问模型。模型答了，先记账再动手。单子交给 CallScheduler 排：挨着的只读单子一起跑，改东西的一张一张来。一批都有结果了，按开单顺序记进账本，再问下一步。有单子要等人，这一段就结束，以后从登记接着做。\n\n模型说完、没有再开单子时，FinishCheck 再查一遍：有没有插话、待办做完没有、对不对得上作者写的标准。\n\n会变的东西都在 Turn 里：账本、单子登记、等待登记、带着走的状态。只有循环能改它，改了就经 Journal 一次写进去。",
   "elements": [
     {
       "id": "native",
       "kind": "class",
       "name": "NativeRuntime",
       "stereotype": "应用服务",
-      "responsibility": "原生运行时的入口，实现 Run 执行器的 AgentRuntime：跑一段。顺序固定：先解析模型（不可用就本段不开始），再解析这一轮能用的知识集，然后按领域装配、按槽位叠中间件建图、驱动产出事件；段结束时带出 waiting_on 和跨段 state，并关掉段内资源（MCP 会话）。装配失败也产出 run.started → run.failed，不让事件流空着。",
+      "source": "atlas_agent/executor/runtime.py",
+      "responsibility": "AgentRuntime 的原生实现：装配一段，交给 TurnDriver 跑。装配失败时发一个说明原因的失败事件。",
       "methods": [
         [
           "+",
-          "run_turn(segment, *, run_id, relay) -> AsyncIterator[TraceEvent]"
+          "run_turn(segment, *, run_id, relay, journal)"
         ]
       ],
       "at": [
@@ -57,35 +58,20 @@
       "kind": "class",
       "name": "Segment",
       "stereotype": "值对象",
-      "responsibility": "一段要跑什么，由 Run 执行器从库里还原：智能体配置快照、本轮输入、历史、是否续跑、接着哪个序号，以及挂起现场（waiting_on、decisions）、审批模式和跨段 state。一个对象交到底，取代 runner 的十几个平铺参数。",
+      "source": "atlas_agent/executor/segment_data.py",
+      "responsibility": "一段的输入：账本、没收齐的单子、等待和决定、带着走的状态、会话的开头。",
       "attributes": [
         [
           "+",
-          "spec: AgentSpec（版本快照）"
+          "entries · calls · opening"
         ],
         [
           "+",
-          "input · history · resume"
-        ],
-        [
-          "+",
-          "start_seq · prior_tokens · depth"
-        ],
-        [
-          "+",
-          "waiting_on · decisions · approval_mode"
-        ],
-        [
-          "+",
-          "published（接管 CLI 智能体时：这一段已经发布的事件）"
-        ],
-        [
-          "+",
-          "carried: dict（跨段 state，如 todos）"
+          "waiting_on · decisions · run_state"
         ]
       ],
       "at": [
-        -0.5,
+        -0.55,
         0.75
       ]
     },
@@ -94,23 +80,12 @@
       "kind": "class",
       "name": "CapabilityAssembly",
       "stereotype": "应用服务",
-      "responsibility": "只编排、不实现：按固定顺序问三个领域要本段的东西——工具面给工具、中间件和提示词提示，挂起与人机协作给挂起、提问、审批、子智能体，上下文管理给系统提示词分层和上下文流水线——合成 Capabilities。新增一种能力只改对应领域，不改这里。",
+      "source": "atlas_agent/executor/assembly.py",
+      "responsibility": "并行问各组件要这一段的东西。可有可无的取不到就少一样，照常开跑，并告诉用户。",
       "methods": [
         [
           "+",
-          "with_models(segment) -> Segment"
-        ],
-        [
-          "+",
-          "with_platform_services(segment, *, redis, notices) -> Segment"
-        ],
-        [
-          "+",
-          "with_knowledge(segment, *, run_id, notices) -> Segment"
-        ],
-        [
-          "+",
-          "capabilities(segment, *, run_id, redis, relay, notices, closers) -> tuple[Capabilities, Titler | None]"
+          "capabilities(segment, …) -> Assembled"
         ]
       ],
       "at": [
@@ -123,178 +98,214 @@
       "kind": "class",
       "name": "Capabilities",
       "stereotype": "值对象",
-      "responsibility": "一段的全部能力：模型、各领域交来的贡献（工具、带槽位的中间件、提示词段）、标题生成器和段末要关的资源。",
+      "source": "runtime/assemble.py",
+      "responsibility": "装一段要用的东西：模型、工具、文件系统、沙箱、审批、派活、上下文的上限、提示词各层的内容。",
       "attributes": [
         [
           "+",
-          "model: BaseChatModel"
+          "model · tools · filesystem · sandbox"
         ],
         [
           "+",
-          "contributions: list[Contribution]"
-        ],
-        [
-          "+",
-          "titler: Titler | None"
-        ],
-        [
-          "+",
-          "closers: list[Callable]"
+          "approvals · judge · spawner · context"
         ]
       ],
       "at": [
         3.95,
-        2.65
+        2.5
       ]
     },
     {
       "id": "builder",
       "kind": "class",
-      "name": "GraphBuilder",
+      "name": "TurnBuilder",
       "stereotype": "工厂",
-      "responsibility": "spec + Capabilities → 图。纯函数，不碰数据库、Redis 和配置，测试塞假模型和假能力就能装出真实的图。中间件的顺序交给 MiddlewareStack，自己不排；能力缺省就不注册对应工具，配了却没注入（如配了子智能体却没有 spawner）直接报错。",
+      "source": "runtime/assemble.py",
+      "responsibility": "把 Capabilities 装成一个 TurnLoop：收齐工具、按顺序排好关卡、算好开头。",
       "methods": [
         [
           "+",
-          "build(spec, capabilities) -> CompiledGraph"
-        ],
-        [
-          "+",
-          "wire(spec, capabilities, *, context, judge)（上下文流水线、判断器已造好时）"
-        ],
-        [
-          "+",
-          "compile(model, …)（只做机械的事，缓存在最内层）"
+          "build(spec, caps, start, journal) -> TurnLoop"
         ]
       ],
       "at": [
         1.45,
-        2.65
-      ]
-    },
-    {
-      "id": "stack",
-      "kind": "class",
-      "name": "MiddlewareStack",
-      "stereotype": "策略",
-      "responsibility": "中间件顺序的唯一来源。各领域交中间件时带上槽位，这里按槽位从外到内排好；同一槽位内彼此无序。提示词缓存永远在最内层：改系统提示词的中间件排在它外面，缓存前缀才不会每轮失效。",
-      "attributes": [
-        [
-          "",
-          "① 挂起（含补悬空调用）"
-        ],
-        [
-          "",
-          "② 提问　③ 审批"
-        ],
-        [
-          "",
-          "④ 上下文管理（含结果外置）"
-        ],
-        [
-          "",
-          "⑤ 工具　⑥ 限额与熔断"
-        ],
-        [
-          "",
-          "⑦ 子智能体　⑧ 提示词缓存"
-        ]
-      ],
-      "methods": [
-        [
-          "+",
-          "ordered() -> list[Any]"
-        ]
-      ],
-      "at": [
-        1.45,
-        4.55
+        2.5
       ]
     },
     {
       "id": "driver",
       "kind": "class",
       "name": "TurnDriver",
-      "stereotype": "领域服务",
-      "responsibility": "驱动一张装好的图，把节点更新翻成 TraceEvent 流：消息增量、工具、待办、子智能体、上下文用量、挂起与终态。永不向调用方抛异常，失败也是事件；每步查一次取消；段结束时从最终 state 取出 waiting_on 和跨段字段。",
+      "stereotype": "应用服务",
+      "source": "runtime/driver.py",
+      "responsibility": "对外的驾驶员：发开始事件，跑循环，盯着取消；把没料到的错变成一个带编号的失败事件。",
       "methods": [
         [
           "+",
-          "run(graph, segment, *, cancel, titler, transcript, notices) -> AsyncIterator[TraceEvent]"
+          "begin · report · failed_before_start"
         ],
         [
           "+",
-          "failed_before_start(segment, *, kind, message, details) -> list[TraceEvent]"
+          "run(loop, *, cancel, notices)"
         ]
       ],
       "at": [
-        -0.5,
-        2.65
+        -0.55,
+        2.5
+      ]
+    },
+    {
+      "id": "loop",
+      "kind": "class",
+      "name": "TurnLoop",
+      "stereotype": "应用服务",
+      "source": "kernel/loop.py",
+      "responsibility": "循环：有没收齐的单子先做完，没有就问模型；先记账再动手；答完、挂起、停下三种收场。",
+      "methods": [
+        [
+          "+",
+          "run(stop) -> Ending"
+        ]
       ],
+      "at": [
+        1.45,
+        4.3
+      ]
+    },
+    {
+      "id": "turn",
+      "kind": "class",
+      "name": "Turn",
+      "stereotype": "聚合根",
+      "source": "kernel/turn.py",
+      "responsibility": "一段里会变的东西，只有循环能改：账本、单子登记、等待登记、带着走的状态。",
       "attributes": [
         [
           "+",
-          "run_id · clock · cancel_poll_s"
-        ]
-      ]
-    },
-    {
-      "id": "event",
-      "kind": "class",
-      "name": "TraceEvent",
-      "stereotype": "值对象",
-      "responsibility": "运行事件，前端和 SSE 中继只认它。序号由 Segment.start_seq 接着往下编，续跑和接管时不重号。",
-      "attributes": [
-        [
-          "+",
-          "type: run.* · message.delta · tool.* · todo.* · subagent.* · context.usage"
-        ],
-        [
-          "+",
-          "seq · depth · data · source_seq（只在服务端用）"
+          "entries · calls · waits · state"
         ]
       ],
-      "at": [
-        -0.5,
-        4.55
-      ]
-    },
-    {
-      "id": "cancel",
-      "kind": "interface",
-      "name": "CancelToken",
-      "stereotype": "扩展点",
-      "responsibility": "取消信号。服务端注入 Redis 实现（run:cancel:{run_id}），测试注入假的；驱动因此不认识 Redis。",
       "methods": [
         [
           "+",
-          "is_cancelled() -> bool"
-        ]
-      ],
-      "at": [
-        -2.35,
-        2.65
-      ]
-    },
-    {
-      "id": "carried",
-      "kind": "class",
-      "name": "CarriedStateRepository",
-      "stereotype": "仓储",
-      "responsibility": "跨段 state 存在 run_state 表里，按 run 隔离。只存各领域显式登记的字段（现在只有工具面的 todos）；没有 checkpointer，其余 state 每段从消息表重建。Run 执行器载入一段时读出来放进 Segment.run_state，和检查点在同一个事务里写回。",
-      "methods": [
-        [
-          "+",
-          "load(run_uuid) -> dict"
-        ],
-        [
-          "+",
-          "save(run_uuid, state: dict)"
+          "commit(change) · settle(results)"
         ]
       ],
       "at": [
         3.95,
-        4.55
+        4.3
+      ]
+    },
+    {
+      "id": "page",
+      "kind": "class",
+      "name": "PageWriter",
+      "stereotype": "领域服务",
+      "source": "kernel/page.py",
+      "responsibility": "把碎片变成页面事件：文字、思考、单子开始和结束；半截话要收回时发一条收回。",
+      "methods": [
+        [
+          "+",
+          "piece(piece) · retract(reason)"
+        ],
+        [
+          "+",
+          "opened(calls) · done(result, state)"
+        ]
+      ],
+      "at": [
+        -0.55,
+        4.3
+      ]
+    },
+    {
+      "id": "asker",
+      "kind": "class",
+      "name": "Asker",
+      "stereotype": "领域服务",
+      "source": "kernel/asking.py",
+      "responsibility": "问一步：拼请求、看为什么停、决定接着做什么——调高上限再问、压缩再问、补一句「请继续」。",
+      "methods": [
+        [
+          "+",
+          "ask(turn) -> Reply"
+        ]
+      ],
+      "at": [
+        0.1,
+        6.1
+      ]
+    },
+    {
+      "id": "sched",
+      "kind": "class",
+      "name": "CallScheduler",
+      "stereotype": "领域服务",
+      "source": "kernel/scheduler.py",
+      "responsibility": "排一批单子：挨着的只读一起跑（最多 4 张），改东西的排队；前面改东西的没做成，后面改东西的不做。",
+      "methods": [
+        [
+          "+",
+          "work(turn, stop) -> bool"
+        ]
+      ],
+      "at": [
+        1.95,
+        6.1
+      ]
+    },
+    {
+      "id": "finish",
+      "kind": "class",
+      "name": "FinishCheck",
+      "stereotype": "策略",
+      "source": "kernel/finish.py",
+      "responsibility": "答完之前再查一遍：插话、待办、完成标准。最多打回 3 次；检查坏了就放行。",
+      "methods": [
+        [
+          "+",
+          "review(turn, answer, *, room) -> Review"
+        ]
+      ],
+      "at": [
+        3.8,
+        6.1
+      ]
+    },
+    {
+      "id": "repeat",
+      "kind": "class",
+      "name": "RepeatWatch",
+      "stereotype": "策略",
+      "source": "kernel/repeat.py",
+      "responsibility": "盯着原地打转：同样的单子同样的结果，连着 3 步提醒，6 步停下；隔了 1 分钟以上的不算。",
+      "methods": [
+        [
+          "+",
+          "seen(turn, batch) · check(turn)"
+        ]
+      ],
+      "at": [
+        5.6,
+        6.1
+      ]
+    },
+    {
+      "id": "journal",
+      "kind": "interface",
+      "name": "Journal",
+      "external": true,
+      "source": "账本领域（Run 执行器实现）",
+      "methods": [
+        [
+          "+",
+          "commit(change) -> Committed"
+        ]
+      ],
+      "at": [
+        6.2,
+        4.3
       ]
     },
     {
@@ -306,80 +317,12 @@
       "methods": [
         [
           "+",
-          "run_turn(segment, …) -> AsyncIterator[TraceEvent]"
+          "run_turn(…)"
         ]
       ],
       "at": [
         1.45,
         -0.95
-      ]
-    },
-    {
-      "id": "models",
-      "kind": "class",
-      "name": "ModelResolver",
-      "external": true,
-      "source": "模型接入组件",
-      "methods": [
-        [
-          "+",
-          "resolve(agent) -> RunModels（Key、端点、可用模型）"
-        ]
-      ],
-      "at": [
-        6.25,
-        -0.45
-      ]
-    },
-    {
-      "id": "tools",
-      "kind": "class",
-      "name": "ToolSurface",
-      "external": true,
-      "source": "原生运行时 · 工具面领域",
-      "methods": [
-        [
-          "+",
-          "contribute(segment) -> Contribution"
-        ]
-      ],
-      "at": [
-        6.25,
-        0.4
-      ]
-    },
-    {
-      "id": "collab",
-      "kind": "class",
-      "name": "Collaboration",
-      "external": true,
-      "source": "原生运行时 · 挂起与人机协作领域",
-      "methods": [
-        [
-          "+",
-          "contribute(segment, *, run_id) -> Contribution"
-        ]
-      ],
-      "at": [
-        6.25,
-        1.25
-      ]
-    },
-    {
-      "id": "ctx",
-      "kind": "class",
-      "name": "ContextManager",
-      "external": true,
-      "source": "原生运行时 · 上下文管理领域",
-      "methods": [
-        [
-          "+",
-          "contribute(segment, model) -> Contribution"
-        ]
-      ],
-      "at": [
-        6.25,
-        2.1
       ]
     }
   ],
@@ -393,195 +336,120 @@
       "from": "native",
       "to": "segment",
       "type": "uses",
-      "description": "按它跑一段"
+      "description": "收"
     },
     {
       "from": "native",
       "to": "assembly",
-      "type": "association",
-      "description": "装配本段能力"
-    },
-    {
-      "from": "native",
-      "to": "builder",
       "type": "uses",
-      "description": "建图"
+      "description": "并行准备"
     },
     {
       "from": "native",
       "to": "driver",
       "type": "uses",
-      "description": "驱动，转发事件"
+      "description": "交给它跑"
     },
     {
-      "from": "assembly",
-      "to": "models",
+      "from": "native",
+      "to": "builder",
       "type": "uses",
-      "description": "先解析模型"
+      "description": "装配"
     },
     {
       "from": "assembly",
       "to": "caps",
-      "type": "uses",
-      "description": "creates"
-    },
-    {
-      "from": "assembly",
-      "to": "tools",
-      "type": "uses",
-      "description": "工具、提示词提示"
-    },
-    {
-      "from": "assembly",
-      "to": "collab",
-      "type": "uses",
-      "description": "挂起、审批、子智能体"
-    },
-    {
-      "from": "assembly",
-      "to": "ctx",
-      "type": "uses",
-      "description": "提示词分层、上下文流水线"
-    },
-    {
-      "from": "builder",
-      "to": "stack",
-      "type": "association",
-      "description": "按槽位排中间件"
-    },
-    {
-      "from": "builder",
-      "to": "caps",
-      "type": "uses",
-      "description": "读取"
-    },
-    {
-      "from": "driver",
-      "to": "event",
       "type": "uses",
       "description": "产出"
     },
     {
-      "from": "driver",
-      "to": "cancel",
-      "type": "association",
-      "description": "每步查取消"
+      "from": "builder",
+      "to": "caps",
+      "type": "uses",
+      "description": "读"
     },
     {
-      "from": "native",
-      "to": "carried",
+      "from": "driver",
+      "to": "loop",
       "type": "uses",
-      "description": "段初读、段末写跨段 state",
-      "labelAt": 0.78
+      "description": "跑循环"
+    },
+    {
+      "from": "builder",
+      "to": "loop",
+      "type": "uses",
+      "description": "建"
+    },
+    {
+      "from": "loop",
+      "to": "turn",
+      "type": "composition",
+      "description": "一段一个"
+    },
+    {
+      "from": "loop",
+      "to": "page",
+      "type": "association",
+      "description": "出事件"
+    },
+    {
+      "from": "loop",
+      "to": "asker",
+      "type": "association",
+      "description": "问一步"
+    },
+    {
+      "from": "loop",
+      "to": "sched",
+      "type": "association",
+      "description": "跑一批"
+    },
+    {
+      "from": "loop",
+      "to": "finish",
+      "type": "association",
+      "description": "答完再查"
+    },
+    {
+      "from": "loop",
+      "to": "repeat",
+      "type": "association",
+      "description": "看有没有打转",
+      "labelAt": 0.7
+    },
+    {
+      "from": "turn",
+      "to": "journal",
+      "type": "association",
+      "description": "每次改动写一次"
     }
   ],
   "capabilities": [
     {
-      "name": "跑一段",
-      "entry": "AgentRuntime.run_turn(segment, *, run_id, relay)",
-      "callers": "Run 执行器（接手、续跑、接管时）",
-      "description": "解析模型 → 预检索知识库 → 按领域装配 → 按槽位叠中间件建图 → 驱动产出事件；段结束带出 waiting_on 和跨段 state"
+      "name": "跑一段原生智能体",
+      "entry": "NativeRuntime.run_turn",
+      "callers": "Run 执行器组件",
+      "description": "新的一段、审批以后接着跑、换机器接手，走的都是这一条"
     },
     {
-      "name": "只建图",
-      "entry": "GraphBuilder.build(spec, capabilities)",
-      "callers": "单元测试、评测",
-      "description": "纯函数，不碰基础设施；用假模型、假能力装出真实的图"
+      "name": "装配失败",
+      "entry": "TurnDriver.failed_before_start",
+      "callers": "NativeRuntime",
+      "description": "模型不能用、协议没有标记时，不发请求，直接说明原因"
     }
   ],
   "decisions": [
     {
-      "decision": "限额排在子智能体外层（⑥ 限额、⑦ 子智能体）",
-      "reason": "task 由子智能体中间件拦下、在 waiting_on 里登记后直接返回，不往里调用；限额排在它里面的话，并发上限和连续失败熔断就管不到 task —— 派子智能体连续失败时模型不会被熔断拦住，与工具面「限额配了就必须生效」冲突。"
+      "decision": "先记账，再动手",
+      "reason": "回答记进账本以后才开始跑工具。反过来的话，机器没了，邮件发出去了，账本里却没有这张单子。"
     },
     {
-      "decision": "段输入收成一个值对象（Segment）",
-      "reason": "一段的输入有十几项，平铺成参数的话，加一个跨段字段（如 approval_mode、run_state）要改一路上每个函数的签名。收成一个对象后只改一处，驱动也只读它需要的字段。"
+      "decision": "会变的东西只放在 Turn 里，只有循环能改",
+      "reason": "关卡、工具、上下文管理都只提出「要改什么」，由循环一次写进去，不会有两处同时在改同一本账。"
     },
     {
-      "decision": "中间件顺序只在一处定：各领域按槽位交中间件，MiddlewareStack 排序",
-      "reason": "顺序即语义：挂起要在压缩之前跳出，审批要在工具执行之前拦下，提示词缓存要在最内层。内核和服务端各定一半的话，没有人能一眼看全，也没有地方能检查顺序对不对。"
-    },
-    {
-      "decision": "装配按领域拆，CapabilityAssembly 只编排",
-      "reason": "模型、知识库、MCP、沙箱、审批、子智能体、技能、判断器、压缩都要在一段开始前装好。写在一个类里，新增一种能力要改它，测试要准备全部依赖。各领域自己交出本段要装的东西，编排只管顺序：模型先于一切，知识库在装配之前。"
-    },
-    {
-      "decision": "能力缺省就是结构性不存在，配了却没注入就报错",
-      "reason": "工具注册了、调用时才报错，模型看得见它，每试一次都烧一轮 token。能力为 None 就不注册对应工具；反过来，配置里有、却没注入实现（如配了子智能体却没有 spawner、勾了 Shell 却没开沙箱），直接报错，不静默降级。"
-    },
-    {
-      "decision": "建图是纯函数，IO 都在装配",
-      "reason": "GraphBuilder 只 import 引擎，不碰数据库、Redis、配置，测试能脱离基础设施装出真实的图；认识对象存储、Redis 的只有装配。"
-    },
-    {
-      "decision": "驱动永不抛异常，装配失败也产出 run.started → run.failed",
-      "reason": "SSE 中继只需要一条路径；装配期失败如果不产出事件，前端一个事件都收不到，只能干等。"
-    },
-    {
-      "decision": "跨段 state 只存显式登记的字段",
-      "reason": "没有 checkpointer，每段从消息表重建 state；需要跨段保留又不在消息里的字段（待办）登记进 run_state，其余一律不带。这样「重建出来的 state」和「上一段的 state」的差别是可枚举的。"
-    },
-    {
-      "decision": "段内资源段末就关，不跨段、不跨进程",
-      "reason": "MCP 会话在段内复用，段结束（完成、挂起、取消、被接管、装配失败）一律关掉；下一段可能在别的实例上跑，留着也接不上。"
-    }
-  ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用，不对外、不做关联；xxx_uuid 是逻辑主键（UUIDv7，Python 侧生成），表间引用和 API 都用它。表间不建外键约束，引用由代码维护；引用会话、run 这些别的领域的表时只写列说明，不画连线。",
-  "tables": [
-    {
-      "name": "run_state",
-      "description": "跨段 state（CarriedStateRepository）。只存各领域显式登记的字段，按 run 隔离。",
-      "at": [
-        0,
-        0
-      ],
-      "columns": [
-        {
-          "name": "id",
-          "type": "bigint",
-          "key": "PK",
-          "default": "自增",
-          "description": "库内主键"
-        },
-        {
-          "name": "tenant_uuid",
-          "type": "uuid",
-          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
-        },
-        {
-          "name": "run_uuid",
-          "type": "uuid",
-          "description": "所属 run（Run 执行器的表，逻辑引用）"
-        },
-        {
-          "name": "key",
-          "type": "varchar(64)",
-          "description": "图 state 里的字段名，原样作为图的输入交回，如 todos"
-        },
-        {
-          "name": "value",
-          "type": "jsonb",
-          "description": "字段的值"
-        },
-        {
-          "name": "updated_at",
-          "type": "timestamptz",
-          "default": "now()",
-          "description": "段末写回时刷新"
-        }
-      ],
-      "indexes": [
-        {
-          "name": "uk_run_state_key",
-          "columns": [
-            "run_uuid",
-            "key"
-          ],
-          "unique": true,
-          "description": "一个 run 的一个字段一行"
-        }
-      ]
+      "decision": "改东西的单子一张一张来",
+      "reason": "一起跑的话，测试可能测到改之前的文件；前一张失败了，后面的也已经做了。"
     }
   ]
 }

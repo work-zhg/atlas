@@ -28,11 +28,11 @@ Atlas 是一套企业级多产品智能体平台 Monorepo，规模约 **19.8 万
 ## 一、架构与代码核心优点
 
 1. **框架与业务隔离干净，机械化契约守卫落地扎实**
-   - `atlas_engine` 严格分层为 `contracts`（纯 Protocol/契约）← `kernel`（LangGraph 中间件）← `runtime`（装配与驱动），服务端 `atlas_agent` **全仓零直接 import `langchain`/`langgraph`/`atlas_engine.kernel`**。
+   - `atlas_engine` 严格分层为 `contracts`（纯 Protocol/契约）← `kernel`（自己的循环、关卡、上下文管理）← `runtime`（装配与驱动），服务端 `atlas_agent` **不 import `atlas_engine.kernel`**，全仓不用 `langchain`/`langgraph`。
    - [pyproject.toml](../pyproject.toml#L82-L620) 定义 38 条 `import-linter` 契约且全绿，配合子进程级纯净度测试 [test_engine_purity.py](../agent-platform/services/agent/tests/test_engine_purity.py#L20-L31) 与 [test_acp_boundary.py](../agent-platform/libs/acp/tests/test_acp_boundary.py#L26-L38)，确保 Pod 叶子包 `atlas_acp` / `atlas_bridge` 零重依赖。
 
 2. **无 Checkpointer 的“单一事实源”分段执行与挂起模型**
-   - 刻意不接入 LangGraph Checkpointer，将历史消息、压缩摘要、挂起现场（`WaitingOn`）、审批决策、待办快照统一收口在业务表，审批/提问/浏览器接管/子智能体委派全走同一套 [SuspensionMiddleware](../agent-platform/libs/engine/src/atlas_engine/kernel/middleware/suspension.py#L66-L198)，消除双状态源不一致与反序列化升级难题。
+   - 账本（历史消息、压缩改写）、单子登记、挂起现场（`WaitingOn`）、审批决策、待办都在业务表里，审批/提问/浏览器接管/子智能体委派全走同一套[关卡](../agent-platform/libs/engine/src/atlas_engine/kernel/gates/base.py)，消除双状态源不一致与反序列化升级难题。
    - 子智能体复用独立子 Run + 父子会话机制，天然继承取消、审批、配额、可观测与孤儿回收能力。
 
 3. **Runtime 与 Host 两级正交扩展，协议隔离清晰**

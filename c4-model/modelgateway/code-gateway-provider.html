@@ -103,7 +103,7 @@
         -0.1,
         2.0
       ],
-      "responsibility": "供应商声明式元数据：支持的格式集合、各操作（聊天、token 计数、向量、重排、模型列表）的 URL 路径模板、认证头风格、余额查询路径及是否支持拉模型列表。",
+      "responsibility": "供应商声明式元数据：支持的格式集合、各操作（聊天、token 计数、向量、重排、模型列表）的 URL 路径模板、认证头风格、余额查询路径及是否支持拉模型列表。还记着这家会不会核对历史里的思考（目前只有 Anthropic 官方）。",
       "attributes": [
         [
           "+",
@@ -116,6 +116,10 @@
         [
           "+",
           "balance_path: str | None · list_models: bool"
+        ],
+        [
+          "+",
+          "checks_thinking: bool"
         ]
       ]
     },

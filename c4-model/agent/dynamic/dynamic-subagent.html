@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dynamic View</title>
+<title>动态图：Agent 平台 - 派子智能体</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -140,7 +140,7 @@
     {
       "id": "native",
       "kind": "component",
-      "technology": "atlas_engine 内核 / LangGraph",
+      "technology": "atlas_engine（自己的循环）",
       "in": "server",
       "name": "原生运行时"
     },
@@ -178,9 +178,10 @@
     {
       "from": "native",
       "to": "native",
-      "description": "模型调 task（子智能体名、任务书），SubAgentMiddleware 拦下",
+      "description": "模型开一张 task 单子（子智能体名、任务书），派活的关卡拦下",
       "details": {
-        "example": "{\n  \"subagent\": \"researcher\",\n  \"description\": \"调研三家竞品的定价\",\n  \"prompt\": \"…完整的任务书…\"\n}"
+        "example": "{\n  \"subagent\": \"researcher\",\n  \"description\": \"调研三家竞品的定价\",\n  \"prompt\": \"…完整的任务书…\"\n}",
+        "note": "DelegateGate。子智能体要会改东西，派之前先按审批模式过一遍。"
       }
     },
     {
@@ -188,7 +189,7 @@
       "to": "conv",
       "description": "派子智能体（SubAgentSpawner.spawn）",
       "details": {
-        "note": "由会话管理的子智能体领域实现。持久子智能体同一批里同名的当场拒（它们共用一个会话，必须串行）；拒绝的消息写给模型看：合并任务或改派。"
+        "note": "由会话管理的子智能体领域实现。子 run 的编号由父 run 和单子算出来：派过了就接着等，不会派两个。一次派两个同名的有记性的子智能体，第二个不派（它们共用一个会话），写「没有执行」，请模型合并或者等前一个回来。"
       }
     },
     {
@@ -209,10 +210,10 @@
     {
       "from": "conv",
       "to": "db",
-      "description": "锁根 run 行、计数，同一事务建子 run 行和任务书消息",
+      "description": "拿着准入锁计数，同一事务建子 run 行、记下任务书",
       "technology": "SQL/TCP",
       "details": {
-        "note": "两个上限：全平台同时在跑的子 run、这棵 run 树累计派出的子 run。锁根 run 行再计数，同批并发的派活不会一起通过。",
+        "note": "两个上限：同一租户同时在跑的子 run、这棵 run 树累计派出的子 run。拿着锁数完、建完才放，同时来的派活不会一起通过。",
         "items": [
           [
             "parent_run · root_run · depth",
@@ -250,7 +251,7 @@
     {
       "from": "native",
       "to": "native",
-      "description": "登记一项等待（子 run），本段结束"
+      "description": "登记一项等待（子 run）；别的单子照做，能做的做完，本段结束"
     },
     {
       "from": "executor",
@@ -290,10 +291,10 @@
     {
       "from": "executor",
       "to": "db",
-      "description": "父 run 等的事项都有结果了？挂起 → 排队（CAS）",
+      "description": "父 run 等的都有结果了，或者有一张能动手了？挂起 → 排队（CAS）",
       "technology": "SQL/TCP",
       "details": {
-        "note": "子 run 结束是续跑的三个入口之一（另两个：挂起落库后自查、兜底任务补查），判据只有一套。父 run 同时还在等审批的话，要等那一项也有结果。"
+        "note": "子 run 结束是续跑的三个入口之一（另两个：挂起落库后自查、兜底任务补查），判据只有一套。只回来一个子 run 的结论、别的还没定，就先不叫醒，免得空跑一趟。"
       }
     },
     {
@@ -310,7 +311,7 @@
       "to": "conv",
       "description": "取子 run 的结论（SubAgentResult）",
       "details": {
-        "note": "成功有结论给原文；没给结论明说「不等于没发现」；失败或停止照实说状态、原因和截断的部分输出；末尾附用量和时长。"
+        "note": "成功有结论给原文；没给结论明说「不等于没发现」；失败或停止照实说状态、原因，写到一半的内容最多附 4000 字；末尾附用量和时长。"
       }
     },
     {
@@ -327,7 +328,7 @@
     {
       "from": "native",
       "to": "native",
-      "description": "结论填进 task 的结果，同一轮接着做"
+      "description": "结论就是这张 task 单子的结果；一批收齐记进账本，接着做"
     }
   ]
 }
@@ -352,7 +353,7 @@
     </svg>
 
     <h2>委派原理：派完就挂起，子 run 都跑完了再叫醒父 run</h2>
-    <p>一句话：<b>派一个子智能体，就是在它自己的会话上起一个子 run</b>。父 run 不等，拿到子 run 的 id 就把这次 <code>task</code> 调用登记成一项等待、挂起；子 run 和普通 run 走同一条执行链路，先在父 run 所在的实例上跑；它跑完时去叫醒父 run，父 run 续跑时把结论作为 <code>task</code> 的结果交给模型，在同一轮里接着做。这和审批是同一种挂起（<code>waiting_on</code>），只是等的东西不同。子智能体还能再派，每一层都是同一件事。下面四张图，场景同上面的时序图。</p>
+    <p>一句话：<b>派一个子智能体，就是在它自己的会话上起一个子 run</b>。父 run 不等，拿到子 run 的 id 就把这张 <code>task</code> 单子登记成一项等待、挂起；子 run 和普通 run 走同一条执行链路，先在父 run 所在的实例上跑；它跑完时去叫醒父 run，父 run 续跑时把结论作为 <code>task</code> 的结果交给模型，在同一轮里接着做。这和审批是同一种挂起（<code>waiting_on</code>），只是等的东西不同。子智能体还能再派，每一层都是同一件事。下面四张图，场景同上面的时序图。</p>
 
     <h3>图 1　一次 task 调用：派出去，立刻挂起</h3>
     <svg width="1240" viewBox="0 0 1240 460" role="img" aria-label="一次 task 调用：派出去，立刻挂起">
@@ -361,7 +362,7 @@
       <text class="t-sub" x="185.0" y="76.0">description 标题 · prompt 任务书 · subagent_type · fresh</text>
       <path class="e-hot" d="M350 60 H388" marker-end="url(#pd-h)"/>
       <rect class="node" x="390" y="30" width="400" height="60" rx="4"/>
-      <text class="t-name" x="590.0" y="56.0">SubAgentMiddleware 接管</text>
+      <text class="t-name" x="590.0" y="56.0">DelegateGate 接管</text>
       <text class="t-sub" x="590.0" y="76.0">task 的函数体永远不执行：行为全在这里</text>
       <path class="e-hot" d="M790 60 H828" marker-end="url(#pd-h)"/>
       <rect class="node" x="830" y="30" width="390" height="60" rx="4"/>
@@ -416,13 +417,13 @@
       <g class="badge"><circle cx="326" cy="350" r="10"/><text x="326" y="354">7</text></g>
     </svg>
     <ol>
-      <li><span class="n">1</span><code>task</code> 工具只有 schema 和描述，函数体永远不执行：起子 run、登记等待、续跑时填结论，全在 <code>SubAgentMiddleware</code> 里，和审批接管高风险工具是同一个做法。它排在审批之后：<code>task</code> 要请示时先过审批，起子 run 永远是最后一步，不会重复起，也不会绕过审批。</li>
-      <li><span class="n">2</span>名字不在名录里当场拒。持久的子智能体持有会话，同一批里第二个同名的 <code>task</code> 直接拒；检查和占位之间没有 await，并发的两个调用不会都通过。一次性的不受这条限制。</li>
-      <li><span class="n">3</span>准入两道闸：全平台排队和在跑的子 run 不超过 3 个（挂起的不算，它不占进程）；这一轮整棵 run 树累计派出的不超过 6 个，含子智能体再派的。</li>
+      <li><span class="n">1</span><code>task</code> 工具没有函数体：起子 run、登记等待全由 <code>DelegateGate</code> 这道关卡做，和审批、提问、请人接管浏览器是同一个做法。它排在审批之后：<code>task</code> 要请示时先过审批，起子 run 永远是最后一步，不会绕过审批。</li>
+      <li><span class="n">2</span>名字不在名录里当场拒。持久的子智能体只有一个会话，同一批里第二张同名的单子不派，告诉模型合成一件事，或者等第一个做完。一次性的不受这条限制。</li>
+      <li><span class="n">3</span>准入两道闸：一个企业同时在跑的子 run 不超过 3 个（挂起的不算，它不占进程）；这一轮整棵 run 树累计派出的不超过 6 个，含子智能体再派的。满了当场告诉模型稍后再试或者自己做。</li>
       <li><span class="n">4</span>找或建子会话：持久的按（父会话，名字）找，找到就复用，这就是「它记得上次」；<code>fresh=true</code> 时归档旧的、新建一个。一次性的每次新建。新建时把子智能体的技能投送好。</li>
-      <li><span class="n">5</span>子会话空闲才建子 run：库里没有它未结束的 run，会话锁也占得到，否则拒。子 run 记下 parent、root、depth；发起人和按谁判权限沿用父 run；审批模式取父 run 此刻的模式。任务书写成子会话里的一条 user 消息，然后在本实例派发，没空槽就留给兜底任务。</li>
-      <li><span class="n">6</span>中间件拿到子 run id，在 <code>waiting_on</code> 里登记这一项，不写结果，让这个调用悬空。同一批的其他调用照常执行，可以同时派好几个。</li>
-      <li><span class="n">7</span>下一次调模型之前，<code>SuspensionMiddleware</code> 看到有还没结果的等待项：不调模型，本段结束，产出 <code>run.suspended</code>。段收尾把 <code>waiting_on</code> 落库、清租约；会话锁不放，这一轮没结束，用户这时发不了第二句。</li>
+      <li><span class="n">5</span>子 run 的编号由父 run 和这张单子算出来。刚派出去、还没记下来，父 run 的实例就没了，接手以后再派一次，算出来的编号一样，找到的就是已经派出去的那一个，不会派两遍。子会话空闲才建子 run：库里没有它未结束的 run，会话锁也占得到，否则拒。子 run 记下 parent、root、depth；发起人和按谁判权限沿用父 run；审批模式取父 run 此刻的模式。任务书写成子会话里的一条 user 消息，然后在本实例派发，没空槽就留给兜底任务。</li>
+      <li><span class="n">6</span>关卡拿到子 run id，在 <code>waiting_on</code> 里登记这一项，这张单子先不写结果。同一批的其他单子照常做，可以同时派好几个。</li>
+      <li><span class="n">7</span>这一批能做的都做完了，还有单子在等：不调模型，本段结束，产出 <code>run.suspended</code>。段收尾把 <code>waiting_on</code> 落库、清租约；会话锁不放，这一轮没结束。用户这时说的话按插话排队，见 <code>dynamic-interjection</code>。</li>
     </ol>
 
     <h3>图 2　子会话和子 run：会话一棵树，run 一棵树</h3>
@@ -546,8 +547,8 @@
       <li><span class="n">2</span>A 收尾时去叫父 run。判据是「父 run 还有没有未结束的子 run」：B 还在跑，不续。</li>
       <li><span class="n">3</span>B 也终态了，判据满足：CAS 把父 run 从挂起改成排队，几个子 run 同时结束也只有一个抢得到；抢到的一方在自己的实例上抢锁、续跑父 run，它刚收尾一个子 run，正好空出一个槽。B 中途挂起等审批不影响这条路：它没有终态，父就一直等。</li>
       <li><span class="n">4</span>叫醒有三个入口：① 子 run 收尾时叫父 run，是正常路径。② 父挂起落库后自己再查一次：子 run 秒回时，它叫父的那一刻父还在 running，CAS 失败，唤醒就丢了。③ 每个实例的兜底任务每 10 秒补查挂起的 run：子 run 收尾时进程正好被杀，叫醒信号就没了，补查是唯一的出路；谁查到、抢到锁，谁就接着跑。补查不判超时，子 run 跑多久都等。</li>
-      <li><span class="n">5</span>三个入口共用一套判据，按等待项的原因分：子智能体看子 run 是否终态，审批看有没有决定。一批里同时有 <code>task</code> 和要审批的工具，两样都齐了才续。</li>
-      <li><span class="n">6</span>续跑时按 <code>waiting_on</code> 逐项取子 run 的结论，放进 decisions 交给图。图看到有结论，不调模型，先去执行工具：<code>SubAgentMiddleware</code> 把结论作为 <code>task</code> 的结果交出、删掉那一项；同一批里已有结果的调用原样返回，不重跑。然后才调模型，同一轮接着做。等待期间被取消的，不续跑，当场收尾（见「取消原理」）。</li>
+      <li><span class="n">5</span>三个入口共用一套判据：<b>有一张能动手了，或者全部都有结果了</b>，才叫醒。只到了一个子智能体的结论、又没有别的事能做，就先记着，免得空跑一趟。一批里同时有 <code>task</code> 和等审批的单子，各等各的：用户点了允许，那一张马上就做，不用等子智能体半小时。</li>
+      <li><span class="n">6</span>续跑时按 <code>waiting_on</code> 取有了结论的子 run，写成对应 <code>task</code> 单子的结果；已经有结果的单子不重做。还有没齐的就接着挂起，全部都有结果了才调模型，同一轮接着做。等待期间被取消的，不续跑，当场收尾（见「取消原理」）。</li>
     </ol>
 
     <h3>图 4　结论怎么交回：三种结局都不能被读成「没有发现」</h3>
@@ -589,7 +590,7 @@
       <path class="e-hot" d="M620 280 V318" marker-end="url(#pd-h)"/>
       <path class="e-hot" d="M1025 280 V318" marker-end="url(#pd-h)"/>
       <rect class="node" x="20" y="320" width="1200" height="60" rx="4"/>
-      <text class="t-name" x="620.0" y="346.0">成了 task 调用的工具结果（ToolMessage），父模型在同一轮里接着做</text>
+      <text class="t-name" x="620.0" y="346.0">成了 task 单子的结果，父模型在同一轮里接着做</text>
       <text class="t-sub" x="620.0" y="366.0">末尾一行统计让它判断这次花了多少、值不值得再派 · 结论不直接给用户看，父智能体自己转述要紧的</text>
       <g class="badge"><circle cx="20" cy="30" r="10"/><text x="20" y="34">1</text></g>
       <g class="badge"><circle cx="425" cy="30" r="10"/><text x="425" y="34">2</text></g>
@@ -608,13 +609,13 @@
       <thead><tr><th>做法</th><th>为什么</th></tr></thead>
       <tbody>
         <tr><td>父 run 不等，派完就挂起</td><td>子 run 可能跑一小时。在进程里等，会一直占着执行槽和租约，进程重启就丢了。挂起后没有进程在等，谁都能接着做；和审批走同一条路，不用另一套机制。</td></tr>
-        <tr><td>子智能体的会话是一行 thread，一次 task 是它上面的一个 run</td><td>子 run 因此和普通 run 走完全同一条执行链路，历史、压缩、审批、取消、接管一行新代码都不用写；在图里跑子图的话，这些都要再装一套，两份语义迟早漂移。</td></tr>
+        <tr><td>子智能体的会话是一行 thread，一次 task 是它上面的一个 run</td><td>子 run 因此和普通 run 走完全同一条执行链路，历史、压缩、审批、取消、接管一行新代码都不用写；在父 run 里面再套一个循环的话，这些都要再装一套，两份做法迟早不一样。</td></tr>
         <tr><td>派不出去时回失败的工具结果，不抛异常、不等锁</td><td>撞上限、同批同名、会话被占都是局部问题，模型可以改派、合并任务或自己动手。抛异常会让整个 run 失败；等锁的表现是「卡住直到超时」，模型既不知道原因也拿不到替代方案。</td></tr>
         <tr><td>准入按整棵树累计数</td><td>层数不设上限，挂起中的子 run 又不占并发名额：只按父 run 数的话，「A 派 A 再派 A」每层只派一个，永远撞不上限。</td></tr>
-        <tr><td>在跑的子 run 有全局上限</td><td>CLI 子智能体各占一个 Pod：按 run 各自限流的话，并发会话数一乘就爆。</td></tr>
+        <tr><td>同时在跑的子 run 按企业限量</td><td>CLI 子智能体各占一个 Pod：按 run 各自限量的话，并发会话数一乘就爆；全平台共用一个数的话，一个企业派满了，别的企业就派不出去。</td></tr>
         <tr><td>持久的复用会话，一次性的每次新建</td><td>持久的记得之前派给它的事，任务书只需补新的，代价是同名必须串行。一次性的零上下文，换来可以并行。</td></tr>
         <tr><td>事件进根会话的流</td><td>用户只订阅根会话。子 run 的事件留在子会话的流上，就是一条没人订阅的流，审批弹窗会在子智能体挂起时消失。</td></tr>
-        <tr><td>叫醒有三个入口、一套判据</td><td>漏掉任何一个入口，run 都会永久停在挂起：没有报错、没有事件，只是一个一直转圈的界面。判据按原因分：用子智能体的判据去判审批会立刻满足，续跑、又挂起，死循环。</td></tr>
+        <tr><td>叫醒有三个入口、一套判据</td><td>漏掉任何一个入口，run 都会永久停在挂起：没有报错、没有事件，只是一个一直转圈的界面。判据按等的原因分：拿看子智能体的办法去看审批，会当成已经满足，续跑、又挂起，来回空转。</td></tr>
         <tr><td>子智能体不能向用户提问</td><td>用户看到的会是一个没有上下文的问题；任务书本该完整，缺信息写在结论里，由主智能体决定问不问用户。</td></tr>
         <tr><td>审批模式取派活那一刻父 run 的</td><td>计划获批后父 run 的模式可能已经变了。CLI 子智能体与它自己的 permission_mode 取更严的。</td></tr>
       </tbody>

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：Agent 平台 - Agent 服务 - 会话管理 - 会话</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -33,7 +33,7 @@
   "description": "会话和消息：建、改、删、归档，消息视图，标题，技能投送。",
   "component": "会话管理",
   "package": "会话管理 · 会话",
-  "overview": "会话领域管 thread 和 message 两张表：一段对话和它的消息。建会话时把该定的都定下来（能不能用、文件主体和工作目录、记忆开关、技能投送），删会话时连同子会话一起删并释放沙箱。消息表是执行的事实源，用户的输入、模型和工具的消息都在这里；界面看到的是折叠成一轮一条的视图。子智能体的会话也是 thread，挂在派出它的那一层下面，工作区和事件流归根会话。\n\n它不认识 run：提交一轮、取消、事件流在对话领域，那边往这里写用户消息；文件、预览、上下文和手动压缩在工作区与上下文领域。",
+  "overview": "会话领域管 thread 和 message 两张表：一段对话和它的消息。建会话时把该定的都定下来（能不能用、文件主体和工作目录、记忆开关、技能投送），删会话时连同子会话一起删并释放沙箱。消息表就是会话的账本，用户的话、模型的回答、工具的结果都在这里，只往后加；界面看到的是折叠成一轮一条的视图。子智能体的会话也是 thread，挂在派出它的那一层下面，工作区和事件流归根会话。\n\n它不认识 run：提交一轮、取消、事件流在对话领域，那边往这里写用户消息；文件、预览、上下文和手动压缩在工作区与上下文领域。",
   "elements": [
     {
       "id": "svc",
@@ -120,19 +120,19 @@
       "kind": "class",
       "name": "Message",
       "stereotype": "实体",
-      "responsibility": "执行的事实：模型一轮里说几次话就是几条助手消息，中间夹着工具结果；永远保留完整原文，压缩只改模型看到的上下文。用户的输入由对话领域写，模型和工具的消息由 Run 执行器在检查点写，执行器重建历史也从这里读。",
+      "responsibility": "会话的账本，只往后加，原文一直都在：用户的话、模型的回答、一批单子的结果、平台说明、改写，五种。先后只看会话里的序号，不看时间。用户的话由对话领域写，其余由 Run 执行器边跑边写；压缩只是加一条改写，改的是发给模型的那一份。",
       "attributes": [
         [
           "+",
-          "message_uuid · run_uuid"
+          "message_uuid · run_uuid · seq（会话里的序号）"
         ],
         [
           "+",
-          "role: user | assistant · kind: chat | tool_result"
+          "kind: user | reply | results | notice | rewrite"
         ],
         [
           "+",
-          "content（原始 content blocks）"
+          "content · protocol · model（回答是哪种协议、哪个模型写的）"
         ]
       ],
       "at": [
@@ -145,7 +145,7 @@
       "kind": "class",
       "name": "TranscriptView",
       "stereotype": "策略",
-      "responsibility": "消息表是给模型的形状，界面要的是「一轮一条」：同一个 run 的多条助手消息折成一条（前面的段落是过程性发言，最后一段是结论），工具调用块不上网线（一次写文件的入参可能是整个文件）。没有 run 的历史消息不折，免得把两轮粘在一起。",
+      "responsibility": "账本是给模型的形状，界面要的是「一轮一条」：只挑用户的话和回答，同一次运行的几条回答折成一条（前面的段落是过程性发言，最后一段是结论）；单子、平台说明、改写都不给页面。",
       "methods": [
         [
           "+",
@@ -162,7 +162,7 @@
       "kind": "class",
       "name": "TitleService",
       "stereotype": "领域服务",
-      "responsibility": "会话标题：用平台服务模型「会话标题」按首个问题和回答的开头起一个不超过 20 个字宽的名词短语；取不到模型、超时、出错都退回问题截断。永不抛异常，也不写库：执行器在一轮收尾时写，标题来源是 manual 的不覆盖。",
+      "responsibility": "会话标题：用平台服务模型「会话标题」按首个问题和回答的开头起一个不超过 20 个字宽的名词短语；取不到模型、超时、出错都退回问题截断，永不抛异常。一轮答完、会话放开以后才去起，不让用户等；用户自己改过的不覆盖。",
       "methods": [
         [
           "+",
@@ -194,9 +194,9 @@
     {
       "id": "repo",
       "kind": "class",
-      "name": "ThreadRepository",
+      "name": "ThreadRepository · LedgerRepository",
       "stereotype": "仓储",
-      "responsibility": "thread、message 两张表。列表只列用户会话（子会话不进列表）；子智能体按 (父会话, 名字) 找持久会话；执行器的检查点经 append 写模型和工具的消息。",
+      "responsibility": "thread 表：列表只列用户会话（子会话不进列表）；子智能体按 (父会话, 名字) 找持久会话。message 表：给页面看的消息按序号往前翻页，最后一句话按运行取。",
       "methods": [
         [
           "+",
@@ -204,11 +204,11 @@
         ],
         [
           "+",
-          "add_message · add_messages(*, thread_id, messages, run_id) -> int · list_messages(thread_id, *, cursor, limit) -> builtins.list[Message]"
+          "page(thread_id, *, before, limit) · last_words(run_ids)"
         ],
         [
           "+",
-          "find_subagent · archive_subagent · tree_ids(thread) -> list[UUID]"
+          "find_subagent · archive_subagent · tree_ids(thread)"
         ]
       ],
       "at": [
@@ -297,23 +297,6 @@
       ]
     },
     {
-      "id": "titler",
-      "kind": "interface",
-      "name": "Titler",
-      "external": true,
-      "source": "原生运行时 · 一轮的编排领域",
-      "methods": [
-        [
-          "+",
-          "generate(question, answer)"
-        ]
-      ],
-      "at": [
-        -2.9,
-        4.45
-      ]
-    },
-    {
       "id": "subject",
       "kind": "class",
       "name": "AuthSubjectPolicy",
@@ -345,6 +328,23 @@
           "+",
           "attach(space_uuid, *, app, agent) -> 工作目录"
         ]
+      ]
+    },
+    {
+      "id": "after",
+      "kind": "class",
+      "name": "RunWorker",
+      "external": true,
+      "source": "Run 执行器 · 派发与租约领域",
+      "methods": [
+        [
+          "+",
+          "一段结束以后"
+        ]
+      ],
+      "at": [
+        -2.9,
+        4.45
       ]
     }
   ],
@@ -407,11 +407,6 @@
       "labelAt": 0.75
     },
     {
-      "from": "title",
-      "to": "titler",
-      "type": "implements"
-    },
-    {
       "from": "svc",
       "to": "subject",
       "type": "uses",
@@ -422,6 +417,12 @@
       "to": "spaces",
       "type": "uses",
       "description": "挂应用工作空间前校验"
+    },
+    {
+      "from": "after",
+      "to": "title",
+      "type": "uses",
+      "description": "答完以后起标题"
     }
   ],
   "capabilities": [
@@ -445,15 +446,15 @@
     },
     {
       "name": "生成标题",
-      "entry": "Titler.generate(question, answer)",
+      "entry": "TitleService.generate(question, answer)",
       "callers": "原生运行时（一轮的主输出结束后）",
       "description": "平台服务模型起标题，失败退回问题截断，永不抛异常"
     },
     {
       "name": "读写消息",
-      "entry": "ThreadRepository.append · history",
-      "callers": "Run 执行器（检查点、重建历史）、对话（用户输入）、子智能体（任务书）",
-      "description": "消息表是事实源，执行器没有别的历史来源"
+      "entry": "LedgerRepository.append · page",
+      "callers": "Run 执行器（记账、读账本）、对话（用户输入）、子智能体（任务书）",
+      "description": "消息表是账本，只往后加；执行器边跑边写，页面按序号翻"
     }
   ],
   "decisions": [
@@ -483,15 +484,15 @@
     },
     {
       "decision": "thread 表只留会话本身的字段",
-      "reason": "摘要、覆盖边界、压缩次数和熔断计数归原生运行时的 thread_context；CLI 的会话 id 归 CLI 运行时的 cli_session；git_profile 和凭据档案列表删掉（凭据只看主体，不按会话选）；latest_state 没有写入方也没有读取方，删掉。"
+      "reason": "开头、压缩到哪、压缩次数归原生运行时的 thread_context；CLI 的会话 id 归 CLI 运行时的 cli_session；git_profile 和凭据档案列表删掉（凭据只看主体，不按会话选）；latest_state 没有写入方也没有读取方，删掉。"
     },
     {
       "decision": "定时任务开的对话，记下是哪个任务",
       "reason": "记在 scheduled_task_uuid 这一列。「最近对话」不列它们，对话页顶上写来自哪个任务。不用 source_app：那表示别的系统开的对话，用户自己不能再发消息；定时开的要能点进来接着聊。见 ../schedule/design-schedule.html。"
     },
     {
-      "decision": "标题生成不写库",
-      "reason": "生成发生在一轮收尾之前（之后事件流就送不出去了），写库由执行器在收尾时和别的收尾一起做；标题生成失败只是标题难看一点，不该影响这一轮。"
+      "decision": "标题在答完以后另外起",
+      "reason": "起标题要问一次模型。放在收尾里，会话就一直占着，用户要多等几秒才能说下一句；起标题失败也只是标题难看一点，不该影响这一轮。"
     }
   ],
   "schemaNote": "主键约定：id 是自增主键，只在库内使用，不对外、不做关联；xxx_uuid 是逻辑主键（UUIDv7，Python 侧生成），表间引用和 API 都用它。表间不建外键约束，引用由代码维护；引用会话、run 这些别的领域的表时只写列说明，不画连线。",
@@ -688,7 +689,7 @@
     },
     {
       "name": "message",
-      "description": "消息（实体 Message），只追加。",
+      "description": "账本（实体 Message），只追加。",
       "at": [
         2.4,
         0
@@ -725,15 +726,14 @@
           "description": "哪一轮写的（Run 执行器的表，逻辑引用）"
         },
         {
-          "name": "role",
-          "type": "varchar(16)",
-          "description": "user / assistant"
+          "name": "seq",
+          "type": "integer",
+          "description": "会话里的序号，从 1 往上数；先后只看它"
         },
         {
           "name": "kind",
           "type": "varchar(16)",
-          "default": "'chat'",
-          "description": "chat / tool_result；工具结果的 role 也是 user，靠它区分"
+          "description": "user 用户的话；reply 回答；results 一批单子的结果；notice 平台说明；rewrite 改写"
         },
         {
           "name": "content",
@@ -741,19 +741,39 @@
           "description": "原始 content blocks"
         },
         {
+          "name": "protocol",
+          "type": "varchar(32)",
+          "nullable": true,
+          "description": "回答是哪种协议写的；思考只带给写它的那个模型"
+        },
+        {
+          "name": "model",
+          "type": "varchar(128)",
+          "nullable": true,
+          "description": "回答是哪个模型写的"
+        },
+        {
           "name": "created_at",
           "type": "timestamptz",
-          "description": "Python 侧逐行生成、微秒精度：排序靠它，同一事务里也互不相同"
+          "description": "写下的时间，只给人看，不用来排序"
         }
       ],
       "indexes": [
         {
-          "name": "ix_message_thread",
+          "name": "uk_message_seq",
           "columns": [
             "thread_uuid",
-            "created_at"
+            "seq"
           ],
-          "description": "按会话翻页、重建历史"
+          "unique": true,
+          "description": "一个会话里序号不重复；按会话翻页、重建历史"
+        },
+        {
+          "name": "ix_message_run",
+          "columns": [
+            "run_uuid"
+          ],
+          "description": "取一次运行说过的话"
         }
       ]
     },

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：Agent 平台 - Agent 服务 - 会话管理 - 子智能体</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -30,21 +30,21 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - 会话管理 - 子智能体",
-  "description": "SubAgentSpawner 的实现：准入、同批同名、子会话、起子 run、结论整形。",
+  "description": "SubAgentSpawner 的实现：准入、子会话、起子 run、结论整形。",
   "component": "会话管理",
   "package": "会话管理 · 子智能体",
-  "overview": "子智能体领域把模型的一次 task 调用变成子智能体会话上的一个子 run：它实现原生运行时的 SubAgentSpawner，按两个上限准入（全平台同时在跑、整棵 run 树累计），找到或建出子会话（持久的复用、一次性的新建），占住子会话、写下任务书、交给执行器，立刻返回子 run 的 id，父 run 随后挂起。子 run 结束后，执行器续跑父 run 时经 SubAgentResult 取结论。子智能体可以再派子智能体，这条路一层层叠上去。\n\n它不管父 run 怎么挂起、怎么续跑（原生运行时和 Run 执行器管），子会话和消息存在会话领域，run 行和会话串行在对话领域。",
+  "overview": "子智能体领域把模型的一次 task 调用变成子智能体会话上的一个子 run：它实现原生运行时的 SubAgentSpawner，按两个上限准入（同一租户同时在跑、整棵 run 树累计），找到或建出子会话（持久的复用、一次性的新建），占住子会话、写下任务书、交给执行器，立刻返回子 run 的 id，父 run 随后挂起。子 run 结束后，执行器续跑父 run 时经 SubAgentResult 取结论。子智能体可以再派子智能体，这条路一层层叠上去。\n\n它不管父 run 怎么挂起、怎么续跑（原生运行时和 Run 执行器管），子会话和消息存在会话领域，run 行和会话串行在对话领域。",
   "elements": [
     {
       "id": "svc",
       "kind": "class",
       "name": "SubAgentService",
       "stereotype": "应用服务",
-      "responsibility": "一段执行里派子智能体的入口，SubAgentSpawner 的唯一实现，生命周期绑定这一段（父 run）。找子智能体的配置 → 同批同名拦截 → 准入 → 找或建子会话 → 占子会话 → 起子 run、写任务书 → 交给执行器，立刻返回子 run 的 id，父 run 随后挂起。拒绝要在调用的那一刻发生，消息写给模型看、必须可操作：改派、合并任务、或自己动手。",
+      "responsibility": "一段执行里派子智能体的入口，SubAgentSpawner 的唯一实现，生命周期绑定这一段（父 run）。子 run 的编号由父 run 和单子算出来：已经在了就接着等它，不再派一个。没有才往下走：找子智能体的配置 → 准入 → 找或建子会话 → 占子会话 → 起子 run、写任务书 → 交给执行器，立刻返回子 run 的 id，父 run 随后挂起。拒绝要在调用的那一刻发生，消息写给模型看、必须可操作：改派、合并任务、或自己动手。",
       "methods": [
         [
           "+",
-          "spawn(name, brief, *, fresh, mode) -> run_uuid"
+          "spawn(name, task, *, call_id, fresh, approval_mode) -> run_id"
         ]
       ],
       "at": [
@@ -53,47 +53,20 @@
       ]
     },
     {
-      "id": "claims",
-      "kind": "class",
-      "name": "BatchClaims",
-      "stereotype": "实体",
-      "responsibility": "这一批里正在派的持久子智能体名。模型一批发出的两个 task 是并发执行的，同名的持久子智能体共用一个会话、必须串行：在这里当场拒，而不是让它去撞会话串行、卡住才失败。检查和占位之间没有一个 await，否则两个都能通过检查。一次性子智能体每次新建会话，不占位，可以真并行。",
-      "attributes": [
-        [
-          "-",
-          "inflight: set[name]"
-        ]
-      ],
-      "methods": [
-        [
-          "+",
-          "claim(name) · release(name)"
-        ]
-      ],
-      "at": [
-        -0.6,
-        0.75
-      ]
-    },
-    {
       "id": "admission",
       "kind": "class",
       "name": "SubAgentAdmission",
       "stereotype": "策略",
-      "responsibility": "两个上限：同一租户同时在跑的子 run 数，和这棵 run 树累计派出的子 run 数（含子智能体再派出去的；层数不设上限，按父 run 数的话「A 派 A 再派 A」永远撞不上）。准入锁里再数一次，过了才找 / 建子会话、建子 run 行，同批并发的派活不会一起通过，被拒的也不留下空会话。",
+      "responsibility": "两个上限：同一租户同时在跑的子 run 数，和这棵 run 树累计派出的子 run 数（含子智能体再派出去的；层数不设上限，按父 run 数的话「A 派 A 再派 A」永远撞不上）。拿着准入锁数，过了才找 / 建子会话、建子 run 行，同时来的派活不会一起通过，被拒的也不留下空会话。",
       "methods": [
         [
           "+",
-          "check(root_run)（先查一遍，早点拒）"
-        ],
-        [
-          "+",
-          "admit(root_run)（准入锁里再数，过了才进来建）"
+          "admit(root_run_id)（拿着准入锁数，过了才进来建）"
         ]
       ],
       "at": [
         -0.6,
-        2.6
+        1.7
       ]
     },
     {
@@ -149,11 +122,11 @@
       "kind": "class",
       "name": "SubAgentResult",
       "stereotype": "策略",
-      "responsibility": "子 run 的结局 → 交给父模型的 task 结果。三种情形都不能让父模型读成「没有发现」：成功有结论给原文；成功没结论明说不等于没发现、怎么补救；失败或停止照实说状态和原因，有部分输出就截断附上并标明可能不完整。末尾一行统计（用量、工具调用数、时长、会话类型），父模型据此判断值不值得再派。",
+      "responsibility": "子 run 的结局 → 交给父模型的 task 结果。三种情形都不能让父模型读成「没有发现」：成功有结论给原文；成功没结论明说不等于没发现、怎么补救；失败或停止照实说状态和原因，它写到一半的内容最多附 4000 字，标明可能不完整。末尾一行统计（用量、工具调用数、时长、会话类型），父模型据此判断值不值得再派。",
       "methods": [
         [
           "+",
-          "of(session, sub_run_ids) -> {sub_run_id: str}（一次取完）"
+          "of(session, tokens, *, stopping) -> {token: 结论}（一次取完）"
         ]
       ],
       "at": [
@@ -170,7 +143,7 @@
       "methods": [
         [
           "+",
-          "spawn(name, brief, *, fresh, mode) -> run_uuid"
+          "spawn(name, task, *, call_id, fresh, approval_mode) -> run_id"
         ]
       ],
       "at": [
@@ -221,11 +194,11 @@
       "methods": [
         [
           "+",
-          "lock_root · count_running · count_in_tree · create_queued"
+          "count_active_subruns · count_subruns_in_tree · create"
         ],
         [
           "+",
-          "outcome(run)（结局、输出、用量）"
+          "get_many（结局、用量）"
         ]
       ],
       "at": [
@@ -242,7 +215,7 @@
       "methods": [
         [
           "+",
-          "find_subagent · archive_subagent · create · add_message"
+          "find_subagent · archive_subagent · create"
         ]
       ],
       "at": [
@@ -293,12 +266,6 @@
     },
     {
       "from": "svc",
-      "to": "claims",
-      "type": "uses",
-      "description": "同批同名"
-    },
-    {
-      "from": "svc",
       "to": "admission",
       "type": "uses",
       "description": "准入"
@@ -331,7 +298,7 @@
       "from": "admission",
       "to": "ledger",
       "type": "uses",
-      "description": "锁根 run、计数、建行"
+      "description": "核对名额、建行"
     },
     {
       "from": "threads",
@@ -361,13 +328,13 @@
   "capabilities": [
     {
       "name": "派子智能体",
-      "entry": "SubAgentSpawner.spawn(name, brief, *, fresh, mode)",
+      "entry": "SubAgentSpawner.spawn(name, task, *, call_id, fresh, approval_mode)",
       "callers": "原生运行时（模型调 task）",
-      "description": "立刻返回子 run 的 id，不等它跑完；撞上限、同批同名、子会话被占都当场拒，消息给模型看"
+      "description": "立刻返回子 run 的 id，不等它跑完；同一张单子再派一次，还是那一个；撞上限、子会话被占都当场拒，消息给模型看"
     },
     {
       "name": "取结论",
-      "entry": "SubAgentResult.of(sub_run_uuid)",
+      "entry": "SubAgentResult.of(session, tokens)",
       "callers": "Run 执行器（子 run 结束、父 run 续跑时）",
       "description": "成功、没结论、失败三种情形都说清楚，末尾附统计"
     }
@@ -382,12 +349,12 @@
       "reason": "持久子智能体靠会话记住上一次做了什么，同名的接着用同一个会话；会话串行原样适用，同名的因此必然串行。只有这里知道「子智能体的会话是一行 thread」，原生运行时只认 SubAgentSpawner。"
     },
     {
-      "decision": "准入锁根 run 行，计数和建行在同一个事务",
-      "reason": "先数再建、中间不锁的话：模型一批发出五个 task，五个都在建行之前数完，一起通过，上限形同虚设。锁根 run 行把同一棵树的派活排成一队；全平台总数这一项用同一个事务里的计数加库约束兜底。"
+      "decision": "数和建都在准入锁里",
+      "reason": "先数再建、中间不锁的话：几个父 run 同时派活，都在建行之前数完，一起通过，上限形同虚设。一个租户一把准入锁，数完、建完才放；等太久就告诉模型没排上，稍后重试。"
     },
     {
-      "decision": "同批同名在调用时拒，而且检查与占位之间不 await",
-      "reason": "撞会话串行的表现是卡住直到超时，模型既不知道原因也拿不到替代方案；当场拒绝并说「合并成一次或改派」，模型能自己调整。"
+      "decision": "一次派两个同名的有记性的子智能体，第二个不派",
+      "reason": "它们共用一个会话，只能一个一个来。由派活的关卡按开单的顺序看：前面那张还没回来，后面这张就写「没有执行」，请模型合并成一张，或者等它回来再派。一次性的每次新建会话，可以真的同时跑。"
     },
     {
       "decision": "子 run 沿用父 run 的发起人和权限主体",
@@ -396,6 +363,10 @@
     {
       "decision": "结论文本要防「读成没有发现」",
       "reason": "父模型拿到空结果最常见的反应是告诉用户「子智能体没有发现问题」。明说「没给结论不等于没发现」、失败时附上部分输出并标明不完整，父模型才会去核实或重派。"
+    },
+    {
+      "decision": "子 run 的编号由父 run 和单子算出来",
+      "reason": "派出去了、还没登记，机器没了：接手的机器再派一次，找到的还是同一个，不会跑两遍、算两次钱。"
     }
   ]
 }

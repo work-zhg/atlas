@@ -6,7 +6,7 @@
 
 - **按领域分包**，一个领域里 `model.py`（表和值对象）、`repository.py`（查库）、`service.py`（规则）。`api/` 只做 HTTP，不写业务规则、不直接写 SQL。
 - **业务服务之间不互相 import**，公共库不认识任何业务服务。〔查：`make arch`〕
-- **langchain / langgraph 只在 `atlas_engine`**。Agent 服务要用框架的能力，就在 engine 的 `contracts`（类型）或 `runtime`（入口）里加，不直接 import。〔查：`make arch`〕
+- **不用 langchain / langgraph**。智能体的循环是自己的 `atlas_engine`，Agent 服务只认它的 `contracts`（类型）和 `runtime`（入口），不碰里面的 `kernel`。接新的模型协议就在 engine 的 `model` 里加一个适配器，别处不按协议名字分支。〔查：`make arch`、`make conventions`〕
 - **外部依赖从 `wiring.py` 注入**，测试才能换成替身。
 - **先找现成的**：下面这些公共库里有的，不再自己写一份。
 

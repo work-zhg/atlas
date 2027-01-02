@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dynamic View</title>
+<title>动态图：Agent 平台 - 发版时的交接</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -81,7 +81,7 @@
     {
       "id": "nativeB",
       "kind": "component",
-      "technology": "atlas_engine 内核 / LangGraph",
+      "technology": "atlas_engine（自己的循环）",
       "in": "serverB",
       "name": "原生运行时（实例 B）"
     },
@@ -95,7 +95,7 @@
     {
       "id": "nativeA",
       "kind": "component",
-      "technology": "atlas_engine 内核 / LangGraph",
+      "technology": "atlas_engine（自己的循环）",
       "in": "serverA",
       "name": "原生运行时（实例 A）"
     },
@@ -127,9 +127,9 @@
     {
       "from": "exA",
       "to": "nativeA",
-      "description": "到下一个安全点就停（drain_signal）",
+      "description": "做完手上这一步就停",
       "details": {
-        "note": "安全点：本轮产生的都已落库、没有在跑的工具。正在进行的模型调用和工具先跑完这一轮。CLI 智能体的 run 不等：直接断开，那一轮在 Pod 里照常进行。"
+        "note": "安全点：这一步说完了，或者手上的单子都有结果、记好了。等不到的到时限中止。CLI 智能体的 run 不等：直接断开，那一轮在 Pod 里照常进行。"
       }
     },
     {
@@ -140,7 +140,7 @@
     {
       "from": "exA",
       "to": "db",
-      "description": "检查点落库，清掉租约（owner 置空），状态仍是 running",
+      "description": "写库，清掉租约（owner 置空），状态仍是 running",
       "technology": "SQL/TCP",
       "details": {
         "note": "清租约就是放锁。状态不动：对用户来说这一轮没有停。清租约带围栏，owner 还是 A 才清得掉。"
@@ -151,7 +151,7 @@
       "to": "exA",
       "description": "在跑的都交出去了：停定时任务库，进程退出",
       "details": {
-        "note": "续租一直续到这里才停。等不到安全点的（一个工具跑了很久），到 drain_timeout 直接中止，同样清租约，最多重做一个工具轮次。"
+        "note": "续租一直续到这里才停。等不到安全点的（一个工具跑了很久），到 drain_timeout 直接中止，同样清租约；接手的照着登记接着做。"
       }
     },
     {
@@ -175,10 +175,10 @@
     {
       "from": "exB",
       "to": "db",
-      "description": "载入 run 和检查点；同一事务收拾现场",
+      "description": "载入 run、账本和单子登记；同一事务收拾现场",
       "technology": "SQL/TCP",
       "details": {
-        "note": "交接是在安全点停的：没有悬空的调用，通常也没有漏归档的事件。收拾现场照样走一遍（围栏 → 补归档 → 续序号），和崩溃后的接管同一套代码。"
+        "note": "交接是停在两步之间的：通常没有做到一半的单子，也没有漏归档的事件。收拾现场照样走一遍（围栏 → 补归档 → 续序号），和崩溃后的接手同一套代码。"
       }
     },
     {
@@ -211,7 +211,7 @@
     {
       "from": "exB",
       "to": "nativeB",
-      "description": "从检查点接着跑下一轮"
+      "description": "从账本接着问下一步"
     },
     {
       "from": "nativeB",

@@ -33,7 +33,7 @@
   "description": "会话旁边的面板：工作区文件、预览令牌、评测原地校验、上下文状态与手动压缩。",
   "component": "会话管理",
   "package": "会话管理 · 工作区与上下文",
-  "overview": "工作区与上下文是会话页里对话之外的那些面板：文件（列、读、上传、预览）、上下文（用量、摘要状态、手动压缩），以及评测框架用的原地校验。文件经工作区组件读写，和模型写文件同一套选路；预览靠路径里的短期令牌；手动压缩交给原生运行时的压缩器，期间占住会话，和 run 互斥。\n\n它不拥有数据：文件在工作区，摘要在原生运行时的 thread_context，会话在会话领域，令牌只在 Redis 里。",
+  "overview": "工作区与上下文是会话页里对话之外的那些面板：文件（列、读、上传、预览）、上下文（用量、摘要状态、手动压缩），以及评测框架用的原地校验。文件经工作区组件读写，和模型写文件同一套选路；预览靠路径里的短期令牌；手动压缩交给原生运行时的压缩器，期间占住会话，和 run 互斥。\n\n它不拥有数据：文件在工作区，摘要在账本里，会话在会话领域，令牌只在 Redis 里。",
   "elements": [
     {
       "id": "files",
@@ -109,15 +109,15 @@
       "kind": "class",
       "name": "ContextPanel",
       "stereotype": "应用服务",
-      "responsibility": "会话的上下文状态和手动压缩。状态：最近一次模型调用的上下文构成与用量、摘要覆盖到哪、自动压缩是否熔断。手动压缩：把摘要之后的全部历史并入新摘要，可以附「重点保留什么」，下一轮生效；压缩期间占住会话，和 run 互斥。摘要模型按智能体配置、经模型接入取 Key。",
+      "responsibility": "会话的上下文状态和手动压缩。状态：最近一次模型调用的上下文构成与用量、有没有摘要、压缩过几次。手动压缩：和自动压缩走同一个函数，往账本里加一条改写，可以附「重点保留什么」，下一轮生效；存下来的开头作废，下一轮重算；压缩期间占住会话，和 run 互斥。摘要模型按智能体配置、经模型接入取 Key。",
       "methods": [
         [
           "+",
-          "status(thread) -> ContextStatus"
+          "status(thread_id) -> ThreadContextOut"
         ],
         [
           "+",
-          "compact(thread, *, focus)"
+          "compact(thread_id, *, focus) -> CompactedOut"
         ]
       ],
       "at": [
@@ -202,7 +202,7 @@
       "methods": [
         [
           "+",
-          "compact(messages, force=True, focus)"
+          "compact_ledger(spec, ports, traits, entries, focus)"
         ]
       ],
       "at": [
@@ -219,7 +219,7 @@
       "methods": [
         [
           "+",
-          "get(thread) · save(thread, context)"
+          "get · compacted · forget_opening"
         ]
       ],
       "at": [
@@ -262,7 +262,7 @@
       "from": "ctx",
       "to": "repo",
       "type": "uses",
-      "description": "摘要之后的历史"
+      "description": "归谁、哪个智能体"
     },
     {
       "from": "files",
@@ -305,7 +305,7 @@
       "from": "ctx",
       "to": "ctxRepo",
       "type": "uses",
-      "description": "状态、写回摘要"
+      "description": "压缩到第几条、开头作废"
     },
     {
       "from": "files",
@@ -362,7 +362,7 @@
     },
     {
       "decision": "手动压缩占会话串行",
-      "reason": "压缩要读历史、调模型、写回摘要，耗时几秒到几十秒；只在开始时查一下有没有 run，期间用户发了下一条消息，那一轮的自动压缩和这次写回会互相覆盖。占住会话，后来的提交直接 409。"
+      "reason": "压缩要读账本、调模型、写一条改写，耗时几秒到几十秒；只在开始时查一下有没有 run，期间用户发了下一条消息，那一轮的自动压缩和这次写回会互相覆盖。占住会话，后来的提交直接 409。"
     },
     {
       "decision": "评测执行只认评测档、不新建沙箱",

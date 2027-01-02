@@ -40,7 +40,7 @@
       "kind": "class",
       "name": "ThreadService",
       "stereotype": "应用服务",
-      "responsibility": "【会话】会话和消息：建（技能投送、记忆实例）、删（释放沙箱）、消息视图；标题由同领域的 TitleService 生成（实现原生运行时的 Titler）。详见 code-conversation-thread.html。",
+      "responsibility": "【会话】会话和消息：建（技能投送、记忆实例）、删（释放沙箱）、消息视图；标题在一轮答完以后由 Run 执行器另外写。详见 code-conversation-thread.html。",
       "attributes": [
         [
           "",
@@ -119,7 +119,7 @@
       "methods": [
         [
           "+",
-          "create(thread_id, payload, *, idempotency_key, initiator, auth_uid, agent_version_id) -> RunAccepted · cancel"
+          "create(thread_id, payload, *, idempotency_key, initiator, auth_uid, agent_version_id, run_id) -> RunAccepted · cancel"
         ]
       ],
       "at": [
@@ -178,7 +178,7 @@
       "kind": "class",
       "name": "SubAgentService",
       "stereotype": "应用服务",
-      "responsibility": "【子智能体】SubAgentSpawner 的实现：准入（锁根 run）、同批同名、子会话、起子 run；结论由同领域的 SubAgentResult 整形。详见 code-conversation-subagent.html。",
+      "responsibility": "【子智能体】SubAgentSpawner 的实现：准入（企业和整棵树两道名额）、同名的排队、子会话、起子 run；结论由同领域的 SubAgentResult 整形。详见 code-conversation-subagent.html。",
       "attributes": [
         [
           "",
@@ -188,7 +188,7 @@
       "methods": [
         [
           "+",
-          "spawn(name, brief, …)"
+          "spawn(name, task, *, call_id, fresh, approval_mode) -> str"
         ]
       ],
       "at": [
@@ -383,7 +383,7 @@
     },
     {
       "name": "发消息、停止、观看",
-      "entry": "RunService.submit · cancel · ThreadStream.open",
+      "entry": "RunService.create · cancel · ThreadStream.open",
       "callers": "HTTP 接口（发消息、停止按钮、SSE）",
       "description": "幂等、串行；交给 Run 执行器；会话事件流含子孙 run"
     },
@@ -400,10 +400,10 @@
       "description": "子会话上起子 run，父 run 挂起；子 run 结束后把结论交回"
     },
     {
-      "name": "生成标题、读写消息",
-      "entry": "Titler.generate · ThreadRepository.append · history",
-      "callers": "原生运行时（一轮主输出结束后）、Run 执行器（检查点、重建历史）",
-      "description": "标题失败退回问题截断；消息表是执行的事实源"
+      "name": "记账、读账本",
+      "entry": "LedgerRepository.append · entries",
+      "callers": "Run 执行器（每次改动、装配一段时）",
+      "description": "消息表就是账本，只追加；一段从它接着跑"
     }
   ],
   "decisions": [

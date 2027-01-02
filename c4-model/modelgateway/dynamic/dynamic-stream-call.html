@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：模型平台 - 流式调用（同格式直通）",
-  "description": "Agent 平台携带客户端 Key 与会话头调用 /universal/v1/messages：先过静态准入、能力与可达性校验，再扣预算与 RPM，按会话粘滞选路并绑定公网 IP 直通上游。",
+  "description": "Agent 平台携带客户端 Key 与会话头调用 /v1/messages：先过静态准入、能力与可达性校验，再扣预算与 RPM，按会话粘滞选路并绑定公网 IP 直通上游。",
   "boundaries": [
     {
       "id": "mp",
@@ -140,16 +140,16 @@
     {
       "from": "agent",
       "to": "chat",
-      "description": "POST /universal/v1/messages（带 x-api-key 与 X-Session-Id）",
+      "description": "POST /v1/messages（带 x-api-key 与 X-Session-Id）",
       "technology": "Anthropic Messages，HTTP + SSE",
       "details": {
-        "example": "POST /universal/v1/messages\nx-api-key: sk-mgw-…\nX-Session-Id: 01938a…\n\n{\"model\": \"deepseek-v4-pro\", \"max_tokens\": 64000, \"stream\": true,\n \"thinking\": {\"type\": \"adaptive\"}, \"temperature\": 0.2, \"messages\": […]}"
+        "example": "POST /v1/messages\nx-api-key: sk-mgw-…\nX-Session-Id: 01938a…\n\n{\"model\": \"deepseek-v4-pro\", \"max_tokens\": 64000, \"stream\": true,\n \"thinking\": {\"type\": \"adaptive\"}, \"temperature\": 0.2, \"messages\": […]}"
       }
     },
     {
       "from": "chat",
       "to": "orch",
-      "description": "chat(anthropic, secret, headers, body, universal=True)"
+      "description": "chat(anthropic, secret, headers, body, universal=False)"
     },
     {
       "from": "orch",

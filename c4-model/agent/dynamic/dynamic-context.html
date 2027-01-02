@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dynamic View</title>
+<title>动态图：Agent 平台 - 上下文管理</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -79,7 +79,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：Agent 平台 - 上下文管理",
-  "description": "一个很长的会话里的一轮：历史里已有一份摘要；这一轮有个工具结果太大被外置，随后占用超过压缩档，自动压缩一次。上下文管理是原生运行时里的一个领域（见它的代码图）；工具怎么执行、事件怎么发布、取消检查都没画",
+  "description": "一个很长的会话里的一轮：之前已经压缩过一次；这一轮有个工具结果太大，存成文件；随后用量到了八成，又自动压缩一次。上下文管理是原生运行时里的一个领域（见它的代码图）；工具怎么执行、事件怎么发布、取消检查都没画",
   "boundaries": [
     {
       "id": "platform",
@@ -104,7 +104,7 @@
     {
       "id": "native",
       "kind": "component",
-      "technology": "atlas_engine 内核 / LangGraph",
+      "technology": "atlas_engine（自己的循环）",
       "in": "server",
       "name": "原生运行时"
     },
@@ -142,20 +142,20 @@
     {
       "from": "executor",
       "to": "db",
+      "description": "取会话的开头、压缩到哪了，和从那里往后的账本",
       "technology": "SQL/TCP",
-      "description": "取会话的上下文状态，和覆盖边界之后的消息",
       "details": {
-        "note": "SegmentLoader。摘要覆盖到哪条消息，边界就记在哪：边界之前的消息不再送给模型，由摘要代替，摘要放在历史的最前面。消息表本身从不改写。",
+        "note": "SegmentLoader。上次压缩是账本里的一条「改写」，里面有摘要；从它记着的位置往后读就够了。原文一直都在 message 表里，从不改写。",
         "items": [
           [
             "上下文状态",
             "thread_context（ThreadContextRepository.get）",
-            "summary · summary_upto · compact_count · failure_count"
+            "opening · compacted_to · compact_count"
           ],
           [
-            "历史",
-            "RunRepository.history(after=summary_upto)",
-            "message 表里 created_at > summary_upto 的消息，按时间正序"
+            "账本",
+            "LedgerRepository.entries(after=compacted_to)",
+            "按会话里的序号正序"
           ]
         ]
       }
@@ -163,15 +163,15 @@
     {
       "from": "executor",
       "to": "native",
-      "description": "跑一段（Segment：摘要在最前的历史、本轮输入、失败计数）"
+      "description": "跑一段（Segment：会话的开头、账本、没收齐的单子）"
     },
     {
       "from": "native",
       "to": "db",
-      "technology": "SQL/TCP",
       "description": "读平台和用户两层持久指令",
+      "technology": "SQL/TCP",
       "details": {
-        "note": "ContextManager.contribute。每轮开始读一次，本轮内不变；读不到就跳过、记日志，不让这一轮失败。"
+        "note": "ContextManager.contribute。每段开始读一次；读不到就跳过、记日志，不让这一轮失败。"
       }
     },
     {
@@ -187,37 +187,32 @@
     {
       "from": "native",
       "to": "native",
-      "description": "拼系统提示词：作者 → 工具提示 → 持久指令 → 记忆常驻块",
+      "description": "和存着的开头比一比：指令改过了，写成一条平台说明往后加",
       "details": {
-        "note": "PromptLayers。顺序固定，越靠后越贴近具体场景、优先级越高；一轮内不变，续跑的段沿用同一份，提示词缓存的前缀因此稳定。"
+        "note": "开头是作者写的、工具用法、指令、记忆、日期按固定顺序拼好存下来的，原样发，一个字不改，缓存才一直命中。变了的往后加。只有换模型、发新版本、压缩以后、用户删了记忆，才重新拼。"
       }
     },
     {
       "from": "native",
       "to": "native",
-      "description": "调模型前：外置超长输入；距上次回复超过缓存有效期，先清一次旧工具结果",
+      "description": "看一眼用了多少：不到六成，什么都不做",
       "details": {
-        "note": "ContextMiddleware 的调模型前一步。缓存反正已经失效，这时清理不会多击穿一次缓存；没超过有效期就等占用到了清理档再清。"
+        "note": "ContextBudget：能用的窗口 = 窗口 − min(最大输出, 20k)。用量以上次回答报的为准，加上之后新增的估算。到六成，把旧的查询结果换成一句「已清理」，最近 5 条不动，发出去的东西的结果永远不动。离上次说话超过缓存有效期，也清一次：缓存反正没了。"
       }
-    },
-    {
-      "from": "native",
-      "to": "memoryRt",
-      "description": "取这次调用的提醒：有更新的记忆主题"
     },
     {
       "from": "native",
       "to": "model",
-      "technology": "Anthropic Messages API / HTTPS",
-      "description": "调模型；提醒追加在最后一条之后，只进这一次请求",
+      "description": "问模型：开头 + 照着改写算出来的账本",
+      "technology": "按模型的协议 / HTTPS + SSE",
       "details": {
-        "note": "<system-reminder> 不落库、不进历史。占用到了提醒档再加一条用量提醒。调用后发 context.usage 事件（各层 token、档位），控制台的上下文面板据此显示。"
+        "note": "LedgerView.render。同一本账怎么算都一样，相邻两步之间只多出新加的几条。问完发 context.usage 事件（各部分 token、档位），控制台的上下文面板据此显示。"
       }
     },
     {
       "from": "native",
       "to": "native",
-      "description": "执行模型要的工具：一条结果有 5 万 token",
+      "description": "跑模型要的工具：一条结果有 5 万 token",
       "details": {
         "note": "工具经工具接入或沙箱执行，这里省略。"
       }
@@ -225,14 +220,19 @@
     {
       "from": "native",
       "to": "files",
-      "description": "单条结果超过 32k token：全文写进 .atlas/{会话}/，消息里留头尾预览和路径",
+      "description": "单张超过 3.2 万 token：全文写进 .atlas/{会话}/，账本里记开头、结尾和路径",
       "details": {
-        "note": "ResultOffloader.on_result。模型要看全文就用 read_file 分页读回来。没勾文件工具（读不回来）或写失败时只能截断，并说明全文没有保存；read_file 和写类工具不外置。",
+        "note": "ResultOffloader。一批加起来超过 8 万也挑最长的存。模型要看全文就用 read_file 分页读回来。读不回来或写失败时只能截断，并说明全文没有保存。",
         "items": [
           [
-            "阈值",
+            "单张的线",
             "context_result_limit_tokens",
             "32000"
+          ],
+          [
+            "一批的线",
+            "context_batch_cap_tokens",
+            "80000"
           ],
           [
             "写到哪",
@@ -245,58 +245,58 @@
     {
       "from": "native",
       "to": "native",
-      "description": "下一次调模型前：占用超过压缩档，在完整回合的边界上切",
+      "description": "下一步之前：用到八成了，选切口",
       "details": {
-        "note": "ContextBudget：有效窗口 = 窗口 − min(最大输出, 20k)，压缩档是有效窗口的 80%；占用以上次调用的实际用量为基线，加上之后新增消息的估算。保留最近 3 个回合；只有一个回合时退到回合内，保留最近 3 轮工具调用。"
-      }
-    },
-    {
-      "from": "native",
-      "to": "model",
-      "technology": "Anthropic Messages API / HTTPS",
-      "description": "摘要器：把切出的部分压成八段摘要",
-      "details": {
-        "note": "默认用智能体自己的模型，同一个端点。思考块先丢掉，单条消息截到 2000 字；旧摘要在切出的部分里，一并压进新摘要。失败就降级成「早期对话已省略」，失败计数加一。"
+        "note": "最近 3 轮不动。切口不会把单子和它的结果分开；只有一轮特别长时，在这一轮里面切。"
       }
     },
     {
       "from": "native",
       "to": "files",
-      "description": "恢复工作集：重读切掉的部分里最近用过的文件和技能",
+      "description": "早期对话的原文存成文件",
       "details": {
-        "note": "最多 5 个文件，单个 5k token、合计 40k，技能另算 20k；读的是当前版本。外置目录不恢复。"
-      }
-    },
-    {
-      "from": "native",
-      "to": "db",
-      "technology": "SQL/TCP",
-      "description": "存摘要和覆盖边界；压缩次数加一，失败计数清零",
-      "details": {
-        "note": "覆盖边界 = 摘要覆盖到的最后一条消息的时间。回合内的压缩不存：本轮的完整过程结束时照常落库，存了的话下一轮会「摘要 + 原文」重复。"
-      }
-    },
-    {
-      "from": "native",
-      "to": "native",
-      "description": "清空 state、按序重写：摘要（附恢复的文件）→ 保留的回合",
-      "details": {
-        "note": "只改模型看到的 state。只删压缩区再追加摘要的话，摘要会排到最后，下一次调用就成了对摘要的续写。"
+        "note": "摘要总会漏细节，写明原文在哪，模型需要时能翻。"
       }
     },
     {
       "from": "native",
       "to": "model",
-      "technology": "Anthropic Messages API / HTTPS",
-      "description": "用压缩后的上下文接着调模型"
+      "description": "写摘要：看得到工具的名字、参数、成没成",
+      "technology": "按模型的协议 / HTTPS + SSE",
+      "details": {
+        "note": "默认用智能体自己的模型。太长就分段写，再合起来。写不出来就用骨架摘要：程序把用户的原话和用过的工具列出来，不丢弃早期对话。"
+      }
+    },
+    {
+      "from": "native",
+      "to": "files",
+      "description": "放回正在用的东西：重读最近用过的文件、技能，附上待办",
+      "details": {
+        "note": "最多 5 个文件，单个 5k token、合计 40k，技能另算 20k；读的是当前版本。"
+      }
+    },
+    {
+      "from": "native",
+      "to": "db",
+      "description": "记一条「改写」：摘要代替哪一段；同时重算开头",
+      "technology": "SQL/TCP",
+      "details": {
+        "note": "和别的改动一样走 Journal：改写、压缩到哪、压缩次数、新的开头，在同一个事务里。换机器、挂起以后，还是压过的样子。压完马上又满，连着 3 次就停下来告诉用户。"
+      }
+    },
+    {
+      "from": "native",
+      "to": "model",
+      "description": "用压缩后的内容接着问",
+      "technology": "按模型的协议 / HTTPS + SSE"
     },
     {
       "from": "executor",
       "to": "db",
+      "description": "段收尾：终态和用量",
       "technology": "SQL/TCP",
-      "description": "段收尾：消息原样落库",
       "details": {
-        "note": "清理和压缩只改模型看到的 state，落库的是原始消息；外置的那条结果存的是预览和路径，全文在文件里。"
+        "note": "账本早就边跑边记好了，收尾只写结局。"
       }
     }
   ]
@@ -320,332 +320,61 @@
       </defs>
     </svg>
 
-    <h2>上下文管理原理：放得下，又不把缓存搞失效</h2>
-    <p>一句话：上下文管理让一段对话在有限的窗口里一直跑得下去。每次调模型前后，它按占用的档位做几件事：大结果外置进文件、旧工具结果换成占位、超过压缩档就把早期回合压成摘要；摘要和覆盖边界存进会话的上下文状态，下一轮重建历史时，边界之前的消息由摘要代替。所有改写只作用于模型看到的 state，消息表从不改写。系统提示词按固定顺序分层、一轮内不变，提醒只追加在这一次请求的最后，提示词缓存的前缀因此稳定。下面五张图，场景同上面的时序图。</p>
+    <h2>上下文原理：账本只往后加，发之前照着它算一遍</h2>
+    <p>一句话：<b>账本</b>里记着这个会话发生过的一切，只追加、不改。每次调模型，都照着账本重新算出要发的内容。太长了也不动原来的记录，而是往账本里加一条<b>改写</b>：「某几条结果换成一句提示」「第几条以前的换成摘要」。规则固定，同一本账怎么算都一样，所以续跑、换实例、刷新页面看到的都是同一份，前面没变的部分也一直能用上缓存。</p>
 
-    <h3>图 1　流水线：一次模型调用前后做什么</h3>
-    <svg width="1240" viewBox="0 0 1240 440" role="img" aria-label="上下文流水线">
-      <text class="t-head" x="20" y="40">调模型前：改 state，本段后面的调用都看到</text>
-      <text class="t-head" x="430" y="40">这一次调用：不改 state</text>
-      <text class="t-head" x="840" y="40">每次工具调用后</text>
-      <rect class="node" x="20" y="60" width="380" height="56" rx="4"/>
-      <text class="t-name" x="210.0" y="84.0">⓪ 写回上次强制压缩的结果</text>
-      <text class="t-sub" x="210.0" y="104.0">上一次调用因上下文过长压缩过</text>
-      <path class="e-hot" d="M210 116 V134" marker-end="url(#pr-h)"/>
-      <rect class="node" x="20" y="136" width="380" height="56" rx="4"/>
-      <text class="t-name" x="210.0" y="160.0">① 外置</text>
-      <text class="t-sub" x="210.0" y="180.0">超长的用户输入 · 最后一批结果合计超限</text>
-      <path class="e-hot" d="M210 192 V210" marker-end="url(#pr-h)"/>
-      <rect class="node" x="20" y="212" width="380" height="56" rx="4"/>
-      <text class="t-name" x="210.0" y="236.0">② 旧工具结果清理</text>
-      <text class="t-sub" x="210.0" y="256.0">到了清理档，或距上次回复超过缓存有效期</text>
-      <path class="e-hot" d="M210 268 V286" marker-end="url(#pr-h)"/>
-      <rect class="node" x="20" y="288" width="380" height="56" rx="4"/>
-      <text class="t-name" x="210.0" y="312.0">③ 自动压缩</text>
-      <text class="t-sub" x="210.0" y="332.0">超过压缩档；连续失败 3 次就熔断</text>
-      <path class="e-hot" d="M400 316 H415 V88 H428" marker-end="url(#pr-h)"/>
-      <rect class="node" x="430" y="60" width="380" height="56" rx="4"/>
-      <text class="t-name" x="620.0" y="84.0">④ 提醒追加在最后</text>
-      <text class="t-sub" x="620.0" y="104.0">记忆更新 · 待办 · 用量；只进这一次请求</text>
-      <path class="e-hot" d="M620 116 V134" marker-end="url(#pr-h)"/>
-      <rect class="node" x="430" y="136" width="380" height="56" rx="4"/>
-      <text class="t-name hot" x="620.0" y="160.0">调模型</text>
-      <text class="t-sub" x="620.0" y="180.0">经模型平台</text>
-      <path class="e-mute" d="M620 192 V210" marker-end="url(#pr-m)"/>
-      <rect class="node" x="430" y="212" width="380" height="56" rx="4"/>
-      <text class="t-name" x="620.0" y="236.0">⑤ 失败恢复，各只试一次</text>
-      <text class="t-sub" x="620.0" y="256.0">过长 → 强制压缩后重试 · 截断 → 调高输出上限重试</text>
-      <path class="e" d="M620 268 V286" marker-end="url(#pr-a)"/>
-      <rect class="node" x="430" y="288" width="380" height="56" rx="4"/>
-      <text class="t-name" x="620.0" y="312.0">⑥ 发 context.usage</text>
-      <text class="t-sub" x="620.0" y="332.0">各层 token、档位、是否熔断</text>
-      <path class="e-hot" d="M810 164 H825 V88 H838" marker-end="url(#pr-h)"/>
-      <rect class="node" x="840" y="60" width="380" height="56" rx="4"/>
-      <text class="t-name" x="1030.0" y="84.0">执行工具</text>
-      <text class="t-sub" x="1030.0" y="104.0">回复里有工具调用</text>
-      <path class="e-hot" d="M1030 116 V134" marker-end="url(#pr-h)"/>
-      <rect class="node" x="840" y="136" width="380" height="56" rx="4"/>
-      <text class="t-name" x="1030.0" y="160.0">⑦ 单条大结果外置</text>
-      <text class="t-sub" x="1030.0" y="180.0">超过 32k token；read_file、写类工具除外</text>
-      <path class="e-mute" d="M1030 192 V210" marker-end="url(#pr-m)"/>
-      <rect class="ghost" x="840" y="212" width="380" height="56" rx="4"/>
-      <text class="t-ghost mid" x="1030.0" y="236.0">下一次调模型</text>
-      <text class="t-mute mid" x="1030.0" y="256.0">回到最左边，从 ⓪ 开始</text>
-      <rect class="ghost" x="20" y="372" width="1200" height="50" rx="4"/>
-      <text class="t-ghost mid" x="620.0" y="393.0">关了自动压缩，或者查不到模型的窗口：没有预算</text>
-      <text class="t-mute mid" x="620.0" y="413.0">②③、过长恢复和用量提醒都不做，只留 ① ⑦ 外置和 ④ 提醒 —— 它们不是压缩</text>
-      <g class="badge"><circle cx="20" cy="60" r="10"/><text x="20" y="64">1</text></g>
-      <g class="badge"><circle cx="430" cy="60" r="10"/><text x="430" y="64">2</text></g>
-      <g class="badge"><circle cx="430" cy="212" r="10"/><text x="430" y="216">3</text></g>
-      <g class="badge"><circle cx="430" cy="288" r="10"/><text x="430" y="292">4</text></g>
-      <g class="badge"><circle cx="840" cy="136" r="10"/><text x="840" y="140">5</text></g>
-      <g class="badge"><circle cx="20" cy="372" r="10"/><text x="20" y="376">6</text></g>
-    </svg>
-    <ol>
-      <li><span class="n">1</span>调模型前的几步改的是 state，本段后面的调用都看得到：先写回上一次强制压缩的结果，再外置、清理，最后看要不要压缩。只改模型看到的消息，消息表不动。</li>
-      <li><span class="n">2</span>提醒追加在最后一条消息之后，只进这一次请求，不落库、不进历史。来源有三个：记忆的更新提示（记忆组件现取）、待办提醒、到了提醒档时的用量提醒；总量有预算，是有效窗口的 10%。</li>
-      <li><span class="n">3</span>失败恢复各只试一次：模型说上下文过长，就强制压缩后重试；回复被输出上限截断，就调高上限重试（图 5）。</li>
-      <li><span class="n">4</span>每次调用后发一个 <code>context.usage</code> 事件：系统提示词、工具定义、摘要、对话、工具结果、提醒各占多少 token，现在在哪一档，有没有熔断。控制台的上下文面板据此显示。</li>
-      <li><span class="n">5</span>每次工具调用后检查这条结果，太大就外置（图 4）。</li>
-      <li><span class="n">6</span>智能体关了自动压缩，或者查不到模型的窗口：没有预算，按档位的清理、压缩、用量提醒和过长恢复都不做，只留外置和提醒。外置保护的是单次调用不被一条超大结果撑爆，提醒传的是记忆和待办，都不是压缩。</li>
-    </ol>
+    <h3>图 1　一步里在哪几处管长短</h3>
+    <table>
+      <thead><tr><th>什么时候</th><th>做什么</th><th>记在哪</th></tr></thead>
+      <tbody>
+        <tr><td>这次说的话太长（超过 8 万 token）</td><td>全文存成文件，模型看到开头、结尾和文件在哪</td><td>一条改写</td></tr>
+        <tr><td>调模型之前：到了 60%</td><td>清理：把较早的、能再查一次的工具结果换成一句「已经清掉，需要就重新读」。留最近 5 条；省下的不到 5% 就不动，免得白丢缓存</td><td>一条改写</td></tr>
+        <tr><td>调模型之前：到了 80%</td><td>压缩：写摘要，顺便把开头重算一次，见下面</td><td>一条改写，和新的开头、压缩到第几条在同一次写库里</td></tr>
+        <tr><td>隔了很久才回来</td><td>缓存已经过期，顺便清理一次。反正都要全价重算，清掉更省</td><td>一条改写</td></tr>
+        <tr><td>工具的结果太长（单条超过 3.2 万，一批合计超过 8 万）</td><td>全文存成文件，模型看到预览和文件在哪，需要时自己去读</td><td>存进账本的就是预览</td></tr>
+        <tr><td>模型说装不下</td><td>马上压缩，这一步重问一次</td><td>一条改写</td></tr>
+        <tr><td>模型说完以后</td><td>按网关报回来的实际用量，告诉页面用了多少、各占多少</td><td>这次的用量记进运行状态，下一步接着它往上加</td></tr>
+      </tbody>
+    </table>
+    <p>比例按<b>能用的窗口</b>算：模型的窗口减去给回答留的地方（最多 2 万）。用量优先用上一次网关报回来的真实数字，加上后来新增部分的估算；没有真实数字才全部估算。</p>
 
-    <h3>图 2　预算和档位：按有效窗口的比例算</h3>
-    <svg width="1240" viewBox="0 0 1240 364" role="img" aria-label="预算和档位">
-      <text class="t-lab" x="20" y="36">例：窗口 128k、最大输出 8k → 有效窗口 = 128k − min(8k, 20k) = 120k；各档按有效窗口的比例算</text>
-      <text class="t-key" x="20" y="135">占用</text>
-      <rect class="node" x="100.0" y="110" width="607.5" height="40"/>
-      <rect class="band-a" x="707.5" y="110" width="202.5" height="40"/>
-      <rect class="band-b" x="910.0" y="110" width="101.20000000000005" height="40"/>
-      <rect class="gap" x="1011.2" y="110" width="101.29999999999995" height="40"/>
-      <rect class="ghost" x="1112.5" y="110" width="67.5" height="40"/>
-      <text class="t-sub" x="403.75" y="135">正常</text>
-      <text class="t-blue mid" x="808.75" y="135">清理</text>
-      <text class="t-hot mid" x="960.6" y="135">压缩</text>
-      <text class="t-hot mid" x="1061.85" y="135">提醒</text>
-      <text class="t-mute mid" x="1146.25" y="135">留给回复</text>
-      <line class="sep-d" x1="707.5" y1="80" x2="707.5" y2="160"/>
-      <text class="t-blue mid b" x="707.5" y="72">60% · 72k</text>
-      <line class="sep-d" x1="910.0" y1="80" x2="910.0" y2="160"/>
-      <text class="t-hot mid b" x="910.0" y="72">80% · 96k</text>
-      <line class="sep-d" x1="1011.2" y1="80" x2="1011.2" y2="160"/>
-      <text class="t-hot mid b" x="1011.2" y="72">90% · 108k</text>
-      <line class="sep-d" x1="1112.5" y1="80" x2="1112.5" y2="160"/>
-      <text class="t-lab mid" x="1112.5" y="72">有效窗口 120k</text>
-      <rect class="node" x="100" y="190" width="340" height="64" rx="4"/>
-      <text class="t-name" x="270.0" y="218.0">到了清理档（≥ 60%）</text>
-      <text class="t-sub" x="270.0" y="238.0">较早的工具结果换成一句占位（图 4）</text>
-      <rect class="node" x="460" y="190" width="340" height="64" rx="4"/>
-      <text class="t-name hot" x="630.0" y="218.0">超过压缩档（> 80%）</text>
-      <text class="t-sub" x="630.0" y="238.0">自动压缩（图 3）</text>
-      <rect class="node" x="820" y="190" width="360" height="64" rx="4"/>
-      <text class="t-name" x="1000.0" y="218.0">到了提醒档（≥ 90%）</text>
-      <text class="t-sub" x="1000.0" y="238.0">提醒模型精简输出、把中间结果写进文件</text>
-      <rect class="node" x="100" y="280" width="1080" height="64" rx="4"/>
-      <text class="t-name" x="640.0" y="308.0">占用怎么量</text>
-      <text class="t-sub" x="640.0" y="328.0">上一次调用返回的实际用量（输入 + 输出）+ 之后新增消息的估算；没有基线时整体估算，再加系统提示词和工具定义的开销</text>
-      <g class="badge"><circle cx="1112.5" cy="110" r="10"/><text x="1112.5" y="114">1</text></g>
-      <g class="badge"><circle cx="707.5" cy="110" r="10"/><text x="707.5" y="114">2</text></g>
-      <g class="badge"><circle cx="100" cy="280" r="10"/><text x="100" y="284">3</text></g>
-    </svg>
+    <h3>图 2　压缩：在哪切、摘要什么、留下什么</h3>
     <ol>
-      <li><span class="n">1</span>有效窗口 = 窗口 − min(最大输出, 20k)，给回复和压缩时的摘要输出留位置。窗口和最大输出取模型平台里登记的规格，没登记就查模型目录；都查不到时不猜，不按档位清理和压缩。</li>
-      <li><span class="n">2</span>三档都是有效窗口的比例，智能体可以配：清理 60%、压缩 80%、提醒 90%。压缩档是「超过」，另两档是「达到」。提醒档在压缩档上面：正常情况下压缩会先把占用压下去，到了提醒档说明没压下来（熔断了，或者没什么可压）。</li>
-      <li><span class="n">3</span>占用优先用模型返回的实际用量：以上一次调用的输入加输出为基线，再加之后新增消息的估算，工具调用的入参也算。新会话的第一次调用、从库里重建的历史都没有基线，这时整体估算，再加上系统提示词和工具定义的开销。英文和中文分开折算：英文 2.5 个字符算一个 token，中文 1.25 个；用同一个比例的话，中文会少算将近一半，已经超长了还不压缩。</li>
+      <li><span class="n">1</span><b>在哪切</b>：从用户说话的地方切，留最近 3 轮原文。3 轮太长就留得更少，直到剩下的不超过能用窗口的 40%；一轮就很长，就切在这一轮中间某一批单子的前面。单子和它的结果永远不拆开。</li>
+      <li><span class="n">2</span><b>写摘要</b>：把切掉的那一段交给负责写摘要的模型，里面看得到用户说的话、模型的回答、每张单子做了什么和结局。写出来是空的或者失败了，再写一次。</li>
+      <li><span class="n">3</span><b>写不成</b>：改用骨架摘要——不靠模型，直接从账本里抄：用户说过的话、做过的单子和结局、最后说到哪。粗一些，但不会卡在这里。</li>
+      <li><span class="n">4</span><b>带上手头的东西</b>：最近用过的 5 个文件现在的内容（每个最多 5000，合计最多 2.5 万 token）、正在用的技能、还没做完的待办，还有切掉部分的全文存在哪个文件。</li>
+      <li><span class="n">5</span><b>记账</b>：往账本加一条改写，写明「第几条以前的换成这些」。被换掉的记录还在，页面照样能往上翻。同一次写库里换上新的开头：记忆重新取，这段时间变了的都并进去。</li>
     </ol>
+    <p>压完还是超过窗口，说明剩下的那一段本身就太大，停下来告诉用户是哪句话或者哪个结果太长。压完没几步又满了，连着 3 次，也停下来说明，不会反复压缩空转。</p>
 
-    <h3>图 3　压缩：在哪切、摘要什么、留下什么</h3>
-    <svg width="1240" viewBox="0 0 1240 560" role="img" aria-label="压缩：在哪切、摘要什么、留下什么">
-      <text class="t-key" x="20" y="50">压缩前：模型看到的 state</text>
-      <text class="t-hot" x="636" y="50">切点：倒数第 3 个回合的开头；不是安全边界就往前退</text>
-      <rect class="node" x="20" y="64" width="120" height="56" rx="4"/>
-      <text class="t-name" x="80.0" y="88.0">旧摘要</text>
-      <text class="t-sub" x="80.0" y="108.0">上次压缩的</text>
-      <rect class="node" x="150" y="64" width="150" height="56" rx="4"/>
-      <text class="t-name" x="225.0" y="88.0">回合 1</text>
-      <text class="t-sub" x="225.0" y="108.0">用户 · 助手 · 工具</text>
-      <rect class="node" x="310" y="64" width="150" height="56" rx="4"/>
-      <text class="t-name" x="385.0" y="88.0">回合 2</text>
-      <text class="t-sub" x="385.0" y="108.0">用户 · 助手 · 工具</text>
-      <rect class="node" x="470" y="64" width="150" height="56" rx="4"/>
-      <text class="t-name" x="545.0" y="88.0">回合 3</text>
-      <text class="t-sub" x="545.0" y="108.0">用户 · 助手 · 工具</text>
-      <path class="e-link" d="M630 56 V140"/>
-      <rect class="node" x="640" y="64" width="170" height="56" rx="4"/>
-      <text class="t-name" x="725.0" y="88.0">回合 4</text>
-      <text class="t-sub" x="725.0" y="108.0">用户 · 助手 · 工具</text>
-      <rect class="node" x="820" y="64" width="170" height="56" rx="4"/>
-      <text class="t-name" x="905.0" y="88.0">回合 5</text>
-      <text class="t-sub" x="905.0" y="108.0">用户 · 助手 · 工具</text>
-      <rect class="node" x="1000" y="64" width="220" height="56" rx="4"/>
-      <text class="t-name" x="1110.0" y="88.0">回合 6 · 本轮</text>
-      <text class="t-sub" x="1110.0" y="108.0">进行中</text>
-      <path class="e-hot" d="M20 128 V136 H620 V128"/>
-      <text class="t-hot mid" x="320" y="156">压缩区：交给摘要器</text>
-      <path class="e" d="M640 128 V136 H1220 V128"/>
-      <text class="t-lab mid" x="930" y="156">保留最近 3 个回合，原样</text>
-      <path class="e-hot" d="M320 164 V186" marker-end="url(#pr-h)"/>
-      <rect class="node" x="20" y="188" width="600" height="64" rx="4"/>
-      <text class="t-name" x="320.0" y="216.0">摘要器：写八段摘要</text>
-      <text class="t-sub" x="320.0" y="236.0">丢掉思考块、单条截到 2000 字；先在 &lt;analysis&gt; 里起草，只留 &lt;summary&gt;</text>
-      <path class="e-mute" d="M620 220 H638" marker-end="url(#pr-m)"/>
-      <rect class="ghost" x="640" y="188" width="580" height="64" rx="4"/>
-      <text class="t-ghost mid" x="930.0" y="216.0">摘要器失败</text>
-      <text class="t-mute mid" x="930.0" y="236.0">降级成「早期对话已省略」，这份不存；失败计数 +1，连续 3 次熔断</text>
-      <text class="t-key" x="20" y="290">压缩后：清空 state，按序重写</text>
-      <path class="e-hot" d="M320 252 V298" marker-end="url(#pr-h)"/>
-      <rect class="node" x="20" y="300" width="600" height="56" rx="4"/>
-      <text class="t-name hot" x="320.0" y="324.0">新摘要 + 恢复的工作集</text>
-      <text class="t-sub" x="320.0" y="344.0">重读切掉的部分里最近用过的文件和技能（当前版本）</text>
-      <rect class="node" x="640" y="300" width="170" height="56" rx="4"/>
-      <text class="t-name" x="725.0" y="324.0">回合 4</text>
-      <text class="t-sub" x="725.0" y="344.0">原样</text>
-      <rect class="node" x="820" y="300" width="170" height="56" rx="4"/>
-      <text class="t-name" x="905.0" y="324.0">回合 5</text>
-      <text class="t-sub" x="905.0" y="344.0">原样</text>
-      <rect class="node" x="1000" y="300" width="220" height="56" rx="4"/>
-      <text class="t-name" x="1110.0" y="324.0">回合 6 · 本轮</text>
-      <text class="t-sub" x="1110.0" y="344.0">原样</text>
-      <path class="e-hot" d="M320 356 V398" marker-end="url(#pr-h)"/>
-      <rect class="node" x="20" y="400" width="600" height="64" rx="4"/>
-      <text class="t-name" x="320.0" y="428.0">存进会话的上下文状态（thread_context）</text>
-      <text class="t-sub" x="320.0" y="448.0">summary = 新摘要 · 边界 = 回合 3 的最后一条 · 次数 +1 · 失败清零</text>
-      <path class="e-hot" d="M620 432 H638" marker-end="url(#pr-h)"/>
-      <rect class="node" x="640" y="400" width="580" height="64" rx="4"/>
-      <text class="t-name" x="930.0" y="428.0">下一轮重建历史</text>
-      <text class="t-sub" x="930.0" y="448.0">摘要放最前 + 边界之后的消息（回合 4 起）；消息表从不改写</text>
-      <rect class="ghost" x="20" y="490" width="1200" height="50" rx="4"/>
-      <text class="t-ghost mid" x="620.0" y="511.0">只有一个回合（一个任务几十次工具调用）：在回合内切，保留最近 3 轮工具调用</text>
-      <text class="t-mute mid" x="620.0" y="531.0">这份摘要不存：本轮结束时完整过程照常落库，下一轮有了新回合再按回合压</text>
-      <g class="badge"><circle cx="630" cy="64" r="10"/><text x="630" y="68">1</text></g>
-      <g class="badge"><circle cx="20" cy="188" r="10"/><text x="20" y="192">2</text></g>
-      <g class="badge"><circle cx="20" cy="300" r="10"/><text x="20" y="304">3</text></g>
-      <g class="badge"><circle cx="20" cy="400" r="10"/><text x="20" y="404">4</text></g>
-      <g class="badge"><circle cx="20" cy="490" r="10"/><text x="20" y="494">5</text></g>
-    </svg>
-    <ol>
-      <li><span class="n">1</span>保留最近 3 个回合（可配），想切在倒数第 3 个回合的开头。一个回合从一条真实的用户输入开始；工具结果虽然也走 user 角色，但不算新回合。切点必须是安全边界：前面发出的每个 tool_use 都已经有结果，不是就往前退，宁可少压一点也不拆散一对。</li>
-      <li><span class="n">2</span>切出的部分交给摘要器：思考块先丢掉，单条消息截到 2000 字；旧摘要也在里面，一并压进新摘要。默认用智能体自己的模型，同一个端点。摘要分八段：原始目标与约束、带来源的关键事实、做过的决定和已排除的方案、涉及的文件和命令、错误与用户的纠正、全部用户消息、未完成的事、当前在做什么和下一步。</li>
-      <li><span class="n">3</span>清空 state 后按序重写：新摘要在最前，后面附上重新读取的工作集（切掉的部分里最近用过的文件和技能，读当前版本），再接保留的回合。只删压缩区再追加摘要的话，摘要会被追加到最后，下一次调用就成了对摘要的续写。</li>
-      <li><span class="n">4</span>摘要和覆盖边界存进会话的上下文状态，边界是摘要覆盖到的最后一条消息；压缩次数加一，失败计数清零。下一轮重建历史时，摘要放最前，后面只接边界之后的消息，压一次管到下次再压。</li>
-      <li><span class="n">5</span>只有一个回合时（一条用户消息、几十次工具调用），按回合切不动，就在回合内切，保留最近 3 轮工具调用，补一句「接着做」的衔接。这份摘要不存：本轮的完整过程结束时照常落库，存了的话下一轮会「摘要 + 原文」重复。</li>
-    </ol>
-
-    <h3>图 4　外置和清理：不压缩也能省出位置</h3>
-    <svg width="1240" viewBox="0 0 1240 510" role="img" aria-label="外置和清理">
-      <rect class="bnd" x="20" y="20" width="590" height="470" rx="6"/>
-      <text class="t-head" x="36" y="44">大结果外置：全文进文件，消息里留预览</text>
-      <rect class="node" x="40" y="60" width="550" height="50" rx="4"/>
-      <text class="t-name" x="315.0" y="81.0">单条工具结果 > 32k token</text>
-      <text class="t-sub" x="315.0" y="101.0">每次工具调用后；read_file、写类工具不外置</text>
-      <rect class="node" x="40" y="120" width="550" height="50" rx="4"/>
-      <text class="t-name" x="315.0" y="141.0">最后一批结果合计 > 80k</text>
-      <text class="t-sub" x="315.0" y="161.0">调模型前，从最大的挑，挑到不超为止</text>
-      <rect class="node" x="40" y="180" width="550" height="50" rx="4"/>
-      <text class="t-name" x="315.0" y="201.0">用户一次贴进来 > 80k</text>
-      <text class="t-sub" x="315.0" y="221.0">调模型前；写不进去就原样给模型，不截断</text>
-      <path class="e-hot" d="M315 230 V256" marker-end="url(#pr-h)"/>
-      <rect class="node" x="40" y="258" width="550" height="56" rx="4"/>
-      <text class="t-name hot" x="315.0" y="282.0">全文写进 .atlas/{会话}/</text>
-      <text class="t-sub" x="315.0" y="302.0">large_tool_results/{调用 id} · conversation_history/{uuid}.md</text>
-      <path class="e-hot" d="M315 314 V332" marker-end="url(#pr-h)"/>
-      <rect class="node" x="40" y="334" width="550" height="56" rx="4"/>
-      <text class="t-name" x="315.0" y="358.0">消息里换成：头尾各 5 行预览 + 路径</text>
-      <text class="t-sub" x="315.0" y="378.0">模型要看全文就用 read_file 分页读回来</text>
-      <rect class="ghost" x="40" y="410" width="550" height="56" rx="4"/>
-      <text class="t-ghost mid" x="315.0" y="434.0">没勾文件工具，或者写失败：只能截断</text>
-      <text class="t-mute mid" x="315.0" y="454.0">头 70%、尾 30%，并说明全文没有保存</text>
-      <rect class="bnd" x="630" y="20" width="590" height="470" rx="6"/>
-      <text class="t-head" x="646" y="44">旧结果清理：换成一句占位</text>
-      <rect class="node" x="650" y="60" width="550" height="56" rx="4"/>
-      <text class="t-name" x="925.0" y="84.0">什么时候清</text>
-      <text class="t-sub" x="925.0" y="104.0">到了清理档；或距上次回复超过缓存有效期（本段第一次调模型前）</text>
-      <path class="e-hot" d="M925 116 V134" marker-end="url(#pr-h)"/>
-      <rect class="node" x="650" y="136" width="550" height="150" rx="4"/>
-      <text class="t-head" x="666" y="160">清哪些</text>
-      <text x="666" y="186">可再生的工具：read_file、search、execute、</text>
-      <text x="666" y="206">knowledge_search、search_memory</text>
-      <text x="666" y="232">保留最近 5 条；最后一批从不清（模型马上要读）</text>
-      <text x="666" y="258">tool_search 不清：里面有刚加载的技能怎么用</text>
-      <path class="e-hot" d="M925 286 V304" marker-end="url(#pr-h)"/>
-      <rect class="node" x="650" y="306" width="550" height="84" rx="4"/>
-      <text class="t-mono" x="666" y="332">[旧的工具结果已清除以节省上下文；</text>
-      <text class="t-mono" x="666" y="352"> 需要时请重新调用 read_file 获取]</text>
-      <text class="t-lab" x="666" y="376">同 id 替换，不改消息顺序；只改模型看到的 state</text>
-      <g class="badge"><circle cx="40" cy="60" r="10"/><text x="40" y="64">1</text></g>
-      <g class="badge"><circle cx="40" cy="258" r="10"/><text x="40" y="262">2</text></g>
-      <g class="badge"><circle cx="40" cy="410" r="10"/><text x="40" y="414">3</text></g>
-      <g class="badge"><circle cx="650" cy="60" r="10"/><text x="650" y="64">4</text></g>
-      <g class="badge"><circle cx="650" cy="136" r="10"/><text x="650" y="140">5</text></g>
-    </svg>
-    <ol>
-      <li><span class="n">1</span>三种情况外置：单条工具结果超过 32k token（每次工具调用后）；最后一批结果合计超过 80k（调模型前，从最大的挑，挑到不超为止）；用户一次贴进来超过 80k。三处用同一套规则。</li>
-      <li><span class="n">2</span>全文写进本会话在工作区里的隐藏目录 <code>.atlas/{会话}/</code>，消息里换成头尾各 5 行的预览和路径。模型先看预览判断要不要读全文，要读就用 <code>read_file</code> 分页读回来。<code>read_file</code> 自带分页，写类工具的结果本来就短，这两类不外置。</li>
-      <li><span class="n">3</span>没勾文件工具（模型读不回来），或者写失败：只能截断，留头 70%、尾 30%，并说明全文没有保存。用户的原话例外：写不进去就原样交给模型，不截断。</li>
-      <li><span class="n">4</span>清理的时机：占用到了清理档；或者距上次回复已经超过提示词缓存的有效期，这时缓存反正已经失效，本段第一次调模型前顺手清一次。</li>
-      <li><span class="n">5</span>只清可再生的工具，也就是同样的调用能把结果再拿回来的那些；最近 5 条和最后一批从不清。<code>tool_search</code> 不清：这一轮刚加载的技能怎么用写在它的结果里，下一轮才排进系统提示词。清掉的结果按 id 原地换成一句占位，不改消息顺序。</li>
-    </ol>
-
-    <h3>图 5　失败恢复与熔断：各只试一次</h3>
-    <svg width="1240" viewBox="0 0 1240 364" role="img" aria-label="失败恢复与熔断">
-      <rect class="node" x="20" y="30" width="280" height="56" rx="4"/>
-      <text class="t-name" x="160.0" y="54.0">模型说上下文过长</text>
-      <text class="t-sub" x="160.0" y="74.0">按各家网关的措辞认，只认 4xx</text>
-      <rect class="node" x="330" y="30" width="280" height="56" rx="4"/>
-      <text class="t-name hot" x="470.0" y="54.0">强制压缩</text>
-      <text class="t-sub" x="470.0" y="74.0">不看档位，也不看熔断</text>
-      <path class="e-hot" d="M300 58 H328" marker-end="url(#pr-h)"/>
-      <rect class="node" x="640" y="30" width="280" height="56" rx="4"/>
-      <text class="t-name" x="780.0" y="54.0">用压缩后的消息重试一次</text>
-      <text class="t-sub" x="780.0" y="74.0">结果在下一次调模型前写进 state</text>
-      <path class="e-hot" d="M610 58 H638" marker-end="url(#pr-h)"/>
-      <rect class="ghost" x="950" y="30" width="270" height="56" rx="4"/>
-      <text class="t-ghost mid" x="1085.0" y="54.0">还不行：报错</text>
-      <text class="t-mute mid" x="1085.0" y="74.0">不在同一个错误上反复试</text>
-      <path class="e-hot" d="M920 58 H948" marker-end="url(#pr-h)"/>
-      <g class="badge"><circle cx="20" cy="30" r="10"/><text x="20" y="34">1</text></g>
-      <rect class="node" x="20" y="116" width="280" height="56" rx="4"/>
-      <text class="t-name" x="160.0" y="140.0">回复被输出上限截断</text>
-      <text class="t-sub" x="160.0" y="160.0">stop_reason = max_tokens / length</text>
-      <rect class="node" x="330" y="116" width="280" height="56" rx="4"/>
-      <text class="t-name hot" x="470.0" y="140.0">输出上限翻倍</text>
-      <text class="t-sub" x="470.0" y="160.0">至少 8k，不超过模型的上限</text>
-      <path class="e-hot" d="M300 144 H328" marker-end="url(#pr-h)"/>
-      <rect class="node" x="640" y="116" width="280" height="56" rx="4"/>
-      <text class="t-name" x="780.0" y="140.0">重试一次</text>
-      <text class="t-sub" x="780.0" y="160.0">已经到上限、调不高了就不试</text>
-      <path class="e-hot" d="M610 144 H638" marker-end="url(#pr-h)"/>
-      <g class="badge"><circle cx="20" cy="116" r="10"/><text x="20" y="120">2</text></g>
-      <rect class="node" x="20" y="202" width="280" height="56" rx="4"/>
-      <text class="t-name" x="160.0" y="226.0">摘要器失败</text>
-      <text class="t-sub" x="160.0" y="246.0">压缩时调模型出错</text>
-      <rect class="node" x="330" y="202" width="280" height="56" rx="4"/>
-      <text class="t-name" x="470.0" y="226.0">降级</text>
-      <text class="t-sub" x="470.0" y="246.0">早期对话换成「已省略」，这份不存</text>
-      <path class="e-hot" d="M300 230 H328" marker-end="url(#pr-h)"/>
-      <rect class="node" x="640" y="202" width="280" height="56" rx="4"/>
-      <text class="t-name" x="780.0" y="226.0">失败计数 +1</text>
-      <text class="t-sub" x="780.0" y="246.0">存进上下文状态，跨轮累计</text>
-      <path class="e-hot" d="M610 230 H638" marker-end="url(#pr-h)"/>
-      <rect class="node" x="950" y="202" width="270" height="56" rx="4"/>
-      <text class="t-name hot" x="1085.0" y="226.0">连续 3 次：熔断</text>
-      <text class="t-sub" x="1085.0" y="246.0">不再自动压缩；压缩成功一次就清零</text>
-      <path class="e-hot" d="M920 230 H948" marker-end="url(#pr-h)"/>
-      <g class="badge"><circle cx="20" cy="202" r="10"/><text x="20" y="206">3</text></g>
-      <rect class="node" x="20" y="288" width="280" height="56" rx="4"/>
-      <text class="t-name" x="160.0" y="312.0">切不动</text>
-      <text class="t-sub" x="160.0" y="332.0">最近 3 轮工具调用本身就到了压缩档</text>
-      <rect class="ghost" x="330" y="288" width="280" height="56" rx="4"/>
-      <text class="t-ghost mid" x="470.0" y="312.0">照常调用，不无限压缩</text>
-      <text class="t-mute mid" x="470.0" y="332.0">模型真说超长，才报上下文溢出</text>
-      <path class="e-hot" d="M300 316 H328" marker-end="url(#pr-h)"/>
-      <g class="badge"><circle cx="20" cy="288" r="10"/><text x="20" y="292">4</text></g>
-    </svg>
-    <ol>
-      <li><span class="n">1</span>模型说上下文过长（看模型网关给的错误类别；直接连供应商时没有类别，按措辞认）：不看档位、也不看熔断，强制压缩后用压缩过的消息重试一次；压缩结果在下一次调模型前写进 state。还不行就报错。</li>
-      <li><span class="n">2</span>回复被输出上限截断：把输出上限翻倍（至少 8k，不超过模型的上限）重试一次；已经在上限了就不试。</li>
-      <li><span class="n">3</span>摘要器失败：这一段里早期对话换成「早期对话已省略：摘要生成失败」，这份不存；失败计数加一，存进上下文状态，跨轮累计。连续 3 次就熔断，不再自动压缩，照常对话；压缩成功一次（包括用户手动压缩）就清零。</li>
-      <li><span class="n">4</span>连最近 3 轮工具调用（或者一条很长的消息）本身就到了压缩档，切不动：照常调用。档位是粗估的，离窗口还有余量，多半装得下；模型真说超长时才报上下文溢出，告诉用户缩短内容、新开对话或换模型。</li>
-    </ol>
+    <h3>图 3　账本、改写和发出去的内容</h3>
+    <table>
+      <thead><tr><th>账本里</th><th>发给模型的</th><th>页面上看到的</th></tr></thead>
+      <tbody>
+        <tr><td>1　用户：帮我整理这 8 份合同</td><td>（换成摘要）</td><td>原文</td></tr>
+        <tr><td>2　回答：先读第一份；单子 A</td><td>（换成摘要）</td><td>原文和单子</td></tr>
+        <tr><td>3　结果 A：合同全文</td><td>（换成摘要）</td><td>「读了合同 1」</td></tr>
+        <tr><td>4　用户：重点看付款条款</td><td>原样</td><td>原文</td></tr>
+        <tr><td>5　回答；单子 B、C</td><td>原样</td><td>原文和单子</td></tr>
+        <tr><td>6　结果 B、C</td><td>B 换成「已经清掉」，C 原样</td><td>两张都有</td></tr>
+        <tr><td>7　改写：B 换成一句提示</td><td>不发，照着它算</td><td>不显示</td></tr>
+        <tr><td>8　改写：第 3 条以前的换成摘要</td><td>摘要、手头的文件、没做完的待办</td><td>「上下文压缩过一次」，能点开看摘要</td></tr>
+      </tbody>
+    </table>
 
     <h3>为什么这样做</h3>
     <table>
       <thead><tr><th>做法</th><th>为什么</th></tr></thead>
       <tbody>
-        <tr><td>所有改写只作用于模型看到的 state，消息表不动</td><td>用户看到的历史、审计和评测都以消息表为准；清理、外置、压缩只是为了让模型放得下，不能把原始记录改掉。</td></tr>
-        <tr><td>摘要和覆盖边界存在会话的上下文状态里</td><td>没有 checkpointer，历史每轮从消息表重建。不存的话每轮都要重压一次：摘要的 token 重复付，提示词缓存每轮击穿。</td></tr>
-        <tr><td>只在完整回合的边界上切</td><td>assistant 消息里的每个 tool_use 都必须紧跟着它的 tool_result，切在两者之间，请求会被拒。</td></tr>
-        <tr><td>回合内也能切</td><td>智能体最常见的形态就是一条用户消息、几十次工具调用；只按回合切的话，单轮长任务一超阈值就只能报溢出。</td></tr>
-        <tr><td>摘要单列「已排除的方案」和「全部用户消息」</td><td>已排除的方案最容易丢，丢了模型会兜回去重试已经否决的路；用户消息是意图的变化轨迹，最容易被摘要抹平。用户对提问的回答也算用户消息。</td></tr>
-        <tr><td>压缩后重读最近用过的文件和技能</td><td>摘要只记得改过哪个文件，记不住内容；重读当前版本，模型不用自己再读一遍，也不会拿旧内容当真。</td></tr>
-        <tr><td>系统提示词分层，顺序固定，一轮内不变</td><td>提示词缓存的前缀因此稳定；持久指令和记忆的修改从下一轮生效。</td></tr>
-        <tr><td>提醒追加在最后，只进这一次请求</td><td>提醒每次都可能变；放进系统提示词或写进历史，提示词缓存的前缀每次都会失效。</td></tr>
-        <tr><td>缓存过期了就先清一次旧结果</td><td>缓存反正失效了，这时清理不多花钱；缓存还热时清理会让前缀失效，所以平时等到清理档再清。</td></tr>
-        <tr><td>外置，而不是截断</td><td>截掉的内容就永远没了；外置后模型能按需读回来，预览让它先判断要不要读。</td></tr>
-        <tr><td>外置只有一处</td><td>单条、整批、超长输入用同一套规则：预览格式、写到哪、写不进去怎么办都一样。</td></tr>
-        <tr><td>关了自动压缩，只留外置和提醒</td><td>关压缩是不想要摘要，不是不要大结果保护和记忆提醒。</td></tr>
-        <tr><td>查不到窗口就不按档位做</td><td>猜大了压缩永远不触发，猜小了每轮都压；宁可不压，让模型的上限兜底。</td></tr>
-        <tr><td>连续失败就熔断，失败恢复只试一次</td><td>摘要器坏了时，每次调模型前都重压一遍只会持续烧钱；在同一个错误上反复重试没有意义。</td></tr>
+        <tr><td>清理、压缩都记成账本里的一条，不放在内存里</td><td>放内存里的话，换个实例就忘了，同一段对话会算出不一样的内容：缓存白丢，思考块也可能对不上。</td></tr>
+        <tr><td>被换掉的记录不删</td><td>用户还要往上翻，出了问题也要查得到当时是什么。</td></tr>
+        <tr><td>先清理，再压缩</td><td>清理不花钱，也不丢用户说的话；压缩要调一次模型，还会丢细节，能晚就晚。</td></tr>
+        <tr><td>压缩时顺便重算开头</td><td>压缩以后后面全变了，缓存本来就没了，这时把变化并进去不额外花钱。别的时候开头固定不动，变了什么就在账本末尾加一条平台说明。</td></tr>
+        <tr><td>摘要写不成就用骨架摘要</td><td>以前写不成就不再压缩，接着就是装不下、答不出来。粗一点的摘要，好过这个会话从此用不了。</td></tr>
+        <tr><td>摘要里看得到单子</td><td>只给对话文字的话，摘要里不知道文件已经改过、邮件已经发过，后面会重做。</td></tr>
+        <tr><td>长结果存成文件，不截断</td><td>截掉的部分就再也看不到了；存成文件，模型需要哪一段就去读哪一段。</td></tr>
+        <tr><td>用网关报回来的真实用量</td><td>自己估的和模型实际算的差得不少，中文尤其明显。估小了会装不下，估大了会白压缩。</td></tr>
       </tbody>
     </table>
   </section>

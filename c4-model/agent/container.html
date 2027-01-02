@@ -164,7 +164,7 @@
         2.4
       ],
       "name": "数据库",
-      "description": "智能体、会话、消息、运行记录和执行检查点。"
+      "description": "智能体、会话、账本、运行记录和单子登记。"
     },
     {
       "id": "redis",
@@ -370,7 +370,7 @@
       "from": "server",
       "to": "model",
       "description": "取智能体的模型 Key，调用大模型",
-      "technology": "JSON/HTTP、Anthropic Messages API"
+      "technology": "JSON/HTTP、按模型的协议（Anthropic 或 OpenAI）"
     },
     {
       "from": "server",
@@ -394,7 +394,7 @@
     {
       "from": "server",
       "to": "db",
-      "description": "读写智能体、会话和检查点",
+      "description": "读写智能体、会话和运行记录",
       "technology": "SQL/TCP（asyncpg，运行账号，只读写）"
     },
     {

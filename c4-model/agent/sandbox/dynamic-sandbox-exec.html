@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dynamic View</title>
+<title>动态图：Agent 平台 - 执行一条 Shell 命令</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -21,44 +21,173 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：Agent 平台 - 执行一条 Shell 命令",
-  "description": "会话里第一次执行、工作区还没有沙箱的情况；已有沙箱时第 2 步命中路由表，直接跳到第 13 步。未画：卡死判定、断线重连、同一 tool_call 重放时接上原命令、闲置回收",
+  "description": "会话里第一次执行、工作区还没有沙箱的情况；已有沙箱时第 2 步命中路由表，直接跳到第 13 步。未画：卡死判定、断线重连、接手时接上原命令、闲置回收",
   "boundaries": [
-    { "id": "platform", "name": "Agent 平台", "type": "Software System" },
-    { "id": "server", "name": "Agent 服务", "type": "Container: Python / FastAPI", "in": "platform" }
+    {
+      "id": "platform",
+      "name": "Agent 平台",
+      "type": "Software System"
+    },
+    {
+      "id": "server",
+      "name": "Agent 服务",
+      "type": "Container: Python / FastAPI",
+      "in": "platform"
+    }
   ],
   "participants": [
-    { "id": "native", "kind": "component", "technology": "atlas_engine 内核 / LangGraph", "in": "server",
-      "name": "原生运行时" },
-    { "id": "sandboxes", "kind": "component", "technology": "OpenSandbox / execd 客户端（httpx）", "in": "server",
-      "name": "沙箱" },
-    { "id": "redis", "kind": "container", "technology": "Redis 7", "in": "platform",
-      "name": "Redis" },
-    { "id": "shell", "kind": "container", "technology": "K8s Pod：沙箱镜像 + execd", "in": "platform",
-      "name": "Shell 沙箱" },
-    { "id": "workspace", "kind": "container", "technology": "S3 兼容对象存储（MinIO）", "in": "platform",
-      "name": "会话工作区" },
-    { "id": "opensandbox", "kind": "system", "color": "#5b6770",
-      "name": "OpenSandbox" }
+    {
+      "id": "native",
+      "kind": "component",
+      "technology": "atlas_engine（自己的循环）",
+      "in": "server",
+      "name": "原生运行时"
+    },
+    {
+      "id": "sandboxes",
+      "kind": "component",
+      "technology": "OpenSandbox / execd 客户端（httpx）",
+      "in": "server",
+      "name": "沙箱"
+    },
+    {
+      "id": "redis",
+      "kind": "container",
+      "technology": "Redis 7",
+      "in": "platform",
+      "name": "Redis"
+    },
+    {
+      "id": "shell",
+      "kind": "container",
+      "technology": "K8s Pod：沙箱镜像 + execd",
+      "in": "platform",
+      "name": "Shell 沙箱"
+    },
+    {
+      "id": "workspace",
+      "kind": "container",
+      "technology": "S3 兼容对象存储（MinIO）",
+      "in": "platform",
+      "name": "会话工作区"
+    },
+    {
+      "id": "opensandbox",
+      "kind": "system",
+      "color": "#5b6770",
+      "name": "OpenSandbox"
+    }
   ],
   "messages": [
-    { "from": "native", "to": "sandboxes", "description": "模型调用 execute 工具：执行命令（aexecute，exec_id = tool_call_id）" },
-    { "from": "sandboxes", "to": "redis", "description": "查工作区的路由表（GET atlas:sbx:route:{ws}），没有沙箱", "technology": "Redis 协议" },
-    { "from": "sandboxes", "to": "redis", "description": "加创建锁（SET NX PX atlas:sbx:ensure:{ws}）", "technology": "Redis 协议" },
-    { "from": "sandboxes", "to": "opensandbox", "description": "按 metadata 找这个工作区已有的沙箱，没有", "technology": "JSON/HTTP" },
-    { "from": "sandboxes", "to": "opensandbox", "description": "数用户已有的沙箱和会话 Pod（配额）", "technology": "JSON/HTTP" },
-    { "from": "sandboxes", "to": "opensandbox", "description": "创建沙箱（POST /v1/sandboxes：镜像、execd 令牌、挂载前缀）", "technology": "JSON/HTTP" },
-    { "from": "opensandbox", "to": "shell", "description": "创建 Pod，按前缀挂载会话工作区和技能", "technology": "K8s API（BatchSandbox）" },
-    { "from": "opensandbox", "to": "sandboxes", "description": "Pod 进入 Running 后返回沙箱 id", "technology": "JSON/HTTP" },
-    { "from": "sandboxes", "to": "redis", "description": "保存 execd 令牌（SET atlas:sbx:token:{id}）", "technology": "Redis 协议" },
-    { "from": "sandboxes", "to": "opensandbox", "description": "解析 execd 端点（Pod IP:44772）", "technology": "JSON/HTTP" },
-    { "from": "sandboxes", "to": "shell", "description": "轮询 /ping，直到 execd 就绪", "technology": "HTTP（execd）" },
-    { "from": "sandboxes", "to": "redis", "description": "写路由表和最近活动，释放创建锁", "technology": "Redis 协议" },
-    { "from": "sandboxes", "to": "shell", "description": "后台提交命令（POST /command），从 init 事件取命令 id", "technology": "HTTP + SSE（execd）" },
-    { "from": "sandboxes", "to": "redis", "description": "登记运行中的命令（SADD atlas:sbx:running:{ws}）", "technology": "Redis 协议" },
-    { "from": "shell", "to": "workspace", "description": "命令写的文件经挂载写穿到对象存储", "technology": "S3 API（s3fs 挂载）" },
-    { "from": "sandboxes", "to": "shell", "description": "按游标轮询日志和状态，直到命令退出", "technology": "HTTP（execd）" },
-    { "from": "sandboxes", "to": "redis", "description": "移除运行记录，更新最近活动", "technology": "Redis 协议" },
-    { "from": "sandboxes", "to": "native", "description": "返回输出（过长时保留头尾）和退出码" }
+    {
+      "from": "native",
+      "to": "sandboxes",
+      "description": "模型调用 execute 工具：执行命令（aexecute）"
+    },
+    {
+      "from": "sandboxes",
+      "to": "redis",
+      "description": "查工作区的路由表（GET atlas:sbx:route:{ws}），没有沙箱",
+      "technology": "Redis 协议"
+    },
+    {
+      "from": "sandboxes",
+      "to": "redis",
+      "description": "加创建锁（SET NX PX atlas:sbx:ensure:{ws}）",
+      "technology": "Redis 协议"
+    },
+    {
+      "from": "sandboxes",
+      "to": "opensandbox",
+      "description": "按 metadata 找这个工作区已有的沙箱，没有",
+      "technology": "JSON/HTTP"
+    },
+    {
+      "from": "sandboxes",
+      "to": "opensandbox",
+      "description": "数用户已有的沙箱和会话 Pod（配额）",
+      "technology": "JSON/HTTP"
+    },
+    {
+      "from": "sandboxes",
+      "to": "opensandbox",
+      "description": "创建沙箱（POST /v1/sandboxes：镜像、execd 令牌、挂载前缀）",
+      "technology": "JSON/HTTP"
+    },
+    {
+      "from": "opensandbox",
+      "to": "shell",
+      "description": "创建 Pod，按前缀挂载会话工作区和技能",
+      "technology": "K8s API（BatchSandbox）"
+    },
+    {
+      "from": "opensandbox",
+      "to": "sandboxes",
+      "description": "Pod 进入 Running 后返回沙箱 id",
+      "technology": "JSON/HTTP"
+    },
+    {
+      "from": "sandboxes",
+      "to": "redis",
+      "description": "保存 execd 令牌（SET atlas:sbx:token:{id}）",
+      "technology": "Redis 协议"
+    },
+    {
+      "from": "sandboxes",
+      "to": "opensandbox",
+      "description": "解析 execd 端点（Pod IP:44772）",
+      "technology": "JSON/HTTP"
+    },
+    {
+      "from": "sandboxes",
+      "to": "shell",
+      "description": "轮询 /ping，直到 execd 就绪",
+      "technology": "HTTP（execd）"
+    },
+    {
+      "from": "sandboxes",
+      "to": "redis",
+      "description": "写路由表和最近活动，释放创建锁",
+      "technology": "Redis 协议"
+    },
+    {
+      "from": "sandboxes",
+      "to": "shell",
+      "description": "后台提交命令（POST /command），从 init 事件取命令 id",
+      "technology": "HTTP + SSE（execd）",
+      "details": {
+        "note": "提交前后各告诉引擎一次：先是哪个沙箱，再是哪条命令，由引擎记进单子登记。机器没了，接手的拿着它接上原来的命令；只记到沙箱、没有命令编号的，不再提交，告诉模型「不知道做没做成」。"
+      }
+    },
+    {
+      "from": "sandboxes",
+      "to": "redis",
+      "description": "登记运行中的命令（SADD atlas:sbx:running:{ws}）",
+      "technology": "Redis 协议"
+    },
+    {
+      "from": "shell",
+      "to": "workspace",
+      "description": "命令写的文件经挂载写穿到对象存储",
+      "technology": "S3 API（s3fs 挂载）"
+    },
+    {
+      "from": "sandboxes",
+      "to": "shell",
+      "description": "按游标轮询日志和状态，直到命令退出",
+      "technology": "HTTP（execd）"
+    },
+    {
+      "from": "sandboxes",
+      "to": "redis",
+      "description": "移除运行记录，更新最近活动",
+      "technology": "Redis 协议"
+    },
+    {
+      "from": "sandboxes",
+      "to": "native",
+      "description": "返回输出（过长时保留头尾）和退出码"
+    }
   ]
 }
 </script>

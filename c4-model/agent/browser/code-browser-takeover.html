@@ -55,7 +55,7 @@
     {
       "id": "mw",
       "kind": "class",
-      "name": "TakeoverMiddleware",
+      "name": "TakeoverGate",
       "external": true,
       "source": "原生运行时 · 工具（引擎内核）",
       "methods": [
@@ -112,7 +112,7 @@
       "kind": "class",
       "name": "TakeoverDesk",
       "stereotype": "应用服务",
-      "responsibility": "接管的入口。CLI 智能体经平台工具请求时，在这里登记并在线等决定；原生智能体由引擎的中间件经审批登记，不经过这里。人点「打开」「交还」「不处理」都到这里；run 进入终态、事项被作废时，尽力把接管窗口关掉。",
+      "responsibility": "接管的入口。CLI 智能体经平台工具请求时，在这里登记并在线等决定；原生智能体由引擎的关卡经审批登记，不经过这里。人点「打开」「交还」「不处理」都到这里；run 进入终态、事项被作废时，尽力把接管窗口关掉。",
       "at": [
         2.5,
         0.85
@@ -387,7 +387,7 @@
     {
       "name": "请求接管（原生）",
       "entry": "request_takeover(reason, url) → ApprovalGate.check(kind=takeover)",
-      "callers": "原生运行时（引擎的 TakeoverMiddleware）",
+      "callers": "原生运行时（引擎的 TakeoverGate）",
       "description": "第一次调用时登记、在 waiting_on 里记一项，本段挂起；续跑时按决定由 TakeoverResult 换成工具结果，同一轮接着做"
     },
     {

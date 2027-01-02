@@ -240,7 +240,7 @@
   <text x="120" y="80" text-anchor="middle" class="s">装配与调用链</text>
   <text x="120" y="100" text-anchor="middle" class="s">只连 MCP 网关</text>
   <text x="245" y="42" class="s">· 元数据：从 MCP 网关读服务、工具定义、复核结论并缓存（不再自己发现）；问网关主体能用哪些服务、取主体 Key</text>
-  <text x="245" y="66" class="s">· 装配：按 Agent 配置挑工具 → 过权限 / 复核 / 指纹闸门 → 交给 langchain.mcp 造工具 → 改名为"服务__工具"；作者没选的先对模型隐藏</text>
+  <text x="245" y="66" class="s">· 装配：按 Agent 配置挑工具 → 过权限 / 复核 / 指纹闸门 → 造成引擎的工具 → 改名为"服务__工具"；作者没选的先对模型隐藏</text>
   <text x="245" y="90" class="s">· 调用链：身份请求头、主体 Key 写进客户端的传输层；错误转工具结果、超时、结果截断、参数校验包在工具的执行函数外</text>
   <text x="245" y="114" class="s">· 按注解给工具定副作用类别（只读 / 外部）交给 engine 审批；持有 MCP 会话；ACP 按服务下发网关地址和主体 Key</text>
 
@@ -249,17 +249,17 @@
   <text x="120" y="192" text-anchor="middle" class="b">atlas-engine</text>
   <text x="120" y="214" text-anchor="middle" class="s">运行 Agent</text>
   <text x="120" y="234" text-anchor="middle" class="s">不认识 MCP</text>
-  <text x="245" y="178" class="s">· 组装图，驱动"模型 ↔ 工具"循环；MCP 工具和内置工具走同一条执行路径</text>
+  <text x="245" y="178" class="s">· 驱动"模型 ↔ 工具"循环；MCP 工具和内置工具走同一条执行路径</text>
   <text x="245" y="202" class="s">· 审批：按"审批模式 × 副作用类别"放行、请示或拦下，请示时挂起、结果到了续跑</text>
   <text x="245" y="226" class="s">· 自动选用（tool_search）；工具并发上限、步数上限、同一工具连续失败熔断；大结果转存工作区、上下文压缩</text>
   <text x="245" y="250" class="s">· 只认工具对象和名字：不知道传输方式、凭据，也不知道工具来自哪个服务</text>
 
   <rect x="10" y="280" width="1060" height="110" rx="8" class="inner"/>
   <rect x="20" y="290" width="200" height="90" rx="6" class="c1"/>
-  <text x="120" y="322" text-anchor="middle" class="b">langchain.mcp + FastMCP</text>
-  <text x="120" y="344" text-anchor="middle" class="s">MCP ↔ LangChain 适配</text>
-  <text x="120" y="364" text-anchor="middle" class="s">LangChain 主包（beta）</text>
-  <text x="245" y="308" class="s">· 把 MCP 工具定义转成 LangChain 工具（参数定义略作规范化），每个工具绑定一个 FastMCP 客户端</text>
+  <text x="120" y="322" text-anchor="middle" class="b">FastMCP</text>
+  <text x="120" y="344" text-anchor="middle" class="s">MCP 客户端</text>
+  <text x="120" y="364" text-anchor="middle" class="s">实现协议</text>
+  <text x="245" y="308" class="s">· 每个服务一个 FastMCP 客户端，同一段里反复用；工具对象由 atlas-server 自己按定义造</text>
   <text x="245" y="332" class="s">· 调用时：进入客户端（没人持有就现建会话，有人持有就复用）→ tools/call → 把返回转成工具结果</text>
   <text x="245" y="356" class="s">· 服务返回的业务错误（isError）转成工具错误；传输层异常原样抛出，由 atlas-server 包在执行函数外的那一层转换</text>
   <text x="245" y="380" class="s">· 没有拦截器：身份请求头和 Key 只能在建客户端时写进传输层，所以按 Run 建客户端。不做缓存、权限、复核</text>
@@ -299,7 +299,7 @@
   <text x="128" y="612" class="s">转发（网关凭据，不带主体 Key）</text>
 </svg>
 </div>
-<p class="cap">图 1　Native 调用链上的模块分工：atlas-server 负责装配和调用链，atlas-engine 只运行 Agent、不认识 MCP，langchain.mcp 和 SDK 实现协议；自研 MCP 网关是唯一入口和鉴权点，Higress 退到网关后面、只认 MCP 网关，只做转换、代理和保管后端凭据</p>
+<p class="cap">图 1　Native 调用链上的模块分工：atlas-server 负责装配和调用链，atlas-engine 只运行 Agent、不认识 MCP，FastMCP 实现协议；自研 MCP 网关是唯一入口和鉴权点，Higress 退到网关后面、只认 MCP 网关，只做转换、代理和保管后端凭据</p>
 <p>本方案的各项能力分别落在哪个模块：</p>
 <table>
   <tr><th>能力</th><th>模块</th><th>状态</th></tr>
@@ -308,14 +308,14 @@
   <tr><td>API Key、按用户中心判权、复核过滤、身份请求头改写、访问日志</td><td>MCP 网关</td><td><span class="tag warn">新增</span></td></tr>
   <tr><td>元数据缓存、三种名字、Agent 侧指纹比对</td><td>atlas-server</td><td>缓存来源改为 MCP 网关，其余<span class="tag ok">已有</span></td></tr>
   <tr><td>按主体过滤服务、跳过提示</td><td>atlas-server（问 MCP 网关）</td><td><span class="tag warn">新增</span></td></tr>
-  <tr><td>调用链：身份请求头、错误转换、超时、结果截断</td><td>atlas-server（MCP 客户端 10-26 起换成 langchain.mcp + FastMCP）</td><td><span class="tag ok">已有</span></td></tr>
+  <tr><td>调用链：身份请求头、错误转换、超时、结果截断</td><td>atlas-server（MCP 客户端用 FastMCP）</td><td><span class="tag ok">已有</span></td></tr>
   <tr><td>参数校验、会话复用</td><td>atlas-server</td><td><span class="tag warn">新增</span></td></tr>
   <tr><td>副作用类别（按只读注解）</td><td>atlas-server 判定，engine 使用</td><td><span class="tag ok">已有</span>；注解进指纹为<span class="tag warn">新增</span>（6.4）</td></tr>
   <tr><td>审批、自动选用、并发与熔断、大结果转存</td><td>atlas-engine</td><td><span class="tag ok">已有</span></td></tr>
   <tr><td>只有 MCP 网关能调 Higress：网关凭据、接入检查</td><td>MCP 网关 + Higress</td><td><span class="tag warn">新增</span></td></tr>
   <tr><td>REST 转 MCP、代理、后端凭据</td><td>Higress</td><td><span class="tag ok">已有</span>；认证改为只认 MCP 网关</td></tr>
 </table>
-<p>ACP 路径上，langchain.mcp 和 SDK 的角色由 Pod 里的 CLI 自己承担；atlas-server 只负责过滤和下发配置，engine 不参与；MCP 网关这一层两条路径完全相同。</p>
+<p>ACP 路径上，FastMCP 的角色由 Pod 里的 CLI 自己承担；atlas-server 只负责过滤和下发配置，engine 不参与；MCP 网关这一层两条路径完全相同。</p>
 
 <h3>2.3 两类 Agent 的差别</h3>
 <p>两类 Agent 的差别只在"MCP client 在哪"，权限规则完全相同：</p>
@@ -955,7 +955,7 @@
 <ul>
   <li><b>现状</b>：每次工具调用都新建会话，先握手（两个请求）、再调用；MCP SDK 要按工具的输出定义校验结果，而新会话里还没有工具列表，于是再补拉一次。工具多的服务，每次调用都要拉一遍全量列表。</li>
   <li><b>方案</b>：同一个 Run 段内，同一个服务复用一个会话。第一次调用时建会话并拉一次工具列表，之后每次调用只发 1 个请求。一个 Run 只有一个权限主体，所以会话天然按主体分开，不会跨主体复用。</li>
-  <li><b>身份和 Key 在建会话时确定</b>：复用会话以后，请求头只在建会话时生效。Atlas 的 MCP 客户端 10-26 换成 langchain.mcp + FastMCP 以后已经是这样：按 Run 建客户端，身份请求头写在客户端的传输层；主体 Key 也放在这里。</li>
+  <li><b>身份和 Key 在建会话时确定</b>：复用会话以后，请求头只在建会话时生效。Atlas 就是这样：按 Run 建客户端，身份请求头写在客户端的传输层；主体 Key 也放在这里。</li>
   <li><b>生命周期跟 Run 段走</b>：Run 段结束（完成、挂起、取消、被另一个实例接管）时关闭会话；恢复后重新建立，不跨进程迁移会话。</li>
   <li><b>会话失效</b>（服务重启、会话过期）：重建一次再重试，仍然失败就按 6.7 处理。</li>
   <li>会话要能穿过 MCP 网关：网关转发时原样透传会话标识（8.2）。MCP 网关和 Higress 多副本时，同一个会话的请求是否必须落到同一个副本，待验证。</li>

@@ -4,7 +4,7 @@ Atlas is a self-hosted agent platform for companies. You configure an agent in t
 
 Agents run in one of two ways:
 
-- **Native agents** run inside the Agent service on a LangGraph-based kernel. Their shell commands execute in an isolated sandbox.
+- **Native agents** run inside the Agent service on our own agent loop (`atlas_engine`). Their shell commands execute in an isolated sandbox.
 - **CLI agents** are external coding CLIs such as Claude Code. Each chat gets its own Pod, where a bridge process connects the CLI to the platform.
 
 The repository also contains the products that surround the agent platform: sign-in and permissions, team workflows, a Git-backed wiki, code repositories, messaging, reports, a data platform, key management, monitoring and an operations center. Data is isolated by organization (tenant) in every product, and the web interface is available in English and Chinese.
@@ -168,7 +168,7 @@ Pages for the platform operator live in each product's `ops-web/` directory and 
 - **Configuration.** Runtime parameters are declared in code with a type and a default, and operators change them in the Operations Center without a restart. Startup configuration holds only what a service must know before it can reach its database. Secrets that must be read back are encrypted by Key Management.
 - **External capabilities.** The Agent service reaches models, MCP tools, skills, knowledge bases and memory over HTTP only. Provider keys stay in the model gateway, and upstream MCP credentials stay in the MCP Gateway.
 - **Isolated execution.** [OpenSandbox](https://github.com/opensandbox-group/OpenSandbox) creates the sandboxes and session Pods. Workspaces are kept in object storage, separated by person or digital employee, and mounted at `/data`. Tokens and passwords are injected at the network exit, where code in the sandbox can't see them. SSH keys and file credentials are written to the home directory and disappear with the Pod.
-- **Dependency rules.** `make arch` enforces them with import-linter. Only `atlas_engine` may use LangChain and LangGraph, and products call each other over HTTP and never import each other.
+- **Dependency rules.** `make arch` enforces them with import-linter. Nothing may use LangChain or LangGraph, the Agent service only sees the contracts and runtime of `atlas_engine`, and products call each other over HTTP and never import each other.
 - **Observability.** Services send OTLP to an OpenTelemetry Collector, which forwards traces to Jaeger and, if you enable it, model calls to Langfuse.
 
 ## Repository layout
@@ -217,7 +217,7 @@ Python code is one uv workspace, and frontend code is one pnpm workspace. A serv
 
 | Area | Technology |
 |---|---|
-| Backend | Python 3.13, FastAPI, SQLAlchemy (async), Alembic, Celery, LangGraph |
+| Backend | Python 3.13, FastAPI, SQLAlchemy (async), Alembic, Celery |
 | Frontend | Next.js 15, React 19, Ant Design 5, Expo |
 | Data | PostgreSQL 16, Redis 7, Qdrant, MinIO or any S3-compatible storage, StarRocks and SeaTunnel |
 | Agents | Model Context Protocol, Agent Client Protocol, OpenSandbox |

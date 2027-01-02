@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：模型平台 - 跨格式流式调用（Anthropic 入口转 OpenAI 上游）",
-  "description": "Agent 平台以 Anthropic 格式调用 /universal/v1/messages，选中的自部署推理账号仅支持 OpenAI Chat Completions：网关剥离异源思考块、转换请求并将流式增量实时还原为 Anthropic SSE。",
+  "description": "Agent 平台里的 CLI 智能体以 Anthropic 格式调用 /universal/v1/messages（原生智能体按模型的协议走原生入口，用不到转换），选中的自部署推理账号仅支持 OpenAI Chat Completions：网关剥离异源思考块、转换请求并将流式增量实时还原为 Anthropic SSE。",
   "boundaries": [
     {
       "id": "mp",

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dynamic View</title>
+<title>动态图：Agent 平台 - 人接管登录（原生智能体）</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -96,7 +96,7 @@
       "id": "native",
       "kind": "component",
       "name": "原生运行时",
-      "technology": "atlas_engine 内核 / LangGraph",
+      "technology": "atlas_engine（自己的循环）",
       "in": "server"
     },
     {
@@ -135,14 +135,14 @@
       "to": "approval",
       "description": "模型调 request_takeover：登记接管（kind = takeover）",
       "details": {
-        "note": "引擎的 TakeoverMiddleware 拦下这个调用，经 ApprovalGate 登记；接管号由（run，调用 id）派生，重放、续跑、接管都落到同一行。参数里没有会话和窗口。",
+        "note": "请人接管的关卡（TakeoverGate）拦下这张单子，经 ApprovalGate 登记；接管号由（run，调用 id）派生，接着跑、接手都落到同一行。参数里没有会话和窗口。",
         "example": "{\n  \"reason\": \"淘宝要登录才能看订单。请在画面里登录，登录后点「交还」。\",\n  \"url\": \"https://login.taobao.com/member/login.jhtml?redirectURL=…\"\n}"
       }
     },
     {
       "from": "native",
       "to": "executor",
-      "description": "登记一项等待、不写结果，本段结束（挂起）"
+      "description": "登记一项等待，别的单子做完，本段结束（挂起）"
     },
     {
       "from": "executor",
@@ -254,7 +254,7 @@
     {
       "from": "native",
       "to": "native",
-      "description": "工具结果「用户已操作完并交还，先重新拍快照」，模型接着做"
+      "description": "这张单子的结果是「用户已操作完并交还，先重新拍快照」，模型接着做"
     },
     {
       "from": "web",

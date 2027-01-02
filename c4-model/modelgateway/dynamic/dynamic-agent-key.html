@@ -207,8 +207,8 @@
     {
       "from": "agent",
       "to": "gateway",
-      "description": "POST /universal/v1/messages（带 x-api-key 与 X-Session-Id）",
-      "technology": "Anthropic Messages，HTTP + SSE"
+      "description": "按模型的协议调用：/v1/messages 或 /v1/chat/completions（带 Key 与 X-Session-Id）",
+      "technology": "Anthropic Messages 或 OpenAI Chat Completions，HTTP + SSE"
     },
     {
       "from": "gateway",
@@ -226,7 +226,7 @@
       "from": "gateway",
       "to": "agent",
       "description": "流式透传回答帧",
-      "technology": "Anthropic Messages SSE"
+      "technology": "同一种协议的 SSE"
     },
     {
       "from": "gateway",

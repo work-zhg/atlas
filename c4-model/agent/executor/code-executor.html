@@ -33,7 +33,7 @@
   "description": "Run 执行器的三个领域，每个只画对外入口和关键元素，看依赖方向；领域内部见各自的 code-executor-*.html。",
   "component": "Run 执行器",
   "package": "Run 执行器（领域总览）",
-  "overview": "Run 执行器把一个个 run 变成一段段的执行，并保证进程随时死掉也不丢工作。它分三个领域，按一段工作的生命周期排：派发与租约决定由哪个实例跑（run 跟着请求走，在接请求的实例上抢锁接手；续租；停机交接；满了、发版、崩溃这类异常由每个实例都跑的兜底任务处理）；一段的执行与落库跑一段并留下记录（选运行时、事件编号与发布、检查点、收尾）；续跑、接管与取消处理一段结束之后的事（等的事有了结果就放回排队、接管时收拾现场、挂起中被取消的收尾）。\n\n运行时（原生、CLI）经 AgentRuntime 接入；事件经事件中继发布；建 Run、查列表和轨迹归会话管理组件，等人决定的事归审批组件，不在这里。图上每个元素第一行写着它属于哪个领域。整体设计见 design-run-dispatch.html。",
+  "overview": "Run 执行器把一个个 run 变成一段段的执行，并保证进程随时死掉也不丢工作。它分三个领域，按一段工作的生命周期排：派发与租约决定由哪个实例跑（run 跟着请求走，在接请求的实例上抢锁接手；续租；停机交接；满了、发版、崩溃这类异常由每个实例都跑的兜底任务处理）；一段的执行与落库跑一段并留下记录（选运行时、事件编号与发布、每次改动写库、收尾）；续跑、接管与取消处理一段结束之后的事（等的事有了结果就放回排队、接管时收拾现场、挂起中被取消的收尾）。\n\n运行时（原生、CLI）经 AgentRuntime 接入；事件经事件中继发布；建 Run、查列表和轨迹归会话管理组件，等人决定的事归审批组件，不在这里。图上每个元素第一行写着它属于哪个领域。整体设计见 design-run-dispatch.html。",
   "elements": [
     {
       "id": "iface",
@@ -109,7 +109,7 @@
       "kind": "class",
       "name": "SegmentExecution",
       "stereotype": "应用服务",
-      "responsibility": "【一段的执行与落库】还原 Segment、选运行时、事件编号与发布、每个工具轮次落检查点、收尾。详见 code-executor-segment.html。",
+      "responsibility": "【一段的执行与落库】还原 Segment、选运行时、事件编号与发布、每次改动写一次库、收尾。详见 code-executor-segment.html。",
       "attributes": [
         [
           "",
@@ -199,7 +199,7 @@
       "kind": "class",
       "name": "Continuation",
       "stereotype": "应用服务",
-      "responsibility": "【续跑、接管与取消】等的事都有结果就放回排队，派发交回派发与租约；接管时收拾现场（悬空调用：可接续的重放，其余记结果未知）；挂起中取消的收尾。详见 code-executor-continuation.html。",
+      "responsibility": "【续跑、接管与取消】等的事都有结果就放回排队，派发交回派发与租约；接管时收拾现场（补归档、续序号、请页面收回没落库的那一步）；挂起中取消的收尾。详见 code-executor-continuation.html。",
       "attributes": [
         [
           "",
@@ -411,7 +411,7 @@
       "from": "seg",
       "to": "record",
       "type": "uses",
-      "description": "检查点、收尾（围栏）"
+      "description": "每次改动、收尾（围栏）"
     },
     {
       "from": "queue",

@@ -61,7 +61,7 @@
         1.7,
         0.3
       ],
-      "responsibility": "格式领域门面：read 提取请求共同摘要（含是否带图片、PDF 文档块、工具）；routes_for 过滤协议可达且支持请求内容块的线路；open 执行直通或跨格式请求并在出口帧上统一产出入口格式的 FrameInfo。",
+      "responsibility": "格式领域门面：read 提取请求共同摘要（含是否带图片、PDF 文档块、工具）；routes_for 过滤协议可达且支持请求内容块的线路；open 执行直通或跨格式请求并在出口帧上统一产出入口格式的 FrameInfo。直通 Anthropic 官方时，请求里开了自适应思考就带上「对不上的思考丢掉、不要报错」，丢了几段记进这次调用的备注。",
       "methods": [
         [
           "+",
@@ -216,6 +216,23 @@
         -2.0,
         0.3
       ]
+    },
+    {
+      "id": "sse",
+      "kind": "class",
+      "name": "SSEEvent",
+      "external": true,
+      "source": "公共库（atlas_base.sse），智能体引擎也用这一份",
+      "methods": [
+        [
+          "+",
+          "iter_sse(lines) -> SSEEvent · encode() · KEEPALIVE"
+        ]
+      ],
+      "at": [
+        4.95,
+        3.75
+      ]
     }
   ],
   "relationships": [
@@ -266,6 +283,12 @@
       "to": "kernel",
       "type": "uses",
       "description": "读写摘要与帧信息"
+    },
+    {
+      "from": "trans",
+      "to": "sse",
+      "type": "uses",
+      "description": "读写一帧"
     }
   ],
   "capabilities": [
@@ -296,6 +319,14 @@
     {
       "decision": "出网代理模式（Egress.PROXY）走静态内网拦截而不要求本机解析公网域名",
       "reason": "企业内网隔离集群往往没有公网 DNS，由外部代理负责解析 api.anthropic.com；check_proxy 拦死 localhost、无点短主机名、.cluster.local 与私网 IP 字面量，同时允许合法海外域名经代理出网。"
+    },
+    {
+      "decision": "切分 SSE 的代码放在 atlas_base",
+      "reason": "网关写出去的流由智能体引擎读回来，两边用同一份代码，不会一边认、一边不认。"
+    },
+    {
+      "decision": "历史里的思考对不上时丢掉，不报错",
+      "reason": "新的 Claude 模型会核对历史有没有被改过。智能体压缩、清理过历史以后必然对不上，报错就再也问不下去了；丢掉只是这一次想得少一点。"
     }
   ]
 }

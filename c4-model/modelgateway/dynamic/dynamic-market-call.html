@@ -61,7 +61,7 @@
       "id": "entry",
       "kind": "component",
       "name": "对话入口",
-      "technology": "FastAPI（/universal/v1/messages）",
+      "technology": "FastAPI（/v1/chat/completions）",
       "in": "gwB"
     },
     {
@@ -119,8 +119,8 @@
     {
       "from": "agent",
       "to": "entry",
-      "description": "POST /universal/v1/messages（model: qwen4-35b-a3b）",
-      "technology": "Anthropic Messages / HTTP（智能体的 Key、X-Session-Id）"
+      "description": "POST /v1/chat/completions（model: qwen4-35b-a3b）",
+      "technology": "OpenAI Chat Completions / HTTP（智能体的 Key、X-Session-Id）"
     },
     {
       "from": "entry",
@@ -199,7 +199,7 @@
       "from": "entry",
       "to": "agent",
       "description": "SSE 流式返回",
-      "technology": "Anthropic Messages / HTTP"
+      "technology": "OpenAI Chat Completions / HTTP"
     },
     {
       "from": "entry",

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dynamic View</title>
+<title>动态图：Agent 平台 - 实例崩溃后的接管</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -72,7 +72,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：Agent 平台 - 实例崩溃后的接管",
-  "description": "实例 A 正在跑一个原生智能体的 run，刚发出一条 execute 还没拿到结果就崩溃了：租约不再续，30 秒内过期；实例 B 的兜底任务扫到它、抢到锁，接着跑，最多重做一轮。停机交接（reason=handoff）也由兜底任务接走，只是不用等过期，见 dynamic-handoff.html。CLI 智能体的 run 接管时不收拾工具调用（工具在 Pod 里），也不丢正文（discard_chars = 0）：先把 cli_session 的确认点推进到最后一条已发布事件的来源位置，CLI 运行时用已发布的事件恢复说到了哪里，再按 bridge 实例号 attach 回去，从那之后补发，那一轮在 Pod 里一直在跑；bridge 重启过就以 bridge_lost 结束这一轮（见 CLI 运行时的上游连接代码图）。Redis 经事件中继组件访问，图中省略这一跳",
+  "description": "实例 A 正在跑一个原生智能体的 run，刚发出一条 execute 还没拿到结果就崩溃了：租约不再续，30 秒内过期；实例 B 的兜底任务扫到它、抢到锁，接着跑：有结果的单子直接用，命令接上原来那一条，最多把没说完的那句话重问一遍。停机交接（reason=handoff）也由兜底任务接走，只是不用等过期，见 dynamic-handoff.html。CLI 智能体的 run 接管时不收拾工具调用（工具在 Pod 里），也不丢正文（discard_chars = 0）：先把 cli_session 的确认点推进到最后一条已发布事件的来源位置，CLI 运行时用已发布的事件恢复说到了哪里，再按 bridge 实例号 attach 回去，从那之后补发，那一轮在 Pod 里一直在跑；bridge 重启过就以 bridge_lost 结束这一轮（见 CLI 运行时的上游连接代码图）。Redis 经事件中继组件访问，图中省略这一跳",
   "boundaries": [
     {
       "id": "platform",
@@ -117,7 +117,7 @@
     {
       "id": "native",
       "kind": "component",
-      "technology": "atlas_engine 内核 / LangGraph",
+      "technology": "atlas_engine（自己的循环）",
       "in": "serverB",
       "name": "原生运行时"
     },
@@ -158,7 +158,7 @@
       "description": "发布本段事件；execute 已发出、没等到结果，进程崩溃",
       "technology": "Redis Streams",
       "details": {
-        "note": "事件实时发到 Redis，归档是批量的；检查点按工具轮次落库。崩溃时 Redis 里有、库里没有的那一截，由接管者补。execute 的 exec_id 就是 tool_call_id，沙箱按 (run, tool_call) 记了执行账本，命令在 Pod 里照常跑，不随 server 进程一起死。"
+        "note": "动手之前先记了登记：在哪个沙箱、哪条命令。命令在 Pod 里照常跑，不随 server 进程一起死。事件实时发到 Redis，归档跟着每次写库走；崩溃时 Redis 里有、库里没有的那一截，由接手的补。"
       }
     },
     {
@@ -213,19 +213,19 @@
     {
       "from": "exB",
       "to": "db",
-      "description": "载入 run、会话、智能体版本和最近的检查点",
+      "description": "载入 run、会话、智能体版本、账本和单子登记",
       "technology": "SQL/TCP"
     },
     {
       "from": "exB",
       "to": "redis",
-      "description": "取检查点之后已发布的事件（run 内序号 > last_seq）",
+      "description": "取上次写库之后已发布的事件（run 内序号 > last_seq）",
       "technology": "Redis Streams"
     },
     {
       "from": "exB",
       "to": "db",
-      "description": "同一事务收拾现场：围栏 → 补归档 → 续序号 → 悬空调用",
+      "description": "同一事务收拾现场：围栏 → 补归档 → 续序号",
       "technology": "SQL/TCP",
       "details": {
         "items": [
@@ -245,12 +245,12 @@
             "从实例 A 实际发到的地方接着数"
           ],
           [
-            "悬空调用",
-            "DanglingCallPolicy",
-            "execute → 用同一 tool_call_id 重放；其余 → 写「结果未知」"
+            "没有进展的次数",
+            "run.stalled_takeovers",
+            "加一；有进展就清零，到 3 次就停下，告诉用户"
           ]
         ],
-        "note": "TakeoverRecovery.recover，和第一个检查点在同一个事务里：要么一起生效，要么一起不生效，不会两个实例各补一半。"
+        "note": "TakeoverRecovery.recover，一个事务：要么一起生效，要么一起不生效，不会两个实例各补一半。单子不在这里判断，登记里写着各做到哪了。"
       }
     },
     {
@@ -263,7 +263,7 @@
           [
             "事件",
             "run.resumed",
-            "reason = expired，discard_chars = N，takeovers = 1"
+            "reason = expired；要收回的字数、思考块、单子；takeovers = 1"
           ],
           [
             "会话锁",
@@ -276,23 +276,23 @@
     {
       "from": "conv",
       "to": "web",
-      "description": "推送 run.resumed：丢掉最后 N 字没落库的正文",
+      "description": "推送 run.resumed：收回没记进账本的半截话",
       "technology": "SSE",
       "details": {
-        "note": "最后一次模型调用已流出、没进检查点的正文会重做，前端先丢掉，避免同一段话出现两遍。"
+        "note": "上次写库之后说的都没记进账本，这一步会从头再问，前端先收回，避免同一段话出现两遍。"
       }
     },
     {
       "from": "exB",
       "to": "native",
-      "description": "从检查点接着跑这一段（带要重放的调用）"
+      "description": "从登记接着做这一批单子"
     },
     {
       "from": "native",
       "to": "sandboxes",
-      "description": "重放 execute（同一 tool_call_id）",
+      "description": "接上 execute 原来那条命令",
       "details": {
-        "note": "执行账本里有这个调用：还在跑就接上等结果，已经跑完就直接取结果。命令只跑一遍。"
+        "note": "登记里有沙箱和命令编号：还在跑就接着等，已经跑完就取结果，命令只跑一遍。别的工具按自己说的办法接：只读的重做；改文件的比一比指纹，看改没改成；发到外面系统的说不准，就写「不知道做没做成」，请模型先去查。"
       }
     },
     {
@@ -320,7 +320,7 @@
     {
       "from": "exB",
       "to": "db",
-      "description": "每个工具轮次写检查点（第一条写是围栏），每 10 秒续租",
+      "description": "每次改动写一次库（第一条写是围栏），每 10 秒续租",
       "technology": "SQL/TCP"
     },
     {
@@ -329,7 +329,7 @@
       "description": "（若 A 只是假死）续租时这个 run 已不在手里：立即停掉它的执行槽",
       "technology": "SQL/TCP",
       "details": {
-        "note": "一条 SQL 续本实例的全部租约，返回仍由自己持有的；不在其中的立即停。万一停之前还写检查点，围栏让它整个回滚，不会两个实例写同一个 run。"
+        "note": "一条 SQL 续本实例的全部租约，返回仍由自己持有的；不在其中的立即停。万一停之前还想记账，围栏让它整个回滚，不会两个实例写同一个 run。"
       }
     }
   ]
@@ -353,7 +353,7 @@
     </svg>
 
     <h2>接管原理：租约过期，别的实例收拾现场接着跑</h2>
-    <p>一句话：<b>接管</b>就是一个实例不再续租（崩溃、卡死，或者停机时主动交出）之后，别的实例把它手里的 run 接过去：先在一个事务里收拾上一个实例留下的现场，再从最近的检查点接着跑这一段。租约是<b>心跳</b>，不是工作时长上限；所有写都带<b>租约围栏</b>，同一时刻只有一个实例能写这个 run。最多重做一个工具轮次。CLI 智能体的 run 不重做：那一轮一直在 Pod 里跑，接手的实例恢复已经说到哪里，接回事件流就行。下面两张图，场景同上面的时序图：实例 A 刚发出一条 execute 就崩溃，实例 B 接管。橙色是这个场景实际走的路，灰色虚线是没走的分支。</p>
+    <p>一句话：<b>接管</b>就是一个实例不再续租（崩溃、卡死，或者停机时主动交出）之后，别的实例把它手里的 run 接过去：先在一个事务里收拾上一个实例留下的现场，再照着账本和单子登记接着跑这一段。租约是<b>心跳</b>，不是工作时长上限；所有写都带<b>租约围栏</b>，同一时刻只有一个实例能写这个 run。做完的单子不会重做，丢掉的最多是模型正在说的那一步。CLI 智能体的 run 连这一步也不丢：那一轮一直在 Pod 里跑，接手的实例恢复已经说到哪里，接回事件流就行。下面场景同上面的时序图：实例 A 刚发出一条 execute 就崩溃，实例 B 接手。橙色是这个场景实际走的路，灰色虚线是没走的分支。</p>
 
     <h3>图 1　租约：心跳停了，别的实例才接手</h3>
     <svg width="1240" viewBox="0 0 1240 330" role="img" aria-label="实例 A 崩溃，租约过期，实例 B 接管">
@@ -363,7 +363,7 @@
 
       <rect class="node" x="140" y="46" width="320" height="52" rx="4"/>
       <text class="t-name" x="300" y="68">跑 run</text>
-      <text class="t-sub" x="300" y="88">每 10 秒续租 · 每个工具轮次一个检查点</text>
+      <text class="t-sub" x="300" y="88">每 10 秒续租 · 有改动就写库</text>
       <text class="hot b" x="474" y="77">✕ 崩溃</text>
       <text class="t-lab" x="540" y="77">execute 已发出，命令在 Pod 里照常跑</text>
       <rect class="ghost" x="780" y="46" width="440" height="52" rx="4"/>
@@ -388,8 +388,8 @@
       <text class="t-sub" x="931" y="258">一个事务里四件事 → 图 2</text>
       <path class="e-hot" d="M1026 242 H1040" marker-end="url(#pr-h)"/>
       <rect class="node" x="1042" y="214" width="178" height="56" rx="4"/>
-      <text class="t-name" x="1131" y="238">从检查点接着跑</text>
-      <text class="t-sub" x="1131" y="258">最多重做一个工具轮次</text>
+      <text class="t-name" x="1131" y="238">照单子登记接着跑</text>
+      <text class="t-sub" x="1131" y="258">做完的不重做</text>
 
       <path class="e" d="M140 300 H1210" marker-end="url(#pr-a)"/>
       <text class="t-key end" x="1220" y="322">时间</text>
@@ -400,89 +400,34 @@
       <g class="badge"><circle cx="780" cy="46" r="10"/><text x="780" y="50">4</text></g>
     </svg>
     <ol>
-      <li><span class="n">1</span>A 在跑：每 10 秒用一条 SQL 续本实例手里全部 run 的租约；每个工具轮次写一个检查点（消息、事件归档、序号水位）。事件实时发进 Redis，归档是批量的。A 发出 execute 后崩溃；命令在沙箱 Pod 里照常跑，不随 server 进程一起死。</li>
+      <li><span class="n">1</span>A 在跑：每 10 秒用一条 SQL 续本实例手里全部 run 的租约；每次有改动就写一次库（账本、单子登记、事件归档、序号水位）。事件实时发进 Redis，归档是批量的。A 发出 execute 后崩溃；命令在沙箱 Pod 里照常跑，不随 server 进程一起死。</li>
       <li><span class="n">2</span>没人续租，租约最多 30 秒就过期。租约短，是为了尽快发现死掉的实例；长任务只要还在续，就一直跑。</li>
-      <li><span class="n">3</span>过期后，B 的兜底任务（每个实例都跑，每 10 秒一轮）分页拉候选，扫到这个 run，按 run 号一条 CAS 抢锁（条件：running 且租约已过期），写上自己的租约，先收拾现场（图 2），再从检查点接着跑。从崩溃到接手最多约 40 秒：租约 30 秒加一轮扫描 10 秒。A 手上的几十个 run 会被各实例的兜底任务分着抢：抢一个占一个槽，没空槽的实例不抢。停机交接也走这条路，只是 A 在安全点停下时已经清掉租约，不用等过期（见 dynamic-handoff.html）。</li>
-      <li><span class="n">4</span>A 若只是卡住了：醒来续租时，返回的「仍由自己持有的 run」里已经没有这一个，立即停掉它的执行槽。万一停下之前还要写检查点，第一条写就是围栏，整个回滚。</li>
+      <li><span class="n">3</span>过期后，B 的兜底任务（每个实例都跑，每 10 秒一轮）分页拉候选，扫到这个 run，按 run 号一条 CAS 抢锁（条件：running 且租约已过期），写上自己的租约，先收拾现场（图 2），再接着跑。从崩溃到接手最多约 40 秒：租约 30 秒加一轮扫描 10 秒。A 手上的几十个 run 会被各实例的兜底任务分着抢：抢一个占一个槽，没空槽的实例不抢。停机交接也走这条路，只是 A 停下时已经清掉租约，不用等过期（见 dynamic-handoff.html）。</li>
+      <li><span class="n">4</span>A 若只是卡住了：醒来续租时，返回的「仍由自己持有的 run」里已经没有这一个，立即停掉它的执行槽。万一停下之前还要写库，第一条写就是围栏，整个回滚。</li>
     </ol>
 
-    <h3>图 2　收拾现场：一个事务里的四件事</h3>
-    <svg width="1240" viewBox="0 0 1240 410" role="img" aria-label="收拾现场：围栏、补归档、续序号、处理悬空调用">
-      <rect class="node" x="20" y="30" width="380" height="100" rx="4"/>
-      <text class="t-name" x="210" y="56">最近的检查点（数据库）</text>
-      <text class="t-sub" x="210" y="80">消息：到上一个工具轮次为止</text>
-      <text class="t-sub" x="210" y="100">事件归档到 run 内序号 12 · 水位 last_seq = 12</text>
-
-      <rect class="node" x="430" y="30" width="380" height="100" rx="4"/>
-      <text class="t-name" x="620" y="56">会话流（Redis）里这个 run 的事件</text>
-      <rect class="head" x="446" y="72" width="48" height="30" rx="3"/>
-      <text class="t-sub" x="470" y="92">11</text>
-      <rect class="head" x="500" y="72" width="48" height="30" rx="3"/>
-      <text class="t-sub" x="524" y="92">12</text>
-      <rect class="gap" x="554" y="72" width="48" height="30" rx="3"/>
-      <text class="t-hot mid" x="578" y="92">13</text>
-      <rect class="gap" x="608" y="72" width="48" height="30" rx="3"/>
-      <text class="t-hot mid" x="632" y="92">14</text>
-      <rect class="gap" x="662" y="72" width="48" height="30" rx="3"/>
-      <text class="t-hot mid" x="686" y="92">15</text>
-      <text class="t-sub" x="497" y="120">已归档</text>
-      <text class="t-hot" x="554" y="120">13–15：发布了，还没归档</text>
-
-      <rect class="node" x="840" y="30" width="380" height="100" rx="4"/>
-      <text class="t-name" x="1030" y="56">消息里悬空的工具调用</text>
-      <text class="t-sub" x="1030" y="80">发出了、没有结果</text>
-      <text class="t-lab mid" x="1030" y="104">call_7：execute（命令在 Pod 里还在跑）</text>
-
-      <rect class="bnd" x="20" y="166" width="1200" height="140" rx="6"/>
-      <text class="t-head" x="36" y="296">同一个事务（和第一个检查点一起提交）</text>
-      <path class="e" d="M170 130 V194" marker-end="url(#pr-a)"/>
-      <text class="t-lab" x="178" y="158">载入</text>
-      <path class="e-hot" d="M620 130 V150 H460 V194" marker-end="url(#pr-h)"/>
-      <text class="t-hot" x="468" y="186">取回</text>
-      <path class="e-hot" d="M1030 130 V194" marker-end="url(#pr-h)"/>
-
-      <rect class="node" x="40" y="196" width="260" height="74" rx="4"/>
-      <text class="t-name" x="170" y="220">围栏</text>
-      <text class="t-sub" x="170" y="240">第一条写：owner 还是 B 吗</text>
-      <text class="t-sub" x="170" y="258">不是就整个回滚</text>
-      <path class="e-hot" d="M300 233 H328" marker-end="url(#pr-h)"/>
-      <rect class="node" x="330" y="196" width="260" height="74" rx="4"/>
-      <text class="t-name" x="460" y="220">补归档</text>
-      <text class="t-sub" x="460" y="240">13–15 从会话流里取回来</text>
-      <text class="t-sub" x="460" y="258">写进事件归档</text>
-      <path class="e-hot" d="M590 233 H618" marker-end="url(#pr-h)"/>
-      <rect class="node" x="620" y="196" width="260" height="74" rx="4"/>
-      <text class="t-name" x="750" y="220">续序号</text>
-      <text class="t-sub" x="750" y="240">last_seq = 15</text>
-      <text class="t-sub" x="750" y="258">B 的事件从 16 接着数</text>
-      <path class="e-hot" d="M880 233 H908" marker-end="url(#pr-h)"/>
-      <rect class="node" x="910" y="196" width="290" height="74" rx="4"/>
-      <text class="t-name" x="1055" y="220">处理悬空调用</text>
-      <text class="t-sub" x="1055" y="240">execute：用同一个调用 id 重放</text>
-      <text class="t-sub" x="1055" y="258">其余：记「中断，结果未知」</text>
-
-      <path class="e-hot" d="M310 306 V334" marker-end="url(#pr-h)"/>
-      <rect class="node" x="20" y="336" width="580" height="60" rx="4"/>
-      <text class="t-name" x="310" y="360">发布 run.resumed</text>
-      <text class="t-sub" x="310" y="382">reason = expired · discard_chars = N：前端丢掉最后 N 个已流出、没落库的字</text>
-      <path class="e-hot" d="M930 306 V334" marker-end="url(#pr-h)"/>
-      <rect class="node" x="640" y="336" width="580" height="60" rx="4"/>
-      <text class="t-name" x="930" y="360">从检查点接着跑这一段</text>
-      <text class="t-sub" x="930" y="382">重放 execute：执行账本里有这条命令，还在跑就接上，跑完了就取结果</text>
-
-      <g class="badge"><circle cx="40" cy="196" r="10"/><text x="40" y="200">1</text></g>
-      <g class="badge"><circle cx="330" cy="196" r="10"/><text x="330" y="200">2</text></g>
-      <g class="badge"><circle cx="620" cy="196" r="10"/><text x="620" y="200">3</text></g>
-      <g class="badge"><circle cx="910" cy="196" r="10"/><text x="910" y="200">4</text></g>
-      <g class="badge"><circle cx="20" cy="336" r="10"/><text x="20" y="340">5</text></g>
-    </svg>
+    <h3>图 2　收拾现场，然后接着跑</h3>
     <ol>
-      <li><span class="n">1</span>围栏：收拾现场的第一条写先校验这个 run 的 owner 还是 B。收拾到一半租约又被别人接走，整个事务回滚，不会两个实例各补一半。</li>
-      <li><span class="n">2</span>补归档：A 发进 Redis、还没批量落库的那一截（检查点之后的 13–15），从会话流里取回来写进事件归档。</li>
-      <li><span class="n">3</span>续序号：run 的序号水位改成 A 实际发到的 15，B 产出的事件从 16 接着数。前端按序号去重、补齐，不会重号或断档。</li>
-      <li><span class="n">4</span>悬空调用：可接续的工具用同一个调用 id 重放。execute 可以：沙箱按（run，调用）记了执行账本，命令还在跑就接上等结果，已经跑完就直接取结果，命令只跑一遍。副作用无法确认的工具记「中断，结果未知」，交给模型去确认。</li>
-      <li><span class="n">5</span>发布 run.resumed，带上要丢掉的字数：A 最后一次模型调用已经流到前端、没进检查点的正文，B 会重做这次调用，前端先删掉，同一段话不会出现两遍。会话锁的持有者仍是这个 run，跟着 B 的租约续。</li>
+      <li><span class="n">1</span>围栏：第一条写先核对这个 run 的 owner 还是不是 B。收拾到一半租约又被别人接走，整个事务回滚，不会两个实例各补一半。</li>
+      <li><span class="n">2</span>补归档：A 发进 Redis、还没来得及落库的那一截事件，从会话流里取回来写进归档。</li>
+      <li><span class="n">3</span>续序号：run 的序号水位改成 A 实际发到的那一号，B 从下一号接着数。前端按序号去重、补齐，不会重号或断档。</li>
+      <li><span class="n">4</span>发布 <code>run.resumed</code>，带上要收回的东西：A 最后一步里已经流到页面、没进账本的字、思考和单子卡片。B 会重问这一步，页面先收回，同一段话不会出现两遍。会话锁的持有者仍是这个 run，跟着 B 的租约续。</li>
+      <li><span class="n">5</span>接着跑：读账本和单子登记，上一批单子没收齐，就一张张看，见下表；收齐了，直接问模型。</li>
     </ol>
+    <h3>图 3　每张单子单独判断</h3>
+    <table>
+      <thead><tr><th>登记里是什么样</th><th>接手的实例怎么做</th><th>例子</th></tr></thead>
+      <tbody>
+        <tr><td>已经有结果</td><td>直接用，不再执行，也不再问用户</td><td>读过的文件、写完的文件</td></tr>
+        <tr><td>没记「开始了」</td><td>从头走一遍关卡，再执行。改东西的单子动手之前一定先记，没记就是一定没做过</td><td>排在后面还没轮到的</td></tr>
+        <tr><td>记了「开始了」，没有结果；能接上</td><td>接上那一次，不重来</td><td><code>execute</code>：命令在 Pod 里不随进程死，用同一个单子编号接上，还在跑就等，跑完了就取结果。派活、审批也是接上</td></tr>
+        <tr><td>记了「开始了」，没有结果；重复做没关系</td><td>再做一遍</td><td>写待办、写记忆、标了可以重复调用的外部工具</td></tr>
+        <tr><td>记了「开始了」，没有结果；能对出来</td><td>拿文件现在的内容和要写的比一比，一样就是写成了</td><td>写文件、改文件</td></tr>
+        <tr><td>记了「开始了」，没有结果；说不清</td><td>告诉模型「不知道做没做成」，排在它后面改东西的也不做，让模型先看一眼</td><td>发邮件、建工单这类外部工具</td></tr>
+        <tr><td>只读的，没有结果</td><td>重新查一次。只读的不记「开始了」</td><td>搜索、读文件</td></tr>
+      </tbody>
+    </table>
+    <p>连着 3 次因为实例没了而接手，账本和登记都没有多出任何东西，就停下来，按失败结束，写明「反复中断，没有进展」。多出一条结果就重新数；停机时主动交出的不算。这不是限时，只要一直在往前走，跑几天都行。</p>
 
     <h3>为什么这样做</h3>
     <table>
@@ -491,13 +436,15 @@
         <tr><td>租约是心跳，不是工作时长上限</td><td>短租约（30 秒）让死掉的实例尽快被发现；长任务只要还在续，就一直跑，运行不设到点结束的上限。挂起时清掉租约，等人不占实例。</td></tr>
         <tr><td>一条 SQL 续本实例的全部租约，续不上就立即停</td><td>逐个续，几十个 run 就是几十条 SQL。续不上说明 run 已被别的实例接走，继续跑就是两个实例写同一个 run。</td></tr>
         <tr><td>所有写都带租约围栏</td><td>停下之前可能还有一次写在路上；围栏让它整个回滚，同一个 run 只有一个写入方。</td></tr>
-        <tr><td>收拾现场和第一个检查点在同一个事务里</td><td>补归档、续序号、补工具结果要么一起生效、要么一起不生效；收拾到一半被别人接走，也不会留下半套现场。</td></tr>
+        <tr><td>收拾现场在同一个事务里</td><td>补归档、续序号要么一起生效、要么一起不生效；收拾到一半被别人接走，也不会留下半套现场。</td></tr>
         <tr><td>抢锁按 run 号一条 CAS，锁就是租约</td><td>几个实例的兜底任务会同时扫到同一个 run，条件写在 UPDATE 的 WHERE 里，只有一个抢得到，其余的看下一条。锁不另放 Redis：写进度时本来就按租约做围栏。</td></tr>
         <tr><td>兜底任务每个实例都跑，抢到的自己跑</td><td>不用选主：抢锁保证一个 run 只被一个实例拿到。抢一个占一个槽，没空槽的不抢，一个实例崩溃留下的 run 自然分到各实例。</td></tr>
-        <tr><td>可接续的工具重放，其余记「结果未知」</td><td>都记「结果未知」的话，模型多半会再发一次，命令就跑了两遍；而 execute 的命令在 Pod 里不随 server 死，执行账本能接上。副作用无法确认的工具如实说未知，模型才会先去确认状态。</td></tr>
-        <tr><td>告诉前端丢掉没落库的正文</td><td>接手的实例会重做最后一次模型调用；不丢的话，同一段话会出现两遍。</td></tr>
-        <tr><td>停机交接也交给兜底任务，只是不等过期</td><td>滚动发布时实例会被替换：在安全点停下、清掉租约，别的实例的兜底任务最多 10 秒内抢走（见 dynamic-handoff.html）；等不到安全点就中止，最多重做一个工具轮次。</td></tr>
-        <tr><td>CLI 智能体的 run 接管时不重做</td><td>那一轮在 Pod 里一直在跑，工具也在 Pod 里；接手的实例按记下的 bridge 实例号接回事件流，只收还没发布过的部分。bridge 重启过，这一轮才以失败结束。</td></tr>
+        <tr><td>每张单子单独记、单独判断</td><td>整批一起算的话，要么把做完的又做一遍，要么把没做的说成「不知道」。单独记，做完的直接用，只有真说不清的那一张才交给模型去查。</td></tr>
+        <tr><td>动手之前先记「开始了」</td><td>改东西的单子，没记就是一定没做，可以放心做；记了没结果，才需要判断。记这一条也带围栏，所以假死复活的 A 不可能再动手。</td></tr>
+        <tr><td>告诉前端收回没落库的那一步</td><td>接手的实例会重问这一步；不收回的话，同一段话、同一张单子会出现两遍。</td></tr>
+        <tr><td>停机交接也交给兜底任务，只是不等过期</td><td>滚动发布时实例会被替换：做完手上这一批、清掉租约，别的实例的兜底任务最多 10 秒内抢走（见 dynamic-handoff.html）；60 秒还没做完就中止，接手的实例照单子登记接着做。</td></tr>
+        <tr><td>CLI 智能体的 run 接手时不重做</td><td>那一轮在 Pod 里一直在跑，工具也在 Pod 里；接手的实例按记下的 bridge 实例号接回事件流，只收还没发布过的部分。bridge 重启过，这一轮才以失败结束。</td></tr>
+        <tr><td>连续 3 次没有进展就停</td><td>要处理的文件太大、内存用光这类情况，会把接手的实例一台台跑崩。不拦的话，一个 run 能拖垮整个服务。</td></tr>
         <tr><td>CLI 的每条已发布事件记着它来自 bridge 的第几条消息</td><td>确认点每秒才存一次，落后于已经发布的事件。比如 A 已经发布到第 57 条、确认点还停在 40：按确认点接，41–57 会重发一遍，同一个工具调用出现两次开始。事件和来源位置在同一次写入里进 Redis，不会一个有一个没有，所以 B 从 58 接着收。</td></tr>
         <tr><td>CLI 的已发布事件交给接手的实例恢复状态</td><td>这一轮的回答由运行时边收边拼，存在 A 的内存里。B 从空的开始拼，最后落库的回答就缺了前半段；审批提醒也会再弹一次。已发布的事件都在归档里，照着重放一遍就回到 A 停下的地方。</td></tr>
       </tbody>

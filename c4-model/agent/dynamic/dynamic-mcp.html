@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dynamic View</title>
+<title>动态图：Agent 平台 - 原生智能体调用 MCP 工具</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -99,7 +99,7 @@
     {
       "id": "native",
       "kind": "component",
-      "technology": "atlas_engine 内核 / LangGraph",
+      "technology": "atlas_engine（自己的循环）",
       "in": "server",
       "name": "原生运行时"
     },
@@ -209,20 +209,20 @@
       "from": "native",
       "to": "model",
       "description": "调模型（工具定义里有 serpapi__google_search）",
-      "technology": "Anthropic Messages API / HTTPS"
+      "technology": "按模型的协议 / HTTPS + SSE"
     },
     {
       "from": "model",
       "to": "native",
       "description": "tool_use：serpapi__google_search(q=…)",
-      "technology": "Anthropic Messages API / HTTPS（流式）"
+      "technology": "按模型的协议 / HTTP（流式）"
     },
     {
       "from": "native",
       "to": "native",
       "description": "审批判定：注解是只读，不请示",
       "details": {
-        "note": "PermissionMiddleware 按审批模式 × 副作用类别判定。MCP 工具没声明 readOnlyHint 的一律按 EXTERNAL（最保守）处理，手动模式下要请示，见 dynamic-approval.html。"
+        "note": "PermissionGate 按审批模式和工具会不会改东西判定。MCP 工具没声明 readOnlyHint 的一律当成改外面东西的（最保守），手动模式下要请示，见 dynamic-approval.html。"
       }
     },
     {
@@ -286,7 +286,7 @@
       "description": "CallToolResult",
       "technology": "MCP / Streamable HTTP",
       "details": {
-        "note": "网关拒绝时 JSON-RPC 错误体里带 data.reason（key_invalid、forbidden、service_disabled、tool_unknown…），护栏据此决定给模型怎么说、能不能先修复再重试一次、在本段记住到什么范围（原理图 4）。上游自己返回的业务错误（isError）原样交给模型。"
+        "note": "网关拒绝时 JSON-RPC 错误体里带 data.reason（key_invalid、forbidden、service_disabled、tool_unknown…），护栏据此决定给模型怎么说、能不能先修复再重试一次、在本段记住到什么范围（原理图 4）。还说明这次请求有没有发到对方系统：没发出去的自动再试一次，还不行算失败；发出去了没回音，改东西的算「不知道做没做成」，请模型先去查。上游自己返回的业务错误（isError）原样交给模型。"
       }
     },
     {
@@ -294,14 +294,14 @@
       "to": "native",
       "description": "工具结果（超大文本掐头去尾）",
       "details": {
-        "note": "超过 10 万字符（mcp_max_result_chars）的文本块留头 70%、尾 30%。阈值高于上下文管理的外置阈值：一般大小的结果交给上下文管理去外置，这里只拦一次返回几 MB 的。"
+        "note": "超过 10 万字符（mcp_max_result_chars）的文本块留头 70%、尾 30%。这个数比「存成文件」的线高：一般大小的结果由上下文管理存成文件，这里只拦一次返回几 MB 的。"
       }
     },
     {
       "from": "native",
       "to": "model",
       "description": "带工具结果接着调模型；第二次搜索只发 1 个 tools/call",
-      "technology": "Anthropic Messages API / HTTPS",
+      "technology": "按模型的协议 / HTTPS + SSE",
       "details": {
         "note": "模型又调了一次 google_search（中间的调用和第 11–17 步相同，只是不再建会话），图中省略。"
       }
@@ -563,7 +563,7 @@
       <li><span class="n">2</span>按工具的参数定义校验参数，错了直接交回模型改正。要在 Atlas 这边做，是因为服务自己校不校验因服务而异，网关从 REST 转出来的服务可能把错参数直接传给后端。</li>
       <li><span class="n">3</span>同一段里同一个服务复用一个会话：第一次调用时建（initialize、initialized、tools/list），之后每次只发一个 tools/call。建会话也算在这次调用的超时里。</li>
       <li><span class="n">4</span>失败按网关给的原因分类（下表）。能先修复的修好后重试一次；不能的，按原因在本段记住到相应范围，然后转成给模型的工具结果。一个外部服务出问题，模型可以换方法、告诉用户找谁；整轮失败的话用户什么都拿不到。</li>
-      <li><span class="n">5</span>成功：超过 10 万字符的文本块留头 70%、尾 30%。这个阈值高于上下文管理的外置阈值，一般大小的结果交给上下文管理去外置，这里只拦返回几 MB 的。</li>
+      <li><span class="n">5</span>成功：超过 10 万字符的文本块留头 70%、尾 30%。这个阈值高于上下文管理「太长就存成文件」的线，一般大小的结果交给它去存，这里只拦返回几 MB 的。</li>
     </ol>
 
     <h3>图 4　一段之内：会话和 Key 的一生</h3>
@@ -718,7 +718,7 @@
         <tr><td>一段之内复用会话，段结束就关</td><td>每次都新建会话要 4 个请求，复用后 N 次调用 N + 3 个。会话不跨段、不跨进程：挂起可能等很久，接管的实例重新建就好。</td></tr>
         <tr><td>只有能先修复的失败才自动重试，而且只一次</td><td>Key 刚被重置、会话失效时，请求确定没到后端，修好重试是安全的；超时、后端出错时结果未知，有副作用的工具执行两次就是两张工单、两封邮件。</td></tr>
         <tr><td>失败转成给模型的工具结果，不让整轮失败</td><td>模型可以换方法、告诉用户找谁；确定用不了的在本段内记住，模型再调直接给同样的说明，不再打扰网关。</td></tr>
-        <tr><td>Atlas 侧校验参数</td><td>服务自己校不校验因服务而异，网关从 REST 转出来的服务可能把错参数直接传给后端；LangChain 和 langchain.mcp 都不做这个校验。</td></tr>
+        <tr><td>Atlas 侧校验参数</td><td>服务自己校不校验因服务而异，网关从 REST 转出来的服务可能把错参数直接传给后端；MCP 客户端库不做这个校验。</td></tr>
         <tr><td>CLI 拿服务级的网关地址和 Key</td><td>CLI 的 MCP 客户端在 Pod 里，Atlas 拦截不到单次调用，只能在开会话时下发；工具级的授权和停用由网关在每个请求上执行。</td></tr>
       </tbody>
     </table>

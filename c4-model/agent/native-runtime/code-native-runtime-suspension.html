@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：Agent 平台 - Agent 服务 - 原生运行时 - 挂起与人机协作</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -29,217 +29,220 @@
 -->
 <script type="application/json" id="c4-model">
 {
-  "title": "代码图：Agent 平台 - Agent 服务 - 原生运行时 - 挂起与人机协作",
-  "description": "审批模式、向用户提问、派子智能体，都靠同一种挂起：登记等待、本段结束、等到了续跑。",
   "component": "原生运行时",
+  "title": "代码图：Agent 平台 - Agent 服务 - 原生运行时 - 挂起与人机协作",
   "package": "原生运行时 · 挂起与人机协作",
-  "overview": "挂起与人机协作管「这一段要等外部的事」：等用户批准一个动作或一份计划、等用户回答一个问题、等子智能体跑完。三者是同一种挂起：能力方拦下工具调用，在 state.waiting_on 里登记一项，不写结果；挂起中间件看到有东西在等就结束本段，不调模型。等的事有了结果（用户在会话里做了决定、子 run 结束），Run 执行器把结果放进 decisions 续跑，各能力方把结果填进去，同一轮接着做。\n\n问不问人由审批模式（规划、手动、自动）和工具的副作用类别决定；自动模式下拿不准的交给判断器。它不管事项怎么存、用户怎么做决定（审批组件管），不管 Run 怎么续跑和接管（Run 执行器管），也不管子 run 怎么准入和建会话（会话管理组件的子智能体领域管）。",
+  "description": "一张单子动手之前要过哪几道关卡，以及等人、等子智能体时怎么挂起。",
+  "overview": "每道关卡是一个 Gate，可以在四个位置插手：每步开始前、动手之前、跑完一张、一批收齐。动手之前叫 admit：放行、拦下、或者先等着。跑完一张叫 dress：遮密钥、把太长的结果存成文件。一批收齐叫 gather：加起来还是太长，再挑最长的存成文件。外层的先拦。\n\n顺序是：先看单子本身对不对，再看工具停用了没有、加载了没有，然后是提问和请人接管、审批、派活，最后是上下文管理和收拾结果。\n\n要等外部的事，都返回一项等待：等谁、凭什么认。循环把能做的做完，剩下的登记好，这一段就结束，不占机器。审批有了决定、子智能体有了结论，由 Run 执行器叫醒，从登记接着做，动手之前再核对一遍。",
   "elements": [
     {
-      "id": "collab",
+      "id": "stack",
       "kind": "class",
-      "name": "Collaboration",
-      "stereotype": "应用服务",
-      "responsibility": "本领域的入口：为一段交出四个中间件和它们的槽位——挂起（含补悬空调用）、提问（勾了才装）、审批、子智能体（配了才装），并接上服务端实现：审批闸门、子智能体发起方；智能体允许自动模式时装上判断器。",
+      "name": "GateStack",
+      "stereotype": "策略",
+      "source": "kernel/gates/base.py",
+      "responsibility": "关卡排好的顺序：admit 从外到里，第一个不放行的说了算；dress 从里到外。",
       "methods": [
         [
           "+",
-          "contribute(segment, *, run_id) -> Contribution"
+          "admit · enter(turn, call) -> Ruling"
+        ],
+        [
+          "+",
+          "dress · gather · settled"
         ]
       ],
       "at": [
         2.4,
-        0.7
+        0.6
       ]
     },
     {
-      "id": "susp",
-      "kind": "class",
-      "name": "SuspensionMiddleware",
-      "stereotype": "领域服务",
-      "responsibility": "挂起与续跑在图里的唯一支点，也负责入口自愈。图入口：补上被放弃的悬空调用（进程中途退出、没来得及写结果的），登记在等的不补。模型调用前：没有等待就照常；有一项已有结果就去 tools；都没结果就结束本段，不调模型。工具执行：续跑时同一批里已有结果的兄弟调用原样返回，不重跑；接管时 Run 执行器登记成 replay 的悬空调用（工具声明了能接上），用同一个 tool_call_id 再执行一次、执行完删掉这一项。",
+      "id": "gate",
+      "kind": "abstract",
+      "name": "Gate",
+      "stereotype": "扩展点",
+      "source": "kernel/gates/base.py",
+      "responsibility": "一道关卡。每个位置都有默认做法：什么都不做。",
       "methods": [
         [
           "+",
-          "before_agent(state)（补被放弃的悬空调用）"
+          "before_step · admit · dress"
         ],
         [
           "+",
-          "before_model(state) -> tools | end | None"
-        ],
-        [
-          "+",
-          "awrap_tool_call(req, handler)"
+          "gather · settled"
         ]
       ],
       "at": [
-        -0.35,
-        2.45
+        0.4,
+        0.6
       ]
     },
     {
-      "id": "ask",
+      "id": "ruling",
       "kind": "class",
-      "name": "AskUserMiddleware",
-      "stereotype": "领域服务",
-      "responsibility": "提供 ask_user_question：需求不清时出选择题，推荐项是选项的属性。首次调用登记一条提问、挂起；用户回答后续跑，答案作为工具结果交给模型，同一轮接着做。排在审批外层、自己处理自己的工具：任何模式都允许提问，「不想回答」不会被当成「拒绝执行」。",
-      "methods": [
+      "name": "Ruling",
+      "stereotype": "值对象",
+      "source": "kernel/gates/base.py",
+      "responsibility": "关卡的决定：放行、拦下并给出结果、先等着。",
+      "attributes": [
         [
           "+",
-          "awrap_tool_call(req, handler)"
+          "Pass · Refused(result) · Held(wait)"
         ]
       ],
       "at": [
-        1.45,
-        2.45
+        4.4,
+        0.6
+      ]
+    },
+    {
+      "id": "shape",
+      "kind": "class",
+      "name": "ShapeGate",
+      "stereotype": "关卡",
+      "source": "kernel/gates/shape.py",
+      "responsibility": "单子本身对不对：参数写坏了、少了参数、没有这个工具。一律没有执行，告诉模型错在哪。",
+      "methods": [
+        [
+          "+",
+          "admit(turn, call)"
+        ]
+      ],
+      "at": [
+        -1.7,
+        2.5
+      ]
+    },
+    {
+      "id": "breaker",
+      "kind": "class",
+      "name": "BreakerGate",
+      "stereotype": "关卡",
+      "source": "kernel/gates/breaker.py",
+      "responsibility": "连着 3 步失败的工具停用；外部工具按服务数。结果里的密钥在这里遮住。",
+      "methods": [
+        [
+          "+",
+          "admit · dress"
+        ]
+      ],
+      "at": [
+        0.05,
+        2.5
+      ]
+    },
+    {
+      "id": "cap",
+      "kind": "class",
+      "name": "CapabilityGate",
+      "stereotype": "关卡",
+      "source": "kernel/gates/capability.py",
+      "responsibility": "还没加载的工具当场加载，把用法给模型，让它重新开单；标记用过的。",
+      "methods": [
+        [
+          "+",
+          "admit(turn, call)"
+        ]
+      ],
+      "at": [
+        1.8,
+        2.5
+      ]
+    },
+    {
+      "id": "people",
+      "kind": "class",
+      "name": "AskGate · TakeoverGate",
+      "stereotype": "关卡",
+      "source": "kernel/gates/people.py",
+      "responsibility": "向用户提问、请用户接管浏览器：登记一次，等回答；回答就是这张单子的结果。",
+      "methods": [
+        [
+          "+",
+          "admit(turn, call)"
+        ]
+      ],
+      "at": [
+        3.55,
+        2.5
       ]
     },
     {
       "id": "perm",
       "kind": "class",
-      "name": "PermissionMiddleware",
-      "stereotype": "策略",
-      "responsibility": "按「审批模式 × 工具的副作用类别」决定放行、请示、拦下，或交给判断器；请示就是登记一项等待、不写结果。规划模式下提供 exit_plan_mode：提交计划，用户批准时选执行模式。工具列表在三种模式下完全一样，判定发生在调用时，切模式不动提示词前缀。",
-      "attributes": [
-        [
-          "+",
-          "mode: plan | manual | auto"
-        ],
-        [
-          "",
-          "read · plan：都放行"
-        ],
-        [
-          "",
-          "write：拦下 · 请示 · 放行"
-        ],
-        [
-          "",
-          "execute · external · delegate：拦下 · 请示 · 判断"
-        ],
-        [
-          "",
-          "不可逆的工具：自动模式也要判断"
-        ]
-      ],
+      "name": "PermissionGate",
+      "stereotype": "关卡",
+      "source": "kernel/gates/permission.py",
+      "responsibility": "按审批模式和工具会不会改东西，决定直接做、问用户、先由模型判断、还是不做。规划模式的计划也在这里交。",
       "methods": [
         [
           "+",
-          "awrap_tool_call(req, handler)"
+          "admit(turn, call)"
         ]
       ],
       "at": [
-        3.45,
-        2.45
+        5.3,
+        2.5
       ]
     },
     {
-      "id": "sub",
+      "id": "delegate",
       "kind": "class",
-      "name": "SubAgentMiddleware",
-      "stereotype": "领域服务",
-      "responsibility": "提供 task：让 SubAgentSpawner 在子智能体自己的会话上起子 run，本段随即挂起；子 run 结束叫醒父 run，续跑时把结论填进 task 的结果。子智能体只有这一种执行形态，不在主图里内联跑子图。审批批准了 task 之后，等待从「审批」换成「子 run」，以内层登记的为准。",
-      "attributes": [
-        [
-          "+",
-          "agents: list[SubAgent]（名字、描述、会话模式）"
-        ]
-      ],
+      "name": "DelegateGate",
+      "stereotype": "关卡",
+      "source": "kernel/gates/delegate.py",
+      "responsibility": "派给子智能体：起子运行，登记等它；结论就是这张单子的结果。",
       "methods": [
         [
           "+",
-          "awrap_tool_call(req, handler)"
+          "admit(turn, call)"
         ]
       ],
       "at": [
-        5.5,
-        2.45
-      ]
-    },
-    {
-      "id": "waits",
-      "kind": "class",
-      "name": "WaitingOn",
-      "stereotype": "值对象",
-      "responsibility": "挂起现场，图 state 里的两个字段。waiting_on：被拦下的调用 → 在等什么（审批、提问、子 run）和凭据；能力方拦下时登记，拿到结果时和结果放进同一个更新里删掉。decisions：凭据 → 结果，续跑时由服务端交进来，只进不出。挂起时 waiting_on 与消息在同一个事务里落进 run 表。",
-      "attributes": [
-        [
-          "+",
-          "waiting_on: dict[tool_call_id, Wait]"
-        ],
-        [
-          "+",
-          "Wait = (reason: approval | question | subagent, token)"
-        ],
-        [
-          "+",
-          "decisions: dict[token, result]"
-        ]
-      ],
-      "methods": [
-        [
-          "+",
-          "release(tool_call_id, result) -> Command"
-        ]
-      ],
-      "at": [
-        0.4,
-        4.4
-      ]
-    },
-    {
-      "id": "gate",
-      "kind": "interface",
-      "name": "ApprovalGate",
-      "stereotype": "扩展点",
-      "responsibility": "查一次事项的状态，第一次查时顺便登记。立刻返回、不阻塞：等待交给数据库，不占进程，可以等到第二天上班。由审批组件实现。",
-      "methods": [
-        [
-          "+",
-          "check(run_id, tool_call_id, *, kind, …) -> Outcome | None"
-        ]
-      ],
-      "at": [
-        2.3,
-        4.4
-      ]
-    },
-    {
-      "id": "effect",
-      "kind": "enum",
-      "name": "ToolEffect",
-      "stereotype": "值对象",
-      "responsibility": "工具的副作用类别，是工具的属性：内置工具由工具面的注册表声明，MCP 工具取官方注解 readOnlyHint，查不到的按 EXTERNAL（最保守）。不按工具名的前缀或字符串推断。",
-      "attributes": [
-        [
-          "",
-          "READ · PLAN · WRITE"
-        ],
-        [
-          "",
-          "EXECUTE · EXTERNAL · DELEGATE"
-        ]
-      ],
-      "at": [
-        3.8,
-        4.4
+        7.05,
+        2.5
       ]
     },
     {
       "id": "judge",
       "kind": "class",
       "name": "AutoJudge",
-      "stereotype": "策略",
-      "responsibility": "自动模式里「判断」那一格：独立配置的快模型，两阶段——先判拦不拦（拿不准就拦），拦的再复核、给出命中的规则和理由。只看用户的消息（从消息表取，不从被压缩过的 state 取）和非只读的工具调用，不看智能体的文字和工具结果，那是提示词注入的入口。出错就抛异常，由审批退回请示用户，不替用户做决定。",
+      "stereotype": "领域服务",
+      "source": "kernel/gates/judge.py",
+      "responsibility": "自动模式里拿主意的模型：只看用户说的话和要做的事，看不到工具结果。两步：先快后细。",
       "methods": [
         [
           "+",
-          "judge(call, record) -> JudgeVerdict"
+          "judge(action, entries, …) -> JudgeVerdict"
         ]
       ],
       "at": [
-        5.0,
-        4.4
+        5.3,
+        4.35
+      ]
+    },
+    {
+      "id": "approval",
+      "kind": "interface",
+      "name": "ApprovalGate",
+      "stereotype": "扩展点",
+      "source": "contracts/approval.py",
+      "responsibility": "登记或者查一次「等人决定的事」；立刻返回。",
+      "methods": [
+        [
+          "+",
+          "check(…) -> ApprovalState"
+        ],
+        [
+          "+",
+          "withdraw(ids)"
+        ]
+      ],
+      "at": [
+        3.55,
+        4.35
       ]
     },
     {
@@ -247,33 +250,35 @@
       "kind": "interface",
       "name": "SubAgentSpawner",
       "stereotype": "扩展点",
-      "responsibility": "把任务书交给某个子智能体，起一个子 run，返回它的 id。task 只认识这个接口。",
+      "source": "contracts/subagent.py",
+      "responsibility": "起一个子运行，编号由父运行和单子算出来。",
       "methods": [
         [
           "+",
-          "spawn(name, brief, *, parent_run, mode) -> run_uuid"
+          "spawn(name, task, *, call_id, …)"
         ]
       ],
       "at": [
-        6.4,
-        4.4
+        7.05,
+        4.35
       ]
     },
     {
-      "id": "subsvc",
-      "kind": "class",
-      "name": "SubAgentService",
-      "external": true,
-      "source": "会话管理 · 子智能体领域",
-      "methods": [
+      "id": "effect",
+      "kind": "enum",
+      "name": "ToolEffect",
+      "stereotype": "值对象",
+      "source": "contracts/permission.py",
+      "responsibility": "工具的脾气：只读、记笔记、改文件、跑命令、改外面的东西、派活。",
+      "attributes": [
         [
           "+",
-          "spawn(…)（按整棵 run 树的累计上限准入）"
+          "READ · PLAN · WRITE · EXECUTE · EXTERNAL · DELEGATE"
         ]
       ],
       "at": [
-        8.2,
-        4.4
+        0.05,
+        4.35
       ]
     },
     {
@@ -285,92 +290,108 @@
       "methods": [
         [
           "+",
-          "check(…) -> Outcome | None（第一次查时登记）"
+          "登记、决定、失效"
         ]
       ],
       "at": [
-        2.3,
-        6.15
+        3.55,
+        6.1
+      ]
+    },
+    {
+      "id": "subsvc",
+      "kind": "class",
+      "name": "SubAgentService",
+      "external": true,
+      "source": "会话管理 · 子智能体领域",
+      "methods": [
+        [
+          "+",
+          "核对名额、建子运行"
+        ]
+      ],
+      "at": [
+        7.05,
+        6.1
       ]
     }
   ],
   "relationships": [
     {
-      "from": "collab",
-      "to": "susp",
-      "type": "uses",
-      "description": "creates（槽位 ①）"
+      "from": "stack",
+      "to": "gate",
+      "type": "aggregation",
+      "description": "从外到里"
     },
     {
-      "from": "collab",
-      "to": "ask",
+      "from": "stack",
+      "to": "ruling",
       "type": "uses",
-      "description": "creates（槽位 ②）"
+      "description": "给出决定"
     },
     {
-      "from": "collab",
-      "to": "perm",
-      "type": "uses",
-      "description": "creates（槽位 ③）"
+      "from": "shape",
+      "to": "gate",
+      "type": "extends"
     },
     {
-      "from": "collab",
-      "to": "sub",
-      "type": "uses",
-      "description": "creates（槽位 ⑦）"
+      "from": "breaker",
+      "to": "gate",
+      "type": "extends"
     },
     {
-      "from": "susp",
-      "to": "waits",
+      "from": "cap",
+      "to": "gate",
+      "type": "extends"
+    },
+    {
+      "from": "people",
+      "to": "gate",
+      "type": "extends"
+    },
+    {
+      "from": "perm",
+      "to": "gate",
+      "type": "extends"
+    },
+    {
+      "from": "delegate",
+      "to": "gate",
+      "type": "extends"
+    },
+    {
+      "from": "people",
+      "to": "approval",
       "type": "association",
-      "description": "读等待和结果"
-    },
-    {
-      "from": "ask",
-      "to": "waits",
-      "type": "uses",
-      "description": "登记、取答案"
+      "description": "等回答"
     },
     {
       "from": "perm",
-      "to": "waits",
-      "type": "uses",
-      "description": "请示时登记",
-      "labelAt": 0.65
-    },
-    {
-      "from": "ask",
-      "to": "gate",
-      "type": "uses",
-      "description": "登记提问"
-    },
-    {
-      "from": "perm",
-      "to": "gate",
-      "type": "uses",
-      "description": "批了没有"
-    },
-    {
-      "from": "perm",
-      "to": "effect",
-      "type": "uses",
-      "description": "按类别判定"
+      "to": "approval",
+      "type": "association",
+      "description": "等审批"
     },
     {
       "from": "perm",
       "to": "judge",
       "type": "association",
-      "description": "判断那一格"
+      "description": "先让模型判断"
     },
     {
-      "from": "sub",
+      "from": "perm",
+      "to": "effect",
+      "type": "uses",
+      "description": "看工具的脾气"
+    },
+    {
+      "from": "delegate",
       "to": "spawner",
       "type": "association",
-      "description": "起子 run"
+      "description": "派活"
     },
     {
       "from": "approvals",
-      "to": "gate",
+      "to": "approval",
       "type": "implements"
     },
     {
@@ -381,56 +402,30 @@
   ],
   "capabilities": [
     {
-      "name": "接上本段的人机协作",
-      "entry": "Collaboration.contribute(segment, *, run_id)",
-      "callers": "一轮的编排（CapabilityAssembly）",
-      "description": "交出挂起、提问、审批、子智能体四个中间件和槽位；接上审批闸门、子智能体发起方、判断器"
+      "name": "动手之前过关卡",
+      "entry": "GateStack.admit",
+      "callers": "CallScheduler",
+      "description": "一批单子先全部过一遍，要问人的一次全弹出来"
     },
     {
-      "name": "等人决定",
-      "entry": "ApprovalGate.check(…)",
-      "callers": "审批、提问（图内）",
-      "description": "第一次查时登记事项、返回 None，本段挂起；有了结果就返回结果，续跑时执行或拒绝"
-    },
-    {
-      "name": "派子智能体",
-      "entry": "task（模型调用）→ SubAgentSpawner.spawn",
-      "callers": "模型",
-      "description": "在子智能体自己的会话上起子 run，本段挂起；子 run 结束后续跑，把结论填进 task 的结果"
+      "name": "接着跑时再核对",
+      "entry": "GateStack.admit（带着决定）",
+      "callers": "CallScheduler",
+      "description": "允许过不等于永远有效：工具下架了、没权限了，照样拦下"
     }
   ],
   "decisions": [
     {
-      "decision": "审批、提问、子智能体是同一种挂起：登记一项等待，本段结束，等到了续跑",
-      "reason": "等人可能等到第二天，子 run 可能跑一小时，都不该占着进程。差别只在续跑时：审批要先把工具跑掉，提问把答案填进去，子智能体把结论填进去，各自的中间件处理；挂起中间件只认「有东西在等」。"
+      "decision": "关卡分成「跑之前」和「跑之后」两个动作，不套成一层包一层",
+      "reason": "跑之前就知道哪几张要等人，才能先问人、只读的照样跑、后面改东西的先等着。"
     },
     {
-      "decision": "等待只记在 state.waiting_on 里，消息里不放占位",
-      "reason": "占位消息会进历史、进压缩、进模型的视野，还要在续跑时找出来替换。只在 state 里登记，挂起时和消息同一个事务落进 run 表，续跑时原样交回。"
+      "decision": "关卡自己坏了，不放行",
+      "reason": "查不到审批就动手，等于没有审批。完成检查相反：它管质量，坏了就放行。"
     },
     {
-      "decision": "补悬空调用并进挂起中间件",
-      "reason": "悬空的 tool_call 有两种：在等的不能补（补了续跑时同一个调用会有两份结果，模型调用被拒），被放弃的必须补（否则模型调用被拒）。判据都是 waiting_on。拆成两个中间件的话，判据要写两遍，先后顺序也只能靠注释维持；合成一个，判据只写一处。"
-    },
-    {
-      "decision": "事项怎么存、怎么决定、怎么唤醒归审批组件，这里只定义 ApprovalGate",
-      "reason": "CLI 运行时的权限请求、Run 执行器的续跑核对、接口的做决定都要用同一套事项；放在本领域里，它们都得依赖原生运行时。这里只管「问不问」和「拿到结果后怎么继续」。"
-    },
-    {
-      "decision": "问不问人看审批模式和工具的副作用类别，不看作者配的名单",
-      "reason": "类别是工具的属性，新工具声明了类别就自动按模式管住；作者逐个勾必审工具，漏勾一个就是一个口子。切模式不改工具列表和提示词，提示词缓存不失效。"
-    },
-    {
-      "decision": "提问排在审批外层，自己处理自己的工具",
-      "reason": "任何模式下都允许向用户提问；而且续跑时提问的等待项不能落到审批手里，否则「用户不想回答」会被当成「用户拒绝执行这个工具」。"
-    },
-    {
-      "decision": "判断器不看工具结果和智能体的文字，出错就退回请示用户",
-      "reason": "工具结果是提示词注入的主要入口，智能体的文字可能已经被带偏；用户的消息从消息表取，因为 state 里的早期消息可能已被压缩成模型写的摘要。判断器失败时替用户放行或拦下都不对，所以交还给人。"
-    },
-    {
-      "decision": "续跑的条件在 Run 执行器：等的事项都有结果才续",
-      "reason": "审批挂起时没有子 run，子智能体挂起时没有审批，两种等待的结清条件不同，所以 waiting_on 要落库，续跑前逐项核对；只有一项结清就续跑的话，会续了又挂、挂了又续。"
+      "decision": "派活、审批的编号都由单子算出来",
+      "reason": "机器在登记之前没了，接手以后再来一次，找到的还是同一个。"
     }
   ]
 }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dynamic View</title>
+<title>动态图：Agent 平台 - 自动选用技能和工具</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -62,7 +62,7 @@
       "id": "native",
       "in": "server",
       "kind": "component",
-      "technology": "atlas_engine 内核 / LangGraph",
+      "technology": "atlas_engine（自己的循环）",
       "name": "原生运行时"
     },
     {
@@ -200,7 +200,7 @@
           ],
           [
             "loaded",
-            "这个对话已加载的全部，只给检查点用",
+            "这个对话已加载的全部，只给记账用",
             "{\"tries\": 1, \"skills\": […], \"tools\": […]}"
           ]
         ]
@@ -209,10 +209,10 @@
     {
       "from": "native",
       "to": "db",
-      "description": "检查点：已加载的和消息同一个事务落库",
+      "description": "记账：已加载的和账本同一个事务落库",
       "technology": "SQL/TCP",
       "details": {
-        "note": "Checkpointer 认 stage.completed 里的 loaded，写 thread_context。"
+        "note": "SegmentJournal 认 stage.completed 里的 loaded，写 thread_context。"
       }
     },
     {
@@ -228,7 +228,10 @@
       "from": "native",
       "to": "model",
       "description": "带着目录和已加载的说明，调主模型",
-      "technology": "JSON/HTTPS"
+      "technology": "JSON/HTTPS",
+      "details": {
+        "note": "会话刚开始，目录、说明、工具都在开头里。已经聊过几轮才挑中的，写成平台说明往后加，开头不动。"
+      }
     },
     {
       "from": "model",
@@ -241,7 +244,7 @@
       "to": "select",
       "description": "再挑一次",
       "details": {
-        "note": "tool_search 是 CapabilityMiddleware 带的工具，前后各发一条 stage 事件，页面同样显示「正在挑选」「已加载」。挑的过程和上面第 6～7 步相同。"
+        "note": "tool_search 由选用的关卡（CapabilityGate）带着，前后各发一条 stage 事件，页面同样显示「正在挑选」「已加载」。挑的过程和上面第 6～7 步相同。模型直接点名一个没加载的工具，也当场加载，把用法给它，请它重新开单。"
       }
     },
     {
@@ -249,14 +252,17 @@
       "to": "native",
       "description": "业务告警的说明；它的 8 个工具不再隐藏",
       "details": {
-        "note": "说明写在工具结果里，模型马上能用；下一轮起排进系统提示词。"
+        "note": "说明写在工具结果里，模型马上能用。"
       }
     },
     {
       "from": "native",
       "to": "model",
-      "description": "工具列表里多了 8 个，继续",
-      "technology": "JSON/HTTPS"
+      "description": "多了 8 个工具，继续",
+      "technology": "JSON/HTTPS",
+      "details": {
+        "note": "收得下中途加工具的模型，用平台说明往后加，开头不动，缓存一直命中；收不下的，才改工具清单。"
+      }
     }
   ]
 }

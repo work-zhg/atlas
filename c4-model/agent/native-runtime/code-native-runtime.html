@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：Agent 平台 - Agent 服务 - 原生运行时 - 领域总览</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -29,18 +29,18 @@
 -->
 <script type="application/json" id="c4-model">
 {
-  "title": "代码图：Agent 平台 - Agent 服务 - 原生运行时 - 领域总览",
-  "description": "原生运行时的四个领域，每个只画对外入口和扩展点，看依赖方向；领域内部见各自的 code-native-runtime-*.html。",
   "component": "原生运行时",
+  "title": "代码图：Agent 平台 - Agent 服务 - 原生运行时 - 领域总览",
   "package": "原生运行时（领域总览）",
-  "overview": "原生运行时在进程里跑原生智能体的一段：调用模型和工具，遇到要等外部的事就挂起。它分四个领域。一轮的编排在上：解析模型、问三个能力领域要本段的贡献、按槽位叠中间件、建图、驱动产出事件。下面三个能力领域各交一部分中间件：挂起与人机协作（审批模式、提问、子智能体）、上下文管理（系统提示词分层、清理、外置、压缩、提醒）、工具面（文件、Shell、技能、待办、工具搜索、外部工具、限额）。\n\n图里的能力都经扩展点接到组件外：审批闸门由审批组件实现，子智能体发起方由会话管理组件实现，文件和命令执行由工作区、沙箱组件实现。Run 怎么派发、续租、接管、落检查点归 Run 执行器组件，不在这里。图上每个元素第一行写着它属于哪个领域。",
+  "description": "原生运行时的几个领域，每个只画对外入口和扩展点，看依赖方向；领域内部见各自的 code-native-runtime-*.html。",
+  "overview": "原生运行时在进程里跑原生智能体的一段：问模型、跑工具，遇到要等外部的事就挂起。循环是自己写的，不依赖任何智能体框架。\n\n它分六个领域。一轮的编排在中间：拿着账本一步一步走，问模型、记账、跑单子、收尾。账本管历史怎么存、怎么算出发给模型的内容。问模型按协议配适配器，上面的人不知道背后是哪种协议。挂起与人机协作放着各道关卡：审批、提问、派活。上下文管理管开头、清理、压缩。工具面管有哪些工具、每个工具的脾气。\n\n存数据的事都经扩展点接到组件外：记账由 Run 执行器实现，审批由审批组件实现，派活由会话管理组件实现，文件和命令由工作区、沙箱组件实现。图上每个元素第一行写着它属于哪个领域。",
   "elements": [
     {
       "id": "native",
       "kind": "class",
       "name": "NativeRuntime",
       "stereotype": "应用服务",
-      "responsibility": "【一轮的编排】跑一段：解析模型 → 预检索知识库 → 问三个领域要本段的贡献 → 按槽位叠中间件建图 → 驱动产出 TraceEvent 流；段末带出挂起现场和跨段 state。详见 code-native-runtime-turn.html。",
+      "responsibility": "【一轮的编排】跑一段：解析模型，问各领域要本段要用的东西，装好以后交给循环，产出 TraceEvent 流。详见 code-native-runtime-turn.html。",
       "attributes": [
         [
           "",
@@ -50,7 +50,7 @@
       "methods": [
         [
           "+",
-          "run_turn(segment, *, run_id, relay)"
+          "run_turn(segment, *, run_id, relay, journal)"
         ]
       ],
       "at": [
@@ -59,36 +59,80 @@
       ]
     },
     {
-      "id": "stack",
+      "id": "loop",
       "kind": "class",
-      "name": "MiddlewareStack",
-      "stereotype": "策略",
-      "responsibility": "【一轮的编排】中间件顺序的唯一来源：各领域交中间件时带槽位，这里从外到内排好，提示词缓存永远在最内层。",
+      "name": "TurnLoop",
+      "stereotype": "应用服务",
+      "responsibility": "【一轮的编排】循环本身：问模型 → 记账 → 跑单子 → 收齐记账，直到答完、挂起或者停下。",
       "attributes": [
         [
           "",
           "领域：一轮的编排"
-        ],
+        ]
+      ],
+      "methods": [
         [
-          "",
-          "① 挂起 ② 提问 ③ 审批 ④ 上下文管理"
-        ],
-        [
-          "",
-          "⑤ 工具 ⑥ 限额 ⑦ 子智能体 ⑧ 提示词缓存"
+          "+",
+          "run(stop) -> Ending"
         ]
       ],
       "at": [
-        4.5,
+        2.0,
+        2.45
+      ]
+    },
+    {
+      "id": "ledger",
+      "kind": "class",
+      "name": "LedgerView",
+      "stereotype": "领域服务",
+      "responsibility": "【账本】把账本算成发给模型的内容：照着改写去换，其余原样。同一本账怎么算都一样。详见 code-native-runtime-ledger.html。",
+      "attributes": [
+        [
+          "",
+          "领域：账本"
+        ]
+      ],
+      "methods": [
+        [
+          "+",
+          "render() -> list[Entry]"
+        ]
+      ],
+      "at": [
+        4.45,
         0.65
       ]
     },
     {
-      "id": "collab",
+      "id": "client",
       "kind": "class",
-      "name": "Collaboration",
+      "name": "ModelClient",
       "stereotype": "应用服务",
-      "responsibility": "【挂起与人机协作】审批模式、向用户提问、派子智能体，都是同一种挂起：登记一项等待、本段结束、等到了续跑。交出槽位 ①②③⑦ 的中间件。详见 code-native-runtime-suspension.html。",
+      "responsibility": "【问模型】发请求、拆流、拼整块、没接通重拨、说到一半断了重问。写法上的差别交给适配器。详见 code-native-runtime-model.html。",
+      "attributes": [
+        [
+          "",
+          "领域：问模型"
+        ]
+      ],
+      "methods": [
+        [
+          "+",
+          "stream(request) · ask(request)"
+        ]
+      ],
+      "at": [
+        4.45,
+        2.45
+      ]
+    },
+    {
+      "id": "gates",
+      "kind": "class",
+      "name": "GateStack",
+      "stereotype": "策略",
+      "responsibility": "【挂起与人机协作】各道关卡排好的顺序。每步开始前、动手之前、跑完一张、一批收齐，四个位置。详见 code-native-runtime-suspension.html。",
       "attributes": [
         [
           "",
@@ -98,20 +142,20 @@
       "methods": [
         [
           "+",
-          "contribute(segment, *, run_id)"
+          "before_step · admit · dress · gather"
         ]
       ],
       "at": [
-        0.0,
+        -0.4,
         2.45
       ]
     },
     {
-      "id": "tools",
+      "id": "toolbox",
       "kind": "class",
-      "name": "ToolSurface",
-      "stereotype": "应用服务",
-      "responsibility": "【工具面】模型能调用哪些工具：文件、Shell、技能清单、待办、工具搜索，加上外部的 MCP、知识库、记忆工具；每个工具声明副作用类别；步数、并发、连续失败熔断。交出槽位 ⑤⑥ 的中间件。详见 code-native-runtime-tools.html。",
+      "name": "Toolbox",
+      "stereotype": "领域服务",
+      "responsibility": "【工具面】这一段能用的全部工具，按名字找；每个工具说清三件事：会不会改东西、断了怎么办、多久算超时。详见 code-native-runtime-tools.html。",
       "attributes": [
         [
           "",
@@ -121,20 +165,20 @@
       "methods": [
         [
           "+",
-          "contribute(segment)"
+          "find(name) · visible()"
         ]
       ],
       "at": [
-        2.0,
-        2.45
+        -0.4,
+        0.65
       ]
     },
     {
       "id": "ctx",
       "kind": "class",
-      "name": "ContextManager",
-      "stereotype": "应用服务",
-      "responsibility": "【上下文管理】系统提示词分层（作者 → 工具提示 → 持久指令 → 记忆常驻块），以及上下文流水线：清理、外置、压缩、提醒、失败恢复。交出槽位 ④ 的中间件。详见 code-native-runtime-context.html。",
+      "name": "ContextGate",
+      "stereotype": "策略",
+      "responsibility": "【上下文管理】用到六成清理旧结果，用到八成压缩早期对话，压完放回正在用的文件和技能。详见 code-native-runtime-context.html。",
       "attributes": [
         [
           "",
@@ -144,20 +188,43 @@
       "methods": [
         [
           "+",
-          "contribute(segment, model)"
+          "before_step(turn)"
         ]
       ],
       "at": [
-        4.5,
+        -2.6,
         2.45
       ]
     },
     {
-      "id": "gate",
+      "id": "journal",
+      "kind": "interface",
+      "name": "Journal",
+      "stereotype": "扩展点",
+      "responsibility": "【账本】记账的口子：账本、单子登记、等待登记、页面事件，一次写进同一个事务。",
+      "attributes": [
+        [
+          "",
+          "领域：账本"
+        ]
+      ],
+      "methods": [
+        [
+          "+",
+          "commit(change) -> Committed"
+        ]
+      ],
+      "at": [
+        2.0,
+        4.3
+      ]
+    },
+    {
+      "id": "approval",
       "kind": "interface",
       "name": "ApprovalGate",
       "stereotype": "扩展点",
-      "responsibility": "【挂起与人机协作】查一次「等人决定的事」的状态，第一次查时登记；立刻返回，不阻塞。由审批组件实现。",
+      "responsibility": "【挂起与人机协作】查一次「等人决定的事」的状态，第一次查时登记；立刻返回，不阻塞。",
       "attributes": [
         [
           "",
@@ -167,11 +234,11 @@
       "methods": [
         [
           "+",
-          "check(…) -> Outcome | None"
+          "check(…) -> ApprovalState"
         ]
       ],
       "at": [
-        -1.05,
+        -1.4,
         4.3
       ]
     },
@@ -180,7 +247,7 @@
       "kind": "interface",
       "name": "SubAgentSpawner",
       "stereotype": "扩展点",
-      "responsibility": "【挂起与人机协作】起一个子智能体的子 run。由会话管理组件的子智能体领域实现。",
+      "responsibility": "【挂起与人机协作】起一个子智能体的子运行；编号由父运行和单子算出来，派两次也只有一个。",
       "attributes": [
         [
           "",
@@ -190,11 +257,11 @@
       "methods": [
         [
           "+",
-          "spawn(name, brief, …) -> run_uuid"
+          "spawn(name, task, *, call_id, …)"
         ]
       ],
       "at": [
-        0.45,
+        0.3,
         4.3
       ]
     },
@@ -203,7 +270,7 @@
       "kind": "interface",
       "name": "FilesystemProtocol",
       "stereotype": "扩展点",
-      "responsibility": "【工具面】文件工具背后的工作区。引擎契约，由工作区组件实现。",
+      "responsibility": "【工具面】文件工具背后的工作区；写的时候可以要求「版本还是我看过的那一版」。",
       "attributes": [
         [
           "",
@@ -213,12 +280,16 @@
       "methods": [
         [
           "+",
-          "aread · asearch · awrite · aedit · adelete"
+          "aread · aload · asearch"
+        ],
+        [
+          "+",
+          "awrite · adelete"
         ]
       ],
       "at": [
-        2.0,
-        4.3
+        -2.6,
+        0.0
       ]
     },
     {
@@ -226,7 +297,7 @@
       "kind": "interface",
       "name": "SandboxProtocol",
       "stereotype": "扩展点",
-      "responsibility": "【工具面】execute 背后的沙箱。引擎契约，由沙箱组件实现。",
+      "responsibility": "【工具面】execute 背后的沙箱；断开以后按记号接回那条命令，不重跑。",
       "attributes": [
         [
           "",
@@ -236,35 +307,16 @@
       "methods": [
         [
           "+",
-          "aexecute(command, …)"
-        ]
-      ],
-      "at": [
-        3.5,
-        4.3
-      ]
-    },
-    {
-      "id": "summ",
-      "kind": "interface",
-      "name": "Summarizer",
-      "stereotype": "扩展点",
-      "responsibility": "【上下文管理】把一段消息压成摘要。服务端实现用智能体自己的模型。",
-      "attributes": [
-        [
-          "",
-          "领域：上下文管理"
-        ]
-      ],
-      "methods": [
+          "aexecute(command, *, begin, stop)"
+        ],
         [
           "+",
-          "summarize_history(rows, *, summary, focus) -> str"
+          "aattach(mark, *, stop)"
         ]
       ],
       "at": [
-        4.85,
-        4.3
+        -2.6,
+        1.2
       ]
     },
     {
@@ -285,71 +337,20 @@
       ]
     },
     {
-      "id": "subsvc",
+      "id": "gateway",
       "kind": "class",
-      "name": "SubAgentService",
+      "name": "模型网关",
       "external": true,
-      "source": "会话管理 · 子智能体领域",
+      "source": "模型平台",
       "methods": [
         [
           "+",
-          "spawn(…)"
-        ]
-      ],
-      "at": [
-        0.45,
-        6.0
-      ]
-    },
-    {
-      "id": "workspace",
-      "kind": "class",
-      "name": "Workspace",
-      "external": true,
-      "source": "工作区组件",
-      "methods": [
-        [
-          "+",
-          "按 FileStore 选路读写"
-        ]
-      ],
-      "at": [
-        2.0,
-        6.0
-      ]
-    },
-    {
-      "id": "shell",
-      "kind": "class",
-      "name": "ShellSandbox",
-      "external": true,
-      "source": "沙箱组件",
-      "methods": [
-        [
-          "+",
-          "aexecute(…)"
-        ]
-      ],
-      "at": [
-        3.5,
-        6.0
-      ]
-    },
-    {
-      "id": "memory",
-      "kind": "class",
-      "name": "MemoryTurn",
-      "external": true,
-      "source": "记忆组件",
-      "methods": [
-        [
-          "+",
-          "常驻块 · 更新提示 · 记忆工具"
+          "POST /v1/messages · /v1/chat/completions"
         ]
       ],
       "at": [
         6.75,
-        1.4
+        0.65
       ]
     }
   ],
@@ -361,133 +362,106 @@
     },
     {
       "from": "native",
-      "to": "stack",
+      "to": "loop",
+      "type": "uses",
+      "description": "装好以后开跑"
+    },
+    {
+      "from": "native",
+      "to": "toolbox",
+      "type": "uses",
+      "description": "收齐本段的工具"
+    },
+    {
+      "from": "loop",
+      "to": "ledger",
+      "type": "uses",
+      "description": "算出要发的内容"
+    },
+    {
+      "from": "loop",
+      "to": "client",
+      "type": "uses",
+      "description": "问模型"
+    },
+    {
+      "from": "loop",
+      "to": "gates",
       "type": "association",
-      "description": "按槽位排中间件"
+      "description": "四个位置过关卡"
     },
     {
-      "from": "native",
-      "to": "collab",
+      "from": "loop",
+      "to": "toolbox",
       "type": "uses",
-      "description": "本段的贡献"
+      "description": "跑单子",
+      "labelAt": 0.4
     },
     {
-      "from": "native",
-      "to": "tools",
-      "type": "uses",
-      "description": "本段的贡献"
+      "from": "loop",
+      "to": "journal",
+      "type": "association",
+      "description": "每一步都记账"
     },
     {
-      "from": "native",
+      "from": "gates",
       "to": "ctx",
-      "type": "uses",
-      "description": "本段的贡献"
+      "type": "aggregation",
+      "description": "最靠里的一道"
     },
     {
-      "from": "tools",
-      "to": "collab",
+      "from": "client",
+      "to": "gateway",
       "type": "uses",
-      "description": "声明副作用类别"
+      "description": "发请求、收流"
     },
     {
-      "from": "collab",
-      "to": "gate",
+      "from": "gates",
+      "to": "approval",
       "type": "association",
       "description": "等人决定"
     },
     {
-      "from": "collab",
+      "from": "gates",
       "to": "spawner",
       "type": "association",
-      "description": "起子 run"
+      "description": "派活"
     },
     {
-      "from": "tools",
+      "from": "toolbox",
       "to": "fsp",
       "type": "association",
       "description": "文件工具"
     },
     {
-      "from": "tools",
+      "from": "toolbox",
       "to": "sbp",
       "type": "association",
-      "description": "execute"
-    },
-    {
-      "from": "ctx",
-      "to": "summ",
-      "type": "association",
-      "description": "摘要"
-    },
-    {
-      "from": "ctx",
-      "to": "memory",
-      "type": "uses",
-      "description": "常驻块、更新提示"
-    },
-    {
-      "from": "tools",
-      "to": "memory",
-      "type": "uses",
-      "description": "记忆工具",
-      "labelAt": 0.7
-    },
-    {
-      "from": "subsvc",
-      "to": "spawner",
-      "type": "implements"
-    },
-    {
-      "from": "workspace",
-      "to": "fsp",
-      "type": "implements"
-    },
-    {
-      "from": "shell",
-      "to": "sbp",
-      "type": "implements"
+      "description": "跑命令"
     }
   ],
   "capabilities": [
     {
       "name": "跑一段",
-      "entry": "AgentRuntime.run_turn(segment, *, run_id, relay)",
-      "callers": "Run 执行器（接手、续跑、接管时）",
-      "description": "装配本段能力、建图、驱动，产出 TraceEvent 流；遇到要等外部的事就挂起本段"
+      "entry": "NativeRuntime.run_turn",
+      "callers": "Run 执行器组件",
+      "description": "从账本和登记接着跑，产出事件；要等人、等子智能体时挂起"
     },
     {
-      "name": "手动压缩",
-      "entry": "Compactor.compact(messages, force=True)",
-      "callers": "会话接口",
-      "description": "立即压缩一次，下一轮生效"
-    },
-    {
-      "name": "工具目录",
-      "entry": "ToolRegistry.catalog()",
-      "callers": "智能体编辑器",
-      "description": "内置工具的展示名、说明、可用性"
+      "name": "扩展点",
+      "entry": "Journal · ApprovalGate · SubAgentSpawner · FilesystemProtocol · SandboxProtocol",
+      "callers": "由组件外实现",
+      "description": "引擎只认这些接口，不连数据库，不认识别的服务"
     }
   ],
   "decisions": [
     {
-      "decision": "四个领域：编排在上，三个能力领域在下，依赖只从编排指向能力领域",
-      "reason": "跑一段的流程（模型先于一切、装配、建图、驱动）只写在编排里；每种能力内部怎么做写在各自领域里，新增一种能力只加一个贡献者。能力领域之间只有一条依赖：工具面声明副作用类别时用挂起与人机协作的 ToolEffect。"
+      "decision": "循环自己写，不用 LangChain、LangGraph",
+      "reason": "框架的存档按「一整步」存，一批单子里做完的几张会跟着重做；历史不能按我们的规矩改写；每次升级都要重新核对内部接口。循环本身只有几百行，难的是出错和中断，而那部分框架帮不上。"
     },
     {
-      "decision": "各领域按槽位交中间件，顺序只在 MiddlewareStack 定",
-      "reason": "中间件的顺序就是语义（挂起先于压缩、审批先于工具、缓存在最内层），分在内核和服务端两处定义时没有人能一眼看全；各领域只说「我在哪个槽位」，排序和理由只写一处。"
-    },
-    {
-      "decision": "图里的能力都经扩展点接到组件外",
-      "reason": "审批闸门、子智能体发起方、摘要器、工作区、沙箱都是接口，实现在服务端或别的组件；图和中间件因此能脱离数据库、Redis、沙箱单独测，能力缺省就是结构性不存在（不注册对应工具）。"
-    },
-    {
-      "decision": "跨段的东西只有三样：消息、挂起现场、显式登记的 state",
-      "reason": "没有 checkpointer，每段从消息表重建。挂起现场（waiting_on）落在 run 表、显式登记的 state（待办）落在 run_state、上下文摘要落在 thread_context，除此以外的 state 一律不跨段，续跑和接管时重建出来的东西是可枚举的。"
-    },
-    {
-      "decision": "提示词缓存的前缀一轮内不变",
-      "reason": "系统提示词分层每轮读一次、续跑沿用；工具列表在三种审批模式下都一样；提醒只追加在最后、不进历史；技能和 MCP 工具多时只放目录、挑中的才加载。四个领域都按这一条约束自己。"
+      "decision": "引擎只认扩展点，不连数据库",
+      "reason": "单元测试用替身就能把每一种中断走一遍；换存法不动循环。"
     }
   ]
 }

@@ -553,16 +553,10 @@
           "description": "正在跑的一轮"
         },
         {
-          "name": "last_run_uuid",
-          "type": "uuid",
-          "nullable": true,
-          "description": "上一轮；用来认出断掉前已经开了的"
-        },
-        {
           "name": "batch_uuid",
           "type": "uuid",
           "nullable": true,
-          "description": "正要开轮的那一批"
+          "description": "正要开轮的那一批；开出来的运行就用这个编号，断在半路也认得出"
         },
         {
           "name": "asking",

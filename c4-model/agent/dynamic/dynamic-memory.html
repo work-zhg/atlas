@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dynamic View</title>
+<title>动态图：Agent 平台 - 对话中的记忆</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -120,7 +120,7 @@
     {
       "id": "native",
       "kind": "component",
-      "technology": "atlas_engine 内核 / LangGraph",
+      "technology": "atlas_engine（自己的循环）",
       "in": "server",
       "name": "原生运行时"
     },
@@ -283,7 +283,7 @@
       "description": "列主题目录：各主题的当前版本和大小",
       "technology": "JSON/HTTP（GET …/topics）",
       "details": {
-        "note": "失败（记忆服务不可用、被拒）本轮就不用记忆：不加载、不写入，对话照常。目录留作「本轮的服务端版本」，Run 进行中不再列。",
+        "note": "失败（记忆服务不可用、被拒）就沿用上一份常驻块，没有就不带；这一轮不加载、不写入，对话照常，页面上说明记忆没取到。目录留作「本轮的服务端版本」，Run 进行中不再列。",
         "example": "{\"topics\": [\n  {\"code\": \"沟通偏好\", \"version\": 23, \"attrs\": {\"resident\": true}, \"entry_count\": 2, …},\n  {\"code\": \"工具链\",   \"version\": 40, \"attrs\": {\"resident\": false}, \"entry_count\": 3, …},\n  {\"code\": \"编码-java\", \"version\": 17, \"attrs\": {\"resident\": false}, \"entry_count\": 4, …}\n]}"
       }
     },
@@ -292,7 +292,7 @@
       "to": "memoryRt",
       "description": "不到刷新时机：常驻块沿用快照",
       "details": {
-        "note": "判据按顺序：续跑段永不刷新；没有快照、压缩过、作用域变了、epoch 变了、距上次回复超过缓存有效期（默认 5 分钟）就重建。本例上次回复在 2 分钟前，沿用快照，系统提示词一个字不变。重建时也只重拉版本变了的常驻主题（原理图 2）。"
+        "note": "判据按顺序：续跑段永不刷新；没有快照、作用域变了、用户在记忆页删改过（epoch 变了）就重建。对话压缩以后开头要重算，这时顺便取最新的。本例都没有，沿用快照，开头一个字不变。重建时也只重拉版本变了的常驻主题（原理图 2）。"
       }
     },
     {
@@ -300,17 +300,17 @@
       "to": "native",
       "description": "交出常驻块、更新提示来源、记忆工具",
       "details": {
-        "note": "常驻块拼在系统提示词里持久指令之后；可写时再接一段写入指引。工具：load_memory 一律挂，save_memory、forget_memory 只给可写的主会话。",
+        "note": "常驻块是开头的一层，排在持久指令之后；可写时再接一段写入指引。工具：load_memory 一律挂，save_memory、forget_memory 只给可写的主会话。",
         "example": "<memory>\n以下是你和这位用户在过往会话中积累的记忆，不是用户这一轮说的话。\n记忆可能已经过时：……以后者为准；同一件事有新旧两条时以日期新的为准。\n## 主题目录（需要时用 load_memory 取出全部条目）\n用户：沟通偏好（常驻） · 工具链：包管理器、构建和测试命令（3 条 · 52 字） · 编码-java：Java 相关的编码偏好（4 条 · 96 字）\n## 用户记忆\n### 沟通偏好\n- 回复使用中文，技术术语保留英文（2026-10-02）#5\n- 先给结论再给理由（2026-10-15）#9\n</memory>"
       }
     },
     {
       "from": "native",
       "to": "model",
-      "description": "调模型：常驻块在系统提示词里，更新提示附在末尾",
-      "technology": "Anthropic Messages API / HTTPS",
+      "description": "调模型：常驻块在会话的开头里，有更新的主题写成平台说明往后加",
+      "technology": "按模型的协议 / HTTPS + SSE",
       "details": {
-        "note": "更新提示每次调模型前现取（MemoryTurn.reminders），只列主题不带内容，不落库、不进历史，前缀缓存不受影响。本例「编码-java」在别的会话里被写过（已知 15，目录里 17）。",
+        "note": "更新提示（MemoryTurn.reminders）只列主题不带内容，写成一条平台说明记进账本，说过的不重复说；页面上看不到。开头一个字不动，缓存不受影响。本例「编码-java」在别的会话里被写过（已知 15，目录里 17）。",
         "example": "<system-reminder name=\"memory_updates\">\n以下记忆主题在本会话之外有变化，上下文里的内容可能已过时，用到时请先用 load_memory 加载：\n- 用户 · 编码-java：有更新\n</system-reminder>"
       }
     },
@@ -390,7 +390,7 @@
       "description": "写入前 40 = 已知 40：已知推进到 41",
       "technology": "SQL/TCP",
       "details": {
-        "note": "写入前的版本不等于已知版本，说明中间有别人写过，已知保持原值，下次调模型会提示「有更新」。自己写入不重建常驻块：系统提示词不变，缓存保住。"
+        "note": "写入前的版本不等于已知版本，说明中间有别人写过，已知保持原值，下次问模型会提示「有更新」。自己写入不重建常驻块：开头不变，缓存保住。"
       }
     },
     {
@@ -433,7 +433,7 @@
     </svg>
 
     <h2>记忆的读写原理</h2>
-    <p>一句话：<b>读</b>分两条路：每次都要用的记忆放进系统提示词里的常驻块，其余的由模型看主题目录、按需整块加载，不做语义检索。常驻块按会话存成快照，只在缓存本来就会失效、或用户明确操作过时才重建，保住前缀缓存。<b>写</b>也分两条路：对话中由模型调 save_memory，当轮生效、当场可撤销；漏记的由会话后补记补上。两条路都遵守同一条规则：<b>写之前必须看过目标主题的最新版本</b>。读和写靠同一张版本表串起来：Atlas 为每个会话记下模型在上下文里看到的各主题是哪个版本，只和记忆服务给的版本号比，不比内容。下面五张图按时间顺序，场景同上面的时序图（本轮 08:15，上一次回复在 08:13）。橙色是这次实际走的路，灰色虚线是没走的分支。记忆服务内部怎么判定一次写入，见 <code>c4-model/memory/dynamic/dynamic-write.html</code> 的「记忆原理」。</p>
+    <p>一句话：<b>读</b>分两条路：每次都要用的记忆放进系统提示词里的常驻块，其余的由模型看主题目录、按需整块加载，不做语义检索。常驻块按会话存成快照，只在开头本来就要重算、或用户明确操作过时才重建，保住前缀缓存。<b>写</b>也分两条路：对话中由模型调 save_memory，当轮生效、当场可撤销；漏记的由会话后补记补上。两条路都遵守同一条规则：<b>写之前必须看过目标主题的最新版本</b>。读和写靠同一张版本表串起来：Atlas 为每个会话记下模型在上下文里看到的各主题是哪个版本，只和记忆服务给的版本号比，不比内容。下面五张图按时间顺序，场景同上面的时序图（本轮 08:15，上一次回复在 08:13）。橙色是这次实际走的路，灰色虚线是没走的分支。记忆服务内部怎么判定一次写入，见 <code>c4-model/memory/dynamic/dynamic-write.html</code> 的「记忆原理」。</p>
 
     <h3>图 1　记忆进上下文的三个位置，和 Atlas 记着的状态</h3>
     <svg width="1240" viewBox="0 0 1240 440" role="img" aria-label="记忆进上下文的三个位置">
@@ -461,8 +461,8 @@
       <text x="100" y="343">save_memory → 已记住 #31（用户 · 工具链），取代了 #12</text>
 
       <rect class="gap" x="20" y="372" width="580" height="56" rx="3"/>
-      <text class="t-hot b" x="34" y="395">请求末尾：&lt;system-reminder name="memory_updates"&gt;</text>
-      <text class="t-lab" x="34" y="417">只列在本会话之外变过的主题，不带内容；只进这一次请求，不落库</text>
+      <text class="t-hot b" x="34" y="395">账本末尾加一条平台说明：&lt;system-reminder name="memory_updates"&gt;</text>
+      <text class="t-lab" x="34" y="417">只列在本会话之外变过的主题，不带内容；记进账本，之后原样留在那里</text>
 
       <path class="e-link" d="M720 92 H660 V180 H596" marker-end="url(#pr-h)"/>
       <text class="t-hot mid" x="690" y="84">原样拼接</text>
@@ -512,7 +512,7 @@
     <ol>
       <li><span class="n">1</span>常驻块在系统提示词里，排在持久指令之后，原样取自快照（<code>snapshot.block</code>），不放时间、计数这类每轮都变的东西。系统提示词一变，后面整段对话历史的前缀缓存就全部失效，所以它只在该刷新时才变（图 2）。可写的主会话在它后面再接一段写入指引。</li>
       <li><span class="n">2</span>按需加载和写入的结果是普通的工具结果，留在对话历史里，随消息落库；会话压缩后就没了，需要时重新加载。</li>
-      <li><span class="n">3</span>更新提示附在请求末尾，每次调模型前现取，只列主题不带内容，只有几十个 token，不影响前面的缓存。</li>
+      <li><span class="n">3</span>更新提示是加在账本末尾的一条平台说明，只列主题不带内容，只有几十个 token，不影响前面的缓存。内容和上一次说过的一样就不再加，不会每一步都说一遍。</li>
       <li><span class="n">4</span><code>thread_memory</code> 随会话存库、不放进程内存：run 挂起后在另一个实例续跑、被接管，快照和已知版本都接得上。<code>known</code> 记的是模型在上下文里看到的各主题版本：常驻块里的，加上历史里加载、写入的结果。本例中「编码-java」是本会话早先加载过的。</li>
       <li><span class="n">5</span><code>memory_user_setting</code> 是用户级的：暂停只停写入，已有的记忆照常常驻、照常加载；用户在记忆页里撤销、更正、删除、恢复、改主题，epoch 都会加一，让各会话的常驻块在下一轮刷新。</li>
     </ol>
@@ -543,8 +543,8 @@
       <path class="e-mute" d="M340 110 V140 H130 V148" marker-end="url(#pr-m)"/>
       <text class="t-mute" x="352" y="132">失败</text>
       <rect class="ghost" x="20" y="150" width="220" height="56" rx="4"/>
-      <text class="t-ghost mid" x="130" y="174">本轮不用记忆</text>
-      <text class="t-mute mid" x="130" y="194">不加载、不写入，对话照常</text>
+      <text class="t-ghost mid" x="130" y="174">沿用上一份常驻块</text>
+      <text class="t-mute mid" x="130" y="194">没有就不带；不加载、不写入</text>
 
       <path class="e-mute" d="M560 122 V150 H900 V168" marker-end="url(#pr-m)"/>
       <text class="t-mute" x="572" y="144">是</text>
@@ -554,27 +554,25 @@
       <text class="t-mute" x="596" y="244">常驻总预算 6000 字：放不下的常驻主题改为按需，目录里标出来</text>
       <text class="t-mute" x="596" y="268">写回 snapshot；首次、压缩后已知版本重置为常驻主题的版本，否则保留</text>
 
-      <rect class="node" x="20" y="226" width="540" height="190"/>
+      <rect class="node" x="20" y="226" width="540" height="162"/>
       <rect class="head" x="21" y="227" width="538" height="30"/>
       <text class="t-head" x="34" y="247">判据（按顺序，命中一条就重建）</text>
       <line class="sep" x1="20" y1="257" x2="560" y2="257"/>
-      <text class="t-key" x="34" y="278">续跑段（resume）</text>
-      <text x="230" y="278">永不重建：同一个 run 的系统提示词不变</text>
+      <text class="t-key" x="34" y="278">还没有快照</text>
+      <text x="230" y="278">initial</text>
       <line class="sep" x1="20" y1="283" x2="560" y2="283"/>
-      <text class="t-key" x="34" y="304">还没有快照</text>
-      <text x="230" y="304">initial</text>
+      <text class="t-key" x="34" y="304">作用域变了</text>
+      <text x="230" y="304">scopes</text>
       <line class="sep" x1="20" y1="309" x2="560" y2="309"/>
-      <text class="t-key" x="34" y="330">会话压缩过</text>
-      <text x="230" y="330">compaction：历史已改写，缓存本来就失效</text>
+      <text class="t-key" x="34" y="330">用户在记忆页操作过</text>
+      <text x="230" y="330">user：epoch 变了，下一句话必须生效</text>
       <line class="sep" x1="20" y1="335" x2="560" y2="335"/>
-      <text class="t-key" x="34" y="356">作用域变了</text>
-      <text x="230" y="356">scopes</text>
+      <text class="t-key" x="34" y="356">开头正好要重算</text>
+      <text x="230" y="356">压缩了、智能体换了版本、换了模型</text>
       <line class="sep" x1="20" y1="361" x2="560" y2="361"/>
-      <text class="t-key" x="34" y="382">epoch 变了</text>
-      <text x="230" y="382">user：用户在记忆页操作过，下一轮必须生效</text>
+      <text class="t-key" x="34" y="382">其他时候</text>
+      <text class="hot" x="230" y="382">沿用快照。本例就是这样</text>
       <line class="sep" x1="20" y1="387" x2="560" y2="387"/>
-      <text class="t-key" x="34" y="408">距上次回复超过 5 分钟</text>
-      <text class="hot" x="230" y="408">idle：缓存已过期。本例 2 分钟，不重建</text>
 
       <g class="badge"><circle cx="210" cy="50" r="10"/><text x="210" y="54">1</text></g>
       <g class="badge"><circle cx="440" cy="50" r="10"/><text x="440" y="54">2</text></g>
@@ -583,8 +581,8 @@
     </svg>
     <ol>
       <li><span class="n">1</span>每一段 run 开始时组装一次（续跑段也是）：读会话的记忆状态和用户设置。会话还没登记过实例（建会话时登记失败），就在这里补登记。</li>
-      <li><span class="n">2</span>列主题目录，拿到每个主题的当前版本、大小、是否常驻。这一步失败（记忆服务不可用、被拒），本轮就不用记忆：不加载、不写入，对话照常——记忆不能成为会话的硬依赖。目录同时留作「本轮的服务端版本」，更新提示和加载都拿它比；Run 进行中不再列。</li>
-      <li><span class="n">3</span>判据都是「缓存本来就会失效」或「用户明确操作过」的时机，在这些时候重建不额外丢缓存。缓存有效期取 <code>prompt_cache_ttl</code>（默认 5 分钟）。Agent 在本会话里自己写入不触发重建：写入结果已经在对话历史里。</li>
+      <li><span class="n">2</span>列主题目录，拿到每个主题的当前版本、大小、是否常驻。这一步失败（记忆服务不可用、被拒），就沿用上一份常驻块，没有就不带；这一轮不加载、不写入，对话照常，页面上说明记忆没取到——记忆不能成为会话的硬依赖。目录同时留作「本轮的服务端版本」，更新提示和加载都拿它比；Run 进行中不再列。</li>
+      <li><span class="n">3</span>只在三种时候重建：还没有快照、作用域变了、用户在记忆页操作过（删掉的内容不能再发出去）。压缩时、智能体换版本时，发给模型的开头本来就要重算，也顺便重建。Agent 在本会话里自己写入不触发重建：写入结果已经在账本里。</li>
       <li><span class="n">4</span>重建也不全量重拉：版本号和快照里一样的常驻主题，直接沿用快照里的条目。单个主题有上限不代表常驻总量有上限，所以还有一个常驻总预算（<code>memory_resident_budget_chars</code>，6000 字）。</li>
     </ol>
 
@@ -614,7 +612,7 @@
 
       <path class="e-link" d="M620 136 H658" marker-end="url(#pr-h)"/>
       <rect class="gap" x="660" y="30" width="560" height="121" rx="3"/>
-      <text class="t-hot b" x="676" y="54">请求末尾（每次调模型前现取）</text>
+      <text class="t-hot b" x="676" y="54">变了才加一条平台说明</text>
       <text x="676" y="80">&lt;system-reminder name="memory_updates"&gt;</text>
       <text x="676" y="102">以下记忆主题在本会话之外有变化……请先 load_memory 加载：</text>
       <text class="hot b" x="676" y="124">- 用户 · 编码-java：有更新</text>
@@ -676,7 +674,7 @@
     </svg>
     <ol>
       <li><span class="n">1</span>Atlas 不比内容，只比记忆服务给的版本号：版本号在实例锁里分配、只增不减，列一次目录就知道哪些主题变了。本轮开始时：「沟通偏好」一致；「工具链」本会话没看过，但它在常驻快照的目录里，模型知道有这个主题，不提示；「编码-java」本会话早先加载过 15，之后在别的会话里被写成 17。</li>
-      <li><span class="n">2</span>于是请求末尾附一行「有更新」，要不要重新加载由模型决定；常驻块不动，保住缓存。模型重新加载过、或常驻块重建之后，提示里就不再列它。</li>
+      <li><span class="n">2</span>于是账本末尾加一条「有更新」，要不要重新加载由模型决定；常驻块不动，保住缓存。模型重新加载过、或常驻块重建之后，就不再提它。</li>
       <li><span class="n">3</span>load_memory：「工具链」没看过 → 返回全部 3 条，已知记成 40 并存库。之后再加载一次、版本没变，就只回一句「已在上下文中，没有变化」，不重复占上下文。</li>
       <li><span class="n">4</span>save_memory：写前一律先加载，已知和当前一致才写。这样冲突判断总是基于目标主题最新、完整的内容；没看过就先把内容交给模型，这一次不写。</li>
       <li><span class="n">5</span>写入之后按返回的 <code>changed</code> 推进：写入前的版本等于已知，说明中间没人写过，上下文里的内容加上这次写入就是最新，推进到 41；不等就不动，下一次就会被当作「有更新」。</li>
@@ -849,13 +847,13 @@
       <thead><tr><th>做法</th><th>为什么</th></tr></thead>
       <tbody>
         <tr><td>常驻 + 按需整块加载，不做语义检索</td><td>偏好类记忆和用户的提问在语义上并不接近，靠检索召回不到，但每次对话都要用；主题有上限，可以整块放进上下文、整块加载。代价是模型可能漏加载。</td></tr>
-        <tr><td>常驻块按会话存快照，只在缓存本来就会失效、或用户明确操作过时重建</td><td>常驻块在系统提示词里，内容一变，后面整段对话的前缀缓存就全部失效。</td></tr>
-        <tr><td>别处的更新只附提示，不改常驻块</td><td>提示只有几十个 token，附在请求末尾，不影响前缀缓存；要不要重新加载由模型决定。</td></tr>
+        <tr><td>常驻块按会话存快照，只在开头本来就要重算、或用户明确操作过时重建</td><td>常驻块在系统提示词里，内容一变，后面整段对话的前缀缓存就全部失效。</td></tr>
+        <tr><td>别处的更新只附提示，不改常驻块</td><td>提示只有几十个 token，加在账本末尾，不影响前缀缓存；要不要重新加载由模型决定。</td></tr>
         <tr><td>比版本号，不比内容</td><td>版本号在记忆服务的实例锁里分配、只增不减，一次列目录就知道哪些主题变了；条目的时间是客户端给的，看不出主题变没变。</td></tr>
         <tr><td>写前必看</td><td>写入方看到目标主题的全部条目，冲突判断才不会因为「没看到」而漏掉。服务端不知道客户端看过什么，所以这条由 Atlas 执行。</td></tr>
         <tr><td>关联主键和调用用户都取会话所属用户，不进工具参数</td><td>一旦可以由模型指定，提示词注入就能读写别人的记忆；数字员工代用户跑时也取使用者本人，否则同一个数字员工的所有使用者会共用一份记忆。记忆服务还会按数据权限再校验一次。</td></tr>
         <tr><td>快照、已知版本随会话存库</td><td>挂起后续跑、被接管的 run 可能落在另一个实例上。</td></tr>
-        <tr><td>记忆失败不让对话失败</td><td>记忆是增强，不是会话的硬依赖：登记、列目录失败时本轮不用记忆，下一轮再试。</td></tr>
+        <tr><td>记忆失败不让对话失败</td><td>记忆是增强，不是会话的硬依赖：登记、列目录失败时沿用上一份常驻块，不加载、不写入，下一轮再试。</td></tr>
         <tr><td>两条写入路径：过程中存为主，补记为辅</td><td>用户明确要求的当轮生效、当场可撤销；主模型漏记的、不会主动调工具的智能体，由补记兜住。两条路径共用作用域、主题、取代限制、来源标记和撤销。</td></tr>
         <tr><td>补记的时间取原消息的时间</td><td>补记晚到，记忆服务按时间晚的为准，不会盖掉用户之后在别的会话里说的新情况。</td></tr>
         <tr><td>拆分放在补记里，分组在锁外</td><td>上限只有客户端知道；补记本来就在会话空闲后跑、本来就要调 LLM。调 LLM 期间不挡对话中的写入，提交时靠版本号确认主题没变。</td></tr>

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：Agent 平台 - Agent 服务 - Run 执行器 - 续跑、接管与取消</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -33,30 +33,30 @@
   "description": "一段结束之后怎么接着跑：挂起的何时续、接管时怎么收拾现场、挂起中被取消怎么收尾。",
   "component": "Run 执行器",
   "package": "Run 执行器 · 续跑、接管与取消",
-  "overview": "续跑、接管与取消管「一段结束之后」的三件事。挂起的 run 在等外部的事（审批、提问、子 run），等的事都有结果了就 CAS 放回排队，交给派发与租约在本实例抢锁接着跑：审批决定、子 run 结束时在触发它的实例上，兜底任务补查到的在补查的实例上；入口有三个（子 run 结束、自己挂起落库后、兜底任务补查），判据只有一套，按等待原因分别判。接管来的 run（交接或租约过期）在跑之前先收拾上一个实例留下的现场：补归档、续序号、处理悬空的工具调用、告诉前端丢掉没落库的正文。挂起中被取消的 run 没有进程，由这里落终态、放会话锁。\n\n它不派发 run（派发与租约管），也不跑一段（一段的执行管）；事项的决定由审批那边做，这里只看结果。",
+  "overview": "续跑、接管与取消管「一段结束之后」的三件事。挂起的 run 在等外部的事（审批、提问、子 run），有一张单子能动手了、或者全部都有结果了，就 CAS 放回排队，交给派发与租约在本实例抢锁接着跑：审批决定、子 run 结束时在触发它的实例上，兜底任务补查到的在补查的实例上；入口有三个（子 run 结束、自己挂起落库后、兜底任务补查），判据只有一套，按等待原因分别判。接管来的 run（交接或租约过期）在跑之前先收拾上一个实例留下的现场：补归档、续序号、告诉前端收回没记进账本的半截话。挂起中被取消的 run 没有进程，由这里落终态、放会话锁。\n\n它不派发 run（派发与租约管），也不跑一段（一段的执行管）；事项的决定由审批那边做，这里只看结果。",
   "elements": [
     {
       "id": "cont",
       "kind": "class",
       "name": "Continuation",
       "stereotype": "应用服务",
-      "responsibility": "一段结束之后怎么接着跑。挂起的 run：等的事都有结果了，就放回排队，返回给调用方去抢锁——入口有三个（子 run 结束时、自己挂起落库后、兜底任务补查），判据只有一套。给兜底任务的挂起候选也从这里出。接管来的 run：在跑之前收拾上一个实例留下的现场。挂起中被取消的 run：没有进程在跑，由这里收尾。",
+      "responsibility": "一段结束之后怎么接着跑。挂起的 run：有一张单子能动手了，或者全部都有结果了，就放回排队，返回给调用方去抢锁——入口有三个（子 run 结束时、自己挂起落库后、兜底任务补查），判据只有一套。给兜底任务的挂起候选也从这里出。接管来的 run：在跑之前收拾上一个实例留下的现场。挂起中被取消的 run：没有进程在跑，由这里收尾。",
       "methods": [
         [
           "+",
-          "resume_if_ready(run_uuid) -> bool（放回排队了吗）"
+          "readiness(run_id) -> Readiness"
         ],
         [
           "+",
-          "suspended_candidates(after_id, limit) -> list[run_uuid]"
+          "resume_if_ready(run_id) -> bool（放回排队了吗）"
         ],
         [
           "+",
-          "takeover（run.resumed）"
+          "settle_if_cancelled(run_id) -> bool"
         ],
         [
           "+",
-          "cancellation"
+          "suspended_candidates(after_id, limit)"
         ]
       ],
       "at": [
@@ -69,11 +69,11 @@
       "kind": "class",
       "name": "WaitBarrier",
       "stereotype": "策略",
-      "responsibility": "续跑条件：waiting_on 里每一项都有结果。按等待原因分别判：子 run → 子 run 进入终态；审批、提问 → 事项已决定（approved / rejected / expired）。没有等待项的挂起一律不续（旧格式的遗留数据，用户可以取消）。",
+      "responsibility": "续跑条件：有一张单子能动手了，或者全部都有结果了。能动手：它的审批通过了，而且排在它前面改东西的都定了。只回来一个子 run 的结论、别的还没定，就先不叫醒，免得空跑一趟。没有等待项的挂起一律不续（用户可以取消）。",
       "methods": [
         [
           "+",
-          "settled(session, run) -> bool"
+          "readiness(session, run) -> 还不行 | 能动一张 | 都齐了"
         ]
       ],
       "at": [
@@ -86,11 +86,11 @@
       "kind": "class",
       "name": "TakeoverRecovery",
       "stereotype": "领域服务",
-      "responsibility": "接管时收拾现场，和第一个检查点在同一个事务里做，第一条写是租约围栏：补归档（检查点之后发布到 Redis、还没归档的事件）、续序号（从上一个实例实际发到的地方接着数）、处理悬空的工具调用、算出已流出但没落库的正文字数，放进 run.resumed 让前端丢掉（这一段会重做）。CLI 智能体的那一轮一直在 Pod 里跑，不重做：不丢正文，把 cli_session 的确认点推进到最后一条已发布事件的来源位置，并把这一段已经发布的事件交给接手的运行时。",
+      "responsibility": "接管时收拾现场，一个事务，第一条写是租约围栏：补归档（上次写库之后发布、还没归档的事件）、续序号、算出要收回的半截话（上次写库之后说的都没记进账本，这一步会重问），放进 run.resumed。单子不在这里判断：登记里写着各做到哪了，由引擎逐张接着做。CLI 智能体的那一轮一直在 Pod 里跑，不重做，把确认点推进到最后一条已发布事件的来源位置。",
       "methods": [
         [
           "+",
-          "recover(session, run, thread, relay, reason) -> Recovery（run.resumed、要重放的调用、这一段已发布的事件）"
+          "recover(session, run, thread, relay, reason) -> Recovery（run.resumed、这一段已发布的事件）"
         ]
       ],
       "at": [
@@ -103,11 +103,11 @@
       "kind": "class",
       "name": "CancelSettlement",
       "stereotype": "领域服务",
-      "responsibility": "挂起中被取消的 run 由这里收尾：落终态 cancelled、发 run.cancelled、放会话锁。别处的取消都发生在有进程在跑的时候（运行时自己发 run.cancelled、走正常收尾），这里没有任何进程；不自己收，run 会一直躺在挂起状态，会话锁也一直不放。子孙 run 的级联取消由会话管理组件逐层做。",
+      "responsibility": "挂起中被取消的 run 由这里收尾：落终态 cancelled、发 run.cancelled、放会话锁。没收齐的单子各补一条结果：没动手的写「没有执行」，子智能体已经做完的用它的结论；排着的插话退回给用户。别处的取消都发生在有进程在跑的时候（运行时自己发 run.cancelled、走正常收尾），这里没有任何进程；不自己收，run 会一直躺在挂起状态，会话锁也一直不放。子孙 run 的级联取消由会话管理组件逐层做。",
       "methods": [
         [
           "+",
-          "settle(run_uuid)"
+          "settle(run_id)"
         ]
       ],
       "at": [
@@ -120,7 +120,7 @@
       "kind": "class",
       "name": "ContinuationQueries",
       "stereotype": "仓储",
-      "responsibility": "续跑要的读查询：某个 run 还没结束的直接子 run、子 run 的状态；给兜底任务的挂起候选——按 id 往后翻页，先在 SQL 里滤掉还有待决审批、还有没结束子 run 的，剩下的才逐个用续跑条件确认。等人批的挂起 run 可能很多，不能每轮都逐个去查。",
+      "responsibility": "续跑要的读查询：某个 run 还没结束的直接子 run、子 run 的状态；给兜底任务的挂起候选——按 id 往后翻页，先在 SQL 里留下能动手的、全部有结果的，剩下的才逐个用续跑条件确认。等人批的挂起 run 可能很多，不能每轮都逐个去查。",
       "methods": [
         [
           "+",
@@ -133,23 +133,6 @@
       ],
       "at": [
         1.0,
-        4.45
-      ]
-    },
-    {
-      "id": "dangling",
-      "kind": "class",
-      "name": "DanglingCallPolicy",
-      "stereotype": "策略",
-      "responsibility": "检查点里有 tool_use、没有结果的调用怎么办：工具声明了可接续的（execute：沙箱的执行账本能按同一个调用接上还在跑的命令），用同一个 tool_call_id 重放；其余的写一条「结果未知」交给模型判断，不盲目重放副作用。",
-      "methods": [
-        [
-          "+",
-          "resolve(call) -> Replay | Unknown"
-        ]
-      ],
-      "at": [
-        4.1,
         4.45
       ]
     },
@@ -217,7 +200,7 @@
       "methods": [
         [
           "+",
-          "status(tokens)"
+          "results(tokens)"
         ]
       ],
       "at": [
@@ -240,23 +223,6 @@
       "at": [
         7.9,
         4.45
-      ]
-    },
-    {
-      "id": "toolreg",
-      "kind": "class",
-      "name": "ToolRegistry",
-      "external": true,
-      "source": "原生运行时 · 工具面领域",
-      "methods": [
-        [
-          "+",
-          "resumable(tool_name) -> bool"
-        ]
-      ],
-      "at": [
-        4.1,
-        6.15
       ]
     },
     {
@@ -300,7 +266,7 @@
       "from": "cont",
       "to": "barrier",
       "type": "uses",
-      "description": "都有结果了吗"
+      "description": "能接着跑吗"
     },
     {
       "from": "barrier",
@@ -319,18 +285,6 @@
       "to": "recovery",
       "type": "uses",
       "description": "接管时"
-    },
-    {
-      "from": "recovery",
-      "to": "dangling",
-      "type": "uses",
-      "description": "悬空的调用"
-    },
-    {
-      "from": "dangling",
-      "to": "toolreg",
-      "type": "uses",
-      "description": "工具可接续吗"
     },
     {
       "from": "recovery",
@@ -366,25 +320,25 @@
   "capabilities": [
     {
       "name": "续跑",
-      "entry": "Continuation.resume_if_ready(run_uuid)",
+      "entry": "Continuation.resume_if_ready(run_id)",
       "callers": "派发与租约（审批做了决定、子 run 结束、自己挂起落库后、兜底任务补查）",
-      "description": "等的事都有结果了，就 CAS 把 run 放回排队并返回 true，调用方随即在本实例抢锁；几个入口同时到时只有一个放得回去"
+      "description": "有一张能动手了，或者全部都有结果了，就 CAS 把 run 放回排队并返回 true，调用方随即在本实例抢锁；几个入口同时到时只有一个放得回去"
     },
     {
       "name": "挂起的候选",
       "entry": "Continuation.suspended_candidates(after_id, limit)",
       "callers": "兜底任务（每轮翻页）",
-      "description": "SQL 先滤掉还有待决审批、还有没结束子 run 的；兜底任务拿到后逐个 resume_if_ready，放回去了就抢锁"
+      "description": "SQL 先留下能动手的、全部有结果的；兜底任务拿到后逐个 resume_if_ready，放回去了就抢锁"
     },
     {
       "name": "接管时收拾现场",
-      "entry": "Continuation.recover(run_uuid, reason)",
+      "entry": "TakeoverRecovery.recover(…)",
       "callers": "一段的执行（抢到交接或租约过期的 run 时）",
-      "description": "补归档、续序号、处理悬空调用，返回 run.resumed（带要丢掉的正文字数）"
+      "description": "补归档、续序号，返回 run.resumed（带要收回的半截话）"
     },
     {
       "name": "挂起中取消",
-      "entry": "Continuation.settle_cancelled(run_uuid)",
+      "entry": "Continuation.settle_if_cancelled(run_id)",
       "callers": "派发与租约（RunExecutor.cancel）",
       "description": "落终态、发 run.cancelled、放会话锁"
     }
@@ -395,8 +349,8 @@
       "reason": "子 run 结束时、自己挂起落库后、兜底任务补查时都可能该续。漏掉任何一个，run 就会永久卡在挂起：没有报错、没有事件，只是一个一直转圈的界面，这是最难发现的故障。"
     },
     {
-      "decision": "续跑条件按等待原因分别判",
-      "reason": "子智能体挂起时没有审批，审批挂起时没有子 run。用「子 run 都结束了」去判审批，条件会立刻满足，于是续跑、又挂起、再续跑，死循环。所以 waiting_on 要落库，逐项按原因核对。"
+      "decision": "批准一张就先做一张，不等全部",
+      "reason": "一张等审批、一张等子智能体跑半小时：点了允许，邮件应该马上发。但要按开单的顺序来，前面改东西的还没决定，后面的就不动。用户连着点的几下，2 秒内合成一次。"
     },
     {
       "decision": "自己挂起落库之后，再查一次续跑条件",
@@ -404,7 +358,7 @@
     },
     {
       "decision": "挂起的候选先在 SQL 里过滤",
-      "reason": "等人批的挂起 run 可能有成百上千个、一等就是几天，每个实例每 10 秒逐个查续跑条件太重。先在 SQL 里排除还有待决审批、还有没结束子 run 的，剩下的通常是零个，偶尔几个再逐个确认。"
+      "reason": "等人批的挂起 run 可能有成百上千个、一等就是几天，每个实例每 10 秒逐个查续跑条件太重。先在 SQL 里留下两种：等的都有结果了；或者有一张已经通过审批、还没动手的单子。剩下的通常是零个，偶尔几个再逐个确认。"
     },
     {
       "decision": "续跑只放回排队，派发交回派发与租约",
@@ -415,20 +369,20 @@
       "reason": "审批只由人决定，等到第二天也不替用户按拒绝处理；挂起时已清掉租约，等待不占实例。兜底任务只补丢掉的续跑信号，不催促。"
     },
     {
-      "decision": "接管时收拾现场和第一个检查点在同一个事务里，第一条写是围栏",
-      "reason": "补归档、续序号、补工具结果要么一起生效、要么一起不生效；如果在收拾的过程中租约又被别人拿走，整个回滚，不会两个实例各补一半。"
+      "decision": "接管时收拾现场在一个事务里，第一条写是围栏",
+      "reason": "补归档、续序号要么一起生效、要么一起不生效；如果在收拾的过程中租约又被别人拿走，整个回滚，不会两个实例各补一半。"
     },
     {
-      "decision": "悬空的调用：可接续的工具重放，其余记「结果未知」",
-      "reason": "接管时悬空的调用要是都记「结果未知」，模型多半会再发一次新的调用，命令就跑了两遍；而沙箱的命令执行按 (run, tool_call) 记了执行账本，本来能接上还在跑的命令。所以让工具声明自己可不可接续：execute 可以，用同一个 tool_call_id 重放；副作用无法确认的工具仍记「结果未知」，交给模型判断。"
-    },
-    {
-      "decision": "已流出、没落库的正文告诉前端丢掉",
-      "reason": "上一个实例最后一次模型调用的正文可能已经流到前端，但没落库；接手的实例会重做这一次调用。run.resumed 带上要丢掉的字数，前端据此删掉，不会出现两份。"
+      "decision": "没记进账本的半截话，告诉前端收回",
+      "reason": "上一个实例最后一次问模型，说的话可能已经流到前端，但还没记进账本；接手的实例会从头再问一次。run.resumed 带上要收回的字数、思考块和单子，前端据此删掉，不会出现两份。"
     },
     {
       "decision": "挂起中被取消，由这里收尾",
       "reason": "其它取消都发生在有进程在跑时，运行时自己收尾；挂起中的 run 没有进程，不在这里收，它会一直挂着、会话锁也一直不放。"
+    },
+    {
+      "decision": "单子逐张接着做，不整批猜",
+      "reason": "一批单子各做到哪了都在登记里：有结果的直接用，没开始的照常做，做到一半的按工具自己说的办法接。以前靠「哪条消息后面缺结果」去猜，做完的几张也会跟着重做。"
     }
   ]
 }

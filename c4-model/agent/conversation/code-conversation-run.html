@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：Agent 平台 - Agent 服务 - 会话管理 - 对话</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -40,19 +40,19 @@
       "kind": "class",
       "name": "RunService",
       "stereotype": "应用服务",
-      "responsibility": "提交一轮：幂等键命中就回已有的 run（键按使用者隔离）→ 能在这个会话开 run 吗（应用建的会话只认这个应用）→ 能用这个智能体吗（收回使用权后不能在已有会话里接着用）→ 取当前版本 → 这一轮按谁的权限判 → 定审批模式 → 占会话串行 → 用户消息和 run 行（queued）在同一个事务里写 → 交给执行器，立刻返回 run id。取消：写取消，再逐层取消还没结束的子孙 run，父 run 已结束也要做，否则页面上停不掉还在跑的子 run。界面要的 run 状态、轨迹、每个会话最近一轮也在这里查。",
+      "responsibility": "提交一轮：幂等键命中就回已有的 run（键按使用者隔离）→ 能在这个会话开 run 吗（应用建的会话只认这个应用）→ 能用这个智能体吗（收回使用权后不能在已有会话里接着用）→ 取当前版本 → 这一轮按谁的权限判 → 定审批模式 → 占会话串行 → 用户消息和 run 行（queued）在同一个事务里写 → 交给执行器，立刻返回 run id。说明是插话、会话正在跑、又是发起人自己说的，就排到这次运行里，不新开。取消：写取消，再逐层取消还没结束的子孙 run，父 run 已结束也要做，否则页面上停不掉还在跑的子 run。界面要的 run 状态、轨迹、每个会话最近一轮也在这里查。",
       "methods": [
         [
           "+",
-          "create(thread_id, payload, *, idempotency_key, initiator, auth_uid, agent_version_id) -> RunAccepted"
+          "create(thread_id, payload, *, idempotency_key, initiator, run_id, …) -> RunAccepted"
         ],
         [
           "+",
-          "cancel(run_uuid)"
+          "cancel(run_id)"
         ],
         [
           "+",
-          "get · trace(run_uuid)"
+          "get · trace(run_id)"
         ]
       ],
       "at": [
@@ -99,7 +99,7 @@
       ],
       "at": [
         3.85,
-        2.6
+        0.75
       ]
     },
     {
@@ -107,7 +107,7 @@
       "kind": "class",
       "name": "RunRepository",
       "stereotype": "仓储",
-      "responsibility": "run 表的读写。会话管理用的是：建 queued 行、会话有没有没结束的 run、各会话最近一个 run；执行有关的写（租约、检查点、收尾）由 Run 执行器用。界面的轨迹和归档段查询在 EventArchive，没结束的子 run 在 ContinuationQueries。",
+      "responsibility": "run 表的读写。会话管理用的是：建 queued 行、会话有没有没结束的 run、各会话最近一个 run；执行有关的写（租约、每次改动、收尾）由 Run 执行器用。界面的轨迹和归档段查询在 EventArchive，没结束的子 run 在 ContinuationQueries。",
       "methods": [
         [
           "+",
@@ -136,7 +136,7 @@
         ]
       ],
       "at": [
-        3.85,
+        6.3,
         4.45
       ]
     },
@@ -208,8 +208,8 @@
         ]
       ],
       "at": [
-        6.3,
-        4.45
+        1.6,
+        6.3
       ]
     },
     {
@@ -246,8 +246,50 @@
         ]
       ],
       "at": [
-        1.6,
+        3.85,
         6.3
+      ]
+    },
+    {
+      "id": "inputs",
+      "kind": "class",
+      "name": "Interjections",
+      "stereotype": "应用服务",
+      "responsibility": "运行中途的插话：锁住 run 这一行，还在跑就排上，已经结束就告诉调用方去新开一次。还没交给模型之前可以改、可以撤回；运行失败或停止后退回给用户。一次运行最多排 20 句。",
+      "methods": [
+        [
+          "+",
+          "add(thread_id, content, *, by, key) -> RunAccepted | None"
+        ],
+        [
+          "+",
+          "of_thread · change · withdraw"
+        ]
+      ],
+      "at": [
+        3.85,
+        2.6
+      ]
+    },
+    {
+      "id": "pending",
+      "kind": "class",
+      "name": "PendingInputRepository",
+      "stereotype": "仓储",
+      "responsibility": "pending_input 表：排着的插话。交给模型的那一刻搬进 message，同一个事务。",
+      "methods": [
+        [
+          "+",
+          "add · waiting · of_thread · change · remove"
+        ],
+        [
+          "+",
+          "take(run_id) · give_back(run_id) · take_returned(run_id)"
+        ]
+      ],
+      "at": [
+        3.85,
+        4.45
       ]
     }
   ],
@@ -314,19 +356,27 @@
       "from": "serial",
       "to": "relay",
       "type": "uses",
-      "description": "防同时进来"
-    },
-    {
-      "from": "stream",
-      "to": "ledger",
-      "type": "uses",
-      "description": "归档段"
+      "description": "防同时进来",
+      "labelAt": 0.3
     },
     {
       "from": "stream",
       "to": "relay",
       "type": "uses",
       "description": "实时段"
+    },
+    {
+      "from": "svc",
+      "to": "inputs",
+      "type": "uses",
+      "description": "插话",
+      "labelAt": 0.25
+    },
+    {
+      "from": "inputs",
+      "to": "pending",
+      "type": "uses",
+      "description": "排队、改、撤回"
     }
   ],
   "capabilities": [
@@ -359,6 +409,12 @@
       "entry": "RunService.get · trace · latest_of",
       "callers": "HTTP 接口（会话列表、详情、历史轮次的过程重现）",
       "description": "会话领域不认识 run，列表里的最近一轮由这里补"
+    },
+    {
+      "name": "中途插话",
+      "entry": "RunService.create（interject）· Interjections",
+      "callers": "HTTP 接口（界面、聊天软件机器人）",
+      "description": "会话正在跑时，发起人接着说的话排进这次运行，做完手上这一批单子就交给模型；没说明是插话的，照旧回 409"
     }
   ],
   "decisions": [
@@ -389,8 +445,123 @@
     {
       "decision": "观看名额在构造响应之前占",
       "reason": "开始往外发事件时响应头（200）已经出去了，那时才发现超限只能断流，客户端以为是网络问题、不停重连。先占名额，满了就能明确回 503。"
+    },
+    {
+      "decision": "只有发起人自己的话能插",
+      "reason": "这次运行用的是发起人的权限。群聊里别人的话插进来，等于借发起人的权限办事，所以别人的话等下一轮。"
+    },
+    {
+      "decision": "只有发起人自己的话能插",
+      "reason": "这次运行用的是发起人的权限。群聊里别人的话插进来，等于借发起人的权限办事，所以别人的话等下一轮。"
+    },
+    {
+      "decision": "只有发起人自己的话能插",
+      "reason": "这次运行用的是发起人的权限。群聊里别人的话插进来，等于借发起人的权限办事，所以别人的话等下一轮。"
+    },
+    {
+      "decision": "插话和收尾抢同一行锁",
+      "reason": "用户正好在答完的那一瞬间说话：两边都先锁住 run 这一行，谁先拿到谁算数。赶上了就进这次运行，没赶上就是新的一次，不会丢，也不会做两遍。"
+    },
+    {
+      "decision": "只有发起人自己的话能插",
+      "reason": "这次运行用的是发起人的权限。群聊里别人的话插进来，等于借发起人的权限办事，所以别人的话等下一轮。"
     }
-  ]
+  ],
+  "tables": [
+    {
+      "name": "pending_input",
+      "description": "排着的插话：用户在运行中途说的话，还没交给模型。",
+      "at": [
+        0,
+        0
+      ],
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "key": "PK",
+          "default": "自增",
+          "description": "库内主键"
+        },
+        {
+          "name": "input_uuid",
+          "type": "uuid",
+          "key": "UK",
+          "default": "uuid7()",
+          "description": "逻辑主键。带了幂等键的，由运行和幂等键算出来，重发不会排两句；记进 message 时沿用，页面上还是同一句"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
+          "name": "thread_uuid",
+          "type": "uuid",
+          "description": "哪个会话"
+        },
+        {
+          "name": "run_uuid",
+          "type": "uuid",
+          "description": "插进哪一次运行"
+        },
+        {
+          "name": "created_by_uuid",
+          "type": "uuid",
+          "description": "谁说的"
+        },
+        {
+          "name": "content",
+          "type": "jsonb",
+          "description": "文字、图片、引用，和 message 的用户消息一样"
+        },
+        {
+          "name": "status",
+          "type": "varchar(16)",
+          "default": "'waiting'",
+          "description": "waiting 排着；returned 运行失败或停止，退回给用户"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "什么时候说的"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "最近一次改"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "uk_pending_input_uuid",
+          "columns": [
+            "input_uuid"
+          ],
+          "unique": true,
+          "description": "一句话只排一次"
+        },
+        {
+          "name": "ix_pending_input_thread",
+          "columns": [
+            "thread_uuid",
+            "id"
+          ],
+          "description": "打开会话时取排着的"
+        },
+        {
+          "name": "ix_pending_input_run",
+          "columns": [
+            "run_uuid"
+          ],
+          "description": "交给模型时取这次运行的"
+        }
+      ]
+    }
+  ],
+  "schemaNote": "排着的插话，交给模型的那一刻搬进 message，同一个事务里删掉这一行。"
 }
 </script>
 
