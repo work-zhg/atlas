@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useRunTrace } from "@atlas/chat-ui/src/api/runs";
 import type { Message } from "@atlas/chat-ui/src/api/types";
 import { chartLabel, chartTitle } from "@atlas/chat-ui/src/lib/chart";
-import { orderOf, textOf, timelineEntries, type Said } from "@atlas/chat-ui/src/lib/conversation";
+import { awaitsConfirm, orderOf, textOf, timelineEntries, type Said } from "@atlas/chat-ui/src/lib/conversation";
 import type { ChartSnapshot } from "@atlas/chat-ui/src/lib/events";
 import type { RunState, TimelineItem } from "@atlas/chat-ui/src/lib/run-reducer";
 import { t } from "@/i18n";
@@ -77,7 +77,8 @@ function LiveItem({
       const run = live.subagents.find((x) => x.runId === item.runId);
       if (!run) return null;
       const subId = live.subRunOf[run.runId];
-      return <SubAgentCard run={run} subId={subId} sub={subId ? root.subRuns[subId] : undefined} root={root} />;
+      const held = streaming && run.status === "running" && awaitsConfirm(run.runId, live, root);
+      return <SubAgentCard run={run} subId={subId} sub={subId ? root.subRuns[subId] : undefined} root={root} held={held} />;
     }
     case "approval": {
       const approval = live.approvals.find((a) => a.approvalId === item.approvalId);

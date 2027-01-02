@@ -91,5 +91,4 @@ async def test_tool_display_comes_from_the_registry(client: httpx.AsyncClient) -
     assert steps["search"]["label"] == "查找文件" and steps["delete"]["icon"] == "trash"
     assert not {"ls", "glob", "grep"} & set(steps)
     for tool in BUILTIN_TOOLS:
-        if tool.name != "task":
-            assert set(tool.model_names()) <= set(steps), tool.name
+        assert set(tool.model_names()) <= set(steps), tool.name

@@ -105,6 +105,7 @@ BUILTIN_TOOLS: tuple[ToolDef, ...] = (
         implemented=True,
         note=t("tool.delegateNote"),
         requires=lambda spec: bool(spec.subagents),
+        steps={SUBAGENT_TOOL: StepView("bot", t("step.delegate"), ("description",))},
     ),
     ToolDef(
         name=MEMORY_TOOL,

@@ -120,6 +120,8 @@ def test_sub_p03(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     )
     waiting = chat.approvals.filter(has_text="等待你确认")
     expect(waiting.first).to_be_visible(timeout=300_000)
+    expect(waiting.first).to_contain_text("委派任务")
+    expect(page.locator("details[class*='subagent']").first).to_contain_text("未开始")
     screens.take(page, "子智能体要批准")
     agree(lab, chat)
     (run,) = lab.runs(chat.thread)

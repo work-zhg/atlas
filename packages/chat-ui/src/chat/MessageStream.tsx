@@ -10,7 +10,7 @@ import { useRunTrace } from "../api/runs";
 import type { Message } from "../api/types";
 import { Markdown } from "../components/Markdown";
 import { relativeTime } from "../lib/format";
-import { endedWithoutAnswer, orderOf, planConversation, refsOf, textOf, timelineEntries, type ConversationEntry, type Said } from "../lib/conversation";
+import { awaitsConfirm, endedWithoutAnswer, orderOf, planConversation, refsOf, textOf, timelineEntries, type ConversationEntry, type Said } from "../lib/conversation";
 import type { AgentModeData, ApprovalMode, TaskDraft } from "../lib/events";
 import { byTurn, LIVE_TURN } from "../lib/turns";
 import { APPROVAL_MODE_LABEL, cliModeLabel, mcpDriftText } from "../lib/labels";
@@ -151,7 +151,8 @@ function LiveItem({
       const run = live.subagents.find((s) => s.runId === item.runId);
       if (!run) return null;
       const subId = live.subRunOf[run.runId];
-      return <SubRun run={run} sub={subId ? root.subRuns[subId] : undefined} root={root} streaming={streaming} />;
+      const held = streaming && run.status === "running" && awaitsConfirm(run.runId, live, root);
+      return <SubRun run={run} sub={subId ? root.subRuns[subId] : undefined} root={root} streaming={streaming} held={held} />;
     }
     case "approval": {
       const approval = live.approvals.find((a) => a.approvalId === item.approvalId);
@@ -325,14 +326,16 @@ function SubRun({
   sub,
   root,
   streaming,
+  held = false,
 }: {
   run: SubagentRun;
   sub?: RunState;
   root: RunState;
   streaming: boolean;
+  held?: boolean;
 }) {
   return (
-    <SubAgentCard run={run} sub={sub}>
+    <SubAgentCard run={run} sub={sub} held={held}>
       {sub && <TurnTimeline turn={run.runId} state={sub} root={root} streaming={streaming} />}
     </SubAgentCard>
   );

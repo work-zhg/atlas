@@ -54,6 +54,7 @@
   "spec.subagentNames": "Subagent names must be unique",
   "spec.tooManyCollections": "An agent can use at most {max_knowledge_sets} collections",
   "spec.toolRepeated": "Two tools are named {name}; keep only one",
+  "step.delegate": "Delegate a task",
   "step.delete": "Delete",
   "step.drawChart": "Draw a chart",
   "step.edit": "Edit",

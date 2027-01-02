@@ -53,6 +53,7 @@
   "spec.subagentNames": "子智能体名称必须唯一",
   "spec.tooManyCollections": "一个智能体最多选 {max_knowledge_sets} 个知识集",
   "spec.toolRepeated": "有两个工具都叫 {name}，只能留一个",
+  "step.delegate": "委派任务",
   "step.delete": "删除",
   "step.drawChart": "画图",
   "step.edit": "修改",

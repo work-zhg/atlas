@@ -68,8 +68,7 @@ export function planConversation(
   const liveBlocks = new Set(showLive && live ? live.blocks.filter((b) => b.length > 0) : []);
   const coveredByLive = (m: Message): boolean => {
     if (!showLive || m.role !== "assistant" || m.run_id !== liveRunId) return false;
-    const blocks = blocksOf(m.content);
-    return blocks.length > 0 && blocks.every((b) => liveBlocks.has(b));
+    return blocksOf(m.content).every((b) => liveBlocks.has(b));
   };
   const interjected = interjectionsIn(messages);
   const heardLive = (m: Message): boolean => showLive && m.role === "user" && Boolean(live?.inputs[m.id]);
@@ -137,12 +136,14 @@ const ORPHAN_STATUS: Record<RunState["status"], SubagentRun["status"]> = {
 
 const CARD_KINDS = new Set(["question", "takeover"]);
 
+export function awaitsConfirm(callId: string, state: RunState, root: RunState): boolean {
+  const approval = state.approvals.find((a) => a.toolCallId === callId);
+  if (!approval) return false;
+  return root.pendingApprovals.some((p) => p.approvalId === approval.approvalId) || orderOf(approval, state, root).behind;
+}
+
 function asSeen(call: ToolCall, state: RunState, root: RunState): ToolCall {
-  if (call.status !== "running") return call;
-  const approval = state.approvals.find((a) => a.toolCallId === call.callId);
-  if (!approval) return call;
-  const asked = root.pendingApprovals.some((p) => p.approvalId === approval.approvalId);
-  return asked || orderOf(approval, state, root).behind ? { ...call, held: true } : call;
+  return call.status === "running" && awaitsConfirm(call.callId, state, root) ? { ...call, held: true } : call;
 }
 
 export function timelineEntries(state: RunState, root: RunState = state): TimelineEntry[] {

@@ -79,6 +79,12 @@ describe("中途插的话", () => {
     expect(entries.map((e) => e.message.id)).toEqual(["m1"]);
   });
 
+  it("停下等审批时存下的那条没有文字，不单独显示成一段空回答", () => {
+    const calling = { ...said("m2", "assistant", ""), content: [{ type: "tool_use" }] } as unknown as Message;
+    const live: RunState = { ...initialRunState, status: "suspended" };
+    expect(planConversation([talk[0]!, calling], live, "r1").entries.map((e) => e.message.id)).toEqual(["m1"]);
+  });
+
   it("那次运行一句回答都没留下时，插的话照样看得到", () => {
     const { entries } = planConversation([talk[0]!, talk[2]!], undefined, undefined);
     expect(entries.map((e) => e.message.id)).toEqual(["m1", "m3"]);

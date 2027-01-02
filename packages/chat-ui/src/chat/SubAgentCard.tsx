@@ -20,6 +20,7 @@ const STATUS: Record<SubagentRun["status"], Status> = {
   ok: { color: "success", label: t("common.completed") },
   error: { color: "error", label: t("common.failed") },
 };
+const NOT_STARTED: Status = { color: "default", label: t("step.notStarted") };
 const NOT_RUN: Status = { color: "default", label: t("step.notRun") };
 const UNKNOWN: Status = { color: "warning", label: t("step.unknown") };
 
@@ -32,13 +33,15 @@ function statusOf(run: SubagentRun): Status {
 export function SubAgentCard({
   run,
   sub,
+  held = false,
   children,
 }: {
   run: SubagentRun;
   sub?: RunState;
+  held?: boolean;
   children?: ReactNode;
 }) {
-  const status = statusOf(run);
+  const status = held ? NOT_STARTED : statusOf(run);
   const hasProcess = (sub?.timeline.length ?? 0) > 0;
   const spoke = sub?.timeline.some((t) => t.kind === "text") ?? false;
 
@@ -69,7 +72,7 @@ export function SubAgentCard({
           {status.label}
         </Tag>
         <span className={styles.toolCost} style={{ marginLeft: "auto" }}>
-          {run.status === "running" ? t("subAgent.running") : durationMs(run.durationMs)}
+          {held ? "" : run.status === "running" ? t("subAgent.running") : durationMs(run.durationMs)}
         </span>
       </summary>
 

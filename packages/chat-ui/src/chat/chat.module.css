@@ -1536,7 +1536,10 @@ button.thinkingHead:hover {
 }
 
 .toolDenied {
-  flex: none;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 11.5px;
   color: var(--warning);
   background: var(--warning-soft);

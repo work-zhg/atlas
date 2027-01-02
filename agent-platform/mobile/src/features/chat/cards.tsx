@@ -543,16 +543,26 @@ const SUB_STATUS: Record<SubagentRun["status"], { tone: Tone; label: string }> =
   error: { tone: "danger", label: t("common.failed") },
 };
 
+const NOT_STARTED = { tone: "default" as Tone, label: t("step.notStarted") };
+
 export function subStatusOf(run: SubagentRun): { tone: Tone; label: string } {
   if (run.status === "error" && run.outcome === "not_run") return { tone: "default", label: t("step.notRun") };
   if (run.status === "error" && run.outcome === "unknown") return { tone: "warning", label: t("step.unknown") };
   return SUB_STATUS[run.status];
 }
 
-export function SubAgentCard({ run, sub, subId, root }: { run: SubagentRun; sub?: RunState; subId?: string; root: RunState }) {
+interface SubAgentCardProps {
+  run: SubagentRun;
+  sub?: RunState;
+  subId?: string;
+  root: RunState;
+  held?: boolean;
+}
+
+export function SubAgentCard({ run, sub, subId, root, held = false }: SubAgentCardProps) {
   const { openSubRun } = useChat();
   const [briefOpen, setBriefOpen] = useState(false);
-  const status = subStatusOf(run);
+  const status = held ? NOT_STARTED : subStatusOf(run);
   const steps = sub ? sub.toolCalls.length : 0;
   const hasProcess = (sub?.timeline.length ?? 0) > 0;
   const spoke = sub?.timeline.some((t) => t.kind === "text") ?? false;
