@@ -398,7 +398,7 @@ def test_agt_p07(lab: Lab, ui: Ui, watch: Watch, screens: Screens, catalog: Cata
 
 @pytest.mark.case("AGT-P08")
 def test_agt_p08(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
-    agent = lab.agent("有完成标准", "你是测试助手，用一句话回答。", readers=())
+    agent = lab.agent("有完成标准", "你是测试助手。", readers=())
     page = ui(BUILDER, f"/agents/{agent.id}")
     watch(page)
     group = page.get_by_role("button", name=re.compile("^完成标准"))
@@ -411,7 +411,7 @@ def test_agt_p08(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     screens.take(page, "填好完成标准")
     publish(page, f"加完成标准 {lab.mark}")
     chat = new_chat(lab, ui, BUILDER, agent)
-    chat.send("介绍一下北京")
+    chat.send("用三百字左右介绍一下北京")
     expect(chat.page.get_by_text("正在检查完成标准")).to_be_visible(timeout=120_000)
     chat.wait_answered()
     expect(chat.answers.last).to_contain_text("以上内容仅供参考")

@@ -32,6 +32,12 @@ describe("stepView", () => {
     expect(toolLabel("github__search", vocab)).toBe("github__search");
   });
 
+  it("等确认的步骤不算正在执行", () => {
+    const held = call({ held: true });
+    expect([stepsMark([held]), stepsTitle([held, held], vocab)]).toEqual(["clock", "等待确认"]);
+    expect(stepsTitle([held, call({ name: "execute", args: { command: "ls" } })], vocab)).toBe("正在运行命令 ls…");
+  });
+
   it("没有执行的不算做过，不确定的单独说，真失败了才说没成功", () => {
     const ok = call({ status: "ok", outcome: "done" });
     const notRun = call({ status: "error", outcome: "not_run" });

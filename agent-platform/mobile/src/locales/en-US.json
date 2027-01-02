@@ -247,6 +247,7 @@
   "step.noOutput": "(No output)",
   "step.noReason": "(No reason given)",
   "step.notRun": "Not run",
+  "step.notStarted": "Not started",
   "step.previewFile": "Preview {file}",
   "step.reason": ": {deniedReason}",
   "step.took": "Took {duration}",

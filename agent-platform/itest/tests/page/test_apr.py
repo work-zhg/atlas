@@ -136,6 +136,7 @@ def outcomes(lab: Lab, run: str) -> list[str]:
 def test_apr_p03(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     chat, names = three_writes(lab, ui, watch, "一次三个")
     page = chat.page
+    expect(chat.steps.first).to_have_text("等待确认")
     screens.take(page, "三张卡片")
     button(card(chat, names[1]), "批准执行").click()
     expect(card(chat, names[1])).to_contain_text("已批准，等待前一项")

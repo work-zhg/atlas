@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import type { ToolCall } from "@atlas/chat-ui/src/lib/run-reducer";
 import { useToolSteps } from "@atlas/chat-ui/src/api/tools";
-import { isFailed, stepDuration, stepsMark, stepsTitle, stepView, type StepsMark } from "@atlas/chat-ui/src/lib/steps";
+import { isDoing, isFailed, stepDuration, stepsMark, stepsTitle, stepView, type StepsMark } from "@atlas/chat-ui/src/lib/steps";
 import { t } from "@/i18n";
 import { Button, Icon, iconOf, Sheet, Spin } from "@/components/ui";
 import { C, F, MONO } from "@/theme";
@@ -13,11 +13,12 @@ const isAutoDenied = (c: ToolCall) => c.status === "error" && c.errorKind === "a
 
 function stopNote(call: ToolCall): string | undefined {
   if (isAutoDenied(call)) return t("step.blocked");
+  if (call.held) return t("step.notStarted");
   if (call.outcome === "not_run") return t("step.notRun");
   return call.outcome === "unknown" ? t("step.unknown") : undefined;
 }
 
-const MARK_COLOR: Record<StepsMark, string> = { alert: C.warning, ban: C.ink4, check: C.success };
+const MARK_COLOR: Record<StepsMark, string> = { alert: C.warning, ban: C.ink4, check: C.success, clock: C.warning };
 
 const WRITES_FILE = new Set(["write_file", "edit_file"]);
 
@@ -29,13 +30,14 @@ function filePathOf(call: ToolCall): string | undefined {
 
 export function Steps({ calls, live }: { calls: ToolCall[]; live: boolean }) {
   const vocab = useToolSteps();
-  const running = live && calls.some((c) => c.status === "running");
+  const running = live && calls.some(isDoing);
+  const unsettled = live && calls.some((c) => c.status === "running");
   const mark = stepsMark(calls);
-  const [open, setOpen] = useState(running);
+  const [open, setOpen] = useState(unsettled);
   const touched = useRef(false);
   useEffect(() => {
-    if (!touched.current) setOpen(running);
-  }, [running]);
+    if (!touched.current) setOpen(unsettled);
+  }, [unsettled]);
 
   return (
     <View style={s.box}>
@@ -64,7 +66,7 @@ function Step({ call, live }: { call: ToolCall; live: boolean }) {
   const v = stepView(call, useToolSteps());
   const denied = isAutoDenied(call);
   const failed = isFailed(call) && !denied;
-  const running = live && call.status === "running";
+  const running = live && isDoing(call);
   const toolPath = filePathOf(call);
   const file = toolPath && call.status === "ok" ? resolveFile(toolPath) : null;
   return (

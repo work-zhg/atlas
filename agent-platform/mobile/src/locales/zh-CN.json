@@ -240,6 +240,7 @@
   "step.noOutput": "（无输出）",
   "step.noReason": "（没有说明原因）",
   "step.notRun": "未执行",
+  "step.notStarted": "未开始",
   "step.previewFile": "预览 {file}",
   "step.reason": "：{deniedReason}",
   "step.took": "用时 {duration}",

@@ -29,7 +29,7 @@ Watch = Callable[..., PageProblems]
 
 def told(lab: Lab, flow: str, node: str) -> list[str]:
     rows = lab.rows(
-        "SELECT content::text AS c FROM message WHERE thread_uuid = %(t)s AND role = 'user'"
+        "SELECT content::text AS c FROM message WHERE thread_uuid = %(t)s AND kind = 'user'"
         " ORDER BY id",
         "atlas",
         t=lab.node(flow, node)["session"]["thread_id"],

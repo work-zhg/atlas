@@ -58,6 +58,7 @@ export interface ToolCall {
   args?: unknown;
   status: "running" | "ok" | "error";
   outcome?: CallOutcome;
+  held?: boolean;
   durationMs?: number;
   resultPreview?: string;
   result?: unknown;

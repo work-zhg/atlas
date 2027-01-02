@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Message } from "../api/types";
-import { endedWithoutAnswer, orderOf, planConversation, waitsFor } from "./conversation";
+import { endedWithoutAnswer, orderOf, planConversation, timelineEntries, waitsFor } from "./conversation";
 import { readDraft, saveDraft } from "./draft";
 import type { CallOutcome } from "./events";
 import { initialRunState, type PendingApproval, type RunState, type TimelineItem, type ToolCall } from "./run-reducer";
@@ -105,6 +105,17 @@ describe("几项要确认的操作按顺序执行", () => {
     expect(order(second, live)).toMatchObject({ behind: true, following: 1 });
     expect(order(second, { ...live, pendingApprovals: [third] }).behind).toBe(false);
     expect(order(first, { ...live, toolCalls: [call(1, "running"), call(2, "ok", "done"), call(3, "running")] }).following).toBe(1);
+  });
+
+  it("没轮到执行的步骤算在等确认，不算正在执行", () => {
+    const shown = (live: RunState) =>
+      timelineEntries({ ...live, timeline: [...[1, 2, 3].map((n) => ({ kind: "tool", callId: `c${n}` }) as TimelineItem), ...live.timeline] })
+        .flatMap((e) => (e.kind === "steps" ? e.calls : []))
+        .map((c) => c.held ?? false);
+    expect(shown(all)).toEqual([true, true, true]);
+    expect(shown({ ...all, pendingApprovals: [third] })).toEqual([false, false, true]);
+    expect(shown({ ...all, pendingApprovals: [first] })).toEqual([true, true, true]);
+    expect(shown({ ...all, pendingApprovals: [] })).toEqual([false, false, false]);
   });
 
   it("前一项没有完成，后面的写明未执行和原因", () => {

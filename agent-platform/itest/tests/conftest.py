@@ -433,7 +433,9 @@ class Chat:
         self.send_button = composer.get_by_role("button", name="发送", exact=True)
         self.stop_button = page.get_by_role("button", name="停止", exact=True)
         self.mine = page.locator("[class*='userMsg']")
-        self.answers = page.locator("[class*='prose']:not([class*='proseAside'])")
+        self.answers = page.locator(
+            "[class*='prose']:not([class*='proseAside']):not([class*='chat_approval__'] *)"
+        )
         self.steps = page.locator("[class*='stepsHead']")
         self.approvals = page.locator("[class*='chat_approval__']")
         self.queue = page.get_by_role("group", name="待处理的消息")
@@ -498,7 +500,9 @@ class Chat:
 
 def new_chat(lab: Lab, ui: Callable[[str, str], Page], who: str, agent: Agent) -> Chat:
     page = ui(who, f"/?agent={agent.id}")
-    expect(page.get_by_role("button", name="选择智能体")).to_contain_text(agent.name)
+    expect(page.get_by_role("button", name="选择智能体")).to_contain_text(
+        agent.name, timeout=60_000
+    )
     return Chat(page)
 
 

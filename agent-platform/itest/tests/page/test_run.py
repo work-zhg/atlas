@@ -294,8 +294,11 @@ def test_run_p10(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
 
 
 @pytest.mark.case("RUN-P12")
-def test_run_p12(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
-    agent = lab.agent("压缩", "你是测试助手，回答不超过三十个字。")
+def test_run_p12(lab: Lab, ui: Ui, watch: Watch, screens: Screens, gateway: Gateway) -> None:
+    small = gateway.model("小窗口", gateway.key)
+    model = {"model": small, "max_output_tokens": 4096}
+    agent = lab.agent("压缩", "你是测试助手，回答不超过三十个字。", model=model)
+    gateway.allow(agent, [small])
     term = "条，甲方应当按照约定的时间和方式向乙方支付相应的款项。"
     terms = "".join(f"第{n}{term}" for n in range(700))
     asked = [
@@ -333,10 +336,11 @@ def test_run_p12(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
 
 @pytest.mark.case("RUN-P13")
 def test_run_p13(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
-    chat = new_chat(lab, ui, MEMBER, lab.agent("长文", "你是测试助手。"))
+    model = {"model": lab.config.chat_model, "max_output_tokens": 16000}
+    chat = new_chat(lab, ui, MEMBER, lab.agent("长文", "你是测试助手。", model=model))
     page = chat.page
     watch(page)
-    chat.send("从一数到一百二十，每个数占一行，用汉字写，不要省略，不要说别的")
+    chat.send("从一数到一千五百，每个数占一行，用汉字写，不要省略，不要说别的")
     until(lambda: chat.answers.count() > 0 and len(chat.answers.last.inner_text()) > 40, 240, 0.3)
     page.reload()
     expect(chat.answers).to_have_count(1)
@@ -360,7 +364,7 @@ def test_run_p13(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     full = plain(body_text(kept[0]))
     assert plain(chat.answers.last.inner_text()) == full
     assert plain(other.answers.last.inner_text()) == full
-    assert "一百二十" in full
+    assert "一千五百" in full
     assert len(calls(lab, chat.thread)) == 1
     streamed = "".join(e["data"]["text"] for e in lab.events(run["uuid"], "message.delta"))
     assert plain(streamed) == full

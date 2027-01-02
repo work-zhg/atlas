@@ -55,19 +55,25 @@ export function isFailed(call: ToolCall): boolean {
   return call.status === "error" && call.outcome !== "not_run" && call.outcome !== "unknown";
 }
 
-export type StepsMark = "alert" | "ban" | "check";
+export type StepsMark = "alert" | "ban" | "check" | "clock";
+
+export function isDoing(call: ToolCall): boolean {
+  return call.status === "running" && !call.held;
+}
 
 export function stepsMark(calls: ToolCall[]): StepsMark {
+  if (calls.some((c) => c.held)) return "clock";
   if (calls.some((c) => (isFailed(c) || c.outcome === "unknown") && c.errorKind !== "auto_mode_denied")) return "alert";
   return calls.every((c) => c.outcome === "not_run") ? "ban" : "check";
 }
 
 export function stepsTitle(calls: ToolCall[], vocab: StepVocab, live = true): string {
-  const running = live ? [...calls].reverse().find((c) => c.status === "running") : undefined;
+  const running = live ? [...calls].reverse().find(isDoing) : undefined;
   if (running) {
     const v = stepView(running, vocab);
     return t("step.doing", { label: v.label, target: v.target ? ` ${v.target}` : "" });
   }
+  if (live && calls.some((c) => c.held)) return t("step.awaitsConfirm");
   const failed = calls.filter(isFailed).length;
   const unknown = calls.filter((c) => c.outcome === "unknown").length;
   const tried = calls.filter((c) => c.outcome !== "not_run").length;

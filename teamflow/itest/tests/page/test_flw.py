@@ -103,7 +103,7 @@ def test_flw_p01(lab: Lab, ui: Ui, watch: Watch, screens: Screens, tmp_path: Pat
     (space,) = lab.table("tf_flow_space", flow)
     assert space["status"] == "readonly"
     told = lab.rows(
-        "SELECT content::text AS c FROM message WHERE thread_uuid = %(t)s AND role = 'user'"
+        "SELECT content::text AS c FROM message WHERE thread_uuid = %(t)s AND kind = 'user'"
         " ORDER BY id LIMIT 1",
         "atlas",
         t=lab.node(flow, "n2")["session"]["thread_id"],
@@ -169,7 +169,7 @@ def test_flw_p02(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     orders = [o for o in lab.orders(flow) if o["node_id"] == "n4"]
     assert [(o["kind"], o["status"]) for o in orders] == [("kickoff", "sent")]
     told = lab.rows(
-        "SELECT content::text AS c FROM message WHERE thread_uuid = %(t)s AND role = 'user'"
+        "SELECT content::text AS c FROM message WHERE thread_uuid = %(t)s AND kind = 'user'"
         " ORDER BY id LIMIT 1",
         "atlas",
         t=lab.node(flow, "n4")["session"]["thread_id"],

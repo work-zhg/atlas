@@ -137,6 +137,14 @@ const ORPHAN_STATUS: Record<RunState["status"], SubagentRun["status"]> = {
 
 const CARD_KINDS = new Set(["question", "takeover"]);
 
+function asSeen(call: ToolCall, state: RunState, root: RunState): ToolCall {
+  if (call.status !== "running") return call;
+  const approval = state.approvals.find((a) => a.toolCallId === call.callId);
+  if (!approval) return call;
+  const asked = root.pendingApprovals.some((p) => p.approvalId === approval.approvalId);
+  return asked || orderOf(approval, state, root).behind ? { ...call, held: true } : call;
+}
+
 export function timelineEntries(state: RunState, root: RunState = state): TimelineEntry[] {
   const last = state.timeline.length - 1;
   const out: TimelineEntry[] = [];
@@ -156,7 +164,7 @@ export function timelineEntries(state: RunState, root: RunState = state): Timeli
         out.push({ ...card, key: `${card.kind}:${call.callId}`, call });
         return;
       }
-      group.push(call);
+      group.push(asSeen(call, state, root));
       return;
     }
     flush();
