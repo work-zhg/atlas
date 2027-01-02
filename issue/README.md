@@ -22,6 +22,8 @@
 
 设计文档、C4 与代码的一致性核对见 [design/README.md](design/README.md)。
 
+在对话里建告警、建流程、建报表时发现的问题（2027-01-01）见 [chat-verify/README.md](chat-verify/README.md)。
+
 ## 级别
 
 - **P1**：已经出现不一致、错误或故障
