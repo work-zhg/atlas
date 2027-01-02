@@ -16,6 +16,7 @@ export interface SendMessageInput {
   idempotencyKey?: string;
   approvalMode?: ApprovalMode;
   model?: string;
+  interject?: boolean;
 }
 
 export type SubmitRun = (input: SendMessageInput) => Promise<RunAccepted>;
@@ -26,7 +27,7 @@ export function useSendMessage(submitRun?: SubmitRun) {
   return useMutation({
     mutationFn: (input: SendMessageInput) => {
       if (submitRun) return submitRun(input);
-      const { threadId, content, references, idempotencyKey, approvalMode, model } = input;
+      const { threadId, content, references, idempotencyKey, approvalMode, model, interject } = input;
       return http.post(
         `/v1/threads/${threadId}/runs`,
         {
@@ -34,11 +35,16 @@ export function useSendMessage(submitRun?: SubmitRun) {
           ...(references?.length ? { references } : {}),
           ...(approvalMode ? { approval_mode: approvalMode } : {}),
           ...(model ? { model } : {}),
+          ...(interject ? { interject } : {}),
         },
         idempotencyKey ? { headers: { "Idempotency-Key": idempotencyKey } } : undefined,
       );
     },
-    onSuccess: (_data, vars) => {
+    onSuccess: (accepted, vars) => {
+      if (accepted.status === "waiting") {
+        void qc.invalidateQueries({ queryKey: qk.threads.inputs(vars.threadId) });
+        return;
+      }
       void qc.invalidateQueries({ queryKey: qk.threads.messages(vars.threadId) });
       void qc.invalidateQueries({ queryKey: qk.threads.all });
     },

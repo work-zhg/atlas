@@ -11,6 +11,8 @@ export const EventType = {
   ThinkingCompleted: "thinking.completed",
   MessageDelta: "message.delta",
   MessageCompleted: "message.completed",
+  MessageRetracted: "message.retracted",
+  InputTaken: "input.taken",
   TodosUpdated: "todos.updated",
   ToolStarted: "tool.started",
   ToolUpdated: "tool.updated",
@@ -37,6 +39,7 @@ export const EventType = {
   McpToolDrift: "mcp.tool_drift",
   McpToolSkipped: "mcp.tool_skipped",
   KnowledgeSkipped: "knowledge.skipped",
+  MemorySkipped: "memory.skipped",
 } as const satisfies Record<string, BackendEvent>;
 
 export type EventTypeValue = (typeof EventType)[keyof typeof EventType];
@@ -64,11 +67,13 @@ export interface RunStartedData {
   thinking: string;
   tools: string[];
   unsupported_tools?: string[];
+  undecided?: string[];
 }
 
 export interface RunFinishedData {
   total_tokens: number;
   text_len: number;
+  unmet?: string;
 }
 
 export interface RunFailedData {
@@ -92,6 +97,7 @@ export interface RunResumedData {
   reason: "handoff" | "expired";
   discard_chars: number;
   discard_thinking?: number;
+  discard_calls?: string[];
   takeovers: number;
 }
 
@@ -121,6 +127,19 @@ export interface MessageCompletedData {
   content: ContentBlock[];
 }
 
+export interface MessageRetractedData {
+  block: number;
+  thinking_from: number;
+  reason: string;
+  attempt?: number;
+}
+export interface TakenInput {
+  id: string;
+  content: ContentBlock[];
+}
+export interface InputTakenData {
+  inputs: TakenInput[];
+}
 export interface TodosUpdatedData {
   todos: Todo[];
 }
@@ -142,8 +161,10 @@ export interface ToolUpdatedData {
   args?: unknown;
 }
 
+export type CallOutcome = "done" | "failed" | "not_run" | "unknown";
 export interface ToolCompletedData {
   call_id: string;
+  outcome?: CallOutcome;
   duration_ms?: number;
   result_preview?: string;
   result?: unknown;
@@ -202,8 +223,9 @@ export interface ToolArtifact {
 
 export interface ToolFailedData {
   call_id: string;
+  outcome?: CallOutcome;
   duration_ms?: number;
-  error: string;
+  error?: string;
   error_kind?: string;
   fallback_applied?: boolean;
   denied_reason?: string;
@@ -257,6 +279,7 @@ export interface SubagentStepData {
 export interface SubagentFinishedData {
   subagent_run_id: string;
   failed: boolean;
+  outcome?: CallOutcome;
   call_id?: string;
   name?: string;
   status?: string;
@@ -274,7 +297,6 @@ export interface ContextCompactedData {
   degraded?: boolean;
   reason?: string;
   restored_files?: string[];
-  circuit_open?: boolean;
 }
 
 export interface ContextClearedData {
@@ -416,6 +438,9 @@ export interface KnowledgeSkippedData {
   message: string;
 }
 
+export interface MemorySkippedData {
+  message: string;
+}
 export type TraceEvent =
   | Envelope<typeof EventType.RunStarted, RunStartedData>
   | Envelope<typeof EventType.RunFinished, RunFinishedData>
@@ -427,6 +452,8 @@ export type TraceEvent =
   | Envelope<typeof EventType.ThinkingCompleted, ThinkingCompletedData>
   | Envelope<typeof EventType.MessageDelta, MessageDeltaData>
   | Envelope<typeof EventType.MessageCompleted, MessageCompletedData>
+  | Envelope<typeof EventType.MessageRetracted, MessageRetractedData>
+  | Envelope<typeof EventType.InputTaken, InputTakenData>
   | Envelope<typeof EventType.TodosUpdated, TodosUpdatedData>
   | Envelope<typeof EventType.ToolStarted, ToolStartedData>
   | Envelope<typeof EventType.ToolUpdated, ToolUpdatedData>
@@ -452,7 +479,8 @@ export type TraceEvent =
   | Envelope<typeof EventType.SkillSkipped, SkillSkippedData>
   | Envelope<typeof EventType.McpToolDrift, McpToolDriftData>
   | Envelope<typeof EventType.McpToolSkipped, McpToolSkippedData>
-  | Envelope<typeof EventType.KnowledgeSkipped, KnowledgeSkippedData>;
+  | Envelope<typeof EventType.KnowledgeSkipped, KnowledgeSkippedData>
+  | Envelope<typeof EventType.MemorySkipped, MemorySkippedData>;
 
 export type UnknownTraceEvent = Envelope<string, Record<string, unknown>>;
 

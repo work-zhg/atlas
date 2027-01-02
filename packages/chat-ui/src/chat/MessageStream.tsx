@@ -10,7 +10,7 @@ import { useRunTrace } from "../api/runs";
 import type { Message } from "../api/types";
 import { Markdown } from "../components/Markdown";
 import { relativeTime } from "../lib/format";
-import { endedWithoutAnswer, planConversation, refsOf, textOf, timelineEntries, type ConversationEntry } from "../lib/conversation";
+import { endedWithoutAnswer, isBehind, planConversation, refsOf, textOf, timelineEntries, type ConversationEntry, type Said } from "../lib/conversation";
 import type { AgentModeData, ApprovalMode, TaskDraft } from "../lib/events";
 import { byTurn, LIVE_TURN } from "../lib/turns";
 import { APPROVAL_MODE_LABEL, cliModeLabel, mcpDriftText } from "../lib/labels";
@@ -89,18 +89,24 @@ function startedRuns(entries: ConversationEntry[], showLive: boolean, liveRunId:
   return out;
 }
 
-function AssistantText({ blocks }: { blocks: string[] }) {
-  if (blocks.length === 0) return null;
-  const answer = blocks[blocks.length - 1] ?? "";
-  const aside = blocks.slice(0, -1);
+function SpokenText({ said }: { said: Said[] }) {
+  return said.map((one, i) =>
+    one.kind === "input" ? (
+      <Interjected key={one.message.id} content={one.message.content} />
+    ) : (
+      // eslint-disable-next-line react/no-array-index-key -- 段序即身份，段不会重排
+      <Markdown key={i} className={i === said.length - 1 ? styles.prose : `${styles.prose} ${styles.proseAside}`}>
+        {one.text}
+      </Markdown>
+    ),
+  );
+}
+
+function Interjected({ content }: { content: Message["content"] }) {
   return (
-    <>
-      {aside.map((t, i) => (
-        // eslint-disable-next-line react/no-array-index-key -- 段序即身份，段不会重排
-        <Markdown key={i} className={`${styles.prose} ${styles.proseAside}`}>{t}</Markdown>
-      ))}
-      <Markdown className={styles.prose}>{answer}</Markdown>
-    </>
+    <div className={styles.interjected}>
+      <UserBubble text={textOf(content)} refs={refsOf(content)} />
+    </div>
   );
 }
 
@@ -126,6 +132,10 @@ function LiveItem({
           {text}
         </Markdown>
       );
+    }
+    case "input": {
+      const taken = live.inputs[item.id];
+      return taken ? <Interjected content={taken.content as unknown as Message["content"]} /> : null;
     }
     case "thinking": {
       const block = live.thinking[item.block];
@@ -161,7 +171,7 @@ function LiveItem({
           />
         );
       }
-      return <ApprovalCard approval={approval} waiting={waiting} />;
+      return <ApprovalCard approval={approval} waiting={waiting} behind={isBehind(approval, live, root)} />;
     }
     case "todos":
       return live.todos.length > 0 ? <TodoCard todos={live.todos} /> : null;
@@ -242,6 +252,15 @@ function NoticeRow({ notice }: { notice: Notice }) {
             {what} <Tag color="warning" style={{ marginInlineEnd: 0 }}>{t("notice.skipped", { count: skipped.length })}</Tag>
           </>
         )}
+        <span className={styles.modeHint}>{notice.data.message}</span>
+      </div>
+    );
+  }
+  if (notice.type === "memory.skipped") {
+    return (
+      <div className={styles.modeBadge}>
+        <Icon name="warn" size={13} />
+        {t("notice.memorySkipped")}
         <span className={styles.modeHint}>{notice.data.message}</span>
       </div>
     );
@@ -345,26 +364,27 @@ function TurnTimeline({
 
 function AssistantTurnBody({
   message,
-  blocks,
+  said,
   traceEnabled,
   fallback,
   onRetry,
 }: {
   message: Message;
-  blocks: string[];
+  said: Said[];
   traceEnabled: boolean;
   fallback?: RunState;
   onRetry?: () => void;
 }) {
   const traceQ = useRunTrace(message.run_id ?? undefined, traceEnabled);
   const state = (traceEnabled ? traceQ.data : undefined) ?? fallback;
-  if (!state || state.timeline.length === 0) return <AssistantText blocks={blocks} />;
+  const spoken = said.filter((one) => one.kind === "text");
+  if (!state || state.timeline.length === 0) return <SpokenText said={said} />;
   const settled: RunState = { ...state, pendingApprovals: [] };
   const hasText = state.timeline.some((t) => t.kind === "text");
   return (
     <>
       <TurnTimeline state={settled} streaming={false} />
-      {!hasText && <AssistantText blocks={blocks} />}
+      {!hasText && <SpokenText said={spoken} />}
       {state.status === "failed" && state.error && (
         <Alert
           type="error"
@@ -377,9 +397,15 @@ function AssistantTurnBody({
       {state.status === "cancelled" && (
         <Alert type="info" showIcon style={{ marginTop: "var(--s-3)" }} message={t("common.canceled")} />
       )}
-      {blocks.length === 0 && endedWithoutAnswer(state) && <NoAnswer onRetry={onRetry} />}
+      {spoken.length === 0 && endedWithoutAnswer(state) && <NoAnswer onRetry={onRetry} />}
+      <Unmet reason={state.unmet} />
     </>
   );
+}
+
+function Unmet({ reason }: { reason: string | undefined }) {
+  if (!reason) return null;
+  return <Alert type="warning" showIcon style={{ marginTop: "var(--s-3)" }} message={t("turn.unmet")} description={reason} />;
 }
 
 function NoAnswer({ onRetry }: { onRetry?: () => void }) {
@@ -401,6 +427,22 @@ function NoAnswer({ onRetry }: { onRetry?: () => void }) {
   );
 }
 
+function UserBubble({ text, refs, children }: { text: string; refs: ChatRef[]; children?: ReactNode }) {
+  return (
+    <div className={styles.userMsg}>
+      {refs.length > 0 && (
+        <div className={refStyles.sent}>
+          {refs.map((r) => (
+            <ReferenceChip key={`${r.system}|${r.item}|${r.quote ?? ""}`} value={r} />
+          ))}
+        </div>
+      )}
+      <div className={styles.bubble}>{text}</div>
+      {children}
+    </div>
+  );
+}
+
 function UserMessage({
   text,
   refs,
@@ -417,15 +459,7 @@ function UserMessage({
   if (custom !== undefined) return <div className={`${styles.msg} ${styles.msgUser}`}>{custom}</div>;
   return (
     <div className={`${styles.msg} ${styles.msgUser}`}>
-      <div className={styles.userMsg}>
-        {refs.length > 0 && (
-          <div className={refStyles.sent}>
-            {refs.map((r) => (
-              <ReferenceChip key={`${r.system}|${r.item}|${r.quote ?? ""}`} value={r} />
-            ))}
-          </div>
-        )}
-        <div className={styles.bubble}>{text}</div>
+      <UserBubble text={text} refs={refs}>
         <div className={styles.userActions}>
           <button
             type="button"
@@ -442,7 +476,7 @@ function UserMessage({
             </button>
           )}
         </div>
-      </div>
+      </UserBubble>
     </div>
   );
 }
@@ -548,7 +582,7 @@ export function MessageStream({
             </TurnHead>
             <AssistantTurnBody
               message={e.message}
-              blocks={e.blocks}
+              said={e.said}
               traceEnabled={e.traceEnabled}
               fallback={e.useLiveFallback ? live : undefined}
               onRetry={e.canRegenerate ? onRetry : undefined}
@@ -638,6 +672,7 @@ export function MessageStream({
           )}
 
           {endedWithoutAnswer(live) && <NoAnswer onRetry={onRetry} />}
+          <Unmet reason={live.unmet} />
 
           {live.status === "cancelled" && (
             <Alert type="info" showIcon style={{ marginTop: "var(--s-3)" }} message={t("common.canceled")} />

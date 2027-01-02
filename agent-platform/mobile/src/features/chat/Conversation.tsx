@@ -7,17 +7,18 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { qk } from "@atlas/chat-ui/src/api/keys";
-import { useCancelRun, useSendMessage } from "@atlas/chat-ui/src/api/runs";
+import { useCancelRun } from "@atlas/chat-ui/src/api/runs";
 import { flattenMessages, useMessages, useThread } from "@atlas/chat-ui/src/api/threads";
-import type { Thread } from "@atlas/chat-ui/src/api/types";
+import type { Message, Thread } from "@atlas/chat-ui/src/api/types";
+import { useInterjection } from "@atlas/chat-ui/src/chat/useInterjection";
+import { useSay } from "@atlas/chat-ui/src/chat/useSay";
 import { useSent } from "@atlas/chat-ui/src/chat/useSent";
 import { useThreadStream } from "@atlas/chat-ui/src/chat/useThreadStream";
 import { useViewing } from "@atlas/chat-ui/src/chat/useViewing";
 import { useAtlasHttp } from "@atlas/chat-ui/src/client";
-import { planConversation, textOf } from "@atlas/chat-ui/src/lib/conversation";
+import { interjectionsIn, planConversation, textOf } from "@atlas/chat-ui/src/lib/conversation";
 import type { ApprovalMode } from "@atlas/chat-ui/src/lib/events";
 import { compactNumber, durationMs } from "@atlas/chat-ui/src/lib/format";
-import { newIdempotencyKey } from "@atlas/chat-ui/src/lib/id";
 import { progressOf } from "@atlas/chat-ui/src/lib/progress";
 import { isStreamDone, type RunState, type SubagentRun, type ToolCall } from "@atlas/chat-ui/src/lib/run-reducer";
 import { t } from "@/i18n";
@@ -30,7 +31,9 @@ import { useAppActive } from "@/lib/useAppActive";
 import { C, F, MONO } from "@/theme";
 import { Composer, type Attachment } from "./Composer";
 import { ChatCtx, findSubagent, type ChatCtxValue } from "./context";
+import { subStatusOf } from "./cards";
 import { ModelPill, ModePill, MessageActions } from "./pickers";
+import { QueuedInputs } from "./QueuedInputs";
 import { StepSheet } from "./Steps";
 import { ProgressLine } from "./ThinkingBlock";
 import { AssistantTurnBody, TurnEnd, TurnTimeline } from "./Timeline";
@@ -55,22 +58,21 @@ export function Conversation({ threadId }: { threadId: string }) {
   });
   const messagesQ = useMessages(threadId);
   const messages = useMemo(() => flattenMessages(messagesQ.data?.pages), [messagesQ.data]);
-  const sendMessage = useSendMessage();
   const cancelRun = useCancelRun();
   const { state, reconnecting, streamError } = useThreadStream({ threadId });
   const activeRunId = state.activeRunId;
   const running = Boolean(activeRunId) && !isStreamDone(state.status);
-  const { queued, asked, sending, onSend, onAccepted, onFailed } = useSent(thread, threadId, messages, activeRunId);
+  const sent = useSent(thread, threadId, messages, activeRunId);
   useViewing(threadId, running, useAppActive());
   const live = activeRunId ? state : undefined;
   const liveRef = useRef(live);
   liveRef.current = live;
   const plan = planConversation(messages, live, activeRunId);
   const progress = live && progressOf(live);
-  const justAsked = asked && (
+  const justAsked = sent.asked && (
     <View style={s.userRow}>
       <Text selectable style={s.bubble}>
-        {textOf(asked.content)}
+        {textOf(sent.asked.content)}
       </Text>
     </View>
   );
@@ -100,6 +102,27 @@ export function Conversation({ threadId }: { threadId: string }) {
     wasRunning.current = running;
   }, [running, threadId, qc]);
 
+  const interjectable = Boolean(thread) && modelChoice?.switchable !== false;
+  const { say } = useSay({
+    threadId,
+    running,
+    interject: interjectable,
+    sent,
+    approvalMode: pickedMode ?? undefined,
+    model: pickedModel ?? undefined,
+  });
+  const [fill, setFill] = useState<{ text: string; seq: number; add?: boolean }>();
+  const putBack = useCallback((content: Message["content"]) => setFill({ text: textOf(content), seq: Date.now(), add: true }), []);
+  const interjection = useInterjection({
+    threadId,
+    enabled: interjectable,
+    running,
+    delivered: state.inputs,
+    cancel: () => (activeRunId ? cancelRun.mutateAsync(activeRunId) : Promise.resolve()),
+    send: say,
+    putBack,
+  });
+
   const handleSend = useCallback(
     async (text: string, files: Attachment[]) => {
       let paths: string[] = [];
@@ -109,29 +132,20 @@ export function Conversation({ threadId }: { threadId: string }) {
         toast(t("chat.uploadFailed", { message: (e as Error).message }));
         throw e;
       }
-      const content = [{ type: "text", text: withAttachments(text, paths) }];
-      onSend(content);
       try {
-        const accepted = await sendMessage.mutateAsync({
-          threadId,
-          content,
-          idempotencyKey: newIdempotencyKey(),
-          approvalMode: pickedMode ?? undefined,
-          model: pickedModel ?? undefined,
-        });
-        onAccepted(accepted);
+        await say([{ type: "text", text: withAttachments(text, paths) }]);
       } catch (e) {
-        onFailed();
         toast(t("chat.sendFailed", { message: (e as Error).message }));
         throw e;
       }
     },
-    [client, threadId, sendMessage, pickedMode, pickedModel, toast, onSend, onAccepted, onFailed],
+    [client, threadId, say, toast],
   );
   const lastQuestion = useMemo(() => {
+    const interjected = interjectionsIn(messages);
     for (let i = messages.length - 1; i >= 0; i--) {
       const m = messages[i]!;
-      if (m.role !== "user") continue;
+      if (m.role !== "user" || interjected.has(m.id)) continue;
       const text = m.content.filter((b) => b.type === "text" && typeof b.text === "string").map((b) => b.text as string).join("");
       if (text) return text;
     }
@@ -295,7 +309,7 @@ export function Conversation({ threadId }: { threadId: string }) {
                   <Who name={agentName} avatarKey={thread?.agent_avatar_key} />
                   <AssistantTurnBody
                     message={e.message}
-                    blocks={e.blocks}
+                    said={e.said}
                     traceEnabled={e.traceEnabled}
                     fallback={e.useLiveFallback ? live : undefined}
                   />
@@ -308,7 +322,7 @@ export function Conversation({ threadId }: { threadId: string }) {
                 </View>
               ),
             )}
-            {!queued && justAsked}
+            {!sent.queued && justAsked}
             {plan.showLive && live && (
               <View style={s.ai}>
                 <Who name={agentName} avatarKey={thread?.agent_avatar_key} extra={reconnecting ? <Tag tone="warning">{t("chat.reconnecting")}</Tag> : undefined} />
@@ -327,11 +341,11 @@ export function Conversation({ threadId }: { threadId: string }) {
                 <TurnEnd state={live} />
               </View>
             )}
-            {queued && justAsked}
-            {queued && (
+            {sent.queued && justAsked}
+            {sent.queued && (
               <View style={s.ai}>
                 <Who name={agentName} avatarKey={thread?.agent_avatar_key} />
-                <ProgressLine progress={queued} />
+                <ProgressLine progress={sent.queued} />
               </View>
             )}
             {streamError && (
@@ -351,35 +365,40 @@ export function Conversation({ threadId }: { threadId: string }) {
                 </Text>
               </View>
             ) : (
-              <Composer
-                placeholder={t("chat.replyTo", { name: agentName })}
-                running={running}
-                echoed={sending}
-                onSend={handleSend}
-                onCancel={() => activeRunId && cancelRun.mutate(activeRunId)}
-                note={device ? t("chat.runningOn", { name: device.name }) : undefined}
-                toolbar={
-                  <>
-                    {approval && (
-                      <ModePill
-                        value={pickedMode ?? (approval.mode as ApprovalMode)}
-                        allowed={approval.allowed_modes as ApprovalMode[]}
-                        onChange={setPickedMode}
-                        disabled={running}
-                      />
-                    )}
-                    {modelChoice && !isCli && thread && (
-                      <ModelPill
-                        agentId={thread.agent_id}
-                        value={pickedModel ?? modelChoice.model}
-                        defaultModel={modelChoice.default_model}
-                        onChange={setPickedModel}
-                        disabled={running}
-                      />
-                    )}
-                  </>
-                }
-              />
+              <>
+                <QueuedInputs interjection={interjection} needsDecision={state.pendingApprovals.length > 0} />
+                <Composer
+                  placeholder={running && interjectable ? t("input.placeholder") : t("chat.replyTo", { name: agentName })}
+                  running={running}
+                  interject={interjectable}
+                  fill={fill}
+                  echoed={sent.sending}
+                  onSend={handleSend}
+                  onCancel={() => activeRunId && cancelRun.mutate(activeRunId)}
+                  note={device ? t("chat.runningOn", { name: device.name }) : undefined}
+                  toolbar={
+                    <>
+                      {approval && (
+                        <ModePill
+                          value={pickedMode ?? (approval.mode as ApprovalMode)}
+                          allowed={approval.allowed_modes as ApprovalMode[]}
+                          onChange={setPickedMode}
+                          disabled={running}
+                        />
+                      )}
+                      {modelChoice && !isCli && thread && (
+                        <ModelPill
+                          agentId={thread.agent_id}
+                          value={pickedModel ?? modelChoice.model}
+                          defaultModel={modelChoice.default_model}
+                          onChange={setPickedModel}
+                          disabled={running}
+                        />
+                      )}
+                    </>
+                  }
+                />
+              </>
             )}
           </View>
         </KeyboardAvoidingView>
@@ -586,7 +605,7 @@ function SubRunPage({
   const insets = useSafeAreaInsets();
   const run = findSubagent(root, runId) ?? fallbackRun;
   const sub = subId ? root.subRuns[subId] : undefined;
-  const statusText = run.status === "running" ? t("subAgent.running") : run.status === "ok" ? t("subAgent.doneIn", { duration: durationMs(run.durationMs) }) : t("common.failed");
+  const statusText = run.status === "ok" ? t("subAgent.doneIn", { duration: durationMs(run.durationMs) }) : subStatusOf(run).label;
   return (
     <Modal visible animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
       <SafeAreaView style={{ flex: 1, backgroundColor: C.surface }} edges={["top"]}>

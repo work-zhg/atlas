@@ -143,7 +143,7 @@ function takeoverResultText(r: TakeoverResult): string {
   return t("takeover.resultExpired");
 }
 
-export function ApprovalCard({ approval, waiting }: { approval: PendingApproval; waiting: boolean }) {
+export function ApprovalCard({ approval, waiting, behind }: { approval: PendingApproval; waiting: boolean; behind: boolean }) {
   const vocab = useToolSteps();
   const decide = useDecideApproval();
   const [decided, setDecided] = useState<{ decision: "approved" | "rejected"; mode?: ExecutionMode } | null>(null);
@@ -177,7 +177,9 @@ export function ApprovalCard({ approval, waiting }: { approval: PendingApproval;
   };
 
   let status: { tone: Tone; label: string };
-  if (decided?.decision === "approved") {
+  if (decided?.decision === "approved" && behind) {
+    status = { tone: "primary", label: t("approval.approvedBehind") };
+  } else if (decided?.decision === "approved") {
     status = { tone: "success", label: decided.mode ? t("approval.approvedMode", { mode: APPROVAL_MODE_LABEL[decided.mode] }) : t("approval.approved") };
   } else if (decided) status = { tone: "danger", label: isPlan ? t("approval.sentBack") : t("common.rejected") };
   else if (canDecide) status = { tone: "warning", label: t("approval.waitingForYou") };
@@ -529,10 +531,16 @@ const SUB_STATUS: Record<SubagentRun["status"], { tone: Tone; label: string }> =
   error: { tone: "danger", label: t("common.failed") },
 };
 
+export function subStatusOf(run: SubagentRun): { tone: Tone; label: string } {
+  if (run.status === "error" && run.outcome === "not_run") return { tone: "default", label: t("step.notRun") };
+  if (run.status === "error" && run.outcome === "unknown") return { tone: "warning", label: t("step.unknown") };
+  return SUB_STATUS[run.status];
+}
+
 export function SubAgentCard({ run, sub, subId, root }: { run: SubagentRun; sub?: RunState; subId?: string; root: RunState }) {
   const { openSubRun } = useChat();
   const [briefOpen, setBriefOpen] = useState(false);
-  const status = SUB_STATUS[run.status];
+  const status = subStatusOf(run);
   const steps = sub ? sub.toolCalls.length : 0;
   const hasProcess = (sub?.timeline.length ?? 0) > 0;
   const spoke = sub?.timeline.some((t) => t.kind === "text") ?? false;
@@ -683,6 +691,8 @@ export function NoticeRow({ notice }: { notice: Notice }) {
         </Line>
       );
     }
+    case "memory.skipped":
+      return <Line icon="warn" tone="warn">{t("notice.memorySkipped", { message: notice.data.message })}</Line>;
     case "mcp.tool_skipped":
       return <Line icon="plug" tone="warn">{t("notice.mcpServer", { server: notice.data.server, message: notice.data.message })}</Line>;
     case "mcp.tool_drift":

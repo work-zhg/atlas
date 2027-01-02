@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { qk } from "../api/keys";
 import { useAtlasClient } from "../client";
+import { EventType, type AnyTraceEvent } from "../lib/events";
 import { applyEvent, initialRunState, resumeCursor, type RunState } from "../lib/run-reducer";
 import { streamThreadEvents } from "../lib/sse";
 
@@ -18,6 +19,18 @@ export interface UseThreadStreamResult {
   reconnecting: boolean;
   streamError: Error | null;
   reset: () => void;
+}
+
+function staleAfter(event: AnyTraceEvent, threadId: string): readonly (readonly string[])[] {
+  if (event.depth > 0) return [];
+  switch (event.type) {
+    case EventType.InputTaken:
+      return [qk.threads.inputs(threadId), qk.threads.messages(threadId)];
+    case EventType.TitleGenerated:
+      return [qk.threads.all];
+    default:
+      return [];
+  }
 }
 
 export function useThreadStream({
@@ -67,6 +80,7 @@ export function useThreadStream({
         lastSeqRef.current = next.lastSeq;
         stateRef.current = next;
         setState(next);
+        for (const key of staleAfter(event, threadId)) void qc.invalidateQueries({ queryKey: key });
       },
       onError: (err) => {
         setReconnecting(false);

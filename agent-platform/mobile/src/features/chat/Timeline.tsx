@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { useRunTrace } from "@atlas/chat-ui/src/api/runs";
 import type { Message } from "@atlas/chat-ui/src/api/types";
 import { chartLabel, chartTitle } from "@atlas/chat-ui/src/lib/chart";
-import { timelineEntries } from "@atlas/chat-ui/src/lib/conversation";
+import { isBehind, textOf, timelineEntries, type Said } from "@atlas/chat-ui/src/lib/conversation";
 import type { ChartSnapshot } from "@atlas/chat-ui/src/lib/events";
 import type { RunState, TimelineItem } from "@atlas/chat-ui/src/lib/run-reducer";
 import { t } from "@/i18n";
@@ -23,17 +23,25 @@ import {
 import { Steps } from "./Steps";
 import { ThinkingBlock } from "./ThinkingBlock";
 
-export function AssistantText({ blocks }: { blocks: string[] }) {
-  if (blocks.length === 0) return null;
+function SpokenText({ said }: { said: Said[] }) {
+  return said.map((one, i) =>
+    one.kind === "input" ? (
+      <Interjected key={one.message.id} content={one.message.content} />
+    ) : (
+      <Markdown key={i} aside={i < said.length - 1}>
+        {one.text}
+      </Markdown>
+    ),
+  );
+}
+
+function Interjected({ content }: { content: Message["content"] }) {
   return (
-    <>
-      {blocks.slice(0, -1).map((t, i) => (
-        <Markdown key={i} aside>
-          {t}
-        </Markdown>
-      ))}
-      <Markdown>{blocks[blocks.length - 1] ?? ""}</Markdown>
-    </>
+    <View style={s.userRow}>
+      <Text selectable style={s.bubble}>
+        {textOf(content)}
+      </Text>
+    </View>
   );
 }
 
@@ -54,6 +62,10 @@ function LiveItem({
     case "text": {
       const text = live.blocks[item.block] ?? "";
       return text ? <Markdown aside={!isLast}>{text}</Markdown> : null;
+    }
+    case "input": {
+      const taken = live.inputs[item.id];
+      return taken ? <Interjected content={taken.content as unknown as Message["content"]} /> : null;
     }
     case "thinking": {
       const block = live.thinking[item.block];
@@ -77,7 +89,7 @@ function LiveItem({
       return approval.kind === "question" ? (
         <QuestionCard approval={approval} waiting={waiting} answered={live.answers[approval.approvalId]} />
       ) : (
-        <ApprovalCard approval={approval} waiting={waiting} />
+        <ApprovalCard approval={approval} waiting={waiting} behind={isBehind(approval, live, root)} />
       );
     }
     case "todos":
@@ -132,35 +144,55 @@ export function TurnEnd({ state }: { state: RunState }) {
     );
   }
   if (state.status === "cancelled") return <Text style={s.note}>{t("common.canceled")}</Text>;
+  if (state.unmet) {
+    return (
+      <View style={[s.err, { backgroundColor: C.warningWeak }]}>
+        <Icon name="alert" size={18} color={C.warningInk} />
+        <Text style={[s.errText, { color: C.warningInk }]}>{t("chat.unmet", { reason: state.unmet })}</Text>
+      </View>
+    );
+  }
   return null;
 }
 
 export function AssistantTurnBody({
   message,
-  blocks,
+  said,
   traceEnabled,
   fallback,
 }: {
   message: Message;
-  blocks: string[];
+  said: Said[];
   traceEnabled: boolean;
   fallback?: RunState;
 }) {
   const traceQ = useRunTrace(message.run_id ?? undefined, traceEnabled);
   const state = (traceEnabled ? traceQ.data : undefined) ?? fallback;
-  if (!state || state.timeline.length === 0) return <AssistantText blocks={blocks} />;
+  if (!state || state.timeline.length === 0) return <SpokenText said={said} />;
   const settled: RunState = { ...state, pendingApprovals: [] };
   const hasText = state.timeline.some((t) => t.kind === "text");
   return (
     <>
       <TurnTimeline state={settled} streaming={false} />
-      {!hasText && <AssistantText blocks={blocks} />}
+      {!hasText && <SpokenText said={said.filter((one) => one.kind === "text")} />}
       <TurnEnd state={state} />
     </>
   );
 }
 
 const s = StyleSheet.create({
+  userRow: { alignItems: "flex-end", marginTop: 4, marginBottom: 14 },
+  bubble: {
+    backgroundColor: C.bubble,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 20,
+    borderBottomRightRadius: 6,
+    maxWidth: "86%",
+    fontSize: F.body,
+    lineHeight: 23,
+    color: C.ink,
+  },
   err: { flexDirection: "row", gap: 10, alignItems: "flex-start", backgroundColor: C.dangerWeak, borderRadius: 14, padding: 12, marginBottom: 12 },
   errText: { flex: 1, color: C.dangerInk, fontSize: F.md, lineHeight: 21 },
   note: { fontSize: F.sm, color: C.ink3, marginBottom: 12 },

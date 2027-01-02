@@ -446,6 +446,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
   const detailQ = useAgent(agentId);
   const detail = detailQ.data;
   const modelsQ = useModels({ agentId });
+  const specLimits = useSpecLimits().data;
   const toolsQ = useTools({ agentId, authSubject: detail?.auth_subject ?? "user" });
   const skillCatalogQ = useSkillCatalog();
   const mcpServersQ = useMcpServers();
@@ -478,6 +479,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
     tools: false,
     collab: false,
     questions: false,
+    completion: false,
     bots: false,
     advanced: false,
   });
@@ -1194,6 +1196,27 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                 onChange={(suggested_questions) => patch({ suggested_questions })}
               />
             </Group>
+
+            {!cli && (
+              <Group
+                title={t("studio.completion")}
+                summary={spec.completion.trim() ? t("studio.completionOn") : t("studio.completionOff")}
+                open={open.completion!}
+                onToggle={() => toggle("completion")}
+              >
+                <p className={styles.hint}>{t("studio.completionHint")}</p>
+                <Input.TextArea
+                  aria-label={t("studio.completion")}
+                  autoSize={{ minRows: 3, maxRows: 10 }}
+                  disabled={readOnly}
+                  value={spec.completion}
+                  maxLength={specLimits?.completion_chars}
+                  showCount={specLimits != null}
+                  placeholder={t("studio.completionExample")}
+                  onChange={(e) => patch({ completion: e.target.value })}
+                />
+              </Group>
+            )}
 
             {botsQ.data?.enabled && (
               <Group

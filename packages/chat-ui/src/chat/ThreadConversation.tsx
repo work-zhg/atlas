@@ -9,13 +9,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { t } from "../i18n";
 import { qk } from "../api/keys";
 import { resolveModel, selectableModels, useAgentModels } from "../api/models";
-import { useCancelRun, useSendMessage, type SubmitRun } from "../api/runs";
+import { useCancelRun, type SubmitRun } from "../api/runs";
 import { flattenMessages, useMessages, useThread } from "../api/threads";
 import type { Message } from "../api/types";
 import { avatarBackground, avatarLetter } from "../lib/avatar";
 import type { ApprovalMode } from "../lib/events";
-import { newIdempotencyKey } from "../lib/id";
-import { refsOf, textOf } from "../lib/conversation";
+import { interjectionsIn, refsOf, textOf } from "../lib/conversation";
 import { isStreamDone, type RunState } from "../lib/run-reducer";
 import { ChangeCard, HiddenCard } from "../references/ChangeCard";
 import { ChatContext } from "../references/chat";
@@ -28,8 +27,11 @@ import { Composer, type ComposerFill } from "./Composer";
 import { MessageStream, type AttachedCard } from "./MessageStream";
 import { ModelPicker } from "./ModelPicker";
 import { ModePicker } from "./ModePicker";
+import { QueuedInputs } from "./QueuedInputs";
 import { ConversationReadOnly } from "./readOnly";
 import { TaskDraftCard, type RenderTaskDraft } from "./taskDraft";
+import { useInterjection } from "./useInterjection";
+import { useSay } from "./useSay";
 import { useSent } from "./useSent";
 import { useThreadStream } from "./useThreadStream";
 
@@ -105,13 +107,12 @@ export function ThreadConversation({
   const threadQ = useThread(threadId);
   const messagesQ = useMessages(threadId);
   const messages = useMemo(() => flattenMessages(messagesQ.data?.pages), [messagesQ.data]);
-  const sendMessage = useSendMessage(submitRun);
   const cancelRun = useCancelRun();
 
   const { state, reconnecting, streamError } = useThreadStream({ threadId });
   const activeRunId = state.activeRunId;
   const running = Boolean(activeRunId) && !isStreamDone(state.status);
-  const { queued, asked, sending, onSend, onAccepted, onFailed } = useSent(threadQ.data, threadId, messages, activeRunId);
+  const sent = useSent(threadQ.data, threadId, messages, activeRunId);
 
   useEffect(() => {
     onStreamState?.({ running, filesWritten: state.files.length, state });
@@ -147,6 +148,17 @@ export function ThreadConversation({
         ? { label: t("chat.waitingSubAgents"), color: "processing" }
         : { label: t("common.running"), color: "success" };
 
+  const interjectable = Boolean(threadQ.data) && !submitRun && !readOnly && threadQ.data?.model_choice?.switchable !== false;
+  const { say, error: sendError } = useSay({
+    threadId,
+    running,
+    interject: interjectable,
+    sent,
+    submitRun,
+    approvalMode: pickedMode ?? undefined,
+    model: sendModel ?? undefined,
+  });
+
   const [uploadError, setUploadError] = useState<ReactNode>(null);
   const handleSend = useCallback(
     async (text: string, files: File[] = [], refs: ChatRef[] = []) => {
@@ -159,30 +171,16 @@ export function ThreadConversation({
         setUploadError(errorText(e));
         throw e;
       }
-      const content = [{ type: "text", text: withAttachments(text, paths) }];
-      onSend([...content, ...refs.map((ref) => ({ type: "reference", ...ref }))]);
-      try {
-        const accepted = await sendMessage.mutateAsync({
-          threadId,
-          content,
-          references: refs,
-          idempotencyKey: newIdempotencyKey(),
-          approvalMode: pickedMode ?? undefined,
-          model: sendModel ?? undefined,
-        });
-        onAccepted(accepted);
-      } catch (e) {
-        onFailed();
-        throw e;
-      }
+      await say([{ type: "text", text: withAttachments(text, paths) }], refs);
     },
-    [threadId, sendMessage, pickedMode, sendModel, uploadFile, beforeSend, onSend, onAccepted, onFailed],
+    [uploadFile, beforeSend, say],
   );
 
   const lastQuestion = useMemo(() => {
+    const interjected = interjectionsIn(messages);
     for (let i = messages.length - 1; i >= 0; i--) {
       const m = messages[i]!;
-      if (m.role !== "user") continue;
+      if (m.role !== "user" || interjected.has(m.id)) continue;
       const text = textOf(m.content);
       if (text) return { text, refs: refsOf(m.content) };
     }
@@ -203,6 +201,23 @@ export function ThreadConversation({
         references.replace(refs);
       }
     : undefined;
+  const addReference = references.add;
+  const putBack = useCallback(
+    (content: Message["content"]) => {
+      setFill({ text: textOf(content), seq: Date.now(), add: true });
+      refsOf(content).forEach(addReference);
+    },
+    [addReference],
+  );
+  const interjection = useInterjection({
+    threadId,
+    enabled: interjectable,
+    running,
+    delivered: state.inputs,
+    cancel: () => (activeRunId ? cancelRun.mutateAsync(activeRunId) : Promise.resolve()),
+    send: (content) => say(content.filter((b) => b.type !== "reference"), refsOf(content)),
+    putBack,
+  });
   const onRetry = !running && !readOnly ? () => void handleSend(RETRY_TEXT).catch(() => undefined) : undefined;
 
   const modeSelector = approval && !hideModePicker && (
@@ -333,8 +348,8 @@ export function ThreadConversation({
         failureHint={failureHint}
         renderUserMessage={renderUserMessage}
         slowStart={agent?.model_choice?.switchable === false}
-        queued={queued}
-        asked={asked}
+        queued={sent.queued}
+        asked={sent.asked}
         attached={attached}
       />
 
@@ -348,9 +363,9 @@ export function ThreadConversation({
         </div>
       )}
 
-      {sendMessage.isError && (
+      {sendError && (
         <div style={{ maxWidth: 820, margin: "0 auto var(--s-3)", padding: "0 var(--s-6)", width: "100%" }}>
-          <Alert type="error" showIcon message={t("chat.sendFailed")} description={errorText(sendMessage.error)} closable />
+          <Alert type="error" showIcon message={t("chat.sendFailed")} description={errorText(sendError)} closable />
         </div>
       )}
 
@@ -363,11 +378,13 @@ export function ThreadConversation({
       ) : (
         <Composer
           running={running}
-          sending={sending}
+          interject={interjectable}
+          above={<QueuedInputs interjection={interjection} needsDecision={state.pendingApprovals.length > 0} />}
+          sending={sent.sending}
           onSend={handleSend}
           onCancel={() => activeRunId && cancelRun.mutate(activeRunId)}
           toolbar={toolbar}
-          placeholder={placeholder}
+          placeholder={running && interjectable ? t("input.placeholder") : placeholder}
           acceptFiles={Boolean(uploadFile)}
           draftKey={threadId}
           foot={hideHeader ? undefined : t("chat.disclaimer")}

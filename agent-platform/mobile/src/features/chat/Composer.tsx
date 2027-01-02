@@ -16,6 +16,7 @@ export interface Attachment {
 export function Composer({
   placeholder,
   running,
+  interject = false,
   echoed = false,
   onSend,
   onCancel,
@@ -25,9 +26,10 @@ export function Composer({
   disabled,
   fill,
 }: {
-  fill?: { text: string; seq: number };
+  fill?: { text: string; seq: number; add?: boolean };
   placeholder: string;
   running: boolean;
+  interject?: boolean;
   echoed?: boolean;
   onSend: (text: string, files: Attachment[]) => Promise<void>;
   onCancel?: () => void;
@@ -43,7 +45,7 @@ export function Composer({
   const [picking, setPicking] = useState(false);
   const canSend = !disabled && !sending && (text.trim().length > 0 || files.length > 0);
   useEffect(() => {
-    if (fill) setText(fill.text);
+    if (fill) setText((now) => (fill.add && now.trim() ? `${now.trim()}\n${fill.text}` : fill.text));
   }, [fill]);
 
   const send = async () => {
@@ -114,11 +116,12 @@ export function Composer({
             <Icon name="plus" size={18} />
           </Pressable>
           <View style={s.tools}>{toolbar}</View>
-          {running ? (
+          {running && (
             <Pressable style={[s.send, { backgroundColor: C.ink }]} onPress={onCancel} accessibilityLabel={t("common.stop")}>
               <Icon name="stop" size={13} color="#fff" strokeWidth={3} />
             </Pressable>
-          ) : (
+          )}
+          {(!running || (interject && canSend)) && (
             <Pressable style={[s.send, !canSend && { backgroundColor: "#c7cbd6" }]} onPress={() => void send()} disabled={!canSend} accessibilityLabel={t("common.send")}>
               <Icon name="up" size={18} color="#fff" strokeWidth={2.4} />
             </Pressable>

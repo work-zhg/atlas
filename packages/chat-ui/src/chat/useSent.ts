@@ -22,7 +22,7 @@ export interface SentState {
   sending: boolean;
   onSend: (content: Message["content"]) => void;
   onAccepted: (accepted: RunAccepted) => void;
-  onFailed: () => void;
+  forget: () => void;
 }
 
 function isOver(sent: Sent, lastRun: Thread["last_run"] | undefined): boolean {
@@ -72,7 +72,7 @@ export function useSent(thread: Thread | undefined, threadId: string, messages: 
     [threadId, newest],
   );
   const onAccepted = useCallback((accepted: RunAccepted) => setKept((now) => now && { ...now, runId: accepted.run_id }), []);
-  const onFailed = useCallback(() => setKept(undefined), []);
+  const forget = useCallback(() => setKept(undefined), []);
 
   const last = [...messages].reverse().find((m) => m.role === "user");
   return {
@@ -81,6 +81,6 @@ export function useSent(thread: Thread | undefined, threadId: string, messages: 
     sending: Boolean(sent) && !sent?.runId,
     onSend,
     onAccepted,
-    onFailed,
+    forget,
   };
 }

@@ -51,16 +51,22 @@ export function toolLabel(name: string, vocab: StepVocab): string {
   return knownOf(name, vocab)?.label ?? name;
 }
 
+export function isFailed(call: ToolCall): boolean {
+  return call.status === "error" && call.outcome !== "not_run" && call.outcome !== "unknown";
+}
+
 export function stepsTitle(calls: ToolCall[], vocab: StepVocab, live = true): string {
   const running = live ? [...calls].reverse().find((c) => c.status === "running") : undefined;
   if (running) {
     const v = stepView(running, vocab);
     return t("step.doing", { label: v.label, target: v.target ? ` ${v.target}` : "" });
   }
-  const failed = calls.filter((c) => c.status === "error").length;
-  return failed
-    ? t("step.doneWithFailures", { count: calls.length, failed })
-    : t("step.done", { count: calls.length });
+  const failed = calls.filter(isFailed).length;
+  const unknown = calls.filter((c) => c.outcome === "unknown").length;
+  const count = calls.filter((c) => c.outcome !== "not_run").length;
+  if (failed) return t("step.doneWithFailures", { count, failed });
+  if (unknown) return t("step.doneWithUnknown", { count, unknown });
+  return count ? t("step.done", { count }) : t("step.allNotRun", { count: calls.length });
 }
 
 export function stepDuration(ms: number | undefined): string {

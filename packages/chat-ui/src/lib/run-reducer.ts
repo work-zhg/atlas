@@ -11,6 +11,12 @@ import {
   type McpToolDriftData,
   type McpToolSkippedData,
   type KnowledgeSkippedData,
+  type MemorySkippedData,
+  type CallOutcome,
+  type InputTakenData,
+  type MessageRetractedData,
+  type RunFinishedData,
+  type TakenInput,
   type StageCompletedData,
   type StageStartedData,
   type SkillLoadedData,
@@ -51,6 +57,7 @@ export interface ToolCall {
   argsPreview?: string;
   args?: unknown;
   status: "running" | "ok" | "error";
+  outcome?: CallOutcome;
   durationMs?: number;
   resultPreview?: string;
   result?: unknown;
@@ -85,6 +92,7 @@ export interface SubagentRun {
   title?: string;
   task: string;
   status: "running" | "ok" | "error";
+  outcome?: CallOutcome;
   result?: string;
   durationMs?: number;
 }
@@ -111,6 +119,7 @@ export interface ThinkingBlock {
 
 export type TimelineItem =
   | { kind: "text"; block: number }
+  | { kind: "input"; id: string }
   | { kind: "thinking"; block: number }
   | { kind: "tool"; callId: string }
   | { kind: "subagent"; runId: string }
@@ -132,7 +141,8 @@ export type Notice =
   | { seq: number; type: "skill.skipped"; data: SkillSkippedData }
   | { seq: number; type: "mcp.tool_drift"; data: McpToolDriftData }
   | { seq: number; type: "mcp.tool_skipped"; data: McpToolSkippedData }
-  | { seq: number; type: "knowledge.skipped"; data: KnowledgeSkippedData };
+  | { seq: number; type: "knowledge.skipped"; data: KnowledgeSkippedData }
+  | { seq: number; type: "memory.skipped"; data: MemorySkippedData };
 
 export interface CompactionMark {
   seq: number;
@@ -179,6 +189,9 @@ export interface RunState {
   waitingSinceMs?: number;
   stages: Stage[];
   generatedTitle?: string;
+  inputs: Record<string, TakenInput>;
+  retrying?: string;
+  unmet?: string;
   content?: ContentBlock[];
 }
 
@@ -207,6 +220,7 @@ export const initialRunState: RunState = {
   thinking: [],
   thinkingOffset: 0,
   stages: [],
+  inputs: {},
 };
 
 function sameItem(a: TimelineItem, b: TimelineItem): boolean {
@@ -217,6 +231,8 @@ function sameItem(a: TimelineItem, b: TimelineItem): boolean {
       return a.block === (b as typeof a).block;
     case "tool":
       return a.callId === (b as typeof a).callId;
+    case "input":
+      return a.id === (b as typeof a).id;
     case "subagent":
       return a.runId === (b as typeof a).runId;
     case "approval":
@@ -257,7 +273,7 @@ function sealThinking(blocks: ThinkingBlock[], atMs: number): ThinkingBlock[] {
 }
 
 function settled(base: RunState, event: AnyTraceEvent): RunState {
-  return { ...base, thinking: sealThinking(base.thinking, tsOf(event)), waitingSinceMs: undefined };
+  return { ...base, thinking: sealThinking(base.thinking, tsOf(event)), waitingSinceMs: undefined, retrying: undefined };
 }
 
 function preparing(event: AnyTraceEvent): Stage {
@@ -289,6 +305,49 @@ function withoutLastThinking(base: RunState, n: number): RunState {
     thinking: base.thinking.slice(0, keep),
     timeline: base.timeline.filter((t) => t.kind !== "thinking" || t.block < keep),
   };
+}
+
+function retracted(base: RunState, back: MessageRetractedData, event: AnyTraceEvent): RunState {
+  const block = base.blockOffset + back.block;
+  const thought = base.thinkingOffset + back.thinking_from;
+  const blocks = base.blocks.slice(0, block);
+  return {
+    ...base,
+    blocks,
+    text: blocks.join(""),
+    thinking: base.thinking.slice(0, thought),
+    timeline: base.timeline.filter(
+      (one) => !(one.kind === "text" && one.block >= block) && !(one.kind === "thinking" && one.block >= thought),
+    ),
+    waitingSinceMs: tsOf(event),
+    retrying: back.reason,
+  };
+}
+
+function withoutCalls(base: RunState, ids: string[]): RunState {
+  if (ids.length === 0) return base;
+  const gone = new Set(ids);
+  return {
+    ...base,
+    toolCalls: base.toolCalls.filter((c) => !gone.has(c.callId)),
+    subagents: base.subagents.filter((s) => !gone.has(s.runId)),
+    timeline: base.timeline.filter(
+      (one) => !(one.kind === "tool" && gone.has(one.callId)) && !(one.kind === "subagent" && gone.has(one.runId)),
+    ),
+  };
+}
+
+function withInputs(base: RunState, taken: TakenInput[], event: AnyTraceEvent): RunState {
+  return {
+    ...settled(base, event),
+    inputs: { ...base.inputs, ...Object.fromEntries(taken.map((one) => [one.id, one])) },
+    timeline: taken.reduce((now, one) => appendOnce(now, { kind: "input", id: one.id }), base.timeline),
+    waitingSinceMs: tsOf(event),
+  };
+}
+
+function stillUndecided(list: PendingApproval[], runId: string, undecided: string[] | undefined): PendingApproval[] {
+  return undecided ? list.filter((a) => a.runId !== runId || undecided.includes(a.approvalId)) : list;
 }
 
 function awaitModel(base: RunState, event: AnyTraceEvent): RunState {
@@ -378,6 +437,11 @@ function applySubEvent(base: RunState, event: AnyTraceEvent): RunState {
   const next = { ...base, subRuns: { ...base.subRuns, [event.run_id]: sub } };
 
   switch (event.type) {
+    case EventType.RunStarted: {
+      const { undecided } = event.data as unknown as RunStartedData;
+      return { ...next, pendingApprovals: stillUndecided(base.pendingApprovals, event.run_id, undecided) };
+    }
+
     case EventType.ApprovalRequired: {
       const id = (event.data as ApprovalRequiredData).approval_id;
       const approval = sub.approvals.find((a) => a.approvalId === id);
@@ -470,6 +534,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
           ...base,
           status: "running",
           meta: d as unknown as RunStartedData,
+          pendingApprovals: stillUndecided(base.pendingApprovals, event.run_id, (d as unknown as RunStartedData).undecided),
           blockOffset: base.blocks.length,
           thinkingOffset: base.thinking.length,
           waitingSinceMs: tsOf(event),
@@ -504,6 +569,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
         ...base,
         thinking,
         waitingSinceMs: undefined,
+        retrying: undefined,
         timeline: appendOnce(base.timeline, { kind: "thinking", block: at }),
       };
     }
@@ -527,6 +593,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
         ...base,
         thinking,
         waitingSinceMs: undefined,
+        retrying: undefined,
         timeline: appendOnce(base.timeline, { kind: "thinking", block: at }),
       };
     }
@@ -559,6 +626,12 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
       });
       return { ...base, content, text: blocks.join(""), blocks, timeline };
     }
+
+    case EventType.MessageRetracted:
+      return retracted(base, d as unknown as MessageRetractedData, event);
+
+    case EventType.InputTaken:
+      return withInputs(base, (d as unknown as InputTakenData).inputs ?? [], event);
 
     case EventType.TodosUpdated:
       return {
@@ -603,6 +676,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
           ...base,
           toolCalls: upsertTool(base.toolCalls, t.call_id, {
             status: "ok",
+            outcome: t.outcome,
             durationMs: t.duration_ms,
             resultPreview: t.result_preview,
             result: t.result,
@@ -620,6 +694,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
           ...base,
           toolCalls: upsertTool(base.toolCalls, t.call_id, {
             status: "error",
+            outcome: t.outcome,
             durationMs: t.duration_ms,
             error: t.error,
             resultPreview: t.result_preview,
@@ -658,6 +733,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
         ...base,
         subagents: upsertSubagent(base.subagents, runId, {
           status: stillWaiting ? "running" : failed ? "error" : "ok",
+          outcome: d.outcome as CallOutcome | undefined,
           result: typeof d.result === "string" && d.result ? d.result : undefined,
           durationMs: typeof d.duration_ms === "number" ? d.duration_ms : undefined,
         }),
@@ -723,6 +799,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
     case EventType.McpToolDrift:
     case EventType.McpToolSkipped:
     case EventType.KnowledgeSkipped:
+    case EventType.MemorySkipped:
       return withNotice(base, event);
 
     case EventType.ContextCompacted: {
@@ -798,6 +875,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
       return {
         ...ended(base, event),
         status: "succeeded",
+        unmet: (d as unknown as RunFinishedData).unmet,
         pendingApprovals: withoutApprovalsOf(base.pendingApprovals, event.run_id),
         subagents: settleSubagents(base.subagents, "ok"),
       };
@@ -837,7 +915,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
     case EventType.RunResumed: {
       if (event.run_id !== base.activeRunId) return base;
       const resumed = d as unknown as RunResumedData;
-      const next = withoutLastThinking(base, resumed.discard_thinking ?? 0);
+      const next = withoutCalls(withoutLastThinking(base, resumed.discard_thinking ?? 0), resumed.discard_calls ?? []);
       let discard = resumed.discard_chars ?? 0;
       if (discard <= 0) return next;
       const blocks = [...next.blocks];

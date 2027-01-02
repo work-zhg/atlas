@@ -16,6 +16,7 @@ export type {
   ModelInfo,
   ModelSpecIn,
   PendingApprovalList,
+  PendingInputOut as PendingInput,
   PreviewSessionOut,
   RunAccepted,
   RunOut as Run,

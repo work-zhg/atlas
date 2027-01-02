@@ -3,7 +3,7 @@ import type { ChatRef } from "@atlas/web-core";
 import { t } from "../i18n";
 import type { Message } from "../api/types";
 import { cardOf, type ToolCard } from "./cards";
-import { isStreamDone, orphanSubRuns, type RunState, type SubagentRun, type TimelineItem, type ToolCall } from "./run-reducer";
+import { isStreamDone, orphanSubRuns, type PendingApproval, type RunState, type SubagentRun, type TimelineItem, type ToolCall } from "./run-reducer";
 
 export function blocksOf(content: Message["content"]): string[] {
   return content
@@ -20,12 +20,19 @@ export function refsOf(content: Message["content"]): ChatRef[] {
   return content.filter((b) => b.type === "reference").map(({ type: _, ...ref }) => ref as unknown as ChatRef);
 }
 
+export function withText(content: Message["content"], text: string): Message["content"] {
+  return [{ type: "text", text }, ...content.filter((b) => b.type !== "text")];
+}
+
+export type Said = { kind: "text"; text: string } | { kind: "input"; message: Message };
+
 export type ConversationEntry =
   | { kind: "user"; message: Message; text: string; refs: ChatRef[] }
   | {
       kind: "assistant";
       message: Message;
       blocks: string[];
+      said: Said[];
       feedbackMessageId: string;
       traceEnabled: boolean;
       useLiveFallback: boolean;
@@ -36,6 +43,18 @@ export interface ConversationPlan {
   entries: ConversationEntry[];
   showLive: boolean;
   turnOver: boolean;
+}
+
+export function interjectionsIn(messages: Message[]): Set<string> {
+  const answered = new Set(messages.flatMap((m) => (m.role === "assistant" && m.run_id ? [m.run_id] : [])));
+  const asked = new Set<string>();
+  const out = new Set<string>();
+  for (const m of messages) {
+    if (m.role !== "user" || !m.run_id) continue;
+    if (asked.has(m.run_id) && answered.has(m.run_id)) out.add(m.id);
+    asked.add(m.run_id);
+  }
+  return out;
 }
 
 export function planConversation(
@@ -52,14 +71,20 @@ export function planConversation(
     const blocks = blocksOf(m.content);
     return blocks.length > 0 && blocks.every((b) => liveBlocks.has(b));
   };
-  const shown = messages.filter((m) => !coveredByLive(m));
+  const interjected = interjectionsIn(messages);
+  const heardLive = (m: Message): boolean => showLive && m.role === "user" && Boolean(live?.inputs[m.id]);
+  const shown = messages.filter((m) => !coveredByLive(m) && !heardLive(m));
   const runOf = (m: Message) => m.run_id ?? m.id;
   const firstOfRun = new Map<string, string>();
   const lastOfRun = new Map<string, string>();
   const runBlocks = new Map<string, string[]>();
+  const runSaid = new Map<string, Said[]>();
+  const say = (run: string, said: Said[]) => runSaid.set(run, [...(runSaid.get(run) ?? []), ...said]);
   for (const m of shown) {
-    if (m.role !== "assistant") continue;
     const run = runOf(m);
+    if (interjected.has(m.id)) say(run, [{ kind: "input", message: m }]);
+    if (m.role !== "assistant") continue;
+    say(run, blocksOf(m.content).map((text) => ({ kind: "text", text })));
     if (!firstOfRun.has(run)) firstOfRun.set(run, m.id);
     lastOfRun.set(run, m.id);
     runBlocks.set(run, [...(runBlocks.get(run) ?? []), ...blocksOf(m.content)]);
@@ -69,6 +94,7 @@ export function planConversation(
 
   const entries: ConversationEntry[] = [];
   for (const m of shown) {
+    if (interjected.has(m.id) && firstOfRun.has(runOf(m))) continue;
     if (m.role === "user") {
       entries.push({ kind: "user", message: m, text: textOf(m.content), refs: refsOf(m.content) });
       continue;
@@ -84,6 +110,7 @@ export function planConversation(
       kind: "assistant",
       message: m,
       blocks: runBlocks.get(run) ?? [],
+      said: runSaid.get(run) ?? [],
       feedbackMessageId: lastOfRun.get(run) ?? m.id,
       traceEnabled,
       useLiveFallback: Boolean(m.run_id && m.run_id === liveRunId && turnOver),
@@ -158,6 +185,8 @@ export function itemKey(item: TimelineItem): string {
       return `text:${item.block}`;
     case "thinking":
       return `thinking:${item.block}`;
+    case "input":
+      return `input:${item.id}`;
     case "tool":
       return `tool:${item.callId}`;
     case "subagent":
@@ -173,6 +202,13 @@ export function itemKey(item: TimelineItem): string {
     case "todos":
       return "todos";
   }
+}
+
+export function isBehind(approval: PendingApproval, live: RunState, root: RunState): boolean {
+  const call = live.toolCalls.find((c) => c.callId === approval.toolCallId);
+  if (call && call.status !== "running") return false;
+  const before = live.approvals.slice(0, live.approvals.findIndex((a) => a.approvalId === approval.approvalId));
+  return before.some((a) => root.pendingApprovals.some((p) => p.approvalId === a.approvalId));
 }
 
 export function endedWithoutAnswer(state: RunState): boolean {

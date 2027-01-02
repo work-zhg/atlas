@@ -3,13 +3,19 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import type { ToolCall } from "@atlas/chat-ui/src/lib/run-reducer";
 import { useToolSteps } from "@atlas/chat-ui/src/api/tools";
-import { stepDuration, stepsTitle, stepView } from "@atlas/chat-ui/src/lib/steps";
+import { isFailed, stepDuration, stepsTitle, stepView } from "@atlas/chat-ui/src/lib/steps";
 import { t } from "@/i18n";
 import { Button, Icon, iconOf, Sheet, Spin } from "@/components/ui";
 import { C, F, MONO } from "@/theme";
 import { useChat } from "./context";
 
 const isAutoDenied = (c: ToolCall) => c.status === "error" && c.errorKind === "auto_mode_denied";
+
+function stopNote(call: ToolCall): string | undefined {
+  if (isAutoDenied(call)) return t("step.blocked");
+  if (call.outcome === "not_run") return t("step.notRun");
+  return call.outcome === "unknown" ? t("step.unknown") : undefined;
+}
 
 const WRITES_FILE = new Set(["write_file", "edit_file"]);
 
@@ -22,7 +28,7 @@ function filePathOf(call: ToolCall): string | undefined {
 export function Steps({ calls, live }: { calls: ToolCall[]; live: boolean }) {
   const vocab = useToolSteps();
   const running = live && calls.some((c) => c.status === "running");
-  const failed = calls.some((c) => c.status === "error" && !isAutoDenied(c));
+  const failed = calls.some((c) => (isFailed(c) || c.outcome === "unknown") && !isAutoDenied(c));
   const [open, setOpen] = useState(running);
   const touched = useRef(false);
   useEffect(() => {
@@ -55,19 +61,20 @@ function Step({ call, live }: { call: ToolCall; live: boolean }) {
   const { openStep, openFile, resolveFile } = useChat();
   const v = stepView(call, useToolSteps());
   const denied = isAutoDenied(call);
+  const failed = isFailed(call) && !denied;
   const running = live && call.status === "running";
   const toolPath = filePathOf(call);
   const file = toolPath && call.status === "ok" ? resolveFile(toolPath) : null;
   return (
     <Pressable style={({ pressed }) => [s.step, pressed && { backgroundColor: C.hover }]} onPress={() => openStep(call)}>
       <Icon
-        name={call.status === "error" && !denied ? "x" : iconOf(v.icon)}
+        name={failed ? "x" : iconOf(v.icon)}
         size={16}
-        color={call.status === "error" ? (denied ? C.warning : C.danger) : C.ink3}
+        color={failed ? C.danger : denied || call.outcome === "unknown" ? C.warning : C.ink3}
       />
       <Text style={s.label}>{v.label}</Text>
       <Text style={s.target} numberOfLines={1}>
-        {denied ? t("step.blocked") : v.target}
+        {stopNote(call) ?? v.target}
       </Text>
       {running ? (
         <Spin />
@@ -108,6 +115,8 @@ export function StepSheet({ call, onClose }: { call: ToolCall | null; onClose: (
       ? t("common.inProgress")
       : isAutoDenied(call)
         ? t("step.blockedBecause", { reason: call.deniedReason ? t("step.reason", { deniedReason: call.deniedReason }) : "" })
+        : call.status === "error" && !isFailed(call)
+          ? stopNote(call)
         : call.status === "error"
           ? t("step.failedAfter", { duration: stepDuration(call.durationMs) })
           : t("step.took", { duration: stepDuration(call.durationMs) || "—" });
@@ -143,7 +152,7 @@ export function StepSheet({ call, onClose }: { call: ToolCall | null; onClose: (
             </Text>
           </>
         ) : null}
-        <Text style={s.kvLabel}>{call.status === "error" ? t("step.failed") : t("common.result")}</Text>
+        <Text style={s.kvLabel}>{isFailed(call) ? t("step.failed") : t("common.result")}</Text>
         <Text selectable style={s.pre}>
           {result}
         </Text>

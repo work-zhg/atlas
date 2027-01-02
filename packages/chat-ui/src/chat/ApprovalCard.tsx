@@ -21,6 +21,7 @@ import { useConversationReadOnly } from "./readOnly";
 interface Props {
   approval: PendingApproval;
   waiting: boolean;
+  behind?: boolean;
 }
 
 type Decision = "approved" | "rejected";
@@ -37,7 +38,7 @@ function decidedOf(settled: SettledApproval | undefined): Decided | null {
   return { decision: settled.decision, mode: mode && mode !== "plan" ? mode : undefined };
 }
 
-export function ApprovalCard({ approval, waiting }: Props) {
+export function ApprovalCard({ approval, waiting, behind = false }: Props) {
   const vocab = useToolSteps();
   const readOnly = useConversationReadOnly();
   const decide = useDecideApproval();
@@ -75,7 +76,9 @@ export function ApprovalCard({ approval, waiting }: Props) {
   };
 
   let status: { color: string; label: string };
-  if (decided?.decision === "approved") {
+  if (decided?.decision === "approved" && behind) {
+    status = { color: "processing", label: t("approval.approvedBehind") };
+  } else if (decided?.decision === "approved") {
     status = {
       color: "success",
       label: decided.mode ? t("approval.approvedMode", { mode: APPROVAL_MODE_LABEL[decided.mode] }) : t("approval.approved"),

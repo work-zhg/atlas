@@ -23,11 +23,13 @@ import styles from "./chat.module.css";
 export interface ComposerFill {
   seq: number;
   text?: string;
+  add?: boolean;
 }
 
 interface Props {
   disabled?: boolean;
   running: boolean;
+  interject?: boolean;
   sending?: boolean;
   onSend: (text: string, files: File[], refs: ChatRef[]) => void | Promise<void>;
   onCancel?: () => void;
@@ -39,6 +41,7 @@ interface Props {
   bare?: boolean;
   foot?: ReactNode;
   fill?: ComposerFill;
+  above?: ReactNode;
   draftKey?: string;
   sources?: ReferenceSource[];
   references?: References;
@@ -55,6 +58,7 @@ function grow(el: HTMLTextAreaElement): void {
 export function Composer({
   disabled = false,
   running,
+  interject = false,
   sending = false,
   onSend,
   onCancel,
@@ -66,6 +70,7 @@ export function Composer({
   bare = false,
   foot,
   fill,
+  above,
   draftKey,
   sources = NO_SOURCES,
   references,
@@ -90,8 +95,10 @@ export function Composer({
     if (!fill || fill.seq === filled.current) return;
     filled.current = fill.seq;
     if (fill.text !== undefined) {
-      setText(fill.text);
-      saveDraft(draftKey, fill.text);
+      const kept = fill.add ? (ref.current?.value.trim() ?? "") : "";
+      const text = kept ? `${kept}\n${fill.text}` : fill.text;
+      setText(text);
+      saveDraft(draftKey, text);
     }
     ref.current?.focus();
   }, [fill, draftKey]);
@@ -140,7 +147,7 @@ export function Composer({
 
   const submit = async () => {
     const text = value.trim();
-    if (!text || running || disabled || busy) return;
+    if (!text || (running && !interject) || disabled || busy) return;
     const result = onSend(text, files, refs);
     if (result instanceof Promise) {
       setBusy(true);
@@ -165,7 +172,7 @@ export function Composer({
   }, [sending]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Escape" && running && onCancel && !e.nativeEvent.isComposing) {
+    if (e.key === "Escape" && running && onCancel && !value && !e.nativeEvent.isComposing) {
       e.preventDefault();
       onCancel();
       return;
@@ -255,17 +262,18 @@ export function Composer({
           />
         )}
         {toolbar}
-        {running && onCancel ? (
+        {running && onCancel && (
           <button type="button" className={`${styles.send} ${styles.stopBtn}`} onClick={onCancel} title={t("common.stop")} aria-label={t("common.stop")}>
             <Icon name="stop" size={14} />
           </button>
-        ) : (
+        )}
+        {(!running || !onCancel || (interject && value.trim())) && (
           <button
             type="button"
             className={styles.send}
-            disabled={disabled || busy || running || !value.trim()}
+            disabled={disabled || busy || (running && !interject) || !value.trim()}
             onClick={() => void submit()}
-            title={t("common.send")}
+            title={running ? t("input.sendWhileRunning") : t("common.send")}
             aria-label={t("common.send")}
           >
             {busy ? <span className={styles.spin} style={{ borderColor: "rgba(255,255,255,.4)", borderTopColor: "#fff" }} /> : <Icon name="up" size={16} />}
@@ -278,6 +286,7 @@ export function Composer({
   if (bare) return box;
   return (
     <div className={styles.composer}>
+      {above}
       {box}
       {foot && <div className={styles.composerFoot}>{foot}</div>}
     </div>

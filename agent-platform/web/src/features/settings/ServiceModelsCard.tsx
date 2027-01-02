@@ -5,7 +5,8 @@ import { App as AntdApp, Card, Modal, Select, Skeleton, Tag } from "antd";
 import { useState } from "react";
 
 import { t } from "@/i18n";
-import { useMgKeyAdminActions, useMgKeys, useMgMe, useMgModels } from "@/api/model-gateway";
+import { useModels } from "@/api/meta";
+import { useMgKeyAdminActions, useMgKeys, useMgMe } from "@/api/model-gateway";
 import { type ServiceModel, useServiceModelActions, useServiceModels } from "@/api/tenant-settings";
 
 function Status({ row }: { row: ServiceModel }) {
@@ -15,14 +16,14 @@ function Status({ row }: { row: ServiceModel }) {
 
 function EditModal({ row, onClose }: { row: ServiceModel; onClose: () => void }) {
   const { message } = AntdApp.useApp();
-  const modelsQ = useMgModels();
+  const modelsQ = useModels();
   const { default_client_type: type, default_client_code: code } = row;
   const keysQ = useMgKeys({ key_type: "client", client_type: type, q: code, limit: 20, offset: 0 });
   const keyActions = useMgKeyAdminActions();
   const { set } = useServiceModelActions();
   const [model, setModel] = useState<string | undefined>(row.model ?? undefined);
   const [busy, setBusy] = useState(false);
-  const models = (modelsQ.data ?? []).filter((m) => m.caps.interfaces.includes("chat") && m.enabled);
+  const models = modelsQ.data?.data ?? [];
 
   const save = async () => {
     if (!model) return;
@@ -73,7 +74,7 @@ function EditModal({ row, onClose }: { row: ServiceModel; onClose: () => void })
         loading={modelsQ.isPending}
         value={model}
         onChange={setModel}
-        options={models.map((m) => ({ value: m.name, label: m.display_name || m.name }))}
+        options={models.map((m) => ({ value: m.model, label: m.display_name || m.model, disabled: !m.is_available }))}
         notFoundContent={t("serviceModel.noChatModels")}
       />
     </Modal>

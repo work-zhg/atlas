@@ -10,11 +10,24 @@ import type { RunState, SubagentRun } from "../lib/run-reducer";
 import { avatarBackground, avatarLetter } from "../lib/avatar";
 import styles from "./chat.module.css";
 
-const STATUS: Record<SubagentRun["status"], { color: string; label: string }> = {
+interface Status {
+  color: string;
+  label: string;
+}
+
+const STATUS: Record<SubagentRun["status"], Status> = {
   running: { color: "processing", label: t("subAgent.running") },
   ok: { color: "success", label: t("common.completed") },
   error: { color: "error", label: t("common.failed") },
 };
+const NOT_RUN: Status = { color: "default", label: t("step.notRun") };
+const UNKNOWN: Status = { color: "warning", label: t("step.unknown") };
+
+function statusOf(run: SubagentRun): Status {
+  if (run.status === "error" && run.outcome === "not_run") return NOT_RUN;
+  if (run.status === "error" && run.outcome === "unknown") return UNKNOWN;
+  return STATUS[run.status];
+}
 
 export function SubAgentCard({
   run,
@@ -25,7 +38,7 @@ export function SubAgentCard({
   sub?: RunState;
   children?: ReactNode;
 }) {
-  const status = STATUS[run.status];
+  const status = statusOf(run);
   const hasProcess = (sub?.timeline.length ?? 0) > 0;
   const spoke = sub?.timeline.some((t) => t.kind === "text") ?? false;
 

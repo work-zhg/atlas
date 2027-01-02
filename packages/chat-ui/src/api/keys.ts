@@ -16,6 +16,7 @@ export const qk = {
     detail: (id: string) => ["threads", "detail", id] as const,
     batch: (ids: string[]) => ["threads", "batch", ...ids] as const,
     messages: (id: string) => ["threads", "messages", id] as const,
+    inputs: (id: string) => ["threads", "inputs", id] as const,
     feedback: (id: string) => ["threads", "feedback", id] as const,
   },
 

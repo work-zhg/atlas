@@ -11,6 +11,7 @@ const FIELD_LABEL: Partial<Record<Key, string>> = {
   knowledge: t("studio.knowledge"),
   subagents: t("field.subAgents"),
   suggested_questions: t("studio.suggested"),
+  completion: t("studio.completion"),
   limits: t("field.limits"),
   cli: t("studio.runtime"),
   browser: t("device.browser"),

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { t } from "../i18n";
 import type { ToolCall } from "../lib/run-reducer";
 import { useToolSteps } from "../api/tools";
-import { stepDuration, stepsTitle, stepView } from "../lib/steps";
+import { isFailed, stepDuration, stepsTitle, stepView } from "../lib/steps";
 import styles from "./chat.module.css";
 import { MemoryNotice } from "./MemoryNotice";
 
@@ -27,7 +27,10 @@ function detail(call: ToolCall): string {
   } else if (call.argsPreview) {
     parts.push(t("step.args", { args: call.argsPreview }));
   }
-  if (call.status === "error") {
+  if (call.status === "error" && !isFailed(call)) {
+    const why = call.error ?? call.resultPreview;
+    if (why) parts.push(why);
+  } else if (call.status === "error") {
     parts.push(t("step.failed", { error: call.error ?? call.resultPreview ?? t("step.noReason") }));
   } else if (call.resultPreview) {
     parts.push(t("step.result", { result: call.resultPreview }));
@@ -44,13 +47,13 @@ function Step({ call, live }: { call: ToolCall; live: boolean }) {
   const v = stepView(call, useToolSteps());
   const denied = isAutoDenied(call);
   const running = live && call.status === "running";
-  const iconClass =
-    call.status === "error" ? (denied ? styles.stepIconWarn : styles.stepIconErr) : "";
+  const failed = isFailed(call) && !denied;
+  const iconClass = failed ? styles.stepIconErr : denied || call.outcome === "unknown" ? styles.stepIconWarn : "";
   return (
     <div className={styles.step}>
       <button type="button" className={styles.stepRow} onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         <span className={`${styles.stepIcon} ${iconClass}`}>
-          <Icon name={call.status === "error" && !denied ? "x" : (v.icon as IconName)} size={14} />
+          <Icon name={failed ? "x" : (v.icon as IconName)} size={14} />
         </span>
         <span className={styles.stepLabel}>{v.label}</span>
         <span className={styles.stepTarget} title={v.target}>
@@ -59,6 +62,12 @@ function Step({ call, live }: { call: ToolCall; live: boolean }) {
         {denied && (
           <span className={styles.toolDenied} title={t("step.blockedHint")}>
             {t("step.blocked", { reason: call.deniedReason ? t("step.blockedReason", { deniedReason: call.deniedReason }) : "" })}
+          </span>
+        )}
+        {!denied && call.outcome === "not_run" && <span className={styles.stepNotRun}>{t("step.notRun")}</span>}
+        {call.outcome === "unknown" && (
+          <span className={styles.toolDenied} title={t("step.unknownHint")}>
+            {t("step.unknown")}
           </span>
         )}
         {call.fallbackApplied && <span className={styles.toolDenied}>{t("step.fallback")}</span>}
@@ -73,7 +82,7 @@ function Step({ call, live }: { call: ToolCall; live: boolean }) {
 export function Steps({ calls, live }: { calls: ToolCall[]; live: boolean }) {
   const vocab = useToolSteps();
   const running = live && calls.some((c) => c.status === "running");
-  const failed = calls.some((c) => c.status === "error" && !isAutoDenied(c));
+  const failed = calls.some((c) => (isFailed(c) || c.outcome === "unknown") && !isAutoDenied(c));
   const [open, setOpen] = useState(running);
   const touched = useRef(false);
   useEffect(() => {

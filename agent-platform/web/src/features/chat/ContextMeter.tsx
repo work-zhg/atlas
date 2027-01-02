@@ -3,7 +3,6 @@
 import type { ContextUsageData } from "@atlas/chat-ui/src/lib/events";
 import { errorText } from "@atlas/ui";
 import {
-  Alert,
   App,
   Button,
   Descriptions,
@@ -141,9 +140,6 @@ export function ContextMeter({
               {t("context.compactAt", { clear: usage.thresholds.clear
                 ? t("context.clearAt", { limit: fmt(usage.thresholds.clear) })
                 : "", limit: fmt(usage.thresholds.compact) })}
-              {usage.thresholds.warn
-                ? t("context.warnAt", { limit: fmt(usage.thresholds.warn) })
-                : ""}
             </Descriptions.Item>
           )}
           {status.data?.summary.present && (
@@ -188,20 +184,7 @@ export function ContextMeter({
                   </span>
                 </div>
               ))}
-            {usage.attachments && usage.attachments.length > 0 && (
-              <div style={{ fontSize: 12, color: "var(--fg-3)", marginTop: 6 }}>
-                {t("context.turnAttachments", { items: usage.attachments.join(t("common.listSeparator")) })}
-              </div>
-            )}
           </div>
-        )}
-        {(usage.compaction_disabled || status.data?.compaction_disabled) && (
-          <Alert
-            type="warning"
-            showIcon
-            style={{ marginBottom: 12 }}
-            message={t("context.compactPaused")}
-          />
         )}
         {usage.basis === "cli" ? (
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>

@@ -190,3 +190,127 @@ describe("思考（thinking.delta / thinking.completed）", () => {
     expect(s.subRuns.sub1!.thinking.map((b) => b.text)).toEqual(["子的"]);
   });
 });
+
+describe("自己的循环带来的事件", () => {
+  let n = 0;
+  function at(sec: number, type: string, data: Record<string, unknown> = {}, runId = "r1", depth = 0): AnyTraceEvent {
+    n += 1;
+    return {
+      seq: n,
+      thread_seq: n,
+      run_id: runId,
+      ts: new Date(Date.UTC(2026, 11, 14, 0, 0, sec)).toISOString(),
+      depth,
+      type,
+      data,
+    } as AnyTraceEvent;
+  }
+  const run = (...events: AnyTraceEvent[]) => events.reduce(applyEvent, initialRunState);
+  const approval = (id: string, callId: string) => ({ approval_id: id, tool_name: "bash", call_id: callId, args: {} });
+
+  it("说到一半断了：半截话和半截思考收回，重来的那次接在原来的位置，开口以后不再提示重试", () => {
+    let s = run(
+      at(0, "run.started"),
+      at(1, "message.delta", { text: "先看看。", block: 0 }),
+      at(2, "tool.started", { call_id: "c1", name: "bash", args: {} }),
+      at(3, "tool.completed", { call_id: "c1", name: "bash", outcome: "done" }),
+      at(4, "thinking.delta", { text: "半截", block: 0 }),
+      at(5, "message.delta", { text: "结论是", block: 1 }),
+      at(6, "message.retracted", { block: 1, thinking_from: 0, reason: "interrupted", attempt: 1 }),
+    );
+    expect(s.text).toBe("先看看。");
+    expect(s.thinking).toEqual([]);
+    expect(s.retrying).toBe("interrupted");
+    expect(s.waitingSinceMs).toBeDefined();
+    expect(s.timeline.map((one) => one.kind)).toEqual(["text", "tool"]);
+
+    s = applyEvent(s, at(7, "message.delta", { text: "结论：可以。", block: 1 }));
+    expect(s.blocks).toEqual(["先看看。", "结论：可以。"]);
+    expect(s.retrying).toBeUndefined();
+    expect(s.timeline.map((one) => one.kind)).toEqual(["text", "tool", "text"]);
+  });
+
+  it("续跑以后的那一段收回时，只收回这一段的", () => {
+    const s = run(
+      at(0, "run.started"),
+      at(1, "message.delta", { text: "上一段", block: 0 }),
+      at(2, "run.suspended", { waiting_on: [] }),
+      at(3, "run.started"),
+      at(4, "message.delta", { text: "半截", block: 0 }),
+      at(5, "message.retracted", { block: 0, thinking_from: 0, reason: "empty" }),
+    );
+    expect(s.blocks).toEqual(["上一段"]);
+  });
+
+  it("插话送到了：按送到的位置排进时间线，同一句不排两遍", () => {
+    const taken = { inputs: [{ id: "m2", content: [{ type: "text", text: "只看华东" }] }] };
+    const s = run(
+      at(0, "run.started"),
+      at(1, "message.delta", { text: "我先查。", block: 0 }),
+      at(2, "input.taken", taken),
+      at(3, "message.delta", { text: "好，只看华东。", block: 1 }),
+      at(4, "input.taken", taken),
+    );
+    expect(s.timeline).toEqual([
+      { kind: "text", block: 0 },
+      { kind: "input", id: "m2" },
+      { kind: "text", block: 1 },
+    ]);
+    expect(s.inputs.m2!.content).toEqual([{ type: "text", text: "只看华东" }]);
+  });
+
+  it("续跑时按还没决定的单子收走审批卡；没带这个字段的不动", () => {
+    const waiting = [
+      at(0, "run.started", { undecided: [] }),
+      at(1, "approval.required", approval("a1", "c1")),
+      at(2, "approval.required", approval("a2", "c2")),
+    ];
+    const left = (s: RunState) => s.pendingApprovals.map((a) => a.approvalId);
+    expect(left(run(...waiting, at(3, "run.started", { undecided: ["a2"] })))).toEqual(["a2"]);
+    expect(left(run(...waiting, at(3, "run.started")))).toEqual(["a1", "a2"]);
+  });
+
+  it("子任务续跑时只收走它自己的审批卡", () => {
+    const s = run(
+      at(0, "run.started", { undecided: [] }),
+      at(1, "approval.required", approval("a1", "c1")),
+      at(2, "approval.required", approval("s1", "c9"), "sub1", 1),
+      at(3, "run.started", { undecided: [] }, "sub1", 1),
+    );
+    expect(s.pendingApprovals.map((a) => a.approvalId)).toEqual(["a1"]);
+  });
+
+  it("结局照事件里写的记：没有执行、不确定是否完成都不算失败", () => {
+    const s = run(
+      at(0, "run.started"),
+      at(1, "tool.started", { call_id: "c1", name: "bash", args: {} }),
+      at(2, "tool.failed", { call_id: "c1", name: "bash", outcome: "unknown" }),
+      at(3, "tool.started", { call_id: "c2", name: "bash", args: {} }),
+      at(4, "tool.failed", { call_id: "c2", name: "bash", outcome: "not_run" }),
+    );
+    expect(s.toolCalls.map((c) => c.outcome)).toEqual(["unknown", "not_run"]);
+  });
+
+  it("接手：没写完的那一步开的单子从页面上拿掉", () => {
+    const s = run(
+      at(0, "run.started"),
+      at(1, "tool.started", { call_id: "c1", name: "bash", args: {} }),
+      at(2, "tool.completed", { call_id: "c1", name: "bash", outcome: "done" }),
+      at(3, "tool.started", { call_id: "c2", name: "bash", args: {} }),
+      at(4, "run.resumed", { reason: "expired", discard_chars: 0, discard_calls: ["c2"], takeovers: 1 }),
+    );
+    expect(s.toolCalls.map((c) => c.callId)).toEqual(["c1"]);
+    expect(s.timeline).toEqual([{ kind: "tool", callId: "c1" }]);
+  });
+
+  it("记忆没取到、没通过完成检查都留下来给页面说", () => {
+    const s = run(
+      at(0, "run.started"),
+      at(1, "memory.skipped", { message: "记忆服务没有回应" }),
+      at(2, "run.finished", { total_tokens: 1, text_len: 0, unmet: "缺少汇总表" }),
+    );
+    expect(s.timeline.some((one) => one.kind === "notice")).toBe(true);
+    expect(s.unmet).toBe("缺少汇总表");
+    expect(s.status).toBe("succeeded");
+  });
+});
