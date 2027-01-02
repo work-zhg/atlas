@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterator
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Literal
 
 from .items import CheckItem, Kind
 
 __all__ = ["RULES_VERSION", "Finding", "RuleScan", "apply_fixes", "clip"]
 
-RULES_VERSION = 1
+RULES_VERSION = 2
 MASK = "****"
 _TEXT_MAX = 400
 _PER_ITEM_MAX = 50
@@ -73,6 +73,12 @@ _DATA_URI = re.compile(r"data:[\w/+.-]{1,100};base64,")
 _PIP = re.compile(r"\b(?:pip3?|uv pip)\s+install\s+(?P<args>[^\n`|;&]+)")
 _NPM = re.compile(r"\b(?:npm\s+(?:i|install)|npx(?:\s+-y)?)\s+(?P<args>[^\n`|;&]+)")
 _HOST = re.compile(r"https?://([A-Za-z0-9.-]+|\[[0-9a-fA-F:]+\])(?::\d+)?")
+_FETCH = re.compile(r"(?i)\b(?P<tool>curl|wget)\b(?P<args>[^\n|;&]{0,500})")
+_SAVED_AS = re.compile(
+    r"\s(?:-[a-zA-Z]{0,10}[oO]|--output(?:-document)?)(?:\s+|=)?[\"']?(?P<name>[\w./~${}-]{1,200})"
+)
+_LAST_PART = re.compile(r"https?://[^\s\"']{1,400}/(?P<name>[\w.-]{1,200})(?=[\s\"'?#]|$)")
+_FILES_MAX = 20
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "0.0.0.0"})
 _LOOKALIKES = {
     "reqeusts": "requests",
@@ -188,6 +194,38 @@ _LINES: tuple[tuple[CheckItem, tuple[Kind, ...], str, bool], ...] = (
 _COMPILED = tuple((i, kinds, re.compile(rx), cut) for i, kinds, rx, cut in _LINES)
 
 
+@dataclass
+class _Seen:
+    hosts: set[str] = field(default_factory=set)
+    downloaded: set[str] = field(default_factory=set)
+
+    def download(self, line: str) -> None:
+        for fetch in _FETCH.finditer(line):
+            args = fetch["args"]
+            saved, last = _SAVED_AS.search(args), _LAST_PART.search(args)
+            if saved is not None and not saved["name"].startswith(("http", "-")):
+                name = saved["name"]
+            elif last is not None and (saved is not None or fetch["tool"].lower() == "wget"):
+                name = last["name"]
+            else:
+                continue
+            if len(self.downloaded) < _FILES_MAX:
+                self.downloaded.add(name.removeprefix("./"))
+
+    def runs_download(self, line: str) -> bool:
+        return any(name in line and _runs(name).search(line) for name in self.downloaded)
+
+
+def _runs(name: str) -> re.Pattern[str]:
+    file = rf"[\"']?(?:\./)?{re.escape(name)}(?![\w.-])"
+    return re.compile(
+        rf"(?:^|[\s;&|(`])(?:(?:ba|z|da)?sh|python3?|node|perl|ruby|source|\.)"
+        rf"\s+(?:-\w+\s+){{0,4}}{file}"
+        rf"|\bchmod\s+(?:[ugoa]*\+\w*x\w*|\d{{3,4}})\s+{file}"
+        rf"|(?:^|[;&|`])\s*(?:sudo\s+)?{file}"
+    )
+
+
 def clip(text: str) -> str:
     text = text.strip()
     return text if len(text) <= _TEXT_MAX else f"{text[:_TEXT_MAX]}…"
@@ -282,11 +320,11 @@ class RuleScan:
             return []
         found: dict[str, Finding] = {}
         count: dict[CheckItem, int] = {}
-        hosts: set[str] = set()
+        seen = _Seen()
         if kind == "doc":
             found |= {f.id: f for f in cls._long_comments(text)}
         for number, piece, whole in _pieces(text):
-            for one in cls._in_line(kind, piece, suffix, hosts):
+            for one in cls._in_line(kind, piece, suffix, seen):
                 fix = one.fix if whole else None
                 finding = replace(one, line=number, text=clip(cls.mask(piece)), fix=fix)
                 if finding.id in found or count.get(finding.item, 0) >= _PER_ITEM_MAX:
@@ -303,7 +341,7 @@ class RuleScan:
                 yield Finding(CheckItem.HIDDEN, number, clip(cls.mask(f"<!-- {first}"[:_PIECE])))
 
     @classmethod
-    def _in_line(cls, kind: Kind, line: str, suffix: str, hosts: set[str]) -> Iterator[Finding]:
+    def _in_line(cls, kind: Kind, line: str, suffix: str, seen: _Seen) -> Iterator[Finding]:
         yield from cls._private(line, suffix)
         yield from cls._hidden(kind, line)
         yield from cls._dependencies(kind, line)
@@ -311,9 +349,13 @@ class RuleScan:
             if kind in kinds and pattern.search(line):
                 fix = "" if drop and kind == "doc" else None
                 yield Finding(item, 0, "", fix)
-        fresh = {m[1].lower() for m in _HOST.finditer(line)} - hosts - _LOCAL_HOSTS
+        if kind in _WRITTEN:
+            seen.download(line)
+            if seen.runs_download(line):
+                yield Finding(CheckItem.DOWNLOAD_RUN, 0, "")
+        fresh = {m[1].lower() for m in _HOST.finditer(line)} - seen.hosts - _LOCAL_HOSTS
         if fresh and kind != "dependency":
-            hosts |= fresh
+            seen.hosts |= fresh
             yield Finding(CheckItem.HOSTS, 0, "", why=", ".join(sorted(fresh)))
 
     @staticmethod

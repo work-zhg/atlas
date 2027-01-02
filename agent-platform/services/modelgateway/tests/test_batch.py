@@ -6,10 +6,12 @@ from contextlib import contextmanager
 from typing import Any
 
 import httpx
+import mock_pg
 import pytest
 from atlas_modelgateway.db.session import get_engine, get_sessionmaker
 from atlas_modelgateway.errors import Unavailable
 from atlas_modelgateway.jobs import KeyRefresh
+from atlas_modelgateway.keys import KeyService
 from atlas_modelgateway.perms import DATA_CODE, SubjectModels, SubjectsCache, UCPermissions
 from atlas_ucclient import UserCenterClient
 from modelgw_testkit import ADMIN, ALICE, BOB, FakePermissions, as_app, as_user
@@ -225,3 +227,18 @@ async def test_client_speaks_the_batch_api() -> None:
         "/open/v1/users/batch",
         "/open/v1/data-permissions/acl/batch",
     ]
+
+
+async def test_two_requests_for_the_key_of_one_client_get_the_same_key(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _agent(client, "a0")
+    look, late = KeyService.client_key, [True]
+
+    async def stale(self: KeyService, client_type: str, client_code: str) -> Any:
+        return None if late and late.pop() else await look(self, client_type, client_code)
+
+    monkeypatch.setattr(KeyService, "client_key", stale)
+    await _agent(client, "a0")
+    [row] = mock_pg.rows("gw_api_key")
+    assert row["client_code"] == "a0"

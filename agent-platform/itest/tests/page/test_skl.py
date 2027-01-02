@@ -44,6 +44,7 @@ MARKET = "/opscenter/api/systems/skill/proxy/market/skills"
 
 
 CHECK_S = 180
+FOUND_RISKS = re.compile(r"发现 \d+ 处风险")
 TESTED = re.compile(r"\d+ 个测试问题，")
 READY = "检查通过，可以发布"
 WORD_RULES = (
@@ -396,6 +397,10 @@ def risk(page: Page, title: str) -> Locator:
     return page.locator("section").filter(has_text=title)
 
 
+def change_myself(page: Page, title: str) -> None:
+    risk(page, title).first.get_by_text(re.compile("^(自己修改|编辑)$")).first.click()
+
+
 def answer(page: Page, label: str, said: str, ok: str) -> None:
     ask = page.locator(".ant-modal-confirm").last
     ask.get_by_label(label).fill(said)
@@ -409,7 +414,7 @@ def test_skl_p08(lab: Lab, ui: Ui, watch: Watch, screens: Screens, tmp_path: Pat
     page = ui(who, "/skills/upload")
     watch(page)
     choose_file(page, skill.file)
-    expect(page.get_by_text("发现 2 处风险")).to_be_visible(timeout=CHECK_S * 1000)
+    expect(page.get_by_text(FOUND_RISKS)).to_be_visible(timeout=CHECK_S * 1000)
     expect(button(page, "发布")).to_be_disabled()
     expect(risk(page, SECRET)).to_contain_text("scripts/total.py 第 1 行")
     expect(risk(page, DOWNLOAD)).to_contain_text("scripts/setup.sh 第 2 行")
@@ -417,7 +422,7 @@ def test_skl_p08(lab: Lab, ui: Ui, watch: Watch, screens: Screens, tmp_path: Pat
     button(risk(page, SECRET), "按建议修改").click()
     expect(page.get_by_text("已修改", exact=True)).to_be_visible(timeout=CHECK_S * 1000)
     expect(risk(page, SECRET)).to_have_count(0)
-    button(risk(page, DOWNLOAD), "编辑").click()
+    change_myself(page, DOWNLOAD)
     box = dialog(page, "scripts/setup.sh")
     box.get_by_label("scripts/setup.sh").fill("#!/bin/sh\necho 准备好了\n")
     screens.take(page, "修改文件")
@@ -441,7 +446,7 @@ def test_skl_p09(lab: Lab, ui: Ui, watch: Watch, screens: Screens, tmp_path: Pat
     watch(page)
     watch(boss)
     choose_file(page, skill.file)
-    expect(page.get_by_text("发现 1 处风险")).to_be_visible(timeout=CHECK_S * 1000)
+    expect(page.get_by_text(FOUND_RISKS)).to_be_visible(timeout=CHECK_S * 1000)
     reason = f"安装脚本由运维组维护{lab.mark}"
     button(page, "不修改，申请审批").click()
     answer(page, "申请理由", reason, "提交申请")

@@ -102,16 +102,18 @@ class ApiKeyRepository:
         return {row.user_uuid: row for row in rows if row.user_uuid is not None}
 
     async def add(self, key: ApiKey, *, nested: bool = False) -> None:
-        self._session.add(key)
         if nested:
             async with self._session.begin_nested():
+                self._session.add(key)
                 await self._session.flush()
         else:
+            self._session.add(key)
             await self._session.flush()
 
     async def add_all(self, keys: Collection[ApiKey]) -> None:
-        self._session.add_all(keys)
-        await self._session.flush()
+        async with self._session.begin_nested():
+            self._session.add_all(keys)
+            await self._session.flush()
 
     async def delete(self, key: ApiKey) -> None:
         await self._session.delete(key)

@@ -358,9 +358,9 @@ class KeyService:
             if key.models:
                 key.status = "active"
                 await self._issue(key, keep_original=True)
-        self.session.add(key)
         try:
             async with self.session.begin_nested():
+                self.session.add(key)
                 await self.session.flush()
         except IntegrityError:
             found = await self.client_key(client_type, client_code)

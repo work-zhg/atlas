@@ -113,10 +113,24 @@ class ApiKeys:
                 raise Invalid(t("member.inactive", name=person["name"]))
             if person["user_type"] == "digital":
                 raise Invalid(t("member.mustBePerson", name=person["name"]))
-            found[uid] = ApiKey.of(KeyOwner.user(uid), person["name"])
-            found[uid].created_by = actor
-        await self._repo.add_all([found[uid] for uid in missing])
-        return found
+        added = [(uid, people[str(uid)]["name"]) for uid in missing]
+        return found | await self._hold_places(added, actor=actor)
+
+    async def _hold_places(
+        self, people: list[tuple[UUID, str]], *, actor: str
+    ) -> dict[UUID, ApiKey]:
+        places = {uid: ApiKey.of(KeyOwner.user(uid), name) for uid, name in people}
+        for place in places.values():
+            place.created_by = actor
+        try:
+            await self._repo.add_all(list(places.values()))
+        except IntegrityError:
+            held = await self._repo.of_users(list(places))
+            if not held:
+                raise
+            rest = [(uid, name) for uid, name in people if uid not in held]
+            return held | await self._hold_places(rest, actor=actor)
+        return places
 
     async def find_agents(self, q: str, *, limit: int) -> Sequence[ApiKey]:
         return await self._repo.find_clients(AGENT, q, limit=limit)

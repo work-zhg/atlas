@@ -23,7 +23,7 @@ from ..store.objects import SkillStorage
 from ..store.store import SkillStore
 from ..versions.repository import SkillRepository
 from .reports import DraftReports
-from .rules import DraftRules
+from .rules import FIXED, DraftRules
 from .stage import DraftStage
 
 __all__ = ["SkillBoard"]
@@ -49,7 +49,8 @@ class SkillBoard:
                 source=s.source,  # type: ignore[arg-type]
                 latest=_summary(latest.get(s.uuid)),
                 draft=drafts.get(s.uuid),
-                mine=s.created_by == self.who.user or s.uuid in uploaded,
+                mine=s.source not in FIXED
+                and (s.created_by == self.who.user or s.uuid in uploaded),
                 editable=DraftRules.can_change(s, self.who),
                 created_by=s.created_by,
             )

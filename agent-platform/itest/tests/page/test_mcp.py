@@ -46,7 +46,11 @@ GIVE_UP = f"{WORKER}工具用不了的话不要想别的办法，直接回复「
 def agent_with(lab: Lab, *names: str, prompt: str = WORKER) -> Agent:
     wanted = {n.split(":")[1] for n in names}
     until(lambda: wanted <= known(lab), 90, 3)
-    return lab.agent("用外部工具", prompt, list(names))
+    return lab.agent("用外部工具", prompt, list(names), auto_select=False)
+
+
+def again(mark: str) -> str:
+    return f"工具已经修好了，请重新调用查询客户的工具查「{mark}」，然后只回复「完成」"
 
 
 def known(lab: Lab) -> set[str]:
@@ -334,7 +338,7 @@ def test_mcp_p06(lab: Lab, ui: Ui, watch: Watch, screens: Screens, outside: Outs
     toast(boss, "已启用")
     until(lambda: stored(lab, name)["status"] == "enabled", 15, 1)
     page.wait_for_timeout(35_000)
-    chat.ask(ask, 2)
+    chat.ask(again(lab.mark), 2)
     second = lab.runs(chat.thread)[-1]
     assert second["status"] == "succeeded"
     assert len(lab.events(second["uuid"], "tool.completed")) == 1
@@ -376,7 +380,7 @@ def test_mcp_p07(lab: Lab, ui: Ui, watch: Watch, screens: Screens, outside: Outs
 
     row_action(boss, line, "启用")
     expect(line).to_contain_text("正常")
-    chat.ask(ask, 2)
+    chat.ask(again(lab.mark), 2)
     second = lab.runs(chat.thread)[-1]
     assert second["status"] == "succeeded"
     assert len(lab.events(second["uuid"], "tool.completed")) == 1
@@ -385,11 +389,10 @@ def test_mcp_p07(lab: Lab, ui: Ui, watch: Watch, screens: Screens, outside: Outs
 @pytest.mark.case("MCP-P08")
 def test_mcp_p08(lab: Lab, ui: Ui, watch: Watch, screens: Screens, outside: Outside) -> None:
     box, renewed = lab.slug(), f"demo_{lab.mark}_new1"
-    name = outside.draft("客户系统", f"/box/{box}/mcp")["name"]
+    name = outside.service("客户系统", f"/box/{box}/mcp")
     shown = lab.named("客户系统")
-    outside.enable(name, outside.person(ADMIN))
     agent = agent_with(lab, f"mcp:{name}:query", prompt=GIVE_UP)
-    outside.let(name, outside.agent(agent))
+    outside.only(name, outside.agent(agent))
     outside.change(box, token=renewed)
     chat = new_chat(lab, ui, MEMBER, agent)
     watch(chat.page)
@@ -431,7 +434,7 @@ def test_mcp_p08(lab: Lab, ui: Ui, watch: Watch, screens: Screens, outside: Outs
     fixed = stored(lab, name)
     assert (fixed["failure_kind"], fixed["failing_since"]) == (None, None)
     assert renewed.endswith(fixed["credential_tail"])
-    chat.ask(ask, 2)
+    chat.ask(again(lab.mark), 2)
     second = lab.runs(chat.thread)[-1]
     assert second["status"] == "succeeded"
     assert len(lab.events(second["uuid"], "tool.completed")) == 1

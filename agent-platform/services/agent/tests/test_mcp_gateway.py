@@ -123,6 +123,24 @@ async def test_tool_level_grant_and_disabled_tool_are_skipped(env: Any) -> None:
     assert [d["reason"] for k, d in notices if k is EventType.MCP_TOOL_SKIPPED] == ["unavailable"]
 
 
+async def test_a_disabled_service_is_skipped_and_the_rest_still_work(env: Any) -> None:
+    _app, _perms, c, key = env
+    await grant(c, "ticket", key)
+    r = await c.post("/api/v1/services/weather/disable", headers=as_user(ADMIN))
+    assert r.status_code == 200, r.text
+    reset_gateway_cache()
+    names = ["mcp:weather:get_weather", "mcp:ticket:create_ticket", "mcp:gone:search"]
+    tools, notices, _ = await assemble(names)
+    assert [t.name for t in tools] == ["ticket__create_ticket"]
+    skipped = {d["server"]: d for k, d in notices if k is EventType.MCP_TOOL_SKIPPED}
+    assert {name: d["reason"] for name, d in skipped.items()} == {
+        "weather": "unavailable",
+        "gone": "unavailable",
+    }
+    assert skipped["weather"]["tools"] == ["mcp:weather:get_weather"]
+    assert "weather 已停用" in skipped["weather"]["message"]
+
+
 async def test_call_without_a_grant_names_nobody(env: Any, upstream: FakeMcp) -> None:
     tools, _, sessions = await assemble(["mcp:weather:get_weather"])
     try:
@@ -367,7 +385,7 @@ async def test_saving_new_mcp_tool_requires_grant(env: Any) -> None:
     await grant(c, "ticket", key)
     await scope.admit(spec, previous, ReferenceTarget(agent))
     await scope.admit(previous, None, ReferenceTarget(None))
-    with pytest.raises(InvalidReference, match="只能选公开的 MCP 服务"):
+    with pytest.raises(InvalidReference, match="只能选全企业可用的 MCP 服务"):
         await scope.admit(spec, None, ReferenceTarget(None))
 
 

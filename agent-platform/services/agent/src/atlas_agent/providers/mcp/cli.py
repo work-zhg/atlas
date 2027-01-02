@@ -7,9 +7,8 @@ from uuid import UUID
 from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.mcp_naming import parse_tool_id
 
-from ...i18n import t
 from .admission import McpAdmission
-from .catalog import McpCatalog, McpUnavailable
+from .catalog import McpCatalog
 from .gateway import AgentAccess
 from .grant import GRANT_HEADER
 
@@ -46,12 +45,10 @@ async def cli_mcp_servers(
     admission = McpAdmission(catalog, access, digests, drift_policy)
     servers: list[dict[str, Any]] = []
     for name in sorted(wanted):
-        config = catalog.server(name)
-        if config is None:
-            raise McpUnavailable(t("mcp.notRegistered", name=repr(name)))
         if not admission.whole_server(name, wanted[name]):
             continue
-        assert access.key is not None
+        config = catalog.server(name)
+        assert config is not None and access.key is not None
         servers.append(
             gateway_entry(name, config.url, key=access.key, user_id=user_id, grant=grant)
         )

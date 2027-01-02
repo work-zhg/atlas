@@ -6,7 +6,7 @@ from ..errors import Conflict
 from ..i18n import t
 from ..versions.status import VersionStatus
 
-__all__ = ["DraftRules"]
+__all__ = ["FIXED", "DraftRules"]
 
 
 FIXED = {"market": t("draft.fromMarket"), "builtin": t("draft.builtin")}

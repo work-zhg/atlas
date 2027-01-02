@@ -51,7 +51,7 @@
     - 同样调用没开的那个: 调用成功，服务看不到调用者
   upstream: 开了的服务收到甲成员一的编号，没收到甲管理员的；没开的服务什么编号都没收到
   data:
-    - mcpgateway.mcp_api_key 甲成员一的: {行数: 1, client_uid: 甲成员一}
+    - mcpgateway.mcp_api_key 甲成员一的: {行数: 1, user_uuid: 甲成员一}
 - id: MCP-A05
   title: 没有权限的人改不了服务
   p: P0

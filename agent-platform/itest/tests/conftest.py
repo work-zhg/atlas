@@ -269,6 +269,10 @@ class Outside:
     def let(self, name: str, *members: dict[str, Any]) -> None:
         self.lab.admin.put(f"{MCP}/services/{name}/scope/members", {"members": list(members)})
 
+    def only(self, name: str, *members: dict[str, Any]) -> None:
+        self.let(name, *members)
+        self.lab.admin.put(f"{MCP}/services/{name}/scope", {"everyone": False})
+
     def service(
         self, what: str, path: str = "/mcp", members: tuple[dict[str, Any], ...] = (), **known: Any
     ) -> str:

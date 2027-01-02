@@ -47,7 +47,12 @@ function Improve({ service }: { service: GwServiceDetail }) {
       {tested.testing > 0 && (
         <Notice tone="plain" busy title={t("description.testingCount", { done: all.length - tested.testing, total: all.length })} />
       )}
-      {weak.length === 0 && tested.testing === 0 && <Welcome title={t("mcp.allClear")} />}
+      {tested.problem && (
+        <Notice tone="warn" title={t("mcp.notTested")} action={<Button onClick={tested.retry}>{t("common.retry")}</Button>}>
+          {tested.problem.message}
+        </Notice>
+      )}
+      {weak.length === 0 && tested.testing === 0 && !tested.problem && <Welcome title={t("mcp.allClear")} />}
       <SuggestionCards service={service} tested={tested} />
     </Flow>
   );

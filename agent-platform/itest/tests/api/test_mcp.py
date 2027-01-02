@@ -71,8 +71,8 @@ def test_mcp_a04(lab: Lab, outside: Outside) -> None:
     assert (order["id"], order["caller"]) == (f"O{lab.mark}", str(lab[MEMBER].id))
     assert order_through(outside, blind, same, secret, forged)["caller"] == ""
     kept = lab.rows(
-        "SELECT client_uid::text AS holder FROM mcp_api_key"
-        " WHERE key_type = 'user' AND client_uid = %(u)s",
+        "SELECT user_uuid::text AS holder FROM mcp_api_key"
+        " WHERE key_type = 'user' AND user_uuid = %(u)s",
         GW_DB,
         u=lab[MEMBER].id,
     )

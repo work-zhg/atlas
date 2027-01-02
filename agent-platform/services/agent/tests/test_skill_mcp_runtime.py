@@ -608,8 +608,10 @@ async def test_acp_skips_services_without_permission_or_key() -> None:
     forbidden = AgentAccess(key_id="k", servers={}, key="k")
     servers, notices = await cli_mcp_servers(["mcp:srv:search"], catalog, access=forbidden, **kw)
     assert servers == [] and notices[0][1]["reason"] == "forbidden"
-    with pytest.raises(McpUnavailable, match="未在 MCP 网关注册"):
-        await cli_mcp_servers(["mcp:nope:x"], catalog, access=ACCESS, **kw)
+    tools = ["mcp:nope:x", "mcp:srv:search"]
+    servers, notices = await cli_mcp_servers(tools, catalog, access=ACCESS, **kw)
+    assert [s["name"] for s in servers] == ["srv"]
+    assert [(d["server"], d["reason"]) for _, d in notices] == [("nope", "unavailable")]
 
 
 @pytest.fixture

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -26,6 +26,24 @@ class McpAdmission:
     drift_policy: str
     reviews: ReviewIndex | None = None
     notices: list[tuple[EventType, dict[str, Any]]] = field(default_factory=list)
+
+    def serving(self, server: str, names: Collection[str]) -> bool:
+        if self.catalog.server(server) is not None:
+            return True
+        logger.warning("跳过 MCP 服务 %s：没有登记或已停用", server)
+        self.notices.append(
+            (
+                EventType.MCP_TOOL_SKIPPED,
+                {
+                    "server": server,
+                    "tools": [tool_id(server, n) for n in sorted(names)],
+                    "reason": "unavailable",
+                    "subject": self.access.key_id,
+                    "message": t("mcp.skippedTurn", message=t("mcp.serviceOff", server=server)),
+                },
+            )
+        )
+        return False
 
     def tools(self, snap: ServerSnapshot, names: set[str]) -> set[str]:
         if not self._server(snap.server, names):
@@ -176,12 +194,14 @@ class McpAdmission:
         return keep
 
     def _skip_reason(self, server: str) -> dict[str, Any] | None:
-        if self.access.allows(server) and self.access.key is not None:
+        if self.catalog.server(server) is None:
+            reason, message = "unavailable", t("mcp.serviceOff", server=server)
+        elif self.access.key is None:
+            reason, message = "no_key", t("mcp.keyBlocked")
+        elif not self.access.allows(server):
+            reason, message = "forbidden", t("mcp.serviceDenied", server=server)
+        else:
             return None
-        reason = "no_key" if self.access.key is None else "forbidden"
-        message = (
-            t("mcp.keyBlocked") if reason == "no_key" else t("mcp.serviceDenied", server=server)
-        )
         return {
             "server": server,
             "tools": [f"mcp:{server}:*"],

@@ -46,6 +46,7 @@ class FakeModel:
     def __init__(self) -> None:
         self.problem: str | None = None
         self.broken_after: int | None = None
+        self.busy = 0
         self.asked: list[str] = []
         self.written: list[str] = []
         self.suggests: list[str] = [CLEAR]
@@ -63,6 +64,9 @@ class FakeModel:
             await self.gate.wait()
         if self.broken_after is not None and len(self.asked) >= self.broken_after:
             raise RuntimeError("模型不可用")
+        if self.busy:
+            self.busy -= 1
+            raise RuntimeError("模型繁忙")
         self.asked.append(need.group(1))
         rows = [line.split("｜") for line in prompt.splitlines() if re.match(r"[SM]\d+｜", line)]
         wanted = _words(need.group(1))
@@ -150,7 +154,7 @@ class World:
 
 @pytest.fixture
 async def world(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[World]:
-    monkeypatch.setattr("atlas_agent.descriptions.exam._AGAIN_AFTER_S", 0)
+    monkeypatch.setattr("atlas_agent.descriptions.exam.AGAIN_AFTER_S", (0, 0, 0))
     w = World()
     yield w
     await w.runner.aclose()
@@ -273,6 +277,26 @@ async def test_a_broken_model_keeps_what_was_answered(world: World) -> None:
     world.model.asked.clear()
     assert (await world.tested("skills/sales"))["suggestion_state"] == "ready"
     assert len(world.model.asked) == 6 + 20
+
+
+async def test_a_busy_model_is_asked_again_until_it_answers(world: World) -> None:
+    world.model.busy = 30
+    done = await world.tested("skills/sales")
+    assert (done["state"], done["suggestion_state"]) == ("done", "ready")
+
+
+async def test_writing_waits_for_a_busy_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("atlas_agent.descriptions.model.AGAIN_AFTER_S", (0, 0, 0))
+    await bind_service_model("capability_select", "claude-haiku-4-5")
+    busy = [True, True, True, False]
+
+    def build(*_a: Any, **_kw: Any) -> Any:
+        if busy.pop(0):
+            raise RuntimeError("模型繁忙")
+        return text_model("写好了")
+
+    desk = await CompanyModel(get_settings(), build).open()
+    assert await desk.write("写一段") == "写好了"
 
 
 async def test_another_instance_goes_on_after_a_restart(world: World) -> None:

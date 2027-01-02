@@ -370,14 +370,16 @@ class NativeMcpTools:
         wanted = wanted_tools(tool_names)
         if not wanted:
             return []
-        snaps = {server: self.catalog.snapshot(server) for server in wanted}
         admission = McpAdmission(self.catalog, access, digests or {}, drift_policy, reviews)
         if notices is not None:
             admission.notices = notices
         out: list[Any] = []
         # 逐个：各个 MCP 服务各自组装；这里不发请求，连接在第一次调用时才建
-        for server, snap in snaps.items():
-            names = admission.tools(snap, wanted[server])
+        for server, picked in wanted.items():
+            if not admission.serving(server, picked):
+                continue
+            snap = self.catalog.snapshot(server)
+            names = admission.tools(snap, picked)
             out.extend(await self._build(snap, names, ctx, sessions))
         return out
 

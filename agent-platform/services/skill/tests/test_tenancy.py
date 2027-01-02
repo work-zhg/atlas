@@ -146,6 +146,8 @@ async def test_tenant_admin_installs_from_market(
     assert resp.json() == {"slug": "browser", "version": 1, "copied": True}
     catalog = (await client.get("/internal/skills/catalog")).json()
     assert [(c["slug"], c["source"]) for c in catalog] == [("browser", "market")]
+    [added] = (await client.get("/api/v1/skills")).json()["skills"]
+    assert (added["slug"], added["mine"]) == ("browser", False)
 
 
 async def test_ops_publishes_to_market_and_creates_tenants(client: httpx.AsyncClient) -> None:

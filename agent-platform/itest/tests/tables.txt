@@ -28,7 +28,7 @@ atlas_knowledge.kb_dataset
 atlas_knowledge.kb_document
 atlas_knowledge.kb_retrieval
 atlas_knowledge.kb_segment
-atlas_mcpgateway.mcp_api_key(uuid, tenant_uuid, key_type, name, client_type, client_code, client_uid, status)
+atlas_mcpgateway.mcp_api_key(uuid, tenant_uuid, key_type, name, client_type, client_code, client_uid, user_uuid, status)
 atlas_mcpgateway.mcp_audit
 atlas_mcpgateway.mcp_key_scope
 atlas_mcpgateway.mcp_service

@@ -8,12 +8,12 @@ from ..capability.candidates import Candidates
 from ..capability.selector import Ask, CapabilitySelector, Choice, Pick, picks_of
 from ..db.models import DescriptionQuestion
 from .material import Answer
+from .model import AGAIN_AFTER_S
 
 __all__ = ["Exam", "ExamStopped", "Score", "is_right"]
 
 AT_ONCE = 10
 _TIMEOUT_S = 60.0
-_AGAIN_AFTER_S = 2.0
 
 
 def is_right(question: DescriptionQuestion, answer: Answer) -> bool:
@@ -69,9 +69,11 @@ class Exam:
                 raise ExamStopped("模型没有回答")
 
     async def _one(self, text: str) -> Choice | None:
-        choice = await self._selector.choose(text, self._candidates)
-        if choice.via == "model":
-            return choice
-        await asyncio.sleep(_AGAIN_AFTER_S)
-        choice = await self._selector.choose(text, self._candidates)
-        return choice if choice.via == "model" else None
+        # 逐个：同一题没有答上来，隔一会儿再问
+        for wait in (*AGAIN_AFTER_S, None):
+            choice = await self._selector.choose(text, self._candidates)
+            if choice.via == "model":
+                return choice
+            if wait is not None:
+                await asyncio.sleep(wait)
+        return None

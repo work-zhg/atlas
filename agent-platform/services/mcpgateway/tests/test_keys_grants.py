@@ -6,6 +6,7 @@ import httpx
 import mock_pg
 import pytest
 from atlas_mcpgateway.access.usercenter import DATA_SERVER
+from atlas_mcpgateway.keys.repository import ApiKeyRepository
 from gateway_testkit import (
     ADMIN,
     ALICE,
@@ -415,3 +416,40 @@ async def test_spans_carry_gateway_attributes(
     assert r.status_code == 401
     rejected = next(s for s in spans.get_finished_spans() if s.name == "POST /mcp/crm")
     assert rejected.attributes["error.type"] == "key_invalid"
+
+
+async def test_managers_adding_the_same_members_at_once_share_their_places(
+    client: httpx.AsyncClient, upstream_base: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _crm(client, upstream_base)
+    assert (await grant(client, "crm", ALICE)).status_code == 200
+    look, late = ApiKeyRepository.of_users, [True]
+
+    async def stale(self: ApiKeyRepository, uids: Any) -> Any:
+        return {} if late and late.pop() else await look(self, uids)
+
+    monkeypatch.setattr(ApiKeyRepository, "of_users", stale)
+    both = [{"kind": "person", "id": who, "tools": ["get_customer"]} for who in (ALICE, BOB)]
+    r = await client.put(
+        "/api/v1/services/crm/scope/members", json={"members": both}, headers=as_user(ADMIN)
+    )
+    assert r.status_code == 200, r.text
+    assert {m["id"]: m["tools"] for m in r.json()["members"]} == {
+        ALICE: ["get_customer"],
+        BOB: ["get_customer"],
+    }
+    assert len(mock_pg.rows("mcp_api_key")) == 2
+
+
+async def test_two_requests_for_the_key_of_one_agent_get_the_same_key(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = (await _internal_key(client, "agt_1", ROBOT)).json()["key_uid"]
+    look, late = ApiKeyRepository.owned_by, [True]
+
+    async def stale(self: ApiKeyRepository, whose: Any) -> Any:
+        return None if late and late.pop() else await look(self, whose)
+
+    monkeypatch.setattr(ApiKeyRepository, "owned_by", stale)
+    r = await _internal_key(client, "agt_1", ROBOT)
+    assert r.status_code == 200 and r.json()["key_uid"] == first, r.text
