@@ -69,7 +69,7 @@ export function SkillUploadPage({ slug }: { slug: string }) {
       />
     );
   if (!meQ.data.can_upload) return <NoAccessPage>{t("skill.uploadersOnly")}</NoAccessPage>;
-  if (!skill) return <NotFoundPage />;
+  if (!skill) return skillsQ.isFetching ? <Waiting title={slug} back={MINE} /> : <NotFoundPage />;
   if (skill.draft && !skill.draft.mine) {
     return <Taken slug={slug} by={nameIn(skillsQ.data.people)(skill.draft.by)} onDrop={meQ.data.can_review ? drop.ask : undefined} />;
   }

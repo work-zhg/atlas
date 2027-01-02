@@ -40,6 +40,7 @@ HOLDER_DELAY_S = 60
 SYNC_GAP_S = 11
 ANSWERS_S = 180
 CONNECT_REFUSED = r"POST .*/mcp/api/v1/services 返回 400"
+RENAMED = r"GET .*/descriptions/services/fake-tools 返回 404"
 GIVE_UP = f"{WORKER}工具用不了的话不要想别的办法，直接回复「完成」。"
 
 
@@ -116,7 +117,7 @@ def enable_for_everyone(page: Page) -> None:
 @pytest.mark.case("MCP-P01")
 def test_mcp_p01(lab: Lab, ui: Ui, watch: Watch, screens: Screens, outside: Outside) -> None:
     page = ui(ADMIN, "/mcp")
-    watch(page, CONNECT_REFUSED)
+    watch(page, CONNECT_REFUSED, RENAMED)
     button(page, "接入服务").click()
     connect(page, outside, "服务地址", "/mcp")
     expect(page.get_by_text("连接成功，读取到 3 个工具")).to_be_visible(timeout=30_000)
@@ -552,8 +553,12 @@ def test_mcp_p11(lab: Lab, ui: Ui, watch: Watch, screens: Screens, outside: Outs
     box.get_by_label("描述").fill(scene)
     button(box, "保存并测试").click()
     expect(box.get_by_text(scene).first).to_be_visible()
-    until(lambda: len(tests_of(lab, f"{name}/query")) == 2, 30, 1)
-    until(lambda: {t["state"] for t in tests_of(lab, f"{name}/query")} == {"done"}, ANSWERS_S, 3)
+    until(lambda: len(description_tests(lab, f"{name}/query")) == 2, 30, 1)
+    until(
+        lambda: {t["state"] for t in description_tests(lab, f"{name}/query")} == {"done"},
+        ANSWERS_S,
+        3,
+    )
     expect(box.get_by_text(TESTED).first).to_be_visible()
     screens.take(page, "改完重新测试")
     listed = lab.admin.get(f"{MCP}/services/{name}")["tools"]
@@ -561,7 +566,7 @@ def test_mcp_p11(lab: Lab, ui: Ui, watch: Watch, screens: Screens, outside: Outs
     assert (found["scene"], found["description"]) == (scene, "按名称查询客户，返回客户编号")
 
 
-def tests_of(lab: Lab, target: str) -> list[dict[str, Any]]:
+def description_tests(lab: Lab, target: str) -> list[dict[str, Any]]:
     return lab.rows(
         "SELECT t.state FROM description_test t JOIN description_subject s"
         " ON s.subject_uuid = t.subject_uuid WHERE s.target = %(t)s",

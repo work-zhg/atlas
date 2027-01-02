@@ -72,12 +72,14 @@ export function useSkillFile(file: FileOf) {
 
 function useSkillsChanged() {
   const qc = useQueryClient();
-  return () =>
-    Promise.all([
+  return async () => {
+    await qc.cancelQueries({ queryKey: qk.skillApp.skills });
+    await Promise.all([
       qc.invalidateQueries({ queryKey: qk.skillApp.skills }),
       qc.invalidateQueries({ queryKey: qk.skillApp.market }),
       qc.invalidateQueries({ queryKey: qk.catalog.skills }),
     ]);
+  };
 }
 
 function useDraftSaved() {
