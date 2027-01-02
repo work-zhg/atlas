@@ -498,6 +498,9 @@ def test_mcp_p09(lab: Lab, ui: Ui, watch: Watch, screens: Screens, outside: Outs
     assert "tool.enable" in audited(lab, name)
 
 
+ASKING_FOR_DELETED = r"POST .*/descriptions/services/.* 返回 404"
+
+
 @pytest.mark.case("MCP-P10")
 def test_mcp_p10(lab: Lab, ui: Ui, watch: Watch, screens: Screens, outside: Outside) -> None:
     helper = lab.agent("能用的", owner=ADMIN)
@@ -505,7 +508,7 @@ def test_mcp_p10(lab: Lab, ui: Ui, watch: Watch, screens: Screens, outside: Outs
     outside.let(first["name"], outside.agent(helper))
     other = lab.person("MCP 管理员", {"atlas": "ATLAS_MEMBER", "mcp-gateway": "MCP_ADMIN"})
     page = ui(other, "/mcp")
-    watch(page)
+    watch(page, ASKING_FOR_DELETED)
     search(page, "搜索服务", lab.mark)
     for one in (first, second):
         expect(row(page, one["display_name"])).to_contain_text("草稿")

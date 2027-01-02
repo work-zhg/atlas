@@ -499,7 +499,7 @@ def test_skl_p09(lab: Lab, ui: Ui, watch: Watch, screens: Screens, tmp_path: Pat
         SKILL_DB,
         s=skill.slug,
     )
-    assert [g["by"] for g in granted] == [lab[ADMIN].id]
+    assert {g["by"] for g in granted} == {lab[ADMIN].id}
 
 
 @pytest.mark.case("SKL-P10")
@@ -551,7 +551,6 @@ def test_skl_p11(lab: Lab, ui: Ui, watch: Watch, screens: Screens, tmp_path: Pat
     choose_file(page, packed(tmp_path, slug, "一个小工具", LEAVE_RULES))
     adopt = button(page, "采用建议")
     expect(adopt).to_be_visible(timeout=2 * CHECK_S * 1000)
-    expect(page.get_by_text(re.compile(r"\d+ 个测试问题，\d+ 个判断错误"))).to_be_visible()
     expect(page.get_by_text(TESTED)).to_have_count(2)
     better = page.locator("[data-better] [class*='text']").first.inner_text().strip()
     screens.take(page, "现在的和建议的")

@@ -91,7 +91,7 @@ def test_agt_p01(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     prompt = "不管用户说什么，都只回复：我是合同审阅助手"
     prompt_box(page).fill(prompt)
     model = page.locator(".ant-select").filter(has=page.locator("[role='combobox']")).first
-    choose(page, model, "Qwen", typed="")
+    choose(page, model, lab.model_title())
     tools = {t["name"]: t for t in api.get(f"{ATLAS}/tools")["data"]}
     wanted = [n for n in ("bash", "write_file", "read_file") if n in tools]
     assert "bash" in wanted, sorted(tools)

@@ -430,7 +430,7 @@ def test_run_p06(lab: Lab, ui: Ui, watch: Watch, screens: Screens, gateway: Gate
             wrong.append(f"{what}：{run['error_kind']}，页面上写的是「{alert.inner_text()}」")
         (call,) = [c for c in calls(lab, chat.thread) if c["status"] == "error"][-1:]
         assert call["error_category"]
-        chat.pick("模型", "Qwen4")
+        chat.pick("模型", lab.model_title())
         chat.send("回复「收到」")
         until(lambda t=chat.thread: len(lab.runs(t)) == 2, 30, 1)
         assert lab.finished(MEMBER, lab.runs(chat.thread)[1]["uuid"])["status"] == "succeeded"
