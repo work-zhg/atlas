@@ -32,7 +32,8 @@
   upstream: 三个结果里的输出、退出码、错误输出和实际一致
   data:
     - agent.run 这一轮: {status: succeeded}
-    - agent.tool_call 这一轮执行过的命令: {行数: 3, mark: 三条的沙箱编号相同}
+    - agent.run_event 这一轮的 tool.completed: {行数: 3, data: outcome 都是 done 第二条的结果写着退出码 3}
+    - agent.tool_call 这一轮: {行数: 0，做完就清掉}
     - agent.user_sandbox 甲成员一的: {行数: 1, status: ready}
 - id: SBX-P03
   title: 上传的文件沙箱里能用

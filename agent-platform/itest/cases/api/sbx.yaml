@@ -53,7 +53,7 @@
   steps:
     - POST /atlas/v1/threads/{thread_id}/runs 发两轮: 第二轮读到第一轮写的内容
   data:
-    - agent.tool_call 两轮执行过的命令: {行数: 2, mark: 两条的沙箱编号相同}
+    - agent.run_event 两轮的 tool.completed: {行数: 2}
     - agent.user_sandbox 甲成员一的: {行数: 1, status: ready}
 - id: SBX-A05
   title: 命令自己设的超时
@@ -98,5 +98,5 @@
   upstream: 第 2 次请求里 4 个结果和 4 次调用一一对应，编号没有错位
   data:
     - agent.user_sandbox 甲成员二的: {行数: 1, status: ready}
-    - agent.tool_call 这一轮执行过的命令: {行数: 4, mark: 四条的沙箱编号相同}
+    - agent.run_event 这一轮的 tool.completed: {行数: 4}
     - 集群: 甲成员二的沙箱 Pod 正好 1 个

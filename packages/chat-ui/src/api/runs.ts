@@ -7,7 +7,7 @@ import { useAtlasHttp } from "../client";
 import type { ChatRef } from "@atlas/web-core";
 import { applyEvents, initialRunState, type RunState } from "../lib/run-reducer";
 import { qk } from "./keys";
-import type { ApprovalDecision, RunAccepted } from "./types";
+import type { ApprovalDecision, RunAccepted, SettledApprovalList } from "./types";
 
 export interface SendMessageInput {
   threadId: string;
@@ -123,6 +123,10 @@ export function useDecideApproval() {
     onSuccess: (_d, vars) => {
       void qc.invalidateQueries({ queryKey: qk.runs.detail(vars.runId) });
       void qc.invalidateQueries({ queryKey: qk.runs.approvals(vars.runId, vars.approvalId) });
+      const made = { approval_id: vars.approvalId, decision: vars.decision, approval_mode: vars.approvalMode ?? null };
+      qc.setQueryData<SettledApprovalList>(qk.runs.decisions(vars.runId), (known) => ({
+        data: [...(known?.data ?? []).filter((one) => one.approval_id !== made.approval_id), made],
+      }));
       void qc.invalidateQueries({ queryKey: qk.runs.decisions(vars.runId) });
     },
   });

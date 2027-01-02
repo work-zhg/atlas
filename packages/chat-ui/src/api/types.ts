@@ -21,6 +21,7 @@ export type {
   RunAccepted,
   RunOut as Run,
   SettledApproval,
+  SettledApprovalList,
   ThreadCreate,
   ThreadOut as Thread,
   ToolInfo,

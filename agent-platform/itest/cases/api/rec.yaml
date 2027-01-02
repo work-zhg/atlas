@@ -15,7 +15,7 @@
   upstream: 命令没有让模型再决定一次
   data:
     - agent.run 三轮: {status: succeeded, takeovers: 大于等于 1}
-    - agent.tool_call 跑命令的那一轮: {行数: 1, mark: 有沙箱编号}
+    - agent.run_event 跑命令的那一轮的 tool.completed: {行数: 1}
     - agent.run_event 三个会话: {thread_seq: 递增 没有重复}
     - 工作空间: log.txt 正好 60 行
 - id: REC-A02

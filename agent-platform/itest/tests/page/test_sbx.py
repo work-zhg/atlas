@@ -86,12 +86,10 @@ def test_sbx_p02(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     screens.take(page, "三条命令")
     (run,) = lab.runs(chat.thread)
     assert run["status"] == "succeeded"
-    ran = lab.rows(
-        "SELECT mark->>'sandbox' AS s FROM tool_call WHERE run_uuid = %(r)s AND mark ? 'sandbox'",
-        r=run["uuid"],
-    )
-    assert len(ran) == 3
-    assert len({r["s"] for r in ran}) == 1
+    ran = lab.events(run["uuid"], "tool.completed", "tool.failed")
+    assert [e["data"]["outcome"] for e in ran] == ["done"] * 3
+    assert "exit code 3" in ran[1]["data"]["result"]
+    assert lab.rows("SELECT 1 FROM tool_call WHERE run_uuid = %(r)s", r=run["uuid"]) == []
     boxes = lab.rows(
         "SELECT status FROM user_sandbox WHERE user_uuid = %(u)s AND template_code <> 'cli'",
         u=lab[MEMBER].id,
