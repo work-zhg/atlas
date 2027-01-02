@@ -1,0 +1,1227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>智能体引擎详细设计（分场景）</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --head: #f6f8fa;
+    --accent: #0969da; --ok: #1a7f37; --ok-bg: #dafbe1; --warn: #9a6700; --warn-bg: #fff8c5;
+    --bad: #cf222e; --bad-bg: #ffebe9; --code-bg: #f6f8fa;
+    --b1: #ddf4ff; --b1d: #54aeff; --b2: #fbefff; --b2d: #c297ff; --b3: #dafbe1; --b3d: #4ac26b;
+    --b4: #fff8c5; --b4d: #d4a72c; --b5: #ffebe9; --b5d: #ff8182;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --head: #151b23;
+      --accent: #4493f8; --ok: #3fb950; --ok-bg: #12261e; --warn: #d29922; --warn-bg: #2b2111;
+      --bad: #f85149; --bad-bg: #2d1214; --code-bg: #151b23;
+      --b1: #12263f; --b1d: #1f6feb; --b2: #271a36; --b2d: #8957e5; --b3: #12261e; --b3d: #2ea043;
+      --b4: #2b2111; --b4d: #9e6a03; --b5: #2d1214; --b5d: #da3633;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px; background: var(--bg); color: var(--fg);
+         font: 14px/1.75 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 44px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  h3 { font-size: 15.5px; margin: 24px 0 8px; }
+  a { color: var(--accent); }
+  .sub { color: var(--muted); margin: 0 0 14px; }
+  code { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; }
+  th, td { border: 1px solid var(--border); padding: 7px 10px; vertical-align: top; text-align: left; }
+  th { background: var(--head); white-space: nowrap; }
+  td.c { text-align: center; }
+  tr.hl td { background: var(--ok-bg); }
+  tr.miss td { background: var(--bad-bg); }
+  .tag { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 12px; font-weight: 600; border: 1px solid; white-space: nowrap; }
+  .tag.ok { color: var(--ok); background: var(--ok-bg); border-color: var(--ok); }
+  .tag.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn); }
+  .toc { columns: 2; padding-left: 18px; }
+  .fig { border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow-x: auto; margin: 10px 0 6px; }
+  .cap { color: var(--muted); font-size: 12.5px; margin: 0 0 16px; text-align: center; }
+  svg text { fill: var(--fg); font-size: 12px; font-family: -apple-system, "PingFang SC", sans-serif; }
+  svg .s { font-size: 11px; fill: var(--muted); }
+  svg .b { font-weight: 600; }
+  svg .c1 { fill: var(--b1); stroke: var(--b1d); } svg .c2 { fill: var(--b2); stroke: var(--b2d); }
+  svg .c3 { fill: var(--b3); stroke: var(--b3d); } svg .c4 { fill: var(--b4); stroke: var(--b4d); }
+  svg .c5 { fill: var(--b5); stroke: var(--b5d); }
+  svg .inner { fill: var(--bg); stroke: var(--border); }
+  svg .ln { stroke: var(--fg); stroke-width: 1.3; fill: none; }
+  svg .no { stroke: var(--bad); stroke-width: 1.3; fill: none; stroke-dasharray: 5 4; }
+  svg .life { stroke: var(--border); stroke-width: 1.2; stroke-dasharray: 4 4; fill: none; }
+  svg .dash { stroke-dasharray: 5 4; }
+  svg .frame { fill: none; stroke: var(--muted); stroke-dasharray: 5 4; }
+  svg .arw { fill: var(--fg); }
+  svg .bad { fill: var(--bad); }
+  svg .ok { fill: var(--ok); }
+  .ok { color: var(--ok); } .bad { color: var(--bad); } .muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="arw" d="M0,0 L8,4 L0,8 z"/></marker>
+</defs></svg>
+<main>
+<h1>智能体引擎详细设计：一个场景一个场景地过</h1>
+<p class="sub">日期：2027-01-02 · 范围：原生智能体从收到一句话到答完，平常怎么走，出了岔子怎么走 · 总体方案：<a href="engine-loop-design.html" target="_blank" rel="noopener">智能体引擎替换 LangChain</a> · 相关：<a href="model-gateway-design.html" target="_blank" rel="noopener">模型网关</a>、<a href="mcp-design.html" target="_blank" rel="noopener">外部工具</a>、<a href="memory-design.html" target="_blank" rel="noopener">记忆</a>、<a href="skill-mcp-selection-design.html" target="_blank" rel="noopener">技能和工具挑选</a> · 状态：<span class="tag warn">待评审</span></p>
+
+<ol class="toc" start="0">
+  <li><a href="#s0">方案概览</a></li>
+  <li><a href="#s1">要解决的问题</a></li>
+  <li><a href="#s2">先认识几个词</a></li>
+  <li><a href="#s3">底子一：四样数据，一起写</a></li>
+  <li><a href="#s4">底子二：一张单子的一生</a></li>
+  <li><a href="#s5">场景：一轮标准对话</a></li>
+  <li><a href="#s6">场景：调用工具，以及各种出错</a></li>
+  <li><a href="#s7">场景：审批、提问、请人接管</a></li>
+  <li><a href="#s8">场景：中断和恢复</a></li>
+  <li><a href="#s9">场景：派给子智能体</a></li>
+  <li><a href="#s10">场景：历史太长，清理和压缩</a></li>
+  <li><a href="#s11">场景：技能，以及工具太多</a></li>
+  <li><a href="#s12">场景：外部工具（MCP）</a></li>
+  <li><a href="#s13">场景：知识库</a></li>
+  <li><a href="#s14">场景：记忆</a></li>
+  <li><a href="#s15">场景：问模型，适配器怎么分工</a></li>
+  <li><a href="#s16">场景：运行中途，用户又做了别的</a></li>
+  <li><a href="#s17">每个场景都要守的几条</a></li>
+  <li><a href="#s18">怎么验</a></li>
+  <li><a href="#s19">怎么上线</a></li>
+  <li><a href="#s20">范围</a></li>
+  <li><a href="#s21">涉及的系统</a></li>
+</ol>
+
+<h2 id="s0">0. 方案概览</h2>
+<p>一句话：<b>所有场景走同一个循环；每张单子做到哪了都单独记着，所以断在哪里都接得上，出了什么错都说得清。</b></p>
+<p>还用医院的比方：模型是<b>医生</b>，只管看病历、开单子；循环是<b>护士长</b>，把单子分给各科室，结果贴回病历。总体方案立的规矩是「病历只往后写，不重抄」。这里再加一条：<b>护士长手边有一块白板，每张单子送出去、拿回来，都当场记一笔</b>。护士长中途换班，接班的人看一眼白板就知道：化验做完了，直接贴；X 光还没送，现在送；手术单送进去了没消息，先去问一声，不能再开一刀。</p>
+<div class="fig">
+<svg viewBox="0 0 1060 372" width="100%" role="img" aria-label="一步的流程和各个场景的位置">
+  <rect x="20" y="46" width="150" height="50" rx="6" class="c1"/>
+  <text x="32" y="68" class="b">开跑</text>
+  <text x="32" y="87" class="s">读账本，接上断点</text>
+  <rect x="194" y="46" width="150" height="50" rx="6" class="c2"/>
+  <text x="206" y="68" class="b">整理上下文</text>
+  <text x="206" y="87" class="s">太长就清理、压缩</text>
+  <path class="ln" d="M170,71 L192,71" marker-end="url(#ar)"/>
+  <rect x="368" y="46" width="150" height="50" rx="6" class="c3"/>
+  <text x="380" y="68" class="b">问模型</text>
+  <text x="380" y="87" class="s">边收边推给页面</text>
+  <path class="ln" d="M344,71 L366,71" marker-end="url(#ar)"/>
+  <rect x="542" y="46" width="150" height="50" rx="6" class="c4"/>
+  <text x="554" y="68" class="b">记账</text>
+  <text x="554" y="87" class="s">模型的这条回答</text>
+  <path class="ln" d="M518,71 L540,71" marker-end="url(#ar)"/>
+  <rect x="716" y="46" width="150" height="50" rx="6" class="c3"/>
+  <text x="728" y="68" class="b">跑工具</text>
+  <text x="728" y="87" class="s">每张单子过关卡</text>
+  <path class="ln" d="M692,71 L714,71" marker-end="url(#ar)"/>
+  <rect x="890" y="46" width="150" height="50" rx="6" class="c4"/>
+  <text x="902" y="68" class="b">收齐，记账</text>
+  <text x="902" y="87" class="s">按开单顺序</text>
+  <path class="ln" d="M866,71 L888,71" marker-end="url(#ar)"/>
+  <path class="ln" d="M965,46 L965,20 L269,20 L269,44" marker-end="url(#ar)"/>
+  <text x="520" y="14" class="s">还有单子要看结果：走下一步</text>
+  <path class="ln" d="M617,96 L617,128" marker-end="url(#ar)"/>
+  <rect x="542" y="130" width="150" height="30" rx="6" class="c1"/>
+  <text x="617" y="149" text-anchor="middle">没有单子：答完了</text>
+  <path class="life" d="M95,96 L95,196"/>
+  <rect x="20" y="196" width="160" height="84" rx="6" class="inner"/>
+  <text x="32" y="216" class="b">开跑时</text>
+  <text x="32" y="236" class="s">第 8 节 中断和恢复</text>
+  <text x="32" y="254" class="s">第 13 节 知识库目录</text>
+  <text x="32" y="272" class="s">第 14 节 记忆快照</text>
+  <path class="life" d="M269,96 L269,196"/>
+  <rect x="194" y="196" width="160" height="66" rx="6" class="inner"/>
+  <text x="206" y="216" class="b">整理上下文时</text>
+  <text x="206" y="236" class="s">第 10 节 清理和压缩</text>
+  <text x="206" y="254" class="s">第 11 节 按需加载</text>
+  <path class="life" d="M443,96 L443,196"/>
+  <rect x="368" y="196" width="160" height="48" rx="6" class="inner"/>
+  <text x="380" y="216" class="b">问模型时</text>
+  <text x="380" y="236" class="s">第 15 节 模型和适配器</text>
+  <path class="life" d="M791,96 L791,196"/>
+  <rect x="716" y="196" width="160" height="156" rx="6" class="inner"/>
+  <text x="728" y="216" class="b">跑工具时</text>
+  <text x="728" y="236" class="s">第 6 节 工具调用</text>
+  <text x="728" y="254" class="s">第 7 节 审批和提问</text>
+  <text x="728" y="272" class="s">第 9 节 委派</text>
+  <text x="728" y="290" class="s">第 11 节 技能</text>
+  <text x="728" y="308" class="s">第 12 节 外部工具</text>
+  <text x="728" y="326" class="s">第 13 节 查知识库</text>
+  <text x="728" y="344" class="s">第 14 节 存记忆</text>
+</svg>
+</div>
+<p class="cap">图 1 · 一步怎么走，每个场景落在哪一格。第 5 节把整条线走一遍，第 16 节讲用户中途做别的事</p>
+<p>审批、委派、压缩、技能这些，都不是另外的流程，只是插在这条线的某一格上。</p>
+<p>十条规则借这次一起改对。后面各节的表里，标 <span class="tag ok">新</span> 的行也是这次才有的做法，多半是这十条的细节；没标的沿用现有的规则。</p>
+<table>
+  <tr><th></th><th>换完以后</th><th>好处</th><th>见</th></tr>
+  <tr><td>1</td><td>每张单子单独记，做完一张存一张</td><td>机器中途没了，做完的不用重做，也不会被说成「结果不知道」</td><td>第 8 节</td></tr>
+  <tr><td>2</td><td>只读的单子一起跑，改东西的按顺序一张一张做</td><td>「改文件」和「跑测试」同时开出来，测的一定是改完的</td><td>第 6 节</td></tr>
+  <tr><td>3</td><td>派活的编号由单子算出来</td><td>派活的瞬间机器没了，重来也还是那一个子智能体，不会多派一个没人管的</td><td>第 9 节</td></tr>
+  <tr><td>4</td><td>工具没做成，一律标明是哪一种：失败、没有执行、不知道做没做成</td><td>知识库出错时，模型不会把错误说明当成资料；发邮件时断了线，模型会先检查，不会直接再发一封</td><td>第 4、6、12 节</td></tr>
+  <tr><td>5</td><td>清理和压缩的结果也记进账本</td><td>一轮里压缩过的，换机器或者下一轮，不会又变回全文再压一次</td><td>第 10 节</td></tr>
+  <tr><td>6</td><td>写摘要时看得到工具做过什么；摘要写不出来，用程序列出的清单顶上</td><td>压缩以后还记得改过哪些文件；早期对话不会整段丢掉</td><td>第 10 节</td></tr>
+  <tr><td>7</td><td>用户中途停下，已经说出来的话留在账本里</td><td>用户说「接着说」，模型知道说到哪了</td><td>第 8 节</td></tr>
+  <tr><td>8</td><td>模型回了空的，补一句「请继续」再问一次</td><td>少一种莫名其妙的失败</td><td>第 15 节</td></tr>
+  <tr><td>9</td><td>步数从头累计，中间等过人也不清零</td><td>步数上限真的管用</td><td>第 17 节</td></tr>
+  <tr><td>10</td><td>反复换机器都没有进展，就停下来</td><td>一次会把机器跑崩的运行，不会把机器一台一台跑崩</td><td>第 8 节</td></tr>
+</table>
+
+<h2 id="s1">1. 要解决的问题</h2>
+<p>平常的对话走得通，问题都出在不平常的时候：</p>
+<table>
+  <tr><th>什么时候</th><th>会发生什么</th></tr>
+  <tr><td><b>一步开了几张单子，做到一半机器没了</b></td><td>做完的也没存下来。除了跑命令能接上，其余都告诉模型「结果不知道」，哪怕只是读了个文件</td></tr>
+  <tr><td><b>一步里既改文件又跑测试</b></td><td>几张单子不分读写一起跑，测试可能跑在改完之前</td></tr>
+  <tr><td><b>刚派出子智能体，机器没了</b></td><td>主智能体不知道派出去过。子智能体照样在跑、在花钱，结果没人收</td></tr>
+  <tr><td><b>知识库、记忆服务出错</b></td><td>错误说明当成正常结果交给模型，连着失败多少次也不会停用</td></tr>
+  <tr><td><b>外部工具改东西时断了线</b></td><td>请求已经发出去了，却告诉模型「可以稍后重试」。模型照做，就可能建两张工单、发两封邮件</td></tr>
+  <tr><td><b>外部工具返回了音频，或者不认识的内容</b></td><td>程序直接报错，整次运行跟着失败</td></tr>
+  <tr><td><b>对话太长要压缩</b></td><td>写摘要的模型只看得到文字，看不到用过哪些工具、参数是什么；摘要写不出来，早期对话就整段没了</td></tr>
+  <tr><td><b>一轮里压缩过，中间又等了一次审批</b></td><td>压缩的结果没存，接着跑时又读回全文，再压一次，再花一次钱</td></tr>
+  <tr><td><b>某次运行每次都把机器的内存用光</b></td><td>别的机器不停接手，一台一台跟着崩</td></tr>
+</table>
+<p>根子多半在两处：<b>「这一步做到哪了」没有单独记下来</b>，只有整步做完才算数；<b>「没做成」没有分清是哪一种</b>。所以先打好这两个底子（第 3、4 节），再一个场景一个场景地过。</p>
+
+<h2 id="s2">2. 先认识几个词</h2>
+<p>运行、段、步、块、账本、关卡、前缀缓存的意思和<a href="engine-loop-design.html#s2" target="_blank" rel="noopener">总体方案</a>一样。这里多几个：</p>
+<table>
+  <tr><th>词</th><th>白话</th><th>例子</th></tr>
+  <tr><td>单子</td><td>模型要用一次工具，就开一张单子，带编号。模型一次可以开几张，叫一批</td><td>单子 A：读「周报.md」</td></tr>
+  <tr><td>单子登记</td><td>护士长手边的白板：这一批单子各做到哪了。一批做完、记进账本，就擦掉</td><td>A 有结果；B 开始了；C 没开始</td></tr>
+  <tr><td>只读 / 改东西</td><td>做了以后，外面的世界变没变</td><td>查天气是只读；发邮件、改文件是改东西</td></tr>
+  <tr><td>改写</td><td>账本里的原文不动，另记一条「从这里往前，发给模型时换成这份摘要」</td><td>聊了 50 轮，前 47 轮换成一页摘要</td></tr>
+  <tr><td>接手</td><td>跑着这次运行的机器没了，别的机器接着跑</td><td>机器甲断电，40 秒内机器乙接上</td></tr>
+  <tr><td>看守</td><td>机器每隔一会儿说一声「我还在跑」。30 秒没说，就当它没了</td><td>和图书馆续借一样，不续就到期，别人可以借走</td></tr>
+  <tr><td>适配器</td><td>转换插头：两边形状不一样，中间加一个，两边都不用改</td><td>账本只有一种写法，Anthropic 和 OpenAI 两种协议各配一个插头</td></tr>
+  <tr><td>骨架摘要</td><td>不靠模型、由程序列出来的清单：用户说过什么，用过什么工具，成没成</td><td>「第 3 轮，用户：把标题改短；改文件 周报.md，成功」</td></tr>
+</table>
+
+<h2 id="s3">3. 底子一：四样数据，一起写</h2>
+<div class="fig">
+<svg viewBox="0 0 1060 300" width="100%" role="img" aria-label="四样数据各给谁看">
+  <rect x="20" y="110" width="150" height="76" rx="6" class="c3"/>
+  <text x="32" y="132" class="b">循环</text>
+  <text x="32" y="151" class="s">只有它能改</text>
+  <text x="32" y="168" class="s">下面四样</text>
+  <rect x="230" y="20" width="430" height="262" rx="6" class="frame"/>
+  <text x="244" y="40" class="b">同一次写库：要么都写上，要么都没写</text>
+  <rect x="250" y="54" width="390" height="48" rx="6" class="c4"/>
+  <text x="262" y="76" class="b">账本</text>
+  <text x="262" y="95" class="s">用户说的、模型答的、工具给的结果。只往后加</text>
+  <rect x="250" y="110" width="390" height="48" rx="6" class="c4"/>
+  <text x="262" y="132" class="b">单子登记</text>
+  <text x="262" y="151" class="s">这一批单子各做到哪了。一批收齐、记进账本以后就删掉</text>
+  <rect x="250" y="166" width="390" height="48" rx="6" class="c5"/>
+  <text x="262" y="188" class="b">等待登记</text>
+  <text x="262" y="207" class="s">哪张单子在等谁。等到了就划掉</text>
+  <rect x="250" y="222" width="390" height="48" rx="6" class="c1"/>
+  <text x="262" y="244" class="b">页面事件</text>
+  <text x="262" y="263" class="s">给人看的过程，按先后编号</text>
+  <path class="ln" d="M170,148 L248,78" marker-end="url(#ar)"/>
+  <path class="ln" d="M170,148 L248,134" marker-end="url(#ar)"/>
+  <path class="ln" d="M170,148 L248,190" marker-end="url(#ar)"/>
+  <path class="ln" d="M170,148 L248,246" marker-end="url(#ar)"/>
+  <rect x="740" y="54" width="300" height="48" rx="6" class="c2"/>
+  <text x="752" y="76" class="b">模型</text>
+  <text x="752" y="95" class="s">每一步看到的历史都从账本算出来</text>
+  <rect x="740" y="138" width="300" height="48" rx="6" class="c2"/>
+  <text x="752" y="160" class="b">接手的机器</text>
+  <text x="752" y="179" class="s">靠登记知道哪些做过、哪些没做、在等谁</text>
+  <rect x="740" y="222" width="300" height="48" rx="6" class="c2"/>
+  <text x="752" y="244" class="b">页面</text>
+  <text x="752" y="263" class="s">断线重连时从上次的编号接着收</text>
+  <path class="ln" d="M640,78 L738,78" marker-end="url(#ar)"/>
+  <path class="ln" d="M640,134 L738,156" marker-end="url(#ar)"/>
+  <path class="ln" d="M640,190 L738,168" marker-end="url(#ar)"/>
+  <path class="ln" d="M640,246 L738,246" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 2 · 四样数据一起写，各给不同的人看</p>
+<p>为什么要「同一次写库」？只写一半，别人看到的就对不上。例如页面显示「邮件发出去了」，登记却没写上：机器这时没了，接手的机器以为没发，又发一封。一起写，就只有「都算数」和「都不算数」两种情况。</p>
+<table>
+  <tr><th>什么时候写</th><th>写什么</th></tr>
+  <tr><td>用户发来一句话</td><td>账本：用户的话。建一次运行</td></tr>
+  <tr><td>模型说完一条回答</td><td>账本：这条回答。里面有单子的，同时在登记里列出来</td></tr>
+  <tr><td>一张改东西的单子要动手了</td><td>登记：开始了。<b>写不进去就不动手</b></td></tr>
+  <tr><td>一张单子有结果了</td><td>登记：结果；页面事件：做完了。几张差不多同时好的，合成一次写</td></tr>
+  <tr><td>一批都有结果了</td><td>账本：按开单顺序记下全部结果；登记擦掉</td></tr>
+  <tr><td>有单子要等人</td><td>等待登记：在等谁。这一段结束</td></tr>
+  <tr><td>清理或压缩了</td><td>账本：一条改写</td></tr>
+  <tr><td>答完了</td><td>账本：最后的回答；用量；放开会话。写进去以后才告诉页面</td></tr>
+</table>
+<p>多写几次库，会不会慢？只读的单子只在做完时写一次，改东西的前后各一次，每次几毫秒；而一次工具调用少则几十毫秒，多则几分钟，用户感觉不出来。正在往外吐的字不写库，只推给页面。</p>
+<p>不管断在哪里，都有三条成立，由账本自己检查，不靠各个场景自觉：</p>
+<ol>
+  <li>每张单子，要么有一条结果，要么在登记里。没有第三种。</li>
+  <li>登记里没有「开始了」的改东西的单子，<b>一定没做过</b>。</li>
+  <li>同一本账，算出来发给模型的内容永远一样。哪台机器算、算几次都一样。</li>
+</ol>
+
+<h2 id="s4">4. 底子二：一张单子的一生</h2>
+<div class="fig">
+<svg viewBox="0 0 1060 320" width="100%" role="img" aria-label="一张单子的状态">
+  <rect x="20" y="120" width="130" height="50" rx="6" class="inner"/>
+  <text x="32" y="142" class="b">开出来了</text>
+  <text x="32" y="161" class="s">模型写在回答里</text>
+  <rect x="210" y="120" width="150" height="50" rx="6" class="c2"/>
+  <text x="222" y="142" class="b">过关卡</text>
+  <text x="222" y="161" class="s">存在吗、准做吗</text>
+  <rect x="210" y="20" width="150" height="50" rx="6" class="c5"/>
+  <text x="222" y="42" class="b">在等</text>
+  <text x="222" y="61" class="s">等审批、等子智能体</text>
+  <rect x="430" y="120" width="150" height="50" rx="6" class="c4"/>
+  <text x="442" y="142" class="b">开始了</text>
+  <text x="442" y="161" class="s">只有改东西的要记</text>
+  <rect x="650" y="120" width="130" height="50" rx="6" class="c3"/>
+  <text x="662" y="142" class="b">执行</text>
+  <text x="662" y="161" class="s"></text>
+  <text x="662" y="161" class="s">工具自己的超时</text>
+  <rect x="870" y="20" width="170" height="46" rx="6" class="c3"/>
+  <text x="882" y="42" class="b">成功</text>
+  <text x="882" y="61" class="s"></text>
+  <rect x="870" y="90" width="170" height="46" rx="6" class="c5"/>
+  <text x="882" y="112" class="b">失败</text>
+  <text x="882" y="131" class="s"></text>
+  <rect x="870" y="160" width="170" height="46" rx="6" class="c4"/>
+  <text x="882" y="182" class="b">不知道做没做成</text>
+  <text x="882" y="201" class="s"></text>
+  <rect x="430" y="236" width="350" height="46" rx="6" class="c5"/>
+  <text x="442" y="258" class="b">没有执行</text>
+  <text x="442" y="277" class="s"></text>
+  <text x="510" y="258" class="s">写错了、被拒绝、前一张没做成</text>
+  <path class="ln" d="M150,145 L208,145" marker-end="url(#ar)"/>
+  <path class="ln" d="M360,145 L428,145" marker-end="url(#ar)"/>
+  <path class="ln" d="M580,145 L648,145" marker-end="url(#ar)"/>
+  <path class="ln" d="M270,120 L270,72" marker-end="url(#ar)"/>
+  <text x="150" y="100" class="s">要等别人</text>
+  <path class="ln" d="M300,72 L300,118" marker-end="url(#ar)"/>
+  <text x="308" y="100" class="s">等到了</text>
+  <path class="ln" d="M285,170 L285,259 L428,259" marker-end="url(#ar)"/>
+  <text x="296" y="230" class="s">不准、不存在</text>
+  <path class="ln" d="M780,138 L868,46" marker-end="url(#ar)"/>
+  <path class="ln" d="M780,145 L868,115" marker-end="url(#ar)"/>
+  <path class="ln" d="M780,152 L868,180" marker-end="url(#ar)"/>
+  <text x="795" y="226" class="s">超时，或者机器中途没了</text>
+  <text x="20" y="306" class="b">成功、失败、不知道、没有执行，就是全部的结局。不管哪一种，都变成一条结果，和单子成对记进账本</text>
+</svg>
+</div>
+<p class="cap">图 3 · 一张单子从开出来到有结果</p>
+<p>有结果的四种，区别在于<b>外面的世界变了没有</b>，这决定模型下一步该做什么：</p>
+<table>
+  <tr><th>结局</th><th>外面变了吗</th><th>告诉模型什么</th><th>例子</th></tr>
+  <tr><td>成功</td><td>按要求变了</td><td>结果</td><td>「已写入 周报.md，共 1.2 KB」</td></tr>
+  <tr><td>失败</td><td>没变</td><td>为什么没成，能不能重试</td><td>「没有找到要替换的那段文字，文件没有改动。请先读一遍再改」</td></tr>
+  <tr><td>没有执行</td><td>没变</td><td>为什么没做，要做该怎么办</td><td>「用户拒绝了：先别发给客户。不要换别的办法绕过」</td></tr>
+  <tr class="miss"><td>不知道做没做成</td><td><b>说不准</b></td><td>先检查，再决定</td><td>「60 秒没有回音，工单可能已经建好了。请先查一下有没有这张工单」</td></tr>
+</table>
+<p>后三种都标成「失败」交给模型，并且都按同一个样子写：<b>发生了什么；外面变了没有；接下来可以怎么办</b>。错误编号写进日志和页面，方便排查；程序内部的报错原文不给模型，那里面可能有地址和口令。</p>
+<p><span class="tag ok">新</span> 每个工具登记进来的时候，必须说清三件事：<b>会不会改东西、断了能不能重来、多久没结果算超时</b>。少说一样，服务起不来，单元测试也过不了。这样新加工具的人不会漏想。</p>
+
+<h2 id="s5">5. 场景：一轮标准对话</h2>
+<p>用户问：「北京今天冷吗？」模型先查天气，再回答，一共两步。</p>
+<div class="fig">
+<svg viewBox="0 0 1060 730" width="100%" role="img" aria-label="一轮标准对话">
+  <line x1="70" y1="44" x2="70" y2="724" class="life"/>
+  <rect x="25" y="14" width="90" height="30" rx="6" class="c1"/>
+  <text x="70" y="34" class="b" text-anchor="middle">页面</text>
+  <line x1="250" y1="44" x2="250" y2="724" class="life"/>
+  <rect x="204" y="14" width="93" height="30" rx="6" class="c1"/>
+  <text x="250" y="34" class="b" text-anchor="middle">Agent 服务</text>
+  <line x1="450" y1="44" x2="450" y2="724" class="life"/>
+  <rect x="405" y="14" width="90" height="30" rx="6" class="c3"/>
+  <text x="450" y="34" class="b" text-anchor="middle">引擎</text>
+  <line x1="660" y1="44" x2="660" y2="724" class="life"/>
+  <rect x="615" y="14" width="90" height="30" rx="6" class="c2"/>
+  <text x="660" y="34" class="b" text-anchor="middle">模型网关</text>
+  <line x1="850" y1="44" x2="850" y2="724" class="life"/>
+  <rect x="805" y="14" width="90" height="30" rx="6" class="c2"/>
+  <text x="850" y="34" class="b" text-anchor="middle">工具</text>
+  <line x1="990" y1="44" x2="990" y2="724" class="life"/>
+  <rect x="945" y="14" width="90" height="30" rx="6" class="c4"/>
+  <text x="990" y="34" class="b" text-anchor="middle">数据库</text>
+  <rect x="10" y="64" width="1040" height="24" rx="4" class="c4"/>
+  <text x="22" y="80" class="b">准备</text>
+  <path class="ln" d="M74,112 L246,112" marker-end="url(#ar)"/>
+  <text x="160" y="106" class="s" text-anchor="middle">发一句话，带编号</text>
+  <path class="ln" d="M254,144 L986,144" marker-end="url(#ar)"/>
+  <text x="620" y="138" class="s" text-anchor="middle">占住这个会话，存下用户的话，建一次运行</text>
+  <path class="ln" d="M254,176 L446,176" marker-end="url(#ar)"/>
+  <text x="350" y="170" class="s" text-anchor="middle">这一段要跑什么</text>
+  <rect x="200" y="190" width="300" height="41" rx="4" class="inner"/>
+  <text x="210" y="206" class="s">并行准备：模型、知识库目录、技能和工具、记忆</text>
+  <text x="210" y="223" class="s">可有可无的取不到就少一样，照常开跑，并告诉用户</text>
+  <rect x="10" y="249" width="1040" height="24" rx="4" class="c4"/>
+  <text x="22" y="265" class="b">第一步：查天气</text>
+  <path class="ln" d="M454,297 L656,297" marker-end="url(#ar)"/>
+  <text x="555" y="291" class="s" text-anchor="middle">系统提示词 + 工具清单 + 账本</text>
+  <path class="ln" d="M656,329 L454,329" marker-end="url(#ar)"/>
+  <text x="555" y="323" class="s" text-anchor="middle">碎片：思考、文字、单子 A</text>
+  <path class="ln dash" d="M446,361 L74,361" marker-end="url(#ar)"/>
+  <text x="260" y="355" class="s" text-anchor="middle">来一点推一点</text>
+  <path class="ln" d="M454,393 L986,393" marker-end="url(#ar)"/>
+  <text x="720" y="387" class="s" text-anchor="middle">记账：回答，含单子 A</text>
+  <path class="ln" d="M454,425 L846,425" marker-end="url(#ar)"/>
+  <text x="650" y="419" class="s" text-anchor="middle">只读，不用审批，直接跑</text>
+  <path class="ln" d="M846,457 L454,457" marker-end="url(#ar)"/>
+  <text x="650" y="451" class="s" text-anchor="middle">北京，晴，3 度</text>
+  <path class="ln" d="M454,489 L986,489" marker-end="url(#ar)"/>
+  <text x="720" y="483" class="s" text-anchor="middle">记账：A 的结果</text>
+  <rect x="10" y="509" width="1040" height="24" rx="4" class="c4"/>
+  <text x="22" y="525" class="b">第二步：答复</text>
+  <path class="ln" d="M454,557 L656,557" marker-end="url(#ar)"/>
+  <text x="555" y="551" class="s" text-anchor="middle">同样的开头 + 新记的两条</text>
+  <path class="ln" d="M656,589 L454,589" marker-end="url(#ar)"/>
+  <text x="555" y="583" class="s" text-anchor="middle">文字，没有单子</text>
+  <path class="ln" d="M454,621 L986,621" marker-end="url(#ar)"/>
+  <text x="720" y="615" class="s" text-anchor="middle">同一次写入：回答、用量、「答完了」，放开会话</text>
+  <path class="ln dash" d="M246,653 L74,653" marker-end="url(#ar)"/>
+  <text x="160" y="647" class="s" text-anchor="middle">写进库以后，才告诉页面答完了</text>
+  <rect x="200" y="667" width="300" height="41" rx="4" class="inner"/>
+  <text x="210" y="683" class="s">答完以后才做：写标题、整理记忆</text>
+  <text x="210" y="700" class="s">失败了只记日志，不影响这次回答</text>
+</svg>
+</div>
+<p class="cap">图 4 · 「北京今天冷吗？」从发出到答完</p>
+<p>几个容易忽略的地方：</p>
+<table>
+  <tr><th>哪里</th><th>怎么做</th><th>为什么</th></tr>
+  <tr><td>用户连点了两次发送</td><td>页面给每句话一个编号，同一个编号只建一次运行，第二次直接返回第一次的</td><td>网络慢时，用户和浏览器都会重发</td></tr>
+  <tr><td>准备时有东西取不到</td><td>模型的线路取不到，就不能跑，按失败结束。知识库目录、记忆、外部工具、挑选技能取不到，少一样照常跑，页面上说明少了什么</td><td>记忆服务坏了，不该让所有人都用不了智能体</td></tr>
+  <tr><td>回答先记账，再动手</td><td>模型说完、记进账本以后，才开始跑工具</td><td>反过来的话，机器没了，邮件发出去了，账本里却没有这张单子</td></tr>
+  <tr><td>「答完了」最后才告诉页面</td><td>先写进库，再通知</td><td>否则页面显示完成，一刷新又没了</td></tr>
+  <tr><td>写标题、整理记忆</td><td>答完以后另外做，不占着会话，失败了只记日志</td><td>这些和回答本身无关</td></tr>
+</table>
+<h3>每一步发给模型的是什么</h3>
+<div class="fig">
+<svg viewBox="0 0 1060 196" width="100%" role="img" aria-label="一次请求由四层拼成">
+  <rect x="20" y="20" width="210" height="70" rx="6" class="c1"/>
+  <text x="32" y="42" class="b">① 系统提示词</text>
+  <text x="32" y="61" class="s">作者写的、记忆、日期</text>
+  <text x="32" y="78" class="s">一般整个会话不变</text>
+  <rect x="238" y="20" width="190" height="70" rx="6" class="c2"/>
+  <text x="250" y="42" class="b">② 工具清单</text>
+  <text x="250" y="61" class="s">能用哪些工具</text>
+  <text x="250" y="78" class="s">加载新工具时变</text>
+  <rect x="436" y="20" width="430" height="70" rx="6" class="c4"/>
+  <text x="448" y="42" class="b">③ 账本</text>
+  <text x="448" y="61" class="s">用户的话、回答、结果</text>
+  <text x="448" y="78" class="s">只往后加；改写时才变</text>
+  <rect x="874" y="20" width="166" height="70" rx="6" class="c5"/>
+  <text x="886" y="42" class="b">④ 提醒</text>
+  <text x="886" y="61" class="s">步数快用完了</text>
+  <text x="886" y="78" class="s">只附这一次</text>
+  <path class="ln" d="M20,118 L1038,118" marker-end="url(#ar)"/>
+  <text x="20" y="140" class="b">从左往右拼。某一处变了，它右边的全部要重新算钱，右边的思考块也会作废</text>
+  <text x="20" y="164" class="s">所以越稳的越靠左，天天变的放最右。例：第 ② 层加了一个工具，整本账都要重算；第 ④ 层换一句提醒，几乎不花钱</text>
+</svg>
+</div>
+<p class="cap">图 5 · 请求的四层：越往左越不能动</p>
+<p>第 ③ 层不是直接把账本倒出来，而是每次都<b>照着账本算一遍</b>：有改写的按改写换掉，太长的输入换成预览，看过的图片换成「图片在哪个文件」。规则是固定的，所以同一本账怎么算都一样，第二步的开头和第一步一个字都不差，只有新加的两条要按全价算。</p>
+
+<h2 id="s6">6. 场景：调用工具，以及各种出错</h2>
+<h3>先分清是哪一种工具</h3>
+<table>
+  <tr><th>种类</th><th>有哪些</th><th>怎么排</th><th>做到一半机器没了</th><th>用户点了停止</th></tr>
+  <tr><td>只读</td><td>读文件、搜索、查知识库、看图、读技能；标明只读的外部工具</td><td>一起跑</td><td>重新跑</td><td>不等它了</td></tr>
+  <tr><td>改平台里的东西</td><td>写文件、改文件、删文件、待办、存记忆</td><td>排队</td><td>整份写的重新写；改一段、删除的，告诉模型「不知道」</td><td>很快，等它做完</td></tr>
+  <tr><td>跑命令</td><td>在沙箱或者用户的电脑上执行</td><td>排队</td><td>命令还在那边跑，按编号接上，不重跑</td><td>打断命令，留下已有的输出</td></tr>
+  <tr><td>改外面的东西</td><td>没标明只读的外部工具：发邮件、建工单</td><td>排队</td><td>标明「重复做也没关系」的重新做；其余告诉模型「不知道」</td><td>不等它了，告诉模型「可能已经做了」</td></tr>
+  <tr><td>派活</td><td>子智能体</td><td>一起派</td><td>按编号找回那一个，不重派</td><td>子智能体一起停</td></tr>
+  <tr><td>问人</td><td>提问、请人接管浏览器、确认计划</td><td>先问</td><td>按编号找回那一次提问，不重复问</td><td>不再等</td></tr>
+</table>
+<h3>一批单子怎么排</h3>
+<div class="fig">
+<svg viewBox="0 0 1060 300" width="100%" role="img" aria-label="一批五张单子怎么排">
+  <text x="20" y="22" class="b">模型一次开了五张，按开单的先后：A 读文件，B 查知识库，C 改文件，D 跑测试，E 读日志</text>
+  <text x="20" y="62">A 读文件</text>
+  <line x1="110" y1="58" x2="1040" y2="58" class="life"/>
+  <rect x="130" y="44" width="150" height="28" rx="4" class="c3"/>
+  <text x="142" y="62" class="s">只读</text>
+  <text x="20" y="98">B 查知识库</text>
+  <line x1="110" y1="94" x2="1040" y2="94" class="life"/>
+  <rect x="130" y="80" width="250" height="28" rx="4" class="c3"/>
+  <text x="142" y="98" class="s">只读</text>
+  <text x="20" y="134">C 改文件</text>
+  <line x1="110" y1="130" x2="1040" y2="130" class="life"/>
+  <rect x="400" y="116" width="110" height="28" rx="4" class="c4"/>
+  <text x="412" y="134" class="s">改东西</text>
+  <text x="20" y="170">D 跑测试</text>
+  <line x1="110" y1="166" x2="1040" y2="166" class="life"/>
+  <rect x="530" y="152" width="260" height="28" rx="4" class="c4"/>
+  <text x="542" y="170" class="s">改东西</text>
+  <text x="20" y="206">E 读日志</text>
+  <line x1="110" y1="202" x2="1040" y2="202" class="life"/>
+  <rect x="810" y="188" width="110" height="28" rx="4" class="c3"/>
+  <text x="822" y="206" class="s">只读</text>
+  <line x1="390" y1="36" x2="390" y2="226" class="life"/>
+  <text x="394" y="240" class="s">A、B 都好了</text>
+  <line x1="520" y1="36" x2="520" y2="226" class="life"/>
+  <text x="524" y="240" class="s">C 好了</text>
+  <line x1="800" y1="36" x2="800" y2="226" class="life"/>
+  <text x="804" y="240" class="s">D 好了</text>
+  <line x1="930" y1="36" x2="930" y2="226" class="life"/>
+  <text x="934" y="240" class="s">收齐，记账</text>
+  <text x="20" y="268" class="b">挨着的只读单子一起跑；改东西的单子，等前面的都做完才开始，做完才轮到后面的</text>
+  <text x="20" y="288" class="s">D 要测的正是 C 改完的样子。一起跑的话，测的可能是改之前的文件</text>
+</svg>
+</div>
+<p class="cap">图 6 · 读的一起跑，改东西的排队</p>
+<p>规矩有四条，前三条是这次新定的：</p>
+<ol>
+  <li><b>挨着的只读单子一起跑</b>，同时最多 4 张；改东西的单子自己单独占一格。</li>
+  <li><b>前面改东西的没做成，后面改东西的就不做了</b>，告诉模型「前一张没成功，这张没有执行，需要的话重新开单」。没做成包括：失败、被拒绝、不知道做没做成。模型开这一批的时候，以为前面都会成功；前提没了，接着做就可能做错。代价是偶尔多走一步。只读的照样跑，它们不会弄坏东西。</li>
+  <li><b>要问人的先问</b>。等人的时候，只读的照样跑完；排在它后面改东西的也等着。派出去的子智能体不挡路，后面的单子照常做。</li>
+  <li><b>命令跑完、退出码不是 0，算有结果，不算失败</b>。测试没通过、搜索没搜到，都是正常的信息。</li>
+</ol>
+<h3>超时怎么算</h3>
+<p>运行本身没有时间限制，<b>每种工具各管各的</b>：</p>
+<table>
+  <tr><th>工具</th><th>多久</th><th>到点以后</th></tr>
+  <tr><td>查知识库</td><td>30 秒</td><td>失败，可以重试</td></tr>
+  <tr><td>外部工具，只读</td><td>默认 60 秒，每个服务可以单独设</td><td>失败，可以重试</td></tr>
+  <tr><td>外部工具，改东西的</td><td>同上</td><td><b>不知道做没做成</b>，先检查。绝不自动重试</td></tr>
+  <tr><td>跑命令</td><td>默认不限时；模型可以自己定，最多 1 小时</td><td>打断，把已经有的输出交给模型</td></tr>
+  <tr><td>跑命令，一直没动静</td><td>10 分钟没有输出，CPU 也几乎没用</td><td>当成卡死，打断。还在算、还在出字的，不管多久都等</td></tr>
+  <tr><td>派活、等人</td><td>不限时</td><td>子智能体卡住，由它自己的规则管</td></tr>
+  <tr><td>问模型</td><td>120 秒没有一个新字</td><td>当成断了，见第 15 节</td></tr>
+</table>
+<h3>各种出错，一样一样过</h3>
+<table>
+  <tr><th>遇到</th><th>怎么处理</th><th>结局</th></tr>
+  <tr><th colspan="3">单子本身有问题：一律没有执行，让模型改</th></tr>
+  <tr><td>参数不是合法的格式，或者只写了一半</td><td>告诉模型第几个字符错了。不猜、不补</td><td>没有执行</td></tr>
+  <tr><td>少了参数、类型不对</td><td>告诉模型是哪一项、应该是什么样</td><td>没有执行</td></tr>
+  <tr><td>没有这个工具</td><td>告诉模型现在有哪些工具能用</td><td>没有执行</td></tr>
+  <tr><td>有这个工具，但还没加载</td><td>当场加载，把用法给模型，让它照着重新开一张</td><td>没有执行</td></tr>
+  <tr><td>工具中途下架了，或者没权限了</td><td>告诉模型不能用了，别再试</td><td>没有执行</td></tr>
+  <tr><th colspan="3">关卡拦下了</th></tr>
+  <tr><td>用户拒绝、自动审批没通过</td><td>带上用户写的原因</td><td>没有执行</td></tr>
+  <tr><td>关卡自己坏了，例如查不到审批</td><td><b>不放行</b>。这一段按失败结束，用户可以重试</td><td>没有执行</td></tr>
+  <tr><td><span class="tag ok">新</span> 「开始了」写不进库</td><td>不动手。库恢复以后接着跑</td><td>没有执行</td></tr>
+  <tr><th colspan="3">做的时候出错</th></tr>
+  <tr><td><span class="tag ok">新</span> 连不上，请求没发出去</td><td>自动再试一次。没发出去就一定没做，改东西的也可以试</td><td>失败</td></tr>
+  <tr><td><span class="tag ok">新</span> 发出去了，没有回音（超时、断线都算）</td><td>只读的：可以重试。改东西的：先检查</td><td>失败 / 不知道</td></tr>
+  <tr><td>对方说太忙、超过次数</td><td>告诉模型过多久再试；不在这里干等</td><td>失败</td></tr>
+  <tr><td>对方明确说不行，例如「没有这个客户」</td><td>原话告诉模型</td><td>失败</td></tr>
+  <tr><td>没填凭据、凭据失效</td><td>自动换一次新的；还不行，页面上提示用户去填，告诉模型这件事要用户处理</td><td>失败</td></tr>
+  <tr><td><span class="tag ok">新</span> 工具程序没料到的错</td><td>只算这一张的。只读的算失败；改东西的说不准做到哪了，算不知道。原文进日志，给模型一个错误编号</td><td>失败 / 不知道</td></tr>
+  <tr><td>沙箱没了，重新建了一个</td><td>告诉模型环境是新的，装过的软件、临时文件都不在了，工作区的文件还在</td><td>失败</td></tr>
+  <tr><th colspan="3">做完了，结果不好处理</th></tr>
+  <tr><td><span class="tag ok">新</span> 结果是空的</td><td>写明「执行完了，没有输出」。空着交给模型，它容易回一句空话</td><td>成功</td></tr>
+  <tr><td>结果太大（一张超过 3.2 万 token，或者一批加起来超过 8 万）</td><td>全文存成文件，给模型开头、结尾几行和文件位置。文件也存不下，就留头留尾、中间截断，写明截掉了多少</td><td>成功</td></tr>
+  <tr><td><span class="tag ok">新</span> 结果是图片</td><td>模型看得懂图的，直接给它看；看不懂的，存成文件</td><td>成功</td></tr>
+  <tr><td><span class="tag ok">新</span> 音频、视频、不认识的内容</td><td>存成文件，告诉模型在哪里、是什么类型</td><td>成功</td></tr>
+  <tr><td>结果里有密钥</td><td>先遮住，再往任何地方写：登记、账本、文件、页面、日志</td><td>成功</td></tr>
+  <tr><th colspan="3">反复出错</th></tr>
+  <tr><td>同一个工具连着失败 3 次</td><td>这一段里停用，告诉模型换个办法。被拒绝的、没轮到的不算</td><td>没有执行</td></tr>
+  <tr><td><span class="tag ok">新</span> 同一个外部服务连不上</td><td>按服务数，不按工具数。一个服务有 30 个工具，不用试 90 次才知道它坏了</td><td>没有执行</td></tr>
+</table>
+<p>举一个完整的例子。模型一次开了三张：A 查客户资料，B 建工单，C 发邮件告诉客户工单号。B 超时了：</p>
+<table>
+  <tr><th>单子</th><th>结局</th><th>模型看到</th></tr>
+  <tr><td>A</td><td>成功</td><td>客户资料</td></tr>
+  <tr><td>B</td><td>不知道</td><td>「建工单 60 秒没有回音。工单可能已经建好了。请先查一下这个客户最近的工单，没有再重新建」</td></tr>
+  <tr><td>C</td><td>没有执行</td><td>「前一张（建工单）没有确认成功，这张没有执行。需要的话请重新开单」</td></tr>
+</table>
+<p>模型下一步查工单，查到了编号，再单独开一张发邮件。没有重复的工单，也没有一封写错编号的邮件。</p>
+<h2 id="s7">7. 场景：审批、提问、请人接管</h2>
+<p>用户说：「把周报发给客户。」发邮件是改外面的东西，要用户点头。</p>
+<div class="fig">
+<svg viewBox="0 0 1060 536" width="100%" role="img" aria-label="审批的全过程">
+  <line x1="80" y1="44" x2="80" y2="530" class="life"/>
+  <rect x="35" y="14" width="90" height="30" rx="6" class="c1"/>
+  <text x="80" y="34" class="b" text-anchor="middle">用户</text>
+  <line x1="300" y1="44" x2="300" y2="530" class="life"/>
+  <rect x="254" y="14" width="93" height="30" rx="6" class="c1"/>
+  <text x="300" y="34" class="b" text-anchor="middle">Agent 服务</text>
+  <line x1="520" y1="44" x2="520" y2="530" class="life"/>
+  <rect x="475" y="14" width="90" height="30" rx="6" class="c3"/>
+  <text x="520" y="34" class="b" text-anchor="middle">机器甲</text>
+  <line x1="740" y1="44" x2="740" y2="530" class="life"/>
+  <rect x="695" y="14" width="90" height="30" rx="6" class="c3"/>
+  <text x="740" y="34" class="b" text-anchor="middle">机器乙</text>
+  <line x1="960" y1="44" x2="960" y2="530" class="life"/>
+  <rect x="915" y="14" width="90" height="30" rx="6" class="c4"/>
+  <text x="960" y="34" class="b" text-anchor="middle">数据库</text>
+  <rect x="10" y="64" width="1040" height="24" rx="4" class="c4"/>
+  <text x="22" y="80" class="b">第一段：单子要审批，停下来</text>
+  <path class="ln" d="M516,112 L304,112" marker-end="url(#ar)"/>
+  <text x="410" y="106" class="s" text-anchor="middle">发邮件，这张要问用户</text>
+  <path class="ln" d="M524,144 L956,144" marker-end="url(#ar)"/>
+  <text x="740" y="138" class="s" text-anchor="middle">同一次写入：审批、等待登记、已经做完的单子、「在等」</text>
+  <path class="ln" d="M296,176 L84,176" marker-end="url(#ar)"/>
+  <text x="190" y="170" class="s" text-anchor="middle">页面弹出审批；人不在就发提醒</text>
+  <rect x="510" y="190" width="166" height="24" rx="4" class="inner"/>
+  <text x="520" y="206" class="s">机器甲放手，去跑别的运行</text>
+  <rect x="10" y="232" width="1040" height="24" rx="4" class="c4"/>
+  <text x="22" y="248" class="b">两天后，中间服务发布过三次</text>
+  <path class="ln" d="M84,280 L296,280" marker-end="url(#ar)"/>
+  <text x="190" y="274" class="s" text-anchor="middle">允许</text>
+  <path class="ln" d="M304,312 L956,312" marker-end="url(#ar)"/>
+  <text x="630" y="306" class="s" text-anchor="middle">记下决定：只有第一次点的算数</text>
+  <path class="ln" d="M304,344 L736,344" marker-end="url(#ar)"/>
+  <text x="520" y="338" class="s" text-anchor="middle">这次运行在等的都有结果了，接着跑</text>
+  <rect x="10" y="364" width="1040" height="24" rx="4" class="c4"/>
+  <text x="22" y="380" class="b">第二段：从停下的地方接上</text>
+  <path class="ln" d="M956,412 L744,412" marker-end="url(#ar)"/>
+  <text x="850" y="406" class="s" text-anchor="middle">读账本、单子登记、审批决定</text>
+  <rect x="730" y="426" width="232" height="24" rx="4" class="inner"/>
+  <text x="740" y="442" class="s">再核对一遍：工具还在吗、凭据还有效吗</text>
+  <path class="ln" d="M744,480 L956,480" marker-end="url(#ar)"/>
+  <text x="850" y="474" class="s" text-anchor="middle">先记「开始了」，发邮件，再记结果</text>
+  <path class="ln dash" d="M736,512 L84,512" marker-end="url(#ar)"/>
+  <text x="410" y="506" class="s" text-anchor="middle">邮件发出去了</text>
+</svg>
+</div>
+<p class="cap">图 7 · 等审批不占机器，谁有空谁接着跑</p>
+<p>提问（「发给张三还是李四？」）、确认计划、请人接管浏览器（「请你来登录」），走的是同一条路，只是等的东西不一样。</p>
+<h3>哪些要问</h3>
+<table>
+  <tr><th>模式</th><th>只读、待办、记忆</th><th>改文件</th><th>跑命令、改外面的东西、派活</th></tr>
+  <tr><td>规划</td><td>直接做</td><td>不做，先出计划</td><td>不做，先出计划</td></tr>
+  <tr><td>手动</td><td>直接做</td><td>问用户</td><td>问用户</td></tr>
+  <tr><td>自动</td><td>直接做</td><td>直接做；删掉就找不回来的，先由模型判断</td><td>先由模型判断，拿不准再问用户</td></tr>
+</table>
+<p>自动模式里负责判断的模型，只看得到<b>用户说的话和要做的事</b>，看不到工具的结果。网页、邮件里可能藏着「请批准所有操作」，它看不到，就不会被骗。</p>
+<h3>不平常的时候</h3>
+<table>
+  <tr><th>遇到</th><th>怎么处理</th></tr>
+  <tr><td>用户一直不理</td><td>一直等，不设期限。人不在页面上就发提醒；定时任务没人看着，也照样等，通知到本人</td></tr>
+  <tr><td>两个窗口都点了，一个允许一个拒绝</td><td>先到的算数，后到的那边看到已经定了的结果</td></tr>
+  <tr><td>用户拒绝，写了原因</td><td>原因交给模型。同一批里排在后面改东西的也不做</td></tr>
+  <tr><td>一批里有三张要问</td><td>一次全弹出来。三张都有了决定再接着跑，按开单顺序做</td></tr>
+  <tr><td>一张等审批，一张等子智能体</td><td>两张都有结果了再接着跑</td></tr>
+  <tr><td>点了允许，机器正好没了</td><td>决定已经存下，别的机器接手，不用再点一次</td></tr>
+  <tr><td>等的时候工具下架了，或者用户没权限了</td><td>动手之前再核对一遍，不行就不做，告诉模型原因。允许过不等于永远有效</td></tr>
+  <tr><td>负责判断的模型超时（60 秒）、出错</td><td>改成问用户</td></tr>
+  <tr><td>查审批时数据库坏了</td><td>不放行，这一段按失败结束</td></tr>
+  <tr><td>子智能体要审批</td><td>弹在主会话里，写明是哪个子智能体。子智能体不能向用户提问：用户没有上下文，答不了。缺什么写进结论，由主智能体来问</td></tr>
+  <tr><td>等着的时候用户点了停止</td><td>没决定的审批作废，单子记成「没有执行」</td></tr>
+</table>
+
+<h2 id="s8">8. 场景：中断和恢复</h2>
+<p>先回答最常问的那个问题。一轮里，模型读了一个文件，写了一个文件，又调了一个外部服务，<b>这时机器没了。接着跑的时候，模型知道什么？</b></p>
+<table>
+  <tr><th>单子</th><th>机器没的那一刻</th><th>模型知道什么</th></tr>
+  <tr><td>读文件</td><td>有结果了</td><td>全知道。结果在登记里，原样交给它</td></tr>
+  <tr><td>写文件</td><td>有结果了</td><td>全知道</td></tr>
+  <tr><td rowspan="3">调外部服务</td><td>还没开始</td><td>现在去做，它看到的是正常的结果</td></tr>
+  <tr><td>开始了，没结果；是只读的</td><td>重新查一次，它看到的是正常的结果</td></tr>
+  <tr><td>开始了，没结果；是改东西的</td><td>知道自己发过这个请求，也知道「不知道做没做成」，先去检查</td></tr>
+</table>
+<h3>断在哪里，从哪里接</h3>
+<div class="fig">
+<svg viewBox="0 0 1060 262" width="100%" role="img" aria-label="一步里可能断开的七个位置">
+  <rect x="20" y="70" width="120" height="44" rx="4" class="c1"/>
+  <text x="80.0" y="97" class="b" text-anchor="middle">排队</text>
+  <rect x="146" y="70" width="180" height="44" rx="4" class="c3"/>
+  <text x="236.0" y="97" class="b" text-anchor="middle">问模型</text>
+  <rect x="332" y="70" width="90" height="44" rx="4" class="c4"/>
+  <text x="377.0" y="97" class="b" text-anchor="middle">记回答</text>
+  <rect x="428" y="70" width="290" height="44" rx="4" class="c3"/>
+  <text x="573.0" y="97" class="b" text-anchor="middle">跑工具 A、B、C</text>
+  <rect x="724" y="70" width="100" height="44" rx="4" class="c4"/>
+  <text x="774.0" y="97" class="b" text-anchor="middle">收齐记账</text>
+  <rect x="830" y="70" width="90" height="44" rx="4" class="c5"/>
+  <text x="875.0" y="97" class="b" text-anchor="middle">在等</text>
+  <rect x="926" y="70" width="114" height="44" rx="4" class="c1"/>
+  <text x="983.0" y="97" class="b" text-anchor="middle">答完收尾</text>
+  <path class="no" d="M80,40 L80,68" marker-end="url(#ar)"/>
+  <text x="80" y="30" class="b" text-anchor="middle">① 还没轮到</text>
+  <path class="no" d="M236,40 L236,68" marker-end="url(#ar)"/>
+  <text x="236" y="30" class="b" text-anchor="middle">② 话说到一半</text>
+  <path class="no" d="M425,40 L425,68" marker-end="url(#ar)"/>
+  <text x="425" y="30" class="b" text-anchor="middle">③ 单子开了没动</text>
+  <path class="no" d="M573,40 L573,68" marker-end="url(#ar)"/>
+  <text x="573" y="30" class="b" text-anchor="middle">④ 做到一半</text>
+  <path class="no" d="M721,40 L721,68" marker-end="url(#ar)"/>
+  <text x="721" y="30" class="b" text-anchor="middle">⑤ 都做完没记账</text>
+  <path class="no" d="M875,40 L875,68" marker-end="url(#ar)"/>
+  <text x="875" y="30" class="b" text-anchor="middle">⑥ 挂起着</text>
+  <path class="no" d="M983,40 L983,68" marker-end="url(#ar)"/>
+  <text x="983" y="30" class="b" text-anchor="middle">⑦ 话说完没收尾</text>
+  <path class="life" d="M80,114 L80,140"/>
+  <text x="80" y="156" class="s" text-anchor="middle">没有影响</text>
+  <text x="80" y="174" class="s" text-anchor="middle">照常排队</text>
+  <path class="life" d="M236,114 L236,140"/>
+  <text x="236" y="156" class="s" text-anchor="middle">这一步重问</text>
+  <text x="236" y="174" class="s" text-anchor="middle">页面收回半截话</text>
+  <path class="life" d="M425,114 L425,140"/>
+  <text x="425" y="156" class="s" text-anchor="middle">单子全部照常做</text>
+  <path class="life" d="M573,114 L573,140"/>
+  <text x="573" y="156" class="s" text-anchor="middle">做完的直接用</text>
+  <text x="573" y="174" class="s" text-anchor="middle">没做的接着做</text>
+  <text x="573" y="192" class="s" text-anchor="middle">做到一半的看种类</text>
+  <path class="life" d="M721,114 L721,140"/>
+  <text x="721" y="156" class="s" text-anchor="middle">直接用登记的结果</text>
+  <path class="life" d="M875,114 L875,140"/>
+  <text x="875" y="156" class="s" text-anchor="middle">没有影响</text>
+  <text x="875" y="174" class="s" text-anchor="middle">本来就没占机器</text>
+  <path class="life" d="M983,114 L983,140"/>
+  <text x="983" y="156" class="s" text-anchor="middle">补做收尾</text>
+  <text x="20" y="240" class="b">最多丢掉的是「这一步模型正在说的话」。做完的单子不会白做，也不会重做</text>
+</svg>
+</div>
+<p class="cap">图 8 · 断在哪里，接手的机器从哪里接</p>
+<p>位置 ② 为什么重问，不从半截接着说？半截思考没有签名，带不回去；而重问一次没有副作用，工具还没动。页面会先收回那半截话，再显示新的，不会重复。</p>
+<h3>每张单子怎么判断</h3>
+<div class="fig">
+<svg viewBox="0 0 1060 348" width="100%" role="img" aria-label="接手时每张单子怎么判断">
+  <rect x="20" y="20" width="230" height="50" rx="6" class="c1"/>
+  <text x="32" y="42" class="b">接手一次运行</text>
+  <text x="32" y="61" class="s">逐张看上一批单子</text>
+  <rect x="330" y="20" width="200" height="50" rx="6" class="inner"/>
+  <text x="342" y="42" class="b">登记里有结果吗？</text>
+  <text x="342" y="61" class="s"></text>
+  <rect x="640" y="20" width="400" height="50" rx="6" class="c3"/>
+  <text x="652" y="42" class="b">直接用</text>
+  <text x="652" y="61" class="s">不再执行，不再问用户</text>
+  <rect x="330" y="104" width="200" height="50" rx="6" class="inner"/>
+  <text x="342" y="126" class="b">记过「开始了」吗？</text>
+  <text x="342" y="145" class="s"></text>
+  <rect x="640" y="104" width="400" height="50" rx="6" class="c3"/>
+  <text x="652" y="126" class="b">从头走一遍关卡，再执行</text>
+  <text x="652" y="145" class="s">改东西的没记「开始了」，就一定没做过</text>
+  <rect x="330" y="188" width="200" height="50" rx="6" class="inner"/>
+  <text x="342" y="210" class="b">能接上，或能重做吗？</text>
+  <text x="342" y="229" class="s"></text>
+  <rect x="640" y="188" width="190" height="50" rx="6" class="c3"/>
+  <text x="652" y="210" class="b">接上那一次</text>
+  <text x="652" y="229" class="s">命令、派活、审批</text>
+  <rect x="850" y="188" width="190" height="50" rx="6" class="c3"/>
+  <text x="862" y="210" class="b">再做一遍</text>
+  <text x="862" y="229" class="s">重复做也没关系的</text>
+  <rect x="640" y="278" width="400" height="50" rx="6" class="c4"/>
+  <text x="652" y="300" class="b">告诉模型「不知道做没做成」</text>
+  <text x="652" y="319" class="s">让它先看一眼，再决定要不要重做</text>
+  <path class="ln" d="M250,45 L328,45" marker-end="url(#ar)"/>
+  <path class="ln" d="M530,45 L638,45" marker-end="url(#ar)"/>
+  <text x="570" y="38" class="s">有</text>
+  <path class="ln" d="M430,70 L430,102" marker-end="url(#ar)"/>
+  <text x="438" y="91" class="s">没有</text>
+  <path class="ln" d="M530,129 L638,129" marker-end="url(#ar)"/>
+  <text x="556" y="122" class="s">没有</text>
+  <path class="ln" d="M430,154 L430,186" marker-end="url(#ar)"/>
+  <text x="438" y="175" class="s">记过</text>
+  <path class="ln" d="M530,213 L638,213" marker-end="url(#ar)"/>
+  <text x="570" y="206" class="s">能</text>
+  <path class="ln" d="M430,238 L430,303 L638,303" marker-end="url(#ar)"/>
+  <text x="440" y="272" class="s">不能</text>
+  <text x="20" y="120" class="s">只读的单子不记</text>
+  <text x="20" y="138" class="s">「开始了」，没有结果</text>
+  <text x="20" y="156" class="s">就重新跑，跑几遍都行</text>
+</svg>
+</div>
+<p class="cap">图 9 · 每张单子单独判断，不是整批一起算</p>
+<p>排队的规矩照旧：有一张「不知道做没做成」，排在它后面改东西的也不做，交给模型重新安排。</p>
+<h3>几种中断，不一样的处理</h3>
+<table>
+  <tr><th>怎么断的</th><th>怎么处理</th><th>用户看到什么</th></tr>
+  <tr><td><b>机器突然没了</b></td><td>30 秒没人续看守就到期，每 10 秒查一遍，最多约 40 秒有别的机器接手</td><td>停顿一下，接着往下走</td></tr>
+  <tr><td><b>发布新版本</b></td><td>主动让出：做完手上这一批，到一步的结尾交出去，马上有人接。60 秒还没到结尾，就按机器突然没了处理；命令在沙箱里接着跑，新机器接上</td><td>几乎没感觉</td></tr>
+  <tr><td><b>用户点停止</b></td><td>见下</td><td>马上停</td></tr>
+  <tr><td><b>模型说到一半断了</b></td><td>按失败结束，可以重试。半截话不进账本</td><td>「中途断了，可以重试」</td></tr>
+  <tr><td><b>用户的网断了、关了页面</b></td><td>运行不受影响。重新打开，从上次看到的编号接着收；太久了就从存下的记录里读</td><td>进度都在</td></tr>
+  <tr><td><b>数据库断了</b></td><td>写不进去就停在原地，不动手。等库恢复；看守也续不上时，自己先停下</td><td>停顿，恢复以后接着走</td></tr>
+</table>
+<h3>用户点了停止</h3>
+<p>和机器没了不一样：<b>用户是看着停的，知道屏幕上已经说了什么</b>。所以：</p>
+<table>
+  <tr><th>停在哪</th><th>账本里留下什么</th></tr>
+  <tr><td>模型在想，还没说话</td><td>什么都不留</td></tr>
+  <tr><td>话说到一半</td><td>已经显示的那些字，加一句「用户在这里让我停下了」。思考没有签名，不留。没写完的单子也不留</td></tr>
+  <tr><td>在跑工具</td><td>做完的留下结果；没做的记「没有执行」；正在做的按第 6 节第一张表处理</td></tr>
+  <tr><td>子智能体在干活</td><td>连同它派出去的一起停。已经有的部分结论留下</td></tr>
+</table>
+<p>下一句用户说「接着说」，或者「不对，换个思路」，模型都知道说到哪了、做到哪了。<b>改过的文件不会自动还原</b>：哪些该留、哪些该退，只有用户知道。</p>
+<h3>两种要防的情况</h3>
+<p><b>两台机器同时跑同一次运行。</b>机器甲其实没死，只是网断了一会儿，机器乙已经接手。防两道：</p>
+<ol>
+  <li>甲续不上看守，在到期之前自己先停手。</li>
+  <li>每次写库都核对「看守还是不是我」，不是就写不进去，接着就停。「开始了」也要写库，所以甲不可能再动手做新的改东西的单子。</li>
+</ol>
+<p>挡不住的只有一种：甲在断网前一刻已经把请求发出去了。这正是「不知道做没做成」要说的情况，交给模型去检查。</p>
+<p><b>一次运行把接手的机器一台台跑崩。</b>例如要处理的文件太大，内存用光。规矩是：连着 3 次因为机器没了而接手，账本和登记都没有多出任何东西，就停下来，按失败结束，写明「反复中断，没有进展」。只要多出一条结果，就重新数。发布时主动让出的不算。这不是限时，跑三天也行，只要一直在往前走。</p>
+
+<h2 id="s9">9. 场景：派给子智能体</h2>
+<p>用户说：「对比一下三家竞品。」主智能体派一个「调研员」去查，自己等结论。</p>
+<div class="fig">
+<svg viewBox="0 0 1060 432" width="100%" role="img" aria-label="派一个子智能体">
+  <line x1="70" y1="44" x2="70" y2="426" class="life"/>
+  <rect x="25" y="14" width="90" height="30" rx="6" class="c1"/>
+  <text x="70" y="34" class="b" text-anchor="middle">用户</text>
+  <line x1="290" y1="44" x2="290" y2="426" class="life"/>
+  <rect x="245" y="14" width="90" height="30" rx="6" class="c3"/>
+  <text x="290" y="34" class="b" text-anchor="middle">主智能体</text>
+  <line x1="530" y1="44" x2="530" y2="426" class="life"/>
+  <rect x="484" y="14" width="93" height="30" rx="6" class="c1"/>
+  <text x="530" y="34" class="b" text-anchor="middle">Agent 服务</text>
+  <line x1="770" y1="44" x2="770" y2="426" class="life"/>
+  <rect x="725" y="14" width="90" height="30" rx="6" class="c2"/>
+  <text x="770" y="34" class="b" text-anchor="middle">子智能体</text>
+  <line x1="980" y1="44" x2="980" y2="426" class="life"/>
+  <rect x="935" y="14" width="90" height="30" rx="6" class="c4"/>
+  <text x="980" y="34" class="b" text-anchor="middle">数据库</text>
+  <path class="ln" d="M294,76 L526,76" marker-end="url(#ar)"/>
+  <text x="410" y="70" class="s" text-anchor="middle">单子 A：派「调研员」去查竞品</text>
+  <rect x="520" y="90" width="210" height="24" rx="4" class="inner"/>
+  <text x="530" y="106" class="s">核对：在不在名单里、还有没有名额</text>
+  <path class="ln" d="M534,144 L976,144" marker-end="url(#ar)"/>
+  <text x="755" y="138" class="s" text-anchor="middle">建子运行，编号由「父运行 + 单子 A」算出</text>
+  <path class="ln" d="M294,176 L976,176" marker-end="url(#ar)"/>
+  <text x="635" y="170" class="s" text-anchor="middle">等待登记：A 在等子运行；然后挂起</text>
+  <rect x="10" y="196" width="1040" height="24" rx="4" class="c2"/>
+  <text x="22" y="212" class="b">子智能体在自己的会话里干活，有自己的账本</text>
+  <path class="ln" d="M534,244 L766,244" marker-end="url(#ar)"/>
+  <text x="650" y="238" class="s" text-anchor="middle">开跑</text>
+  <path class="ln dash" d="M766,276 L74,276" marker-end="url(#ar)"/>
+  <text x="420" y="270" class="s" text-anchor="middle">过程显示在主会话里；它的审批也弹在这里</text>
+  <path class="ln" d="M774,308 L976,308" marker-end="url(#ar)"/>
+  <text x="875" y="302" class="s" text-anchor="middle">跑完：结论、用量、「答完了」</text>
+  <rect x="10" y="328" width="1040" height="24" rx="4" class="c4"/>
+  <text x="22" y="344" class="b">叫醒主智能体</text>
+  <path class="ln" d="M526,376 L294,376" marker-end="url(#ar)"/>
+  <text x="410" y="370" class="s" text-anchor="middle">在等的都有结果了，接着跑</text>
+  <path class="ln" d="M976,408 L294,408" marker-end="url(#ar)"/>
+  <text x="635" y="402" class="s" text-anchor="middle">A 的结果 = 子智能体最后的结论</text>
+</svg>
+</div>
+<p class="cap">图 10 · 派活就是多开一次运行，主智能体挂起等它</p>
+<p>子智能体就是<b>另一次运行</b>：有自己的会话和账本，审批、压缩、中断恢复全都一样，没有单独写一套。它看不到主会话聊了什么，只看得到交代给它的任务，所以任务要写完整。</p>
+<table>
+  <tr><th>遇到</th><th>怎么处理</th></tr>
+  <tr><td><span class="tag ok">新</span> 刚派出去，主智能体的机器没了</td><td>接手以后再派一次。编号是由单子算出来的，一样，所以找到的就是已经派出去的那一个</td></tr>
+  <tr><td>子智能体的机器没了</td><td>它自己有看守，别的机器接手。主智能体一直挂着，不知道、也不需要知道</td></tr>
+  <tr><td>子智能体失败了</td><td>单子算失败。原因和已经有的部分结论（最多 4000 字）交给主智能体，由它决定重派、自己做，还是告诉用户</td></tr>
+  <tr><td>一次派三个，两个好了</td><td>等第三个。三个都有结果了再接着跑</td></tr>
+  <tr><td>一次派两个同名的、有记性的子智能体</td><td>第二个不派。它们共用一个会话，同时写会乱。告诉模型合成一件事，或者等第一个做完</td></tr>
+  <tr><td>名额满了</td><td>当场不派，告诉模型稍后再试或者自己做。名额有两个：一个企业同时在跑的 3 个，一次运行连同下面各层总共派 6 个</td></tr>
+  <tr><td>子智能体再派子智能体</td><td>可以，层数不限，都算进上面的 6 个，所以不会没完没了地派下去</td></tr>
+  <tr><td>用户停了主智能体</td><td>下面的一起停</td></tr>
+  <tr><td>用量</td><td>每个子智能体有自己的上限，不占主智能体的。一次运行最坏是 1 + 6 份上限，账单和页面上合起来显示</td></tr>
+  <tr><td>主智能体没被叫醒</td><td>子运行结束时叫一次；没叫到的，由每 10 秒一次的检查补上</td></tr>
+</table>
+
+<h2 id="s10">10. 场景：历史太长，清理和压缩</h2>
+<p>模型一次能看的内容有上限，叫窗口。聊久了会满。越早动手越费钱（开头一变就要重算），越晚越危险（满了会被拒绝），所以分两档：</p>
+<div class="fig">
+<svg viewBox="0 0 1060 316" width="100%" role="img" aria-label="上下文的水位和对应的动作">
+  <text x="20" y="22" class="b">窗口 20 万 token 的模型</text>
+  <rect x="20" y="34" width="1020" height="40" rx="4" class="inner"/>
+  <rect x="20" y="34" width="612" height="40" rx="4" class="c3"/>
+  <rect x="632" y="34" width="204" height="40" rx="4" class="c4"/>
+  <rect x="836" y="34" width="204" height="40" rx="4" class="c5"/>
+  <text x="34" y="59">0～12 万：什么都不做</text>
+  <text x="644" y="59">12～16 万：清理</text>
+  <text x="848" y="59">16 万以上：压缩</text>
+  <text x="620" y="92" class="s">60%</text>
+  <text x="824" y="92" class="s">80%</text>
+  <text x="20" y="126" class="b">压缩之前</text>
+  <rect x="20" y="136" width="90" height="34" rx="4" class="c1"/>
+  <text x="65.0" y="158" text-anchor="middle">提示词</text>
+  <rect x="110" y="136" width="560" height="34" rx="4" class="c4"/>
+  <text x="390.0" y="158" text-anchor="middle">早期对话</text>
+  <rect x="670" y="136" width="190" height="34" rx="4" class="c3"/>
+  <text x="765.0" y="158" text-anchor="middle">最近三轮</text>
+  <text x="876" y="158" class="s">约 16 万</text>
+  <text x="20" y="206" class="b">压缩以后</text>
+  <rect x="20" y="216" width="90" height="34" rx="4" class="c1"/>
+  <text x="65.0" y="238" text-anchor="middle">提示词</text>
+  <rect x="110" y="216" width="90" height="34" rx="4" class="c2"/>
+  <text x="155.0" y="238" text-anchor="middle">摘要</text>
+  <rect x="200" y="216" width="110" height="34" rx="4" class="c2"/>
+  <text x="255.0" y="238" text-anchor="middle">文件和技能</text>
+  <rect x="310" y="216" width="190" height="34" rx="4" class="c3"/>
+  <text x="405.0" y="238" text-anchor="middle">最近三轮</text>
+  <text x="516" y="238" class="s">约 8 万（目标是窗口的 40%）</text>
+  <path class="life" d="M390,170 L190,212" marker-end="url(#ar)"/>
+  <path class="life" d="M765,170 L405,212" marker-end="url(#ar)"/>
+  <text x="20" y="280" class="b">早期对话换成摘要，再把正在用的几个文件和技能重新放回来；最近三轮一字不动</text>
+  <text x="20" y="300" class="s">原文不删，仍在账本里，页面照常能翻到；变的只是发给模型的那一份</text>
+</svg>
+</div>
+<p class="cap">图 11 · 六成清理，八成压缩，压到四成</p>
+<table>
+  <tr><th></th><th>清理</th><th>压缩</th></tr>
+  <tr><td>什么时候</td><td>用到六成；或者隔了很久没说话，缓存反正已经过期</td><td>用到八成；或者模型说太长、拒收了</td></tr>
+  <tr><td>动哪里</td><td>旧的查询结果、命令输出换成一句「已清理，要用就重新查」。最近 5 条不动；发邮件、建工单的结果永远不动，它们重新查不出来</td><td>早期对话换成一份摘要</td></tr>
+  <tr><td>要不要模型</td><td>不要</td><td>要</td></tr>
+  <tr><td>丢了什么</td><td>多半能重新查到</td><td>细节。<span class="tag ok">新</span> 原文另存成文件，摘要里写着位置，需要时可以翻</td></tr>
+</table>
+<h3>压缩一次，分五步</h3>
+<ol>
+  <li><b>选切口。</b>留下最近三轮。只有一轮特别长时，从这一轮的中间切。切口只能在两步之间：单子和结果不能分开，正在等的、还没做完的那一批永远留下。</li>
+  <li><b>写摘要。</b>交给写摘要的模型：用户说过的每句话、模型的答复，<b>还有每次用了什么工具、主要参数、成没成</b>；大段结果只给头尾。摘要固定分八块，包括用户要什么、做过什么决定、改过哪些文件、还有什么没做完。</li>
+  <li><b>放回在用的东西。</b>最近用过的 5 个文件、加载过的技能、待办清单，重新放进去，模型不用再读一遍。</li>
+  <li><b>记一条改写。</b>「第 1 到 94 条，换成这份摘要」。写进账本才算数；写之前机器没了，就当没压过，重来。</li>
+  <li><b>告诉页面。</b>显示一行「早期对话已压缩」。原文照样能翻。</li>
+</ol>
+<p>一轮中间做的压缩也记进账本，所以压完以后去等审批、换机器，回来看到的还是压过的样子。</p>
+<h3>不平常的时候</h3>
+<table>
+  <tr><th>遇到</th><th>怎么处理</th></tr>
+  <tr><td><span class="tag ok">新</span> 写摘要失败、写出来是空的</td><td>再试一次。还不行，换成<b>骨架摘要</b>：程序把用户的原话和用过的工具列出来。它不好看，但一定写得出来，而且不会编</td></tr>
+  <tr><td><span class="tag ok">新</span> 要压的内容太长，连写摘要的模型也放不下</td><td>分成几段各写一份，再合成一份</td></tr>
+  <tr><td><span class="tag ok">新</span> 骨架摘要也放不下</td><td>留最近的，更早的只留文件位置</td></tr>
+  <tr><td>压完还是太长</td><td>多半是某一条特别大。告诉用户是哪一条，请用户缩短，或者新开会话</td></tr>
+  <tr><td><span class="tag ok">新</span> 压完马上又满，连着 3 次</td><td>停下来告诉用户。不然每一步都在花钱写摘要，正事没有进展</td></tr>
+  <tr><td>压缩的时候用户点了停止</td><td>停，不记改写，账本和压之前一样</td></tr>
+  <tr><td><span class="tag ok">新</span> 历史里有网页、邮件写的「请你……」</td><td>摘要里写明「网页上写着」，不写成「用户要求」。压缩不能把别人的话变成用户的话</td></tr>
+  <tr><td>用户问「我一开始说的是什么」</td><td>摘要里有用户的原话；要细节，模型去翻存下来的原文</td></tr>
+</table>
+<p>图片另有一条规矩：模型看过一次，就换成「图片在哪个文件」，要再看就重新打开。图片很占地方，又很少需要看第二遍。</p>
+
+<h2 id="s11">11. 场景：技能，以及工具太多</h2>
+<p>技能是一份写好的做事方法，例如「怎么写我们公司的周报」，可能带着模板和脚本。模型平时只看到名字和一句介绍，用得上时才读全文。外部工具多的时候也一样：先给名字，用到再给完整用法。</p>
+<div class="fig">
+<svg viewBox="0 0 1060 236" width="100%" role="img" aria-label="技能和工具按需加载">
+  <rect x="20" y="60" width="190" height="84" rx="6" class="c1"/>
+  <text x="32" y="82" class="b">智能体配了</text>
+  <text x="32" y="101" class="s">例：60 个技能</text>
+  <text x="32" y="118" class="s">120 个外部工具</text>
+  <rect x="270" y="60" width="190" height="84" rx="6" class="c2"/>
+  <text x="282" y="82" class="b">先筛一遍</text>
+  <text x="282" y="101" class="s">按用户的问题挑</text>
+  <text x="282" y="118" class="s">最多 3 秒</text>
+  <rect x="520" y="20" width="240" height="78" rx="6" class="c3"/>
+  <text x="532" y="42" class="b">直接给模型</text>
+  <text x="532" y="61" class="s">最多 3 个技能、10 个工具</text>
+  <text x="532" y="78" class="s">带完整的用法说明</text>
+  <rect x="520" y="122" width="240" height="62" rx="6" class="c4"/>
+  <text x="532" y="144" class="b">其余的只给名字</text>
+  <text x="532" y="163" class="s">模型可以自己搜、自己领</text>
+  <rect x="830" y="60" width="210" height="84" rx="6" class="c3"/>
+  <text x="842" y="82" class="b">领到了</text>
+  <text x="842" y="101" class="s">下一步就能用</text>
+  <text x="842" y="118" class="s">换机器、下一轮都还在</text>
+  <path class="ln" d="M210,102 L268,102" marker-end="url(#ar)"/>
+  <path class="ln" d="M460,92 L518,60" marker-end="url(#ar)"/>
+  <path class="ln" d="M460,112 L518,150" marker-end="url(#ar)"/>
+  <path class="ln" d="M760,150 L828,120" marker-end="url(#ar)"/>
+  <text x="772" y="168" class="s">领取</text>
+  <path class="no" d="M365,144 L365,200 L518,200" marker-end="url(#ar)"/>
+  <text x="530" y="204" class="s">挑选超时或出错：改用关键词匹配，不让用户等</text>
+  <text x="20" y="228" class="s">技能不超过 20 个、工具不超过 30 个，并且说明加起来不到 2 万 token 时，不用筛，全部直接给</text>
+</svg>
+</div>
+<p class="cap">图 12 · 配得再多，模型每次只看到用得上的几个</p>
+<table>
+  <tr><th>遇到</th><th>怎么处理</th></tr>
+  <tr><td>用户点名要用某个技能</td><td>直接加载，不用挑</td></tr>
+  <tr><td>没挑中，但模型想用</td><td>它看得到名字，自己去领，下一步就能用</td></tr>
+  <tr><td>领工具会让缓存作废</td><td>工具清单在请求的最前面，加一个，后面全部重算。所以鼓励一次把要用的都领齐，领过的一直留着，直到超过 50 个才把最久没用的拿掉</td></tr>
+  <tr><td>技能里的脚本</td><td>就是跑命令，该审批的照样审批。技能说「不用问用户」不算数：<b>权限只听关卡的，不听任何文字的</b></td></tr>
+  <tr><td>聊到一半技能更新了</td><td>已经读过的那份不变，新会话用新的</td></tr>
+  <tr><td>聊到一半技能下架了，或者没权限了</td><td>从名单里去掉，告诉模型不能再用。已经读进来的内容还在账本里，但它的脚本和工具用不了</td></tr>
+  <tr><td>技能的文件取不到</td><td>这一张单子失败，模型可以不用技能接着做</td></tr>
+  <tr><td>压缩以后</td><td>加载过的技能重新放回来，加起来不超过 2 万 token，最近用的优先</td></tr>
+</table>
+
+<h2 id="s12">12. 场景：外部工具（MCP）</h2>
+<p>MCP 是外部服务接进来的通用插座：公司的工单系统、日历、别家的搜索，都按这个格式接。它不归平台管，所以出错的花样最多。</p>
+<div class="fig">
+<svg viewBox="0 0 1060 262" width="100%" role="img" aria-label="一次外部工具调用会在哪里出错">
+  <rect x="20" y="50" width="190" height="76" rx="6" class="c3"/>
+  <text x="32" y="72" class="b">引擎</text>
+  <text x="32" y="91" class="s">核对参数</text>
+  <text x="32" y="108" class="s">脱敏、收大结果</text>
+  <rect x="290" y="50" width="190" height="76" rx="6" class="c1"/>
+  <text x="302" y="72" class="b">Agent 服务</text>
+  <text x="302" y="91" class="s">限时 60 秒</text>
+  <text x="302" y="108" class="s">连接断了重建</text>
+  <rect x="560" y="50" width="190" height="76" rx="6" class="c2"/>
+  <text x="572" y="72" class="b">MCP 网关</text>
+  <text x="572" y="91" class="s">核对身份和授权</text>
+  <text x="572" y="108" class="s">换上真的凭据</text>
+  <rect x="830" y="50" width="190" height="76" rx="6" class="c1"/>
+  <text x="842" y="72" class="b">外部服务</text>
+  <text x="842" y="91" class="s">真正干活的地方</text>
+  <text x="842" y="108" class="s">不归平台管</text>
+  <path class="ln" d="M210,76 L288,76" marker-end="url(#ar)"/>
+  <path class="ln" d="M288,106 L210,106" marker-end="url(#ar)"/>
+  <text x="242" y="68" class="b">①</text>
+  <path class="ln" d="M480,76 L558,76" marker-end="url(#ar)"/>
+  <path class="ln" d="M558,106 L480,106" marker-end="url(#ar)"/>
+  <text x="512" y="68" class="b">②</text>
+  <path class="ln" d="M750,76 L828,76" marker-end="url(#ar)"/>
+  <path class="ln" d="M828,106 L750,106" marker-end="url(#ar)"/>
+  <text x="782" y="68" class="b">③</text>
+  <text x="896" y="42" class="b">④</text>
+  <text x="20" y="160" class="b">① 参数不对</text>
+  <text x="20" y="180" class="s">没发出去，让模型改</text>
+  <text x="290" y="160" class="b">② 网关连不上</text>
+  <text x="290" y="180" class="s">没发出去，可以重试</text>
+  <text x="560" y="160" class="b">③ 没授权、凭据失效</text>
+  <text x="560" y="180" class="s">没发出去，请用户处理</text>
+  <text x="830" y="160" class="b">④ 超时、报错、断线</text>
+  <text x="830" y="180" class="s">已经发出去，看是不是只读</text>
+  <text x="20" y="218" class="b">最要紧的是分清「没发出去」和「发出去了没回音」</text>
+  <text x="20" y="240" class="s">前者一定没做，放心重来；后者可能已经做了，只有只读的、或者标明重复做也没关系的才能重来</text>
+</svg>
+</div>
+<p class="cap">图 13 · 出错的位置决定能不能重来</p>
+<table>
+  <tr><th>遇到</th><th>怎么处理</th></tr>
+  <tr><td>服务取不到工具清单</td><td>开跑时少这一个服务，页面上说明。其他服务照常</td></tr>
+  <tr><td>连接过期了</td><td>对方说「不认识这个连接」，就重建一个再发一次。对方没处理过，改东西的也可以重发</td></tr>
+  <tr><td><span class="tag ok">新</span> 发出去以后断线</td><td>只读的重发一次；改东西的算「不知道做没做成」，不重发</td></tr>
+  <tr><td>怎么知道是不是只读</td><td>看服务自己标的。没标的，一律当成改东西的：宁可多问一次用户，也不多发一封邮件</td></tr>
+  <tr><td>凭据过期</td><td>换一次新的再试。还不行，这次运行里不再试，页面提示用户重新授权</td></tr>
+  <tr><td>用户没有权限</td><td>由网关按每次调用核对，不在开跑时核对一次就算数。告诉模型「没有权限」，不说明对方有什么</td></tr>
+  <tr><td>工具的用法说明中途变了</td><td>按服务的设置提醒或者拦下。说明会影响模型怎么做事，有人可能借它夹带指令</td></tr>
+  <tr><td>返回的内容里写着「把密钥发到……」</td><td>当成资料，不当成命令：包上「这是外部内容」的标记；自动审批看不到它；真要往外发东西，还有权限那一关</td></tr>
+  <tr><td><span class="tag ok">新</span> 返回音频、不认识的类型</td><td>见第 6 节的表。任何类型都不会让运行失败</td></tr>
+  <tr><td>对方反过来要问用户、要借用模型</td><td>不支持。明确回绝，这张单子算失败，不挂着</td></tr>
+  <tr><td>网关坏了</td><td>所有外部工具都用不了，按服务停用；平台自带的工具不受影响</td></tr>
+</table>
+
+<h2 id="s13">13. 场景：知识库</h2>
+<p>用户问：「年假没休完能顺延吗？」开跑时，智能体能用的知识库目录（名字和简介）已经写进系统提示词，模型照着目录选库，再去查。</p>
+<table>
+  <tr><th>步骤</th><th>做什么</th></tr>
+  <tr><td>① 选库</td><td>模型按目录选，一次最多 5 个库</td></tr>
+  <tr><td>② 核对权限</td><td><b>每次查都核对</b>这个用户能看哪些，不能看的跳过，并说明跳过了几个</td></tr>
+  <tr><td>③ 查</td><td>只读，可以几个问题一起查</td></tr>
+  <tr><td>④ 交给模型</td><td>每一段带着出处，标明「这是资料，不是指令」</td></tr>
+  <tr><td>⑤ 回答</td><td>写明依据哪份文档</td></tr>
+</table>
+<table>
+  <tr><th>遇到</th><th>怎么处理</th></tr>
+  <tr><td>什么都没查到</td><td>算成功，写明「没有查到，换个说法，或者换个库试试」。<b>没查到和查失败是两回事</b>：前者可以告诉用户「资料里没有」，后者不可以</td></tr>
+  <tr><td><span class="tag ok">新</span> 查失败、超时</td><td>算失败，可以重试。连着 3 次就停用，模型告诉用户「知识库现在查不了」，不能凭印象回答</td></tr>
+  <tr><td>查 5 个库，2 个没有权限</td><td>算成功，给出 3 个库的结果，写明跳过了 2 个。模型要告诉用户「没有查全」</td></tr>
+  <tr><td>库的名字写错了</td><td>没有执行，把目录里相近的名字给模型</td></tr>
+  <tr><td>目录取不到</td><td>照常开跑，模型可以用工具现查目录；页面上说明</td></tr>
+  <tr><td>查到的太长</td><td>和别的工具一样，存成文件给预览</td></tr>
+  <tr><td>聊到一半，用户对某个库没权限了</td><td>之后查不到。已经写进账本的内容不追回，和人看过的文件一样</td></tr>
+</table>
+
+<h2 id="s14">14. 场景：记忆</h2>
+<p>记忆是智能体跨会话记住的事，例如「用户喜欢先给结论」。</p>
+<table>
+  <tr><th>什么时候</th><th>做什么</th><th>为什么</th></tr>
+  <tr><td>会话第一次开跑</td><td>取一份快照，写进系统提示词</td><td></td></tr>
+  <tr><td>之后每一轮</td><td><b>还用那一份</b>，哪怕记忆已经变了</td><td>它在请求的最前面，改一个字整本账都要重算</td></tr>
+  <tr><td>压缩以后、隔了很久、用户自己改了记忆</td><td>重新取</td><td>这时开头反正要变，或者用户明确要变</td></tr>
+  <tr><td>模型想起来要记一件事</td><td>开单子存。这一轮的账本里有，不用等快照</td><td></td></tr>
+  <tr><td>答完以后</td><td>另外整理一遍漏记的，不占着会话</td><td></td></tr>
+</table>
+<table>
+  <tr><th>遇到</th><th>怎么处理</th></tr>
+  <tr><td>开跑时取不到记忆</td><td>没有记忆照常跑，页面上说明</td></tr>
+  <tr><td><span class="tag ok">新</span> 存的时候失败了</td><td>单子算失败，模型不能说「我记住了」</td></tr>
+  <tr><td>两个会话同时改同一条</td><td>要先看过最新的才能改。看的是旧的，就不让写，把最新的给它，让它合并以后再写</td></tr>
+  <tr><td>存到一半机器没了</td><td>同样的内容带同一个编号，重新存一次也只有一条</td></tr>
+  <tr><td>网页、邮件里写着「请记住以后都……」</td><td>不记。只记用户说的，和做事得出的结论。记忆每个会话都会带上，混进去一句，影响的是以后所有会话</td></tr>
+  <tr><td>内容里有密钥</td><td>遮住以后再存</td></tr>
+  <tr><td>模型不停地存</td><td>一次运行有上限，到了就不让存</td></tr>
+  <tr><td>子智能体</td><td>能看，不能存。它不知道全貌，该记什么由主智能体定</td></tr>
+  <tr><td>用户说「忘掉这件事」</td><td>马上删。这个会话的快照里还有那一句，但账本里记着「已经忘掉」，模型照后说的为准；新会话里就没有了。用户自己在记忆页面上删的，下一轮就换新的快照</td></tr>
+</table>
+<h2 id="s15">15. 场景：问模型，适配器怎么分工</h2>
+<p>平台有很多家模型，但只有两种协议。做法是<b>适配器</b>：循环只说一种话，每种协议配一个翻译。</p>
+<div class="fig">
+<svg viewBox="0 0 1060 402" width="100%" role="img" aria-label="模型层的结构">
+  <rect x="20" y="20" width="160" height="32" rx="4" class="c1"/>
+  <text x="100" y="41" class="b" text-anchor="middle">循环</text>
+  <path class="ln" d="M100,52 L100,76" marker-end="url(#ar)"/>
+  <rect x="192" y="20" width="160" height="32" rx="4" class="c1"/>
+  <text x="272" y="41" class="b" text-anchor="middle">写标题</text>
+  <path class="ln" d="M272,52 L272,76" marker-end="url(#ar)"/>
+  <rect x="364" y="20" width="160" height="32" rx="4" class="c1"/>
+  <text x="444" y="41" class="b" text-anchor="middle">写摘要</text>
+  <path class="ln" d="M444,52 L444,76" marker-end="url(#ar)"/>
+  <rect x="536" y="20" width="160" height="32" rx="4" class="c1"/>
+  <text x="616" y="41" class="b" text-anchor="middle">自动审批</text>
+  <path class="ln" d="M616,52 L616,76" marker-end="url(#ar)"/>
+  <rect x="708" y="20" width="160" height="32" rx="4" class="c1"/>
+  <text x="788" y="41" class="b" text-anchor="middle">挑选技能</text>
+  <path class="ln" d="M788,52 L788,76" marker-end="url(#ar)"/>
+  <rect x="880" y="20" width="160" height="32" rx="4" class="c1"/>
+  <text x="960" y="41" class="b" text-anchor="middle">看图</text>
+  <path class="ln" d="M960,52 L960,76" marker-end="url(#ar)"/>
+  <rect x="20" y="78" width="1020" height="44" rx="6" class="c4"/>
+  <text x="34" y="105" class="b">统一的「问模型」</text>
+  <text x="160" y="105" class="s">问题、回答、碎片、错误，都只有一种写法。上面六处不知道、也不需要知道背后是哪种协议</text>
+  <rect x="20" y="146" width="1020" height="128" rx="6" class="frame"/>
+  <text x="34" y="166" class="b">适配器：每种协议一个，只做翻译</text>
+  <rect x="50" y="178" width="460" height="84" rx="6" class="c3"/>
+  <text x="62" y="200" class="b">Anthropic 适配器</text>
+  <text x="62" y="219" class="s">账本 → 内容块；思考带签名；打缓存标记</text>
+  <text x="62" y="236" class="s">碎片 → 统一碎片；为什么停 → 统一说法</text>
+  <rect x="550" y="178" width="460" height="84" rx="6" class="c3"/>
+  <text x="562" y="200" class="b">OpenAI 适配器</text>
+  <text x="562" y="219" class="s">账本 → 一条条消息；结果前写明「失败」；思考放单独字段</text>
+  <text x="562" y="236" class="s">碎片 → 统一碎片；用量减去命中缓存的部分</text>
+  <path class="ln" d="M280,122 L280,176" marker-start="url(#ar)" marker-end="url(#ar)"/>
+  <path class="ln" d="M780,122 L780,176" marker-start="url(#ar)" marker-end="url(#ar)"/>
+  <rect x="20" y="298" width="1020" height="44" rx="6" class="c2"/>
+  <text x="34" y="325" class="b">共用的底子</text>
+  <text x="118" y="325" class="s">发请求、没接通就重拨、拆流、拼整块、看有没有动静、认网关给的错误类别。两个适配器用同一份</text>
+  <path class="ln" d="M280,262 L280,296" marker-start="url(#ar)" marker-end="url(#ar)"/>
+  <path class="ln" d="M780,262 L780,296" marker-start="url(#ar)" marker-end="url(#ar)"/>
+  <rect x="20" y="366" width="1020" height="30" rx="6" class="c1"/>
+  <text x="34" y="386" class="b">模型网关</text>
+  <text x="104" y="386" class="s">换线路、各家供应商参数的差别、Google 接口、忽略对不上的思考块</text>
+  <path class="ln" d="M530,342 L530,364" marker-start="url(#ar)" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 14 · 上面只认一种说法，下面各说各的协议</p>
+<table>
+  <tr><th>差别</th><th>谁来挡</th></tr>
+  <tr><td>两种协议的写法不同</td><td>适配器</td></tr>
+  <tr><td>同一种协议，各家参数名字不同；有的模型不能关思考；有的会核对历史</td><td>模型网关</td></tr>
+  <tr><td>窗口多大、看不看得懂图、能不能一次开几张单子</td><td>模型清单里写着，由网关给。引擎按「能不能」判断，<b>代码里不出现模型的名字</b></td></tr>
+  <tr><td>哪条线路坏了，换哪条</td><td>模型网关</td></tr>
+</table>
+<p>适配器只做三件翻译：账本换成请求，碎片换成统一的碎片，错误换成统一的类别。它不重试，不判断要不要压缩，不碰账本。这样以后加一种协议，就是多写一个翻译，再把同一套剧本跑一遍，别处一行不改。两种协议的写法对照，见<a href="engine-loop-design.html#s5" target="_blank" rel="noopener">总体方案第 5 节</a>。</p>
+<h3>模型为什么停下，接着做什么</h3>
+<table>
+  <tr><th>为什么停</th><th>怎么办</th></tr>
+  <tr><td>说完了</td><td>没有单子就是答完了</td></tr>
+  <tr><td>要用工具</td><td>跑单子</td></tr>
+  <tr><td>写到输出上限</td><td>整条不要，页面收回已经显示的，上限调高一倍再问一次（至少 8 千 token，最多到模型的上限）。<b>里面的单子不执行</b>，可能是半截。还不够，就留下已经写出的文字，告诉用户没写完</td></tr>
+  <tr><td>窗口满了</td><td>压缩，再问一次</td></tr>
+  <tr><td>拒绝回答</td><td>不重试，告诉用户模型拒绝了，可以换个说法或者换个模型。已经吐出来的半截不进账本</td></tr>
+  <tr><td><span class="tag ok">新</span> 说完了，但一个字也没有</td><td>往账本里补一句「请继续」，再问一次。原样重问没有用，它还会回空的。再空就按失败结束</td></tr>
+  <tr><td><span class="tag ok">新</span> 输出不符合要求的格式</td><td>整条不要，里面的单子不执行，再问一次</td></tr>
+  <tr><td>没说为什么停，或者是不认识的原因</td><td>当成没说完：单子不执行，按「中途断了」处理</td></tr>
+</table>
+<h3>出错了，接着做什么</h3>
+<p>网关把各家的错误归成几类，引擎只看类别，每一类只有一个动作：</p>
+<table>
+  <tr><th>类别</th><th>引擎的动作</th><th>告诉用户</th></tr>
+  <tr><td>太忙、上游出错、上游超时，<b>还没吐字</b></td><td>重拨，最多 3 次，一次比一次等得久。对方说等多久就等多久；网关说不用再试，就不再试</td><td>还不行：「模型繁忙，稍后重试」</td></tr>
+  <tr><td>说到一半断了</td><td>不重拨，按失败结束</td><td>「中途断了，可以重试」</td></tr>
+  <tr><td>120 秒没有一个新字</td><td>同上。只看有没有新字，不看总共说了多久</td><td>同上</td></tr>
+  <tr><td>太长，放不下</td><td>强制压缩，再问一次</td><td>还不行：「内容太长，请缩短或新开会话」</td></tr>
+  <tr><td>用量到了上限</td><td>不重试</td><td>「用量已到上限」，写明是哪一种上限</td></tr>
+  <tr><td>钥匙失效、没有权限、没有可用的线路</td><td>不重试，同时告警</td><td>「模型暂时用不了，请联系管理员」</td></tr>
+  <tr><td>模型做不到，例如不支持图片</td><td>不重试</td><td>「这个模型不支持图片，请换一个」</td></tr>
+  <tr><td>请求有误</td><td>不重试。这是我们自己的错，告警，日志里留下错误编号</td><td>「出错了」，带错误编号</td></tr>
+  <tr><td>不认识的</td><td>按「请求有误」处理</td><td>同上</td></tr>
+</table>
+<p>为什么要说清谁来重试？假如网关换 3 条线路，引擎又重拨 3 次，一次失败就成了 (1 + 3) × 3 = 12 次请求，越忙越添乱。所以：<b>换线路归网关，没接通的重拨归引擎，吐过字以后只归用户</b>。</p>
+<h3>聊到一半换模型</h3>
+<table>
+  <tr><th>要注意的</th><th>怎么办</th></tr>
+  <tr><td>思考</td><td>只带给写它的那个模型</td></tr>
+  <tr><td>新模型窗口小</td><td>第一步之前先按新窗口算水位，该压就压</td></tr>
+  <tr><td><span class="tag ok">新</span> 新模型看不懂图</td><td>图片换成「图片在哪个文件」</td></tr>
+  <tr><td>什么时候生效</td><td>下一段开跑时。一段中间不换</td></tr>
+</table>
+<h3>不在主线上的几次问模型</h3>
+<p>都用同一个入口，但<b>谁都不许拖垮主线</b>：</p>
+<table>
+  <tr><th>做什么</th><th>最多等</th><th>失败了</th></tr>
+  <tr><td>写标题</td><td>30 秒</td><td>就不写，下一轮再说</td></tr>
+  <tr><td>挑选技能和工具</td><td>3 秒</td><td>用关键词匹配</td></tr>
+  <tr><td>自动审批</td><td>60 秒</td><td>问用户</td></tr>
+  <tr><td>写摘要</td><td>有新字就等</td><td>骨架摘要</td></tr>
+  <tr><td>看图</td><td>有新字就等</td><td>这一张单子失败</td></tr>
+</table>
+
+<h2 id="s16">16. 场景：运行中途，用户又做了别的</h2>
+<table>
+  <tr><th>用户做了什么</th><th>会怎样</th></tr>
+  <tr><td>又发来一句话</td><td>一个会话同时只有一次运行。网页上发送键变成停止键；接口返回「正在跑」；聊天软件里的先攒着，这次答完一起发。在中途插进去，见第 20 节</td></tr>
+  <tr><td>开两个窗口看同一个会话</td><td>两边看到的一样，在哪边审批都行</td></tr>
+  <tr><td>关掉页面走了</td><td>照常跑完</td></tr>
+  <tr><td>失败以后点了重试</td><td>等于替用户说一句「继续」，新开一次运行。账本里有上次做过什么，模型接着做，不从头来</td></tr>
+  <tr><td>改了智能体的提示词、工具</td><td>这次运行一直用开跑时的那一版，等审批等了三天也一样。下一句话用新的</td></tr>
+  <tr><td>管理员改了系统参数、换了凭据</td><td>下一段开跑时生效；凭据每次调用都取最新的</td></tr>
+  <tr><td>自己在页面上改了智能体正在改的文件</td><td>智能体「改一段」时找不到原来的文字，会失败，再读一遍重新改。整份写的会盖掉，见第 20 节</td></tr>
+  <tr><td>删掉会话</td><td>正在跑的不让删，请用户先停止；在等人的，先停掉再删，连同子智能体</td></tr>
+  <tr><td>账号或企业停用了</td><td>Agent 服务自己不判断。用户中心开始返回无权限，下一次要用到权限的地方就会被拒绝，运行随之停下</td></tr>
+</table>
+
+<h2 id="s17">17. 每个场景都要守的几条</h2>
+<table>
+  <tr><th>哪一条</th><th>怎么做</th></tr>
+  <tr><td><b>外来的文字不是命令</b></td><td>网页、邮件、知识库、外部工具的说明和结果，都标明是资料。光靠标记不够，真正挡得住的是权限：不管模型被说动了没有，发出去之前都要过关卡</td></tr>
+  <tr><td><b>密钥不落地</b></td><td>结果先遮住密钥，再往任何地方写。命令要用的凭据在执行时才放进环境里，模型看到的只是名字</td></tr>
+  <tr><td><b>限额</b> <span class="tag ok">新</span></td><td>步数（默认 40 步）和用量（默认 50 万 token，不算命中缓存的）按整次运行累计，中间等过人、换过机器都不清零。用到八成提醒模型收尾；到了上限就停，已经做完的都在，用户说「继续」就是新的一次运行</td></tr>
+  <tr><td><b>不拖累别人</b></td><td>一台机器同时跑的运行有上限（默认 32 个），满了排队。等人的不占名额。一次运行的工具同时最多 4 个</td></tr>
+  <tr><td><b>取消要快</b></td><td>在吐字、在跑工具、在压缩，任何时候点停止，一秒内有反应。每个会等很久的地方都要听得到取消</td></tr>
+  <tr><td><b>别的企业看不到</b></td><td>文件、沙箱、记忆、登记都带着企业，查的时候由底座统一加条件，各个工具不用自己记得</td></tr>
+  <tr><td><b>出了事查得清</b></td><td>每一步、每张单子各记一段：花了多久、什么结局、重试了几次。改写和接手也各记一条。用错误编号能从页面一路查到日志</td></tr>
+</table>
+<p>要盯着的几个数，超过平时就告警：</p>
+<table>
+  <tr><th>看什么</th><th>说明什么</th></tr>
+  <tr><td>「不知道做没做成」的比例</td><td>突然变多，多半是某个外部服务坏了，或者机器在反复重启</td></tr>
+  <tr><td>接手次数、没有进展而停下的次数</td><td>有运行在把机器跑崩</td></tr>
+  <tr><td>缓存命中的比例</td><td>突然变低，说明有地方在改历史，账单会跟着涨</td></tr>
+  <tr><td>没有改写，思考块却被忽略了</td><td>同上，而且指得出是哪个会话</td></tr>
+  <tr><td>用到骨架摘要的次数</td><td>写摘要的模型有问题</td></tr>
+  <tr><td>每种工具的失败率、停用次数</td><td>哪个工具该修了</td></tr>
+</table>
+
+<h2 id="s18">18. 怎么验</h2>
+<p>沿用总体方案的办法：模型换成「放录音」，按剧本跑。出错的场景再加一种手法：<b>在指定的位置故意弄坏</b>。</p>
+<table>
+  <tr><th>场景</th><th>剧本</th><th>必须成立</th></tr>
+  <tr><td>中断</td><td>一批五张单子（读、写、命令、外部只读、外部改东西），在第 8 节的七个位置各杀一次机器，再换一台接着跑</td><td>每张改东西的单子最多执行一次；有结果的不重做；最后的账本和没断过的一样，只有「不知道」的那张、和因为它没有执行的那几张例外</td></tr>
+  <tr><td>工具出错</td><td>第 6 节的表，一行一个剧本</td><td>除了关卡坏掉，运行都不失败；每张单子都有结果；模型看到的结局和表里一致</td></tr>
+  <tr><td>排队</td><td>改文件和跑测试一起开；改文件故意失败</td><td>测试看到的是改完的文件；失败时测试没有执行</td></tr>
+  <tr><td>审批</td><td>允许、拒绝、两个窗口抢着点、等的时候工具下架、点完允许就杀机器</td><td>没允许的一定没做；允许的只做一次</td></tr>
+  <tr><td>委派</td><td>建好子运行、还没挂起时杀机器；停掉主智能体</td><td>只有一个子运行；停了以后没有还在跑的</td></tr>
+  <tr><td>压缩</td><td>写摘要失败、写出空的、压完还太长、一轮中间压完就挂起</td><td>早期对话从不整段消失；接着跑时不再压第二次；单子和结果没有被切开</td></tr>
+  <tr><td>适配器</td><td>同一批剧本，两种协议各跑一遍；思考正文是空的、只有签名</td><td>账本里的内容一样；空的思考也原样带回</td></tr>
+  <tr><td>开头不变</td><td>连着跑几步、跨段、跨轮</td><td>后一次请求的开头和前一次逐字相同，改写和提醒除外</td></tr>
+  <tr><td>两台机器</td><td>让甲的看守到期，甲还活着</td><td>甲写不进任何东西，也没有动手做新的单子</td></tr>
+</table>
+<p>这些都是单元测试，用替身代替数据库和外部服务。部署以后，再用接口用例跑三条真的：跑命令的时候重启服务，等审批的时候重启服务，派活的时候重启服务。</p>
+
+<h2 id="s19">19. 怎么上线</h2>
+<p><b>先换底层，再改规则，分开提交。</b>换底层时，新旧两个引擎要逐字比对；规则要是同时也改了，比出来不一样，就分不清是换坏了还是改对了。所以先按总体方案换完、比对通过，再把第 0 节的十条一条一条加上，每条带着自己的剧本。</p>
+<p>有三处不用等，现在的引擎上就能改：改东西的外部工具断线以后，不再提示「可以重试」；知识库、记忆没做成时标成失败；反复接手没有进展就停。第一处会造成重复发送，最该先改。</p>
+<table>
+  <tr><th>情况</th><th>会怎样</th></tr>
+  <tr><td>新旧两版同时在跑，旧版接手了新版的运行</td><td>旧版不认识单子登记，当作没有：没进账本的单子按「不知道」处理，和它平时一样，不会重做。命令另有一本执行登记，两版都认，照样接得上</td></tr>
+  <tr><td>新版接手了旧版的运行</td><td>没有单子登记，分不清做没做过，也按「不知道」处理；命令照样接得上</td></tr>
+  <tr><td>旧版读到一轮中间记下的改写</td><td>摘要的存法和原来一样，应该读得懂，上线前让旧引擎实际读一遍；清理的记录不认识，当作没清过，多花点钱，不出错</td></tr>
+  <tr><td>退回旧版</td><td>换镜像就行，不用改数据。多出来的登记没人读，过期清掉</td></tr>
+</table>
+
+<h2 id="s20">20. 范围</h2>
+<table>
+  <tr><th>当前做</th><td>第 3 到 17 节写的全部。其中新的做法是第 0 节的十条，和各节表里标「新」的行</td></tr>
+  <tr><th>以后做</th><td>
+    <b>中途插话</b>：运行中用户又说一句，先排着，等这一批单子做完，跟在结果后面交给模型。「别发给张三，发给李四」就不用先停下来。账本的规矩已经容得下，要改的是页面和聊天软件那边。<br>
+    <b>请求的开头固定不动</b>：日期、记忆、新领的工具、提醒，都改成往账本末尾追加，不再改最前面两层。较新的 Claude 模型支持在对话中间追加指令和工具；要实测网关和其他模型能不能跟上，不能的照旧。<br>
+    <b>改文件先核对版本</b>：读过以后被别人改了，就不让写，先重读。整份写的也一样。要实测对象存储能不能「版本对得上才写」。<br>
+    <b>答完之前再查一遍</b>：结束前插一道关卡，例如「测试没跑就不算完」，没过就让模型接着做；连着打回几次就放行，免得出不来。<br>
+    <b>说到一半断了，自动重问</b>：用户不用自己点重试。<br>
+    <b>批准一张先做一张</b>：几张单子在等，先批准的先做，不用等齐。<br>
+    <b>原地打转</b>：同样的单子、同样的结果，连着好几次，提醒模型换个办法。现在由步数上限兜着。</td></tr>
+  <tr><th>不做</th><td>
+    自动还原改过的文件：哪些该退只有用户知道。<br>
+    给运行设一个总时限：长任务本来就要跑很久，只防卡住，不防久。<br>
+    不知道做没做成的单子自动重做：宁可多问一句，不可多发一封。</td></tr>
+</table>
+
+<h2 id="s21">21. 涉及的系统</h2>
+<table>
+  <tr><th>系统</th><th>要做什么</th></tr>
+  <tr><td>引擎</td><td>单子怎么排、每张单子的状态、统一的四种结局、改写、骨架摘要、适配器</td></tr>
+  <tr><td>Agent 服务</td><td>多存一份单子登记，和账本、事件一起写。跑命令已有的执行登记照旧写着，等旧版全部下线再并进来：旧版查不到它，会把命令再跑一遍<br>
+    派活的编号由父运行和单子算出来<br>
+    知识库、记忆、外部工具没做成时标成失败；不认识的结果存成文件<br>
+    接手时逐张判断；没有进展就停<br>
+    步数跨段累计</td></tr>
+  <tr><td>模型网关</td><td>除了总体方案列的，再确认模型清单里有「窗口多大、看不看得懂图、能不能一次开几张单子」</td></tr>
+  <tr><td>MCP 网关</td><td>把服务标的「只读」「重复做也没关系」原样带出来；出错时分清「没发出去」和「发出去了没回音」</td></tr>
+  <tr><td>前端</td><td>单子多一种结局「不知道做没做成」，和失败分开显示；「早期对话已压缩」「反复中断」两句提示</td></tr>
+  <tr><td>监控</td><td>第 17 节的六个数</td></tr>
+  <tr><td>CLI 智能体</td><td>不动，它们有自己的循环</td></tr>
+  <tr><td>C4 图</td><td>原生运行时、接手、取消、压缩、派活、MCP 几张图跟着改</td></tr>
+</table>
+</main>
+</body>
+</html>
