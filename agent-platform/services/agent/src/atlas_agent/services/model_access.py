@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
+
+from atlas_engine.contracts.spec import ModelSpec
 
 from ..providers.llm.model_platform import (
     AGENT_CLIENT,
@@ -19,6 +21,9 @@ from ..repositories.service_model import cached_binding
 from .service_models import PURPOSES, binding_problem
 
 if TYPE_CHECKING:
+    from atlas_engine.contracts.model import Model
+
+    from ..providers.llm.model_builder import ModelBuilder
     from ..settings import Settings
 
 __all__ = ["ModelChoices", "ModelManagement", "ModelResolver", "ResolvedModel"]
@@ -28,9 +33,18 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class ResolvedModel:
-    model: str
+    entry: PlatformModel
     endpoint: ModelEndpoint
-    provider: str = "anthropic"
+
+    @property
+    def model(self) -> str:
+        return self.entry.name
+
+    def open(
+        self, build: ModelBuilder, *, max_output: int, params: Mapping[str, Any] | None = None
+    ) -> Model:
+        spec = ModelSpec(self.entry.name, self.entry.known(params or {}), max_output)
+        return build(spec, self.entry, self.endpoint)
 
 
 class ModelResolver:
@@ -45,10 +59,6 @@ class ModelResolver:
         ModelAdmission.admit_models(key, models)
         assert key.key is not None
         return key, ModelEndpoint.of_key(self._settings, key.key)
-
-    @staticmethod
-    def via_gateway(model: Any) -> Any:
-        return replace(model, provider="anthropic")
 
     async def sees_images(self, model: str) -> bool:
         if not model:
@@ -76,7 +86,9 @@ class ModelResolver:
             logger.warning("平台服务「%s」用不了模型：%s", name, problem)
             return None
         assert key is not None and key.key is not None
-        return ResolvedModel(binding.model, ModelEndpoint.of_key(self._settings, key.key))
+        entry = key.get(binding.model)
+        assert entry is not None
+        return ResolvedModel(entry, ModelEndpoint.of_key(self._settings, key.key))
 
     @staticmethod
     async def purpose_configured(purpose: str) -> bool:

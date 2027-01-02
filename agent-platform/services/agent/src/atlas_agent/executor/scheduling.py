@@ -4,8 +4,9 @@ import asyncio
 import contextlib
 import contextvars
 import logging
-from collections.abc import Callable
-from dataclasses import dataclass
+import time
+from collections.abc import Callable, Coroutine
+from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
@@ -20,12 +21,14 @@ from ..repositories.run import LeaseLost
 from ..repositories.run_queue import RunQueue
 from ..settings import Settings
 from ..stream.relay import EventRelay
-from .continuation import Continuation
+from .continuation import Continuation, Readiness
 from .segment import SegmentExecution, SegmentOutcome
+from .titling import TitleWriter
 
 logger = logging.getLogger(__name__)
 
 RECOVERY_PAGE = 10
+CLICKS_TOGETHER_S = 2.0
 
 
 @dataclass
@@ -37,6 +40,7 @@ class ExecutionSlot:
     drain: bool = False
     cli: bool = False
     tenant: UUID | None = None
+    renewed_at: float = field(default_factory=time.monotonic)
 
     def stop_lost(self) -> None:
         self.lost = True
@@ -112,6 +116,37 @@ class Drainer:
             await asyncio.wait(tasks, timeout=remaining)
 
 
+class Aside:
+    def __init__(self) -> None:
+        self._tasks: set[asyncio.Task[None]] = set()
+        self._waking: dict[UUID, asyncio.Task[None]] = {}
+
+    def start(self, work: Coroutine[Any, Any, None], *, name: str) -> asyncio.Task[None]:
+        task = asyncio.create_task(work, name=name)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return task
+
+    def wake_soon(self, run_id: UUID, wake: Callable[[], Coroutine[Any, Any, None]]) -> None:
+        async def later() -> None:
+            await asyncio.sleep(CLICKS_TOGETHER_S)
+            self._waking.pop(run_id, None)
+            await wake()
+
+        self.calm(run_id)
+        self._waking[run_id] = self.start(later(), name=f"wake:{run_id}")
+
+    def calm(self, run_id: UUID) -> None:
+        if (waiting := self._waking.pop(run_id, None)) is not None:
+            waiting.cancel()
+
+    async def close(self) -> None:
+        tasks = list(self._tasks)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
 class RunWorker:
     def __init__(
         self,
@@ -122,6 +157,7 @@ class RunWorker:
         segment: SegmentExecution,
         continuation: Continuation,
         model_builder: Any = None,
+        titles: TitleWriter | None = None,
         capacity: CapacityService | None = None,
     ) -> None:
         self._sessionmaker = sessionmaker
@@ -130,6 +166,8 @@ class RunWorker:
         self._segment = segment
         self._continuation = continuation
         self._build_model = model_builder
+        self._titles = titles
+        self._aside = Aside()
         self._instance = instance
         self.executes = settings.server_role != "api"
         self.admission = SlotAdmission(
@@ -195,10 +233,22 @@ class RunWorker:
         return True
 
     async def decided(self, run_id: UUID, approval_id: UUID) -> None:
-        await self.resume_if_ready(run_id)
+        readiness = await self._continuation.readiness(run_id)
+        if readiness is Readiness.FULLY:
+            self._aside.calm(run_id)
+            await self.resume_if_ready(run_id)
+        elif readiness is Readiness.PARTLY:
+            self._aside.wake_soon(run_id, lambda: self._wake(run_id))
+
+    async def _wake(self, run_id: UUID) -> None:
+        try:
+            await self.resume_if_ready(run_id)
+        except Exception:
+            logger.warning("run %s 点完允许以后没叫醒，留给兜底任务", run_id, exc_info=True)
 
     async def shutdown(self) -> None:
         await self.drain()
+        await self._aside.close()
 
     def has_free_slot(self) -> bool:
         return self.admission.free > 0
@@ -262,6 +312,8 @@ class RunWorker:
             await self._follow(run_id, outcome)
 
     async def _follow(self, run_id: UUID, outcome: SegmentOutcome) -> None:
+        if outcome.untitled is not None and self._titles is not None:
+            self._aside.start(self._titles.write(outcome.untitled), name=f"title:{run_id}")
         try:
             if outcome.kind == "handed_off":
                 await self._hand_off(run_id)
@@ -377,12 +429,14 @@ class LeaseRenewer(Job):
         live = self._worker.live_slots()
         if not live:
             return
-        with TenantScope.system(SystemReason.SWEEP):
-            async with self._sessionmaker() as session:
-                held = await RunQueue(session).renew(
-                    list(live), owner=self._instance, lease_s=self._settings.run_lease_s
-                )
-                await session.commit()
+        asked_at = time.monotonic()
+        try:
+            async with asyncio.timeout(self._settings.run_lease_s / 3):
+                held = await self._renew(list(live))
+        except Exception as exc:
+            logger.warning("续不上租约：%r", exc)
+            self._stop_before_expiry(live)
+            return
         mine: dict[UUID, UUID] = {}
         for run_id, slot in live.items():
             if slot.settled:
@@ -390,9 +444,28 @@ class LeaseRenewer(Job):
             if run_id not in held:
                 logger.warning("run %s 的租约已被别的实例抢走，停止本地执行", run_id)
                 slot.stop_lost()
-            elif slot.thread_id is not None:
+                continue
+            slot.renewed_at = asked_at
+            if slot.thread_id is not None:
                 mine[slot.thread_id] = run_id
         relay = EventRelay(shared_events_redis())
         with contextlib.suppress(Exception):
             await relay.renew_thread_locks(mine, ttl_s=self._settings.run_lease_s)
             await relay.renew_cancels(mine.values())
+
+    async def _renew(self, run_ids: list[UUID]) -> set[UUID]:
+        with TenantScope.system(SystemReason.SWEEP):
+            async with self._sessionmaker() as session:
+                held = await RunQueue(session).renew(
+                    run_ids, owner=self._instance, lease_s=self._settings.run_lease_s
+                )
+                await session.commit()
+                return held
+
+    def _stop_before_expiry(self, live: dict[UUID, ExecutionSlot]) -> None:
+        lease_s = self._settings.run_lease_s
+        latest = time.monotonic() - lease_s * 2 / 3
+        for run_id, slot in live.items():
+            if not slot.settled and slot.renewed_at <= latest:
+                logger.warning("run %s 的租约快到期了还续不上，先停下，等库恢复再接手", run_id)
+                slot.stop_lost()

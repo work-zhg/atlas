@@ -14,11 +14,12 @@ from atlas_agent.db.models import MemoryBackfill, MemoryUserSetting, Message, Th
 from atlas_agent.db.session import get_sessionmaker
 from atlas_agent.memory import Backfiller, MemoryClient, MemoryRuntime
 from atlas_agent.settings import Settings
-from atlas_engine.contracts import ToolEffect
-from atlas_engine.runtime.tool_registry import MEMORY_TOOL, TOOL_REGISTRY
+from atlas_engine.contracts import EntryKind, Outcome, ToolEffect
+from atlas_engine.contracts.ledger import text_of
+from atlas_engine.runtime.tool_registry import MEMORY_TOOL
 from sqlalchemy import delete, select
 
-from tests.fakes import bind_service_model, unbind_service_model
+from tests.fakes import TurnModel, bind_service_model, says, unbind_service_model
 
 MEMORY_DB = "atlas_memory_test"
 MEMORY_URL = f"postgresql+asyncpg://unit-test.invalid/{MEMORY_DB}"
@@ -178,10 +179,7 @@ async def seed(
 async def turn(rt: MemoryRuntime, thread: Any, **kw: Any) -> Any:
     kw.setdefault("run_id", uuid4())
     kw.setdefault("writable", False)
-    kw.setdefault("resume", False)
-    kw.setdefault("history_upto", datetime.now(UTC))
     kw.setdefault("occurred_at", at(12))
-    kw.setdefault("compact_count", thread.compact_count)
     return await rt.turn(thread, **kw)
 
 
@@ -212,14 +210,15 @@ async def test_snapshot_reused_and_updates_reminded(rt: MemoryRuntime, owners: l
     await seed(rt, owner, "工具偏好", ["JS 项目用 bun"])
     second = await turn(rt, thread)
     assert second.block == first.block
-    [(name, body)] = second.reminders()
+    [(name, mark, body)] = second.reminders()
     assert name == "memory_updates"
+    assert (await turn(rt, thread)).reminders() == [(name, mark, body)]
     assert "用户 · 沟通偏好：有更新" in body
     assert "用户 · 工具偏好：新主题" in body
 
 
-@pytest.mark.parametrize("reason", ["idle", "compaction", "user"])
-async def test_snapshot_refreshes_when_cache_is_gone(
+@pytest.mark.parametrize("reason", ["compaction", "reopened", "user"])
+async def test_snapshot_refreshes_only_when_the_opening_is_rebuilt(
     rt: MemoryRuntime, owners: list[UUID], reason: str
 ) -> None:
     thread = new_thread(owners)
@@ -227,16 +226,26 @@ async def test_snapshot_refreshes_when_cache_is_gone(
     await seed(rt, owner, "沟通偏好", ["回复使用中文"], resident=True)
     await turn(rt, thread)
     await seed(rt, owner, "沟通偏好", ["不要用表情符号"])
-    kw: dict[str, Any] = {}
-    if reason == "idle":
-        kw["history_upto"] = datetime.now(UTC) - timedelta(hours=2)
-    elif reason == "compaction":
-        thread.compact_count = 1
-    else:
+    if reason == "user":
         await rt.bump_epoch(owner)
-    refreshed = await turn(rt, thread, **kw)
+        refreshed = await turn(rt, thread)
+    else:
+        refreshed = await turn(rt, thread, reopening=reason)
     assert "不要用表情符号" in refreshed.block
     assert refreshed.reminders() == []
+
+
+async def test_refreshing_after_a_compaction_changes_the_turn_in_place(
+    rt: MemoryRuntime, owners: list[UUID]
+) -> None:
+    thread = new_thread(owners)
+    owner = thread.created_by_uuid
+    await seed(rt, owner, "沟通偏好", ["回复使用中文"], resident=True)
+    mt = await turn(rt, thread)
+    await seed(rt, owner, "沟通偏好", ["不要用表情符号"])
+    block = await mt.refresh()
+    assert block == mt.block and "不要用表情符号" in block
+    assert mt.reminders() == []
 
 
 async def test_rebuild_loads_all_changed_topics_at_once(
@@ -267,17 +276,6 @@ async def test_rebuild_loads_all_changed_topics_at_once(
     assert again.block == first.block
 
 
-async def test_resume_segment_never_rebuilds(rt: MemoryRuntime, owners: list[UUID]) -> None:
-    thread = new_thread(owners)
-    owner = thread.created_by_uuid
-    await seed(rt, owner, "沟通偏好", ["回复使用中文"], resident=True)
-    first = await turn(rt, thread)
-    await rt.bump_epoch(owner)
-    await seed(rt, owner, "沟通偏好", ["不要用表情符号"])
-    resumed = await turn(rt, thread, resume=True)
-    assert resumed.block == first.block
-
-
 async def test_resident_budget_demotes_topics(rt: MemoryRuntime, owners: list[UUID]) -> None:
     rt.settings.memory_resident_budget_chars = 10
     thread = new_thread(owners)
@@ -294,12 +292,13 @@ async def test_load_then_unchanged(rt: MemoryRuntime, owners: list[UUID]) -> Non
     owner = thread.created_by_uuid
     await seed(rt, owner, "编码-java", ["不使用 Lombok", "单元测试用 JUnit 5"])
     mt = await turn(rt, thread)
-    loaded = await mt._load("编码-java")
+    loaded = (await mt._load("编码-java")).content
     assert "主题 [用户 · 编码-java] 共 2 条" in loaded
     assert "- 不使用 Lombok（2026-10-26）#1" in loaded
-    again = await mt._load("编码-java")
+    again = (await mt._load("编码-java")).content
     assert "已在上下文中，没有变化" in again
-    assert "没有主题 编码-go" in await mt._load("编码-go")
+    gone = await mt._load("编码-go")
+    assert gone.outcome is Outcome.NOT_RUN and "没有主题 编码-go" in gone.content
 
 
 async def test_reload_clears_update_reminder(rt: MemoryRuntime, owners: list[UUID]) -> None:
@@ -310,7 +309,7 @@ async def test_reload_clears_update_reminder(rt: MemoryRuntime, owners: list[UUI
     await mt._load("编码-java")
     await seed(rt, owner, "编码-java", ["单元测试用 JUnit 5"])
     mt2 = await turn(rt, thread)
-    assert "编码-java：有更新" in mt2.reminders()[0][1]
+    assert "编码-java：有更新" in mt2.reminders()[0][2]
     await mt2._load("编码-java")
     assert mt2.reminders() == []
 
@@ -322,13 +321,14 @@ async def test_save_requires_seeing_topic_first(rt: MemoryRuntime, owners: list[
     mt = await turn(rt, thread, writable=True)
     assert [t.name for t in mt.tools()] == ["load_memory", "save_memory", "forget_memory"]
     assert "## 记忆的写入" in mt.block
-    first, artifact = await mt._save("工具偏好", "2026-10 起 JS 项目改用 bun", replaces=[1])
-    assert artifact is None
-    assert "这次没有保存" in first and "- 用 pnpm（2026-10-26）#1" in first
-    text_, artifact = await mt._save("工具偏好", "2026-10 起 JS 项目改用 bun", replaces=[1])
-    assert text_ == "已记住 #2（用户 · 工具偏好），取代了 #1。"
-    assert artifact["memory"]["number"] == 2 and artifact["memory"]["removed"] == [1]
-    assert artifact["memory"]["revision"]
+    first = await mt._save("工具偏好", "2026-10 起 JS 项目改用 bun", replaces=[1])
+    assert first.outcome is Outcome.NOT_RUN and first.artifact is None
+    assert "这次没有保存" in first.content and "- 用 pnpm（2026-10-26）#1" in first.content
+    kept = await mt._save("工具偏好", "2026-10 起 JS 项目改用 bun", replaces=[1])
+    assert kept.outcome is Outcome.DONE
+    assert kept.content == "已记住 #2（用户 · 工具偏好），取代了 #1。"
+    assert kept.artifact["memory"]["number"] == 2 and kept.artifact["memory"]["removed"] == [1]
+    assert kept.artifact["memory"]["revision"]
     assert mt.reminders() == []
     _, entries = await rt.client.load(rt.user_scope(owner), "工具偏好", as_user=owner)
     [entry] = entries
@@ -340,12 +340,12 @@ async def test_save_requires_seeing_topic_first(rt: MemoryRuntime, owners: list[
 async def test_save_creates_topic(rt: MemoryRuntime, owners: list[UUID]) -> None:
     thread = new_thread(owners)
     mt = await turn(rt, thread, writable=True)
-    refused, _ = await mt._save("沟通偏好", "回复使用中文")
-    assert "新建主题要给出 topic_description" in refused
-    done, _ = await mt._save(
+    refused = await mt._save("沟通偏好", "回复使用中文")
+    assert "新建主题要给出 topic_description" in refused.content
+    done = await mt._save(
         "沟通偏好", "回复使用中文", topic_description="怎么回复：语言、格式", resident=True
     )
-    assert done == "已记住 #1（用户 · 沟通偏好）。"
+    assert done.content == "已记住 #1（用户 · 沟通偏好）。"
     owner = thread.created_by_uuid
     topics = await rt.client.catalog(rt.user_scope(owner), as_user=owner)
     assert [(t.code, t.resident) for t in topics] == [("沟通偏好", True)]
@@ -357,11 +357,27 @@ async def test_save_discarded_when_newer_info_exists(rt: MemoryRuntime, owners: 
     await seed(rt, owner, "项目约定", ["测试命令是 make test"], when=at(13))
     mt = await turn(rt, thread, writable=True, occurred_at=at(10))
     await mt._load("项目约定")
-    text_, artifact = await mt._save("项目约定", "测试命令是 tox", replaces=[1])
-    assert artifact is None
-    assert "已有更新的信息" in text_ and "#1 现在是 #1" in text_
-    again, _ = await mt._save("项目约定", "测试命令是 tox", replaces=[1])
-    assert "这次没有保存：写入前要先看过" in again
+    late = await mt._save("项目约定", "测试命令是 tox", replaces=[1])
+    assert late.outcome is Outcome.NOT_RUN and late.artifact is None
+    assert "已有更新的信息" in late.content and "#1 现在是 #1" in late.content
+    again = await mt._save("项目约定", "测试命令是 tox", replaces=[1])
+    assert "这次没有保存：写入前要先看过" in again.content
+
+
+async def test_saving_the_same_thing_again_after_a_break_adds_nothing(
+    rt: MemoryRuntime, owners: list[UUID]
+) -> None:
+    thread = new_thread(owners)
+    owner = thread.created_by_uuid
+    await seed(rt, owner, "身份", ["后端工程师"])
+    mt = await turn(rt, thread, writable=True)
+    await mt._load("身份")
+    first = await mt._save("身份", "在杭州")
+    assert first.content.startswith("已记住 #2")
+    again = await mt._save("身份", "在杭州")
+    assert again.outcome is Outcome.DONE and "已经记着了：#2" in again.content
+    _, entries = await rt.client.load(rt.user_scope(owner), "身份", as_user=owner)
+    assert [e.content for e in entries] == ["后端工程师", "在杭州"]
 
 
 async def test_forget(rt: MemoryRuntime, owners: list[UUID]) -> None:
@@ -369,10 +385,10 @@ async def test_forget(rt: MemoryRuntime, owners: list[UUID]) -> None:
     owner = thread.created_by_uuid
     await seed(rt, owner, "身份", ["用 Java"])
     mt = await turn(rt, thread, writable=True)
-    text_, artifact = await mt._forget([1])
-    assert text_ == "已遗忘 #1。"
-    assert artifact["memory"]["action"] == "forgotten"
-    assert "没有条目 #9" in (await mt._forget([9]))[0]
+    gone = await mt._forget([1])
+    assert gone.content == "已遗忘 #1。"
+    assert gone.artifact["memory"]["action"] == "forgotten"
+    assert "没有条目 #9" in (await mt._forget([9])).content
 
 
 async def test_pause_and_write_limit(rt: MemoryRuntime, owners: list[UUID]) -> None:
@@ -380,11 +396,11 @@ async def test_pause_and_write_limit(rt: MemoryRuntime, owners: list[UUID]) -> N
     thread = new_thread(owners)
     mt = await turn(rt, thread, writable=True)
     await mt._save("身份", "后端工程师", topic_description="身份与背景")
-    limited, _ = await mt._save("身份", "在杭州")
-    assert "本轮写入次数已达上限" in limited
+    limited = await mt._save("身份", "在杭州")
+    assert "本轮写入次数已达上限" in limited.content
     await rt.set_paused(thread.created_by_uuid, True)
-    paused, _ = await mt._forget([1])
-    assert paused == "用户已暂停记忆写入，这次没有保存。"
+    paused = await mt._forget([1])
+    assert paused.content == "用户已暂停记忆写入，这次没有保存。"
 
 
 async def test_subagent_is_read_only(rt: MemoryRuntime, owners: list[UUID]) -> None:
@@ -408,7 +424,9 @@ async def test_memory_off_and_unavailable(rt: MemoryRuntime, owners: list[UUID])
         rt.sessionmaker,
         MemoryClient("http://memory", transport=httpx.MockTransport(refuse)),
     )
-    assert await turn(down, new_thread(owners)) is None
+    without = await turn(down, new_thread(owners))
+    assert without is not None and not without.available
+    assert without.block == "" and without.reminders() == []
 
 
 async def test_identity_is_the_session_owner(rt: MemoryRuntime, owners: list[UUID]) -> None:
@@ -434,26 +452,27 @@ async def test_reregisters_after_instance_purged(rt: MemoryRuntime, owners: list
     assert mt is not None and "（还没有任何记忆）" in mt.block
 
 
-def test_memory_tools_skip_approval() -> None:
-    effects = TOOL_REGISTRY.effects()
-    assert effects["save_memory"] is ToolEffect.PLAN
-    assert effects["forget_memory"] is ToolEffect.PLAN
-    assert effects["load_memory"] is ToolEffect.READ
+async def test_memory_tools_skip_approval(rt: MemoryRuntime, owners: list[UUID]) -> None:
+    mt = await turn(rt, new_thread(owners), writable=True)
+    assert {t.name: t.effect for t in mt.tools()} == {
+        "load_memory": ToolEffect.READ,
+        "save_memory": ToolEffect.PLAN,
+        "forget_memory": ToolEffect.PLAN,
+    }
     assert MEMORY_TOOL == "memory"
 
 
-class FakeModel:
+class FakeModel(TurnModel):
     def __init__(self, replies: list[Any]) -> None:
-        self.replies = list(replies)
-        self.prompts: list[str] = []
+        said = [r if isinstance(r, str) else json.dumps(r) for r in replies]
+        super().__init__([[says(text)] for text in said])
 
-    def __call__(self, spec: Any, *, base_url: str, api_key: str, headers: Any = None) -> FakeModel:
+    def __call__(self, *_a: Any, **_kw: Any) -> FakeModel:
         return self
 
-    async def ainvoke(self, messages: list[Any], config: Any = None) -> Any:
-        self.prompts.append(messages[-1].content)
-        reply = self.replies.pop(0)
-        return SimpleNamespace(content=reply if isinstance(reply, str) else json.dumps(reply))
+    @property
+    def prompts(self) -> list[str]:
+        return [text_of(request.entries[-1].content) for request in self.seen]
 
 
 async def make_session(
@@ -472,12 +491,12 @@ async def make_session(
     owners += [owner, thread.thread_uuid]
     async with get_sessionmaker()() as session:
         session.add(thread)
-        for role, body, when in lines:
+        for seq, (role, body, when) in enumerate(lines, 1):
             session.add(
                 Message(
                     thread_uuid=thread.thread_uuid,
-                    role=role,
-                    kind="chat",
+                    seq=seq,
+                    kind=EntryKind.REPLY if role == "assistant" else EntryKind.USER,
                     content=[{"type": "text", "text": body}],
                     created_at=when,
                 )

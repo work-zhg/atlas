@@ -2451,7 +2451,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description 会话的上下文状态：最近一次模型调用的构成与用量、摘要、熔断（上下文管理 §16）。 */
+        /** @description 会话的上下文状态：最近一次模型调用的构成与用量、最近一次压缩写的摘要。 */
         get: {
             parameters: {
                 query?: never;
@@ -2491,7 +2491,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description 手动压缩：把摘要之后的全部历史并入新摘要，下一轮生效（上下文管理 §16）。 */
+        /** @description 手动压缩：把前面的对话写成一份摘要，只留最后一轮原样，下一轮生效。 */
         post: {
             parameters: {
                 query?: never;
@@ -2536,7 +2536,8 @@ export interface paths {
         /**
          * @description 发消息 + 创建 run，立刻返回 run_id；事件走 GET /runs/{id}/events。
          *
-         *     同一会话串行（Redis NX 锁），已有运行中的 run 时返回 409。
+         *     同一会话串行。已有运行中的 run 时返回 409；带 interject 的当成中途插话，
+         *     等这一步做完交给它，返回的 status 是 waiting。
          *     带 Idempotency-Key 时重复提交返回同一个 run，不会变成两条消息（§11.2）。
          */
         post: {
@@ -2571,6 +2572,108 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/v1/threads/{thread_id}/inputs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 中途插的话里还没交给模型的，和运行没跑完退回来的。 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    thread_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PendingInputList"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/threads/{thread_id}/inputs/{input_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description 撤回一句插话；已经交给模型的返回 409。 */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    thread_id: string;
+                    input_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        /** @description 改一句还没交给模型的插话；已经交出去的返回 409。 */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    thread_id: string;
+                    input_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PendingInputChange"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PendingInputOut"];
+                    };
+                };
+            };
+        };
         trace?: never;
     };
     "/v1/threads/{thread_id}/events": {
@@ -2673,7 +2776,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description 倒序分页，返回**完整原文** —— 上下文压缩只改写 checkpoint（§7.4）。 */
+        /** @description 倒序分页，返回**完整原文**：压缩只改交给模型的那一份，不动原文。 */
         get: {
             parameters: {
                 query?: {
@@ -7601,6 +7704,8 @@ export interface components {
             /** @description 自动选用其他有权用的技能和工具；空 = 按访问资料的身份：使用者的身份开，智能体自己的身份关 */
             auto_select: boolean | null;
             suggested_questions: string[];
+            /** @description 完成标准：答完之前按它再查一遍，没做到的接着做；空 = 不查 */
+            completion: string;
         };
         /**
          * @description agent_version.spec 的请求形态。slug / name 由 agent 行提供，不在这里重复。
@@ -7633,6 +7738,8 @@ export interface components {
             /** @description 自动选用其他有权用的技能和工具；空 = 按访问资料的身份：使用者的身份开，智能体自己的身份关 */
             auto_select?: boolean | null;
             suggested_questions?: string[];
+            /** @description 完成标准：答完之前按它再查一遍，没做到的接着做；空 = 不查 */
+            completion?: string;
         };
         AgentStatusUpdate: {
             /** @enum {string} */
@@ -7926,10 +8033,8 @@ export interface components {
             keep_recent_turns: number;
             summarizer_model: string;
             clear_ratio: number;
-            warn_ratio: number;
             keep_recent_tool_results: number;
             restore_files: number;
-            attachment_budget_ratio: number;
         };
         CompactionSpecInInput: {
             enabled?: boolean;
@@ -7938,10 +8043,8 @@ export interface components {
             keep_recent_turns?: number;
             summarizer_model?: string;
             clear_ratio?: number;
-            warn_ratio?: number;
             keep_recent_tool_results?: number;
             restore_files?: number;
-            attachment_budget_ratio?: number;
         };
         ConfigOut: {
             key: string;
@@ -7987,14 +8090,12 @@ export interface components {
         ContextSummaryOut: {
             present: boolean;
             chars: number;
-            upto: string | null;
             compact_count: number;
         };
-        /** @description 到多少 token 清旧的工具结果、压缩、提醒模型。空 = 这一档没开。 */
+        /** @description 到多少 token 清旧的工具结果、压缩。 */
         ContextThresholds: {
-            clear: number | null;
+            clear: number;
             compact: number;
-            warn: number | null;
         };
         /**
          * @description 添加一条。按类型填：
@@ -8316,7 +8417,7 @@ export interface components {
             topic?: string | null;
         };
         /** @enum {string} */
-        EventType: "run.started" | "run.finished" | "run.failed" | "run.cancelled" | "run.suspended" | "run.resumed" | "thinking.delta" | "thinking.completed" | "message.delta" | "message.completed" | "todos.updated" | "tool.started" | "tool.updated" | "tool.completed" | "tool.failed" | "subagent.started" | "subagent.step" | "subagent.finished" | "file.written" | "file.deleted" | "usage.updated" | "approval.required" | "question.answered" | "takeover.settled" | "context.compacted" | "context.cleared" | "context.usage" | "session.lost" | "stage.started" | "stage.completed" | "agent.mode" | "thread.title_generated" | "skill.loaded" | "skill.skipped" | "mcp.tool_drift" | "mcp.tool_skipped" | "knowledge.skipped" | "model.deprecated";
+        EventType: "run.started" | "run.finished" | "run.failed" | "run.cancelled" | "run.suspended" | "run.resumed" | "thinking.delta" | "thinking.completed" | "message.delta" | "message.completed" | "message.retracted" | "input.taken" | "todos.updated" | "tool.started" | "tool.updated" | "tool.completed" | "tool.failed" | "subagent.started" | "subagent.step" | "subagent.finished" | "file.written" | "file.deleted" | "usage.updated" | "approval.required" | "question.answered" | "takeover.settled" | "context.compacted" | "context.cleared" | "context.usage" | "session.lost" | "stage.started" | "stage.completed" | "agent.mode" | "thread.title_generated" | "skill.loaded" | "skill.skipped" | "mcp.tool_drift" | "mcp.tool_skipped" | "knowledge.skipped" | "memory.skipped" | "model.deprecated";
         /** @description 每隔几分钟一次，从时段开头数起。 */
         EveryInterval: {
             /**
@@ -8818,7 +8919,6 @@ export interface components {
         };
         ModelInfo: {
             model: string;
-            provider: string;
             display_name: string;
             context_window: number;
             max_output_tokens: number;
@@ -8866,8 +8966,6 @@ export interface components {
         };
         ModelSpecIn: {
             model: string;
-            /** @enum {string} */
-            provider: "anthropic" | "openai";
             params: {
                 [key: string]: components["schemas"]["ParamValue"];
             };
@@ -8876,8 +8974,6 @@ export interface components {
         };
         ModelSpecInInput: {
             model: string;
-            /** @enum {string} */
-            provider?: "anthropic" | "openai";
             params?: {
                 [key: string]: components["schemas"]["ParamValue"];
             };
@@ -9008,6 +9104,28 @@ export interface components {
         };
         PendingApprovalList: {
             data: components["schemas"]["PendingApproval"][];
+        };
+        PendingInputChange: {
+            content: {
+                [key: string]: unknown;
+            }[];
+        };
+        PendingInputList: {
+            data: components["schemas"]["PendingInputOut"][];
+        };
+        /** @description 运行中途插的一句话。waiting 还没交给模型；returned 运行没跑完，退回来由用户决定发不发。 */
+        PendingInputOut: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            run_id: string;
+            content: {
+                [key: string]: unknown;
+            }[];
+            /** @enum {string} */
+            status: "waiting" | "returned";
+            /** Format: date-time */
+            created_at: string;
         };
         /** @description 0 = 不限。 */
         PerPersonOut: {
@@ -9166,8 +9284,8 @@ export interface components {
             run_id: string;
             /** Format: uuid */
             message_id: string;
-            /** @enum {string} */
-            status: "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted" | "suspended";
+            /** @description waiting 是插话：排在这次运行里，message_id 是这句插话的编号 */
+            status: ("queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted" | "suspended") | "waiting";
         };
         /** @description 发消息 + 创建 run（文档 §11.2）。 */
         RunCreate: {
@@ -9179,6 +9297,8 @@ export interface components {
             references?: components["schemas"]["Reference"][];
             approval_mode?: ("plan" | "manual" | "auto") | null;
             model?: string | null;
+            /** @description 正在跑的时候算插话：做完手上这一批就交给模型。不写就返回「正在跑」 */
+            interject?: boolean;
         };
         RunOut: {
             /** Format: uuid */
@@ -9499,6 +9619,7 @@ export interface components {
             max_knowledge_sets: number;
             max_suggested_questions: number;
             suggested_question_chars: number;
+            completion_chars: number;
         };
         SshInspectIn: {
             private_key: string;
@@ -9770,13 +9891,9 @@ export interface components {
                 output_tokens?: number;
                 thresholds?: components["schemas"]["ContextThresholds"];
                 composition?: components["schemas"]["ContextComposition"];
-                attachments?: string[];
-                compaction_disabled?: boolean;
             } | null;
             usage_at: string | null;
             summary: components["schemas"]["ContextSummaryOut"];
-            compaction_failures: number;
-            compaction_disabled: boolean;
         };
         ThreadCreate: {
             /** Format: uuid */
@@ -9858,7 +9975,7 @@ export interface components {
             id: string;
             /** @enum {string} */
             status: "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted" | "suspended";
-            waiting: ("subagent" | "approval" | "replay")[];
+            waiting: ("subagent" | "approval")[];
             needs_approval: boolean;
         };
         /** @description 开这段对话的定时任务。name 为空 = 任务已经删了。 */
@@ -10275,6 +10392,9 @@ export type ParamValue = components['schemas']['ParamValue'];
 export type PauseReason = components['schemas']['PauseReason'];
 export type PendingApproval = components['schemas']['PendingApproval'];
 export type PendingApprovalList = components['schemas']['PendingApprovalList'];
+export type PendingInputChange = components['schemas']['PendingInputChange'];
+export type PendingInputList = components['schemas']['PendingInputList'];
+export type PendingInputOut = components['schemas']['PendingInputOut'];
 export type PerPersonOut = components['schemas']['PerPersonOut'];
 export type PreviewSessionOut = components['schemas']['PreviewSessionOut'];
 export type ProjectChoice = components['schemas']['ProjectChoice'];

@@ -8,16 +8,15 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
-from atlas_engine.contracts.spec import ModelSpec
-from atlas_engine.runtime.models import complete
+from atlas_engine.contracts.model import ModelRequest, user_says
 
 from ..services.model_access import ModelResolver, ResolvedModel
 from .candidates import Candidates, SkillCandidate, ToolCandidate, one_line
 from .keywords import KeywordIndex
 
 if TYPE_CHECKING:
-    from ..domain.model_builder import ModelBuilder
     from ..executor.run_models import RunModels
+    from ..providers.llm.model_builder import ModelBuilder
     from ..settings import Settings
 
 __all__ = [
@@ -179,40 +178,15 @@ async def ask_found(
     *,
     max_tokens: int = _MAX_OUTPUT_TOKENS,
 ) -> str:
-    chat = build_model(
-        ModelSpec(
-            model=found.model,
-            provider=found.provider,  # type: ignore[arg-type]
-            max_output_tokens=max_tokens,
-            params={"thinking": "off"},
-        ),
-        base_url=found.endpoint.base_url,
-        api_key=found.endpoint.api_key,
-        headers=found.endpoint.headers,
-    )
-    return (await complete(chat, prompt)).text
+    model = found.open(build_model, max_output=max_tokens, params={"thinking": "off"})
+    return (await model.ask(ModelRequest([user_says(prompt)]))).text
 
 
-def model_asker(
-    settings: Settings, build_model: ModelBuilder, own: ModelSpec, models: RunModels
-) -> Ask:
+def model_asker(settings: Settings, build_model: ModelBuilder, own: str, models: RunModels) -> Ask:
     async def ask(prompt: str) -> str:
         found = await ModelResolver(settings).for_purpose(SELECT_PURPOSE)
-        if found is not None:
-            return await ask_found(build_model, found, prompt)
-        entry = models.entry(own.model)
-        quiet = entry is not None and "thinking" in entry.param_keys
-        chat = build_model(
-            ModelSpec(
-                model=own.model,
-                provider="anthropic",
-                max_output_tokens=_MAX_OUTPUT_TOKENS,
-                params={"thinking": "off"} if quiet else {},
-            ),
-            base_url=models.endpoint.base_url,
-            api_key=models.endpoint.api_key,
-            headers=models.endpoint.headers,
-        )
-        return (await complete(chat, prompt)).text
+        if found is None:
+            found = ResolvedModel(models.require(own), models.endpoint)
+        return await ask_found(build_model, found, prompt)
 
     return ask

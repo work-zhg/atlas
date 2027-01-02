@@ -95,7 +95,7 @@ class EditorOptions:
             out.notes.append(localize(t("model.showingAll", problem=problem)))
         rows = {r.model: r for r in await self._repo.list_all()}
         return ModelListResponse(
-            data=[_platform_info(m, rows.get(m.name)) for m in choices.models if m.chat],
+            data=[_platform_info(m, rows.get(m.name)) for m in choices.models if m.usable],
             gateway_reachable=True,
             key=out,
         )
@@ -221,7 +221,6 @@ class EditorOptions:
 def _platform_info(m: PlatformModel, row: Any) -> ModelInfo:
     return ModelInfo(
         model=m.name,
-        provider="anthropic",
         display_name=m.display_name,
         context_window=m.max_input_tokens or (row.context_window if row else 0),
         max_output_tokens=m.max_output_tokens or (row.max_output_tokens if row else 0),

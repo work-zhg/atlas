@@ -1,127 +1,95 @@
 from __future__ import annotations
 
-import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import IntEnum
 from typing import Any
 
-from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
-
-from atlas_engine.kernel.context._text import SUMMARY_PREFIX, estimate_tokens, text_of
+from atlas_engine.contracts.ledger import Entry, EntryKind, Opening
+from atlas_engine.contracts.model import Usage
+from atlas_engine.kernel.context.blocks import is_summary
+from atlas_engine.kernel.measure import estimate_definitions, estimate_entries
 from atlas_engine.kernel.tokens import estimate_text
 
-__all__ = ["Composition", "ContextBudget", "Level", "TokenMeter", "composition", "effective_window"]
+__all__ = ["CONTEXT_STATE", "ContextBudget", "Level", "Measure", "composition"]
+
+CONTEXT_STATE = "context"
+_OUTPUT_RESERVE = 20_000
 
 
 class Level(IntEnum):
     NORMAL = 0
     CLEAR = 1
     COMPACT = 2
-    WARN = 3
 
 
-@dataclass
-class TokenMeter:
-    overhead_tokens: int = 0
-
-    def measure(self, messages: Sequence[BaseMessage]) -> tuple[int, str]:
-        for i in range(len(messages) - 1, -1, -1):
-            m = messages[i]
-            usage = getattr(m, "usage_metadata", None) if isinstance(m, AIMessage) else None
-            if usage and usage.get("input_tokens"):
-                base = int(usage.get("input_tokens") or 0) + int(usage.get("output_tokens") or 0)
-                return base + estimate_tokens(messages[i + 1 :]), "usage"
-        return estimate_tokens(messages) + self.overhead_tokens, "estimate"
-
-
-def effective_window(context_window: int, max_output_tokens: int) -> int:
-    return max(1, context_window - min(max_output_tokens, 20_000))
+@dataclass(frozen=True)
+class Measure:
+    tokens: int
+    basis: str
 
 
 class ContextBudget:
     def __init__(
         self,
         *,
-        context_window: int,
+        window: int,
+        clear_ratio: float,
         compact_ratio: float,
-        max_output_tokens: int = 0,
-        clear_ratio: float | None = None,
-        warn_ratio: float | None = None,
-        window_assumed: bool = False,
+        target_ratio: float,
+        max_output: int = 0,
+        assumed: bool = False,
     ) -> None:
-        self.window = context_window
-        self.window_assumed = window_assumed
-        self.effective = effective_window(context_window, max_output_tokens)
+        self.window = window
+        self.assumed = assumed
+        self.effective = max(1, window - min(max_output, _OUTPUT_RESERVE))
+        self.clear_at = int(self.effective * clear_ratio)
         self.compact_at = int(self.effective * compact_ratio)
-        self.clear_at = int(self.effective * clear_ratio) if clear_ratio else None
-        self.warn_at = int(self.effective * warn_ratio) if warn_ratio else None
-        self._meter = TokenMeter()
+        self.target = int(self.effective * target_ratio)
 
-    def observe_overhead(self, tokens: int) -> None:
-        self._meter.overhead_tokens = tokens
-
-    def measure(self, messages: Sequence[BaseMessage]) -> tuple[int, str]:
-        return self._meter.measure(messages)
-
-    def tokens(self, messages: Sequence[BaseMessage]) -> int:
-        return self._meter.measure(messages)[0]
-
-    def reached(self, level: Level, tokens: int) -> bool:
-        if level is Level.COMPACT:
-            return tokens > self.compact_at
-        if level is Level.CLEAR:
-            return self.clear_at is not None and tokens >= self.clear_at
-        if level is Level.WARN:
-            return self.warn_at is not None and tokens >= self.warn_at
-        return True
+    def measure(
+        self, entries: Sequence[Entry], opening: Opening, state: Mapping[str, Any]
+    ) -> Measure:
+        known = int((state.get(CONTEXT_STATE) or {}).get("tokens") or 0)
+        last = max(
+            (i for i, entry in enumerate(entries) if entry.kind is EntryKind.REPLY), default=-1
+        )
+        if known and last >= 0:
+            return Measure(known + estimate_entries(entries[last + 1 :]), "usage")
+        return Measure(estimate_entries(entries) + _overhead(opening), "estimate")
 
     def level(self, tokens: int) -> Level:
-        return max((lv for lv in Level if self.reached(lv, tokens)), default=Level.NORMAL)
+        if tokens > self.compact_at:
+            return Level.COMPACT
+        return Level.CLEAR if tokens >= self.clear_at else Level.NORMAL
 
-    def thresholds(self) -> dict[str, int | None]:
-        return {"clear": self.clear_at, "compact": self.compact_at, "warn": self.warn_at}
+    def thresholds(self) -> dict[str, int]:
+        return {"clear": self.clear_at, "compact": self.compact_at}
 
-
-@dataclass
-class Composition:
-    system: int = 0
-    tools: int = 0
-    summary: int = 0
-    conversation: int = 0
-    tool_results: int = 0
-    attachments: int = 0
-
-    def as_dict(self) -> dict[str, int]:
-        return dict(self.__dict__)
-
-    @property
-    def total(self) -> int:
-        return sum(self.__dict__.values())
+    @staticmethod
+    def known(usage: Usage) -> dict[str, Any]:
+        return {CONTEXT_STATE: {"tokens": usage.context} if usage.prompt else {}}
 
 
-def composition(
-    *,
-    system_text: str,
-    tools: Sequence[Any],
-    messages: Sequence[BaseMessage],
-    attachment_tokens: int,
-) -> Composition:
-    c = Composition(system=estimate_text(system_text), attachments=attachment_tokens)
-    for t in tools:
-        try:
-            from langchain_core.utils.function_calling import convert_to_openai_tool
+def _overhead(opening: Opening) -> int:
+    return estimate_text(opening.system) + estimate_definitions(opening.tools)
 
-            schema = t if isinstance(t, dict) else convert_to_openai_tool(t)
-            c.tools += estimate_text(json.dumps(schema, ensure_ascii=False, default=str))
-        except Exception:
-            c.tools += estimate_text(str(getattr(t, "description", "")))
-    for m in messages:
-        n = estimate_tokens([m])
-        if isinstance(m, ToolMessage):
-            c.tool_results += n
-        elif isinstance(m, AIMessage) and text_of(m).startswith(SUMMARY_PREFIX):
-            c.summary += n
+
+def composition(entries: Sequence[Entry], opening: Opening) -> dict[str, int]:
+    parts = {
+        "system": estimate_text(opening.system),
+        "tools": estimate_definitions(opening.tools),
+        "summary": 0,
+        "conversation": 0,
+        "tool_results": 0,
+        "attachments": 0,
+    }
+    for entry in entries:
+        if entry.kind is EntryKind.RESULTS:
+            key = "tool_results"
+        elif entry.kind is EntryKind.NOTICE:
+            key = "summary" if is_summary(entry) else "attachments"
         else:
-            c.conversation += n
-    return c
+            key = "conversation"
+        parts[key] += estimate_entries([entry])
+    return parts

@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from atlas_agent.telemetry import semconv as sc
+from atlas_agent.telemetry.model_observer import ModelSpanObserver
 from atlas_agent.telemetry.run_trace import RunTrace
 from atlas_engine.contracts.events import EventFactory, EventType, TraceEvent
 from atlas_engine.contracts.spec import AgentSpec, CliSpec, ModelSpec
@@ -445,27 +446,22 @@ def test_mode_and_denial_become_root_events(traced) -> None:
 
 
 def test_model_call_is_a_generation_with_content_only_at_full(traced, capture) -> None:
-    import atlas_agent.telemetry.model_callback as mc
-    from atlas_agent.telemetry import tracer as _tracer  # noqa: F401
-    from atlas_engine.runtime.observe import callback_for
-    from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
-    from langchain_core.outputs import ChatGeneration, LLMResult
-
-    handler = callback_for(mc.ModelSpanObserver())
+    observer = ModelSpanObserver()
+    asked = [
+        {"role": "system", "content": "你是助手"},
+        {"role": "user", "content": "我的密钥是 sk-abcdefghijklmnopqrstuvwxyz"},
+    ]
     for level, expect_content in (("io", False), ("full", True)):
         traced.clear()
         capture(level)
-        from uuid import uuid4
-
-        rid = uuid4()
-        handler.on_chat_model_start(
-            {},
-            [[SystemMessage("你是助手"), HumanMessage("我的密钥是 sk-abcdefghijklmnopqrstuvwxyz")]],
-            run_id=rid,
-            invocation_params={"model": "deepseek-chat"},
-        )
-        handler.on_llm_end(
-            LLMResult(generations=[[ChatGeneration(message=AIMessage("好的"))]]), run_id=rid
+        call_id = uuid4()
+        observer.started(call_id, model="deepseek-chat", messages=asked)
+        observer.finished(
+            call_id,
+            usage={"input_tokens": 3, "output_tokens": 1},
+            message={"role": "assistant", "content": "好的"},
+            response_model="deepseek-chat",
+            stop_reason="end",
         )
         span = traced.get_finished_spans()[0]
         assert span.attributes[sc.LF_OBSERVATION_TYPE] == sc.OBS_GENERATION
@@ -474,6 +470,19 @@ def test_model_call_is_a_generation_with_content_only_at_full(traced, capture) -
             text = span.attributes[sc.LF_OBSERVATION_INPUT]
             assert "sk-[REDACTED]" in text and "abcdefghijklmnop" not in text
             assert "好的" in span.attributes[sc.LF_OBSERVATION_OUTPUT]
+        assert span.attributes[sc.USAGE_INPUT] == 3
+
+
+def test_a_failed_model_call_closes_its_span_as_an_error(traced) -> None:
+    from opentelemetry.trace import StatusCode
+
+    observer, call_id = ModelSpanObserver(), uuid4()
+    observer.started(call_id, model="m", messages=None)
+    observer.failed(call_id, TimeoutError("没有回音"))
+    observer.failed(call_id, TimeoutError("没有回音"))
+    [span] = traced.get_finished_spans()
+    assert span.status.status_code is StatusCode.ERROR
+    assert span.attributes["error.type"] == "TimeoutError"
 
 
 def test_redaction_covers_common_secret_shapes() -> None:

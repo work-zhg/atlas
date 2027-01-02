@@ -1,104 +1,125 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Iterable, Sequence
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import dataclass, replace
 
+from atlas_engine.contracts.filesystem import FilesystemProtocol
+from atlas_engine.contracts.ledger import Entry, Opening
+from atlas_engine.contracts.model import ModelTraits
 from atlas_engine.contracts.spec import AgentSpec
 from atlas_engine.kernel.context import (
     DEFAULT_CLEARABLE_TOOLS,
-    CallRecovery,
+    INPUT_DIR,
+    OFFLOAD_DIR,
     Compactor,
     ContextBudget,
-    ContextMiddleware,
-    ImageLimit,
-    Reminders,
-    ReminderSource,
     ResultClearing,
     ResultOffloader,
+    SummaryWriter,
 )
-from atlas_engine.kernel.context.offload import INPUT_DIR, OFFLOAD_DIR
+from atlas_engine.kernel.context.compactor import Compacted
+from atlas_engine.kernel.gates.context import ContextGate
+from atlas_engine.kernel.ledger import LedgerView
+from atlas_engine.kernel.measure import estimate_entries
+from atlas_engine.kernel.opening import ReminderSource
 
-__all__ = ["ContextLimits", "ContextPorts", "ReminderSource", "context_pipeline"]
+__all__ = ["ContextPorts", "ReminderSource", "compact_ledger", "context_gate"]
 
-_REMINDER_BUDGET_WITHOUT_WINDOW = 4_000
-
-_KEEP_IMAGES = 0
-
-
-@dataclass(frozen=True)
-class ContextLimits:
-    window: int
-    model_max_output: int
-    summarizer: Any
-    workspace: Any = None
-    failure_count: int = 0
-    on_failed: Callable[[int], Awaitable[None]] | None = None
-    on_compacted: Callable[[dict[str, Any]], Awaitable[None]] | None = None
-    cache_expired: bool = False
-    window_assumed: bool = False
+_KEPT_WHEN_ASKED = 1
 
 
 @dataclass(frozen=True)
 class ContextPorts:
-    offload_store: Any
-    result_limit_tokens: int
-    batch_cap_tokens: int
-    reminder_sources: Sequence[ReminderSource] = field(default_factory=tuple)
-    limits: ContextLimits | None = None
+    store: FilesystemProtocol | None = None
+    workspace: FilesystemProtocol | None = None
+    summarize: SummaryWriter | None = None
+    result_limit_tokens: int = 32_000
+    batch_limit_tokens: int = 80_000
+    input_limit_tokens: int = 80_000
     offload_dir: str = OFFLOAD_DIR
     input_dir: str = INPUT_DIR
+    reminders: Sequence[ReminderSource] = ()
+    refresh_memory: Callable[[], Awaitable[str | None]] | None = None
+    cache_expired: bool = False
+    window_assumed: bool = False
 
-
-def context_pipeline(
-    spec: AgentSpec, ports: ContextPorts, *, regenerable: Iterable[str] = ()
-) -> ContextMiddleware:
-    offloader = ResultOffloader(
-        store=ports.offload_store,
-        single_limit_tokens=ports.result_limit_tokens,
-        batch_cap_tokens=ports.batch_cap_tokens,
-        offload_dir=ports.offload_dir,
-        input_dir=ports.input_dir,
-    )
-    sources = list(ports.reminder_sources)
-    limits = ports.limits
-    if limits is None:
-        return ContextMiddleware(
-            offloader=offloader,
-            reminders=Reminders(budget_tokens=_REMINDER_BUDGET_WITHOUT_WINDOW, sources=sources),
-            images=ImageLimit(keep=_KEEP_IMAGES),
+    def offloader(self) -> ResultOffloader:
+        return ResultOffloader(
+            self.store,
+            single_limit=self.result_limit_tokens,
+            batch_limit=self.batch_limit_tokens,
+            input_limit=self.input_limit_tokens,
+            offload_dir=self.offload_dir,
+            input_dir=self.input_dir,
         )
+
+
+def context_gate(
+    spec: AgentSpec,
+    ports: ContextPorts,
+    traits: ModelTraits,
+    *,
+    regenerable: Iterable[str] = (),
+    reopen: Callable[[], Awaitable[Opening]] | None = None,
+) -> ContextGate:
+    offloader = ports.offloader()
+    if not traits.context_window:
+        return ContextGate(offloader)
     cfg = spec.compaction
-    budget = ContextBudget(
-        context_window=limits.window,
-        max_output_tokens=min(spec.model.max_output_tokens, limits.model_max_output),
-        compact_ratio=cfg.trigger_ratio,
-        clear_ratio=cfg.clear_ratio,
-        warn_ratio=cfg.warn_ratio,
-        window_assumed=limits.window_assumed,
-    )
-    compactor = Compactor(
-        summarizer=limits.summarizer,
-        keep_recent_turns=cfg.keep_recent_turns,
-        workspace=limits.workspace,
-        restore_files=cfg.restore_files,
-        failure_count=limits.failure_count,
-        on_failed=limits.on_failed,
-        on_compacted=limits.on_compacted,
-        offload_dir=ports.offload_dir,
-    )
-    return ContextMiddleware(
-        offloader=offloader,
-        reminders=Reminders(
-            budget_tokens=int(budget.effective * cfg.attachment_budget_ratio), sources=sources
-        ),
+    budget = _budget(spec, ports, traits)
+    return ContextGate(
+        offloader,
+        reopen=reopen,
         budget=budget,
         clearing=ResultClearing(
             keep_recent=cfg.keep_recent_tool_results,
             clearable=DEFAULT_CLEARABLE_TOOLS | frozenset(regenerable),
-            cache_expired=limits.cache_expired,
         ),
-        compactor=compactor,
-        recovery=CallRecovery(compactor=compactor, max_output_cap=limits.model_max_output),
-        images=ImageLimit(keep=_KEEP_IMAGES),
+        compactor=compactor(spec, ports, budget, offloader),
+        cache_expired=ports.cache_expired,
+    )
+
+
+def _budget(spec: AgentSpec, ports: ContextPorts, traits: ModelTraits) -> ContextBudget:
+    cfg = spec.compaction
+    return ContextBudget(
+        window=traits.context_window,
+        clear_ratio=cfg.clear_ratio,
+        compact_ratio=cfg.trigger_ratio,
+        target_ratio=cfg.target_ratio,
+        max_output=min(spec.model.max_output_tokens, traits.max_output or traits.context_window),
+        assumed=ports.window_assumed,
+    )
+
+
+async def compact_ledger(
+    spec: AgentSpec,
+    ports: ContextPorts,
+    traits: ModelTraits,
+    entries: Sequence[Entry],
+    *,
+    focus: str = "",
+) -> Compacted | None:
+    asked = replace(spec.compaction, enabled=True, keep_recent_turns=_KEPT_WHEN_ASKED)
+    wanted = replace(spec, compaction=asked)
+    made = compactor(wanted, ports, _budget(wanted, ports, traits), ports.offloader())
+    shown = LedgerView(entries).render()
+    if made is None or not made.cut(shown):
+        return None
+    return await made.compact(shown, tokens=estimate_entries(shown), reason="manual", focus=focus)
+
+
+def compactor(
+    spec: AgentSpec, ports: ContextPorts, budget: ContextBudget, offloader: ResultOffloader
+) -> Compactor | None:
+    if ports.summarize is None or not spec.compaction.enabled:
+        return None
+    return Compactor(
+        summarize=ports.summarize,
+        offloader=offloader,
+        workspace=ports.workspace,
+        keep_turns=spec.compaction.keep_recent_turns,
+        roomy=budget.clear_at,
+        target=budget.target,
+        restore_files=spec.compaction.restore_files,
     )

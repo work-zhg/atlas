@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from atlas_engine.contracts.mcp_naming import model_name
-from atlas_engine.runtime.tools import estimate_definition
+from atlas_engine.runtime import estimate_definition
 
 from ...errors import CapabilityUnavailable
 from .config import McpServerConfig

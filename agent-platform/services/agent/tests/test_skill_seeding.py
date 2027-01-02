@@ -11,7 +11,7 @@ from atlas_agent.providers.filesystem.skill_copy import (
     SkillUnavailable,
     seed_session_skills,
 )
-from atlas_engine.kernel.middleware.skills import SkillRef, SkillsMiddleware
+from atlas_engine.contracts.skills import SkillRef
 from moto import mock_aws
 
 BUCKET, USER = "atlas-test", "u-test"
@@ -45,7 +45,7 @@ async def test_l1_instructions_only(env) -> None:
 
     path = "/data/skills/style/1/SKILL.md"
     assert refs == [SkillRef(name="style", description="写作口径", path=path)]
-    assert fs.read(path).file_data["content"] == "# 写作口径"
+    assert (await fs.aread(path)).file_data["content"] == "# 写作口径"
 
 
 async def test_copies_from_the_storage_key_the_skill_app_gave(env) -> None:
@@ -57,7 +57,7 @@ async def test_copies_from_the_storage_key_the_skill_app_gave(env) -> None:
 
     await seed_session_skills(fs, [SkillMeta("style", 1, "写作口径", storage_key=key)])
 
-    assert fs.read("/data/skills/style/1/SKILL.md").file_data["content"] == "# 租户的口径"
+    assert (await fs.aread("/data/skills/style/1/SKILL.md")).file_data["content"] == "# 租户的口径"
 
 
 async def test_l2_with_references(env) -> None:
@@ -67,7 +67,7 @@ async def test_l2_with_references(env) -> None:
 
     await seed_session_skills(fs, [SkillMeta("dataviz", 2, "图表设计")])
 
-    content = fs.read("/data/skills/dataviz/2/references/color.md").file_data["content"]
+    content = (await fs.aread("/data/skills/dataviz/2/references/color.md")).file_data["content"]
     assert content == "配色"
 
 
@@ -80,8 +80,9 @@ async def test_l3_scripts_land_at_a_real_path(env) -> None:
 
     await seed_session_skills(fs, [SkillMeta("ui", 3, "UI 检索")])
 
-    assert fs.read("/data/skills/ui/3/scripts/search.py").file_data["content"] == "print(1)"
-    assert fs.read("/data/skills/ui/3/data/x.csv").file_data["content"] == "a,b"
+    script = await fs.aread("/data/skills/ui/3/scripts/search.py")
+    assert script.file_data["content"] == "print(1)"
+    assert (await fs.aread("/data/skills/ui/3/data/x.csv")).file_data["content"] == "a,b"
 
 
 async def test_missing_version_fails_loudly(env) -> None:
@@ -99,9 +100,9 @@ async def test_versions_sit_side_by_side(env) -> None:
     await seed_session_skills(old, [SkillMeta("style", 1, "口径")])
     await seed_session_skills(new, [SkillMeta("style", 2, "口径")])
 
-    assert old.read("/data/skills/style/1/SKILL.md").file_data["content"] == "旧版"
-    assert new.read("/data/skills/style/2/SKILL.md").file_data["content"] == "新版"
-    assert old.read("/data/skills/style/2/SKILL.md").error
+    assert (await old.aread("/data/skills/style/1/SKILL.md")).file_data["content"] == "旧版"
+    assert (await new.aread("/data/skills/style/2/SKILL.md")).file_data["content"] == "新版"
+    assert (await old.aread("/data/skills/style/2/SKILL.md")).error
 
 
 async def test_copied_once_per_user_and_shared_across_sessions(env) -> None:
@@ -112,15 +113,15 @@ async def test_copied_once_per_user_and_shared_across_sessions(env) -> None:
     marker = f"{USER}/skills/style/1/{COMPLETE_MARKER}"
     assert s3.head_object(Bucket=BUCKET, Key=marker)
 
-    a.write("/data/skills/style/1/SKILL.md", "会话 a 改过")
+    await a.awrite("/data/skills/style/1/SKILL.md", "会话 a 改过")
     await seed_session_skills(b, [SkillMeta("style", 1, "口径")])
 
-    assert b.read("/data/skills/style/1/SKILL.md").file_data["content"] == "会话 a 改过"
+    assert (await b.aread("/data/skills/style/1/SKILL.md")).file_data["content"] == "会话 a 改过"
     src = s3.get_object(Bucket=BUCKET, Key="_skills/style/1/SKILL.md")["Body"].read()
     assert src.decode() == "原文"
     other = _ws(s3, ("style", 1), user="u-other")
     await seed_session_skills(other, [SkillMeta("style", 1, "口径")])
-    assert other.read("/data/skills/style/1/SKILL.md").file_data["content"] == "原文"
+    assert (await other.aread("/data/skills/style/1/SKILL.md")).file_data["content"] == "原文"
 
 
 async def test_half_copied_version_is_copied_again(env) -> None:
@@ -131,7 +132,7 @@ async def test_half_copied_version_is_copied_again(env) -> None:
 
     await seed_session_skills(fs, [SkillMeta("ui", 1, "UI")])
 
-    assert fs.read("/data/skills/ui/1/scripts/a.py").file_data["content"] == "1"
+    assert (await fs.aread("/data/skills/ui/1/scripts/a.py")).file_data["content"] == "1"
 
 
 async def test_skills_do_not_pollute_workspace_listing(env) -> None:
@@ -139,16 +140,11 @@ async def test_skills_do_not_pollute_workspace_listing(env) -> None:
     fs = _ws(s3, ("ui", 1))
     _publish(s3, "ui", 1, {"SKILL.md": "x", "scripts/a.py": "1", "data/b.csv": "2"})
     await seed_session_skills(fs, [SkillMeta("ui", 1, "UI")])
-    fs.write("report.md", "我的产物")
+    await fs.awrite("report.md", "我的产物")
 
-    result = fs.search("")
+    result = await fs.asearch("")
     assert result.keys == ["report.md"]
     assert result.common_prefixes == []
-
-
-def test_empty_skills_list_means_no_middleware() -> None:
-    middleware = SkillsMiddleware(skills=[])
-    assert middleware._skills == []
 
 
 async def test_creating_a_thread_seeds_the_agents_skills() -> None:

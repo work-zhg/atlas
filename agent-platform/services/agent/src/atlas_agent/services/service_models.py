@@ -48,6 +48,9 @@ PURPOSES: dict[str, Purpose] = {
     "title": Purpose(t("purpose.title"), "session-title", t("purpose.titleWithout")),
     "memory_backfill": Purpose(t("purpose.memory"), "memory-backfill", t("purpose.memoryWithout")),
     "approval_judge": Purpose(t("purpose.judge"), "approval-judge", t("purpose.judgeWithout")),
+    "completion_check": Purpose(
+        t("purpose.completion"), "completion-check", t("purpose.completionWithout")
+    ),
     "capability_select": Purpose(
         t("purpose.select"), "capability-select", t("purpose.selectWithout")
     ),
@@ -60,13 +63,16 @@ def binding_problem(key: ClientKey | None, binding: ServiceModel) -> str | None:
         return t("purpose.noKey", client_type=binding.client_type, client_code=binding.client_code)
     if (why := key.problem()) is not None:
         return why
-    if not key.allows(binding.model):
+    chosen = key.get(binding.model)
+    if chosen is None:
         return t(
             "purpose.modelNotInKey",
             client_type=binding.client_type,
             client_code=binding.client_code,
             model=binding.model,
         )
+    if not chosen.usable:
+        return t("model.protocolUnsupported", model=chosen.display_name)
     return None
 
 

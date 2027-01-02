@@ -14,10 +14,9 @@ from atlas_agent.executor.compose import build_executor
 from atlas_agent.settings import get_settings
 from atlas_base import Text
 from httpx import ASGITransport
-from langchain_core.messages import AIMessageChunk
 
 from tests.fake_uc import AS_USER, FakeUC
-from tests.fakes import TurnModel
+from tests.fakes import TurnModel, says
 from tests.test_runs_api import setup_thread, wait_for_status
 
 ENGLISH = {"Accept-Language": "en-US"}
@@ -25,7 +24,7 @@ CHINESE = {"Accept-Language": "zh-CN"}
 
 
 class Broken(TurnModel):
-    async def _astream(self, *_: Any, **__: Any) -> AsyncIterator[Any]:
+    async def speak(self, request: Any) -> AsyncIterator[Any]:
         raise RuntimeError("内部细节")
         yield
 
@@ -57,12 +56,12 @@ async def _start(model: TurnModel, headers: dict[str, str]) -> tuple[httpx.Async
 async def test_a_run_keeps_the_language_it_was_started_in(
     headers: dict[str, str], locale: str, language: str
 ) -> None:
-    model = TurnModel(scripts=[[AIMessageChunk(content="ok")]])
+    model = TurnModel(scripts=[[says("ok")]])
     http, _, _ = await _start(model, headers)
     async with aclosing(http):
         [row] = mock_pg.rows(Run)
         assert row["locale"] == locale
-        assert language in str(model.seen[0][0].content)
+        assert language in model.seen[0].system
 
 
 async def test_a_failure_is_told_in_the_language_of_the_reader() -> None:
@@ -92,7 +91,7 @@ async def test_the_language_and_timezone_of_a_person_are_kept(fake_user_center: 
 
 
 async def test_answers_of_the_interface_follow_the_reader() -> None:
-    http, _, _ = await _start(TurnModel(scripts=[[AIMessageChunk(content="ok")]]), CHINESE)
+    http, _, _ = await _start(TurnModel(scripts=[[says("ok")]]), CHINESE)
     async with aclosing(http):
         chinese = (await http.get("/v1/tools", headers=CHINESE)).json()
         english = (await http.get("/v1/tools", headers=ENGLISH)).json()

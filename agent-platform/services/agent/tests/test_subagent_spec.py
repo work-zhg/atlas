@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 from atlas_engine.contracts import InvalidSpec
 from atlas_engine.contracts.spec import (
@@ -11,6 +13,7 @@ from atlas_engine.contracts.spec import (
     SubAgentSpec,
     spec_for_subagent,
 )
+from atlas_engine.contracts.tool_names import ASK_USER_QUESTION
 
 MODEL = ModelSpec(model="claude-sonnet-5")
 HAIKU = ModelSpec(model="claude-haiku-4-5")
@@ -96,146 +99,13 @@ def test_session_mode_defaults_to_persistent() -> None:
     assert _parent().subagents[0].session_mode == "persistent"
 
 
-def _caller(**over) -> object:
-    import json
-
-    from langchain_core.messages import AIMessageChunk
-
-    from .fakes import TurnModel, tool_call_chunk
-
-    args = {"description": "修用例", "prompt": "修那三个用例", "subagent_type": "coder", **over}
-    return TurnModel(
-        scripts=[
-            [tool_call_chunk("task", json.dumps(args, ensure_ascii=False), "c1")],
-            [AIMessageChunk(content="好了")],
-        ]
-    )
-
-
-@pytest.mark.anyio
-async def test_task_spawns_a_sub_run_instead_of_running_a_subgraph() -> None:
-    from uuid import uuid4
-
-    from atlas_engine.contracts.events import EventType
-
-    from .fakes import Spawner
-    from .graphs import run_agent
-
-    spawner = Spawner()
-    events = [
-        e
-        async for e in run_agent(
-            _parent(), _caller(), run_id=uuid4(), input_content="修一下", spawner=spawner
-        )
-    ]
-    assert spawner.calls == [("coder", "修那三个用例", False)]
-    assert events[-1].type is EventType.RUN_SUSPENDED
-
-
-@pytest.mark.anyio
-async def test_fresh_reaches_the_spawner() -> None:
-    from uuid import uuid4
-
-    from .fakes import Spawner
-    from .graphs import run_agent
-
-    spawner = Spawner()
-    async for _ in run_agent(
-        _parent(), _caller(fresh=True), run_id=uuid4(), input_content="重来", spawner=spawner
-    ):
-        pass
-    assert spawner.calls[0][2] is True
-
-
-@pytest.mark.anyio
-async def test_the_task_tool_body_never_runs() -> None:
-    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-
-    from .fakes import Spawner
-    from .graphs import build_graph
-
-    agent = build_graph(_parent(), GenericFakeChatModel(messages=iter([])), spawner=Spawner())
-    with pytest.raises(RuntimeError, match="SubAgentMiddleware"):
-        await _task_tool(agent).ainvoke(
-            {"description": "x", "prompt": "x", "subagent_type": "coder"}
-        )
-
-
-def test_task_schema_separates_title_and_brief() -> None:
-    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-
-    from .fakes import Spawner
-    from .graphs import build_graph
-
-    agent = build_graph(_parent(), GenericFakeChatModel(messages=iter([])), spawner=Spawner())
-    schema = _task_tool(agent).tool_call_schema.model_json_schema()
-    assert {"description", "prompt", "subagent_type"} <= set(schema["required"])
-
-
-@pytest.mark.anyio
-async def test_brief_falls_back_to_description_without_prompt() -> None:
-    import json
-    from uuid import uuid4
-
-    from .fakes import Spawner, TurnModel, tool_call_chunk
-    from .graphs import run_agent
-
-    old = json.dumps({"description": "修那三个用例", "subagent_type": "coder"}, ensure_ascii=False)
-    spawner = Spawner()
-    async for _ in run_agent(
+def test_a_subagent_does_not_ask_the_user() -> None:
+    parent = replace(
         _parent(),
-        TurnModel(scripts=[[tool_call_chunk("task", old, "c1")]]),
-        run_id=uuid4(),
-        input_content="修一下",
-        spawner=spawner,
-    ):
-        pass
-    assert spawner.calls == [("coder", "修那三个用例", False)]
-
-
-def _task_tool(agent) -> object:
-    for tool in agent.nodes["tools"].bound._tools_by_name.values():  # type: ignore[attr-defined]
-        if tool.name == "task":
-            return tool
-    raise AssertionError("图里没有 task 工具")
-
-
-def test_no_general_purpose_subagent_is_added() -> None:
-    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-
-    from .fakes import Spawner
-    from .graphs import build_graph
-
-    agent = build_graph(_parent(), GenericFakeChatModel(messages=iter([])), spawner=Spawner())
-    assert "general-purpose" not in _task_tool(agent).description
-
-
-def test_task_description_tells_the_model_subagents_remember() -> None:
-    from atlas_engine.kernel.middleware.subagents import SESSION_TASK_TOOL_DESCRIPTION
-
-    assert "remembers your previous delegations" in SESSION_TASK_TOOL_DESCRIPTION
-    assert "each of the others runs in a temporary session" in SESSION_TASK_TOOL_DESCRIPTION
-    assert "same ephemeral subagent several times in one turn" in SESSION_TASK_TOOL_DESCRIPTION
-    assert "stateless" not in SESSION_TASK_TOOL_DESCRIPTION
-
-
-def test_task_description_teaches_how_to_brief() -> None:
-    from atlas_engine.kernel.middleware.subagents import SESSION_TASK_TOOL_DESCRIPTION as d
-
-    assert "smart colleague" in d
-    assert "purpose" in d
-    assert "length of report" in d
-    assert "Never delegate understanding" in d
-
-
-def test_agents_block_marks_session_mode() -> None:
-    from atlas_engine.kernel.middleware.subagents import _agents_block
-
-    block = _agents_block(
-        [
-            {"name": "coder", "description": "写代码"},
-            {"name": "scout", "description": "调研", "session_mode": "ephemeral"},
-        ]
+        tool_names=(ASK_USER_QUESTION,),
+        subagents=(
+            SubAgentSpec("writer", "写", "p", MODEL, tool_names=(ASK_USER_QUESTION, "write_todos")),
+        ),
     )
-    assert "- coder [persistent]: 写代码" in block
-    assert "- scout [ephemeral]: 调研" in block
+    child = spec_for_subagent(parent, "writer")
+    assert ASK_USER_QUESTION not in child.tool_names and "write_todos" in child.tool_names

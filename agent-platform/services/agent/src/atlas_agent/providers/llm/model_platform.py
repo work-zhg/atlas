@@ -9,6 +9,8 @@ from uuid import UUID
 
 import httpx
 from atlas_base import Text, spelled
+from atlas_engine.contracts.model import ModelTraits
+from atlas_engine.runtime import speaks
 from atlas_servicekit import ErrorBody, internal_client
 from atlas_tenancy import TenantScope
 
@@ -92,6 +94,9 @@ class PlatformModel:
     params: tuple[PlatformParam, ...] = ()
     visibility: str = "private"
     status: str = "available"
+    protocol: str = ""
+    inline_notes: bool = False
+    inline_tools: bool = False
 
     @property
     def reachable(self) -> bool:
@@ -102,11 +107,35 @@ class PlatformModel:
         return "chat" in self.interfaces
 
     @property
+    def usable(self) -> bool:
+        return self.chat and speaks(self.protocol)
+
+    @property
     def param_keys(self) -> frozenset[str]:
         return frozenset(p.key for p in self.params)
 
+    def known(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        offered = {param.key: param for param in self.params}
+        return {
+            key: value
+            for key, value in params.items()
+            if (param := offered.get(key)) and (not param.choices or value in param.choices)
+        }
+
+    def traits(self, *, window: int = 0) -> ModelTraits:
+        return ModelTraits(
+            name=self.name,
+            protocol=self.protocol,
+            context_window=self.max_input_tokens or window,
+            max_output=self.max_output_tokens or 0,
+            vision=self.supports_vision,
+            inline_notes=self.inline_notes,
+            inline_tools=self.inline_tools,
+        )
+
     @classmethod
     def parse(cls, raw: Mapping[str, Any]) -> PlatformModel:
+        capabilities = raw.get("capabilities") or {}
         return cls(
             name=str(raw["name"]),
             display_name=str(raw.get("display_name") or raw["name"]),
@@ -120,6 +149,9 @@ class PlatformModel:
             ),
             visibility=str(raw.get("visibility") or "private"),
             status=str(raw.get("status") or "available"),
+            protocol=str(raw.get("protocol") or ""),
+            inline_notes=bool(capabilities.get("inline_notes", False)),
+            inline_tools=bool(capabilities.get("inline_tools", False)),
         )
 
 
@@ -290,6 +322,10 @@ class ModelEndpoint:
     @classmethod
     def of_key(cls, settings: Settings, key: str) -> ModelEndpoint:
         return cls(settings.model_gateway_url, key)
+
+    @property
+    def universal_url(self) -> str:
+        return f"{self.base_url.rstrip('/')}/universal"
 
     def for_session(self, session: UUID) -> ModelEndpoint:
         return replace(self, headers={**self.headers, SESSION_HEADER: str(session)})

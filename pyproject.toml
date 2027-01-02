@@ -258,18 +258,13 @@ name = "分层：server -> engine 单向"
 type = "layers"
 layers = ["atlas_agent", "atlas_engine"]
 
-# engine = 原生运行时（方案 3，2026-11-07）：contracts（类型与协议，最底层）← kernel（中间件，
-# 只依赖 contracts）← runtime（装配、驱动、消息/模型/工具适配，唯一面向框架的一层）。
-# server 只认 contracts 和 runtime：不 import 框架，也不直捅 kernel —— langchain 升级的
-# 影响面因此只有 engine。运行时同款守卫见 tests/test_engine_purity.py。
-#
-# 历史注：10 月曾把 spec / events / runner 搬进 server（「只有 server 一个使用方」），server 随之
-# 到处 import langchain 和 kernel 内部。方案 3 把它们搬回 engine：理由不是共享词汇，而是框架
-# 隔离 —— 边界切在 AgentRuntime 这条接缝上。
+# 引擎：contracts（类型和协议，最底层）← kernel（循环、单子、关卡、上下文）和 model（两种模型协议的适配器），
+# 这两块互不认识 ← runtime（装配、驱动，给服务的入口）。服务只认 contracts 和 runtime。
+# 运行时同款守卫见 tests/test_engine_purity.py。
 [[tool.importlinter.contracts]]
-name = "server 不 import 框架（langchain / langgraph 只在 engine）"
+name = "循环是自己的：不用 langchain / langgraph，也不用模型厂商的 SDK"
 type = "forbidden"
-source_modules = ["atlas_agent"]
+source_modules = ["atlas_agent", "atlas_engine"]
 forbidden_modules = [
   "langchain",
   "langchain_core",
@@ -277,27 +272,21 @@ forbidden_modules = [
   "langchain_openai",
   "langgraph",
   "langsmith",
+  "anthropic",
+  "openai",
 ]
-# 经 atlas_engine.runtime 间接用到框架是设计本身
-allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
-name = "server 不直捅 kernel（只认 atlas_engine.contracts 与 atlas_engine.runtime）"
+name = "server 不直捅 kernel 和 model（只认 atlas_engine.contracts 与 atlas_engine.runtime）"
 type = "forbidden"
 source_modules = ["atlas_agent"]
-forbidden_modules = ["atlas_engine.kernel"]
+forbidden_modules = ["atlas_engine.kernel", "atlas_engine.model"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
-name = "engine 内部分层：runtime -> kernel -> contracts"
+name = "engine 内部分层：runtime -> kernel | model -> contracts"
 type = "layers"
-layers = ["atlas_engine.runtime", "atlas_engine.kernel", "atlas_engine.contracts"]
-
-[[tool.importlinter.contracts]]
-name = "contracts 不碰框架"
-type = "forbidden"
-source_modules = ["atlas_engine.contracts"]
-forbidden_modules = ["langchain", "langchain_core", "langchain_anthropic", "langgraph"]
+layers = ["atlas_engine.runtime", "atlas_engine.kernel | atlas_engine.model", "atlas_engine.contracts"]
 
 # atlas_acp 会被装进 **Pod 镜像**（bridge 依赖它）。它必须能脱离整个 atlas
 # 依赖树独立安装 —— 拖进 atlas_agent 就等于把 sqlalchemy/fastapi 塞进每个
@@ -714,21 +703,11 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "atlas_usercenter.api.deps.require", "atlas_teamflow.api.deps.require", "fastapi.File", "fastapi.Form"]
 
-[tool.ruff.lint.per-file-ignores]
-"agent-platform/libs/engine/src/atlas_engine/kernel/**" = ["E501", "RUF100", "UP", "B", "SIM", "RUF012"]
-
-# ★ formatter 没有 per-file-ignores，是全有或全无 —— 只能在这里整体排除。
-#   不排除的话 `ruff format` 会重排 kernel 下 31 个文件，与上面
-#   "不为继承来的风格大改" 的决定自相矛盾，且淹没真正的改动。
-#   裁剪到某个模块时，可把该模块从这里移出并单独格式化。
-[tool.ruff.format]
-exclude = ["agent-platform/libs/engine/src/atlas_engine/kernel/**"]
-
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 # 各服务测试共用的工具：mock_pg（假的 PG 驱动，单元测试不连数据库）
 pythonpath = ["infra-platform/testing"]
-testpaths = ["scripts/tests", "agent-platform/libs/acp/tests", "agent-platform/libs/host/tests", "agent-platform/libs/jsonrpc/tests", "agent-platform/pod/bridge/tests", "agent-platform/pod/browserd/tests", "agent-platform/libs/devicelink/tests", "agent-platform/services/agent/tests", "agent-platform/services/devicegw/tests", "agent-platform/device/connector/tests", "agent-platform/services/skill/tests", "usercenter/services/usercenter/tests", "teamflow/services/teamflow/tests", "agent-platform/services/knowledge/tests", "agent-platform/services/memory/tests", "agent-platform/services/mcpgateway/tests", "agent-platform/services/modelgateway/tests", "agent-platform/bench/tests", "infra-platform/libs/redis/tests", "infra-platform/libs/redislock/tests", "infra-platform/libs/appconfig/tests", "infra-platform/libs/base/tests", "infra-platform/libs/servicekit/tests", "infra-platform/libs/jobs/tests", "infra-platform/libs/tenancy/tests", "infra-platform/libs/ucclient/tests", "infra-platform/libs/lifecycle/tests", "infra-platform/libs/notices/tests", "infra-platform/libs/opsapi/tests", "opscenter/services/opscenter/tests", "infra-platform/gateway/tests", "infra-platform/libs/kmsclient/tests", "infra-platform/libs/kube/tests", "infra-platform/accounts/tests", "infra-platform/libs/netguard/tests", "infra-platform/libs/objectstore/tests", "infra-platform/libs/dataexport/tests", "infra-platform/libs/dataviews/tests", "infra-platform/libs/doctext/tests", "infra-platform/libs/gitdoc/tests", "kms/services/kms/tests", "coderepo/services/coderepo/tests", "report/services/report/tests", "wiki/services/wiki/tests", "wiki/skill/tests", "dataplatform/services/dataplatform/tests", "logquery/services/logquery/tests", "message/services/message/tests", "monitoring/services/monitoring/tests"]
+testpaths = ["scripts/tests", "agent-platform/libs/acp/tests", "agent-platform/libs/engine/tests", "agent-platform/libs/host/tests", "agent-platform/libs/jsonrpc/tests", "agent-platform/pod/bridge/tests", "agent-platform/pod/browserd/tests", "agent-platform/libs/devicelink/tests", "agent-platform/services/agent/tests", "agent-platform/services/devicegw/tests", "agent-platform/device/connector/tests", "agent-platform/services/skill/tests", "usercenter/services/usercenter/tests", "teamflow/services/teamflow/tests", "agent-platform/services/knowledge/tests", "agent-platform/services/memory/tests", "agent-platform/services/mcpgateway/tests", "agent-platform/services/modelgateway/tests", "agent-platform/bench/tests", "infra-platform/libs/redis/tests", "infra-platform/libs/redislock/tests", "infra-platform/libs/appconfig/tests", "infra-platform/libs/base/tests", "infra-platform/libs/servicekit/tests", "infra-platform/libs/jobs/tests", "infra-platform/libs/tenancy/tests", "infra-platform/libs/ucclient/tests", "infra-platform/libs/lifecycle/tests", "infra-platform/libs/notices/tests", "infra-platform/libs/opsapi/tests", "opscenter/services/opscenter/tests", "infra-platform/gateway/tests", "infra-platform/libs/kmsclient/tests", "infra-platform/libs/kube/tests", "infra-platform/accounts/tests", "infra-platform/libs/netguard/tests", "infra-platform/libs/objectstore/tests", "infra-platform/libs/dataexport/tests", "infra-platform/libs/dataviews/tests", "infra-platform/libs/doctext/tests", "infra-platform/libs/gitdoc/tests", "kms/services/kms/tests", "coderepo/services/coderepo/tests", "report/services/report/tests", "wiki/services/wiki/tests", "wiki/skill/tests", "dataplatform/services/dataplatform/tests", "logquery/services/logquery/tests", "message/services/message/tests", "monitoring/services/monitoring/tests"]
 addopts = "-ra -p unit_env"
 
 # 类型检查：`uv run mypy`，一个错误都不许有（CI）

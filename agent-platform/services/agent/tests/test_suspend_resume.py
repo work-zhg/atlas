@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -16,10 +17,10 @@ from atlas_agent.executor.scheduling import RunWorker
 from atlas_agent.settings import get_settings
 from atlas_jobs import JobContext, NoParams
 from httpx import ASGITransport
-from langchain_core.messages import AIMessageChunk
 from sqlalchemy import select
 
 from tests.fake_uc import AS_USER
+from tests.fakes import Chunk, Usage, both, says, told
 
 from .fakes import JUDGE_MODEL, TurnModel, allow_judge, bind_allowing_judge, tool_call_chunk
 
@@ -27,8 +28,10 @@ PARENT_MODEL = "claude-sonnet-5"
 CHILD_MODEL = "claude-haiku-4-5"
 
 
-def _task_call(brief: str, name: str, call_id: str) -> AIMessageChunk:
-    args = json.dumps({"description": brief, "subagent_type": name}, ensure_ascii=False)
+def _task_call(brief: str, name: str, call_id: str) -> Chunk:
+    args = json.dumps(
+        {"description": "派活", "prompt": brief, "subagent_type": name}, ensure_ascii=False
+    )
     return tool_call_chunk("task", args, call_id)
 
 
@@ -37,7 +40,7 @@ def make_app(parent: TurnModel, child: TurnModel):
     settings = get_settings()
     models = {PARENT_MODEL: parent, CHILD_MODEL: child, JUDGE_MODEL: allow_judge()}
 
-    def builder(model_spec, **_kw):
+    def builder(model_spec, *_a, **_kw):
         return models.get(model_spec.model, child)
 
     app.state.executor = build_executor(get_sessionmaker(), settings, model_builder=builder)
@@ -128,7 +131,7 @@ def _delegating_parent() -> TurnModel:
     return TurnModel(
         scripts=[
             [_task_call("写个排序函数", "coder", "c1")],
-            [AIMessageChunk(content="coder 说结论是 42，我照着回答。")],
+            [says("coder 说结论是 42，我照着回答。")],
         ]
     )
 
@@ -143,7 +146,7 @@ async def events_of(run_id: str) -> list:
 
 async def test_a_long_delegation_becomes_one_run_in_two_segments(client_factory) -> None:
     parent = _delegating_parent()
-    child = TurnModel(scripts=[[AIMessageChunk(content="结论是 42")]])
+    child = TurnModel(scripts=[[says("结论是 42")]])
     client, _ = await client_factory(parent, child)
 
     thread_id = await setup_thread(client)
@@ -169,7 +172,7 @@ async def test_a_long_delegation_becomes_one_run_in_two_segments(client_factory)
 
 async def test_an_approved_delegation_finishes_and_leaves_no_empty_message(client_factory) -> None:
     parent = _delegating_parent()
-    child = TurnModel(scripts=[[AIMessageChunk(content="结论是 42")]])
+    child = TurnModel(scripts=[[says("结论是 42")]])
     client, _ = await client_factory(parent, child)
 
     thread_id = await setup_thread(client)
@@ -203,7 +206,7 @@ async def test_an_approved_delegation_finishes_and_leaves_no_empty_message(clien
 
 async def test_the_run_passes_through_suspended(client_factory) -> None:
     parent = _delegating_parent()
-    child = TurnModel(scripts=[[AIMessageChunk(content="结论是 42")]])
+    child = TurnModel(scripts=[[says("结论是 42")]])
     client, _executor = await client_factory(parent, child)
 
     thread_id = await setup_thread(client)
@@ -216,9 +219,7 @@ async def test_the_run_passes_through_suspended(client_factory) -> None:
 
 
 async def test_event_seq_keeps_climbing_across_segments(client_factory) -> None:
-    client, _ = await client_factory(
-        _delegating_parent(), TurnModel(scripts=[[AIMessageChunk(content="结论是 42")]])
-    )
+    client, _ = await client_factory(_delegating_parent(), TurnModel(scripts=[[says("结论是 42")]]))
     thread_id = await setup_thread(client)
     run_id = await start_run(client, thread_id, "帮我写个排序函数")
     final = await wait_status(client, run_id, TERMINAL)
@@ -233,9 +234,7 @@ async def test_event_seq_keeps_climbing_across_segments(client_factory) -> None:
 
 
 async def test_thread_seq_is_assigned_and_ordered(client_factory) -> None:
-    client, _ = await client_factory(
-        _delegating_parent(), TurnModel(scripts=[[AIMessageChunk(content="结论是 42")]])
-    )
+    client, _ = await client_factory(_delegating_parent(), TurnModel(scripts=[[says("结论是 42")]]))
     thread_id = await setup_thread(client)
     run_id = await start_run(client, thread_id, "帮我写个排序函数")
     await wait_status(client, run_id, TERMINAL)
@@ -251,16 +250,14 @@ async def test_deltas_are_archived_one_row_per_block(client_factory) -> None:
     parent = TurnModel(
         scripts=[
             [
-                AIMessageChunk(content="我派 coder "),
-                AIMessageChunk(content="去写。"),
+                says("我派 coder "),
+                says("去写。"),
                 _task_call("写个排序函数", "coder", "c1"),
             ],
-            [AIMessageChunk(content="coder 说结论是 "), AIMessageChunk(content="42。")],
+            [says("coder 说结论是 "), says("42。")],
         ]
     )
-    client, _ = await client_factory(
-        parent, TurnModel(scripts=[[AIMessageChunk(content="结论是 42")]])
-    )
+    client, _ = await client_factory(parent, TurnModel(scripts=[[says("结论是 42")]]))
     thread_id = await setup_thread(client)
     run_id = await start_run(client, thread_id, "帮我写个排序函数")
     await wait_status(client, run_id, TERMINAL)
@@ -278,9 +275,7 @@ async def test_deltas_are_archived_one_row_per_block(client_factory) -> None:
 async def test_sub_run_events_land_in_the_parent_thread(client_factory) -> None:
     from atlas_agent.db.models import RunEvent
 
-    client, _ = await client_factory(
-        _delegating_parent(), TurnModel(scripts=[[AIMessageChunk(content="结论是 42")]])
-    )
+    client, _ = await client_factory(_delegating_parent(), TurnModel(scripts=[[says("结论是 42")]]))
     thread_id = await setup_thread(client)
     run_id = await start_run(client, thread_id, "帮我写个排序函数")
     await wait_status(client, run_id, TERMINAL)
@@ -312,31 +307,15 @@ async def test_usage_accumulates_across_segments(client_factory) -> None:
         scripts=[
             [
                 _task_call("写个排序函数", "coder", "c1"),
-                AIMessageChunk(
-                    content="",
-                    usage_metadata={
-                        "input_tokens": 100,
-                        "output_tokens": 10,
-                        "total_tokens": 110,
-                    },
-                ),
+                says(usage=Usage(100, 10)),
             ],
             [
-                AIMessageChunk(content="好了。"),
-                AIMessageChunk(
-                    content="",
-                    usage_metadata={
-                        "input_tokens": 200,
-                        "output_tokens": 20,
-                        "total_tokens": 220,
-                    },
-                ),
+                says("好了。"),
+                says(usage=Usage(200, 20)),
             ],
         ]
     )
-    client, _ = await client_factory(
-        parent, TurnModel(scripts=[[AIMessageChunk(content="结论是 42")]])
-    )
+    client, _ = await client_factory(parent, TurnModel(scripts=[[says("结论是 42")]]))
     thread_id = await setup_thread(client)
     run_id = await start_run(client, thread_id, "帮我写个排序函数")
     final = await wait_status(client, run_id, TERMINAL)
@@ -350,34 +329,32 @@ async def test_the_resumed_segment_sees_the_real_conclusion(client_factory) -> N
     seen: list[list[Any]] = []
 
     class Recorder(TurnModel):
-        async def _astream(self, messages, *args, **kwargs):  # type: ignore[no-untyped-def]
-            seen.append(list(messages))
-            async for chunk in super()._astream(messages, *args, **kwargs):
+        async def speak(self, request: Any) -> AsyncIterator[Any]:
+            seen.append(request)
+            async for chunk in super().speak(request):
                 yield chunk
 
     parent = Recorder(
         scripts=[
             [_task_call("写个排序函数", "coder", "c1")],
-            [AIMessageChunk(content="好了。")],
+            [says("好了。")],
         ]
     )
     client, _ = await client_factory(
-        parent, TurnModel(scripts=[[AIMessageChunk(content="排序函数写好了，用的是快排")]])
+        parent, TurnModel(scripts=[[says("排序函数写好了，用的是快排")]])
     )
     thread_id = await setup_thread(client)
     run_id = await start_run(client, thread_id, "帮我写个排序函数")
     await wait_status(client, run_id, TERMINAL)
 
     assert len(seen) == 2, "父模型应当被调用两段"
-    second = json.dumps([m.content for m in seen[1]], ensure_ascii=False, default=str)
+    second = told(seen[1])
     assert "__ATLAS_" not in second
     assert "快排" in second, "续跑段必须看到子智能体的真实结论"
 
 
 async def test_the_stored_history_is_an_ordinary_tool_call(client_factory) -> None:
-    client, _ = await client_factory(
-        _delegating_parent(), TurnModel(scripts=[[AIMessageChunk(content="结论是 42")]])
-    )
+    client, _ = await client_factory(_delegating_parent(), TurnModel(scripts=[[says("结论是 42")]]))
     thread_id = await setup_thread(client)
     run_id = await start_run(client, thread_id, "帮我写个排序函数")
     await wait_status(client, run_id, TERMINAL)
@@ -429,7 +406,7 @@ async def _suspend_a_run(
     client_factory, *, child_status: str = "running"
 ) -> tuple[httpx.AsyncClient, Any, str, str]:
     client, executor = await client_factory(
-        _delegating_parent(), TurnModel(scripts=[[AIMessageChunk(content="结论是 42")]])
+        _delegating_parent(), TurnModel(scripts=[[says("结论是 42")]])
     )
     thread_id = await setup_thread(client)
     run_id = await start_run(client, thread_id, "帮我写个排序函数")
@@ -559,24 +536,19 @@ async def test_a_suspended_run_still_holds_the_thread(client_factory) -> None:
 
 
 def _parallel_parent() -> TurnModel:
-    both = AIMessageChunk(
-        content="",
-        tool_call_chunks=[
-            {
-                "name": "task",
-                "args": json.dumps({"description": "写排序", "subagent_type": "coder"}),
-                "id": "c1",
-                "index": 0,
-            },
-            {
-                "name": "task",
-                "args": json.dumps({"description": "写测试", "subagent_type": "tester"}),
-                "id": "c2",
-                "index": 1,
-            },
-        ],
+    asked = both(
+        tool_call_chunk(
+            "task",
+            json.dumps({"description": "派活", "prompt": "写排序", "subagent_type": "coder"}),
+            "c1",
+        ),
+        tool_call_chunk(
+            "task",
+            json.dumps({"description": "派活", "prompt": "写测试", "subagent_type": "tester"}),
+            "c2",
+        ),
     )
-    return TurnModel(scripts=[[both], [AIMessageChunk(content="两边都做完了。")]])
+    return TurnModel(scripts=[[asked], [says("两边都做完了。")]])
 
 
 async def _two_subagents_thread(client: httpx.AsyncClient) -> str:
@@ -635,7 +607,7 @@ async def test_a_child_that_finishes_before_the_parent_suspends_does_not_strand_
 
     monkeypatch.setattr(RunRecordRepository, "suspend", late_suspend)
     parent = _delegating_parent()
-    client, _ = await client_factory(parent, TurnModel(scripts=[[AIMessageChunk(content="42")]]))
+    client, _ = await client_factory(parent, TurnModel(scripts=[[says("42")]]))
     run_id = await start_run(client, await setup_thread(client), "帮我写个排序函数")
 
     final = await wait_status(client, run_id, TERMINAL)
@@ -675,9 +647,7 @@ async def test_children_finishing_together_resume_the_parent_once(
     monkeypatch.setattr(Continuation, "resume_if_ready", together)
     monkeypatch.setattr(RunQueue, "requeue", counted)
     parent = _parallel_parent()
-    child = TurnModel(
-        scripts=[[AIMessageChunk(content="排好了")], [AIMessageChunk(content="测好了")]]
-    )
+    child = TurnModel(scripts=[[says("排好了")], [says("测好了")]])
     client, _ = await client_factory(parent, child)
     thread_id = await _two_subagents_thread(client)
     run_id = await start_run(client, thread_id, "并行写排序和测试")
@@ -696,7 +666,7 @@ async def test_settling_a_cancel_happens_once_and_never_on_a_claimed_run(client_
     from atlas_agent.executor.continuation import Continuation
     from sqlalchemy import update
 
-    parent = TurnModel(scripts=[[AIMessageChunk(content="好的")], [AIMessageChunk(content="好的")]])
+    parent = TurnModel(scripts=[[says("好的")], [says("好的")]])
     client, _ = await client_factory(parent, TurnModel(scripts=[]))
     thread_id = await setup_thread(client)
     settle = Continuation(get_sessionmaker(), get_settings(), instance="settle-test")
@@ -736,7 +706,7 @@ async def test_settling_a_cancel_happens_once_and_never_on_a_claimed_run(client_
 async def test_cancelling_a_queued_run_settles_it_right_away(client_factory) -> None:
     from sqlalchemy import update
 
-    parent = TurnModel(scripts=[[AIMessageChunk(content="好的")]])
+    parent = TurnModel(scripts=[[says("好的")]])
     client, _ = await client_factory(parent, TurnModel(scripts=[]))
     thread_id = await setup_thread(client)
     run_id = await start_run(client, thread_id, "第一轮")

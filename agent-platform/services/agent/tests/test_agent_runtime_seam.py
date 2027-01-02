@@ -16,8 +16,8 @@ def test_run_turn_is_an_async_generator_not_a_coroutine() -> None:
 
 def test_run_turn_takes_per_run_plumbing_as_parameters() -> None:
     params = inspect.signature(NativeRuntime.run_turn).parameters
-    assert set(params) == {"self", "segment", "run_id", "redis", "relay", "transcript"}
-    for name in ("run_id", "redis", "relay", "transcript"):
+    assert set(params) == {"self", "segment", "run_id", "redis", "relay", "journal", "yielding"}
+    for name in ("run_id", "redis", "relay", "journal", "yielding"):
         assert params[name].kind is inspect.Parameter.KEYWORD_ONLY, name
 
 

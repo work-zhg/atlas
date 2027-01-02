@@ -149,7 +149,7 @@ class Settings(ServiceSettings):
         restart=True,
     )
     model_gateway_url: str = param(
-        "http://127.0.0.1:8091/universal",
+        "http://127.0.0.1:8091",
         name="model.gateway_url",
         description=(t("param.modelGatewayUrl")),
     )
@@ -239,7 +239,7 @@ class Settings(ServiceSettings):
         3.0, name="select.timeout_s", description=t("param.selectTimeout"), gt=0
     )
     titling_timeout_s: float = param(
-        15.0, name="title.timeout_s", description=t("param.titleTimeout"), gt=0
+        30.0, name="title.timeout_s", description=t("param.titleTimeout"), gt=0
     )
     approval_judge_timeout_s: float = param(
         60.0,

@@ -10,17 +10,16 @@ import pytest
 import redis.asyncio as aioredis
 from atlas_agent.api.app import create_app
 from atlas_agent.db.session import fetch_one, get_sessionmaker
+from atlas_agent.executor.closing import SegmentClosing
 from atlas_agent.executor.compose import build_executor
-from atlas_agent.executor.segment import SegmentExecution
 from atlas_agent.redisx import shared_events_redis
 from atlas_agent.settings import get_settings
 from atlas_agent.stream.relay import EventRelay
 from atlas_jobs import JobContext, NoParams
 from httpx import ASGITransport
-from langchain_core.messages import AIMessageChunk
 
 from tests.fake_uc import AS_USER
-from tests.fakes import TurnModel, tool_call_chunk
+from tests.fakes import TurnModel, says, tool_call_chunk
 from tests.test_runs_api import wait_for_status
 
 GUARDED_SPEC = {
@@ -34,15 +33,14 @@ APPROVE = {"decision": "approved", "approval_mode": "auto"}
 
 def make_app():
     app = create_app()
+    model = TurnModel(
+        scripts=[
+            [tool_call_chunk("exit_plan_mode", '{"plan":"先记待办"}', "c1")],
+            [says("办完了")],
+        ]
+    )
     app.state.executor = build_executor(
-        get_sessionmaker(),
-        get_settings(),
-        model_builder=lambda *_a, **_k: TurnModel(
-            scripts=[
-                [tool_call_chunk("exit_plan_mode", '{"plan":"先记待办"}', "c1")],
-                [AIMessageChunk(content="办完了")],
-            ]
-        ),
+        get_sessionmaker(), get_settings(), model_builder=lambda *_a, **_k: model
     )
     return app
 
@@ -199,7 +197,7 @@ async def test_an_approval_survives_a_process_restart(client: httpx.AsyncClient)
         model_builder=lambda *_a, **_k: TurnModel(
             scripts=[
                 [tool_call_chunk("exit_plan_mode", '{"plan":"先记待办"}', "c1")],
-                [AIMessageChunk(content="重启后办完了")],
+                [says("重启后办完了")],
             ]
         ),
     )
@@ -367,15 +365,19 @@ async def test_cancelling_a_suspended_run_expires_its_approvals(client: httpx.As
 async def test_stopping_just_as_it_suspends_still_cancels(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    persist = SegmentExecution._persist
+    close = SegmentClosing.close
+    stopping: list[UUID] = []
 
-    async def stopped_meanwhile(self: SegmentExecution, *, run_id: UUID, **rest: Any) -> None:
-        await persist(self, run_id=run_id, **rest)
-        await EventRelay(shared_events_redis()).request_cancel(run_id)
+    async def stopped_meanwhile(self: SegmentClosing, *args: Any) -> bool:
+        done = await close(self, *args)
+        stopping.append(self._run_id)
+        await EventRelay(shared_events_redis()).request_cancel(self._run_id)
+        return done
 
-    monkeypatch.setattr(SegmentExecution, "_persist", stopped_meanwhile)
+    monkeypatch.setattr(SegmentClosing, "close", stopped_meanwhile)
     run_id = await _open_guarded_run(client)
     assert (await wait_for_status(client, run_id))["status"] == "cancelled"
+    assert stopping == [UUID(run_id)]
     assert (await client.get(f"/v1/runs/{run_id}/approvals")).json()["data"] == []
 
 

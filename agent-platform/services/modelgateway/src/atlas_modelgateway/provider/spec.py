@@ -31,6 +31,7 @@ class ProviderSpec:
     key_optional: bool = False
     overseas: bool = False
     param_style: str = "standard"
+    checks_thinking: bool = False
 
     def auth_style(self, fmt: Format) -> AuthStyle:
         return self.auth.get(fmt, AuthStyle.BEARER)
@@ -62,6 +63,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
             {_A: "https://api.anthropic.com"},
             {_A: AuthStyle.X_API_KEY},
             overseas=True,
+            checks_thinking=True,
         ),
         ProviderSpec("openai", "OpenAI", (_O,), {_O: "https://api.openai.com/v1"}, overseas=True),
         ProviderSpec(

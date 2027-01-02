@@ -12,7 +12,7 @@ from .writer import Write
 
 if TYPE_CHECKING:
     from ..db.models import DescriptionProblem
-    from ..domain.model_builder import ModelBuilder
+    from ..providers.llm.model_builder import ModelBuilder
     from ..settings import Settings
 
 __all__ = ["AGAIN_AFTER_S", "CompanyModel", "ModelDesk", "ModelNotReady"]

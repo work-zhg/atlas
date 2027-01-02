@@ -5,10 +5,11 @@ from uuid import UUID
 
 from atlas_engine.contracts.events import EventFactory, EventType
 from atlas_engine.contracts.spec import AgentSpec, LimitSpec, ModelSpec
-from langchain_core.messages import AIMessageChunk
+
+from tests.fakes import says
+from tests.turns import run_agent as run
 
 from .fakes import TurnModel, text_model
-from .graphs import run_agent as run
 
 RUN_ID = UUID("77777777-7777-7777-7777-777777777777")
 
@@ -90,7 +91,7 @@ async def test_sub_run_tool_calls_are_not_dropped() -> None:
     model = TurnModel(
         scripts=[
             [tool_call_chunk("write_todos", '{"todos":[]}', "t1")],
-            [AIMessageChunk(content="好了")],
+            [says("好了")],
         ]
     )
     events = await _collect(base_depth=1, model=model)

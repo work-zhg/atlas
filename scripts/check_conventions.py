@@ -23,6 +23,10 @@ Python（各服务和共享库的源码，不含测试、迁移、demo）
 
         # 读环境变量：OpenTelemetry 规定的名字
 
+智能体的引擎和服务里，模型协议的名字（"anthropic"、"openai"）只写在适配器里（atlas_engine/model/）：
+    别处按协议名分支，接第三种协议时就要到处改。要问「认不认识这种协议」用 speaks，
+    要区别对待就加一项能力
+
 前端（各应用的 src，不含共享包）
     列表表格用 @atlas/ui 的 DataTable，不直接用 antd 的 Table
     搜索框用 @atlas/ui 的 SearchInput，不直接用 Input.Search
@@ -201,6 +205,22 @@ def _rewritten(tree: ast.AST) -> Iterator[tuple[int, int, str]]:
     yield from visit(tree, 1)
 
 
+_PROTOCOL_SCOPE = re.compile(r"^agent-platform/(libs/engine|services/agent)/src/")
+_ADAPTERS = "/atlas_engine/model/"
+_PROTOCOLS = {"anthropic", "openai"}
+
+
+def _names_protocol(path: str, tree: ast.AST) -> Iterator[str]:
+    if not _PROTOCOL_SCOPE.search(path) or _ADAPTERS in path:
+        return
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and node.value in _PROTOCOLS:
+            yield (
+                f"{path}:{node.lineno}: 模型协议的名字「{node.value}」只写在适配器里"
+                "（atlas_engine/model/），别处用 speaks 或模型的能力"
+            )
+
+
 def check_python(path: str, source: str) -> list[str]:
     if _SKIP_PY.search(path):
         return []
@@ -216,6 +236,7 @@ def check_python(path: str, source: str) -> list[str]:
             for start, line, why in _rewritten(tree)
             if why is not _READS_ENV or not _explained(lines, start, line, ENV_REASON)
         ]
+    out += _names_protocol(path, tree)
     return out
 
 

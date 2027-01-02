@@ -55,6 +55,8 @@ async def _turn(exc: BaseException, *, start_seq: int = 0) -> list[Any]:
             run_id=uuid.uuid4(),
             redis=None,  # type: ignore[arg-type]
             relay=None,  # type: ignore[arg-type]
+            journal=None,  # type: ignore[arg-type]
+            yielding=lambda: False,
         )
     ]
 

@@ -21,7 +21,7 @@ from .fakes import text_model
 
 def make_app(*, chunks: list[str] | None = None):
     app = create_app()
-    model = text_model("".join(chunks or ["好"]), pieces=len(chunks or ["好"]))
+    model = text_model(*(chunks or ["好"]))
     app.state.executor = build_executor(
         get_sessionmaker(), get_settings(), model_builder=lambda *_a, **_k: model
     )

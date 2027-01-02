@@ -147,6 +147,8 @@ class Env:
             run_id=uuid4(),
             redis=None,  # type: ignore[arg-type]
             relay=Relay(),  # type: ignore[arg-type]
+            journal=None,  # type: ignore[arg-type]
+            yielding=lambda: False,
         )
         async for event in gen:
             out.append(event)

@@ -155,7 +155,7 @@ class CliCapabilityAssembly:
             segment.thread.agent_uuid, spec.name, [spec.model.model]
         )
         return CliModel(
-            base_url=endpoint.base_url,
+            base_url=endpoint.universal_url,
             key=endpoint.api_key,
             model=spec.model.model,
             small_model=spec.model.model,

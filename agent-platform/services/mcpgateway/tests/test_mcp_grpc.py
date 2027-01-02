@@ -6,7 +6,7 @@ from typing import Any
 import httpx
 import pytest
 from atlas_mcpgateway.catalog import health
-from fake_upstreams import GRPC_TOKEN, MCP_TOKEN, FakeGrpc, FakeMcp, jira
+from fake_upstreams import GRPC_TOKEN, MCP_TOKEN, Dropped, FakeGrpc, FakeMcp, jira
 from gateway_testkit import (
     ADMIN,
     ALICE,
@@ -67,6 +67,32 @@ async def test_mcp_proxy_call_injects_credential_identity_and_trace(
     assert headers["x-auth-uid"] == ALICE
     assert headers["traceparent"].split("-")[1] == trace_id
     assert params["_meta"]["traceparent"].split("-")[1] == trace_id
+
+
+async def test_a_call_that_broke_off_after_it_was_sent_says_so(
+    app: Any, client: httpx.AsyncClient, fake_mcp: FakeMcp, upstream_base: str
+) -> None:
+    svc = jira(fake_mcp)
+
+    def drop(_args: dict[str, Any], _headers: dict[str, str]) -> str:
+        raise Dropped
+
+    await add_service(client, mcp_at(upstream_base), name="jira")
+    key = await apply_user_key(client, ALICE)
+    assert (await grant(client, "jira", ALICE)).status_code == 200
+    svc.handlers["create_issue"] = drop
+
+    async def refused() -> Any:
+        async with mcp_client(app, "jira", key["secret"]) as c:
+            with pytest.raises(MCPError) as down:
+                await c.call_tool_mcp("create_issue", {"summary": "x"})
+        return down.value.error.data
+
+    broke = await refused()
+    assert (broke["reason"], broke["forwarded"]) == ("upstream_unavailable", True)
+    svc.token = "another"
+    turned_away = await refused()
+    assert (turned_away["reason"], turned_away["forwarded"]) == ("upstream_unavailable", False)
 
 
 async def test_mcp_refresh_picks_up_new_and_removed_tools(
@@ -188,5 +214,6 @@ async def test_grpc_upstream_down_is_unavailable_and_marked_after_three_times(
                 await c.call_tool_mcp("get_order", {"order_id": "O-1"})
         assert down.value.error.code == -32050
         assert down.value.error.data["reason"] == "upstream_unavailable"
+        assert down.value.error.data["forwarded"] is False
         assert (await failing() is not None) is since
     assert (await failing())["text"] == "连接不上服务"

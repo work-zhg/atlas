@@ -89,7 +89,7 @@ class ThreadFiles:
             result = await exec_in_running(
                 sandbox.native,
                 sandbox.exec,
-                sandbox.ledger,
+                sandbox.seen,
                 WorkspaceRef.of_thread(thread),
                 command=payload.command,
                 profile="bench",

@@ -8,10 +8,11 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, TypeVar
 from uuid import UUID
 
-from atlas_engine.contracts.tools import ToolResult, ToolSpec
+from atlas_engine.contracts import Outcome, ToolEffect
+from atlas_engine.contracts.tools import OnBreak, ToolResult, ToolSpec
 from atlas_servicekit import affected
 from pydantic import BaseModel, Field
 from sqlalchemy import update
@@ -40,23 +41,31 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "FORGET_MEMORY_TOOL",
     "LOAD_MEMORY_TOOL",
+    "MEMORY_WRITES",
     "SAVE_MEMORY_TOOL",
     "SOURCE_AGENT",
     "SOURCE_BACKFILL",
     "SOURCE_USER",
     "MemoryRuntime",
     "MemoryTurn",
+    "Reopening",
 ]
 
 LOAD_MEMORY_TOOL = "load_memory"
 SAVE_MEMORY_TOOL = "save_memory"
 FORGET_MEMORY_TOOL = "forget_memory"
+MEMORY_WRITES = frozenset({SAVE_MEMORY_TOOL, FORGET_MEMORY_TOOL})
 
 SOURCE_USER = "user"
 SOURCE_AGENT = "agent"
 SOURCE_BACKFILL = "backfill"
 
 T = TypeVar("T")
+
+type Reopening = Literal["compaction", "reopened"]
+
+_TOOL_TIMEOUT_S = 60
+_UNAVAILABLE = (MemoryUnavailable, MemoryRejected)
 
 
 class _Known:
@@ -190,10 +199,9 @@ class MemoryRuntime:
         *,
         run_id: UUID,
         writable: bool,
-        resume: bool,
-        history_upto: datetime | None,
         occurred_at: datetime | None,
-        compact_count: int = 0,
+        reopening: Reopening | None = None,
+        writes: int = 0,
     ) -> MemoryTurn | None:
         if thread.memory == "off":
             return None
@@ -201,6 +209,10 @@ class MemoryRuntime:
         scopes = self.scopes_for(owner)
         state = await self.state(thread.thread_uuid)
         _, epoch = await self.user_setting(owner)
+        snapshot = dict(state.snapshot or {}) if state is not None else {}
+        known = _Known(state.known if state is not None else None)
+        stale = self._stale(snapshot, scopes=scopes, epoch=epoch)
+        catalogs: dict[str, list[MemoryTopic]] | None = None
         try:
             if state is None or state.registered_at is None:
                 await self.register(owner)
@@ -210,48 +222,30 @@ class MemoryRuntime:
                 s.name: await self.call(owner, partial(self.client.catalog, s, as_user=owner))
                 for s in scopes
             }
-        except (MemoryUnavailable, MemoryRejected) as exc:
-            logger.warning(
-                "记忆暂不可用，本轮不加载、不写入 thread=%s：%s", thread.thread_uuid, exc
-            )
-            return None
-
-        snapshot = dict(state.snapshot or {}) if state is not None else {}
-        known = _Known(state.known if state is not None else None)
-        reason = self._refresh_reason(
-            snapshot, compact_count=compact_count, scopes=scopes, epoch=epoch, resume=resume,
-            history_upto=history_upto,
-        )  # fmt: skip
-        if reason is not None:
-            try:
+            if (reason := stale or reopening) is not None:
                 snapshot, known = await self._rebuild(
-                    thread,
-                    scopes,
-                    catalogs,
-                    snapshot,
-                    known,
-                    epoch=epoch,
-                    reason=reason,
-                    compact_count=compact_count,
+                    thread, scopes, catalogs, snapshot, known, epoch=epoch, reason=reason
                 )
-            except (MemoryUnavailable, MemoryRejected) as exc:
-                logger.warning(
-                    "重建常驻块失败，本轮不用记忆 thread=%s：%s", thread.thread_uuid, exc
+                await self.update_state(
+                    thread.thread_uuid, snapshot=snapshot, known=known.to_json()
                 )
-                return None
-            await self.update_state(thread.thread_uuid, snapshot=snapshot, known=known.to_json())
-            logger.info("记忆常驻块已重建 thread=%s 原因=%s", thread.thread_uuid, reason)
+                logger.info("记忆常驻块已重建 thread=%s 原因=%s", thread.thread_uuid, reason)
+        except _UNAVAILABLE as exc:
+            logger.warning("记忆暂不可用，沿用上一份快照 thread=%s：%s", thread.thread_uuid, exc)
+            catalogs = None
+            if stale is not None:
+                snapshot = {}
 
         block = str(snapshot.get("block") or "")
         writable = writable and thread.parent_thread_uuid is None
-        if writable:
+        if block and writable:
             block += "\n\n" + write_guidance(
                 topic_max_chars=self.settings.memory_topic_max_chars,
                 max_writes=self.settings.memory_max_writes_per_run,
             )
         return MemoryTurn(
             runtime=self,
-            thread_id=thread.thread_uuid,
+            thread=thread,
             owner=owner,
             run_id=run_id,
             scopes=scopes,
@@ -259,34 +253,19 @@ class MemoryRuntime:
             snapshot_catalog={s: dict(c) for s, c in dict(snapshot.get("catalog") or {}).items()},
             known=known,
             block=block,
+            epoch=epoch,
             writable=writable,
             occurred_at=occurred_at or datetime.now(UTC),
+            writes=writes,
         )
 
-    def _refresh_reason(
-        self,
-        snapshot: dict[str, Any],
-        *,
-        compact_count: int,
-        scopes: list[ScopeRef],
-        epoch: int,
-        resume: bool,
-        history_upto: datetime | None,
-    ) -> str | None:
+    def _stale(self, snapshot: dict[str, Any], *, scopes: list[ScopeRef], epoch: int) -> str | None:
         if not snapshot:
             return "initial"
-        if resume:
-            return None
-        if int(snapshot.get("compact_count", -1)) != compact_count:
-            return "compaction"
         if snapshot.get("scopes") != [s.name for s in scopes]:
             return "scopes"
         if int(snapshot.get("epoch", -1)) != epoch:
             return "user"
-        if history_upto is not None:
-            idle = (datetime.now(UTC) - history_upto).total_seconds()
-            if idle > self.settings.prompt_cache_ttl_s:
-                return "idle"
         return None
 
     async def _rebuild(
@@ -299,7 +278,6 @@ class MemoryRuntime:
         *,
         epoch: int,
         reason: str,
-        compact_count: int,
     ) -> tuple[dict[str, Any], _Known]:
         owner = thread.created_by_uuid
         budget = self.settings.memory_resident_budget_chars
@@ -352,7 +330,6 @@ class MemoryRuntime:
             "resident": resident_out,
             "scopes": [s.name for s in scopes],
             "epoch": epoch,
-            "compact_count": compact_count,
             "built_at": datetime.now(UTC).isoformat(),
         }
         return snapshot, fresh
@@ -391,14 +368,15 @@ class _ForgetArgs(BaseModel):
 @dataclass
 class MemoryTurn:
     runtime: MemoryRuntime
-    thread_id: UUID
+    thread: Thread
     owner: UUID
     run_id: UUID
     scopes: list[ScopeRef]
-    catalogs: dict[str, list[MemoryTopic]]
+    catalogs: dict[str, list[MemoryTopic]] | None
     snapshot_catalog: dict[str, dict[str, int]]
     known: _Known
     block: str
+    epoch: int
     writable: bool
     occurred_at: datetime
     writes: int = 0
@@ -406,11 +384,39 @@ class MemoryTurn:
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def __post_init__(self) -> None:
-        for name, topics in self.catalogs.items():
+        for name, topics in (self.catalogs or {}).items():
             for t in topics:
                 self.server.set(name, t.code, t.version)
 
-    def reminders(self) -> list[tuple[str, str]]:
+    @property
+    def available(self) -> bool:
+        return self.catalogs is not None
+
+    @property
+    def thread_id(self) -> UUID:
+        return self.thread.thread_uuid
+
+    async def refresh(self) -> str | None:
+        fresh = await self.runtime.turn(
+            self.thread,
+            run_id=self.run_id,
+            writable=self.writable,
+            occurred_at=self.occurred_at,
+            reopening="compaction",
+            writes=self.writes,
+        )
+        if fresh is not None:
+            self.catalogs = fresh.catalogs
+            self.snapshot_catalog = fresh.snapshot_catalog
+            self.known = fresh.known
+            self.server = fresh.server
+            self.block = fresh.block
+            self.epoch = fresh.epoch
+        return self.block or None
+
+    def reminders(self) -> list[tuple[str, str, str]]:
+        if self.catalogs is None:
+            return []
         lines: list[str] = []
         for scope in self.scopes:
             current = {t.code for t in self.catalogs.get(scope.name, [])}
@@ -425,7 +431,10 @@ class MemoryTurn:
                     lines.append(f"{scope.label} · {code}：新主题")
             for code in sorted((known | snap) - current):
                 lines.append(f"{scope.label} · {code}：已拆分或删除")
-        return [("memory_updates", render_updates(lines))] if lines else []
+        if not lines:
+            return []
+        text = render_updates(lines)
+        return [("memory_updates", hashlib.sha256(text.encode()).hexdigest()[:16], text)]
 
     def tools(self) -> list[ToolSpec]:
         out = [
@@ -438,7 +447,9 @@ class MemoryTurn:
                 ),
                 parameters=_LoadArgs,
                 call=self._load,
-                annotations={"readOnlyHint": True},
+                effect=ToolEffect.READ,
+                on_break=OnBreak.RERUN,
+                timeout_s=_TOOL_TIMEOUT_S,
             )
         ]
         if self.writable:
@@ -452,7 +463,10 @@ class MemoryTurn:
                         "写入规则见 <memory> 之后的写入指引。"
                     ),
                     parameters=_SaveArgs,
-                    call=_with_artifact(self._save),
+                    call=self._save,
+                    effect=ToolEffect.PLAN,
+                    on_break=OnBreak.RERUN,
+                    timeout_s=_TOOL_TIMEOUT_S,
                 ),
                 ToolSpec(
                     name=FORGET_MEMORY_TOOL,
@@ -461,7 +475,10 @@ class MemoryTurn:
                         "遗忘可以撤销，不是彻底删除。"
                     ),
                     parameters=_ForgetArgs,
-                    call=_with_artifact(self._forget),
+                    call=self._forget,
+                    effect=ToolEffect.PLAN,
+                    on_break=OnBreak.RERUN,
+                    timeout_s=_TOOL_TIMEOUT_S,
                 ),
             ]
         return out
@@ -470,7 +487,7 @@ class MemoryTurn:
         return next((s for s in self.scopes if s.name == name), None)
 
     def _catalog_hint(self, scope: ScopeRef) -> str:
-        codes = [t.code for t in self.catalogs.get(scope.name, [])]
+        codes = [t.code for t in (self.catalogs or {}).get(scope.name, [])]
         return "现有主题：" + ("、".join(codes) if codes else "（还没有）")
 
     async def _remember(self, scope: str, code: str, version: int) -> None:
@@ -489,34 +506,36 @@ class MemoryTurn:
         if dirty:
             await self.runtime.save_known(self.thread_id, self.known.to_json())
 
-    async def _load(self, topic: str, scope: str = "user") -> str:
+    async def _load(self, topic: str, scope: str = "user") -> ToolResult:
         ref = self._scope(scope)
         if ref is None:
-            return f"没有作用域 {scope}。可用的作用域：" + "、".join(s.name for s in self.scopes)
+            names = "、".join(s.name for s in self.scopes)
+            return _not_done(f"没有作用域 {scope}。可用的作用域：{names}")
         try:
             found, entries = await self.runtime.client.load(ref, topic, as_user=self.owner)
         except MemoryRejected as exc:
-            return self._rejected_text(ref, topic, exc)
+            return self._rejected(ref, topic, exc)
         except MemoryUnavailable:
             logger.warning("加载记忆主题失败", exc_info=True)
-            return "记忆服务暂时不可用，这次没能加载。"
+            return ToolResult.failed("记忆服务暂时不可用，这次没能加载。")
         self.server.set(ref.name, found.code, found.version)
         if self.known.get(ref.name, found.code) == found.version:
-            return (
+            return ToolResult(
                 f"主题 [{ref.label} · {found.code}] 已在上下文中，没有变化"
                 f"（共 {len(entries)} 条）。"
             )
         await self._remember(ref.name, found.code, found.version)
-        return render_topic(ref, found, entries)
+        return ToolResult(render_topic(ref, found, entries))
 
-    def _rejected_text(self, ref: ScopeRef, topic: str, exc: MemoryRejected) -> str:
+    def _rejected(self, ref: ScopeRef, topic: str, exc: MemoryRejected) -> ToolResult:
         if exc.code == "TOPIC_GONE":
             into = "、".join(exc.context.get("split_into") or [])
-            return f"主题 {topic} 已被拆分{('为 ' + into) if into else '或删除'}，请改用新的主题。"
+            split = f"为 {into}" if into else "或删除"
+            return _not_done(f"主题 {topic} 已被拆分{split}，请改用新的主题。")
         if exc.code == "TOPIC_NOT_FOUND":
-            return f"没有主题 {topic}。{self._catalog_hint(ref)}"
+            return _not_done(f"没有主题 {topic}。{self._catalog_hint(ref)}")
         logger.warning("记忆服务拒绝了请求：%s %s", exc.code, exc.message)
-        return f"记忆服务拒绝了这次操作：{exc.message}"
+        return ToolResult.failed(f"记忆服务拒绝了这次操作：{exc.message}")
 
     async def _guard(self) -> str | None:
         paused, _ = await self.runtime.user_setting(self.owner)
@@ -538,30 +557,29 @@ class MemoryTurn:
         topic_description: str | None = None,
         resident: bool | None = None,
         scope: str = "user",
-    ) -> tuple[str, dict[str, Any] | None]:
+    ) -> ToolResult:
         ref = self._scope(scope)
         if ref is None:
-            return f"没有作用域 {scope}。", None
+            return _not_done(f"没有作用域 {scope}。")
         content = (content or "").strip()
         if not content:
-            return "content 不能为空。", None
+            return _not_done("content 不能为空。")
         removes = sorted(set(replaces or []))
         async with self._lock:
             if (refusal := await self._guard()) is not None:
-                return refusal, None
+                return _not_done(refusal)
             client = self.runtime.client
             try:
                 try:
                     found, entries = await client.load(ref, topic, as_user=self.owner)
                 except MemoryRejected as exc:
                     if exc.code != "TOPIC_NOT_FOUND":
-                        return self._rejected_text(ref, topic, exc), None
+                        return self._rejected(ref, topic, exc)
                     described = (topic_description or "").strip()
                     if not described:
-                        return (
+                        return _not_done(
                             f"没有主题 {topic}。新建主题要给出 topic_description"
-                            f"（说明收什么、不收什么）；{self._catalog_hint(ref)}",
-                            None,
+                            f"（说明收什么、不收什么）；{self._catalog_hint(ref)}"
                         )
                     found = await client.create_topic(
                         ref,
@@ -574,13 +592,16 @@ class MemoryTurn:
                     self.server.set(ref.name, found.code, found.version)
                     await self._remember(ref.name, found.code, found.version)
                 self.server.set(ref.name, found.code, found.version)
+                if (kept := _already_saved(entries, content, removes)) is not None:
+                    return ToolResult(
+                        f"已经记着了：#{kept}（{ref.label} · {found.code}），不用再存一遍。"
+                    )
                 if self.known.get(ref.name, found.code) != found.version:
                     await self._remember(ref.name, found.code, found.version)
-                    return (
+                    return _not_done(
                         "这次没有保存：写入前要先看过该主题的最新内容（本会话还没看过，或之后有更新）。"
                         "当前内容如下，请据此判断是否重复或冲突，再重新调用 save_memory：\n"
-                        + render_topic(ref, found, entries),
-                        None,
+                        + render_topic(ref, found, entries)
                     )
                 self.writes += 1
                 result = await client.write(
@@ -595,18 +616,17 @@ class MemoryTurn:
                     as_user=self.owner,
                 )
             except MemoryRejected as exc:
-                return self._rejected_text(ref, topic, exc), None
+                return self._rejected(ref, topic, exc)
             except MemoryUnavailable:
                 logger.warning("保存记忆失败", exc_info=True)
-                return "记忆服务暂时不可用，这次没有保存。", None
+                return ToolResult.failed("记忆服务暂时不可用，这次没有保存。")
 
             if result.get("outcome") == "discarded":
                 self.known.drop(ref.name, found.code)
                 await self.runtime.save_known(self.thread_id, self.known.to_json())
-                return (
+                return _not_done(
                     "这次没有保存：要取代的条目已有更新的信息"
-                    f"（{_conflicts(result)}）。请先用 load_memory 重新查看该主题，再判断。",
-                    None,
+                    f"（{_conflicts(result)}）。请先用 load_memory 重新查看该主题，再判断。"
                 )
             await self._apply(ref, list(result.get("changed") or []))
             added = result.get("added") or {}
@@ -632,20 +652,18 @@ class MemoryTurn:
                     "revision": result.get("revision"),
                 }
             }
-            return text + "。", artifact
+            return ToolResult(text + "。", artifact)
 
-    async def _forget(
-        self, numbers: list[int], scope: str = "user"
-    ) -> tuple[str, dict[str, Any] | None]:
+    async def _forget(self, numbers: list[int], scope: str = "user") -> ToolResult:
         ref = self._scope(scope)
         if ref is None:
-            return f"没有作用域 {scope}。", None
+            return _not_done(f"没有作用域 {scope}。")
         targets = sorted(set(numbers or []))
         if not targets:
-            return "numbers 不能为空。", None
+            return _not_done("numbers 不能为空。")
         async with self._lock:
             if (refusal := await self._guard()) is not None:
-                return refusal, None
+                return _not_done(refusal)
             self.writes += 1
             try:
                 result = await self.runtime.client.write(
@@ -661,21 +679,20 @@ class MemoryTurn:
                 )
             except MemoryRejected as exc:
                 if exc.code == "ENTRY_NOT_FOUND":
-                    return f"没有条目 #{exc.context.get('number')}。", None
-                return self._rejected_text(ref, "", exc), None
+                    return _not_done(f"没有条目 #{exc.context.get('number')}。")
+                return self._rejected(ref, "", exc)
             except MemoryUnavailable:
                 logger.warning("遗忘记忆失败", exc_info=True)
-                return "记忆服务暂时不可用，这次没有遗忘。", None
+                return ToolResult.failed("记忆服务暂时不可用，这次没有遗忘。")
         if result.get("outcome") == "discarded":
-            return (
+            return _not_done(
                 f"这次没有遗忘：这些条目已有更新的信息（{_conflicts(result)}）。"
-                "请先用 load_memory 重新查看再判断。",
-                None,
+                "请先用 load_memory 重新查看再判断。"
             )
         await self._apply(ref, list(result.get("changed") or []))
         removed = list(result.get("removed") or [])
         if not removed:
-            return "这些条目已经被遗忘过了。", None
+            return ToolResult("这些条目已经被遗忘过了。")
         artifact = {
             "memory": {
                 "action": "forgotten",
@@ -684,7 +701,7 @@ class MemoryTurn:
                 "revision": result.get("revision"),
             }
         }
-        return "已遗忘 " + "、".join(f"#{n}" for n in removed) + "。", artifact
+        return ToolResult("已遗忘 " + "、".join(f"#{n}" for n in removed) + "。", artifact)
 
 
 def _conflicts(result: dict[str, Any]) -> str:
@@ -695,11 +712,12 @@ def _conflicts(result: dict[str, Any]) -> str:
     return "；".join(parts)
 
 
-def _with_artifact(
-    call: Callable[..., Awaitable[tuple[str, dict[str, Any] | None]]],
-) -> Callable[..., Awaitable[ToolResult]]:
-    async def wrapped(**arguments: Any) -> ToolResult:
-        text, artifact = await call(**arguments)
-        return ToolResult(content=text, artifact=artifact)
+def _not_done(text: str) -> ToolResult:
+    return ToolResult(text, outcome=Outcome.NOT_RUN)
 
-    return wrapped
+
+def _already_saved(entries: list[MemoryEntry], content: str, removes: list[int]) -> int | None:
+    numbers = {e.number for e in entries}
+    if numbers & set(removes):
+        return None
+    return next((e.number for e in entries if e.content.strip() == content), None)

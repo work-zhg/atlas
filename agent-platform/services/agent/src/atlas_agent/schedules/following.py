@@ -11,8 +11,9 @@ from sqlalchemy.orm import aliased
 
 from ..db.models import Approval, FireStatus, Notification, Run, ScheduledTask, TaskFire
 from ..db.session import fetch_one
+from ..repositories.ledger import LedgerRepository
 from .notices import TaskNotices
-from .repository import ScheduledTaskRepository, waits_of
+from .repository import waits_of
 
 __all__ = ["FireFollower"]
 
@@ -82,7 +83,7 @@ class FireFollower:
                 if task is not None:
                     said = ""
                     if ended == "done" and run is not None:
-                        words = await ScheduledTaskRepository(session).last_words([run.run_uuid])
+                        words = await LedgerRepository(session).last_words([run.run_uuid])
                         said = words.get(run.run_uuid, "")
                     await notices.ended(fire, task, run, said)
             else:

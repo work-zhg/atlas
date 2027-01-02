@@ -9,13 +9,10 @@ from atlas_engine.contracts import APPROVAL_MODES, ApprovalMode, InvalidSpec
 from atlas_engine.contracts.tool_names import ASK_USER_QUESTION, CLI_BUILTIN_TOOLS, SUBAGENT_TOOL
 from atlas_engine.i18n import t
 
-Provider = Literal["anthropic", "openai"]
-
 
 @dataclass(frozen=True)
 class ModelSpec:
     model: str
-    provider: Provider = "anthropic"
     params: Mapping[str, Any] = field(default_factory=dict)
     max_output_tokens: int = 16_384
     prompt_cache: bool = True
@@ -37,22 +34,18 @@ class CompactionSpec:
     keep_recent_turns: int = 3
     summarizer_model: str = ""
     clear_ratio: float = 0.6
-    warn_ratio: float = 0.9
     keep_recent_tool_results: int = 5
     restore_files: int = 5
-    attachment_budget_ratio: float = 0.1
 
     def validate(self) -> None:
         if not 0 < self.target_ratio < self.trigger_ratio < 1:
             raise InvalidSpec(t("spec.compactionRatios"))
-        if not 0 < self.clear_ratio <= self.trigger_ratio <= self.warn_ratio < 1:
+        if not 0 < self.clear_ratio <= self.trigger_ratio < 1:
             raise InvalidSpec(t("spec.clearRatios"))
         if self.keep_recent_turns < 1:
             raise InvalidSpec(t("spec.keepTurns"))
         if self.keep_recent_tool_results < 0 or self.restore_files < 0:
             raise InvalidSpec(t("spec.keepResults"))
-        if not 0 < self.attachment_budget_ratio <= 0.5:
-            raise InvalidSpec(t("spec.attachmentRatio"))
 
 
 @dataclass(frozen=True)
@@ -232,6 +225,7 @@ class AgentSpec:
     inspect_screenshot: bool = True
     auto_select: bool = False
     description: str = ""
+    completion: str = ""
 
     def subagent(self, name: str) -> SubAgentSpec | None:
         for sub in self.subagents:

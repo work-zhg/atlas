@@ -16,6 +16,7 @@ from atlas_agent.sandbox.component import SandboxComponent
 from atlas_agent.sandbox.exec import PollingPolicy, ShellSandbox
 from atlas_agent.sandbox.native import WorkspaceRef
 from atlas_agent.settings import get_settings
+from atlas_engine.contracts import NO_FILE, version_of
 from atlas_engine.contracts.spec import SandboxSpec
 from moto import mock_aws
 
@@ -98,11 +99,15 @@ _OPS: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = [
     ("aread", ("missing.txt",), {}),
     ("aread", ("../../a.txt",), {}),
     ("aread", ("/",), {}),
-    ("aedit", ("dir/sub/c.md", "c", "e"), {}),
-    ("aedit", ("dir/sub/c.md", "c", "e"), {"replace_all": True}),
-    ("aedit", ("a.txt", "world", "there"), {}),
-    ("aedit", ("a.txt", "absent", "x"), {}),
-    ("aedit", ("nope.txt", "a", "b"), {}),
+    ("aload", ("a.txt",), {}),
+    ("aload", ("nope.txt",), {}),
+    ("aload", ("../../a.txt",), {}),
+    ("awrite", ("dir/sub/c.md", "e e e"), {"expect": version_of("c c c")}),
+    ("awrite", ("dir/sub/c.md", "late"), {"expect": version_of("c c c")}),
+    ("awrite", ("dir/b.txt", "again"), {"expect": NO_FILE}),
+    ("awrite", ("dir/new.txt", "new"), {"expect": NO_FILE}),
+    ("adelete", ("dir/new.txt",), {"expect": version_of("old")}),
+    ("adelete", ("dir/new.txt",), {"expect": version_of("new")}),
     ("aread", ("dir/sub/c.md",), {}),
     ("aread", ("a.txt",), {}),
     ("asearch", ("",), {}),
@@ -164,9 +169,8 @@ async def test_commands_see_what_file_tools_wrote_and_vice_versa(
     sbx = ShellSandbox(
         native=c.native,
         exec=c.exec,
-        ledger=c.ledger,
+        seen=c.seen,
         ws=ws,
-        run_id=ws.root_thread_uuid,
         spec=SandboxSpec(),
         polling=PollingPolicy(0.02, 0.05),
     )
@@ -245,16 +249,6 @@ async def test_another_session_of_the_same_person_routes_through_the_running_san
     assert (await fs.awrite("a.txt", "x")).error is None
     assert _objects(s3, f"{ws.user_uuid}/") == []
     assert (workspace_dir(fake, other) / "a.txt").read_text() == "x"
-
-
-async def test_sync_methods_never_route(
-    s3: Any, fake: FakeOpenSandbox, c: SandboxComponent, ws: WorkspaceRef
-) -> None:
-    await c.native.ensure(ws, SandboxSpec())
-    fs = _fs(s3, ws, c)
-    fs.write("a.txt", "x")
-    assert _objects(s3, _prefix(ws)) == [f"{_prefix(ws)}a.txt"]
-    assert list(workspace_dir(fake, ws).iterdir()) == []
 
 
 async def test_vanished_sandbox_falls_back_and_is_forgotten(

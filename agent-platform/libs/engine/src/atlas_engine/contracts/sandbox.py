@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from typing import Literal, NotRequired, Protocol, runtime_checkable
-
-from typing_extensions import TypedDict
+from typing import Any, Literal, NotRequired, Protocol, TypedDict, runtime_checkable
 
 __all__ = [
     "DEFAULT_WORKDIR",
@@ -13,6 +13,8 @@ __all__ = [
     "SandboxProtocol",
     "SandboxUnavailable",
 ]
+
+type Begin = Callable[[Mapping[str, Any]], Awaitable[None]]
 
 SandboxErrorKind = Literal["unavailable", "lost", "result_unknown"]
 
@@ -33,6 +35,8 @@ class ExecuteResponse:
 
     rebuilt: bool = False
 
+    stopped: bool = False
+
 
 class ExecuteArtifact(TypedDict):
     exit_code: NotRequired[int]
@@ -50,15 +54,16 @@ class SandboxProtocol(Protocol):
     @property
     def id(self) -> str: ...
 
-    def execute(
-        self, command: str, *, timeout: int | None = None, cwd: str | None = None
-    ) -> ExecuteResponse: ...
-
     async def aexecute(
         self,
         command: str,
         *,
         timeout: int | None = None,
         cwd: str | None = None,
-        exec_id: str | None = None,
+        begin: Begin | None = None,
+        stop: asyncio.Event | None = None,
+    ) -> ExecuteResponse: ...
+
+    async def aattach(
+        self, mark: Mapping[str, Any], *, stop: asyncio.Event | None = None
     ) -> ExecuteResponse: ...

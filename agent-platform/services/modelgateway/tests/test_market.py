@@ -128,6 +128,7 @@ async def test_ops_lists_a_model_and_a_tenant_adopts_it(platform: httpx.AsyncCli
         "market",
         True,
     )
+    assert entry["protocol"] == "anthropic"
 
     r = await c.patch(
         f"/api/v1/market/adoptions/{adoption['id']}",

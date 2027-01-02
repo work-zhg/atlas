@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -18,7 +18,7 @@ from atlas_agent.sandbox import exec as exec_module
 from atlas_agent.sandbox.base.execution.execd import ExecdChannel
 from atlas_agent.sandbox.base.execution.values import CommandSpec
 from atlas_agent.sandbox.component import SandboxComponent
-from atlas_agent.sandbox.exec import ExecutionLedger, PollingPolicy, ShellSandbox
+from atlas_agent.sandbox.exec import PollingPolicy, ShellSandbox
 from atlas_agent.sandbox.native import WorkspaceRef
 from atlas_agent.settings import get_settings
 from atlas_engine.contracts import SandboxUnavailable
@@ -66,9 +66,8 @@ def _sandbox(c: SandboxComponent, ws: WorkspaceRef) -> ShellSandbox:
     return ShellSandbox(
         native=c.native,
         exec=c.exec,
-        ledger=c.ledger,
+        seen=c.seen,
         ws=ws,
-        run_id=ws.root_thread_uuid,
         spec=SandboxSpec(),
         polling=PollingPolicy(0.02, 0.05),
     )
@@ -81,40 +80,43 @@ async def _until(cond: Any, timeout: float = 5.0) -> None:
         await asyncio.sleep(0.02)
 
 
-async def _replay_settles(sbx: ShellSandbox, cmd: str, call: str) -> None:
+async def _attach_settles(sbx: ShellSandbox, mark: dict[str, Any]) -> None:
     with contextlib.suppress(SandboxUnavailable):
-        await sbx.aexecute(cmd, exec_id=call)
+        await sbx.aattach(mark)
     await asyncio.sleep(0.6)
 
 
-async def test_d3_death_between_init_and_ledger_does_not_rerun(
-    fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef, monkeypatch: pytest.MonkeyPatch
+async def test_d3_death_before_the_id_is_noted_does_not_rerun(
+    fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef
 ) -> None:
-    cmd = "echo x >> marker; sleep 0.3; echo done"
     marker = workspace_dir(fake, ws) / "marker"
-    put = ExecutionLedger.put
+    noted: list[dict[str, Any]] = []
 
-    async def dies(self: ExecutionLedger, *a: Any, **kw: Any) -> None:
-        raise _ProcessDied
+    async def dies(mark: Mapping[str, Any]) -> None:
+        if "cmd" in mark:
+            raise _ProcessDied
+        noted.append(dict(mark))
 
-    monkeypatch.setattr(ExecutionLedger, "put", dies)
     with pytest.raises(_ProcessDied):
-        await _sandbox(component(fake, redis), ws).aexecute(cmd, exec_id="c1")
-    monkeypatch.setattr(ExecutionLedger, "put", put)
-
-    await _replay_settles(_sandbox(component(fake, redis), ws), cmd, "c1")
-    assert marker.read_text() == "x\n", "接管重放把命令又跑了一遍"
+        await _sandbox(component(fake, redis), ws).aexecute(
+            "echo x >> marker; sleep 0.3; echo done", begin=dies
+        )
+    await _attach_settles(_sandbox(component(fake, redis), ws), noted[-1])
+    assert marker.read_text() == "x\n", "接手的时候把命令又跑了一遍"
 
 
 async def test_d3_death_during_submit_does_not_rerun(
     fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    cmd = "echo x >> marker; sleep 0.3; echo done"
     marker = workspace_dir(fake, ws) / "marker"
     c = component(fake, redis)
     await _sandbox(c, ws).aexecute("true")
     start = ExecdChannel.start
     background: list[asyncio.Future[str]] = []
+    noted: list[dict[str, Any]] = []
+
+    async def note(mark: Mapping[str, Any]) -> None:
+        noted.append(dict(mark))
 
     async def dies(self: ExecdChannel, sandbox_uuid: Any, spec: CommandSpec) -> str:
         background.append(asyncio.ensure_future(start(self, sandbox_uuid, spec)))
@@ -124,15 +126,15 @@ async def test_d3_death_during_submit_does_not_rerun(
     fake.submit_delay_s = 0.2
     monkeypatch.setattr(ExecdChannel, "start", dies)
     with pytest.raises(_ProcessDied):
-        await _sandbox(c, ws).aexecute(cmd, exec_id="c1")
+        await _sandbox(c, ws).aexecute("echo x >> marker; sleep 0.3; echo done", begin=note)
     monkeypatch.setattr(ExecdChannel, "start", start)
     fake.submit_delay_s = 0.0
 
-    await _replay_settles(_sandbox(component(fake, redis), ws), cmd, "c1")
+    await _attach_settles(_sandbox(component(fake, redis), ws), noted[-1])
     for f in background:
         with contextlib.suppress(Exception):
             await f
-    assert marker.read_text() == "x\n", "接管重放把命令又跑了一遍"
+    assert marker.read_text() == "x\n", "接手的时候把命令又跑了一遍"
 
 
 class _FlakyLifecycle(httpx.AsyncBaseTransport):

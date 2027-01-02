@@ -6,7 +6,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from atlas_base import DEFAULT_TIMEZONE, SOURCE_LOCALE, uuid7
-from atlas_engine.contracts import ApprovalMode
+from atlas_engine.contracts import ApprovalMode, CallStatus, EntryKind
 from atlas_engine.contracts.permission import ApprovalKind
 from atlas_servicekit import (
     JSONType,
@@ -39,6 +39,8 @@ from ..domain.workspace_layout import WORKSPACE_DIR_MAX, app_space_prefix
 from ..sandbox.base.lifecycle.state import SandboxState
 from .base import Base, TimestampMixin
 
+type MessageRole = Literal["user", "assistant"]
+type InputStatus = Literal["waiting", "returned"]
 type TitleSource = Literal["pending", "generated", "fallback", "manual"]
 type RegistrationState = Literal["registered", "failed", "delete_pending"]
 type InstructionScope = Literal["tenant", "user"]
@@ -334,18 +336,68 @@ class Message(TenantOwned, Base):
     message_uuid: Mapped[UUID] = _logical_key()
     thread_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
     run_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
-    role: Mapped[str] = mapped_column(String(16), nullable=False)
-    kind: Mapped[str] = mapped_column(String(16), nullable=False, server_default="chat")
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[EntryKind] = mapped_column(String(16), nullable=False)
     content: Mapped[list] = mapped_column(JSONType, nullable=False)
+    protocol: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    model: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         UTCDateTime, default=lambda: datetime.now(UTC), nullable=False
     )
 
+    @property
+    def role(self) -> MessageRole:
+        return "assistant" if self.kind == EntryKind.REPLY else "user"
+
     __table_args__ = (
         UniqueConstraint("message_uuid", name="uk_message_uuid"),
-        Index("ix_message_thread", "thread_uuid", "created_at"),
-        CheckConstraint("role IN ('user','assistant')", name="role_enum"),
-        CheckConstraint("kind IN ('chat','tool_result')", name="kind_enum"),
+        UniqueConstraint("thread_uuid", "seq", name="uk_message_seq"),
+        Index("ix_message_run", "run_uuid"),
+        CheckConstraint("kind IN ('user','reply','results','notice','rewrite')", name="kind_enum"),
+    )
+
+
+class ToolCallRow(TenantOwned, Base, TimestampMixin):
+    __tablename__ = "tool_call"
+
+    id: Mapped[int] = _pk()
+    run_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    thread_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    call_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    tool: Mapped[str] = mapped_column(String(128), nullable=False)
+    args: Mapped[dict] = mapped_column(JSONType, nullable=False)
+    broken: Mapped[str | None] = mapped_column(Text, nullable=True)
+    changes: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    status: Mapped[CallStatus] = mapped_column(String(16), nullable=False, server_default="open")
+    mark: Mapped[dict | None] = mapped_column(JSONTypeNullable, nullable=True)
+    result: Mapped[dict | None] = mapped_column(JSONTypeNullable, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("run_uuid", "call_id", name="uk_tool_call"),
+        Index("ix_tool_call_thread", "thread_uuid"),
+        CheckConstraint("status IN ('open','started','done')", name="status_enum"),
+    )
+
+
+class PendingInput(TenantOwned, Base, TimestampMixin):
+    __tablename__ = "pending_input"
+
+    id: Mapped[int] = _pk()
+    input_uuid: Mapped[UUID] = _logical_key()
+    thread_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    run_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    created_by_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    content: Mapped[list] = mapped_column(JSONType, nullable=False)
+    status: Mapped[InputStatus] = mapped_column(
+        String(16), nullable=False, server_default="waiting", default="waiting"
+    )
+
+    __table_args__ = (
+        UniqueConstraint("input_uuid", name="uk_pending_input_uuid"),
+        Index("ix_pending_input_thread", "thread_uuid", "id"),
+        Index("ix_pending_input_run", "run_uuid"),
+        CheckConstraint("status IN ('waiting','returned')", name="status_enum"),
     )
 
 
@@ -398,6 +450,7 @@ class Run(TenantOwned, Base):
         Boolean, nullable=False, server_default=text("false")
     )
     approval_mode: Mapped[ApprovalMode | None] = mapped_column(String(8), nullable=True)
+    model: Mapped[str | None] = mapped_column(String(128), nullable=True)
     error_kind: Mapped[str | None] = mapped_column(String(48), nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_message_text: Mapped[dict | None] = mapped_column(JSONTypeNullable, nullable=True)
@@ -420,6 +473,9 @@ class Run(TenantOwned, Base):
     queued_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     claimed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     takeovers: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    stalled_takeovers: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
+    )
     started_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -520,24 +576,16 @@ class ThreadContext(TenantOwned, Base, TimestampMixin):
 
     id: Mapped[int] = _pk()
     thread_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
-    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
-    summary_upto: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    opening: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable, nullable=True)
     compact_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
-    failure_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    compacted_to: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     loaded: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable, nullable=True)
 
-    def record_compaction(self, summary: str, upto: datetime) -> None:
-        self.summary, self.summary_upto = summary, upto
+    def compacted(self, to: int) -> None:
+        self.compacted_to = to
         self.compact_count = (self.compact_count or 0) + 1
-        self.failure_count = 0
 
-    def record_failure(self, failures: int) -> None:
-        self.failure_count = failures
-
-    __table_args__ = (
-        UniqueConstraint("thread_uuid", name="uk_thread_context_thread"),
-        CheckConstraint("(summary IS NULL) = (summary_upto IS NULL)", name="summary_pair"),
-    )
+    __table_args__ = (UniqueConstraint("thread_uuid", name="uk_thread_context_thread"),)
 
 
 class CliSession(TenantOwned, Base, TimestampMixin):
@@ -870,22 +918,6 @@ class SandboxBindingRow(TenantOwned, Base):
     )
 
 
-class SandboxExecution(TenantOwned, Base, TimestampMixin):
-    __tablename__ = "sandbox_execution"
-
-    id: Mapped[int] = _pk()
-    execution_uuid: Mapped[UUID] = _logical_key()
-    run_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
-    tool_call_id: Mapped[str] = mapped_column(String(128), nullable=False)
-    sandbox_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
-    cmd_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
-
-    __table_args__ = (
-        UniqueConstraint("execution_uuid", name="uk_sandbox_execution_uuid"),
-        UniqueConstraint("run_uuid", "tool_call_id", name="uk_sandbox_execution_call"),
-    )
-
-
 class BrowserLogin(TenantOwned, Base, TimestampMixin):
     __tablename__ = "browser_login"
 
@@ -1158,7 +1190,6 @@ class BotConversation(TenantOwned, Base, TimestampMixin):
     uid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
     thread_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
     run_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
-    last_run_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
     batch_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
     asking: Mapped[dict | None] = mapped_column(JSONTypeNullable, nullable=True)
     told: Mapped[list[str]] = mapped_column(JSONType, nullable=False, default=list)

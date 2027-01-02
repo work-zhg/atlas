@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import logging
+from typing import Any
 from uuid import UUID, uuid4
 
 from atlas_base import current_locale
-from atlas_engine.runtime.translator import extract_text
+from atlas_engine.runtime import extract_text
 from atlas_redis import RedisClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,22 +14,26 @@ from ..auth.subject import AuthSubjectPolicy
 from ..db.models import Run
 from ..domain.references import ReferenceBlocks
 from ..domain.run_executor import RunExecutor
-from ..errors import Conflict, InvalidApprovalMode, InvalidModelChoice, NotFound
+from ..errors import Conflict, InvalidApprovalMode, InvalidModelChoice, NotFound, ThreadLocked
 from ..i18n import t
 from ..repositories.agent import AgentRepository
 from ..repositories.continuation import ContinuationQueries
 from ..repositories.event_archive import EventArchive
+from ..repositories.ledger import LedgerRepository
 from ..repositories.run import RunRepository
 from ..repositories.thread import ThreadRepository
 from ..schemas.run import RunAccepted, RunCreate, RunOut, RunTraceOut
 from ..settings import Settings
 from ..stream.relay import EventRelay, event_from_row
+from .interjection import Interjections
 from .thread_serial import ThreadSerial
 from .title import fallback_title
 
 logger = logging.getLogger(__name__)
 
 _TERMINAL_STATUSES = {"succeeded", "failed", "cancelled", "interrupted"}
+_JUST_ENDED_TRIES = 5
+_JUST_ENDED_WAIT_S = 0.3
 
 
 def _to_out(run: Run) -> RunOut:
@@ -80,6 +86,7 @@ class RunService:
         auth_uid: UUID | None = None,
         agent_version_id: UUID | None = None,
         timezone: str | None = None,
+        run_id: UUID | None = None,
     ) -> RunAccepted:
         if idempotency_key:
             existing = await self._relay.lookup_idempotency(idempotency_key)
@@ -114,22 +121,25 @@ class RunService:
             version.spec, thread.approval_mode, payload.approval_mode
         )
         model = ModelPolicy.resolve(version.spec, payload.model)
+        content = [*payload.content, *ReferenceBlocks.of(payload.references)]
+        if payload.approval_mode is not None:
+            thread.remember_mode(payload.approval_mode)
+        if payload.model is not None:
+            thread.model = model
 
-        run_id = uuid4()
-        await self._serial.occupy(thread_id, owner=run_id)
+        run_id = run_id or uuid4()
+        if payload.interject and version.spec.get("kind") != "cli":
+            waiting = await self._occupy_or_wait(
+                thread_id, content, run_id=run_id, by=initiator, key=idempotency_key
+            )
+            if waiting is not None:
+                return waiting
+        else:
+            await self._serial.occupy(thread_id, owner=run_id)
 
         try:
-            message = await self._threads.add_message(
-                thread_id=thread_id,
-                role="user",
-                content=[*payload.content, *ReferenceBlocks.of(payload.references)],
-            )
             if (question := extract_text(payload.content)).strip():
                 await self._threads.set_placeholder_title(thread_id, title=fallback_title(question))
-            if payload.approval_mode is not None:
-                thread.remember_mode(payload.approval_mode)
-            if payload.model is not None:
-                thread.model = model
             run = await self._runs.create(
                 run_id=run_id,
                 thread_id=thread_id,
@@ -138,9 +148,12 @@ class RunService:
                 auth_uid=auth_uid,
                 auth_subject=agent_row[0].auth_subject,
                 approval_mode=approval_mode,
+                model=thread.model,
                 locale=current_locale(),
                 timezone=timezone,
             )
+            message = await LedgerRepository(self._session).say(thread_id, content, run_id=run_id)
+            message_id = message.message_uuid
             await self._session.commit()
         except Exception:
             await self._serial.release(thread_id, owner=run_id)
@@ -150,7 +163,30 @@ class RunService:
             await self._relay.remember_idempotency(idempotency_key, run.run_uuid)
 
         await self._executor.dispatch(run.run_uuid)
-        return RunAccepted(run_id=run.run_uuid, message_id=message.message_uuid, status="queued")
+        return RunAccepted(run_id=run.run_uuid, message_id=message_id, status="queued")
+
+    async def _occupy_or_wait(
+        self,
+        thread_id: UUID,
+        content: list[dict[str, Any]],
+        *,
+        run_id: UUID,
+        by: UUID | None,
+        key: str | None,
+    ) -> RunAccepted | None:
+        inputs = Interjections(self._session)
+        left = _JUST_ENDED_TRIES
+        # 逐次：上一次运行刚结束、会话还没放手时，稍等一下再开新的一次
+        while (waiting := await inputs.add(thread_id, content, by=by, key=key)) is None:
+            try:
+                await self._serial.occupy(thread_id, owner=run_id)
+                return None
+            except ThreadLocked:
+                left -= 1
+                if not left:
+                    raise
+            await asyncio.sleep(_JUST_ENDED_WAIT_S)
+        return waiting
 
     async def get(self, run_id: UUID) -> RunOut:
         run = await self._runs.get(run_id)
@@ -185,10 +221,9 @@ class RunService:
             if not await self._cancel_descendants(run_id):
                 raise Conflict(t("run.alreadyEnded", status=repr(run.status)), status=run.status)
             return _to_out(run)
-        await self._executor.cancel(run_id)
-
+        await self._relay.request_cancel(run_id)
         await self._cancel_descendants(run_id)
-
+        await self._executor.cancel(run_id)
         return _to_out(run)
 
     async def _cancel_descendants(self, run_id: UUID) -> int:

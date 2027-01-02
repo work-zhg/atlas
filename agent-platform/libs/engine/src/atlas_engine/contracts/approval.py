@@ -25,6 +25,8 @@ class ApprovalGate(Protocol):
         execution_modes: Sequence[str] | None = None,
     ) -> ApprovalState: ...
 
+    async def withdraw(self, approval_ids: Sequence[str]) -> None: ...
+
 
 _NS = uuid.UUID("6f9619ff-8b86-d011-b42d-00c04fc964ff")
 

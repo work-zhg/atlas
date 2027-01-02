@@ -9,40 +9,27 @@ from atlas_engine.contracts.events import TERMINAL_EVENTS, EventType, TraceEvent
 from atlas_engine.contracts.spec import AgentSpec, CompactionSpec, ModelSpec, SubAgentSpec
 
 FORBIDDEN = ("sqlalchemy", "fastapi", "redis", "alembic", "uvicorn", "pydantic_settings")
+NO_LONGER_USED = ("langchain", "langchain_core", "langgraph", "anthropic", "openai")
 
 
 def test_engine_import_pulls_no_server_dependency() -> None:
-    modules = ("contracts", "kernel", "runtime")
+    modules = ("contracts", "kernel", "model", "runtime", "runtime.assemble", "runtime.driver")
+    unwanted = FORBIDDEN + NO_LONGER_USED
     code = (
         "import sys, importlib;"
         f"[importlib.import_module('atlas_engine.' + m) for m in {modules!r}];"
-        f"bad=[m for m in {FORBIDDEN!r} if m in sys.modules];"
+        f"bad=[m for m in {unwanted!r} if m in sys.modules];"
         "print(','.join(bad))"
     )
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     leaked = proc.stdout.strip()
-    assert leaked == "", f"engine 泄漏了 server 侧依赖：{leaked}"
+    assert leaked == "", f"引擎带进了不该有的依赖：{leaked}"
 
 
 def test_model_params_are_not_judged_by_model_name() -> None:
     ModelSpec(model="claude-opus-5", params={"temperature": 0.2}).validate()
     ModelSpec(model="claude-fable-5", params={"thinking": "off", "effort": "max"}).validate()
     ModelSpec(model="qwen3-max", params={"enable_search": True}).validate()
-
-
-def test_params_go_into_the_request_body() -> None:
-    from atlas_engine.runtime.models import build_chat_model
-
-    chat = build_chat_model(
-        ModelSpec(model="m", params={"thinking": "off", "x": 1}),
-        base_url="http://gw.invalid",
-        api_key="k",
-        request_timeout_s=10,
-    )
-    assert chat.model_kwargs == {
-        "extra_body": {"params": {"thinking_display": "summarized", "thinking": "off", "x": 1}}
-    }
-    assert chat.thinking is None and chat.temperature is None
 
 
 def test_max_output_tokens_must_be_positive() -> None:

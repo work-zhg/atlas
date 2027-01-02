@@ -332,6 +332,37 @@ async def test_internal_client_keys(client: httpx.AsyncClient) -> None:
     assert r.json()["key"] != secret
 
 
+async def test_apps_learn_which_protocol_a_model_speaks(client: httpx.AsyncClient) -> None:
+    addresses = {"anthropic": "https://x.test/a", "openai": "https://x.test/o"}
+    both = await _account(client, "两种都有", endpoints=addresses)
+    plain = await _account(client, "只有一种", endpoints={"openai": "https://y.test/o"})
+    caps = {"tools": True, "inline_notes": True, "inline_tools": True}
+    routes = {
+        "first-anthropic": [(both, 1)],
+        "first-openai": [(plain, 1), (both, 2)],
+        "mixed": [(both, 1), (plain, 2)],
+    }
+    for name, accounts in routes.items():
+        listed = [
+            {"account_id": a["id"], "upstream_model": "up", "priority": p} for a, p in accounts
+        ]
+        await _model(client, name, listed, caps=caps)
+    models = (await client.get("/api/v1/models", headers=as_app())).json()
+    seen = {
+        m["name"]: (
+            m["protocol"],
+            m["capabilities"]["inline_notes"],
+            m["capabilities"]["inline_tools"],
+        )
+        for m in models
+    }
+    assert seen == {
+        "first-anthropic": ("anthropic", True, True),
+        "first-openai": ("openai", False, False),
+        "mixed": ("anthropic", False, False),
+    }
+
+
 async def test_only_the_owning_app_reaches_client_keys(client: httpx.AsyncClient) -> None:
     a = await _account(client)
     await _model(client, "m1", [{"account_id": a["id"]}], visibility="public")

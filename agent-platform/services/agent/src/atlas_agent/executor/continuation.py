@@ -2,22 +2,20 @@ from __future__ import annotations
 
 import contextlib
 import logging
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass, replace
-from typing import Any, Literal
+from collections.abc import Iterable
+from dataclasses import dataclass, field, replace
+from enum import StrEnum
 from uuid import UUID
 
 from atlas_base import utcnow
+from atlas_engine.contracts.calls import CallRecord
 from atlas_engine.contracts.events import EventFactory, EventType, TraceEvent
-from atlas_engine.contracts.messages import dangling_calls, unknown_results
-from atlas_engine.runtime.tool_registry import TOOL_REGISTRY
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
-from atlas_agent.executor.segment_data import Segment
 
 from ..approval import ApprovalService
 from ..db.models import Run, Thread
 from ..redisx import shared_events_redis
+from ..repositories.call import CallRepository
 from ..repositories.cli_session import CliSessionRepository
 from ..repositories.continuation import ContinuationQueries
 from ..repositories.event_archive import EventArchive
@@ -25,73 +23,69 @@ from ..repositories.run import SUSPENDED_STATUSES, RunRepository
 from ..repositories.run_queue import Candidate, RunQueue
 from ..repositories.run_record import RunRecordRepository
 from ..repositories.thread import ThreadRepository
-from ..repositories.thread_context import ThreadContextRepository
+from ..services.subagent import SubAgentResult
 from ..settings import Settings
 from ..stream.relay import EventRelay, event_from_row
+from .closing import RunLeftovers
+from .loading import tokens_by_reason, waits_of
+from .segment_data import Segment
+
+__all__ = ["CancelSettlement", "Continuation", "Readiness", "Recovery", "TakeoverRecovery"]
 
 logger = logging.getLogger(__name__)
 
-_DELTAS = frozenset(
-    {EventType.MESSAGE_DELTA, EventType.THINKING_DELTA, EventType.THINKING_COMPLETED}
-)
 
-
-class DanglingCallPolicy:
-    def __init__(self, is_resumable: Callable[[str], bool] = TOOL_REGISTRY.resumable) -> None:
-        self._resumable = is_resumable
-
-    def resolve(self, tool_name: str) -> Literal["replay", "unknown"]:
-        return "replay" if self._resumable(tool_name) else "unknown"
+class Readiness(StrEnum):
+    NOT_YET = "not_yet"
+    PARTLY = "partly"
+    FULLY = "fully"
 
 
 @dataclass(frozen=True)
 class Recovery:
     event: TraceEvent
-    replays: tuple[str, ...] = ()
     published: tuple[TraceEvent, ...] = ()
 
     def apply(self, segment: Segment) -> Segment:
-        waits = dict(segment.waiting_on)
-        decisions = dict(segment.decisions)
-        for call_id in self.replays:
-            if call_id not in waits:
-                waits[call_id] = {"reason": "replay", "token": call_id}
-                decisions[call_id] = {"status": "replay"}
-        return replace(
-            segment,
-            start_seq=self.event.seq,
-            waiting_on=waits,
-            decisions=decisions,
-            published=self.published,
-        )
+        return replace(segment, start_seq=self.event.seq, published=self.published)
 
 
 class WaitBarrier:
-    async def settled(self, session: AsyncSession, run: Run) -> bool:
-        waits = run.waiting_on if isinstance(run.waiting_on, dict) else {}
-        if not waits:
-            return False
-
-        tokens: dict[Any, list[str]] = {}
-        for wait in waits.values():
-            item = wait or {}
-            tokens.setdefault(item.get("reason"), []).append(str(item.get("token") or ""))
-        if unknown := tokens.keys() - {"approval", "subagent", "replay"}:
+    async def readiness(self, session: AsyncSession, run: Run) -> Readiness:
+        if not run.waiting_on:
+            return Readiness.NOT_YET
+        calls = await CallRepository(session).of_run(run.run_uuid)
+        waits = waits_of(run, calls)
+        tokens = tokens_by_reason(waits)
+        if unknown := tokens.keys() - {"approval", "subagent"}:
             logger.warning("run %s 的 waiting_on 里有未知 reason：%r", run.run_uuid, unknown)
+            return Readiness.NOT_YET
+        outcomes = await ApprovalService(session).results(tokens.get("approval", []))
+        undecided = {token for token, outcome in outcomes.items() if outcome["status"] == "pending"}
+        children = tokens.get("subagent", [])
+        if not undecided and len(await SubAgentResult.of(session, children)) == len(set(children)):
+            return Readiness.FULLY
+        pending = {
+            call_id for call_id, wait in waits.items() if str(wait.get("token")) in undecided
+        }
+        decided = {
+            call_id for call_id, wait in waits.items() if wait.get("reason") == "approval"
+        } - pending
+        return Readiness.PARTLY if _can_move(calls, decided, pending) else Readiness.NOT_YET
+
+
+def _can_move(calls: list[CallRecord], decided: set[str], pending: set[str]) -> bool:
+    for record in sorted(calls, key=lambda record: record.call.position):
+        if record.call.id in decided:
+            return True
+        if record.changes and record.call.id in pending:
             return False
-        if waiting := tokens.get("approval"):
-            results = await ApprovalService(session).results(waiting)
-            if any(r["status"] == "pending" for r in results.values()):
-                return False
-        if "subagent" in tokens:
-            return not await ContinuationQueries(session).has_unfinished_children(run.run_uuid)
-        return True
+    return False
 
 
 class TakeoverRecovery:
     def __init__(self, instance: str) -> None:
         self._instance = instance
-        self._dangling = DanglingCallPolicy()
 
     async def recover(
         self,
@@ -108,7 +102,10 @@ class TakeoverRecovery:
         lost = await relay.run_events_after(stream_thread_id, run.run_uuid, after_seq=run.last_seq)
         top = max([run.last_seq, *(e.seq for e in lost)])
         await RunRecordRepository(session).checkpoint(
-            run.run_uuid, owner=self._instance, last_seq=top
+            run.run_uuid,
+            owner=self._instance,
+            last_seq=top,
+            progressed=still_running and bool(lost),
         )
         archived = await archive.archived_thread_seqs(run.run_uuid, [e.thread_seq for e in lost])
         await archive.archive_events(
@@ -120,35 +117,19 @@ class TakeoverRecovery:
             await CliSessionRepository(session).advance(
                 thread.thread_uuid, acked_seq=self.received_upto(lost)
             )
-        context = await ThreadContextRepository(session).get(thread.thread_uuid)
-        rows = await RunRepository(session).history(
-            thread.thread_uuid, after=context.summary_upto if context is not None else None
-        )
-        replays: list[str] = []
-        unknown: list[str] = []
-        for call_id, name in dangling_calls(rows):
-            (replays if self._dangling.resolve(name) == "replay" else unknown).append(call_id)
-        if unknown:
-            await ThreadRepository(session).add_messages(
-                thread_id=thread.thread_uuid,
-                messages=[unknown_results(unknown)],
-                run_id=run.run_uuid,
-            )
-            logger.warning("run %s 接管：%d 个工具调用结果未知", run.run_uuid, len(unknown))
-        if replays:
-            logger.info("run %s 接管：%d 个工具调用用同一个调用重放", run.run_uuid, len(replays))
         base_depth = run.depth
-        redone = [] if still_running else lost
+        redone = Unfinished.of([] if still_running else lost, base_depth)
         event = EventFactory(run.run_uuid, utcnow, start_seq=top, base_depth=base_depth).make(
             EventType.RUN_RESUMED,
             {
                 "reason": takeover,
-                "discard_chars": self.discarded_chars(redone, base_depth),
-                "discard_thinking": self.discarded_thinking(redone, base_depth),
+                "discard_chars": redone.chars,
+                "discard_thinking": redone.thinking,
+                "discard_calls": redone.calls,
                 "takeovers": run.takeovers,
             },
         )
-        return Recovery(event=event, replays=tuple(replays), published=published)
+        return Recovery(event=event, published=published)
 
     @staticmethod
     async def _published(archive: EventArchive, run_id: UUID) -> tuple[TraceEvent, ...]:
@@ -170,25 +151,40 @@ class TakeoverRecovery:
     def received_upto(events: Iterable[TraceEvent]) -> int:
         return max((e.source_seq or 0 for e in events), default=0)
 
-    @staticmethod
-    def discarded_chars(events: list[TraceEvent], depth: int) -> int:
-        chars = 0
-        for event in events:
-            if event.type not in _DELTAS:
-                chars = 0
-            elif event.type is EventType.MESSAGE_DELTA and event.depth == depth:
-                chars += len(str(event.data.get("text") or ""))
-        return chars
 
-    @staticmethod
-    def discarded_thinking(events: list[TraceEvent], depth: int) -> int:
-        blocks: set[Any] = set()
-        for event in events:
-            if event.type not in _DELTAS:
-                blocks = set()
-            elif event.type is not EventType.MESSAGE_DELTA and event.depth == depth:
-                blocks.add(event.data.get("block"))
-        return len(blocks)
+@dataclass
+class Unfinished:
+    chars: int = 0
+    blocks: set[int] = field(default_factory=set)
+    calls: list[str] = field(default_factory=list)
+
+    @property
+    def thinking(self) -> int:
+        return len(self.blocks)
+
+    @classmethod
+    def of(cls, lost: Iterable[TraceEvent], depth: int) -> Unfinished:
+        found = cls()
+        for event in lost:
+            if event.depth == depth:
+                found._note(event)
+        return found
+
+    def _note(self, event: TraceEvent) -> None:
+        data = event.data
+        match event.type:
+            case EventType.MESSAGE_DELTA:
+                self.chars += len(str(data.get("text") or ""))
+            case EventType.THINKING_DELTA | EventType.THINKING_COMPLETED:
+                self.blocks.add(int(data.get("block") or 0))
+            case EventType.MESSAGE_RETRACTED:
+                self.chars = 0
+                kept_to = int(data.get("thinking_from") or 0)
+                self.blocks = {block for block in self.blocks if block < kept_to}
+            case EventType.TOOL_STARTED:
+                self.calls.append(str(data.get("call_id") or ""))
+            case EventType.SUBAGENT_STARTED:
+                self.calls.append(str(data.get("subagent_run_id") or ""))
 
 
 class CancelSettlement:
@@ -220,13 +216,14 @@ class CancelSettlement:
                     floor=await archive.thread_seq_floor(stream_thread_id),
                 )
             )
+            waits = dict(run.waiting_on or {})
             await RunRecordRepository(session).finish(
                 run_id,
                 status="cancelled",
                 last_seq=event.seq,
                 usage={},
             )
-            await ApprovalService(session).expire_run(run_id)
+            await RunLeftovers.clear(session, run_id, thread.thread_uuid, broke=False, waits=waits)
             await archive.archive_events([event], thread_id=stream_thread_id)
             await session.commit()
             thread_id = run.thread_uuid
@@ -250,12 +247,19 @@ class Continuation:
         self.takeover = TakeoverRecovery(instance)
         self.cancellation = CancelSettlement(sessionmaker, settings)
 
+    async def readiness(self, run_id: UUID) -> Readiness:
+        async with self._sessionmaker() as session:
+            return await self._readiness(session, run_id)
+
+    async def _readiness(self, session: AsyncSession, run_id: UUID) -> Readiness:
+        run = await RunRepository(session).get(run_id)
+        if run is None or run.status not in SUSPENDED_STATUSES:
+            return Readiness.NOT_YET
+        return await self._barrier.readiness(session, run)
+
     async def resume_if_ready(self, run_id: UUID) -> bool:
         async with self._sessionmaker() as session:
-            run = await RunRepository(session).get(run_id)
-            if run is None or run.status not in SUSPENDED_STATUSES:
-                return False
-            if not await self._barrier.settled(session, run):
+            if await self._readiness(session, run_id) is Readiness.NOT_YET:
                 return False
             if not await RunQueue(session).requeue(run_id):
                 return False
@@ -264,7 +268,7 @@ class Continuation:
         if await self.settle_if_cancelled(run_id):
             return False
 
-        logger.info("run %s 等的都有结果了，续跑", run_id)
+        logger.info("run %s 等的有结果了，续跑", run_id)
         return True
 
     async def settle_if_cancelled(self, run_id: UUID) -> bool:

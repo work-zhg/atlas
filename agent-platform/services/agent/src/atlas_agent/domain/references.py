@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from atlas_engine.contracts.messages import content_blocks
+from atlas_engine.contracts.ledger import content_blocks
 from pydantic import BaseModel, Field
 
 __all__ = ["MAX_REFERENCES", "Reference", "ReferenceBlocks"]

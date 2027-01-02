@@ -3,7 +3,7 @@
 import { effortOptions, INTERFACE_LABEL, ParamSpecsEditor, THINKING_OPTIONS } from "@atlas/model-params-ui";
 import { ErrorBox, FormDrawer } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { App, Button, Checkbox, Collapse, Form, Input, InputNumber, Select } from "antd";
+import { App, Button, Checkbox, Collapse, Form, Input, InputNumber, Select, Tooltip } from "antd";
 import { useState } from "react";
 
 import { t } from "@/i18n";
@@ -26,6 +26,8 @@ interface FormValues {
   context_window: number | null;
   tools: boolean;
   vision: boolean;
+  inline_notes: boolean;
+  inline_tools: boolean;
   thinking: Caps["thinking"];
   description?: string;
   price_input: number | null;
@@ -48,6 +50,8 @@ const BLANK: Partial<FormValues> = {
   interfaces: ["chat"],
   tools: true,
   vision: false,
+  inline_notes: false,
+  inline_tools: false,
   thinking: "none",
   params: [],
   history_thinking: "strip",
@@ -91,6 +95,8 @@ function bodyOf(v: FormValues, m?: OpsMarketModel) {
       params: v.params ?? [],
       history_thinking: v.history_thinking,
       off_max_effort: v.off_max_effort ?? null,
+      inline_notes: !!v.inline_notes,
+      inline_tools: !!v.inline_tools,
     },
     price: { input: v.price_input ?? 0, cache_hit: v.price_cache_hit ?? 0, output: v.price_output ?? 0 },
     provider: v.provider,
@@ -241,6 +247,16 @@ export function ModelForm({ model: m, onClose }: { model?: OpsMarketModel; onClo
               </Form.Item>
               <Form.Item name="vision" valuePropName="checked" noStyle>
                 <Checkbox>{t("form.vision")}</Checkbox>
+              </Form.Item>
+              <Form.Item name="inline_notes" valuePropName="checked" noStyle>
+                <Checkbox>
+                  <Tooltip title={t("form.inlineNotesHint")}>{t("form.inlineNotes")}</Tooltip>
+                </Checkbox>
+              </Form.Item>
+              <Form.Item name="inline_tools" valuePropName="checked" noStyle>
+                <Checkbox>
+                  <Tooltip title={t("form.inlineToolsHint")}>{t("form.inlineTools")}</Tooltip>
+                </Checkbox>
               </Form.Item>
             </Form.Item>
             <Form.Item name="thinking" label={t("form.thinking")}>

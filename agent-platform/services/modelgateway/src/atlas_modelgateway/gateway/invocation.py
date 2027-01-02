@@ -74,6 +74,7 @@ class Attempt:
     dropped: list[str] = field(default_factory=list)
     param_notes: tuple[str, ...] = ()
     sent_params: dict[str, Any] = field(default_factory=dict)
+    thinking_dropped: list[str] = field(default_factory=list)
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -571,6 +572,7 @@ class Invocation:
         attempt.dropped = upstream.dropped
         attempt.param_notes = upstream.param_notes
         attempt.sent_params = upstream.sent_params
+        attempt.thinking_dropped = upstream.thinking_dropped
         return upstream
 
     async def _failed(self, attempt: Attempt, failure: UpstreamFailure) -> bool:
@@ -644,6 +646,11 @@ def _notes(call: Call) -> dict[str, Any]:
             notes["params_out"] = last.sent_params
         if last.dropped:
             notes["dropped"] = last.dropped
+        if last.thinking_dropped:
+            notes["thinking_dropped"] = {
+                "count": len(last.thinking_dropped),
+                "reasons": sorted(set(last.thinking_dropped)),
+            }
     if call.error is not None and call.error.detail:
         notes["error"] = clipped(call.error.detail, 500)
     return notes

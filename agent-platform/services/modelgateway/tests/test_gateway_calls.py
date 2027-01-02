@@ -829,3 +829,70 @@ async def test_universal_to_gemini_stream(gw, upstream: FakeUpstream) -> None:
     assert final["delta"]["stop_reason"] == "tool_use"
     [rec] = await _records(runtime)
     assert (rec.input_tokens, rec.cache_hit_tokens, rec.output_tokens) == (40, 10, 10)
+
+
+BINDING_BETA = "thinking-binding-controls-2026-08-01"
+
+
+def _with_dropped_thinking() -> list[tuple[str, Any]]:
+    events = anthropic_events()
+    events[0][1]["message"]["input_transformations"] = [
+        {"type": "thinking_dropped", "path": "messages.1.content.0", "reason": reason}
+        for reason in ("prefix_binding_mismatch", "prefix_binding_mismatch")
+    ]
+    return events
+
+
+async def test_old_thinking_that_no_longer_matches_is_dropped_not_refused(
+    gw, upstream: FakeUpstream
+) -> None:
+    client, runtime = gw
+    s = await seed(TENANT_A, routes=[RouteSpec("a.test")])
+    upstream.on("a.test", sse(_with_dropped_thinking()))
+    r = await client.post(
+        "/v1/messages",
+        headers={"x-api-key": s.secret, "anthropic-beta": "inline-tools-2026-09-15"},
+        json=_msg(stream=True, thinking={"type": "adaptive"}),
+    )
+    assert r.status_code == 200
+    [sent] = upstream.hits("a.test")
+    assert sent.body["thinking"]["type"] == "adaptive"
+    assert sent.body["thinking"]["block_binding"] == {"prefix_mismatch_behavior": "drop_block"}
+    assert sent.headers["anthropic-beta"] == f"inline-tools-2026-09-15,{BINDING_BETA}"
+    [rec] = await _records(runtime)
+    assert rec.notes["thinking_dropped"] == {"count": 2, "reasons": ["prefix_binding_mismatch"]}
+
+
+async def test_old_thinking_control_is_only_sent_where_it_is_understood(
+    gw, upstream: FakeUpstream
+) -> None:
+    client, _ = gw
+    headers = {"anthropic-beta": "x"}
+    off = await seed(TENANT_A, model="off", routes=[RouteSpec("a.test")])
+    other = await seed(TENANT_A, model="other", routes=[RouteSpec("d.test", provider="deepseek")])
+    always = await seed(
+        TENANT_A,
+        model="always",
+        routes=[RouteSpec("b.test")],
+        caps={"tools": True, "thinking": "always_on", "history_thinking": "keep"},
+    )
+    for host in ("a.test", "b.test", "d.test"):
+        upstream.on(host, anthropic_json())
+    asked = [
+        (off, _msg("off", thinking={"type": "disabled"})),
+        (other, _msg("other", thinking={"type": "adaptive"})),
+        (always, _msg("always")),
+    ]
+    for s, body in asked:
+        r = await client.post("/v1/messages", headers={"x-api-key": s.secret, **headers}, json=body)
+        assert r.status_code == 200, r.text
+    assert "block_binding" not in upstream.hits("a.test")[0].body["thinking"]
+    assert "block_binding" not in upstream.hits("d.test")[0].body.get("thinking", {})
+    for host in ("a.test", "d.test"):
+        assert upstream.hits(host)[0].headers["anthropic-beta"] == "x"
+    sent = upstream.hits("b.test")[0]
+    assert sent.body["thinking"] == {
+        "type": "adaptive",
+        "block_binding": {"prefix_mismatch_behavior": "drop_block"},
+    }
+    assert sent.headers["anthropic-beta"] == f"x,{BINDING_BETA}"

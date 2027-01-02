@@ -108,6 +108,18 @@ class ApprovalRepository:
         )
         return bool(affected(await self._session.execute(stmt)))
 
+    async def expire_many(self, run_id: UUID, approval_ids: Iterable[UUID]) -> int:
+        stmt = (
+            update(Approval)
+            .where(
+                Approval.run_uuid == run_id,
+                Approval.approval_uuid.in_(list(approval_ids)),
+                Approval.status == "pending",
+            )
+            .values(status="expired", decided_at=datetime.now(UTC))
+        )
+        return affected(await self._session.execute(stmt))
+
     async def expire_pending(self, run_id: UUID) -> int:
         stmt = (
             update(Approval)

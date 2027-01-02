@@ -1,134 +1,75 @@
 from __future__ import annotations
 
-from datetime import date
-from types import SimpleNamespace
+import json
 from typing import Any
-from uuid import uuid4
 
+import httpx
 import pytest
+from atlas_agent.executor.run_models import GatewayModels
+from atlas_agent.providers.llm.model_platform import ModelEndpoint, ModelNotAllowed, PlatformModel
 from atlas_agent.settings import Settings
-from atlas_engine.contracts import APPROVAL_MODES
-from atlas_engine.contracts.spec import AgentSpec, LimitSpec, ModelSpec
-from langchain_anthropic import ChatAnthropic
-from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage
-from langchain_core.outputs import ChatGenerationChunk
-from langchain_core.tools import tool
+from atlas_engine.contracts.model import ModelRequest, user_says
+from atlas_engine.contracts.spec import ModelSpec
 
-from tests.fakes import tool_spec
-from tests.graphs import run_agent as run
-
-_SEEN: list[dict[str, Any]] = []
-
-
-class _RecordingAnthropic(ChatAnthropic):
-    async def _astream(self, messages, stop=None, run_manager=None, **kwargs):
-        system = next((m for m in messages if isinstance(m, SystemMessage)), None)
-        _SEEN.append(
-            {"kwargs": kwargs, "system": system.content if system else None, "messages": messages}
-        )
-        yield ChatGenerationChunk(message=AIMessageChunk(content="好"))
+ENDPOINT = ModelEndpoint("http://gateway.test", "demo_key")
+SAID = (
+    {"type": "message_start", "message": {"usage": {"input_tokens": 1, "output_tokens": 0}}},
+    {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+    {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "好"}},
+    {"type": "content_block_stop", "index": 0},
+    {
+        "type": "message_delta",
+        "delta": {"stop_reason": "end_turn"},
+        "usage": {"output_tokens": 1},
+    },
+    {"type": "message_stop"},
+)
+STREAM = "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in SAID)
 
 
-def _spec(model: str = "claude-sonnet-5", *, prompt_cache: bool = True) -> AgentSpec:
-    return AgentSpec(
-        slug="cache-probe",
-        name="缓存探针",
-        system_prompt="你是客服助手。",
-        model=ModelSpec(model=model, prompt_cache=prompt_cache),
-        tool_names=(),
-        limits=LimitSpec(max_steps=4),
-    )
+def _entry(protocol: str = "anthropic") -> PlatformModel:
+    return PlatformModel("m", "模型", "demo", protocol=protocol, max_input_tokens=200_000)
 
 
-async def _request(**build_kw: Any) -> dict[str, Any]:
-    _SEEN.clear()
-    model = _RecordingAnthropic(model="claude-sonnet-5", api_key="test")
-    async for _ in run(_spec(), model, run_id=uuid4(), input_content="你好", **build_kw):
-        pass
-    assert len(_SEEN) == 1
-    return _SEEN[0]
+async def _sent(*, cache: bool = True, ttl: str = "1h") -> list[dict[str, Any]]:
+    bodies: list[dict[str, Any]] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, text=STREAM, headers={"content-type": "text/event-stream"})
+
+    settings = Settings(prompt_cache_ttl=ttl)  # type: ignore[arg-type]
+    models = GatewayModels(settings, transport=httpx.MockTransport(handle))
+    model = models(ModelSpec("m", prompt_cache=cache), _entry(), ENDPOINT)
+    await model.ask(ModelRequest([user_says("你好")], system="你是客服助手。"))
+    await models.aclose()
+    return bodies
 
 
-async def test_cache_control_reaches_the_model_with_the_given_ttl() -> None:
-    seen = await _request(prompt_cache_ttl="1h")
-
-    assert seen["kwargs"].get("cache_control") == {"type": "ephemeral", "ttl": "1h"}
-    assert isinstance(seen["system"], list)
-    assert seen["system"][-1]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
-
-
-async def test_no_ttl_means_no_cache_control_at_all() -> None:
-    seen = await _request()
-
-    assert "cache_control" not in seen["kwargs"]
-    assert seen["system"] == "你是客服助手。"
+@pytest.mark.parametrize("ttl", ["5m", "1h"])
+async def test_the_cache_is_marked_with_the_configured_ttl(ttl: str) -> None:
+    [body] = await _sent(ttl=ttl)
+    marked = body["system"][-1]["cache_control"]
+    assert marked["type"] == "ephemeral" and marked.get("ttl", "5m") == ttl
 
 
-@tool
-def _send_report(to: str) -> str:
-    """把报告发给某人。"""
-    return "已发送"
+async def test_the_editor_switch_turns_the_cache_off() -> None:
+    [body] = await _sent(cache=False)
+    assert "cache_control" not in json.dumps(body)
 
 
-async def test_the_cached_prefix_is_identical_in_all_three_approval_modes() -> None:
-    history = [HumanMessage(content="上一轮的问题"), AIMessage(content="上一轮的回答")]
-    seen = {}
-    for mode in APPROVAL_MODES:
-        seen[mode] = await _request(
-            prompt_cache_ttl="1h",
-            approval_mode=mode,
-            history=history,
-            extra_tools=[tool_spec(_send_report)],
-        )
-    manual = seen["manual"]
-    tools = [t["name"] for t in manual["kwargs"]["tools"]]
-    assert "_send_report" in tools and "exit_plan_mode" in tools
-    for mode in ("plan", "auto"):
-        assert seen[mode]["kwargs"]["tools"] == manual["kwargs"]["tools"], mode
-        assert seen[mode]["system"] == manual["system"], mode
-        assert seen[mode]["kwargs"].get("cache_control") == manual["kwargs"].get("cache_control")
-        assert _dump(seen[mode]["messages"][:-1]) == _dump(manual["messages"][:-1]), mode
-    assert _dump(seen["auto"]["messages"]) == _dump(manual["messages"])
-    assert "exit_plan_mode" in str(seen["plan"]["messages"][-1].content)
+def test_a_model_without_a_known_protocol_is_not_opened() -> None:
+    models = GatewayModels(Settings())
+    with pytest.raises(ModelNotAllowed, match="模型"):
+        models(ModelSpec("m"), _entry(protocol=""), ENDPOINT)
 
 
-def _dump(messages: list[Any]) -> list[Any]:
-    return [(m.type, m.content) for m in messages]
-
-
-async def test_today_goes_last_in_the_system_prompt() -> None:
-    seen = await _request(today=date(2026, 11, 21))
-
-    assert seen["system"] == "你是客服助手。\n\n今天是 2026-11-21（星期六）。"
-
-
-async def _ttl(spec: AgentSpec, ttl: str = "1h") -> str | None:
-    from atlas_agent.executor.assembly import CapabilityAssembly
-
-    host = SimpleNamespace(_settings=SimpleNamespace(prompt_cache_ttl=ttl))
-    return await CapabilityAssembly._prompt_cache_ttl(host, SimpleNamespace(spec=spec))  # type: ignore[arg-type]
-
-
-async def test_assembly_uses_the_configured_ttl() -> None:
-    assert await _ttl(_spec("claude-sonnet-5")) == "1h"
-    assert await _ttl(_spec("claude-sonnet-5"), ttl="5m") == "5m"
-
-
-async def test_assembly_honours_the_editor_switch() -> None:
-    assert await _ttl(_spec("claude-sonnet-5", prompt_cache=False)) is None
-
-
-async def test_assembly_marks_cache_whatever_the_model() -> None:
-    assert await _ttl(_spec("deepseek-v4-pro")) == "1h"
-    assert await _ttl(_spec("no-such-model")) == "1h"
-
-
-def test_compaction_idle_rule_follows_the_same_ttl() -> None:
+def test_clearing_after_a_pause_follows_the_same_ttl() -> None:
     assert Settings(prompt_cache_ttl="5m").prompt_cache_ttl_s == 300.0
     assert Settings(prompt_cache_ttl="1h").prompt_cache_ttl_s == 3600.0
 
 
-def test_only_the_two_anthropic_ttls_are_accepted() -> None:
+def test_only_the_two_known_ttls_are_accepted() -> None:
     with pytest.raises(ValueError, match="prompt_cache_ttl"):
         Settings(prompt_cache_ttl="10m")  # type: ignore[arg-type]
 

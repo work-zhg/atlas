@@ -3,7 +3,7 @@ name = "atlas-servicekit"
 version = "0.1.0"
 description = "服务底座 —— 每个后端服务都一样的事只做一次：读配置、开日志、发指标、翻译错误、连库、起停、命令行。"
 requires-python = ">=3.13"
-# ★ 不认识「不是人人都有」的东西：租户隔离、运营接口、Redis、langchain 由用到的服务自己交进来
+# ★ 不认识「不是人人都有」的东西：租户隔离、运营接口、Redis 由用到的服务自己交进来
 dependencies = [
   "atlas-base",
   "atlas-appconfig",

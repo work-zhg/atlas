@@ -7,6 +7,3 @@ vulnerabilities:
   - id: CVE-2026-60002
     statement: 服务器在连接中途换主机密钥时，ssh 客户端用到已释放的内存。智能体服务只用 ssh-keyscan 取一次公钥就断开，不会走到重新交换密钥那一步。
     expired_at: 2027-03-20
-  - id: CVE-2026-120506
-    statement: orjson 序列化层层嵌套的数组时越界写内存。它是跟着 langsmith、langgraph-sdk 装进来的，只有上报到 LangSmith、连远程 LangGraph 时才会用到，这两样我们都不用。
-    expired_at: 2027-03-20

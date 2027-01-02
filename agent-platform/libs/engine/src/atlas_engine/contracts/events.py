@@ -24,6 +24,8 @@ class EventType(StrEnum):
     THINKING_COMPLETED = "thinking.completed"
     MESSAGE_DELTA = "message.delta"
     MESSAGE_COMPLETED = "message.completed"
+    MESSAGE_RETRACTED = "message.retracted"
+    INPUT_TAKEN = "input.taken"
 
     TODOS_UPDATED = "todos.updated"
     TOOL_STARTED = "tool.started"
@@ -57,6 +59,7 @@ class EventType(StrEnum):
     MCP_TOOL_DRIFT = "mcp.tool_drift"
     MCP_TOOL_SKIPPED = "mcp.tool_skipped"
     KNOWLEDGE_SKIPPED = "knowledge.skipped"
+    MEMORY_SKIPPED = "memory.skipped"
     MODEL_DEPRECATED = "model.deprecated"
 
 
@@ -75,11 +78,10 @@ type UsageBasis = Literal["usage", "estimate", "cli"]
 
 
 class ContextThresholds(TypedDict):
-    """到多少 token 清旧的工具结果、压缩、提醒模型。空 = 这一档没开。"""
+    """到多少 token 清旧的工具结果、压缩。"""
 
-    clear: int | None
+    clear: int
     compact: int
-    warn: int | None
 
 
 class ContextComposition(TypedDict):
@@ -105,8 +107,6 @@ class ContextUsage(TypedDict):
     output_tokens: NotRequired[int]
     thresholds: NotRequired[ContextThresholds]
     composition: NotRequired[ContextComposition]
-    attachments: NotRequired[list[str]]
-    compaction_disabled: NotRequired[bool]
 
 
 class TraceEvent(BaseModel):
@@ -169,6 +169,9 @@ class Answer:
         if self._blocks[-1]:
             self._blocks.append("")
 
+    def retract(self) -> None:
+        self._blocks[-1] = ""
+
     @property
     def text(self) -> str:
         return "".join(self._blocks)
@@ -192,6 +195,14 @@ class Thinking:
     @property
     def active(self) -> bool:
         return self._started is not None
+
+    @property
+    def block(self) -> int:
+        return self._block
+
+    def retract(self, block: int) -> None:
+        self._block, self._started, self._had_text = block, None, False
+        self._pending, self._flushed_at = "", None
 
     def add(self, delta: str, now: datetime) -> list[tuple[EventType, dict[str, Any]]]:
         if not delta:

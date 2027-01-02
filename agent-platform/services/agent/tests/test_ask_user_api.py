@@ -9,12 +9,11 @@ from atlas_agent.api.app import create_app
 from atlas_agent.db.session import get_sessionmaker
 from atlas_agent.executor.compose import build_executor
 from atlas_agent.settings import get_settings
-from atlas_engine.kernel.middleware.ask_user import ASK_USER_QUESTION
+from atlas_engine.contracts.tool_names import ASK_USER_QUESTION
 from httpx import ASGITransport
-from langchain_core.messages import AIMessageChunk, ToolMessage
 
 from tests.fake_uc import AS_USER
-from tests.fakes import TurnModel, tool_call_chunk
+from tests.fakes import TurnModel, both, results_of, says, tool_call_chunk
 from tests.test_runs_api import wait_for_status
 
 QUESTIONS = [
@@ -38,7 +37,7 @@ def make_app():
     model = TurnModel(
         scripts=[
             [tool_call_chunk(ASK_USER_QUESTION, json.dumps({"questions": QUESTIONS}), "c1")],
-            [AIMessageChunk(content="需求摘要：……")],
+            [says("需求摘要：……")],
         ]
     )
     app = create_app()
@@ -80,14 +79,9 @@ async def _start(client: httpx.AsyncClient) -> tuple[str, dict]:
 
 
 def _answer_seen_by_model(app) -> str:
-    results = [
-        m
-        for call in app.state.test_model.seen
-        for m in call
-        if isinstance(m, ToolMessage) and m.tool_call_id == "c1"
-    ]
-    assert results, "模型没有看到提问的结果"
-    return str(results[-1].content)
+    answers = [results_of(request).get("c1") for request in app.state.test_model.seen]
+    assert answers[-1], "模型没有看到提问的结果"
+    return answers[-1]
 
 
 async def test_an_answer_resumes_the_run_and_reaches_the_model(
@@ -133,3 +127,33 @@ async def test_a_blind_approval_takes_the_recommendations(client: httpx.AsyncCli
     assert _answer_seen_by_model(app).splitlines()[1] == (
         "1. 业务场景（你要做哪类工作流？）→ 审批流（用户没有逐题作答，按你的推荐）"
     )
+
+
+async def _undecided(client: httpx.AsyncClient, run_id: str, segments: int) -> list[list[str]]:
+    started: list[list[str]] = []
+    for _ in range(100):
+        trace = (await client.get(f"/v1/runs/{run_id}/trace")).json()["data"]
+        started = [event["data"]["undecided"] for event in trace if event["type"] == "run.started"]
+        run = (await client.get(f"/v1/runs/{run_id}")).json()
+        if len(started) == segments and run["status"] in ("suspended", "succeeded"):
+            return started
+        await asyncio.sleep(0.1)
+    raise AssertionError(f"没等到第 {segments} 段：{started}")
+
+
+async def test_a_resumed_segment_tells_the_page_what_is_still_undecided(
+    client: httpx.AsyncClient, app
+) -> None:
+    asked = json.dumps({"questions": QUESTIONS})
+    app.state.test_model.scripts[0] = [
+        both(*(tool_call_chunk(ASK_USER_QUESTION, asked, call) for call in ("c1", "c2")))
+    ]
+    run_id, _ = await _start(client)
+    await _undecided(client, run_id, 1)
+    approvals = f"/v1/runs/{run_id}/approvals"
+    first, second = (await client.get(approvals)).json()["data"]
+
+    await client.post(f"{approvals}/{first['id']}", json={"decision": "approved"})
+    assert await _undecided(client, run_id, 2) == [[], [second["id"]]]
+    await client.post(f"{approvals}/{second['id']}", json={"decision": "approved"})
+    assert await _undecided(client, run_id, 3) == [[], [second["id"]], []]

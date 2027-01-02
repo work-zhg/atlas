@@ -7,6 +7,7 @@ from typing import Any
 
 import httpx
 from atlas_base import said
+from atlas_base.sse import KEEPALIVE, SSEEvent, iter_sse
 
 from ...i18n import t
 from ...provider import Op, ProviderCatalog, ProviderDialect
@@ -26,10 +27,16 @@ from ...shared.kernel import (
 )
 from ...shared.params import deep_merge
 from ...shared.upstream import AddressGuard, UpstreamClient, UpstreamError
-from .codecs import AnthropicCodec, FormatCodec, OpenAICodec, OutContext, carry_input_usage
+from .codecs import (
+    AnthropicCodec,
+    FormatCodec,
+    OpenAICodec,
+    OutContext,
+    carry_input_usage,
+    dropped_thinking,
+)
 from .convert import AnthropicToOpenAI, Converter, StreamTranscoder
 from .convert_google import AnthropicToGoogle
-from .sse import KEEPALIVE, SSEEvent, iter_sse
 
 __all__ = [
     "KEEPALIVE",
@@ -45,6 +52,8 @@ __all__ = [
 ]
 
 _PASS_HEADERS = ("anthropic-beta", "anthropic-version")
+
+_THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01"
 
 _LABEL = {Format.ANTHROPIC: "Anthropic", Format.OPENAI: "OpenAI", Format.GOOGLE: "Google"}
 
@@ -140,6 +149,7 @@ class UpstreamCall:
     dropped: list[str] = field(default_factory=list)
     param_notes: tuple[str, ...] = ()
     sent_params: dict[str, Any] = field(default_factory=dict)
+    thinking_dropped: list[str] = field(default_factory=list)
     _started_usage: Mapping[str, Any] | None = None
 
     async def pieces(self) -> AsyncIterator[Piece]:
@@ -157,6 +167,7 @@ class UpstreamCall:
     def _piece(self, event: SSEEvent) -> Piece:
         event = carry_input_usage(event, self._started_usage)
         peek = self.codec.inspect(event, self.ctx)
+        self.thinking_dropped.extend(peek.thinking_dropped)
         if event.event == "message_start":
             self._started_usage = peek.usage
         failure = self.dialect.classify(None, {}, peek.error) if peek.error is not None else None
@@ -170,6 +181,7 @@ class UpstreamCall:
         data = json.loads(await self.response.aread())
         if self.path.converter:
             data = self.path.converter.response(data)
+        self.thinking_dropped.extend(dropped_thinking(data))
         raw = self.codec.body_usage(data) or {}
         usage = self.dialect.usage(self.entry, raw)
         return self.codec.outgoing_body(data, self.ctx), usage
@@ -282,6 +294,8 @@ class FormatGateway:
                 if lower.get(name):
                     send_headers[name] = lower[name]
             send_headers.setdefault("anthropic-version", "2023-06-01")
+            if dialect.spec.checks_thinking and tolerate_old_thinking(payload, plan):
+                send_headers["anthropic-beta"] = _with_beta(send_headers.get("anthropic-beta"))
         if stream:
             send_headers["accept"] = "text/event-stream"
         response = await self.client.send(
@@ -358,6 +372,21 @@ class FormatGateway:
 
     def error_event(self, entry: Entry, err: GatewayError) -> bytes:
         return self.codec(entry.wire).error_event(err).encode()
+
+
+def tolerate_old_thinking(payload: dict[str, Any], plan: ParamPlan) -> bool:
+    thinking = payload.get("thinking")
+    if thinking is None and plan.always_thinks:
+        thinking = {"type": "adaptive"}
+    if not isinstance(thinking, Mapping) or thinking.get("type") != "adaptive":
+        return False
+    payload["thinking"] = {**thinking, "block_binding": {"prefix_mismatch_behavior": "drop_block"}}
+    return True
+
+
+def _with_beta(asked: str | None) -> str:
+    listed = [v.strip() for v in (asked or "").split(",") if v.strip()]
+    return ",".join(dict.fromkeys([*listed, _THINKING_BINDING_BETA]))
 
 
 async def _account_secret(route: Route) -> str:

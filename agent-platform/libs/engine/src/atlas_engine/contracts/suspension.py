@@ -9,7 +9,7 @@ __all__ = [
     "merge_waits",
 ]
 
-SuspensionReason = Literal["subagent", "approval", "replay"]
+SuspensionReason = Literal["subagent", "approval"]
 
 
 class Wait(TypedDict):

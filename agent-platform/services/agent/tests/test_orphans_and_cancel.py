@@ -52,10 +52,19 @@ class _Executor:
         self.cancelled.append(run_id)
 
 
+class _Relay:
+    def __init__(self) -> None:
+        self.asked: list[UUID] = []
+
+    async def request_cancel(self, run_id: UUID) -> None:
+        self.asked.append(run_id)
+
+
 def _service(runs: _Runs) -> tuple[RunService, _Executor]:
     executor = _Executor()
     service = RunService(None, None, get_settings(), executor)  # type: ignore[arg-type]
     service._runs = runs  # type: ignore[assignment]
+    service._relay = _Relay()  # type: ignore[assignment]
     service._continuation = runs  # type: ignore[assignment]
     return service, executor
 
@@ -81,7 +90,8 @@ async def test_stopping_a_running_parent_cancels_it_and_its_children() -> None:
     runs = _Runs("running", [child])
     service, executor = _service(runs)
     await service.cancel(runs.run.run_uuid)
-    assert executor.cancelled == [runs.run.run_uuid, child]
+    assert service._relay.asked == [runs.run.run_uuid]  # type: ignore[attr-defined]
+    assert executor.cancelled == [child, runs.run.run_uuid]
 
 
 async def test_stopping_cancels_the_whole_subtree() -> None:
@@ -89,4 +99,4 @@ async def test_stopping_cancels_the_whole_subtree() -> None:
     runs = _Runs("suspended", [child], **{str(child): [grandchild], str(grandchild): [great]})
     service, executor = _service(runs)
     await service.cancel(runs.run.run_uuid)
-    assert executor.cancelled == [runs.run.run_uuid, child, grandchild, great]
+    assert executor.cancelled == [child, grandchild, great, runs.run.run_uuid]

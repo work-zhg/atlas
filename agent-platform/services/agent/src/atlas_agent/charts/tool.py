@@ -6,8 +6,9 @@ from dataclasses import dataclass
 from typing import Any, Literal
 from uuid import UUID
 
+from atlas_engine.contracts import Outcome, ToolEffect
 from atlas_engine.contracts.tool_names import RENDER_CHART
-from atlas_engine.contracts.tools import ToolResult, ToolSpec
+from atlas_engine.contracts.tools import OnBreak, ToolResult, ToolSpec
 
 from .catalog import FIELD_KEYS, ChartCatalog
 from .data import WorkspaceReader
@@ -17,6 +18,7 @@ __all__ = ["ChartArtifact", "ChartContext", "ChartTool", "PlatformToolResult", "
 
 logger = logging.getLogger(__name__)
 
+_TIMEOUT_S = 60
 _ARGS = frozenset({"type", "title", "data", "data_file", "children", "options", *FIELD_KEYS})
 
 
@@ -85,13 +87,16 @@ class ChartTool:
                 return ToolResult(
                     content=outcome.receipt, artifact=ChartArtifact.of(outcome.snapshot)
                 )
-            return ToolResult(content=outcome.receipt, is_error=True)
+            return ToolResult(outcome.receipt, outcome=Outcome.NOT_RUN)
 
         return ToolSpec(
             name=RENDER_CHART,
             description=self.catalog.describe(files=files),
             parameters=self.catalog.parameters(files=files),
             call=call,
+            effect=ToolEffect.READ,
+            on_break=OnBreak.RERUN,
+            timeout_s=_TIMEOUT_S,
         )
 
     def platform_tool(self, *, files: bool) -> dict[str, Any]:

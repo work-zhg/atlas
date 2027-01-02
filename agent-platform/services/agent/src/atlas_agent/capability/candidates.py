@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING
 from uuid import UUID
 
 from atlas_engine.contracts.mcp_naming import model_name, parse_tool_id, tool_id
+from atlas_engine.runtime import estimate_text
 from atlas_engine.runtime.tool_registry import BASH_TOOL, FILESYSTEM_TOOL
-from atlas_engine.runtime.tools import estimate_text
 
 from ..errors import CapabilityUnavailable
 from ..providers.mcp.toolset import McpToolset, ReachableService

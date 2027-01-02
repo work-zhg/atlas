@@ -10,7 +10,7 @@ from fastapi import APIRouter
 from ...auth.authz import PrincipalDep
 from ...deps import AgentServiceDep, EditorOptionsDep, SettingsDep
 from ...providers.knowledge import KnowledgeService
-from ...schemas.agent import MAX_SUGGESTED_QUESTIONS, SUGGESTED_QUESTION_CHARS
+from ...schemas.agent import COMPLETION_CHARS, MAX_SUGGESTED_QUESTIONS, SUGGESTED_QUESTION_CHARS
 from ...schemas.meta import (
     CatalogPreviewIn,
     CatalogPreviewOut,
@@ -87,6 +87,7 @@ async def spec_limits(_: PrincipalDep, settings: SettingsDep) -> SpecLimitsOut:
         max_knowledge_sets=MAX_KNOWLEDGE_SETS,
         max_suggested_questions=MAX_SUGGESTED_QUESTIONS,
         suggested_question_chars=SUGGESTED_QUESTION_CHARS,
+        completion_chars=COMPLETION_CHARS,
     )
 
 

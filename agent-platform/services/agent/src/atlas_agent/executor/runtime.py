@@ -4,6 +4,7 @@ import asyncio
 import logging
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable
+from contextlib import aclosing
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 from uuid import UUID
@@ -12,9 +13,7 @@ import anyio
 from atlas_engine.contracts import EngineError, InvalidSpec
 from atlas_engine.contracts.capability import STAGE_PREPARE, STAGE_SELECT
 from atlas_engine.contracts.events import EventType
-from atlas_engine.runtime.assemble import GraphBuilder
-from atlas_engine.runtime.runner import TurnDriver
-from atlas_engine.runtime.translator import extract_text
+from atlas_engine.runtime import TurnBuilder, TurnDriver, TurnStart, extract_text
 
 from ..errors import CapabilityUnavailable
 from ..i18n import t
@@ -23,7 +22,7 @@ from ..stream.relay import RedisCancelToken
 if TYPE_CHECKING:
     from atlas_engine.contracts.capability import SelectionResult
     from atlas_engine.contracts.events import TraceEvent
-    from atlas_engine.runtime.messages import Transcript
+    from atlas_engine.contracts.journal import Journal
     from atlas_redis import RedisClient
 
     from ..stream.relay import EventRelay
@@ -45,13 +44,15 @@ class AgentRuntime(Protocol):
         run_id: UUID,
         redis: RedisClient,
         relay: EventRelay,
-        transcript: Transcript | None = None,
+        journal: Journal,
+        yielding: Callable[[], bool],
     ) -> AsyncGenerator[TraceEvent]: ...
 
 
 class NativeRuntime:
-    def __init__(self, assembly: CapabilityAssembly) -> None:
+    def __init__(self, assembly: CapabilityAssembly, *, builder: TurnBuilder | None = None) -> None:
         self._assembly = assembly
+        self._builder = builder or TurnBuilder()
 
     async def run_turn(
         self,
@@ -60,7 +61,8 @@ class NativeRuntime:
         run_id: UUID,
         redis: RedisClient,
         relay: EventRelay,
-        transcript: Transcript | None = None,
+        journal: Journal,
+        yielding: Callable[[], bool],
     ) -> AsyncGenerator[TraceEvent]:
         driver = TurnDriver(run_id)
         notices: list[tuple[EventType, dict[str, Any]]] = []
@@ -88,15 +90,15 @@ class NativeRuntime:
                     question = extract_text(segment.input_content)
                     picking = asyncio.create_task(_timed(pool.select(question)))
                 segment = await self._assembly.with_browser(segment)
-                caps, titler = await self._assembly.capabilities(
+                made = await self._assembly.capabilities(
                     segment,
                     run_id=run_id,
                     redis=redis,
                     relay=relay,
+                    yielding=yielding,
                     notices=notices,
                     closers=closers,
                 )
-                graph = GraphBuilder.build(segment.spec, caps)
                 if picking is not None and pool is not None:
                     picked, spent = await picking
                     yield driver.report(
@@ -105,6 +107,12 @@ class NativeRuntime:
                     )
                     for opened in pool.opened():
                         yield driver.report(EventType.SKILL_LOADED, opened)
+                loop = self._builder.build(
+                    segment.spec,
+                    made.capabilities,
+                    _start(segment, run_id, made.version),
+                    journal,
+                )
                 yield driver.report(
                     EventType.STAGE_COMPLETED,
                     {"stage": STAGE_PREPARE, "duration_ms": _since(began)},
@@ -119,20 +127,28 @@ class NativeRuntime:
                 ):
                     yield event
                 return
-            async for event in driver.run(
-                graph,
-                segment,
-                cancel=RedisCancelToken(relay, run_id),
-                titler=titler,
-                transcript=transcript,
-                notices=notices,
-                loadable=segment.pool.skills if segment.pool is not None else (),
-            ):
-                yield event
+            turn = driver.run(loop, cancel=RedisCancelToken(relay, run_id), notices=notices)
+            async with aclosing(turn) as events:
+                async for event in events:
+                    yield event
         finally:
             if picking is not None:
                 picking.cancel()
             await _close_all(closers)
+
+
+def _start(segment: Segment, run_id: UUID, version: str) -> TurnStart:
+    return TurnStart(
+        run_id=str(run_id),
+        entries=segment.entries,
+        calls=segment.calls,
+        waits=segment.waiting_on,
+        decisions=segment.decisions,
+        state=segment.run_state,
+        opening=segment.opening,
+        version=version,
+        approval_mode=segment.approval_mode,
+    )
 
 
 async def _timed(work: Awaitable[SelectionResult]) -> tuple[SelectionResult, int]:

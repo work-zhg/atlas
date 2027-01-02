@@ -7,16 +7,17 @@ from atlas_jobs import JobScheduler
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..capacity import CapacityService
-from ..domain.model_builder import ModelBuilder
 from ..instance import instance_id
 from ..params import RuntimeConfig
+from ..providers.llm.model_builder import ModelBuilder
 from ..settings import Settings
 from .assembly import CapabilityAssembly
 from .continuation import Continuation
-from .run_models import default_model_builder
+from .run_models import GatewayModels
 from .runtime import NativeRuntime
 from .scheduling import RunWorker
 from .segment import RuntimeRegistry, SegmentExecution
+from .titling import TitleWriter
 
 if TYPE_CHECKING:
     from ..memory import MemoryRuntime
@@ -31,7 +32,7 @@ def build_executor(
     memory: MemoryRuntime | None = None,
     instance: str | None = None,
 ) -> RunWorker:
-    build_model = model_builder or default_model_builder
+    build_model = model_builder or GatewayModels(settings)
     owner = instance or instance_id()
     worker: RunWorker | None = None
 
@@ -58,6 +59,7 @@ def build_executor(
         segment=segment,
         continuation=continuation,
         model_builder=build_model,
+        titles=TitleWriter(sessionmaker, settings, build_model),
         capacity=CapacityService(RuntimeConfig(settings, sessionmaker)),
     )
     return worker

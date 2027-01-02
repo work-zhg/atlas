@@ -9,7 +9,11 @@ import pytest
 from atlas_agent.api.app import create_app
 from atlas_agent.db.models import Agent, AgentVersion, Message
 from atlas_agent.db.session import get_engine, get_sessionmaker
+from atlas_agent.repositories.ledger import LedgerRepository
 from atlas_agent.repositories.thread import ThreadRepository
+from atlas_engine.contracts import EntryKind
+from atlas_engine.contracts.ledger import Entry
+from atlas_engine.contracts.model import user_says
 from httpx import ASGITransport
 from sqlalchemy import event, select, update
 
@@ -36,13 +40,14 @@ async def make_agent(client: httpx.AsyncClient, slug: str = "analyst") -> str:
 
 async def seed_messages(thread_id: str, n: int) -> None:
     async with get_sessionmaker()() as session:
-        repo = ThreadRepository(session)
-        for i in range(n):
-            await repo.add_message(
-                thread_id=UUID(thread_id),
-                role="user" if i % 2 == 0 else "assistant",
-                content=[{"type": "text", "text": f"消息 {i}"}],
+        said = [
+            Entry(
+                EntryKind.USER if i % 2 == 0 else EntryKind.REPLY,
+                [{"type": "text", "text": f"消息 {i}"}],
             )
+            for i in range(n)
+        ]
+        await LedgerRepository(session).append(UUID(thread_id), said, run_id=None)
         await session.commit()
 
 
@@ -87,11 +92,9 @@ async def test_tool_output_with_nul_is_stored_with_a_replacement_character(
     tid = (await client.post("/v1/threads", json={"agent_id": aid})).json()["id"]
     output = "PK\x03\x04\x00\x00binary\x00tail"
     async with get_sessionmaker()() as session:
-        await ThreadRepository(session).add_message(
-            thread_id=UUID(tid),
-            role="user",
-            kind="tool_result",
-            content=[{"type": "tool_result", "tool_use_id": "call_1", "content": output}],
+        result = {"type": "tool_result", "tool_use_id": "call_1", "content": output}
+        await LedgerRepository(session).append(
+            UUID(tid), [Entry(EntryKind.RESULTS, [result])], run_id=None
         )
         await session.commit()
 
@@ -168,10 +171,8 @@ async def test_search_threads_by_title_and_content(client: httpx.AsyncClient) ->
     other = (await client.post("/v1/threads", json={"agent_id": aid, "title": "周报"})).json()
     await seed_messages(by_text["id"], 2)
     async with get_sessionmaker()() as session:
-        await ThreadRepository(session).add_message(
-            thread_id=UUID(by_text["id"]),
-            role="user",
-            content=[{"type": "text", "text": "帮我看下这份 CT 影像"}],
+        await LedgerRepository(session).append(
+            UUID(by_text["id"]), [user_says("帮我看下这份 CT 影像")], run_id=None
         )
         await session.commit()
 

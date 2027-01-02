@@ -25,12 +25,13 @@ from tests.fakes import text_model
 from tests.test_runs_api import wait_for_status
 
 TITLE_TOKENS = 2048
-GATEWAY = "http://gateway.test:8091/universal"
+GATEWAY = "http://gateway.test:8091"
 CATALOG = [
     {
         "name": "m1",
         "display_name": "模型一",
         "provider": "deepseek",
+        "protocol": "openai",
         "max_input_tokens": 131072,
         "max_output_tokens": 8192,
     },
@@ -38,11 +39,19 @@ CATALOG = [
         "name": "m2",
         "display_name": "模型二",
         "provider": "anthropic",
+        "protocol": "anthropic",
         "max_input_tokens": 200000,
         "max_output_tokens": 64000,
         "supports_vision": True,
     },
-    {"name": "m-title", "display_name": "标题模型", "provider": "deepseek"},
+    {
+        "name": "m-title",
+        "display_name": "标题模型",
+        "provider": "deepseek",
+        "protocol": "openai",
+        "params": [{"key": "thinking", "type": "enum", "choices": ["adaptive", "off"]}],
+    },
+    {"name": "m-old", "display_name": "没标协议的模型", "provider": "other"},
 ]
 
 
@@ -115,8 +124,15 @@ def calls() -> list[dict[str, Any]]:
 async def client(
     platform: FakePlatform, calls: list[dict[str, Any]]
 ) -> AsyncIterator[httpx.AsyncClient]:
-    def builder(spec: Any, *, base_url: str, api_key: str, **_: Any) -> Any:
-        calls.append({"spec": spec, "base_url": base_url, "api_key": api_key})
+    def builder(spec: Any, entry: Any, endpoint: Any, **_: Any) -> Any:
+        calls.append(
+            {
+                "spec": spec,
+                "protocol": entry.protocol,
+                "base_url": endpoint.base_url,
+                "api_key": endpoint.api_key,
+            }
+        )
         return text_model("回答" if spec.max_output_tokens != TITLE_TOKENS else "生成的标题")
 
     app = create_app()
@@ -224,7 +240,7 @@ async def test_run_waits_for_assignment_then_calls_the_gateway_with_the_agent_ke
     assert done["status"] == "succeeded", done
     main = [c for c in calls if c["spec"].max_output_tokens != TITLE_TOKENS]
     assert main and main[0]["base_url"] == GATEWAY and main[0]["api_key"] == "sk-agent"
-    assert main[0]["spec"].provider == "anthropic"
+    assert main[0]["protocol"] == "openai"
 
 
 async def test_title_uses_the_configured_service_model(
@@ -258,9 +274,22 @@ async def test_title_uses_the_configured_service_model(
     assert {v["purpose"]: v["ready"] for v in listed} == {
         "title": True,
         "memory_backfill": False,
+        "completion_check": False,
         "capability_select": False,
         "approval_judge": False,
     }
+
+
+async def test_a_model_without_a_protocol_cannot_be_bound_to_a_purpose(
+    client: httpx.AsyncClient, platform: FakePlatform
+) -> None:
+    platform.assign("Service", "session-title", ["m-old"], "sk-title")
+    refused = await client.put(
+        "/v1/service-models/title",
+        json={"client_type": "Service", "client_code": "session-title", "model": "m-old"},
+    )
+    assert refused.status_code == 400
+    assert "协议暂时不支持" in refused.text
 
 
 async def test_model_calls_carry_the_session_header() -> None:

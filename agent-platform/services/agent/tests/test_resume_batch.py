@@ -4,10 +4,13 @@ import uuid
 from typing import Any
 
 from atlas_agent.approval.service import ApprovalService
-from atlas_agent.db.models import Approval, Message, Run, Thread
+from atlas_agent.db.models import Approval, Run, Thread
 from atlas_agent.db.session import get_engine, get_sessionmaker
 from atlas_agent.domain.workspace_layout import DEFAULT_WORKSPACE_DIR
+from atlas_agent.repositories.ledger import LedgerRepository
 from atlas_agent.services.subagent import SubAgentResult
+from atlas_engine.contracts import EntryKind
+from atlas_engine.contracts.ledger import Entry
 from sqlalchemy import event
 
 
@@ -51,16 +54,14 @@ async def test_subagent_conclusions_are_read_together() -> None:
                 session.add(run)
                 await session.flush()
                 runs.append(run)
-                for text in ("先说一句", f"结论 {i}"):
-                    session.add(
-                        Message(
-                            thread_uuid=thread.thread_uuid,
-                            run_uuid=run.run_uuid,
-                            role="assistant",
-                            content=_text(text),
-                        )
-                    )
-                    await session.flush()
+                await LedgerRepository(session).append(
+                    thread.thread_uuid,
+                    [
+                        Entry(EntryKind.REPLY, _text("先说一句")),
+                        Entry(EntryKind.REPLY, _text(f"结论 {i}")),
+                    ],
+                    run_id=run.run_uuid,
+                )
             tokens = [str(r.run_uuid) for r in runs]
             lost = str(uuid.uuid4())
             with _Statements() as few:
@@ -68,11 +69,12 @@ async def test_subagent_conclusions_are_read_together() -> None:
             with _Statements() as many:
                 out = await SubAgentResult.of(session, [*tokens, lost, "不是编号"])
             assert len(many) == len(few)
-            assert out[tokens[0]].startswith("结论 0")
-            assert "以 failed 结束：断了" in out[tokens[1]] and "结论 1" in out[tokens[1]]
-            assert out[tokens[2]] == "助手2 尚未结束（状态 running），本轮拿不到它的结论。"
-            assert out[tokens[3]].startswith("结论 3")
-            assert "记录丢失" in out[lost] and "无法解析" in out["不是编号"]
+            assert out[tokens[0]]["text"].startswith("结论 0") and not out[tokens[0]]["failed"]
+            broken = out[tokens[1]]
+            assert broken["failed"] and "断了" in broken["text"] and "结论 1" in broken["text"]
+            assert tokens[2] not in out, "还在跑的不算有结论"
+            assert out[tokens[3]]["text"].startswith("结论 3")
+            assert "记录丢失" in out[lost]["text"] and "无法解析" in out["不是编号"]["text"]
         finally:
             await session.rollback()
 

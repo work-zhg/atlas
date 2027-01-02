@@ -31,6 +31,7 @@ from ..i18n import t
 from ..redisx import shared_redis
 from ..repositories.agent import AgentRepository
 from ..repositories.device import DeviceRepository
+from ..repositories.ledger import LedgerRepository
 from ..repositories.run import RunRepository
 from ..repositories.thread import ThreadRepository
 from ..repositories.thread_context import ThreadContextRepository
@@ -151,6 +152,14 @@ def _parse_cursor(cursor: str | None):
         return decode_cursor(cursor)
     except InvalidCursor as exc:
         raise BadCursor(said(exc)) from exc
+
+
+def _parse_position(cursor: str | None) -> int | None:
+    if cursor is None:
+        return None
+    if not (cursor.isascii() and cursor.isdigit()):
+        raise BadCursor(f"游标格式不合法: {cursor!r}")
+    return int(cursor)
 
 
 logger = logging.getLogger(__name__)
@@ -287,15 +296,15 @@ class ThreadService:
         self, thread_id: UUID, *, cursor: str | None, limit: int
     ) -> MessageListOut:
         await self._require(thread_id)
-        rows = await self._repo.list_messages(
-            thread_id, cursor=_parse_cursor(cursor), limit=limit + 1
+        rows = await LedgerRepository(self._session).page(
+            thread_id, before=_parse_position(cursor), limit=limit + 1
         )
         has_more = len(rows) > limit
         rows = rows[:limit]
-        next_cursor = (
-            encode_cursor(rows[-1].created_at, rows[-1].message_uuid) if has_more and rows else None
+        return MessageListOut(
+            data=TranscriptView.fold(rows),
+            next_cursor=str(rows[-1].seq) if has_more and rows else None,
         )
-        return MessageListOut(data=TranscriptView.fold(rows), next_cursor=next_cursor)
 
     async def create(
         self,

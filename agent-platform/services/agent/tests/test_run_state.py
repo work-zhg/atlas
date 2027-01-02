@@ -3,84 +3,29 @@ from __future__ import annotations
 import asyncio
 import json
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import httpx
 import pytest
 from atlas_agent.api.app import create_app
 from atlas_agent.db.models import RunState
 from atlas_agent.db.session import get_sessionmaker
-from atlas_agent.executor import runtime
 from atlas_agent.executor.compose import build_executor
 from atlas_agent.settings import get_settings
-from atlas_engine.kernel.context import ContextMiddleware, Reminders
-from atlas_engine.kernel.middleware.todo import todo_reminder
+from atlas_engine.runtime import TurnBuilder, TurnStart
 from httpx import ASGITransport
-from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 from sqlalchemy import select
 
 from tests.fake_uc import AS_USER
+from tests.fakes import says
 from tests.test_runs_api import wait_for_status
 
 from .fakes import TurnModel, tool_call_chunk
-from .graphs import run_agent
 
 TODOS = [
     {"content": "查资料", "status": "completed"},
     {"content": "写报告", "status": "in_progress"},
 ]
-
-
-def _spec() -> object:
-    from atlas_engine.contracts.spec import AgentSpec, LimitSpec, ModelSpec
-
-    return AgentSpec(
-        slug="todo",
-        name="待办",
-        system_prompt="p",
-        model=ModelSpec(model="claude-sonnet-5"),
-        tool_names=("write_todos",),
-        limits=LimitSpec(timeout_s=30),
-    )
-
-
-@pytest.mark.parametrize(("run_state", "reminded"), [(None, False), ({"todos": TODOS}, True)])
-async def test_the_todo_reminder_fires_in_a_resumed_segment_only_with_run_state(
-    run_state: dict[str, Any] | None, reminded: bool
-) -> None:
-    history = [
-        HumanMessage(content="写份报告"),
-        AIMessage(
-            content="",
-            tool_calls=[{"id": "c0", "name": "write_todos", "args": {"todos": TODOS}}],
-        ),
-        ToolMessage(content="Updated todo list", tool_call_id="c0"),
-    ]
-    model = TurnModel(scripts=[[AIMessageChunk(content="继续写")]])
-
-    def todo(state: Any) -> list[tuple[str, str]]:
-        text = todo_reminder(state, after=0)
-        return [("todo", text)] if text else []
-
-    context = ContextMiddleware(reminders=Reminders(budget_tokens=10_000, sources=[todo]))
-
-    async for _ in run_agent(
-        _spec(),
-        model,
-        run_id=uuid4(),
-        input_content="",
-        history=history,
-        resume=True,
-        context=context,
-        run_state=run_state,
-    ):
-        pass
-
-    last = model.seen[0][-1]
-    got = isinstance(last, HumanMessage) and "<system-reminder" in str(last.content)
-    assert got is reminded, last
-    if reminded:
-        assert "写报告" in str(last.content)
 
 
 SPEC = {
@@ -98,17 +43,17 @@ async def client_and_states(monkeypatch: pytest.MonkeyPatch):
         scripts=[
             [tool_call_chunk("write_todos", todos_args, "c0")],
             [tool_call_chunk("exit_plan_mode", '{"plan":"先查资料再写报告"}', "c1")],
-            [AIMessageChunk(content="办完了")],
+            [says("办完了")],
         ]
     )
     states: list[dict[str, Any]] = []
-    real = runtime.TurnDriver.run
+    real = TurnBuilder.build
 
-    def spy(self: Any, graph: Any, segment: Any, **kwargs: Any) -> Any:
-        states.append(dict(segment.run_state or {}))
-        return real(self, graph, segment, **kwargs)
+    def spy(self: TurnBuilder, spec: Any, caps: Any, start: TurnStart, journal: Any) -> Any:
+        states.append(dict(start.state))
+        return real(self, spec, caps, start, journal)
 
-    monkeypatch.setattr(runtime.TurnDriver, "run", spy)
+    monkeypatch.setattr(TurnBuilder, "build", spy)
 
     app = create_app()
     app.state.executor = build_executor(
@@ -147,7 +92,7 @@ async def test_todos_are_stored_and_handed_back_to_the_resumed_segment(client_an
         await asyncio.sleep(0.1)
     assert approval_id is not None, "没等到计划审批"
 
-    assert await _stored(run_id) == {"todos": TODOS}
+    assert (await _stored(run_id))["todos"] == TODOS
 
     res = await client.post(
         f"/v1/runs/{run_id}/approvals/{approval_id}",
@@ -157,7 +102,8 @@ async def test_todos_are_stored_and_handed_back_to_the_resumed_segment(client_an
     run = await wait_for_status(client, run_id)
     assert run["status"] == "succeeded", run
 
-    assert states == [{}, {"todos": TODOS}]
+    assert states[0] == {}
+    assert states[1]["todos"] == TODOS
 
     assert (await client.delete(f"/v1/threads/{thread_id}")).status_code == 204
     assert await _stored(run_id) == {}

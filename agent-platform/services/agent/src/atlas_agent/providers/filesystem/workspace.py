@@ -9,15 +9,16 @@ from typing import Any, TypeVar
 from uuid import UUID
 
 from atlas_engine.contracts import (
-    EDIT_MAX_BYTES,
+    NO_FILE,
     SEARCH_MAX_KEYS,
     DeleteResult,
-    EditResult,
+    LoadResult,
     ReadResult,
     SearchResult,
     WriteResult,
     create_file_data,
     slice_read_response,
+    version_of,
 )
 
 from ...domain.workspace_layout import WorkspaceLayout
@@ -66,6 +67,12 @@ class Workspace:
     def workdir(self) -> str:
         return self.layout.workdir
 
+    def canonical(self, path: str) -> str:
+        try:
+            return self.gate.resolve(path).rel
+        except PathEscape:
+            return path
+
     def key_of(self, path: str) -> str:
         return self.objects.key(self.gate.resolve(path))
 
@@ -84,13 +91,6 @@ class Workspace:
                 raise
             logger.warning("对象存储出错，这次%s没做成：%r", action, exc)
             return report(f"文件暂时不可{action}：文件存储出错了，请稍后重试")
-
-    def read(self, path: str, offset: int = 0, limit: int = 2000) -> ReadResult:
-        try:
-            fp = self.gate.resolve(path)
-        except PathEscape as exc:
-            return ReadResult(error=str(exc))
-        return self._read(fp, path, offset, limit, self.objects)
 
     async def aread(self, path: str, offset: int = 0, limit: int = 2000) -> ReadResult:
         try:
@@ -136,22 +136,38 @@ class Workspace:
             return ReadResult(
                 file_data=create_file_data(
                     base64.b64encode(body).decode("ascii"), encoding="base64"
-                )
+                ),
+                version=version_of(body),
             )
-        return slice_read_response(create_file_data(content), offset, limit)
+        found = slice_read_response(create_file_data(content), offset, limit)
+        found.version = version_of(body)
+        return found
 
-    def search(
-        self,
-        prefix: str,
-        *,
-        pattern: str | None = None,
-        max_keys: int = SEARCH_MAX_KEYS,
-    ) -> SearchResult:
+    async def aload(self, path: str) -> LoadResult:
         try:
-            fp = self.gate.resolve_prefix(prefix)
+            fp = self.gate.resolve(path)
         except PathEscape as exc:
-            return SearchResult(error=str(exc))
-        return self._search(fp, prefix, pattern, max_keys, self.objects)
+            return LoadResult(error=str(exc))
+
+        def load(store: FileStore) -> LoadResult:
+            size = store.size(fp)
+            if size is None:
+                return LoadResult()
+            if size > READ_MAX_BYTES:
+                return LoadResult(
+                    error=(
+                        f"File '{path}' is {size} bytes, over the {READ_MAX_BYTES}-byte limit "
+                        "of the file tools. Use execute to change or remove it."
+                    )
+                )
+            body = store.get(fp)
+            try:
+                content = body.decode("utf-8")
+            except UnicodeDecodeError:
+                return LoadResult(version=version_of(body))
+            return LoadResult(content, version_of(body))
+
+        return await self._routed(load, refuse=None, failed=lambda msg: LoadResult(error=msg))
 
     async def asearch(
         self,
@@ -201,110 +217,32 @@ class Workspace:
                 break
         return SearchResult(keys=keys, common_prefixes=prefixes, truncated=truncated)
 
-    def write(self, path: str, content: str) -> WriteResult:
+    async def awrite(self, path: str, content: str, *, expect: str | None = None) -> WriteResult:
+        return await self.aput(path, content.encode("utf-8"), expect=expect)
+
+    async def aput(self, path: str, data: bytes, *, expect: str | None = None) -> WriteResult:
         try:
             fp = self.gate.resolve(path)
         except PathEscape as exc:
             return WriteResult(error=str(exc))
-        return self._write(fp, path, content.encode("utf-8"), self.objects)
 
-    async def awrite(self, path: str, content: str) -> WriteResult:
-        return await self.aput(path, content.encode("utf-8"))
+        def write(store: FileStore) -> WriteResult:
+            if expect is not None and _version_at(store, fp) != expect:
+                return WriteResult(path=path, conflict=True)
+            store.put(fp, data)
+            return WriteResult(path=path, version=version_of(data))
 
-    async def aput(self, path: str, data: bytes) -> WriteResult:
-        try:
-            fp = self.gate.resolve(path)
-        except PathEscape as exc:
-            return WriteResult(error=str(exc))
-        return await self._routed(
-            lambda store: self._write(fp, path, data, store),
-            refuse=lambda msg: WriteResult(error=msg),
-        )
+        return await self._routed(write, refuse=lambda msg: WriteResult(error=msg))
 
-    @staticmethod
-    def _write(fp: FilePath, path: str, data: bytes, store: FileStore) -> WriteResult:
-        store.put(fp, data)
-        return WriteResult(path=path)
-
-    def edit(
-        self, path: str, old_string: str, new_string: str, *, replace_all: bool = False
-    ) -> EditResult:
-        try:
-            fp = self.gate.resolve(path)
-        except PathEscape as exc:
-            return EditResult(error=str(exc))
-        return self._edit(fp, path, old_string, new_string, replace_all, self.objects)
-
-    async def aedit(
-        self, path: str, old_string: str, new_string: str, *, replace_all: bool = False
-    ) -> EditResult:
-        try:
-            fp = self.gate.resolve(path)
-        except PathEscape as exc:
-            return EditResult(error=str(exc))
-        return await self._routed(
-            lambda store: self._edit(fp, path, old_string, new_string, replace_all, store),
-            refuse=lambda msg: EditResult(error=msg),
-        )
-
-    @staticmethod
-    def _edit(
-        fp: FilePath,
-        path: str,
-        old_string: str,
-        new_string: str,
-        replace_all: bool,
-        store: FileStore,
-    ) -> EditResult:
-        size = store.size(fp)
-        if size is None:
-            return EditResult(error=f"File '{path}' not found")
-        if size > EDIT_MAX_BYTES:
-            return EditResult(
-                error=(
-                    f"File '{path}' is {size} bytes, over the {EDIT_MAX_BYTES}-byte "
-                    f"edit limit (object storage cannot edit in place — the whole "
-                    f"object must be rewritten). Use execute with sed instead."
-                )
-            )
-        try:
-            content = store.get(fp).decode("utf-8")
-        except UnicodeDecodeError:
-            return EditResult(error=f"File '{path}' is not utf-8 text; cannot edit")
-
-        count = content.count(old_string)
-        if count == 0:
-            return EditResult(error=f"String not found in '{path}': {old_string!r}")
-        if count > 1 and not replace_all:
-            return EditResult(
-                error=(
-                    f"String appears {count} times in '{path}'. "
-                    f"Pass replace_all=true, or give a longer unique string."
-                )
-            )
-        updated = (
-            content.replace(old_string, new_string)
-            if replace_all
-            else content.replace(old_string, new_string, 1)
-        )
-        body = updated.encode("utf-8")
-        store.put(fp, body)
-        return EditResult(path=path, occurrences=count if replace_all else 1, size_bytes=len(body))
-
-    def delete(self, path: str, *, recursive: bool = False) -> DeleteResult:
-        try:
-            fp = self._delete_target(path, recursive)
-        except PathEscape as exc:
-            return DeleteResult(error=str(exc))
-        return self._delete(fp, path, recursive, self.objects)
-
-    async def adelete(self, path: str, *, recursive: bool = False) -> DeleteResult:
+    async def adelete(
+        self, path: str, *, recursive: bool = False, expect: str | None = None
+    ) -> DeleteResult:
         try:
             fp = self._delete_target(path, recursive)
         except PathEscape as exc:
             return DeleteResult(error=str(exc))
         return await self._routed(
-            lambda store: self._delete(fp, path, recursive, store),
+            lambda store: self._delete(fp, path, recursive, expect, store),
             refuse=lambda msg: DeleteResult(error=msg),
         )
 
@@ -333,10 +271,14 @@ class Workspace:
         return self.gate.resolve_prefix(path if path.endswith("/") else f"{path}/")
 
     @staticmethod
-    def _delete(fp: FilePath, path: str, recursive: bool, store: FileStore) -> DeleteResult:
+    def _delete(
+        fp: FilePath, path: str, recursive: bool, expect: str | None, store: FileStore
+    ) -> DeleteResult:
         if not recursive:
             if store.size(fp) is None:
                 return DeleteResult(error=f"File '{path}' not found")
+            if expect is not None and _version_at(store, fp) != expect:
+                return DeleteResult(path=path, conflict=True)
             store.remove([fp])
             return DeleteResult(path=path)
         victims = [
@@ -346,6 +288,10 @@ class Workspace:
             return DeleteResult(error=f"Nothing to delete under '{path}'")
         store.remove(victims)
         return DeleteResult(path=path)
+
+
+def _version_at(store: FileStore, fp: FilePath) -> str:
+    return NO_FILE if store.size(fp) is None else version_of(store.get(fp))
 
 
 def is_hidden(rel_path: str) -> bool:

@@ -30,6 +30,7 @@ from ..descriptions import (
 from ..device.gateway import DeviceGateway
 from ..device.sessions import DeviceSessions
 from ..executor.compose import build_executor, register_jobs
+from ..executor.run_models import GatewayModels
 from ..instance import instance_id
 from ..maintainer import Maintainer
 from ..memory import Backfiller, make_memory_runtime
@@ -94,9 +95,11 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         if settings.device_gateway_url
         else None
     )
+    models = GatewayModels(settings)
     app.state.executor = build_executor(
         get_sessionmaker(),
         settings,
+        model_builder=models,
         cli_runtime=CliRuntime(get_sessionmaker(), settings, pods, devices=devices),
         memory=memory,
     )
@@ -192,6 +195,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         if maintainer is not None:
             await maintainer.stop()
             await maintainer.release()
+        await models.aclose()
         await app.state.uc.aclose()
         with contextlib.suppress(Exception):
             await get_redis_component().aclose()

@@ -104,6 +104,8 @@ class ModelCaps:
     params: tuple[ParamSpec, ...] = ()
     history_thinking: Literal["keep", "strip"] = "strip"
     off_max_effort: str | None = None
+    inline_notes: bool = False
+    inline_tools: bool = False
 
     def serves(self, interface: Interface) -> bool:
         return interface in self.interfaces
@@ -119,6 +121,8 @@ class ModelCaps:
             "params": [p.to_json() for p in self.params],
             "history_thinking": self.history_thinking,
             "off_max_effort": self.off_max_effort,
+            "inline_notes": self.inline_notes,
+            "inline_tools": self.inline_tools,
         }
 
     def public_json(self) -> dict[str, object]:
@@ -153,6 +157,8 @@ class ModelCaps:
             ),
             history_thinking="keep" if history == "keep" else "strip",
             off_max_effort=str(off_max) if off_max else None,
+            inline_notes=bool(raw.get("inline_notes", False)),
+            inline_tools=bool(raw.get("inline_tools", False)),
         )
 
 
@@ -216,6 +222,7 @@ class ParamPlan:
     custom_fields: Mapping[str, str] = field(default_factory=dict)
     max_output: int | None = None
     strip_history_thinking: bool = False
+    always_thinks: bool = False
     stamp: str = ""
     notes: tuple[str, ...] = ()
 

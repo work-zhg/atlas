@@ -9,6 +9,7 @@ import httpx2
 from atlas_netguard import AddressError, AddressGuard, pin
 from mcp.shared._httpx_utils import MCP_DEFAULT_SSE_READ_TIMEOUT, MCP_DEFAULT_TIMEOUT
 from mcp.shared.exceptions import MCPError
+from mcp.types import CONNECTION_CLOSED
 
 from ..i18n import t
 from . import (
@@ -31,6 +32,7 @@ TRANSPORTS = ("streamable", "sse")
 KEEPALIVE_S = 2.0
 _MCP_CONTENT = ("application/json", "text/event-stream")
 _PARSE_ERROR = -32700
+_NEVER_SENT = (httpx2.ConnectError, httpx2.ConnectTimeout, httpx2.PoolTimeout)
 
 
 @dataclass
@@ -47,6 +49,12 @@ class _Answer:
     def speaks_mcp(self, error: MCPError | None) -> bool:
         parsed = error is not None and error.error.code != _PARSE_ERROR
         return parsed and self.status < 300 and self.content_type in _MCP_CONTENT
+
+    def broke_off(self, error: MCPError) -> bool:
+        return error.error.code == CONNECTION_CLOSED and self.content_type == "text/event-stream"
+
+    def turned_away(self) -> bool:
+        return 400 <= self.status < 500
 
 
 class McpUpstream:
@@ -107,16 +115,20 @@ class McpUpstream:
         request = mt.CallToolRequest(
             params=mt.CallToolRequestParams(name=name, arguments=dict(arguments))
         )
+        sending = False
         try:
             async with Client(transport, mode="legacy") as client:
+                sending = True
                 result = await client.session.send_request(request, mt.CallToolResult)
         except Exception as exc:
             error = _mcp_error(exc)
-            if error is not None and self._answer.speaks_mcp(error):
+            dropped = error is not None and self._answer.broke_off(error)
+            if error is not None and not dropped and self._answer.speaks_mcp(error):
                 raise UpstreamError(
                     error.error.code, error.error.message, error.error.data
                 ) from exc
             failure = self._unavailable(exc)
+            failure.sent = sending and not self._answer.turned_away() and not _never_sent(exc)
             if self._answer.status == 403:
                 failure.problem = ConnectProblem.SERVICE_ERROR
             raise failure from exc
@@ -154,6 +166,10 @@ class _Shared(httpx2.AsyncBaseTransport):
         if request.method == self._method:
             self._answer.hear(response)
         return response
+
+
+def _never_sent(exc: BaseException) -> bool:
+    return any(isinstance(e, _NEVER_SENT) for e in root_causes(exc))
 
 
 def _mcp_error(exc: BaseException) -> MCPError | None:

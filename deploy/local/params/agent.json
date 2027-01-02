@@ -13,7 +13,7 @@
   "uc.base_url": "http://atlas-usercenter.atlas-system.svc.cluster.local:8080",
   "kms.url": "http://atlas-kms.atlas-system.svc.cluster.local:8080",
   "model.platform_url": "http://atlas-modelgateway.atlas-system.svc.cluster.local:8080",
-  "model.gateway_url": "http://atlas-llmgateway.atlas-system.svc.cluster.local:8080/universal",
+  "model.gateway_url": "http://atlas-llmgateway.atlas-system.svc.cluster.local:8080",
   "skill.base_url": "http://atlas-skill.atlas-system.svc.cluster.local:8080",
   "knowledge.base_url": "http://atlas-knowledge.atlas-system.svc.cluster.local:8080",
   "memory.base_url": "http://atlas-memory.atlas-system.svc.cluster.local:8080",

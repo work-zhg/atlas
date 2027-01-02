@@ -4,24 +4,22 @@ import dataclasses
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from atlas_base import LOCALES
 from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.spec import resolve_summarizer_model
-from atlas_engine.runtime.assemble import Capabilities
-from atlas_engine.runtime.runner import Titler
+from atlas_engine.runtime import Capabilities
 from atlas_engine.runtime.tool_registry import MEMORY_TOOL
-from atlas_engine.runtime.translator import extract_text
 from atlas_redis import RedisClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from atlas_agent.errors import CapabilityUnavailable
 from atlas_agent.executor.segment_data import Segment, attached_services
 from atlas_agent.i18n import t
-from atlas_agent.providers.knowledge import KnowledgeService
+from atlas_agent.providers.knowledge import KnowledgeService, TurnKnowledge
 from atlas_agent.providers.mcp import McpToolset
 from atlas_agent.sandbox.component import SandboxComponent
 from atlas_agent.sandbox.native import WorkspaceRef
@@ -40,12 +38,13 @@ from ..capability import (
     model_asker,
     recently_used,
 )
-from ..domain.model_builder import ModelBuilder
 from ..domain.run_executor import DispatchRun
+from ..memory.runtime import MEMORY_WRITES
 from ..params import RuntimeConfig
 from ..providers.filesystem import WorkspaceRouting, make_workspace
-from ..services.model_access import ModelResolver
-from ..services.title import TitleService
+from ..providers.llm.model_builder import ModelBuilder
+from ..services.model_access import ModelResolver, ResolvedModel
+from ..services.model_window import ModelWindow
 from ..settings import Settings
 from ..stream.relay import EventRelay
 from .collaboration import Collaboration
@@ -54,9 +53,20 @@ from .run_models import RunModels, models_of
 from .tool_surface import ToolSurface
 
 if TYPE_CHECKING:
+    from atlas_engine.contracts.model import Model
+
     from ..memory import MemoryRuntime, MemoryTurn
+    from ..memory.runtime import Reopening
 
 logger = logging.getLogger(__name__)
+
+_CHECK_TOKENS = 1_024
+
+
+@dataclasses.dataclass(frozen=True)
+class Assembled:
+    capabilities: Capabilities
+    version: str
 
 
 class MemoryNotConfigured(CapabilityUnavailable):
@@ -87,10 +97,13 @@ class CapabilityAssembly:
         run_id: UUID,
         redis: RedisClient,
         relay: EventRelay,
+        yielding: Callable[[], bool],
         notices: list[tuple[EventType, dict[str, Any]]] | None = None,
         closers: list[Callable[[], Awaitable[None]]] | None = None,
-    ) -> tuple[Capabilities, Titler | None]:
+    ) -> Assembled:
         memory = await self._memory_turn(segment, run_id=run_id)
+        if memory is not None and not memory.available and notices is not None:
+            notices.append((EventType.MEMORY_SKIPPED, {"message": t("memory.skippedTurn")}))
         sandbox = (
             SandboxComponent.build(self._settings, redis)
             if self._settings.sandbox_enabled
@@ -116,7 +129,6 @@ class CapabilityAssembly:
             segment,
             run_id=run_id,
             redis=redis,
-            relay=relay,
             sandbox=sandbox,
             workspace=workspace,
             memory=memory,
@@ -124,50 +136,61 @@ class CapabilityAssembly:
             closers=closers,
         )
         collaboration = self._collaboration.contribute(segment, run_id=run_id, relay=relay)
+        models = models_of(segment)
+        entry = models.require(segment.spec.model.model)
+        async with self._sessionmaker() as session:
+            window = await ModelWindow.of(
+                session, entry, fallback=self._settings.context_window_fallback
+            )
         context = await self._context.contribute(
             segment,
             workspace=workspace,
-            memory=memory,
-            reminders=tools.reminders,
             readable_store=tools.readable_store,
+            memory=memory,
+            window=window,
         )
-
-        models = models_of(segment)
-        endpoint = models.endpoint
-        chat = self._build_model(
-            segment.spec.model,
-            base_url=endpoint.base_url,
-            api_key=endpoint.api_key,
-            headers=endpoint.headers,
-        )
+        model = self._build_model(segment.spec.model, entry, models.endpoint, window=window.tokens)
         caps = Capabilities(
-            model=chat,
-            vision_model=(
-                chat
-                if segment.spec.inspect_screenshot and models.sees_images(segment.spec.model.model)
-                else None
-            ),
+            model=model,
+            vision_model=model
+            if segment.spec.inspect_screenshot and entry.supports_vision
+            else None,
+            checker=await self._checker(segment),
             tools=tools.extra_tools,
             pool=segment.pool,
             filesystem=workspace,
             sandbox=tools.sandbox,
             skills=tools.skills,
+            loadable=selectable,
             approvals=collaboration.approvals,
             judge=collaboration.judge,
             spawner=collaboration.spawner,
             context=context.ports,
             instructions=context.instructions,
-            memory=context.memory_block,
+            memory=context.memory,
             knowledge=segment.knowledge.catalog() if segment.knowledge else None,
             credentials=tools.credentials_hint,
-            prompt_cache_ttl=await self._prompt_cache_ttl(segment),
             workdir=ws.layout().workdir,
             today=datetime.now(ZoneInfo(segment.timezone or self._settings.prompt_timezone)).date(),
             language=LOCALES[segment.locale],
-            prior_tokens=segment.prior_tokens,
             redact=tools.redact,
+            yielding=yielding,
         )
-        return caps, self._titler(segment)
+        epoch = memory.epoch if memory is not None else 0
+        return Assembled(caps, f"{segment.agent_version_id}:{epoch}")
+
+    async def _checker(self, segment: Segment) -> Model | None:
+        if not segment.spec.completion:
+            return None
+        try:
+            found = await ModelResolver(self._settings).for_purpose("completion_check")
+        except Exception:
+            logger.warning("取不到做完成检查的模型，用智能体自己的", exc_info=True)
+            found = None
+        if found is None:
+            models = models_of(segment)
+            found = ResolvedModel(models.require(segment.spec.model.model), models.endpoint)
+        return found.open(self._build_model, max_output=_CHECK_TOKENS, params={"thinking": "off"})
 
     async def _memory_turn(self, segment: Segment, *, run_id: UUID) -> MemoryTurn | None:
         wants_write = MEMORY_TOOL in segment.spec.tool_names
@@ -179,10 +202,13 @@ class CapabilityAssembly:
             segment.thread,
             run_id=run_id,
             writable=wants_write,
-            resume=segment.resume,
-            history_upto=segment.history_upto,
             occurred_at=segment.input_at,
-            compact_count=segment.compact_count,
+            reopening=_reopening(segment),
+            writes=sum(
+                1
+                for record in segment.calls
+                if record.settled and record.call.name in MEMORY_WRITES
+            ),
         )
 
     async def with_models(self, segment: Segment) -> Segment:
@@ -191,30 +217,25 @@ class CapabilityAssembly:
         if spec.compaction.enabled:
             cfg = spec.compaction
             needed.append(resolve_summarizer_model(cfg.summarizer_model, spec.model.model))
-        resolver = ModelResolver(self._settings)
-        key, gateway = await resolver.resolve(segment.thread.agent_uuid, spec.name, needed)
-        main = resolver.via_gateway(spec.model)
-        entry = key.get(main.model)
-        if entry is not None and entry.max_output_tokens:
-            main = dataclasses.replace(
-                main, max_output_tokens=min(main.max_output_tokens, entry.max_output_tokens)
-            )
-        if entry is not None:
-            kept = {k: v for k, v in main.params.items() if k in entry.param_keys}
-            if dropped := sorted(set(main.params) - set(kept)):
-                logger.info("模型 %s 没登记参数 %s，这次不传", main.model, "、".join(dropped))
-            main = dataclasses.replace(main, params=kept)
-        spec = dataclasses.replace(
-            spec,
-            model=main,
-            subagents=tuple(
-                dataclasses.replace(sub, model=resolver.via_gateway(sub.model))
-                for sub in spec.subagents
-            ),
+        key, gateway = await ModelResolver(self._settings).resolve(
+            segment.thread.agent_uuid, spec.name, needed
         )
-        endpoint = gateway.for_session(segment.thread_id)
-        models = RunModels(endpoint, {m.name: m for m in key.models})
-        return dataclasses.replace(segment, spec=spec, models=models)
+        models = RunModels(
+            gateway.for_session(segment.thread_id), {model.name: model for model in key.models}
+        )
+        entry = models.require(spec.model.model)
+        params = entry.known(spec.model.params)
+        if dropped := sorted(set(spec.model.params) - set(params)):
+            logger.info(
+                "模型 %s 没登记这些参数或取值，这次不传：%s", entry.name, "、".join(dropped)
+            )
+        most = spec.model.max_output_tokens
+        main = dataclasses.replace(
+            spec.model, params=params, max_output_tokens=min(most, entry.max_output_tokens or most)
+        )
+        return dataclasses.replace(
+            segment, spec=dataclasses.replace(spec, model=main), models=models
+        )
 
     async def with_platform_services(
         self,
@@ -276,7 +297,9 @@ class CapabilityAssembly:
             candidates,
             loaded,
             selector=CapabilitySelector(
-                model_asker(self._settings, self._build_model, spec.model, models_of(segment)),
+                model_asker(
+                    self._settings, self._build_model, spec.model.model, models_of(segment)
+                ),
                 timeout_s=self._settings.select_timeout_s,
                 agent_name=spec.name,
                 agent_about=spec.description,
@@ -287,7 +310,7 @@ class CapabilityAssembly:
                 over_tools=self._settings.select_over_tools,
                 over_tokens=self._settings.select_over_tokens,
             ),
-            used=recently_used(segment.history),
+            used=recently_used(segment.entries),
         )
         await pool.restore()
         return pool
@@ -320,27 +343,21 @@ class CapabilityAssembly:
         resolution = await KnowledgeService(self._settings).resolve(segment.spec.knowledge)
         if notices is not None:
             notices.extend(resolution.notices())
-        if resolution.turn is None:
-            return segment
-        return dataclasses.replace(segment, knowledge=resolution.turn)
+        known = resolution.turn
+        if known is None and resolution.unavailable:
+            known = TurnKnowledge((), looked_up=False)
+        return dataclasses.replace(segment, knowledge=known)
 
-    def _titler(self, segment: Segment) -> Titler | None:
-        thread = segment.thread
-        if thread.title_source != "pending":
-            return None
 
-        question = extract_text(segment.question)
-        service = TitleService(self._settings, self._build_model)
-
-        async def titler(answer: str) -> dict[str, Any] | None:
-            return await service.generate(question, answer)
-
-        return titler
-
-    async def _prompt_cache_ttl(self, segment: Segment) -> Literal["5m", "1h"] | None:
-        if not segment.spec.model.prompt_cache:
-            return None
-        return self._settings.prompt_cache_ttl
+def _reopening(segment: Segment) -> Reopening | None:
+    saved = segment.opening
+    if saved is None:
+        return "compaction"
+    entry = models_of(segment).require(segment.spec.model.model)
+    same = (saved.model, saved.protocol) == (entry.name, entry.protocol)
+    if same and saved.version.startswith(f"{segment.agent_version_id}:"):
+        return None
+    return "reopened"
 
 
 def _refresher(settings: Settings, thread: Any) -> Callable[[], Awaitable[None]]:

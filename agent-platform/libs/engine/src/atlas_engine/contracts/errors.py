@@ -1,13 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
-
 from atlas_base import SYSTEM_BUSY
 
 from ..i18n import t
 
-MODEL_QUOTA = t("model.quotaSpent")
-MODEL_NO_ROUTE = t("model.noRoute")
 MODEL_BUSY = t("model.busy")
 CONTEXT_TOO_LONG = t("model.contextTooLong")
 
@@ -26,8 +22,8 @@ class InvalidSpec(EngineError):
     kind = "invalid_spec"
 
 
-class UnsupportedProvider(EngineError):
-    kind = "unsupported_provider"
+class UnsupportedProtocol(EngineError):
+    kind = "unsupported_protocol"
 
 
 class ModelRateLimited(EngineError):
@@ -38,6 +34,23 @@ class ModelRateLimited(EngineError):
 class ModelUnavailable(EngineError):
     kind = "model_unavailable"
     retryable = True
+
+
+class ModelInterrupted(EngineError):
+    kind = "model_interrupted"
+    retryable = True
+
+
+class ModelNotAllowed(EngineError):
+    kind = "model_not_allowed"
+
+
+class ModelBeyondAbility(EngineError):
+    kind = "model_beyond_ability"
+
+
+class ModelBadRequest(EngineError):
+    kind = "model_bad_request"
 
 
 class ModelEmptyResponse(EngineError):
@@ -57,76 +70,17 @@ class LimitExceeded(EngineError):
     kind = "limit_exceeded"
 
 
+class RunStuck(EngineError):
+    kind = "run_stuck"
+
+
 class ModelRefused(EngineError):
     kind = "model_refused"
 
 
-_ERROR_TYPE_STATUS = {
-    "invalid_request_error": 400,
-    "authentication_error": 401,
-    "permission_error": 403,
-    "not_found_error": 404,
-    "request_too_large": 413,
-    "rate_limit_error": 429,
-    "api_error": 500,
-    "overloaded_error": 529,
-}
+class InternalFailure(EngineError):
+    kind = "internal_error"
+    retryable = True
 
-
-def _status_of(exc: BaseException) -> int | None:
-    status = getattr(exc, "status_code", None)
-    if isinstance(status, int) and status >= 400:
-        return status
-    body = getattr(exc, "body", None)
-    error = body.get("error") if isinstance(body, Mapping) else None
-    if isinstance(error, Mapping):
-        return _ERROR_TYPE_STATUS.get(str(error.get("type")))
-    return None
-
-
-def error_category(exc: BaseException) -> str | None:
-    body = getattr(exc, "body", None)
-    error = body.get("error", body) if isinstance(body, Mapping) else None
-    category = error.get("category") if isinstance(error, Mapping) else None
-    return str(category) if category else None
-
-
-_CONTEXT_LENGTH_EXCEEDED = "context_length_exceeded"
-
-_OVERFLOW_HINTS = (
-    "prompt is too long",
-    "maximum context length",
-    "context length",
-    "context_length_exceeded",
-    "context window",
-    "too many tokens",
-    "input is too long",
-    "reduce the length",
-    "available context size",
-)
-
-
-def is_context_overflow(exc: BaseException) -> bool:
-    if category := error_category(exc):
-        return category == _CONTEXT_LENGTH_EXCEEDED
-    status = _status_of(exc)
-    if status is not None and (status == 429 or not 400 <= status < 500):
-        return False
-    text = str(exc).lower()
-    return any(hint in text for hint in _OVERFLOW_HINTS)
-
-
-def classify(exc: BaseException) -> EngineError:
-    if isinstance(exc, EngineError):
-        return exc
-    status = _status_of(exc)
-    if is_context_overflow(exc):
-        return ContextOverflow(CONTEXT_TOO_LONG, status_code=status)
-    if status == 429:
-        return ModelRateLimited(MODEL_QUOTA, status_code=429)
-    if status is not None:
-        return ModelUnavailable(SYSTEM_BUSY, status_code=status)
-    return ModelUnavailable(SYSTEM_BUSY)
-
-
-REFUSAL_STOP_REASONS = frozenset({"refusal"})
+    def __init__(self, error_id: str) -> None:
+        super().__init__(SYSTEM_BUSY, error_id=error_id)

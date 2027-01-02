@@ -27,7 +27,6 @@ class ModelParamInfo(BaseModel):
 
 class ModelInfo(BaseModel):
     model: str
-    provider: str
     display_name: str
     context_window: int
     max_output_tokens: int
@@ -113,6 +112,7 @@ class SpecLimitsOut(BaseModel):
     max_knowledge_sets: int
     max_suggested_questions: int
     suggested_question_chars: int
+    completion_chars: int
 
 
 class KnowledgeBaseBrief(BaseModel):

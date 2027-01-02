@@ -22,6 +22,9 @@ from atlas_engine.contracts.tool_names import CHART_TOOL, RENDER_CHART
 from atlas_engine.runtime.tool_registry import TOOL_REGISTRY
 from moto import mock_aws
 
+from tests.fakes import TurnModel, results_of, says, tool_call_chunk
+from tests.turns import run_agent
+
 SALES = [
     {"month": f"{m}月", "region": r, "amount": 10 * m + i}
     for m in range(1, 13)
@@ -287,21 +290,28 @@ async def test_native_tool_returns_the_chart_as_artifact_only() -> None:
 
 
 async def test_native_chart_reaches_tool_completed_through_the_engine() -> None:
-    from atlas_engine.runtime.translator import tool_result_from
-
-    from tests.fakes import invoke
-
     spec = ChartTool().for_segment(ChartContext(uuid4(), uuid4(), files=None))
-    message = await invoke(
-        spec, "toolu_7", type="Pie", data=SALES[:3], angleField="amount", colorField="region"
+    drawn = {"type": "Pie", "data": SALES[:3], "angleField": "amount"}
+    model = TurnModel(
+        scripts=[
+            [tool_call_chunk(RENDER_CHART, json.dumps({**drawn, "colorField": "region"}), "c1")],
+            [tool_call_chunk(RENDER_CHART, json.dumps(drawn), "c2")],
+            [says("好")],
+        ]
     )
-    data = tool_result_from(message)
-    assert data is not None and data["status"] == "success"
-    assert data["artifact"]["chart"]["kind"] == "Pie"
-    assert "已在对话里展示饼图" in message.content and "华东" not in message.content
-    failed = await invoke(spec, "toolu_8", type="Pie", data=SALES[:3])
-    result = tool_result_from(failed)
-    assert result is not None and result["status"] == "error" and "artifact" not in result
+    agent = AgentSpec("a", "a", "p", ModelSpec("m"))
+    events = [
+        e
+        async for e in run_agent(
+            agent, model, run_id=uuid4(), input_content="画个饼图", tools=[spec]
+        )
+    ]
+    [done] = [e.data for e in events if e.type is EventType.TOOL_COMPLETED]
+    assert done["status"] == "success" and done["artifact"]["chart"]["kind"] == "Pie"
+    told_back = results_of(model.seen[-1])
+    assert "已在对话里展示饼图" in told_back["c1"] and "华东" not in told_back["c1"]
+    [failed] = [e.data for e in events if e.type is EventType.TOOL_FAILED]
+    assert failed["call_id"] == "c2" and "artifact" not in failed
 
 
 async def test_cli_call_keeps_the_chart_out_of_the_cli_result() -> None:
@@ -325,7 +335,10 @@ async def test_cli_call_keeps_the_chart_out_of_the_cli_result() -> None:
 
 
 def test_chart_is_read_only_and_cli_agents_may_tick_it() -> None:
-    assert TOOL_REGISTRY.effects()[RENDER_CHART] is ToolEffect.READ
+    assert (
+        ChartTool().for_segment(ChartContext(uuid4(), uuid4(), files=None)).effect
+        is ToolEffect.READ
+    )
     model = ModelSpec(model="m")
     cli = CliSpec(cli_type="claude-code")
     AgentSpec(
@@ -438,9 +451,9 @@ def test_workspace_reads_whole_files_through_the_path_gate() -> None:
         s3 = boto3.client("s3", region_name="us-east-1")
         s3.create_bucket(Bucket="atlas-test")
         ws = Workspace(s3, bucket="atlas-test", user_id="u", thread_id=uuid4(), workspace_dir="t")
-        ws.write("/reports/m.csv", "a,b\n1,2\n")
 
         async def go() -> None:
+            await ws.awrite("/reports/m.csv", "a,b\n1,2\n")
             assert await ws.aread_bytes("reports/m.csv", max_bytes=100) == b"a,b\n1,2\n"
             with pytest.raises(FileTooLarge):
                 await ws.aread_bytes("reports/m.csv", max_bytes=3)

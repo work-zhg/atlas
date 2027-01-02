@@ -17,7 +17,7 @@ from .base.execution.ledger import ActivityLedger
 from .base.lifecycle.runtime import OpenSandboxRuntime
 from .base.lifecycle.server import LifecycleServer
 from .base.network.egress import OpenSandboxEgress
-from .exec import ExecutionLedger
+from .exec import SeenSandboxes
 from .native import ImagePolicy, NativeSandboxKind, NativeSandboxService
 from .provisioning.model import QuotaPolicy
 from .provisioning.service import ColdStarts, SandboxProvisioning, TenantQuotaCheck
@@ -60,7 +60,7 @@ class SandboxComponent:
     provisioning: SandboxProvisioning
     native: NativeSandboxService
     pods: SessionPods
-    ledger: ExecutionLedger
+    seen: SeenSandboxes
 
     @classmethod
     def build(
@@ -150,5 +150,5 @@ class SandboxComponent:
                 settings,
                 runs=open_runs,
             ),
-            ledger=ExecutionLedger(sessions, redis),
+            seen=SeenSandboxes(client),
         )

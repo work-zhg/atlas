@@ -373,6 +373,12 @@ def _single(f: FieldDescriptor, depth: int) -> dict[str, Any]:
     return schema
 
 
+_BROKEN = (
+    grpc.ChannelConnectivity.TRANSIENT_FAILURE,
+    grpc.ChannelConnectivity.SHUTDOWN,
+)
+
+
 class Pools:
     def __init__(self) -> None:
         self._rows: dict[str, descriptor_pool.DescriptorPool] = {}
@@ -385,6 +391,15 @@ class Pools:
                 self._rows.clear()
             pool = self._rows[digest] = load_pool(data)
         return pool
+
+
+async def _connected(channel: grpc.aio.Channel) -> None:
+    state = channel.get_state(try_to_connect=True)
+    while state is not grpc.ChannelConnectivity.READY:
+        if state in _BROKEN:
+            raise UpstreamUnavailable(t("grpc.notConnected"))
+        await channel.wait_for_state_change(state)
+        state = channel.get_state(try_to_connect=True)
 
 
 async def call(
@@ -404,6 +419,7 @@ async def call(
         raise InvalidArguments(str(exc)) from exc
     md = [*metadata, *((k.lower(), v) for k, v in trace_headers().items())]
     path = f"/{mapping['method']}"
+    await _connected(channel)
     try:
         if mapping.get("stream") == "server":
             stream = channel.unary_stream(
@@ -436,14 +452,14 @@ async def call(
         )(request, metadata=md)
     except grpc.aio.AioRpcError as exc:
         if exc.code() == grpc.StatusCode.UNAVAILABLE:
-            raise UpstreamUnavailable(f"gRPC UNAVAILABLE: {exc.details()}") from exc
+            raise UpstreamUnavailable(f"gRPC UNAVAILABLE: {exc.details()}", sent=True) from exc
         if exc.code() == grpc.StatusCode.UNAUTHENTICATED and with_credential:
             raise UpstreamUnavailable(
                 f"gRPC UNAUTHENTICATED: {exc.details()}", ConnectProblem.CREDENTIAL_REJECTED
             ) from exc
         return tool_result(f"gRPC {exc.code().name}: {exc.details() or ''}".strip(), is_error=True)
     except grpc.RpcError as exc:
-        raise UpstreamUnavailable(describe_error(exc)) from exc
+        raise UpstreamUnavailable(describe_error(exc), sent=True) from exc
     data = json_format.MessageToDict(response, preserving_proto_field_name=True)
     return tool_result(json.dumps(data, ensure_ascii=False), structured=data)
 

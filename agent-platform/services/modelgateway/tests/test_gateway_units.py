@@ -5,10 +5,10 @@ import uuid
 from collections import Counter
 
 import pytest
+from atlas_base.sse import SSEEvent
 from atlas_modelgateway.gateway.capability import CapabilityGate, ParamPolicy
 from atlas_modelgateway.gateway.format.codecs import AnthropicCodec, OutContext, wrap_signature
 from atlas_modelgateway.gateway.format.convert import AnthropicToOpenAI
-from atlas_modelgateway.gateway.format.sse import SSEEvent
 from atlas_modelgateway.gateway.kernel import (
     AccountRef,
     FailureKind,

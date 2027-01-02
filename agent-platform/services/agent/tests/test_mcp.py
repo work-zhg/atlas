@@ -20,6 +20,7 @@ from atlas_agent.providers.mcp import (
     tool_id,
 )
 from atlas_agent.settings import get_settings
+from atlas_engine.contracts import Outcome, ToolEffect
 from atlas_tenancy import TenantScope
 from pydantic import SecretStr, ValidationError
 
@@ -107,13 +108,9 @@ async def test_unknown_tool_raises(env: Any) -> None:
 
 
 async def test_read_only_annotation_reaches_approval(env: Any) -> None:
-    from atlas_engine.contracts import ToolEffect
-    from atlas_engine.runtime.tool_registry import TOOL_REGISTRY
-    from atlas_engine.runtime.tools import to_langchain
-
     tools, _, sessions = await assemble([tool_id(SRV, "lookup"), tool_id(SRV, "add")])
     await sessions.aclose()
-    effects = TOOL_REGISTRY.effects([to_langchain(t) for t in tools])
+    effects = {t.name: t.effect for t in tools}
     assert effects[f"{SRV}__lookup"] is ToolEffect.READ
     assert effects[f"{SRV}__add"] is ToolEffect.EXTERNAL
 
@@ -191,8 +188,8 @@ async def test_timeout_goes_to_model_not_run(env: Any) -> None:
     finally:
         await sessions.aclose()
     assert time.monotonic() - started < 3
-    assert "超时（0.5s）" in out
-    assert "结果未知" in out
+    assert "过了 0.5 秒没有回音" in out
+    assert "可能已经做了" in out
 
 
 def test_per_server_timeout_must_be_positive() -> None:
@@ -227,8 +224,9 @@ async def test_upstream_down_at_call_time_goes_to_model(env: Any) -> None:
         result = await call(tools, f"{SRV}__add", a=1, b=2)
     finally:
         await sessions.aclose()
-    assert result.status == "error"
-    assert "暂时不可用" in text_of(result)
+    assert result.is_error
+    assert result.outcome is Outcome.FAILED
+    assert "请求没有发出去" in text_of(result)
 
 
 async def test_business_error_goes_to_model(env: Any) -> None:
@@ -237,7 +235,7 @@ async def test_business_error_goes_to_model(env: Any) -> None:
         result = await call(tools, f"{SRV}__fail", reason="库存不足")
     finally:
         await sessions.aclose()
-    assert result.status == "error"
+    assert result.is_error
     assert "库存不足" in text_of(result)
 
 

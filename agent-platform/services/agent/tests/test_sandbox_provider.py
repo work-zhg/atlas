@@ -1,16 +1,15 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
 import pytest
 from atlas_agent.redisx import make_redis
-from atlas_agent.sandbox.exec import ExecutionLedger, PollingPolicy, ShellSandbox, StallDetector
+from atlas_agent.sandbox.exec import PollingPolicy, ShellSandbox, StallDetector
 from atlas_agent.sandbox.native import WorkspaceRef
 from atlas_agent.settings import get_settings
-from atlas_base import uuid7
 from atlas_engine.contracts import SandboxUnavailable
 from atlas_engine.contracts.spec import SandboxSpec
 
@@ -51,11 +50,22 @@ def _sandbox(
     return ShellSandbox(
         native=c.native,
         exec=c.exec,
-        ledger=c.ledger,
+        seen=c.seen,
         ws=ws,
-        run_id=ws.root_thread_uuid,
         **kw,
     )
+
+
+class Mark:
+    def __init__(self) -> None:
+        self.said: list[dict[str, Any]] = []
+
+    async def __call__(self, mark: Mapping[str, Any]) -> None:
+        self.said.append(dict(mark))
+
+    @property
+    def last(self) -> dict[str, Any]:
+        return self.said[-1]
 
 
 async def _until(cond: Any, timeout: float = 5.0) -> None:
@@ -119,33 +129,53 @@ async def test_output_keeps_head_and_tail(
     assert "省略中间" in r.output
 
 
-async def test_replayed_tool_call_is_not_run_again(
+async def test_the_command_is_noted_before_and_after_it_is_submitted(
     fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef
 ) -> None:
     sbx = _sandbox(fake, redis, ws)
-    cmd = "echo x >> marker; echo done; exit 4"
-    first = await sbx.aexecute(cmd, exec_id="call-1")
-    again = await sbx.aexecute(cmd, exec_id="call-1")
+    mark = Mark()
+    out = await sbx.aexecute("echo done; exit 4", begin=mark)
+    assert (out.output, out.exit_code) == ("done\n", 4)
+    before, after = mark.said
+    (cmd,) = fake.created[0].commands
+    assert set(before) == {"sandbox"}
+    assert after == {**before, "cmd": cmd}
+
+
+async def test_a_finished_command_is_read_again_not_run_again(
+    fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef
+) -> None:
+    mark = Mark()
+    first = await _sandbox(fake, redis, ws).aexecute(
+        "echo x >> marker; echo done; exit 4", begin=mark
+    )
+    again = await _sandbox(fake, redis, ws).aattach(mark.last)
     assert (again.output, again.exit_code) == (first.output, first.exit_code) == ("done\n", 4)
-    marker = workspace_dir(fake, ws) / "marker"
-    assert marker.read_text() == "x\n"
-    other = await sbx.aexecute(cmd, exec_id="call-2")
-    assert other.exit_code == 4
-    assert marker.read_text() == "x\nx\n"
+    assert (workspace_dir(fake, ws) / "marker").read_text() == "x\n"
 
 
-async def test_replay_while_running_attaches_to_the_same_command(
+async def test_attaching_while_running_follows_the_same_command(
     fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef
 ) -> None:
-    sbx = _sandbox(fake, redis, ws)
-    cmd = "echo x >> marker; sleep 0.4; echo done"
+    sbx, mark = _sandbox(fake, redis, ws), Mark()
     marker = workspace_dir(fake, ws) / "marker"
-    first = asyncio.create_task(sbx.aexecute(cmd, exec_id="call-1"))
-    await _until(marker.exists)
-    second = await _sandbox(fake, redis, ws).aexecute(cmd, exec_id="call-1")
+    first = asyncio.create_task(sbx.aexecute("echo x >> marker; sleep 0.4; echo done", begin=mark))
+    await _until(lambda: marker.exists() and "cmd" in mark.last)
+    second = await _sandbox(fake, redis, ws).aattach(mark.last)
     assert second.output == "done\n"
     assert (await first).output == "done\n"
     assert marker.read_text() == "x\n"
+
+
+async def test_attaching_after_the_sandbox_was_replaced_says_it_is_lost(
+    fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef
+) -> None:
+    sbx, mark = _sandbox(fake, redis, ws), Mark()
+    await sbx.aexecute("true", begin=mark)
+    fake.vanish(fake.created[0].id)
+    with pytest.raises(SandboxUnavailable, match="沙箱重启") as caught:
+        await _sandbox(fake, redis, ws).aattach(mark.last)
+    assert caught.value.kind == "lost"
 
 
 async def test_reconnect_continues_from_the_same_cursor(
@@ -202,7 +232,7 @@ async def test_disconnect_before_init_reports_unknown_result(
     await sbx.aexecute("true")
     fake.drop_init = True
     with pytest.raises(SandboxUnavailable, match="结果未知") as caught:
-        await sbx.aexecute("echo x >> marker", exec_id="c")
+        await sbx.aexecute("echo x >> marker", begin=Mark())
     assert caught.value.kind == "result_unknown"
     marker = workspace_dir(fake, ws) / "marker"
     await _until(marker.exists)
@@ -273,102 +303,73 @@ async def test_unreliable_cpu_never_kills(
     assert (r.output, r.exit_code) == ("done\n", 0)
 
 
-class _Cancel:
-    def __init__(self, cancelled: bool = False, *, broken: bool = False) -> None:
-        self.cancelled = cancelled
-        self.broken = broken
-
-    async def is_cancelled(self) -> bool:
-        if self.broken:
-            raise ConnectionError("Redis 不可用")
-        return self.cancelled
-
-
-async def test_user_cancel_interrupts_the_command(
+async def test_stop_interrupts_the_command_and_keeps_what_it_printed(
     fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef
 ) -> None:
-    sbx = _sandbox(fake, redis, ws, cancel=_Cancel(True))
-    task = asyncio.create_task(sbx.aexecute("sleep 30", exec_id="c"))
-    await _until(lambda: fake.created and fake.created[0].commands)
+    sbx, stop = _sandbox(fake, redis, ws), asyncio.Event()
+    marker = workspace_dir(fake, ws) / "marker"
+    task = asyncio.create_task(
+        sbx.aexecute("echo start; echo x >> marker; sleep 30", begin=Mark(), stop=stop)
+    )
+    await _until(marker.exists)
+    await asyncio.sleep(0.1)
     (cmd,) = fake.created[0].commands.values()
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
-    await _until(lambda: cmd.proc.poll() is not None)
-    again = await sbx.aexecute("sleep 30", exec_id="c")
-    assert again.exit_code != 0 and len(fake.created[0].commands) == 1
+    stop.set()
+    out = await asyncio.wait_for(task, 5)
+    assert out.stopped and out.output.startswith("start\n") and out.exit_code != 0
+    assert cmd.proc.poll() is not None
 
 
-@pytest.mark.parametrize("cancel", [_Cancel(False), _Cancel(broken=True)], ids=["handoff", "redis"])
-async def test_cancel_without_the_cancel_flag_leaves_the_command_running(
-    fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef, cancel: _Cancel
+async def test_a_noted_command_keeps_running_when_this_process_lets_go(
+    fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef
 ) -> None:
-    cmd_line = "echo x >> marker; sleep 0.5; echo done"
-    sbx = _sandbox(fake, redis, ws, cancel=cancel)
-    task = asyncio.create_task(sbx.aexecute(cmd_line, exec_id="c"))
-    await _until(lambda: fake.created and fake.created[0].commands)
+    sbx, mark = _sandbox(fake, redis, ws), Mark()
+    task = asyncio.create_task(sbx.aexecute("echo x >> marker; sleep 0.5; echo done", begin=mark))
+    await _until(lambda: mark.said and "cmd" in mark.last)
     (cmd,) = fake.created[0].commands.values()
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
     await asyncio.sleep(0.1)
     assert cmd.proc.poll() is None, "命令被中断了"
-    r = await _sandbox(fake, redis, ws).aexecute(cmd_line, exec_id="c")
+    r = await _sandbox(fake, redis, ws).aattach(mark.last)
     assert (r.output, r.exit_code) == ("done\n", 0)
     assert (workspace_dir(fake, ws) / "marker").read_text() == "x\n"
 
 
-async def test_cancel_while_recording_the_id_still_lets_the_successor_attach(
-    fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef, monkeypatch: pytest.MonkeyPatch
+async def test_a_command_nobody_noted_is_interrupted_when_let_go(
+    fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef
 ) -> None:
-    put = ExecutionLedger.put
-    recording = asyncio.Event()
-
-    async def slow_put(self: ExecutionLedger, *a: Any) -> None:
-        recording.set()
-        await asyncio.sleep(0.3)
-        await put(self, *a)
-
-    monkeypatch.setattr(ExecutionLedger, "put", slow_put)
-    cmd_line = "sleep 0.6; echo done"
-    sbx = _sandbox(fake, redis, ws, cancel=_Cancel(False))
-    task = asyncio.create_task(sbx.aexecute(cmd_line, exec_id="c"))
-    await recording.wait()
+    task = asyncio.create_task(_sandbox(fake, redis, ws).aexecute("sleep 30"))
+    await _until(lambda: fake.created and fake.created[0].commands)
+    (cmd,) = fake.created[0].commands.values()
+    await asyncio.sleep(0.1)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    await asyncio.sleep(0.5)
-    r = await _sandbox(fake, redis, ws).aexecute(cmd_line, exec_id="c")
-    assert (r.output, r.exit_code) == ("done\n", 0)
-    assert len(fake.created[0].commands) == 1
+    await _until(lambda: cmd.proc.poll() is not None)
 
 
-@pytest.mark.parametrize("user", [True, False], ids=["user", "handoff"])
-async def test_cancel_during_submit_records_the_command_once_it_has_an_id(
-    fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef, user: bool
+async def test_letting_go_during_submit_still_notes_the_command(
+    fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef
 ) -> None:
-    fake.submit_delay_s = 0.3
-    sbx = _sandbox(fake, redis, ws, cancel=_Cancel(user))
+    sbx, mark = _sandbox(fake, redis, ws), Mark()
     await sbx.aexecute("true")
-    task = asyncio.create_task(sbx.aexecute("sleep 0.8; echo done", exec_id="c"))
+    fake.submit_delay_s = 0.3
+    task = asyncio.create_task(sbx.aexecute("sleep 0.5; echo done", begin=mark))
     await _until(lambda: len(fake.created[0].commands) == 2)
-    cmd = list(fake.created[0].commands.values())[-1]
+    assert "cmd" not in mark.last
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    ledger = sbx._ledger
-    await _until(lambda: cmd.proc.poll() is not None if user else True)
-    deadline = asyncio.get_running_loop().time() + 5
-    while (got := await ledger.get(ws.root_thread_uuid, "c")) is None or got.cmd_id is None:
-        assert asyncio.get_running_loop().time() < deadline, "拿到 id 后没有补记账本"
-        await asyncio.sleep(0.05)
+    assert mark.last["cmd"] == list(fake.created[0].commands)[-1]
     fake.submit_delay_s = 0.0
-    r = await _sandbox(fake, redis, ws).aexecute("sleep 0.8; echo done", exec_id="c")
+    r = await _sandbox(fake, redis, ws).aattach(mark.last)
+    assert (r.output, r.exit_code) == ("done\n", 0)
     assert len(fake.created[0].commands) == 2
-    assert (r.exit_code == 0) is not user
 
 
-async def test_submission_left_pending_is_reported_unknown_not_rerun(
+async def test_submission_without_an_id_is_reported_unknown_not_rerun(
     fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef
 ) -> None:
     sbx = _sandbox(fake, redis, ws)
@@ -376,24 +377,23 @@ async def test_submission_left_pending_is_reported_unknown_not_rerun(
     (box,) = fake.created
     ref = await sbx._native.current(ws)
     assert ref is not None
-    await sbx._ledger.intend(ws.root_thread_uuid, "c", ref.sandbox_uuid)
     with pytest.raises(SandboxUnavailable, match="结果未知") as caught:
-        await sbx.aexecute("echo x >> marker", exec_id="c")
+        await sbx.aattach({"sandbox": str(ref.sandbox_uuid)})
     assert caught.value.kind == "result_unknown"
     assert len(box.commands) == 1
 
 
-async def test_rejected_submission_is_dropped_from_the_ledger(
+async def test_rejected_submission_can_be_tried_again(
     fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef
 ) -> None:
     sbx = _sandbox(fake, redis, ws)
     await sbx.aexecute("true")
     fake.reject_commands = True
-    with pytest.raises(SandboxUnavailable, match="拒绝"):
-        await sbx.aexecute("echo ok", exec_id="c")
-    assert await sbx._ledger.get(ws.root_thread_uuid, "c") is None
+    with pytest.raises(SandboxUnavailable, match="拒绝") as caught:
+        await sbx.aexecute("echo ok", begin=Mark())
+    assert caught.value.kind == "unavailable"
     fake.reject_commands = False
-    assert (await sbx.aexecute("echo ok", exec_id="c")).output == "ok\n"
+    assert (await sbx.aexecute("echo ok", begin=Mark())).output == "ok\n"
 
 
 async def test_starting_the_sandbox_is_announced_once(
@@ -422,57 +422,3 @@ async def test_assembly_refuses_bash_when_sandbox_disabled() -> None:
     from atlas_agent.executor.tool_surface import SandboxNotEnabled
 
     assert issubclass(SandboxNotEnabled, CapabilityUnavailable)
-
-
-def test_execute_tool_gets_runtime_injected() -> None:
-    from atlas_engine.kernel.middleware.sandbox import SandboxMiddleware
-
-    box = ShellSandbox(
-        native=None,  # type: ignore[arg-type]
-        exec=None,  # type: ignore[arg-type]
-        ledger=None,  # type: ignore[arg-type]
-        ws=WorkspaceRef(uuid7(), uuid7()),
-        run_id=uuid7(),
-        spec=SandboxSpec(),
-    )
-    tool = SandboxMiddleware(sandbox=box).tools[0]
-    assert "runtime" in tool._injected_args_keys
-    assert set(tool.tool_call_schema.model_json_schema()["properties"]) == {"command", "timeout"}
-
-
-async def test_sandbox_errors_and_rebuilds_are_marked_in_the_tool_artifact() -> None:
-    from types import SimpleNamespace
-
-    from atlas_engine.contracts import ExecuteResponse
-    from atlas_engine.kernel.middleware.sandbox import SandboxMiddleware
-
-    class _Box:
-        id = "probe"
-
-        def __init__(self) -> None:
-            self.outcomes: list[Any] = [
-                SandboxUnavailable("命令执行期间沙箱重启", kind="lost"),
-                SandboxUnavailable("沙箱启动失败：配额"),
-                ExecuteResponse(output="[沙箱环境已重建…]\nok\n", exit_code=0, rebuilt=True),
-                ExecuteResponse(output="ok\n", exit_code=0),
-            ]
-
-        def execute(self, command: str, **kw: Any) -> Any:
-            raise NotImplementedError
-
-        async def aexecute(self, command: str, **kw: Any) -> Any:
-            outcome = self.outcomes.pop(0)
-            if isinstance(outcome, Exception):
-                raise outcome
-            return outcome
-
-    run = SandboxMiddleware(sandbox=_Box()).tools[0].coroutine
-    assert run is not None
-    rt = SimpleNamespace(tool_call_id="c1")
-    lost, down, rebuilt, plain = [await run(command="x", runtime=rt) for _ in range(4)]
-    assert lost.status == "error" and lost.artifact == {"sandbox_error": "lost"}
-    assert str(lost.content).startswith("Error: Sandbox unavailable. 命令执行期间沙箱重启")
-    assert down.artifact == {"sandbox_error": "unavailable"}
-    assert rebuilt.status == "success"
-    assert rebuilt.artifact == {"exit_code": 0, "sandbox_rebuilt": True}
-    assert plain.artifact == {"exit_code": 0}

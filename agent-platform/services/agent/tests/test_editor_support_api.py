@@ -12,6 +12,7 @@ from atlas_agent.auth import authz
 from atlas_agent.ops.setup import GeneralAgentTemplate
 from atlas_agent.providers.knowledge import KnowledgeService, TurnKnowledge
 from atlas_agent.schemas.agent import (
+    COMPLETION_CHARS,
     MAX_SUGGESTED_QUESTIONS,
     SUGGESTED_QUESTION_CHARS,
     AgentSpecIn,
@@ -48,6 +49,7 @@ async def test_limits_follow_the_system_parameter(client: httpx.AsyncClient) -> 
         "max_knowledge_sets": 10,
         "max_suggested_questions": MAX_SUGGESTED_QUESTIONS,
         "suggested_question_chars": SUGGESTED_QUESTION_CHARS,
+        "completion_chars": COMPLETION_CHARS,
     }
 
 
@@ -102,6 +104,7 @@ async def test_every_purpose_tells_the_page_its_key_and_what_happens_without_it(
         ("title", "Service", "session-title"),
         ("memory_backfill", "Service", "memory-backfill"),
         ("approval_judge", "Service", "approval-judge"),
+        ("completion_check", "Service", "completion-check"),
         ("capability_select", "Service", "capability-select"),
     ]
     assert all(v.without and not v.ready for v in views)

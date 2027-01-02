@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import contextlib
 import logging
-from collections.abc import AsyncIterator, Mapping, Sequence
-from dataclasses import dataclass, replace
-from uuid import UUID, uuid4
+from collections.abc import AsyncIterator, Sequence
+from dataclasses import dataclass
+from typing import Any
+from uuid import UUID, uuid5
 
 from atlas_base import localize
+from atlas_engine.contracts import EngineError
 from atlas_engine.contracts.spec import AgentSpec, SubAgentSpec
 from atlas_redislock import LockError
 from atlas_tenancy import TenantScope
@@ -17,6 +19,7 @@ from ..db.models import Run, Thread
 from ..domain.run_executor import DispatchRun
 from ..errors import ThreadLocked
 from ..i18n import t
+from ..repositories.ledger import LedgerRepository
 from ..repositories.run import RunRepository
 from ..repositories.thread import ThreadRepository
 from ..settings import Settings
@@ -27,7 +30,6 @@ from .thread_serial import ThreadSerial
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    "BatchClaims",
     "ChildRun",
     "SubAgentAdmission",
     "SubAgentRejected",
@@ -41,22 +43,8 @@ _TERMINAL = {"succeeded", "failed", "cancelled", "interrupted"}
 _ADMISSION_WAIT_S = 10.0
 
 
-class SubAgentRejected(RuntimeError):
-    pass
-
-
-class BatchClaims:
-    def __init__(self) -> None:
-        self._inflight: set[str] = set()
-
-    def claim(self, name: str) -> bool:
-        if name in self._inflight:
-            return False
-        self._inflight.add(name)
-        return True
-
-    def release(self, name: str) -> None:
-        self._inflight.discard(name)
+class SubAgentRejected(EngineError):
+    kind = "subagent_rejected"
 
 
 class SubAgentAdmission:
@@ -212,7 +200,6 @@ class SubAgentService:
         self._parent_run_id = parent_run_id
         self._spec = parent_spec
         self._agent_version_id = agent_version_id
-        self._claims = BatchClaims()
         self._admission = SubAgentAdmission(sessionmaker, settings, relay)
         self._threads = SubAgentThreads(sessionmaker, parent_thread, SkillSeeder(settings))
 
@@ -221,44 +208,41 @@ class SubAgentService:
         name: str,
         task: str,
         *,
+        call_id: str,
         fresh: bool = False,
         approval_mode: str | None = None,
     ) -> str:
         sub = self._spec.subagent(name)
         if sub is None:
-            known = ", ".join(s.name for s in self._spec.subagents) or "（无）"
-            msg = f"SubAgent {name!r} 不存在。可用的是：{known}"
-            raise SubAgentRejected(msg)
-
-        claimed = sub.session_mode == "persistent" and self._claims.claim(name)
-        if not claimed:
-            sub = replace(sub, session_mode="ephemeral")
-        try:
-            async with self._sessionmaker() as session:
-                child = await ChildRun.of(
-                    session,
-                    self._parent_run_id,
-                    agent_version_id=self._agent_version_id,
-                    approval_mode=approval_mode,
-                )
-            await self._admission.check(child.root_run_id)
-            return str(await self._start(sub, task, fresh=fresh, child=child))
-        finally:
-            if claimed:
-                self._claims.release(name)
+            others = ", ".join(s.name for s in self._spec.subagents) or "（无）"
+            raise SubAgentRejected(f"SubAgent {name!r} 不存在。可用的是：{others}")
+        run_id = uuid5(self._parent_run_id, call_id)
+        async with self._sessionmaker() as session:
+            known = await RunRepository(session).get(run_id)
+            if known is not None:
+                logger.info("单子 %s 派的 SubAgent 已经在了，接着等它：%s", call_id, run_id)
+                if known.status == "queued":
+                    await self._dispatch(run_id)
+                return str(run_id)
+            child = await ChildRun.of(
+                session,
+                self._parent_run_id,
+                agent_version_id=self._agent_version_id,
+                approval_mode=approval_mode,
+            )
+        await self._start(run_id, sub, task, fresh=fresh, child=child)
+        return str(run_id)
 
     async def _start(
-        self, sub: SubAgentSpec, description: str, *, fresh: bool, child: ChildRun
-    ) -> UUID:
-        run_id = uuid4()
+        self, run_id: UUID, sub: SubAgentSpec, description: str, *, fresh: bool, child: ChildRun
+    ) -> None:
         async with self._admission.admit(child.root_run_id):
             thread_id = await self._threads.resolve(sub, fresh=fresh)
             try:
                 await self._create_run(description, run_id=run_id, thread_id=thread_id, child=child)
-            except ThreadLocked:
-                spare = replace(sub, session_mode="ephemeral")
-                thread_id = await self._threads.resolve(spare, fresh=True)
-                await self._create_run(description, run_id=run_id, thread_id=thread_id, child=child)
+            except ThreadLocked as exc:
+                msg = f"{sub.name} 的会话里还有一件事没做完，等它做完再派。"
+                raise SubAgentRejected(msg) from exc
 
         await self._dispatch(run_id)
         logger.info(
@@ -269,7 +253,6 @@ class SubAgentService:
             child.parent_run_id,
             child.depth,
         )
-        return run_id
 
     async def _create_run(
         self,
@@ -298,11 +281,8 @@ class SubAgentService:
                     locale=child.locale,
                     timezone=child.timezone,
                 )
-                await ThreadRepository(session).add_message(
-                    thread_id=thread_id,
-                    role="user",
-                    content=[{"type": "text", "text": description}],
-                    run_id=run_id,
+                await LedgerRepository(session).say(
+                    thread_id, [{"type": "text", "text": description}], run_id=run_id
                 )
                 await session.commit()
             except BaseException:
@@ -315,44 +295,43 @@ _PARTIAL_LIMIT = 4_000
 
 class SubAgentResult:
     @classmethod
-    async def of(cls, session: AsyncSession, tokens: Sequence[str]) -> dict[str, str]:
+    async def of(
+        cls, session: AsyncSession, tokens: Sequence[str], *, stopping: bool = False
+    ) -> dict[str, dict[str, Any]]:
         if not tokens:
             return {}
         ids: dict[str, UUID] = {}
-        out: dict[str, str] = {}
+        out: dict[str, dict[str, Any]] = {}
         for token in tokens:
             try:
                 ids[token] = UUID(token)
             except ValueError:
                 logger.warning("waiting_on 里的 sub_run_id 非法：%r", token)
-                out[token] = "SubAgent 的子 run 记录无法解析，本轮拿不到它的结论。"
-        runs = RunRepository(session)
-        found = await runs.get_many(ids.values())
-        threads = await ThreadRepository(session).by_ids(r.thread_uuid for r in found.values())
-        outputs = await runs.run_outputs(
-            r.run_uuid for r in found.values() if r.status in _TERMINAL
-        )
-        for token, run_id in ids.items():
-            run = found.get(run_id)
-            out[token] = (
-                "SubAgent 的 run 记录丢失，没有拿到结论。"
-                if run is None
-                else cls._conclusion(run, threads.get(run.thread_uuid), outputs)
+                out[token] = _lost("SubAgent 的子 run 记录无法解析，拿不到它的结论。")
+        found = await RunRepository(session).get_many(ids.values())
+        ready = [run for run in found.values() if stopping or run.status in _TERMINAL]
+        threads = await ThreadRepository(session).by_ids(run.thread_uuid for run in ready)
+        answers = await LedgerRepository(session).answers(run.run_uuid for run in ready)
+        reports = {
+            run.run_uuid: cls._report(
+                run, threads.get(run.thread_uuid), *answers.get(run.run_uuid, ("", 0))
             )
+            for run in ready
+        }
+        for token, run_id in ids.items():
+            if run_id not in found:
+                out[token] = _lost("SubAgent 的 run 记录丢失，没有拿到结论。")
+            elif run_id in reports:
+                out[token] = reports[run_id]
         return out
 
     @classmethod
-    def _conclusion(
-        cls, run: Run, thread: Thread | None, outputs: Mapping[UUID, tuple[str, int]]
-    ) -> str:
+    def _report(cls, run: Run, thread: Thread | None, text: str, tool_calls: int) -> dict[str, Any]:
         name = (thread.subagent_name if thread is not None else None) or "SubAgent"
-        if run.status not in _TERMINAL:
-            return f"{name} 尚未结束（状态 {run.status}），本轮拿不到它的结论。"
-        text, tool_calls = outputs.get(run.run_uuid, ("", 0))
         started, finished = run.started_at, run.finished_at
-        return cls.text(
+        said = cls.text(
             name,
-            status=run.status,
+            status=run.status if run.status in _TERMINAL else "cancelled",
             error=run.error_message,
             text=text,
             tool_calls=tool_calls,
@@ -360,6 +339,7 @@ class SubAgentResult:
             duration_s=(finished - started).total_seconds() if started and finished else None,
             persistent=thread is None or thread.status != "ephemeral",
         )
+        return {"text": said, "failed": run.status != "succeeded"}
 
     @staticmethod
     def text(
@@ -401,3 +381,7 @@ class SubAgentResult:
         if duration_s is not None:
             attrs.append(f'duration_s="{round(duration_s)}"')
         return f"{body}\n\n<subagent {' '.join(attrs)}/>"
+
+
+def _lost(text: str) -> dict[str, Any]:
+    return {"text": text, "failed": True}

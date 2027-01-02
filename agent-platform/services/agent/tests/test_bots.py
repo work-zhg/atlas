@@ -15,7 +15,15 @@ from atlas_agent.bots import BotConversationsJob, BotInboxCleanupJob, MessageCli
 from atlas_agent.bots import conversation as conversation_module
 from atlas_agent.bots.conversation import BotConversations
 from atlas_agent.bots.questions import parse_answer, question_text
-from atlas_agent.db.models import AgentBot, BotConversation, BotInbox, Run, Thread
+from atlas_agent.db.models import (
+    Agent,
+    AgentBot,
+    BotConversation,
+    BotInbox,
+    PendingInput,
+    Run,
+    Thread,
+)
 from atlas_agent.db.session import get_sessionmaker
 from atlas_agent.executor.compose import build_executor
 from atlas_agent.redisx import get_redis_component
@@ -26,12 +34,10 @@ from atlas_engine.contracts.tool_names import ASK_USER_QUESTION
 from atlas_jobs import NoParams
 from atlas_tenancy import TenantScope
 from httpx import ASGITransport
-from langchain_core.messages import AIMessageChunk
-from langchain_core.outputs import ChatGenerationChunk
 from sqlalchemy import update
 
 from tests.fake_uc import AS_USER, TEST_TENANT, TEST_USER, FakeUC
-from tests.fakes import TurnModel, tool_call_chunk
+from tests.fakes import Chunk, TurnModel, says, told, tool_call_chunk
 
 CHAT = str(uuid4())
 QUESTIONS = [
@@ -142,6 +148,11 @@ class World:
         assert r.status_code == 200, r.text
         return self
 
+    async def act_as_itself(self) -> None:
+        async with get_sessionmaker()() as session:
+            await session.execute(update(Agent).values(auth_subject="agent"))
+            await session.commit()
+
     async def another(self) -> str:
         spec = {"system_prompt": "p", "model": {"model": "claude-opus-5"}}
         r = await self.http.post(
@@ -227,8 +238,8 @@ async def make(fake: FakeMessage) -> AsyncIterator[Callable[..., World]]:
         await w.http.aclose()
 
 
-def _says(*texts: str) -> list[list[AIMessageChunk]]:
-    return [[AIMessageChunk(content=t)] for t in texts]
+def _says(*texts: str) -> list[list[Chunk]]:
+    return [[says(t)] for t in texts]
 
 
 async def test_owner_selects_changes_and_removes(make: Callable[..., World]) -> None:
@@ -346,7 +357,7 @@ async def test_lines_said_in_a_row_become_one_turn(make: Callable[..., World]) -
     await w.hear("明天一天")
     await w.told("收到。")
     assert _count(Run) == 1
-    assert any("帮我请假\\n明天一天" in str(m.content) for call in w.model.seen for m in call)
+    assert any("帮我请假\\n明天一天" in told(request) for request in w.model.seen)
 
 
 async def test_waits_a_moment_for_more(
@@ -404,7 +415,7 @@ async def test_group_needs_an_agent_acting_as_itself(make: Callable[..., World])
 
 async def test_failure_is_told_with_a_link(make: Callable[..., World]) -> None:
     class Broken(TurnModel):
-        async def _astream(self, *_: Any, **__: Any) -> AsyncIterator[Any]:
+        async def speak(self, request: Any) -> AsyncIterator[Any]:
             raise RuntimeError("内部细节")
             yield
 
@@ -431,10 +442,10 @@ async def test_answer_is_written_into_a_card(make: Callable[..., World]) -> None
     gate = asyncio.Event()
 
     class Slow(TurnModel):
-        async def _astream(self, *_: Any, **__: Any) -> AsyncIterator[Any]:
-            yield ChatGenerationChunk(message=AIMessageChunk(content="三天"))
+        async def speak(self, request: Any) -> AsyncIterator[Any]:
+            yield says("三天")
             await gate.wait()
-            yield ChatGenerationChunk(message=AIMessageChunk(content="内到账。"))
+            yield says("内到账。")
 
     w = await make().setup()
     w.message.streams = True
@@ -455,11 +466,11 @@ async def test_news_moves_it_on_without_waiting_for_the_next_look(
     gate = asyncio.Event()
 
     class Slow(TurnModel):
-        async def _astream(self, *_: Any, **__: Any) -> AsyncIterator[Any]:
+        async def speak(self, request: Any) -> AsyncIterator[Any]:
             await gate.wait()
-            yield ChatGenerationChunk(message=AIMessageChunk(content="三天"))
+            yield says("三天")
             await asyncio.sleep(0.6)
-            yield ChatGenerationChunk(message=AIMessageChunk(content="内到账。"))
+            yield says("内到账。")
 
     w = await make().setup()
     w.message.streams = True
@@ -480,9 +491,9 @@ async def test_the_end_is_told_at_once_without_a_card(make: Callable[..., World]
     gate = asyncio.Event()
 
     class Slow(TurnModel):
-        async def _astream(self, *_: Any, **__: Any) -> AsyncIterator[Any]:
+        async def speak(self, request: Any) -> AsyncIterator[Any]:
             await gate.wait()
-            yield ChatGenerationChunk(message=AIMessageChunk(content="三天内到账。"))
+            yield says("三天内到账。")
 
     w = await make().setup()
     w.model = Slow(scripts=[])
@@ -497,11 +508,11 @@ async def test_the_end_is_told_at_once_without_a_card(make: Callable[..., World]
 
 async def test_stopping_keeps_what_was_written(make: Callable[..., World]) -> None:
     class Endless(TurnModel):
-        async def _astream(self, *_: Any, **__: Any) -> AsyncIterator[Any]:
-            yield ChatGenerationChunk(message=AIMessageChunk(content="写到一半"))
+        async def speak(self, request: Any) -> AsyncIterator[Any]:
+            yield says("写到一半")
             while True:
                 await asyncio.sleep(0.05)
-                yield ChatGenerationChunk(message=AIMessageChunk(content="。"))
+                yield says("。")
 
     w = await make().setup()
     w.message.streams = True
@@ -527,6 +538,97 @@ async def test_each_question_ends_the_card_before_it(make: Callable[..., World])
     assert "（1/2）做哪类？" in next(iter(w.message.closed.values()))
 
 
+class Held(TurnModel):
+    def __init__(self, *texts: str) -> None:
+        super().__init__(scripts=_says(*texts))
+        self.go_on = asyncio.Event()
+
+    async def speak(self, request: Any) -> AsyncIterator[Any]:
+        async for chunk in super().speak(request):
+            await self.go_on.wait()
+            yield chunk
+
+
+async def _held(w: World, *texts: str) -> Held:
+    w.model = model = Held(*texts)
+    return model
+
+
+async def test_same_person_talking_on_is_heard_in_the_same_run(make: Callable[..., World]) -> None:
+    w = await make().setup()
+    model = await _held(w, "发给张三。", "改发李四。")
+    await w.hear("把周报发给张三")
+    await w.until(lambda: bool(model.seen))
+    await w.hear("不对")
+    await w.hear("发给李四")
+    await w.until(lambda: _count(PendingInput) == 1)
+    assert {r["text"] for r in mock_pg.rows(BotInbox)} == {""}
+    model.go_on.set()
+    await w.told("改发李四")
+    assert "不对\\n发给李四" in told(model.seen[1])
+    assert (_count(Run), _count(PendingInput)) == (1, 0)
+
+
+async def test_others_in_the_group_wait_for_their_turn(
+    make: Callable[..., World], fake_user_center: FakeUC
+) -> None:
+    w = await make().setup()
+    other = fake_user_center.add("other", ["chat:use"])
+    fake_user_center.share("AtlasAgent", w.agent, other, "READ")
+    await w.act_as_itself()
+    model = await _held(w, "在查。", "补上了。", "轮到你了。")
+    await w.hear("进度如何", chat_kind="group")
+    await w.until(lambda: bool(model.seen))
+    await w.hear("顺便查下我的", uid=other, chat_kind="group")
+    await w.hear("只看本周", chat_kind="group")
+    await w.until(lambda: _count(PendingInput) == 1)
+    model.go_on.set()
+    await w.told("轮到你了")
+    assert "只看本周" in told(model.seen[1]) and "顺便查下我的" not in told(model.seen[1])
+    assert "顺便查下我的" in told(model.seen[2])
+    assert _count(Run) == 2
+
+
+async def test_unheard_words_are_handed_back_on_stop(make: Callable[..., World]) -> None:
+    w = await make().setup()
+    model = await _held(w, "不该看到")
+    await w.hear("把周报发给张三")
+    await w.until(lambda: bool(model.seen))
+    await w.hear("不对，发给李四")
+    await w.hear("停止")
+    await w.told("已停止")
+    [text] = [t for t in w.message.texts if "已停止" in t]
+    assert "不对，发给李四" in text
+    await w.tick()
+    assert (_count(Run), _count(PendingInput)) == (1, 0)
+
+
+async def test_new_chat_waits_for_the_running_one(make: Callable[..., World]) -> None:
+    w = await make().setup()
+    model = await _held(w, "第一件做完。", "第二件做完。")
+    await w.hear("第一件事")
+    await w.until(lambda: bool(model.seen))
+    await w.hear("新对话")
+    await w.hear("第二件事")
+    await w.tick()
+    assert _count(PendingInput) == 0
+    model.go_on.set()
+    await w.told("第二件做完")
+    assert (_count(Thread), _count(Run)) == (2, 2)
+
+
+async def test_pictures_sent_while_running_are_told_apart(make: Callable[..., World]) -> None:
+    w = await make().setup()
+    model = await _held(w, "好。")
+    await w.hear("看看这个")
+    await w.until(lambda: bool(model.seen))
+    await w.hear("", skipped=["picture"])
+    await w.told("暂时只能看文字")
+    assert _count(PendingInput) == 0
+    model.go_on.set()
+    await w.told("好。")
+
+
 def _asks() -> list[Any]:
     call = tool_call_chunk(ASK_USER_QUESTION, json.dumps({"questions": QUESTIONS}), "c1")
     return [[call], *_says("需求摘要")]
@@ -540,7 +642,7 @@ async def test_questions_are_asked_one_by_one(make: Callable[..., World]) -> Non
     await w.told("（2/2）给谁用？")
     await w.hear("1、3")
     await w.told("需求摘要")
-    seen = "\n".join(str(m.content) for call in w.model.seen for m in call)
+    seen = "\n".join(told(request) for request in w.model.seen)
     assert "→ 工单" in seen
     assert "→ 员工、供应商" in seen
     assert _count(Run) == 1

@@ -170,7 +170,7 @@ async def test_thread_delete_removes_dependent_rows() -> None:
                     )
                 )
             for one in (tid, child, grandchild):
-                s.add(ThreadContext(thread_uuid=one, compact_count=0, failure_count=0))
+                s.add(ThreadContext(thread_uuid=one, compact_count=0))
             s.add(CliSession(thread_uuid=grandchild, agent_session_id="s-1"))
             await s.commit()
 

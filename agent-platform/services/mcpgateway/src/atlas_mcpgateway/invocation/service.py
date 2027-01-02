@@ -259,6 +259,7 @@ class ToolInvocation:
             raise Rejection(
                 Reason.UPSTREAM_UNAVAILABLE,
                 t("call.unavailable", service=svc.name),
+                forwarded=exc.sent,
                 tool=name,
             ) from exc
         await self._health.succeeded(svc)

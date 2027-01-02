@@ -1,19 +1,19 @@
 from __future__ import annotations
 
+import hashlib
 import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import NotRequired, Protocol, runtime_checkable
-
-from typing_extensions import TypedDict
+from typing import NotRequired, Protocol, TypedDict, runtime_checkable
 
 __all__ = [
     "EDIT_MAX_BYTES",
+    "NO_FILE",
     "SEARCH_MAX_KEYS",
     "DeleteResult",
-    "EditResult",
     "FileData",
     "FilesystemProtocol",
+    "LoadResult",
     "ReadResult",
     "SearchResult",
     "WriteResult",
@@ -21,9 +21,12 @@ __all__ = [
     "file_data_to_string",
     "normalize_read_bounds",
     "slice_read_response",
+    "version_of",
 ]
 
 logger = logging.getLogger(__name__)
+
+NO_FILE = ""
 
 
 class FileData(TypedDict):
@@ -51,6 +54,8 @@ class ReadResult:
     next_offset: int | None = None
 
     no_lines_requested: bool = False
+
+    version: str = ""
 
     def __post_init__(self) -> None:
         if (self.start_line is None) != (self.end_line is None):
@@ -96,23 +101,25 @@ class ReadResult:
 
 
 @dataclass
-class WriteResult:
+class LoadResult:
+    content: str | None = None
+    version: str = NO_FILE
     error: str | None = None
-    path: str | None = None
 
 
 @dataclass
-class EditResult:
+class WriteResult:
     error: str | None = None
     path: str | None = None
-    occurrences: int | None = None
-    size_bytes: int | None = None
+    version: str = NO_FILE
+    conflict: bool = False
 
 
 @dataclass
 class DeleteResult:
     error: str | None = None
     path: str | None = None
+    conflict: bool = False
 
 
 EDIT_MAX_BYTES = 2 * 1024 * 1024
@@ -130,17 +137,11 @@ class SearchResult:
 
 @runtime_checkable
 class FilesystemProtocol(Protocol):
-    def read(self, path: str, offset: int = 0, limit: int = 2000) -> ReadResult: ...
+    def canonical(self, path: str) -> str: ...
 
     async def aread(self, path: str, offset: int = 0, limit: int = 2000) -> ReadResult: ...
 
-    def search(
-        self,
-        prefix: str,
-        *,
-        pattern: str | None = None,
-        max_keys: int = SEARCH_MAX_KEYS,
-    ) -> SearchResult: ...
+    async def aload(self, path: str) -> LoadResult: ...
 
     async def asearch(
         self,
@@ -150,21 +151,18 @@ class FilesystemProtocol(Protocol):
         max_keys: int = SEARCH_MAX_KEYS,
     ) -> SearchResult: ...
 
-    def write(self, path: str, content: str) -> WriteResult: ...
+    async def awrite(
+        self, path: str, content: str, *, expect: str | None = None
+    ) -> WriteResult: ...
 
-    async def awrite(self, path: str, content: str) -> WriteResult: ...
+    async def adelete(
+        self, path: str, *, recursive: bool = False, expect: str | None = None
+    ) -> DeleteResult: ...
 
-    def edit(
-        self, path: str, old_string: str, new_string: str, *, replace_all: bool = False
-    ) -> EditResult: ...
 
-    async def aedit(
-        self, path: str, old_string: str, new_string: str, *, replace_all: bool = False
-    ) -> EditResult: ...
-
-    def delete(self, path: str, *, recursive: bool = False) -> DeleteResult: ...
-
-    async def adelete(self, path: str, *, recursive: bool = False) -> DeleteResult: ...
+def version_of(content: str | bytes) -> str:
+    body = content.encode("utf-8") if isinstance(content, str) else content
+    return hashlib.sha256(body).hexdigest()[:32]
 
 
 def _normalize_content(file_data: FileData) -> str:

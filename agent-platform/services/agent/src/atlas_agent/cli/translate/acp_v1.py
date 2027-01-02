@@ -8,7 +8,7 @@ from typing import Any
 
 from atlas_base import utcnow
 from atlas_engine.contracts.events import Answer, EventType, Thinking, TraceEvent
-from atlas_engine.runtime.translator import preview_args
+from atlas_engine.runtime import preview_args
 
 from ...i18n import t
 from .platform_results import PlatformToolResults

@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from atlas_engine.contracts.messages import KIND_CHAT
 from sqlalchemy import Select, and_, delete, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, load_only
@@ -15,7 +14,6 @@ from ..db.models import (
     Agent,
     Approval,
     Device,
-    Message,
     Run,
     ScheduledTask,
     TaskFire,
@@ -23,6 +21,7 @@ from ..db.models import (
 )
 from ..db.session import fetch_one
 from ..repositories.device import DeviceRepository
+from ..repositories.ledger import LedgerRepository
 
 __all__ = ["FireRow", "ScheduledTaskRepository", "TaskRow", "waits_of"]
 
@@ -221,7 +220,7 @@ class ScheduledTaskRepository:
             r.run_uuid: r
             for r in await self._session.scalars(select(Run).where(Run.run_uuid.in_(ids)))
         }
-        said = await self.last_words(ids)
+        said = await LedgerRepository(self._session).last_words(ids)
         return [
             FireRow(
                 f,
@@ -230,25 +229,6 @@ class ScheduledTaskRepository:
             )
             for f in fires
         ]
-
-    async def last_words(self, runs: Sequence[UUID]) -> dict[UUID, str]:
-        latest = (
-            select(func.max(Message.id))
-            .where(
-                Message.run_uuid.in_(runs), Message.role == "assistant", Message.kind == KIND_CHAT
-            )
-            .group_by(Message.run_uuid)
-        )
-        rows = await self._session.execute(
-            select(Message.run_uuid, Message.content).where(Message.id.in_(latest))
-        )
-        return {
-            run: "\n\n".join(
-                str(b["text"]) for b in content or [] if b.get("type") == "text" and b.get("text")
-            ).strip()
-            for run, content in rows
-            if run is not None
-        }
 
     async def open_fire(self, task_uuid: UUID) -> TaskFire | None:
         return await fetch_one(

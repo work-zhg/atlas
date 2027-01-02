@@ -347,8 +347,10 @@ async def call(
             headers={**h, **headers, **trace_headers()},
             json=body,
         )
-    except httpx.HTTPError as exc:
+    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as exc:
         raise UpstreamUnavailable(describe_error(exc)) from exc
+    except httpx.HTTPError as exc:
+        raise UpstreamUnavailable(describe_error(exc), sent=True) from exc
     limit_kb = int(mapping.get("limit_kb") or _DEFAULT_LIMIT_KB)
     content_type = r.headers.get("content-type", "").lower()
     if r.status_code == 401 and with_credential:

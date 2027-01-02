@@ -9,10 +9,9 @@ from atlas_agent.db.session import get_sessionmaker
 from atlas_agent.executor.compose import build_executor
 from atlas_agent.settings import get_settings
 from httpx import ASGITransport
-from langchain_core.messages import AIMessageChunk
 
 from tests.fake_uc import AS_USER
-from tests.fakes import TurnModel
+from tests.fakes import TurnModel, says
 from tests.test_runs_api import wait_for_status
 
 AGENT_MODEL = "claude-opus-5"
@@ -26,9 +25,9 @@ def built() -> list[str]:
 
 @pytest.fixture
 async def client(built: list[str]) -> httpx.AsyncClient:
-    def model_builder(spec: Any, **_kw: Any) -> TurnModel:
+    def model_builder(spec: Any, *_a: Any, **_kw: Any) -> TurnModel:
         built.append(spec.model)
-        return TurnModel(scripts=[[AIMessageChunk(content="好")]])
+        return TurnModel(scripts=[[says("好")]])
 
     app = create_app()
     app.state.executor = build_executor(
@@ -85,7 +84,7 @@ async def test_picked_model_is_used_and_remembered(
 
     built.clear()
     await _run(client, thread_id)
-    assert built == [PICKED]
+    assert set(built) == {PICKED}
 
 
 async def test_picking_the_agent_model_follows_the_agent_again(
@@ -96,7 +95,7 @@ async def test_picking_the_agent_model_follows_the_agent_again(
 
     built.clear()
     await _run(client, thread_id, model=AGENT_MODEL)
-    assert built == [AGENT_MODEL]
+    assert set(built) == {AGENT_MODEL}
     detail = (await client.get(f"/v1/threads/{thread_id}")).json()
     assert detail["model"] is None
     assert detail["model_choice"]["model"] == AGENT_MODEL

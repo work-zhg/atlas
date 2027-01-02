@@ -20,7 +20,7 @@ from atlas_agent.capability import (
 )
 from atlas_agent.capability.keywords import KeywordIndex, terms_of
 from atlas_engine.contracts import SkillRef
-from atlas_engine.contracts.messages import StoredMessage
+from atlas_engine.contracts.ledger import Entry, EntryKind
 
 ALWAYS_SELECT = PoolLimits(over_skills=0, over_tools=0, over_tokens=0)
 
@@ -190,7 +190,7 @@ async def test_a_handful_goes_in_without_asking_a_model() -> None:
     assert pool.everything and not pool.wants_selection and pool.size == 0
     assert not any(pool.hidden(t.called) for t in CANDIDATES.all_tools)
     assert shelf.placed == [("business-alerts", 2), ("report-dashboards", 3)]
-    assert "report-dashboards 的介绍" in pool.prompt() and "还能加载" not in pool.prompt()
+    assert "report-dashboards 的介绍" in pool.loaded() and pool.prompt() == ""
     assert model.prompts == []
 
 
@@ -215,11 +215,10 @@ async def test_first_question_loads_what_was_picked() -> None:
     assert not pool.hidden("crm__query_orders")
     assert pool.hidden("crm__query_customers") and pool.hidden("business-alerts__save_rule")
     assert not pool.wants_selection and pool.opened() == []
-    prompt = pool.prompt()
-    assert prompt.index("- crm__query_orders（CRM）：查询订单") < prompt.index(
-        "report-dashboards 的介绍"
-    )
-    assert "/data/skills/report-dashboards/3/SKILL.md" in prompt
+    loaded = pool.loaded()
+    assert "report-dashboards 的介绍" in loaded
+    assert "/data/skills/report-dashboards/3/SKILL.md" in loaded
+    assert "report-dashboards 的介绍" not in pool.prompt()
 
 
 async def test_one_sure_skill_brings_its_text_along() -> None:
@@ -227,10 +226,10 @@ async def test_one_sure_skill_brings_its_text_along() -> None:
     found = await pool.select("做一张报表")
     assert found.event["loaded"]["skills"][0]["body"] is True
     assert pool.opened() == [{"slug": "report-dashboards", "version": 3}]
-    assert "# 步骤" in pool.prompt()
+    assert "# 步骤" in pool.loaded() and "# 步骤" not in pool.prompt()
 
     later = await _pool(loaded=LoadedSet.parse(found.event["loaded"]))
-    assert "# 步骤" in later.prompt() and later.opened() == []
+    assert "# 步骤" in later.loaded() and later.opened() == []
 
 
 async def test_a_long_text_stays_out() -> None:
@@ -258,7 +257,7 @@ async def test_loaded_ones_come_back_in_the_same_version() -> None:
     pool = await _pool(loaded=loaded, shelf=shelf)
     assert shelf.placed == [("business-alerts", 2)]
     assert not pool.hidden("business-alerts__save_rule") and not pool.hidden("crm__query_orders")
-    assert "用不了" not in pool.prompt()
+    assert "用不了" not in pool.loaded()
 
 
 async def test_withdrawn_ones_are_named_so_the_model_stops_using_them() -> None:
@@ -266,7 +265,7 @@ async def test_withdrawn_ones_are_named_so_the_model_stops_using_them() -> None:
         skills=(LoadedSkill("old-skill", 1), LoadedSkill("wiki", 1)), tools=("mcp:erp:pay",)
     )
     pool = await _pool(loaded=loaded)
-    assert "不要再调用：old-skill、erp__pay" in pool.prompt()
+    assert "不要再调用：old-skill、erp__pay" in pool.loaded()
     assert pool.wants_selection
 
 
@@ -359,9 +358,9 @@ async def test_least_recently_used_ones_make_room() -> None:
 
 
 def test_recent_use_is_read_from_the_history() -> None:
-    def call(name: str, **args: Any) -> StoredMessage:
+    def call(name: str, **args: Any) -> Entry:
         block = {"type": "tool_use", "id": "1", "name": name, "input": args}
-        return StoredMessage("assistant", "chat", [block])
+        return Entry(EntryKind.REPLY, [block])
 
     history = [
         call("crm__query_orders"),

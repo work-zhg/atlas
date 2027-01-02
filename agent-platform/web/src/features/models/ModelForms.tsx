@@ -15,6 +15,7 @@ import {
   Select,
   Space,
   Tag,
+  Tooltip,
   TreeSelect,
 } from "antd";
 import { effortOptions, INTERFACE_LABEL, ParamSpecsEditor, THINKING_OPTIONS } from "@atlas/model-params-ui";
@@ -67,6 +68,8 @@ const EMPTY_CAPS: MgCaps = {
   params: [],
   history_thinking: "strip",
   off_max_effort: null,
+  inline_notes: false,
+  inline_tools: false,
 };
 
 export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel; models: MgModel[]; onClose: () => void }) {
@@ -321,6 +324,16 @@ export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel;
             </Form.Item>
             <Form.Item name={["caps", "tools"]} valuePropName="checked" noStyle>
               <Checkbox>{t("model.toolCalling")}</Checkbox>
+            </Form.Item>
+            <Form.Item name={["caps", "inline_notes"]} valuePropName="checked" noStyle>
+              <Checkbox>
+                <Tooltip title={t("model.inlineNotesHint")}>{t("model.inlineNotes")}</Tooltip>
+              </Checkbox>
+            </Form.Item>
+            <Form.Item name={["caps", "inline_tools"]} valuePropName="checked" noStyle>
+              <Checkbox>
+                <Tooltip title={t("model.inlineToolsHint")}>{t("model.inlineTools")}</Tooltip>
+              </Checkbox>
             </Form.Item>
             <Form.Item name={["caps", "thinking"]} label={t("model.thinking")} style={{ marginBottom: 0 }}>
               <Radio.Group size="small" optionType="button" options={THINKING_OPTIONS} />

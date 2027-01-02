@@ -7,8 +7,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID
 
-from atlas_base import said
-from atlas_engine.contracts import SYSTEM_BUSY
+from atlas_base import SYSTEM_BUSY, said
 from atlas_engine.contracts.events import EventFactory, EventType, TraceEvent
 from atlas_engine.contracts.tool_names import CHART_TOOL, RENDER_CHART
 from atlas_engine.contracts.tools import ToolResult, ToolSpec
@@ -36,6 +35,7 @@ if TYPE_CHECKING:
     from atlas_redis import RedisClient
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+    from ..executor.journal import SegmentJournal
     from ..executor.segment_data import Segment
     from ..sandbox.session_pod import PodProvider
     from ..settings import Settings
@@ -99,7 +99,8 @@ class CliRuntime:
         run_id: UUID,
         redis: RedisClient,
         relay: EventRelay,
-        transcript: Any = None,
+        journal: SegmentJournal,
+        yielding: Callable[[], bool],
     ) -> AsyncGenerator[TraceEvent]:
         events = EventFactory(
             run_id, self._clock, start_seq=segment.start_seq, base_depth=segment.base_depth
@@ -410,7 +411,7 @@ class CliRuntime:
 
 async def call_here(tool: ToolSpec, arguments: Any) -> ToolResult:
     if not isinstance(arguments, dict):
-        return ToolResult("参数要是对象，请按工具说明重新调用。", is_error=True)
+        return ToolResult.failed("参数要是对象，请按工具说明重新调用。")
     result = await tool.call(**arguments)
     return ToolResult(result) if isinstance(result, str) else result
 

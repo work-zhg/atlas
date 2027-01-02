@@ -9,7 +9,7 @@ from uuid import UUID
 from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.tool_names import CHART_TOOL
 from atlas_engine.contracts.tools import ToolSpec
-from atlas_engine.runtime.tool_registry import BASH_TOOL, FILESYSTEM_TOOL, TOOL_REGISTRY
+from atlas_engine.runtime.tool_registry import BASH_TOOL, FILESYSTEM_TOOL
 from atlas_redis import RedisClient
 
 from atlas_agent.credentials.delivery import CredentialDelivery, TurnCredentials
@@ -33,7 +33,6 @@ from ..sandbox.base.execution.values import agent_env
 from ..schedules.tools import ScheduleTools
 from ..settings import Settings
 from ..skills import skill_directory
-from ..stream.relay import EventRelay, RedisCancelToken
 from .tool_catalog import ToolCatalog
 
 if TYPE_CHECKING:
@@ -53,7 +52,6 @@ class ToolContribution:
     extra_tools: list[ToolSpec] = field(default_factory=list)
     sandbox: Any = None
     skills: list[Any] = field(default_factory=list)
-    reminders: list[Any] = field(default_factory=list)
     readable_store: Any = None
     redact: Callable[[str], str] | None = None
     credentials_hint: str | None = None
@@ -79,7 +77,6 @@ class ToolSurface:
         *,
         run_id: UUID,
         redis: RedisClient,
-        relay: EventRelay,
         sandbox: SandboxComponent | None,
         workspace: Any,
         memory: MemoryTurn | None,
@@ -119,15 +116,13 @@ class ToolSurface:
             shell = ShellSandbox(
                 native=sandbox.native,
                 exec=sandbox.exec,
-                ledger=sandbox.ledger,
+                seen=sandbox.seen,
                 ws=WorkspaceRef.of_thread(segment.thread),
-                run_id=run_id,
                 spec=segment.spec.sandbox,
                 env={
                     **agent_env(segment.spec.name, segment.thread.thread_uuid, segment.locale),
                     **(session_env(segment.thread) if segment.spec.sandbox.browser else {}),
                 },
-                cancel=RedisCancelToken(relay, run_id),
                 polling=PollingPolicy(settings.sandbox_poll_min_s, settings.sandbox_poll_max_s),
                 output_limit=settings.sandbox_output_limit_bytes,
                 idle_s=settings.cli_tool_idle_timeout_s,
@@ -155,7 +150,6 @@ class ToolSurface:
             extra_tools=extra_tools,
             sandbox=shell,
             skills=skills,
-            reminders=TOOL_REGISTRY.reminders(set(segment.spec.tool_names)),
             readable_store=workspace if FILESYSTEM_TOOL in segment.spec.tool_names else None,
             redact=secrets.redactor() if secrets is not None else None,
             credentials_hint=hint,

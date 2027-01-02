@@ -23,6 +23,7 @@ from atlas_agent.providers.mcp.gateway import (
     reset_gateway_cache,
 )
 from atlas_agent.settings import get_settings
+from atlas_engine.contracts import Outcome, ToolEffect
 from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.spec import AgentSpec, ModelSpec, SkillRefSpec
 
@@ -164,9 +165,8 @@ async def test_invalid_arguments_go_back_to_model_without_request(
         result = await call(tools, "ticket__create_ticket", titel="拼错了")
     finally:
         await sessions.aclose()
-    assert result.status == "error"
-    assert "参数不合法" in text_of(result)
-    assert "titel" in text_of(result)
+    assert result.is_error
+    assert "少了参数：title；没有这些参数：titel" in text_of(result)
     assert upstream.services["ticket"].calls() == []
 
 
@@ -179,7 +179,7 @@ async def test_reset_key_is_refetched_and_retried_once(env: Any) -> None:
         result = await call(tools, "weather__get_weather", city="上海")
     finally:
         await sessions.aclose()
-    assert result.status != "error", text_of(result)
+    assert not result.is_error, text_of(result)
     assert "小雨" in text_of(result)
 
 
@@ -194,7 +194,7 @@ async def test_blocked_key_is_reported_and_remembered(env: Any, upstream: FakeMc
         second = await call(tools, "weather__get_weather", city="北京")
     finally:
         await sessions.aclose()
-    assert first.status == "error"
+    assert first.is_error
     assert "API Key 已失效或已停用" in text_of(first)
     assert "不要重试" in text_of(first)
     assert text_of(second) == text_of(first)
@@ -226,8 +226,9 @@ async def test_timeout_of_side_effect_tool_says_result_unknown(env: Any) -> None
         result = await call(tools, "ticket__create_ticket", title="slow")
     finally:
         await sessions.aclose()
-    assert result.status == "error"
-    assert "结果未知" in text_of(result)
+    assert result.is_error
+    assert result.outcome is Outcome.UNKNOWN
+    assert "可能已经做了" in text_of(result)
 
 
 async def test_acp_gets_gateway_address_and_agent_key(env: Any) -> None:
@@ -281,9 +282,9 @@ async def test_attached_platform_service_is_installed_without_configuring_the_ag
         finally:
             await close()
         assert notices == [] and "云帆科技" in got
-        read_only = {t.name: t.annotations.get("readOnlyHint") for t in tools}
-        assert read_only["teamflow__get_form"] is True
-        assert read_only["teamflow__update_form"] is not True
+        effects = {t.name: t.effect for t in tools}
+        assert effects["teamflow__get_form"] is ToolEffect.READ
+        assert effects["teamflow__update_form"] is ToolEffect.EXTERNAL
         assert len(tools) == 2 + len(own)
 
         servers, notices = await toolset.cli_servers(
@@ -443,7 +444,7 @@ async def test_a_disabled_employee_stops_every_service_for_the_run(env: Any) -> 
     try:
         result = await call(tools, "weather__get_weather", city="上海")
         said = text_of(result)
-        assert result.status == "error" and "账号" in said and "企业管理员" in said
+        assert result.is_error and "账号" in said and "企业管理员" in said
         asked = perms.holder_checks
         assert text_of(await call(tools, "ticket__create_ticket", title="报修")) == said
         assert perms.holder_checks == asked

@@ -8,7 +8,9 @@ import pytest
 from atlas_agent.api.app import create_app
 from atlas_agent.db.session import get_sessionmaker
 from atlas_agent.providers import knowledge as kb
-from atlas_agent.repositories.thread import ThreadRepository
+from atlas_agent.repositories.ledger import LedgerRepository
+from atlas_engine.contracts import EntryKind
+from atlas_engine.contracts.ledger import Entry
 from atlas_engine.contracts.spec import KnowledgeSpec
 from httpx import ASGITransport
 
@@ -76,12 +78,13 @@ async def _thread_with_answer(client: httpx.AsyncClient) -> tuple[str, str, str]
     agent_id = await _agent(client, "feedback-agent")
     thread = (await client.post("/v1/threads", json={"agent_id": agent_id})).json()["id"]
     async with get_sessionmaker()() as s:
-        repo = ThreadRepository(s)
-        question = await repo.add_message(
-            thread_id=UUID(thread), role="user", content=[{"type": "text", "text": "hi"}]
-        )
-        answer = await repo.add_message(
-            thread_id=UUID(thread), role="assistant", content=[{"type": "text", "text": "hello"}]
+        question, answer = await LedgerRepository(s).append(
+            UUID(thread),
+            [
+                Entry(EntryKind.USER, [{"type": "text", "text": "hi"}]),
+                Entry(EntryKind.REPLY, [{"type": "text", "text": "hello"}]),
+            ],
+            run_id=None,
         )
         await s.commit()
         return thread, str(question.message_uuid), str(answer.message_uuid)
@@ -434,7 +437,7 @@ async def test_cli_agent_gets_default_adapter(client: httpx.AsyncClient) -> None
 
 async def test_a_dependency_that_is_down_answers_503_not_500() -> None:
     from atlas_agent.providers.llm.model_platform import ModelPlatformUnavailable
-    from atlas_engine.contracts import SYSTEM_BUSY
+    from atlas_base import SYSTEM_BUSY
 
     app = create_app()
 

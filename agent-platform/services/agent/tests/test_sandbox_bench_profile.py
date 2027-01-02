@@ -244,7 +244,7 @@ async def test_a_shared_namespace_is_reconciled_without_deleting_anything(
 async def _exec(c: SandboxComponent, ws: WorkspaceRef, **kw: Any) -> Any:
     kw.setdefault("command", "echo hi")
     return await exec_in_running(
-        c.native, c.exec, c.ledger, ws, profile="bench", polling=PollingPolicy(0.02, 0.05), **kw
+        c.native, c.exec, c.seen, ws, profile="bench", polling=PollingPolicy(0.02, 0.05), **kw
     )
 
 
@@ -282,7 +282,7 @@ async def test_exec_writes_files_then_runs_in_the_existing_bench_sandbox(
 
 
 def _model() -> ModelSpec:
-    return ModelSpec(model="deepseek-v4-pro", provider="openai")
+    return ModelSpec(model="deepseek-v4-pro")
 
 
 def test_native_subagent_inherits_the_sandbox_and_acp_one_does_not() -> None:

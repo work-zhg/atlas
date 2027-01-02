@@ -63,9 +63,8 @@ async def test_one_persons_workspaces_share_a_sandbox_each_in_its_own_cwd(
         return ShellSandbox(
             native=c.native,
             exec=c.exec,
-            ledger=c.ledger,
+            seen=c.seen,
             ws=ws,
-            run_id=ws.root_thread_uuid,
             spec=SandboxSpec(),
             polling=PollingPolicy(0.02, 0.05),
         )

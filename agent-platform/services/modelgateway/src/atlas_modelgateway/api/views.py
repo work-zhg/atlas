@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -18,6 +19,7 @@ from ..shared.kernel import (
     Egress,
     Entry,
     ErrorCategory,
+    Format,
     ModelCaps,
     Price,
 )
@@ -46,6 +48,7 @@ from .schemas import (
     ProviderOut,
     RouteOut,
     StyleOut,
+    WireProtocol,
 )
 
 __all__ = [
@@ -60,6 +63,7 @@ __all__ = [
     "market_model_out",
     "model_out",
     "params_out",
+    "protocol_of",
     "provider_out",
     "style_out",
 ]
@@ -130,6 +134,8 @@ def caps_io(caps: ModelCaps) -> CapsIO:
         params=[ParamSpecIO(**p.to_json()) for p in caps.params],
         history_thinking=caps.history_thinking,
         off_max_effort=caps.off_max_effort,  # type: ignore[arg-type]
+        inline_notes=caps.inline_notes,
+        inline_tools=caps.inline_tools,
     )
 
 
@@ -144,6 +150,8 @@ def caps_from_io(body: CapsIO) -> ModelCaps:
         params=tuple(ParamSpec.from_json(p.model_dump()) for p in body.params),
         history_thinking=body.history_thinking,
         off_max_effort=body.off_max_effort,
+        inline_notes=body.inline_notes,
+        inline_tools=body.inline_tools,
     )
 
 
@@ -379,16 +387,28 @@ def key_out(
     )
 
 
+def protocol_of(endpoints: Mapping[Any, str]) -> WireProtocol | None:
+    if endpoints.get(Format.ANTHROPIC):
+        return "anthropic"
+    return "openai" if endpoints.get(Format.OPENAI) else None
+
+
 def internal_model_out(
-    row: Any, provider: str = "", status: ModelStatus = "available"
+    row: Any,
+    provider: str = "",
+    status: ModelStatus = "available",
+    endpoints: Sequence[Mapping[Any, str]] = (),
 ) -> InternalModelOut:
     caps = ModelCaps.from_json(row.caps)
+    if not endpoints or not all(e.get(Format.ANTHROPIC) for e in endpoints):
+        caps = replace(caps, inline_notes=False, inline_tools=False)
     return InternalModelOut(
         name=row.name,
         display_name=row.display_name or row.name,
         interfaces=sorted(caps.interfaces),
         params=params_out(caps),
         provider=provider,
+        protocol=protocol_of(endpoints[0]) if endpoints else None,
         max_input_tokens=caps.context_window,
         max_output_tokens=caps.max_output,
         supports_vision=caps.vision,

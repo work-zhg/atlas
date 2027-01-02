@@ -1,24 +1,33 @@
 from __future__ import annotations
 
-from typing import Annotated, Any, TypedDict, cast
+from dataclasses import replace
+from typing import Annotated, TypedDict, cast
 from uuid import UUID
 
 from atlas_engine.contracts.events import ContextUsage
-from atlas_engine.contracts.spec import resolve_summarizer_model
+from atlas_engine.contracts.ledger import REWRITE_COMPACT, Entry
+from atlas_engine.contracts.model import ModelTraits
+from atlas_engine.contracts.spec import AgentSpec, resolve_summarizer_model
+from atlas_engine.runtime import ContextPorts, compact_ledger
 from pydantic import SkipValidation
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.models import Agent, AgentVersion, RunEvent, Thread
+from ..db.models import RunEvent, Thread, ThreadContext
 from ..db.session import fetch_one
 from ..errors import Conflict, NotFound, ThreadLocked
 from ..i18n import t
+from ..providers.llm.model_builder import ModelBuilder
+from ..repositories.agent import AgentRepository
+from ..repositories.ledger import LedgerRepository
 from ..repositories.run import RunRepository
 from ..repositories.thread_context import ThreadContextRepository
-from ..services.model_access import ModelResolver
 from ..settings import Settings
 from ..stream.relay import EventRelay
-from .compaction import thread_summarizer
+from .agent_spec import spec_of
+from .condensing import history_dirs, summarizer
+from .model_access import ModelResolver, ResolvedModel
+from .model_window import ModelWindow
 from .thread_serial import ThreadSerial
 
 __all__ = ["CompactedOut", "ContextPanel", "ThreadContextOut"]
@@ -27,7 +36,6 @@ __all__ = ["CompactedOut", "ContextPanel", "ThreadContextOut"]
 class ContextSummaryOut(TypedDict):
     present: bool
     chars: int
-    upto: str | None
     compact_count: int
 
 
@@ -35,8 +43,6 @@ class ThreadContextOut(TypedDict):
     usage: Annotated[ContextUsage, SkipValidation] | None
     usage_at: str | None
     summary: ContextSummaryOut
-    compaction_failures: int
-    compaction_disabled: bool
 
 
 class CompactedOut(TypedDict):
@@ -47,7 +53,11 @@ class CompactedOut(TypedDict):
 
 class ContextPanel:
     def __init__(
-        self, session: AsyncSession, settings: Settings, relay: EventRelay, model_builder: Any
+        self,
+        session: AsyncSession,
+        settings: Settings,
+        relay: EventRelay,
+        model_builder: ModelBuilder | None = None,
     ) -> None:
         self._s = session
         self._settings = settings
@@ -73,20 +83,16 @@ class ContextPanel:
             .limit(1)
         )
         context = await ThreadContextRepository(self._s).get(thread_id)
-        failures = context.failure_count if context is not None else 0
-        summary = context.summary if context is not None else None
-        upto = context.summary_upto if context is not None else None
+        rewrite = await LedgerRepository(self._s).last_compaction(thread_id) if context else None
+        summary = _summary_of(rewrite) if rewrite is not None else ""
         return {
             "usage": cast(ContextUsage, row.data) if row is not None else None,
             "usage_at": row.ts.isoformat() if row is not None else None,
             "summary": {
                 "present": bool(summary),
-                "chars": len(summary or ""),
-                "upto": upto.isoformat() if upto else None,
+                "chars": len(summary),
                 "compact_count": context.compact_count if context is not None else 0,
             },
-            "compaction_failures": failures,
-            "compaction_disabled": failures >= 3,
         }
 
     async def compact(self, thread_id: UUID, *, focus: str = "") -> CompactedOut:
@@ -99,40 +105,73 @@ class ContextPanel:
 
     async def _compact(self, thread: Thread, *, focus: str) -> CompactedOut:
         thread_id = thread.thread_uuid
-        runs = RunRepository(self._s)
-        context = await ThreadContextRepository(self._s).get(thread_id)
-        rows = await runs.history(
-            thread_id, after=context.summary_upto if context is not None else None
-        )
-        if len(rows) < 2:
-            raise Conflict(t("chat.nothingToCondense"), thread_id=str(thread_id))
-
-        agent = await fetch_one(self._s, Agent, Agent.agent_uuid == thread.agent_uuid)
-        if agent is None:
-            raise NotFound(
-                t("chat.agentGone", agent_uuid=thread.agent_uuid), thread_id=str(thread_id)
-            )
-        version = await self._s.scalar(
-            select(AgentVersion)
-            .where(AgentVersion.agent_uuid == agent.agent_uuid)
-            .order_by(AgentVersion.version.desc())
-            .limit(1)
-        )
-        spec = (version.spec if version is not None else {}) or {}
-        comp = spec.get("compaction") or {}
-        model = resolve_summarizer_model(
-            comp.get("summarizer_model"), (spec.get("model") or {}).get("model") or ""
-        )
-        _, endpoint = await ModelResolver(self._settings).resolve(
-            agent.agent_uuid, agent.name, [model]
-        )
-        summarizer = thread_summarizer(self._build_model, model, endpoint=endpoint)
-        summary = await summarizer.summarize_history(
-            rows, summary=context.summary if context is not None else None, focus=focus
-        )
-
-        await ThreadContextRepository(self._s).save_summary(
-            thread_id, summary=summary, upto=rows[-1].created_at
-        )
+        spec = await self._spec(thread)
+        entries = await self._entries(thread_id)
+        writer, ports, traits = await self._writer(thread, spec)
         await self._s.commit()
-        return {"summary": summary, "messages_summarized": len(rows), "model": summarizer.model}
+        made = await compact_ledger(spec, ports, traits, entries, focus=focus)
+        if made is None:
+            raise Conflict(t("chat.nothingToCondense"), thread_id=str(thread_id))
+        await LedgerRepository(self._s).append(thread_id, [made.entry], run_id=None)
+        contexts = ThreadContextRepository(self._s)
+        await contexts.compacted(thread_id, _compacted_to(made.entry))
+        await contexts.forget_opening(thread_id)
+        await self._s.commit()
+        return {
+            "summary": _summary_of(made.entry),
+            "messages_summarized": int(made.event["messages_summarized"]),
+            "model": writer.model,
+        }
+
+    async def _spec(self, thread: Thread) -> AgentSpec:
+        found = await AgentRepository(self._s).get(thread.agent_uuid)
+        if found is None:
+            raise NotFound(
+                t("chat.agentGone", agent_uuid=thread.agent_uuid),
+                thread_id=str(thread.thread_uuid),
+            )
+        agent, version = found
+        spec = spec_of(version, agent)
+        if spec.kind != "native" or self._build_model is None:
+            raise Conflict(t("chat.nothingToCondense"), thread_id=str(thread.thread_uuid))
+        if thread.model:
+            return replace(spec, model=replace(spec.model, model=thread.model))
+        return spec
+
+    async def _entries(self, thread_id: UUID) -> list[Entry]:
+        context: ThreadContext | None = await ThreadContextRepository(self._s).get(thread_id)
+        after = context.compacted_to if context is not None else 0
+        return await LedgerRepository(self._s).entries(thread_id, after=after)
+
+    async def _writer(
+        self, thread: Thread, spec: AgentSpec
+    ) -> tuple[ResolvedModel, ContextPorts, ModelTraits]:
+        assert self._build_model is not None
+        name = resolve_summarizer_model(spec.compaction.summarizer_model, spec.model.model)
+        key, endpoint = await ModelResolver(self._settings).resolve(
+            thread.agent_uuid, spec.name, [spec.model.model, name]
+        )
+        main, entry = key.get(spec.model.model), key.get(name)
+        assert main is not None and entry is not None
+        window = await ModelWindow.of(
+            self._s, main, fallback=self._settings.context_window_fallback
+        )
+        writer = ResolvedModel(entry, endpoint.for_session(thread.thread_uuid))
+        ports = ContextPorts(
+            summarize=summarizer(self._build_model, writer),
+            window_assumed=window.assumed,
+            **history_dirs(thread),
+        )
+        return writer, ports, main.traits(window=window.tokens)
+
+
+def _compaction(entry: Entry) -> dict[str, object]:
+    return next(block for block in entry.content if block.get("type") == REWRITE_COMPACT)
+
+
+def _summary_of(entry: Entry) -> str:
+    return str(_compaction(entry).get("summary") or "")
+
+
+def _compacted_to(entry: Entry) -> int:
+    return int(str(_compaction(entry)["to"]))

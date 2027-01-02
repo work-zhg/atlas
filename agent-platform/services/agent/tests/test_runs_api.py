@@ -8,23 +8,17 @@ from atlas_agent.api.app import create_app
 from atlas_agent.db.session import get_sessionmaker
 from atlas_agent.executor.compose import build_executor
 from atlas_agent.settings import get_settings
+from atlas_engine.contracts.model import Usage
 from httpx import ASGITransport
 
 from tests.fake_uc import AS_USER
-from tests.fakes import ScriptedChatModel, text_model, usage_model
+from tests.fakes import TurnModel, says, text_model
 
 
 def make_app(chunks: list[str] | None = None, delay: float = 0.0):
     app = create_app()
-    model: ScriptedChatModel
-    if chunks is None:
-        model = usage_model(
-            "你好，世界",
-            {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15},
-        )
-    else:
-        model = text_model("".join(chunks), pieces=len(chunks))
-    model.delay = delay
+    model = text_model(*chunks) if chunks else TurnModel([[says("你好，世界", usage=Usage(10, 5))]])
+    model.delay_s = delay
     app.state.executor = build_executor(
         get_sessionmaker(),
         get_settings(),

@@ -124,17 +124,15 @@ async def callable_out(
     out = []
     for m in rows:
         if m.uuid in market:
-            out.append(internal_model_out(m, status=model_status(m.enabled, [market[m.uuid]])))
+            status = model_status(m.enabled, [market[m.uuid]])
+            out.append(internal_model_out(m, status=status, endpoints=[m.market.endpoints or {}]))
             continue
         mine = routes.get(m.uuid) or []
-        first = mine[0] if mine else None
-        provider = (
-            accounts[first.account_uuid].provider
-            if first and first.account_uuid in accounts
-            else ""
-        )
+        reached = [accounts[r.account_uuid] for r in mine if r.account_uuid in accounts]
+        provider = reached[0].provider if reached else ""
         status = model_status(m.enabled, [states[r.uuid] for r in mine])
-        out.append(internal_model_out(m, provider, status))
+        endpoints = [a.endpoints or {} for a in reached]
+        out.append(internal_model_out(m, provider, status, endpoints))
     return out
 
 

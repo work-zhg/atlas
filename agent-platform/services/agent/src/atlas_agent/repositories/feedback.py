@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from uuid import UUID
 
+from atlas_engine.contracts import EntryKind
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,7 +20,7 @@ class FeedbackRepository:
                 select(Message).where(
                     Message.message_uuid == message_id,
                     Message.thread_uuid == thread_id,
-                    Message.role == "assistant",
+                    Message.kind == EntryKind.REPLY,
                 )
             )
         ).scalar_one_or_none()

@@ -18,16 +18,16 @@ from atlas_agent.schemas.agent import AgentSpecIn
 from atlas_agent.services.spec_refs import FixedToolScope, ReferenceTarget
 from atlas_agent.settings import get_settings
 from atlas_agent.skills import FakeSkillDirectory, override_skill_directory
+from atlas_engine.contracts import ToolEffect
 from atlas_engine.contracts.capability import SelectionResult
 from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.spec import AgentSpec, ModelSpec
-from atlas_engine.contracts.tools import ToolSpec
+from atlas_engine.contracts.tools import OnBreak, ToolSpec
 from httpx import ASGITransport
-from langchain_core.messages import AIMessageChunk, ToolMessage
-from pydantic import PrivateAttr
 from sqlalchemy import select
 
 from tests.fake_uc import AS_USER
+from tests.fakes import offered, results_of, says
 from tests.gateway_env import (
     AGENT,
     GATEWAY,
@@ -40,19 +40,11 @@ from tests.gateway_env import (
     register_platform,
 )
 from tests.test_runs_api import wait_for_status
+from tests.turns import run_agent
 
 from .fakes import TurnModel, tool_call_chunk
-from .graphs import run_agent
 
 pytestmark = pytest.mark.usefixtures("gateway_environment")
-
-
-class Recording(TurnModel):
-    _bound: list[list[str]] = PrivateAttr(default_factory=list)
-
-    def bind_tools(self, tools: Any, **kwargs: Any) -> Any:
-        self._bound.append([t.name for t in tools])
-        return self
 
 
 class FakePool:
@@ -65,6 +57,9 @@ class FakePool:
 
     def prompt(self) -> str:
         return "还能加载的：crm__query、crm__delete"
+
+    def loaded(self) -> str:
+        return ""
 
     def hidden(self, tool: str) -> bool:
         return tool in self.waiting
@@ -93,17 +88,19 @@ def _crm(called: list[str]) -> list[ToolSpec]:
             return "三笔订单"
 
         schema = {"type": "object", "properties": {"id": {"type": "string"}}}
-        return ToolSpec(name, name, schema, run, annotations={"readOnlyHint": True})
+        return ToolSpec(
+            name, name, schema, run, effect=ToolEffect.READ, on_break=OnBreak.RERUN, timeout_s=5
+        )
 
     return [tool("crm__query"), tool("crm__delete")]
 
 
 async def test_searching_mid_chat_shows_the_new_tool_and_tells_the_page() -> None:
-    model = Recording(
+    model = TurnModel(
         scripts=[
             [tool_call_chunk("tool_search", '{"need":"查订单"}', "c1")],
             [tool_call_chunk("crm__query", '{"id":"1"}', "c2")],
-            [AIMessageChunk(content="有三笔")],
+            [says("有三笔")],
         ]
     )
     pool, called = FakePool("crm__query", "crm__delete"), []
@@ -113,10 +110,11 @@ async def test_searching_mid_chat_shows_the_new_tool_and_tells_the_page() -> Non
             _spec(), model, run_id=uuid4(), input_content="查订单", tools=_crm(called), pool=pool
         )
     ]
-    assert "tool_search" in model._bound[0] and "crm__query" not in model._bound[0]
-    assert all("crm__query" in names for names in model._bound[1:])
-    assert not any("crm__delete" in names for names in model._bound)
-    assert "还能加载的" in str(model.seen[0][0].content)
+    first, *later = map(offered, model.seen)
+    assert "tool_search" in first and "crm__query" not in first
+    assert all("crm__query" in names for names in later)
+    assert not any("crm__delete" in names for names in (first, *later))
+    assert "还能加载的" in model.seen[0].system
     assert pool.needs == ["查订单"] and called == ["crm__query"]
     assert "crm__query" in pool.touched
     kinds = [e.type for e in events]
@@ -133,7 +131,7 @@ async def test_an_unloaded_tool_is_not_run_on_guessed_arguments() -> None:
         scripts=[
             [tool_call_chunk("crm__delete", '{"guess":1}', "c1")],
             [tool_call_chunk("crm__delete", '{"id":"1"}', "c2")],
-            [AIMessageChunk(content="删好了")],
+            [says("删好了")],
         ]
     )
     called: list[str] = []
@@ -149,8 +147,7 @@ async def test_an_unloaded_tool_is_not_run_on_guessed_arguments() -> None:
         )
     ]
     assert called == ["crm__delete"]
-    told = [m for m in model.seen[1] if isinstance(m, ToolMessage)]
-    assert [(m.status, m.content) for m in told] == [("error", "crm__delete 刚加载，请再调用一次")]
+    assert results_of(model.seen[1]) == {"c1": "crm__delete 刚加载，请再调用一次"}
     assert [e.type for e in events].count(EventType.TOOL_FAILED) == 1
 
 
@@ -311,12 +308,12 @@ async def _ask(client: httpx.AsyncClient, thread: str, text: str) -> list[dict[s
 
 
 async def test_a_conversation_picks_once_and_remembers(services: Any) -> None:
-    model = Recording(
+    model = TurnModel(
         scripts=[
-            [AIMessageChunk(content='{"picks": ["M1"], "sure": true}')],
+            [says('{"picks": ["M1"], "sure": true}')],
             [tool_call_chunk("weather__get_weather", '{"city":"杭州"}', "c1")],
-            [AIMessageChunk(content="小雨")],
-            [AIMessageChunk(content="不客气")],
+            [says("小雨")],
+            [says("不客气")],
         ]
     )
     settings = _settings(select_over_skills=0, select_over_tools=0, select_over_tokens=0)
@@ -345,7 +342,7 @@ async def test_a_conversation_picks_once_and_remembers(services: Any) -> None:
         assert picked["mcp"] == [{"server": "weather", "title": "weather", "tools": 1}]
         called = next(e["data"] for e in first if e["type"] == "tool.started")
         assert (called["source"], called["server"]) == ("mcp", "weather")
-        assert "weather__get_weather" in model._bound[0]
+        assert "weather__get_weather" in offered(model.seen[1])
 
         async with get_sessionmaker()() as session:
             row = await session.scalar(
@@ -356,7 +353,7 @@ async def test_a_conversation_picks_once_and_remembers(services: Any) -> None:
 
         second = await _ask(client, thread, "谢谢")
         assert {e["data"]["stage"] for e in second if "stage" in e["data"]} == {"prepare"}
-        assert "weather__get_weather" in model._bound[-1]
+        assert "weather__get_weather" in offered(model.seen[-1])
 
 
 async def test_an_agent_with_its_own_identity_keeps_to_what_was_chosen() -> None:

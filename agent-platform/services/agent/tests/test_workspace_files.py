@@ -38,17 +38,17 @@ def test_lists_files_written_outside_the_platform(s3) -> None:  # type: ignore[n
     assert [f["path"] for f in WorkspaceListing(child).list()[0]] == ["assets/app.js", "index.html"]
 
 
-def test_truncates_long_listings(s3) -> None:  # type: ignore[no-untyped-def]
+async def test_truncates_long_listings(s3) -> None:  # type: ignore[no-untyped-def]
     fs = Workspace(s3, bucket=BUCKET, user_id=USER, thread_id=uuid4(), workspace_dir="w")
     for i in range(5):
-        fs.write(f"f{i}.txt", "x")
+        await fs.awrite(f"f{i}.txt", "x")
     files, truncated = WorkspaceListing(fs).list(max_keys=3)
     assert len(files) == 3 and truncated is True
 
 
-def test_download_is_confined_to_the_workspace(s3) -> None:  # type: ignore[no-untyped-def]
+async def test_download_is_confined_to_the_workspace(s3) -> None:  # type: ignore[no-untyped-def]
     fs = Workspace(s3, bucket=BUCKET, user_id=USER, thread_id=uuid4(), workspace_dir="w")
-    fs.write("report.md", "# 报告")
+    await fs.awrite("report.md", "# 报告")
     body, size = WorkspaceListing(fs).open("report.md")
     assert body.read().decode() == "# 报告" and size == len("# 报告".encode())
     assert WorkspaceListing(fs).open(f"{fs.workdir}/report.md")[1] == size

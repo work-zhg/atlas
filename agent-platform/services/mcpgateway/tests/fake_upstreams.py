@@ -5,7 +5,7 @@ import json
 import socket
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -13,7 +13,7 @@ from typing import Any
 
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
 MCP_TOKEN = "mcp-upstream-token"
@@ -27,6 +27,14 @@ class ToolFailure(Exception):
 
 class RpcFailure(Exception):
     pass
+
+
+class Dropped(Exception):
+    pass
+
+
+async def _broken_off() -> AsyncIterator[bytes]:
+    yield b": working\n\n"
 
 
 @dataclass
@@ -101,6 +109,8 @@ class FakeMcp:
                 result = {"content": [{"type": "text", "text": text}], "isError": False}
             except ToolFailure as exc:
                 result = {"content": [{"type": "text", "text": str(exc)}], "isError": True}
+            except Dropped:
+                return StreamingResponse(_broken_off(), media_type="text/event-stream")
             except RpcFailure as exc:
                 return JSONResponse(
                     {"jsonrpc": "2.0", "id": rid, "error": {"code": -32000, "message": str(exc)}}

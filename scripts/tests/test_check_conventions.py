@@ -187,3 +187,18 @@ def test_services_use_the_shared_code(source: str, why: str) -> None:
 )
 def test_other_places_may_write_their_own(path: str, source: str) -> None:
     assert conventions.check(path, source) == []
+
+
+@pytest.mark.parametrize(
+    ("path", "reported"),
+    [
+        ("agent-platform/services/agent/src/atlas_agent/executor/segment.py", True),
+        ("agent-platform/libs/engine/src/atlas_engine/kernel/loop.py", True),
+        ("agent-platform/libs/engine/src/atlas_engine/model/openai.py", False),
+        ("agent-platform/services/modelgateway/src/atlas_modelgateway/app.py", False),
+    ],
+)
+def test_protocol_names_stay_in_the_adapters(path: str, reported: bool) -> None:
+    found = conventions.check(path, 'def f(m):\n    return m.protocol == "openai"\n')
+    assert bool(found) is reported
+    assert all("只写在适配器里" in line for line in found)

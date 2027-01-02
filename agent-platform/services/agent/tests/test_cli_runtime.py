@@ -165,7 +165,7 @@ class Env:
             cli_tool_idle_timeout_s=600.0,
             model_platform_url="http://platform.test",
             model_platform_timeout_s=5.0,
-            model_gateway_url="http://gw.test/universal",
+            model_gateway_url="http://gw.test",
             mcp_identity_grant_secret=None,
             skill_platform_services={},
         )
@@ -190,6 +190,8 @@ class Env:
             run_id=run_id or uuid4(),
             redis=None,
             relay=self.relay,  # type: ignore[arg-type]
+            journal=None,  # type: ignore[arg-type]
+            yielding=lambda: False,
         )
         async for event in gen:
             out.append(event)
@@ -653,7 +655,7 @@ async def test_failing_to_tighten_is_a_clear_failure(env: Any) -> None:
 
 def test_cli_approval_ids_are_derived_from_the_run_and_the_call() -> None:
     from atlas_agent.cli.permission import PermissionDesk
-    from atlas_engine.kernel.middleware.approval import approval_id_for
+    from atlas_engine.contracts.approval import approval_id_for
 
     run_id = uuid4()
     first = PermissionDesk(Approvals(), lambda *_: None, run_id=run_id)

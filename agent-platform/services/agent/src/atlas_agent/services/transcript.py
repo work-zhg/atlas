@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from atlas_engine.contracts import EntryKind
+
 from ..db.models import Message
 from ..schemas.thread import MessageOut
 
@@ -20,7 +22,7 @@ class TranscriptView:
             previous = folded[-1] if folded else None
             mergeable = (
                 previous is not None
-                and row.role == "assistant"
+                and row.kind == EntryKind.REPLY
                 and previous.role == "assistant"
                 and row.run_uuid is not None
                 and previous.run_id == row.run_uuid
@@ -33,7 +35,7 @@ class TranscriptView:
                     id=row.message_uuid,
                     thread_id=row.thread_uuid,
                     run_id=row.run_uuid,
-                    role=row.role,  # type: ignore[arg-type]
+                    role="user" if row.kind == EntryKind.USER else "assistant",
                     content=blocks,
                     created_at=row.created_at,
                 )

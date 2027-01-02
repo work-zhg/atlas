@@ -82,15 +82,6 @@ async def test_long_layers_are_clipped() -> None:
     assert len(text) < 11_000 and "已截断" in text
 
 
-def test_extract_summary_falls_back_to_unclosed_analysis() -> None:
-    from atlas_engine.runtime.summarize import _extract_summary
-
-    assert _extract_summary("<analysis>草稿</analysis>\n<summary>正文</summary>") == "正文"
-    assert _extract_summary("<analysis>草稿</analysis>\n直接写的摘要") == "直接写的摘要"
-    assert _extract_summary("<analysis>\n1. 用户要写 wordfreq") == "1. 用户要写 wordfreq"
-    assert _extract_summary("<analysis>草稿</analysis>\n<summary>") == "草稿"
-
-
 def test_summarizer_model_defaults_to_the_agent_model() -> None:
     from atlas_engine.contracts.spec import resolve_summarizer_model
 

@@ -41,7 +41,16 @@ class NotConnected(UpstreamFailure):
 
 
 class UpstreamUnavailable(NotConnected):
-    pass
+    def __init__(
+        self,
+        message: str,
+        problem: ConnectProblem = ConnectProblem.UNREACHABLE,
+        auth: AuthHint | None = None,
+        *,
+        sent: bool = False,
+    ) -> None:
+        super().__init__(message, problem, auth)
+        self.sent = sent
 
 
 class UpstreamError(UpstreamFailure):

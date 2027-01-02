@@ -37,6 +37,28 @@ class RunCreate(BaseModel):
     )
     approval_mode: ApprovalMode | None = None
     model: str | None = Field(default=None, min_length=1, max_length=128)
+    interject: bool = Field(
+        default=False,
+        description="正在跑的时候算插话：做完手上这一批就交给模型。不写就返回「正在跑」",
+    )
+
+
+class PendingInputOut(BaseModel):
+    """运行中途插的一句话。waiting 还没交给模型；returned 运行没跑完，退回来由用户决定发不发。"""
+
+    id: UUID
+    run_id: UUID
+    content: list[dict[str, Any]]
+    status: Literal["waiting", "returned"]
+    created_at: datetime
+
+
+class PendingInputList(BaseModel):
+    data: list[PendingInputOut]
+
+
+class PendingInputChange(BaseModel):
+    content: list[dict[str, Any]] = Field(min_length=1)
 
 
 class QuestionAnswerIn(BaseModel):
@@ -90,7 +112,9 @@ class ApprovalOut(BaseModel):
 class RunAccepted(BaseModel):
     run_id: UUID
     message_id: UUID
-    status: RunStatus
+    status: RunStatus | Literal["waiting"] = Field(
+        description="waiting 是插话：排在这次运行里，message_id 是这句插话的编号"
+    )
 
 
 class RunOut(BaseModel):

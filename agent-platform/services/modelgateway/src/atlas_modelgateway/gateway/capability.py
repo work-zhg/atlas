@@ -12,6 +12,7 @@ from ..shared.kernel import (
     ParamPlan,
     RequestSummary,
     Route,
+    ThinkingSupport,
 )
 from ..shared.params import normalize
 
@@ -72,6 +73,7 @@ class ParamPolicy:
             custom_fields={p.key: p.field for p in caps.params if p.custom},
             max_output=max_output,
             strip_history_thinking=caps.history_thinking == "strip",
+            always_thinks=caps.thinking is ThinkingSupport.ALWAYS_ON,
             stamp=ThinkingProvenance.stamp(route),
             notes=(*notes, *resolved.notes),
         )

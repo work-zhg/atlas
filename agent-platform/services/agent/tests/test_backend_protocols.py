@@ -30,22 +30,18 @@ def test_protocols_are_disjoint() -> None:
 def test_filesystem_protocol_surface() -> None:
     names = _method_names(FilesystemProtocol)
     assert names == {
-        "read",
+        "canonical",
         "aread",
-        "search",
+        "aload",
         "asearch",
-        "write",
         "awrite",
-        "edit",
-        "aedit",
-        "delete",
         "adelete",
     }, sorted(names)
 
 
 def test_sandbox_protocol_surface() -> None:
     names = _method_names(SandboxProtocol)
-    assert names == {"id", "execute", "aexecute"}, sorted(names)
+    assert names == {"id", "aexecute", "aattach"}, sorted(names)
 
 
 def test_sandbox_protocol_is_structural_not_inherited() -> None:
@@ -54,8 +50,8 @@ def test_sandbox_protocol_is_structural_not_inherited() -> None:
         def id(self) -> str:
             return "probe"
 
-        def execute(self, command, *, timeout=None, cwd=None): ...
-        async def aexecute(self, command, *, timeout=None, cwd=None): ...
+        async def aexecute(self, command, *, timeout=None, cwd=None, begin=None, stop=None): ...
+        async def aattach(self, mark, *, stop=None): ...
 
     box = MinimalSandbox()
     assert isinstance(box, SandboxProtocol)
@@ -87,7 +83,7 @@ def test_result_types_live_with_their_protocol() -> None:
     from atlas_engine.contracts import filesystem as fsp
     from atlas_engine.contracts import sandbox as sbp
 
-    assert {"ReadResult", "WriteResult", "EditResult", "DeleteResult", "FileData"} <= set(
+    assert {"ReadResult", "WriteResult", "LoadResult", "DeleteResult", "FileData"} <= set(
         fsp.__all__
     )
     assert {"ExecuteResponse", "ExecuteArtifact"} <= set(sbp.__all__)

@@ -19,6 +19,7 @@ from atlas_agent.db.models import (
     NotificationDelivery,
     ReminderSetting,
     Run,
+    RunEvent,
     ScheduledTask,
     TaskFire,
     Thread,
@@ -39,11 +40,10 @@ from atlas_engine.contracts.tool_names import ASK_USER_QUESTION, NOTIFY_ME, PROP
 from atlas_jobs import NoParams
 from atlas_tenancy import TenantScope
 from httpx import ASGITransport
-from langchain_core.messages import AIMessageChunk
 from sqlalchemy import update
 
 from tests.fake_uc import AS_USER, TEST_TENANT, TEST_USER, FakeUC
-from tests.fakes import TurnModel, raising_model, tool_call_chunk
+from tests.fakes import Chunk, TurnModel, raising_model, results_of, says, tool_call_chunk
 
 WEB = "https://atlas.example.com/atlas-ui"
 ME = UUID(TEST_USER)
@@ -84,11 +84,7 @@ class FakeMessage:
         return [n["title"] for n in self.sent.values()]
 
 
-def says(text: str) -> list[AIMessageChunk]:
-    return [AIMessageChunk(content=text)]
-
-
-def notifies(title: str, key: str = "", call: str = "c1") -> list[AIMessageChunk]:
+def notifies(title: str, key: str = "", call: str = "c1") -> list[Chunk]:
     args = {"title": title, "body": f"{title}的正文", "key": key or title}
     return [tool_call_chunk(NOTIFY_ME, json.dumps(args), call)]
 
@@ -346,7 +342,7 @@ async def test_due_task_opens_a_conversation_and_tells_what_it_found(
     w = await make(
         notifies("张三有新消息", "张三@14:21"),
         notifies("李四有新消息", "李四@14:26", "c2"),
-        says("两个会话有未读，都已通知你。"),
+        [says("两个会话有未读，都已通知你。")],
     ).setup()
     await w.bot()
     task = await w.task(notice={"channels": ["dingtalk"]})
@@ -388,9 +384,9 @@ async def test_due_task_opens_a_conversation_and_tells_what_it_found(
 async def test_the_same_thing_is_told_once(make: Callable[..., World]) -> None:
     w = await make(
         notifies("张三有新消息", "张三@14:21"),
-        says("已通知。"),
+        [says("已通知。")],
         notifies("张三有新消息", "张三@14:21"),
-        says("没有新的。"),
+        [says("没有新的。")],
     ).setup()
     task = await w.task()
     await w.fire(task)
@@ -403,7 +399,7 @@ async def test_the_same_thing_is_told_once(make: Callable[..., World]) -> None:
 
 
 async def test_every_run_sends_a_summary_only_when_asked(make: Callable[..., World]) -> None:
-    w = await make(says("昨天一切正常。"), says("昨天一切正常。")).setup()
+    w = await make([says("昨天一切正常。")], [says("昨天一切正常。")]).setup()
     await w.fire(await w.task())
     assert await w.notes() == []
     await w.fire(await w.task(name="日报", notice={"every_run": True}), count=2)
@@ -412,7 +408,7 @@ async def test_every_run_sends_a_summary_only_when_asked(make: Callable[..., Wor
 
 
 async def test_missed_times_become_one_run(make: Callable[..., World]) -> None:
-    w = await make(says("好")).setup()
+    w = await make([says("好")]).setup()
     task = await w.task()
     await w.due(task, timedelta(hours=1))
     fire = await w.until("done")
@@ -421,7 +417,7 @@ async def test_missed_times_become_one_run(make: Callable[..., World]) -> None:
 
 
 async def test_once_is_paused_after_it_runs(make: Callable[..., World]) -> None:
-    w = await make(says("好")).setup()
+    w = await make([says("好")]).setup()
     soon = (utcnow() + timedelta(hours=9)).strftime("%Y-%m-%dT%H:%M")
     task = await w.task(time={"kind": "once", "at": soon})
     await add_time(task, {"kind": "once", "at": "2026-01-01T09:00"})
@@ -445,7 +441,7 @@ async def test_waiting_run_is_told_then_settled_and_blocks_the_next(
     make: Callable[..., World],
 ) -> None:
     w = await make(
-        [tool_call_chunk(ASK_USER_QUESTION, json.dumps(QUESTION), "q1")], says("好，不发。")
+        [tool_call_chunk(ASK_USER_QUESTION, json.dumps(QUESTION), "q1")], [says("好，不发。")]
     ).setup(tool_names=[ASK_USER_QUESTION])
     task = await w.task()
     fire = await w.fire(task, "waiting")
@@ -488,7 +484,7 @@ async def test_failure_is_told_once_until_it_recovers(make: Callable[..., World]
     assert (note["kind"], note["items"][0]["title"]) == ("failed", "运行失败")
     assert note["items"][0]["body"]
     assert (await w.call("GET", params={"state": "attention"}))["total"] == 1
-    w.model = TurnModel(scripts=[says("好了")])
+    w.model = TurnModel(scripts=[[says("好了")]])
     await w.fire(task)
     [note] = await w.notes()
     assert note["settled_at"] is not None
@@ -545,7 +541,7 @@ async def test_person_who_lost_access_is_skipped_quietly(
 async def test_outage_is_retried_and_then_given_up(
     make: Callable[..., World], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    w = await make(says("好")).setup()
+    w = await make([says("好")]).setup()
     task = await w.task()
     down = AsyncBoom()
     monkeypatch.setattr("atlas_agent.schedules.checking.OwnerIdentity.of", down)
@@ -576,7 +572,7 @@ class AsyncBoom:
 async def test_restart_between_sending_and_noting_does_not_run_twice(
     make: Callable[..., World],
 ) -> None:
-    w = await make(says("好")).setup()
+    w = await make([says("好")]).setup()
     task = await w.task()
     fire = await w.fire(task)
     async with get_sessionmaker()() as session:
@@ -591,7 +587,7 @@ async def test_restart_between_sending_and_noting_does_not_run_twice(
 
 
 async def test_run_now_keeps_the_clock(make: Callable[..., World]) -> None:
-    w = await make(says("好")).setup()
+    w = await make([says("好")]).setup()
     task = await w.task(enabled=False)
     fired = await w.call("POST", f"/{task}/run")
     assert (fired["trigger"], fired["status"]) == ("manual", "pending")
@@ -643,7 +639,7 @@ async def test_cancelled_run_is_followed(make: Callable[..., World]) -> None:
 
 async def test_trying_out_sends_nothing(make: Callable[..., World]) -> None:
     w = await make(
-        notifies("张三有新消息"), says("好"), notifies("张三有新消息"), says("好")
+        notifies("张三有新消息"), [says("好")], notifies("张三有新消息"), [says("好")]
     ).setup()
     task = await w.task()
     tried = await w.call("POST", "/try", json=w.form(task_id=task, instructions="还没保存的指令"))
@@ -660,7 +656,7 @@ async def test_trying_out_sends_nothing(make: Callable[..., World]) -> None:
 
 
 async def test_quiet_hours_are_merged_into_one(make: Callable[..., World]) -> None:
-    w = await make(notifies("甲"), says("好"), notifies("乙"), says("好")).setup()
+    w = await make(notifies("甲"), [says("好")], notifies("乙"), [says("好")]).setup()
     await w.bot()
     task = await w.task(notice={"channels": ["dingtalk"]})
     settings = "/v1/notifications/settings"
@@ -687,7 +683,7 @@ async def test_quiet_hours_are_merged_into_one(make: Callable[..., World]) -> No
 
 async def test_why_it_did_not_arrive(make: Callable[..., World]) -> None:
     w = await make(
-        notifies("甲"), says("好"), notifies("乙"), says("好"), notifies("丙"), says("好")
+        notifies("甲"), [says("好")], notifies("乙"), [says("好")], notifies("丙"), [says("好")]
     ).setup()
     task = await w.task(notice={"channels": ["dingtalk"]})
     await w.fire(task)
@@ -713,7 +709,7 @@ async def test_why_it_did_not_arrive(make: Callable[..., World]) -> None:
 
 
 async def test_read_before_it_was_sent_is_not_sent(make: Callable[..., World]) -> None:
-    w = await make(notifies("甲"), says("好")).setup()
+    w = await make(notifies("甲"), [says("好")]).setup()
     await w.bot()
     await w.fire(await w.task(notice={"channels": ["dingtalk"]}))
     assert (await w.http.post("/v1/notifications/read", json={})).status_code == 204
@@ -725,7 +721,7 @@ async def test_read_before_it_was_sent_is_not_sent(make: Callable[..., World]) -
 
 
 async def test_message_service_down_is_retried(make: Callable[..., World]) -> None:
-    w = await make(notifies("甲"), says("好")).setup()
+    w = await make(notifies("甲"), [says("好")]).setup()
     await w.bot()
     await w.fire(await w.task(notice={"channels": ["dingtalk"]}))
     w.message.answer = 503
@@ -738,7 +734,7 @@ async def test_message_service_down_is_retried(make: Callable[..., World]) -> No
 
 
 async def test_old_records_are_cleaned(make: Callable[..., World]) -> None:
-    w = await make(notifies("甲"), says("好")).setup()
+    w = await make(notifies("甲"), [says("好")]).setup()
     await w.fire(await w.task(notice={"channels": ["dingtalk"]}))
     old = utcnow() - timedelta(days=91)
     async with get_sessionmaker()() as session:
@@ -769,7 +765,7 @@ async def test_a_conversation_drafts_a_task(make: Callable[..., World]) -> None:
     w = await make(
         [tool_call_chunk(PROPOSE_TASK, json.dumps(often), "p1")],
         [tool_call_chunk(PROPOSE_TASK, json.dumps(asked), "p2")],
-        says("拟好了。"),
+        [says("拟好了。")],
     ).setup()
     thread = (await w.http.post("/v1/threads", json={"agent_id": w.agent})).json()["id"]
     r = await w.http.post(
@@ -779,9 +775,12 @@ async def test_a_conversation_drafts_a_task(make: Callable[..., World]) -> None:
     async with asyncio.timeout(20):
         while (await w.http.get(f"/v1/runs/{run}")).json()["status"] != "succeeded":
             await asyncio.sleep(0.03)
-    results = [m for m in w.model.seen[-1] if m.type == "tool"]
-    assert "最短每 5 分钟运行一次" in results[0].content
-    draft = results[1].artifact["task_draft"]
+    assert "最短每 5 分钟运行一次" in results_of(w.model.seen[-1])["p1"]
+    [draft] = [
+        row["data"]["artifact"]["task_draft"]
+        for row in mock_pg.rows(RunEvent)
+        if "task_draft" in (row["data"].get("artifact") or {})
+    ]
     assert draft["time"] == {
         "kind": "interval",
         "minutes": 15,

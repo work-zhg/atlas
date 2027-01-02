@@ -56,6 +56,8 @@ class ToolCatalog:
         out = SegmentTools(tools, notices=notices, closers=[closer] if closer else [])
         if segment.knowledge is not None:
             out.knowledge = KnowledgeService(self._settings).tools(
-                segment.knowledge, source_ref=f"thread:{segment.thread_id}/run:{run_id}"
+                segment.knowledge,
+                segment.spec.knowledge,
+                source_ref=f"thread:{segment.thread_id}/run:{run_id}",
             )
         return out

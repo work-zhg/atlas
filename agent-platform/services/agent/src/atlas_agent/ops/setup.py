@@ -401,7 +401,7 @@ class ModelChooser:
         usable = [
             m.name
             for m in await ModelPlatformClient(self._settings).current_catalog()
-            if m.chat and m.visibility == "public"
+            if m.usable and m.visibility == "public"
         ]
         return next((p for p in preference if p in usable), usable[0] if usable else None)
 

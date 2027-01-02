@@ -59,6 +59,7 @@
   "grpc.methodsMissing": "The description has no such methods: {missing}",
   "grpc.methodsUnsupported": "These methods cannot be converted: {bad}",
   "grpc.noServices": "Server reflection returned no services",
+  "grpc.notConnected": "Can't reach the gRPC service",
   "grpc.notDescribed": "This gRPC service has no API description yet. Discover its methods again",
   "grpc.reflectionEnded": "Server reflection ended early",
   "grpc.reflectionError": "Server reflection returned an error: {error_message}",

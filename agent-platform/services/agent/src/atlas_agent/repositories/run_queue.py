@@ -64,6 +64,8 @@ class RunQueue:
         }
         if takeover is not None:
             values["takeovers"] = Run.takeovers + 1
+        if takeover is TakeoverReason.EXPIRED:
+            values["stalled_takeovers"] = Run.stalled_takeovers + 1
         await self._session.execute(update(Run).where(Run.run_uuid == run_id).values(**values))
         return Taken(takeover=takeover)
 

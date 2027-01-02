@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import AsyncIterator
+from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
@@ -11,22 +13,32 @@ from atlas_agent.db.models import Message, Run, RunEvent, Thread
 from atlas_agent.db.session import fetch_one, get_sessionmaker
 from atlas_agent.executor.compose import build_executor
 from atlas_agent.repositories.event_archive import EventArchive
-from atlas_agent.services.subagent import BatchClaims, SubAgentRejected
+from atlas_agent.services.subagent import SubAgentRejected
 from atlas_agent.settings import get_settings
 from httpx import ASGITransport
-from langchain_core.messages import AIMessageChunk
 from sqlalchemy import select
 
 from tests.fake_uc import AS_USER
-from tests.fakes import JUDGE_MODEL, TurnModel, allow_judge, bind_allowing_judge, tool_call_chunk
+from tests.fakes import (
+    JUDGE_MODEL,
+    Chunk,
+    TurnModel,
+    allow_judge,
+    bind_allowing_judge,
+    both,
+    results_of,
+    says,
+    tool_call_chunk,
+)
 
 PARENT_MODEL = "claude-opus-5"
 CHILD_MODEL = "claude-haiku-4-5"
 
 
-def _task_call(brief: str, name: str, call_id: str, *, fresh: bool = False) -> AIMessageChunk:
+def _task_call(brief: str, name: str, call_id: str, *, fresh: bool = False) -> Chunk:
     args = json.dumps(
-        {"description": brief, "subagent_type": name, "fresh": fresh}, ensure_ascii=False
+        {"description": "派活", "prompt": brief, "subagent_type": name, "fresh": fresh},
+        ensure_ascii=False,
     )
     return tool_call_chunk("task", args, call_id)
 
@@ -35,7 +47,7 @@ def make_app(parent: TurnModel, child: TurnModel):
     app = create_app()
     models = {PARENT_MODEL: parent, CHILD_MODEL: child, JUDGE_MODEL: allow_judge()}
 
-    def builder(model_spec, **_kw):
+    def builder(model_spec, *_a, **_kw):
         return models[model_spec.model]
 
     app.state.executor = build_executor(get_sessionmaker(), get_settings(), model_builder=builder)
@@ -140,10 +152,10 @@ async def test_delegation_creates_a_child_thread_and_child_run(client_factory) -
     parent = TurnModel(
         scripts=[
             [_task_call("写个排序函数", "coder", "c1")],
-            [AIMessageChunk(content="coder 写完了。")],
+            [says("coder 写完了。")],
         ]
     )
-    child = TurnModel(scripts=[[AIMessageChunk(content="def sort(xs): return sorted(xs)")]])
+    child = TurnModel(scripts=[[says("def sort(xs): return sorted(xs)")]])
     client = await client_factory(parent, child)
 
     thread_id = await setup_thread(client)
@@ -171,20 +183,20 @@ async def test_subagent_output_reaches_the_main_thread_only_as_a_tool_result(
     parent = TurnModel(
         scripts=[
             [_task_call("写个排序函数", "coder", "c1")],
-            [AIMessageChunk(content="coder 写完了。")],
+            [says("coder 写完了。")],
         ]
     )
-    child = TurnModel(scripts=[[AIMessageChunk(content="子智能体的结论")]])
+    child = TurnModel(scripts=[[says("子智能体的结论")]])
     client = await client_factory(parent, child)
 
     thread_id = await setup_thread(client)
     await run_turn(client, thread_id, "帮我写个排序函数")
 
-    chat_blob = await messages_blob(UUID(thread_id), kind="chat")
+    chat_blob = await messages_blob(UUID(thread_id), kind="reply")
     assert "子智能体的结论" not in chat_blob
     assert "coder 写完了。" in chat_blob
 
-    tool_blob = await messages_blob(UUID(thread_id), kind="tool_result")
+    tool_blob = await messages_blob(UUID(thread_id), kind="results")
     assert "子智能体的结论" in tool_blob
 
     sub_blob = await messages_blob((await sub_threads(thread_id))[0].thread_uuid)
@@ -196,10 +208,10 @@ async def test_the_api_hides_tool_results_from_the_message_list(client_factory) 
     parent = TurnModel(
         scripts=[
             [_task_call("写个排序函数", "coder", "c1")],
-            [AIMessageChunk(content="coder 写完了。")],
+            [says("coder 写完了。")],
         ]
     )
-    child = TurnModel(scripts=[[AIMessageChunk(content="子智能体的结论")]])
+    child = TurnModel(scripts=[[says("子智能体的结论")]])
     client = await client_factory(parent, child)
 
     thread_id = await setup_thread(client)
@@ -215,10 +227,8 @@ async def test_the_api_hides_tool_results_from_the_message_list(client_factory) 
 
 
 async def test_child_threads_are_not_in_the_users_thread_list(client_factory) -> None:
-    parent = TurnModel(
-        scripts=[[_task_call("干活", "coder", "c1")], [AIMessageChunk(content="好了")]]
-    )
-    client = await client_factory(parent, TurnModel(scripts=[[AIMessageChunk(content="ok")]]))
+    parent = TurnModel(scripts=[[_task_call("干活", "coder", "c1")], [says("好了")]])
+    client = await client_factory(parent, TurnModel(scripts=[[says("ok")]]))
 
     thread_id = await setup_thread(client)
     await run_turn(client, thread_id, "干活")
@@ -235,23 +245,23 @@ async def test_second_delegation_resumes_the_same_session(client_factory) -> Non
     seen_histories: list[int] = []
 
     class RecordingChild(TurnModel):
-        async def _astream(self, messages, stop=None, run_manager=None, **kwargs):
-            seen_histories.append(len(messages))
-            async for chunk in super()._astream(messages, stop, run_manager, **kwargs):
+        async def speak(self, request: Any) -> AsyncIterator[Any]:
+            seen_histories.append(len(request.entries))
+            async for chunk in super().speak(request):
                 yield chunk
 
     parent = TurnModel(
         scripts=[
             [_task_call("第一步：读代码", "coder", "c1")],
-            [AIMessageChunk(content="第一步完成")],
+            [says("第一步完成")],
             [_task_call("第二步：改那三处", "coder", "c2")],
-            [AIMessageChunk(content="第二步完成")],
+            [says("第二步完成")],
         ]
     )
     child = RecordingChild(
         scripts=[
-            [AIMessageChunk(content="读完了，有三处要改")],
-            [AIMessageChunk(content="三处都改好了")],
+            [says("读完了，有三处要改")],
+            [says("三处都改好了")],
         ]
     )
     client = await client_factory(parent, child)
@@ -272,14 +282,12 @@ async def test_fresh_archives_the_old_session_instead_of_deleting_it(client_fact
     parent = TurnModel(
         scripts=[
             [_task_call("第一次", "coder", "c1")],
-            [AIMessageChunk(content="一轮完成")],
+            [says("一轮完成")],
             [_task_call("重来", "coder", "c2", fresh=True)],
-            [AIMessageChunk(content="二轮完成")],
+            [says("二轮完成")],
         ]
     )
-    child = TurnModel(
-        scripts=[[AIMessageChunk(content="结论 A")], [AIMessageChunk(content="结论 B")]]
-    )
+    child = TurnModel(scripts=[[says("结论 A")], [says("结论 B")]])
     client = await client_factory(parent, child)
 
     thread_id = await setup_thread(client)
@@ -297,14 +305,12 @@ async def test_ephemeral_subagent_gets_a_new_session_every_time(client_factory) 
     parent = TurnModel(
         scripts=[
             [_task_call("调研 A", "coder", "c1")],
-            [AIMessageChunk(content="A 完成")],
+            [says("A 完成")],
             [_task_call("调研 B", "coder", "c2")],
-            [AIMessageChunk(content="B 完成")],
+            [says("B 完成")],
         ]
     )
-    child = TurnModel(
-        scripts=[[AIMessageChunk(content="A 的结论")], [AIMessageChunk(content="B 的结论")]]
-    )
+    child = TurnModel(scripts=[[says("A 的结论")], [says("B 的结论")]])
     client = await client_factory(parent, child)
 
     thread_id = await setup_thread(client, session_mode="ephemeral")
@@ -320,10 +326,10 @@ async def test_the_final_text_reaches_the_parent_as_the_tool_result(client_facto
     parent = TurnModel(
         scripts=[
             [_task_call("算一下", "coder", "c1")],
-            [AIMessageChunk(content="转述完毕")],
+            [says("转述完毕")],
         ]
     )
-    child = TurnModel(scripts=[[AIMessageChunk(content="答案是 42")]])
+    child = TurnModel(scripts=[[says("答案是 42")]])
     client = await client_factory(parent, child)
 
     thread_id = await setup_thread(client)
@@ -331,14 +337,12 @@ async def test_the_final_text_reaches_the_parent_as_the_tool_result(client_facto
     assert run["status"] == "succeeded"
 
     sub_id = (await sub_threads(thread_id))[0].thread_uuid
-    assert "答案是 42" in await messages_blob(sub_id, role="assistant")
+    assert "答案是 42" in await messages_blob(sub_id, kind="reply")
 
 
 async def test_child_run_uses_the_subagents_own_config(client_factory) -> None:
-    parent = TurnModel(
-        scripts=[[_task_call("干活", "coder", "c1")], [AIMessageChunk(content="好了")]]
-    )
-    child = TurnModel(scripts=[[AIMessageChunk(content="ok")]])
+    parent = TurnModel(scripts=[[_task_call("干活", "coder", "c1")], [says("好了")]])
+    child = TurnModel(scripts=[[says("ok")]])
     client = await client_factory(parent, child)
 
     thread_id = await setup_thread(client)
@@ -362,14 +366,12 @@ async def test_child_run_uses_the_subagents_own_config(client_factory) -> None:
 
 
 async def test_a_subagent_can_spawn_a_subagent(client_factory) -> None:
-    parent = TurnModel(
-        scripts=[[_task_call("干活", "coder", "c1")], [AIMessageChunk(content="好了")]]
-    )
+    parent = TurnModel(scripts=[[_task_call("干活", "coder", "c1")], [says("好了")]])
     child = TurnModel(
         scripts=[
             [_task_call("细分一下", "coder", "g1")],
-            [AIMessageChunk(content="孙结论：x=1")],
-            [AIMessageChunk(content="子结论：孙说 x=1")],
+            [says("孙结论：x=1")],
+            [says("子结论：孙说 x=1")],
         ]
     )
     client = await client_factory(parent, child)
@@ -397,7 +399,7 @@ async def test_a_subagent_can_spawn_a_subagent(client_factory) -> None:
     assert archived and all(e.thread_uuid == UUID(thread_id) for e in archived)
     assert all(e.depth == 2 for e in archived)
 
-    assert "子结论：孙说 x=1" in await messages_blob(thread_id, kind="tool_result")
+    assert "子结论：孙说 x=1" in await messages_blob(thread_id, kind="results")
 
 
 async def test_admission_limits_are_global_and_per_run(client_factory, monkeypatch) -> None:
@@ -408,10 +410,10 @@ async def test_admission_limits_are_global_and_per_run(client_factory, monkeypat
         scripts=[
             [_task_call("第一次", "coder", "c1")],
             [_task_call("第二次", "coder", "c2")],
-            [AIMessageChunk(content="收到上限提示，我自己来")],
+            [says("收到上限提示，我自己来")],
         ]
     )
-    child = TurnModel(scripts=[[AIMessageChunk(content="第一次的结论")]])
+    child = TurnModel(scripts=[[says("第一次的结论")]])
     client = await client_factory(parent, child)
 
     thread_id = await setup_thread(client)
@@ -429,62 +431,50 @@ async def test_admission_limits_are_global_and_per_run(client_factory, monkeypat
     assert "上限" in blob, blob
 
 
-def _two_task_calls(name_a: str, name_b: str) -> AIMessageChunk:
-    return AIMessageChunk(
-        content="",
-        tool_call_chunks=[
-            {
-                "name": "task",
-                "args": json.dumps({"description": "第一半", "subagent_type": name_a}),
-                "id": "p1",
-                "index": 0,
-            },
-            {
-                "name": "task",
-                "args": json.dumps({"description": "第二半", "subagent_type": name_b}),
-                "id": "p2",
-                "index": 1,
-            },
-        ],
+def _two_task_calls(name_a: str, name_b: str) -> Chunk:
+    return both(
+        tool_call_chunk(
+            "task",
+            json.dumps({"description": "派活", "prompt": "第一半", "subagent_type": name_a}),
+            "p1",
+        ),
+        tool_call_chunk(
+            "task",
+            json.dumps({"description": "派活", "prompt": "第二半", "subagent_type": name_b}),
+            "p2",
+        ),
     )
 
 
-async def test_same_subagent_twice_in_one_turn_uses_a_spare_session(client_factory) -> None:
+async def test_a_persistent_subagent_takes_one_job_per_batch(client_factory) -> None:
     parent = TurnModel(
         scripts=[
             [_two_task_calls("coder", "coder")],
-            [AIMessageChunk(content="两件都做完了")],
+            [says("两件都做完了")],
         ]
     )
-    child = TurnModel(scripts=[[AIMessageChunk(content="做完了")]])
+    child = TurnModel(scripts=[[says("做完了")]])
     client = await client_factory(parent, child)
 
     thread_id = await setup_thread(client)
     result = await run_turn(client, thread_id, "并发派两次")
     assert result["status"] == "succeeded", result
 
-    assert [r.status for r in await child_runs()] == ["succeeded", "succeeded"]
-    threads = await sub_threads(thread_id)
-    assert sorted(t.status for t in threads) == ["active", "ephemeral"]
-
-
-def test_batch_claims_hold_a_subagent_until_released() -> None:
-    claims = BatchClaims()
-    assert claims.claim("coder")
-    assert claims.claim("researcher")
-    assert not claims.claim("coder")
-    claims.release("coder")
-    assert claims.claim("coder")
+    assert [r.status for r in await child_runs()] == ["succeeded"]
+    assert [t.status for t in await sub_threads(thread_id)] == ["active"]
+    told = results_of(parent.seen[1])
+    assert "做完了" in told["p1"]
+    assert "合成一件" in told["p2"]
 
 
 async def test_different_subagents_in_one_turn_run_in_parallel(client_factory) -> None:
     parent = TurnModel(
         scripts=[
             [_two_task_calls("coder", "researcher")],
-            [AIMessageChunk(content="两边都回来了")],
+            [says("两边都回来了")],
         ]
     )
-    child = TurnModel(scripts=[[AIMessageChunk(content="做完了")]])
+    child = TurnModel(scripts=[[says("做完了")]])
     client = await client_factory(parent, child)
 
     agent = await client.post(
@@ -524,10 +514,8 @@ async def test_different_subagents_in_one_turn_run_in_parallel(client_factory) -
 async def test_thread_detail_reports_how_many_subsessions_would_be_deleted(
     client_factory,
 ) -> None:
-    parent = TurnModel(
-        scripts=[[_task_call("干活", "coder", "c1")], [AIMessageChunk(content="好了")]]
-    )
-    client = await client_factory(parent, TurnModel(scripts=[[AIMessageChunk(content="ok")]]))
+    parent = TurnModel(scripts=[[_task_call("干活", "coder", "c1")], [says("好了")]])
+    client = await client_factory(parent, TurnModel(scripts=[[says("ok")]]))
 
     thread_id = await setup_thread(client)
     before = (await client.get(f"/v1/threads/{thread_id}")).json()
@@ -540,8 +528,8 @@ async def test_thread_detail_reports_how_many_subsessions_would_be_deleted(
 
 
 async def test_thread_detail_exposes_the_running_run(client_factory) -> None:
-    parent = TurnModel(scripts=[[AIMessageChunk(content="做完了")]])
-    client = await client_factory(parent, TurnModel(scripts=[[AIMessageChunk(content="ok")]]))
+    parent = TurnModel(scripts=[[says("做完了")]])
+    client = await client_factory(parent, TurnModel(scripts=[[says("ok")]]))
     thread_id = await setup_thread(client)
 
     assert (await client.get(f"/v1/threads/{thread_id}")).json()["active_run_id"] is None
@@ -572,10 +560,10 @@ async def test_subagent_approvals_land_on_the_thread_stream(client_factory) -> N
     parent = TurnModel(
         scripts=[
             [_task_call("写个报告", "coder", "c1")],
-            [AIMessageChunk(content="coder 写完了。")],
+            [says("coder 写完了。")],
         ]
     )
-    client = await client_factory(parent, TurnModel(scripts=[[AIMessageChunk(content="ok")]]))
+    client = await client_factory(parent, TurnModel(scripts=[[says("ok")]]))
     thread_id = await setup_thread(client)
     await run_turn(client, thread_id, "干活")
 
@@ -693,7 +681,8 @@ async def test_admission_is_a_hard_limit_for_concurrent_spawns(client_factory, m
             agent_version_id=uuid4(),
         )
         outcomes = await asyncio.gather(
-            *(service.spawn("coder", f"第 {i} 份") for i in range(3)), return_exceptions=True
+            *(service.spawn("coder", f"第 {i} 份", call_id=f"c{i}") for i in range(3)),
+            return_exceptions=True,
         )
     finally:
         await redis.aclose()

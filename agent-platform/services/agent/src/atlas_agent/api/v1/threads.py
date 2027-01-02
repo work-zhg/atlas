@@ -37,7 +37,13 @@ from ...redisx import shared_events_redis
 from ...reminders import Viewing
 from ...repositories.feedback import FeedbackRepository
 from ...repositories.thread import ThreadRepository
-from ...schemas.run import RunAccepted, RunCreate
+from ...schemas.run import (
+    PendingInputChange,
+    PendingInputList,
+    PendingInputOut,
+    RunAccepted,
+    RunCreate,
+)
 from ...schemas.thread import (
     FeedbackIn,
     FeedbackListOut,
@@ -57,6 +63,7 @@ from ...schemas.thread import (
 )
 from ...schemas.workspace import WorkspacePathOut
 from ...services.context import CompactedOut, ContextPanel, ThreadContextOut
+from ...services.interjection import Interjections
 from ...services.preview import PreviewTokens
 from ...services.workspace import WorkspaceService
 from ...settings import Settings
@@ -333,9 +340,9 @@ class CompactIn(BaseModel):
 async def get_context(
     thread_id: UUID, session: SessionDep, settings: SettingsDep, principal: PrincipalDep
 ) -> ThreadContextOut:
-    """会话的上下文状态：最近一次模型调用的构成与用量、摘要、熔断（上下文管理 §16）。"""
+    """会话的上下文状态：最近一次模型调用的构成与用量、最近一次压缩写的摘要。"""
     await ensure_thread_owner(session, thread_id, principal)
-    return await ContextPanel(session, settings, _relay(settings), None).status(thread_id)
+    return await ContextPanel(session, settings, _relay(settings)).status(thread_id)
 
 
 @router.post("/{thread_id}/compact")
@@ -347,7 +354,7 @@ async def compact_thread(
     executor: ExecutorDep,
     principal: PrincipalDep,
 ) -> CompactedOut:
-    """手动压缩：把摘要之后的全部历史并入新摘要，下一轮生效（上下文管理 §16）。"""
+    """手动压缩：把前面的对话写成一份摘要，只留最后一轮原样，下一轮生效。"""
     await ensure_thread_owner(session, thread_id, principal, write=True)
     builder = getattr(executor, "model_builder", None)
     panel = ContextPanel(session, settings, _relay(settings), builder)
@@ -372,7 +379,8 @@ async def create_run(
 ) -> RunAccepted:
     """发消息 + 创建 run，立刻返回 run_id；事件走 GET /runs/{id}/events。
 
-    同一会话串行（Redis NX 锁），已有运行中的 run 时返回 409。
+    同一会话串行。已有运行中的 run 时返回 409；带 interject 的当成中途插话，
+    等这一步做完交给它，返回的 status 是 waiting。
     带 Idempotency-Key 时重复提交返回同一个 run，不会变成两条消息（§11.2）。
     """
     await ensure_thread_owner(session, thread_id, principal, write=True)
@@ -408,6 +416,38 @@ async def create_run(
         agent_version_id=version_id,
         timezone=principal.timezone,
     )
+
+
+@router.get("/{thread_id}/inputs")
+async def list_inputs(
+    thread_id: UUID, session: SessionDep, principal: PrincipalDep
+) -> PendingInputList:
+    """中途插的话里还没交给模型的，和运行没跑完退回来的。"""
+    await ensure_thread_owner(session, thread_id, principal)
+    return await Interjections(session).of_thread(thread_id)
+
+
+@router.patch("/{thread_id}/inputs/{input_id}")
+async def change_input(
+    thread_id: UUID,
+    input_id: UUID,
+    payload: PendingInputChange,
+    session: SessionDep,
+    principal: PrincipalDep,
+) -> PendingInputOut:
+    """改一句还没交给模型的插话；已经交出去的返回 409。"""
+    await ensure_thread_owner(session, thread_id, principal, write=True)
+    return await Interjections(session).change(thread_id, input_id, payload.content)
+
+
+@router.delete("/{thread_id}/inputs/{input_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def withdraw_input(
+    thread_id: UUID, input_id: UUID, session: SessionDep, principal: PrincipalDep
+) -> Response:
+    """撤回一句插话；已经交给模型的返回 409。"""
+    await ensure_thread_owner(session, thread_id, principal, write=True)
+    await Interjections(session).withdraw(thread_id, input_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/{thread_id}/events", response_class=StreamingResponse)
@@ -468,7 +508,7 @@ async def list_messages(
     cursor: Annotated[str | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> MessageListOut:
-    """倒序分页，返回**完整原文** —— 上下文压缩只改写 checkpoint（§7.4）。"""
+    """倒序分页，返回**完整原文**：压缩只改交给模型的那一份，不动原文。"""
     await ensure_thread_owner(session, thread_id, principal)
     return await service.list_messages(thread_id, cursor=cursor, limit=limit)
 

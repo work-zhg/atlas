@@ -4,12 +4,13 @@ from typing import Any, Literal
 from uuid import UUID
 
 from atlas_base import localize, said, utcnow, uuid7
+from atlas_engine.contracts import Outcome, ToolEffect
 from atlas_engine.contracts.tool_names import PROPOSE_TASK
-from atlas_engine.contracts.tools import ToolResult, ToolSpec
+from atlas_engine.contracts.tools import OnBreak, ToolResult, ToolSpec
 from pydantic import BaseModel, Field, ValidationError
 
 from ..settings import Settings
-from .notify_me import wrong_arguments
+from .notify_me import PLATFORM_TOOL_TIMEOUT_S, wrong_arguments
 from .rules import TaskLimits
 from .timing import EVERY_DAY, InvalidTaskTime, TaskTime, Weekday
 
@@ -87,10 +88,14 @@ def propose_task_tool(
         except ValidationError as exc:
             return wrong_arguments(exc)
         except InvalidTaskTime as exc:
-            return ToolResult(f"这个时间用不了：{localize(said(exc), locale)}", is_error=True)
+            return ToolResult(
+                f"这个时间用不了：{localize(said(exc), locale)}", outcome=Outcome.NOT_RUN
+            )
         upcoming = time.upcoming(utcnow(), _SHOWN)
         if not upcoming:
-            return ToolResult("这个时间已经过了，不会再运行。换一个以后的时间。", is_error=True)
+            return ToolResult(
+                "这个时间已经过了，不会再运行。换一个以后的时间。", outcome=Outcome.NOT_RUN
+            )
         draft = {
             "id": str(uuid7()),
             "agent_id": str(agent),
@@ -113,5 +118,7 @@ def propose_task_tool(
         description=DESCRIPTION,
         parameters=ProposeTaskInput,
         call=call,
-        annotations={"readOnlyHint": True},
+        effect=ToolEffect.PLAN,
+        on_break=OnBreak.RERUN,
+        timeout_s=PLATFORM_TOOL_TIMEOUT_S,
     )

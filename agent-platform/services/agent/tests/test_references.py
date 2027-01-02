@@ -10,11 +10,11 @@ from atlas_agent.db.session import get_sessionmaker
 from atlas_agent.domain.references import MAX_REFERENCES, Reference, ReferenceBlocks
 from atlas_agent.executor.compose import build_executor
 from atlas_agent.settings import get_settings
+from atlas_engine.contracts import EntryKind
 from httpx import ASGITransport
-from langchain_core.messages import AIMessageChunk
 
 from tests.fake_uc import AS_USER
-from tests.fakes import TurnModel
+from tests.fakes import TurnModel, says
 from tests.test_runs_api import setup_thread, wait_for_status
 
 FILE = {
@@ -36,7 +36,7 @@ SPELLED = (
 
 @pytest.fixture
 def model() -> TurnModel:
-    return TurnModel(scripts=[[AIMessageChunk(content="好的")]])
+    return TurnModel(scripts=[[says("好的")]])
 
 
 @pytest.fixture
@@ -59,11 +59,7 @@ async def _ask(client: httpx.AsyncClient, thread: str, text: str, **body: Any) -
 
 
 def _human(model: TurnModel, call: int) -> list[str]:
-    return [
-        "".join(b["text"] for b in m.content if isinstance(b, dict))
-        for m in model.seen[call]
-        if m.type == "human"
-    ]
+    return [entry.text for entry in model.seen[call].entries if entry.kind is EntryKind.USER]
 
 
 async def test_the_page_gets_the_reference_and_the_model_gets_words(

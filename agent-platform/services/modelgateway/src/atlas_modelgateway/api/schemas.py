@@ -30,6 +30,8 @@ type ModelStatus = Literal["available", "degraded", "unavailable", "disabled"]
 
 type ModelSource = Literal["own", "market"]
 
+type WireProtocol = Literal["anthropic", "openai"]
+
 type ModelAccess = Literal["public", "granted"]
 
 type GrantSubjectType = Literal["user", "dept"]
@@ -186,6 +188,8 @@ class CapsIO(BaseModel):
     params: list[ParamSpecIO] = Field(default_factory=list, max_length=50)
     history_thinking: Literal["keep", "strip"] = "strip"
     off_max_effort: EffortCap | None = None
+    inline_notes: bool = False
+    inline_tools: bool = False
 
 
 class PriceIO(BaseModel):
@@ -431,6 +435,7 @@ class InternalModelOut(BaseModel):
     interfaces: list[Interface] = Field(default=[Interface.CHAT])
     params: list[ParamOut] = Field(default_factory=list)
     provider: str = ""
+    protocol: WireProtocol | None = None
     max_input_tokens: int | None = None
     max_output_tokens: int | None = None
     supports_vision: bool = False

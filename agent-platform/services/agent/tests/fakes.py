@@ -1,204 +1,211 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Iterator, Sequence
+import copy
+import json
+from collections.abc import AsyncIterator, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
-from atlas_engine.contracts.tools import ToolSpec
-from langchain_core.callbacks import (
-    AsyncCallbackManagerForLLMRun,
-    CallbackManagerForLLMRun,
+from atlas_engine.contracts.calls import CallResult, Outcome, ToolCall
+from atlas_engine.contracts.filesystem import (
+    NO_FILE,
+    DeleteResult,
+    LoadResult,
+    ReadResult,
+    SearchResult,
+    WriteResult,
+    create_file_data,
+    slice_read_response,
+    version_of,
 )
-from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
-from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
-from pydantic import Field, PrivateAttr
+from atlas_engine.contracts.ledger import EntryKind, text_of
+from atlas_engine.contracts.model import (
+    CallPiece,
+    ModelRequest,
+    ModelTraits,
+    Piece,
+    Reply,
+    StopReason,
+    TextPiece,
+    ThinkingPiece,
+    Usage,
+)
+from atlas_engine.contracts.tools import CallContext, ToolSpec
+from atlas_engine.kernel.runner import CallRunner
+from atlas_engine.kernel.toolbox import checked
+
+TRAITS = ModelTraits(
+    "fake", "anthropic", context_window=200_000, max_output=64_000, inline_notes=True,
+    inline_tools=True,
+)  # fmt: skip
 
 
-class ScriptedChatModel(BaseChatModel):
-    chunks: list[AIMessageChunk] = Field(default_factory=list)
-    delay: float = 0.0
-    error: Any = None
-
-    @property
-    def _llm_type(self) -> str:
-        return "scripted-fake"
-
-    def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> Any:
-        return self
-
-    def _iter_chunks(self) -> Iterator[AIMessageChunk]:
-        yield from self.chunks
-
-    async def _astream(
-        self,
-        messages: list[BaseMessage],
-        stop: list[str] | None = None,
-        run_manager: AsyncCallbackManagerForLLMRun | None = None,
-        **kwargs: Any,
-    ) -> AsyncIterator[ChatGenerationChunk]:
-        if self.error is not None:
-            raise self.error
-        for chunk in self._iter_chunks():
-            if self.delay:
-                await asyncio.sleep(self.delay)
-            yield ChatGenerationChunk(message=chunk)
-
-    def _generate(
-        self,
-        messages: list[BaseMessage],
-        stop: list[str] | None = None,
-        run_manager: CallbackManagerForLLMRun | None = None,
-        **kwargs: Any,
-    ) -> ChatResult:
-        if self.error is not None:
-            raise self.error
-        text = "".join(c.content if isinstance(c.content, str) else "" for c in self.chunks)
-        return ChatResult(generations=[ChatGeneration(message=AIMessage(content=text))])
+NO_USAGE = Usage()
 
 
-def text_model(text: str = "你好，世界", *, pieces: int = 1) -> ScriptedChatModel:
-    if pieces <= 1:
-        parts = [text]
-    else:
-        size = max(1, len(text) // pieces)
-        parts = [text[i : i + size] for i in range(0, len(text), size)]
-    return ScriptedChatModel(chunks=[AIMessageChunk(content=p) for p in parts])
+@dataclass(frozen=True)
+class Chunk:
+    text: str = ""
+    thinking: str = ""
+    calls: tuple[tuple[str, str, str], ...] = ()
+    usage: Usage = NO_USAGE
 
 
-def usage_model(text: str, usage: dict[str, Any]) -> ScriptedChatModel:
-    return ScriptedChatModel(
-        chunks=[
-            AIMessageChunk(content=text),
-            AIMessageChunk(content="", usage_metadata=usage),
+def says(text: str = "", *, thinking: str = "", usage: Usage | None = None) -> Chunk:
+    return Chunk(text, thinking, usage=usage or NO_USAGE)
+
+
+def tool_call_chunk(name: str, args_json: str, call_id: str) -> Chunk:
+    return Chunk(calls=((call_id, name, args_json),))
+
+
+def both(*chunks: Chunk) -> Chunk:
+    return Chunk(calls=tuple(call for chunk in chunks for call in chunk.calls))
+
+
+class TurnModel:
+    def __init__(
+        self, scripts: Sequence[Sequence[Chunk]] = (), *, traits: ModelTraits = TRAITS
+    ) -> None:
+        self.scripts = [list(script) for script in scripts]
+        self.traits = traits
+        self.seen: list[ModelRequest] = []
+        self.call_count = 0
+        self.delay_s = 0.0
+
+    async def speak(self, request: ModelRequest) -> AsyncIterator[Chunk]:
+        index = min(self.call_count, len(self.scripts) - 1)
+        self.call_count += 1
+        for chunk in self.scripts[index] if self.scripts else []:
+            await asyncio.sleep(self.delay_s)
+            yield chunk
+
+    async def stream(self, request: ModelRequest) -> AsyncIterator[Piece | Reply]:
+        self.seen.append(copy.deepcopy(request))
+        text, thinking, usage = "", "", Usage()
+        calls: list[tuple[str, str, str]] = []
+        async for chunk in self.speak(request):
+            usage = usage.plus(chunk.usage)
+            if chunk.thinking:
+                thinking += chunk.thinking
+                yield ThinkingPiece(0, chunk.thinking)
+            if chunk.text:
+                text += chunk.text
+                yield TextPiece(1, chunk.text)
+            for call_id, name, args in chunk.calls:
+                yield CallPiece(2 + len(calls), call_id, name, args)
+                calls.append((call_id, name, args))
+        blocks: list[dict[str, Any]] = []
+        if thinking:
+            blocks.append({"type": "thinking", "thinking": thinking, "signature": "sig"})
+        if text:
+            blocks.append({"type": "text", "text": text})
+        blocks += [
+            {"type": "tool_use", "id": call_id, "name": name, "input": json.loads(args)}
+            for call_id, name, args in calls
         ]
-    )
+        stop = StopReason.TOOLS if calls else StopReason.END
+        yield Reply(blocks, stop, usage, self.traits.name, self.traits.protocol, spent=usage)
+
+    async def ask(self, request: ModelRequest) -> Reply:
+        async for piece in self.stream(request):
+            if isinstance(piece, Reply):
+                return piece
+        raise AssertionError("没有给出回答")
 
 
-def blocks_model(blocks_per_chunk: Sequence[list[dict]]) -> ScriptedChatModel:
-    return ScriptedChatModel(
-        chunks=[AIMessageChunk(content=b) for b in blocks_per_chunk]  # type: ignore[arg-type]
-    )
+def system_of(request: ModelRequest) -> str:
+    return request.system
 
 
-class TurnModel(BaseChatModel):
-    scripts: list[list[AIMessageChunk]] = Field(default_factory=list)
-    _calls: int = PrivateAttr(default=0)
-    _seen: list[list[BaseMessage]] = PrivateAttr(default_factory=list)
-
-    @property
-    def _llm_type(self) -> str:
-        return "turn-fake"
-
-    @property
-    def seen(self) -> list[list[BaseMessage]]:
-        return self._seen
-
-    def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> Any:
-        return self
-
-    @property
-    def call_count(self) -> int:
-        return self._calls
-
-    def _script(self) -> list[AIMessageChunk]:
-        index = min(self._calls, len(self.scripts) - 1)
-        self._calls += 1
-        return self.scripts[index] if self.scripts else []
-
-    async def _astream(
-        self,
-        messages: list[BaseMessage],
-        stop: list[str] | None = None,
-        run_manager: AsyncCallbackManagerForLLMRun | None = None,
-        **kwargs: Any,
-    ) -> AsyncIterator[ChatGenerationChunk]:
-        self._seen.append(list(messages))
-        for chunk in self._script():
-            yield ChatGenerationChunk(message=chunk)
-
-    def _generate(
-        self,
-        messages: list[BaseMessage],
-        stop: list[str] | None = None,
-        run_manager: CallbackManagerForLLMRun | None = None,
-        **kwargs: Any,
-    ) -> ChatResult:
-        self._seen.append(list(messages))
-        text = "".join(c.content if isinstance(c.content, str) else "" for c in self._script())
-        return ChatResult(generations=[ChatGeneration(message=AIMessage(content=text))])
+def results_of(request: ModelRequest) -> dict[str, str]:
+    return {
+        str(block["tool_use_id"]): text_of(block["content"])
+        for entry in request.entries
+        if entry.kind is EntryKind.RESULTS
+        for block in entry.content
+    }
 
 
-class ReplyModel(BaseChatModel):
-    replies: list[AIMessage] = Field(default_factory=list)
-    _calls: int = PrivateAttr(default=0)
-
-    @property
-    def _llm_type(self) -> str:
-        return "reply-fake"
-
-    def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> Any:
-        return self
-
-    @property
-    def call_count(self) -> int:
-        return self._calls
-
-    def _generate(
-        self,
-        messages: list[BaseMessage],
-        stop: list[str] | None = None,
-        run_manager: CallbackManagerForLLMRun | None = None,
-        **kwargs: Any,
-    ) -> ChatResult:
-        index = min(self._calls, len(self.replies) - 1)
-        self._calls += 1
-        message = self.replies[index] if self.replies else AIMessage(content="")
-        return ChatResult(generations=[ChatGeneration(message=message)])
+def offered(request: ModelRequest) -> set[str]:
+    names = {tool.name for tool in request.tools}
+    for entry in request.entries:
+        for block in entry.content:
+            if block.get("type") == "tools_added":
+                names |= {tool["name"] for tool in block["tools"]}
+    return names
 
 
-def tool_call_chunk(name: str, args_json: str, call_id: str) -> AIMessageChunk:
-    return AIMessageChunk(
-        content="",
-        tool_call_chunks=[{"name": name, "args": args_json, "id": call_id, "index": 0}],
-    )
+def told(request: ModelRequest) -> str:
+    return json.dumps([entry.content for entry in request.entries], ensure_ascii=False)
 
 
-def raising_model(exc: Exception) -> ScriptedChatModel:
-    return ScriptedChatModel(chunks=[], error=exc)
+def text_model(*pieces: str) -> TurnModel:
+    return TurnModel([[says(piece) for piece in pieces or ("你好，世界",)]])
 
 
-def slow_model(text: str, delay: float = 0.3, *, pieces: int = 5) -> ScriptedChatModel:
-    model = text_model(text, pieces=pieces)
-    model.delay = delay
-    return model
+class RaisingModel(TurnModel):
+    def __init__(self, error: BaseException) -> None:
+        super().__init__()
+        self._error = error
+
+    async def speak(self, request: ModelRequest) -> AsyncIterator[Chunk]:
+        raise self._error
+        yield
 
 
-class Spawner:
-    def __init__(self, reply: str = "子结论", *, error: Exception | None = None) -> None:
-        self.reply = reply
-        self.error = error
-        self.calls: list[tuple[str, str, bool]] = []
-        self.modes: list[str | None] = []
+def raising_model(error: BaseException) -> TurnModel:
+    return RaisingModel(error)
 
-    async def spawn(
-        self, name: str, task: str, *, fresh: bool = False, approval_mode: str | None = None
-    ) -> str:
-        if self.error is not None:
-            raise self.error
-        self.calls.append((name, task, fresh))
-        self.modes.append(approval_mode)
-        return f"sub-{len(self.calls)}"
 
-    def result(self, sub_run_id: str) -> str:
-        return self.reply
+class MemoryFiles:
+    def __init__(self, files: Mapping[str, str] | None = None) -> None:
+        self.files = {self.canonical(path): text for path, text in (files or {}).items()}
+
+    def canonical(self, path: str) -> str:
+        return path.strip("/")
+
+    async def aread(self, path: str, offset: int = 0, limit: int = 2000) -> ReadResult:
+        text = self.files.get(self.canonical(path))
+        if text is None:
+            return ReadResult(error=f"File '{path}' not found")
+        found = slice_read_response(create_file_data(text), offset, limit)
+        found.version = version_of(text)
+        return found
+
+    async def aload(self, path: str) -> LoadResult:
+        text = self.files.get(self.canonical(path))
+        return LoadResult() if text is None else LoadResult(text, version_of(text))
+
+    async def asearch(
+        self, prefix: str, *, pattern: str | None = None, max_keys: int = 1000
+    ) -> SearchResult:
+        base = prefix.strip("/")
+        return SearchResult(keys=[path for path in self.files if path.startswith(base)])
+
+    async def awrite(self, path: str, content: str, *, expect: str | None = None) -> WriteResult:
+        if expect is not None and expect != (await self.aload(path)).version:
+            return WriteResult(path=path, conflict=True)
+        self.files[self.canonical(path)] = content
+        return WriteResult(path=path, version=version_of(content))
+
+    async def adelete(
+        self, path: str, *, recursive: bool = False, expect: str | None = None
+    ) -> DeleteResult:
+        if (now := (await self.aload(path)).version) == NO_FILE:
+            return DeleteResult(error=f"File '{path}' not found")
+        if expect not in (None, now):
+            return DeleteResult(path=path, conflict=True)
+        del self.files[self.canonical(path)]
+        return DeleteResult(path=path)
 
 
 JUDGE_MODEL = "fake-judge"
 
 
-def allow_judge() -> ReplyModel:
-    return ReplyModel(replies=[AIMessage(content="ALLOW")])
+def allow_judge() -> TurnModel:
+    return TurnModel([[says("ALLOW")]])
 
 
 async def bind_service_model(purpose: str, model: str) -> None:
@@ -237,22 +244,12 @@ async def bind_allowing_judge() -> None:
     await bind_service_model("approval_judge", JUDGE_MODEL)
 
 
-def tool_spec(tool: Any) -> ToolSpec:
-    async def call(**arguments: Any) -> str:
-        return str(await tool.ainvoke(arguments))
+async def invoke(spec: ToolSpec, call_id: str = "c1", **args: Any) -> CallResult:
+    async def begin(_: Any) -> None:
+        return None
 
-    return ToolSpec(
-        name=tool.name,
-        description=tool.description,
-        parameters=tool.args_schema,
-        call=call,
-        annotations=dict(tool.metadata or {}),
-    )
-
-
-async def invoke(spec: ToolSpec, call_id: str = "c1", **args: Any) -> Any:
-    from atlas_engine.runtime.tools import to_langchain
-
-    return await to_langchain(spec).ainvoke(
-        {"type": "tool_call", "id": call_id, "name": spec.name, "args": args}
-    )
+    ready, wrong = checked(spec, args)
+    if wrong:
+        return CallResult(call_id, spec.name, wrong, Outcome.NOT_RUN)
+    call, context = ToolCall(call_id, spec.name, args), CallContext(call_id, begin)
+    return (await CallRunner(retry_after_s=0).run(spec, call, ready, context)).result

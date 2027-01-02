@@ -1,22 +1,20 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Protocol
-from uuid import UUID, uuid4
+from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
 import httpx
 from atlas_engine.contracts import ExecuteResponse, SandboxUnavailable
 from atlas_engine.contracts.capability import STAGE_SANDBOX
 from atlas_engine.contracts.spec import SandboxProfile, SandboxSpec
 from atlas_engine.runtime import stage
-from sqlalchemy import delete, update
 
-from ...db.models import SandboxExecution
-from ...db.session import fetch_one
 from ...i18n import t
 from ...telemetry import tracer
 from ..base.execution.ports import SandboxExec
@@ -35,22 +33,21 @@ from ..native import NativeSandboxService, WorkspaceRef
 from ..provisioning.model import SandboxRef
 
 if TYPE_CHECKING:
+    from atlas_engine.contracts.sandbox import Begin
     from atlas_redis import RedisClient
-    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+    from opentelemetry.trace import Span
 
     from ...credentials.delivery import TurnCredentials
 
 __all__ = [
-    "CancelSignal",
     "CommandExecution",
-    "ExecutionLedger",
     "OutputBuffer",
     "PollingPolicy",
     "SandboxNotRunning",
     "SandboxProfileDenied",
+    "SeenSandboxes",
     "ShellSandbox",
     "StallDetector",
-    "Submission",
     "exec_in_running",
 ]
 
@@ -62,13 +59,15 @@ REBUILT = (
     "安装的软件包、HOME 与 /repos 里的内容、后台进程已丢失]\n"
 )
 _GONE = (
-    "命令执行期间沙箱重启（可能内存不足或被回收），命令已中断、结果丢失；工作区里已经写入的文件仍在"
+    "命令执行期间沙箱重启（可能内存不足或被回收），命令已中断、结果丢失。现在是新的环境："
+    "装过的软件、临时文件都不在了；工作区里已经写入的文件仍在"
 )
 _SUBMIT_UNKNOWN = (
     "提交命令时连接中断：命令可能已经开始执行，结果未知；可以先检查工作区的状态再决定是否重试"
 )
 _CONFIRM_RUNNING_S = 60.0
-_CANCEL_CHECK_S = 2.0
+_STOP_GRACE_S = 10.0
+_SUBMIT_GRACE_S = 15.0
 
 
 class SandboxNotRunning(RuntimeError):
@@ -79,69 +78,17 @@ class SandboxProfileDenied(RuntimeError):
     pass
 
 
-class CancelSignal(Protocol):
-    async def is_cancelled(self) -> bool: ...
+class SeenSandboxes:
+    _TTL_S = 24 * 3600
 
-
-@dataclass(frozen=True)
-class Submission:
-    sandbox_uuid: UUID
-    cmd_id: str | None
-
-
-class ExecutionLedger:
-    _SEEN_TTL_S = 24 * 3600
-
-    def __init__(
-        self,
-        sessions: async_sessionmaker[AsyncSession],
-        redis: RedisClient,
-        *,
-        prefix: str = "atlas:exec",
-    ) -> None:
-        self._sessions = sessions
+    def __init__(self, redis: RedisClient, *, prefix: str = "atlas:exec") -> None:
         self._r = redis
         self._prefix = prefix
-
-    async def get(self, run: UUID, call: str) -> Submission | None:
-        async with self._sessions() as session:
-            row = await fetch_one(
-                session,
-                SandboxExecution,
-                SandboxExecution.run_uuid == run,
-                SandboxExecution.tool_call_id == call,
-            )
-        return None if row is None else Submission(row.sandbox_uuid, row.cmd_id)
-
-    async def intend(self, run: UUID, call: str, sandbox_uuid: UUID) -> None:
-        async with self._sessions() as session:
-            session.add(
-                SandboxExecution(run_uuid=run, tool_call_id=call, sandbox_uuid=sandbox_uuid)
-            )
-            await session.commit()
-
-    async def put(self, run: UUID, call: str, sandbox_uuid: UUID, cmd_id: str) -> None:
-        async with self._sessions() as session:
-            await session.execute(
-                update(SandboxExecution)
-                .where(SandboxExecution.run_uuid == run, SandboxExecution.tool_call_id == call)
-                .values(sandbox_uuid=sandbox_uuid, cmd_id=cmd_id)
-            )
-            await session.commit()
-
-    async def drop(self, run: UUID, call: str) -> None:
-        async with self._sessions() as session:
-            await session.execute(
-                delete(SandboxExecution).where(
-                    SandboxExecution.run_uuid == run, SandboxExecution.tool_call_id == call
-                )
-            )
-            await session.commit()
 
     async def remember(self, ws: WorkspaceRef, sandbox_uuid: UUID) -> UUID | None:
         key = f"{self._prefix}:seen:{ws.root_thread_uuid}"
         previous = await self._r.getset(key, str(sandbox_uuid))
-        await self._r.expire(key, self._SEEN_TTL_S)
+        await self._r.expire(key, self._TTL_S)
         if isinstance(previous, bytes):
             previous = previous.decode()
         return UUID(previous) if previous else None
@@ -235,12 +182,18 @@ class CommandExecution:
         self.cursor = chunk.cursor
         return bool(chunk.data)
 
-    def result(self, exit_code: int | None, notice: str = "") -> ExecuteResponse:
+    def result(
+        self, exit_code: int | None, notice: str = "", *, stopped: bool = False
+    ) -> ExecuteResponse:
         text, truncated = self.out.text()
         if self.notes:
             text += "\n" + "\n".join(f"[{n}]" for n in self.notes)
         return ExecuteResponse(
-            output=notice + text, exit_code=exit_code, truncated=truncated, rebuilt=bool(notice)
+            output=notice + text,
+            exit_code=exit_code,
+            truncated=truncated,
+            rebuilt=bool(notice),
+            stopped=stopped,
         )
 
 
@@ -254,11 +207,9 @@ class ShellSandbox:
         *,
         native: NativeSandboxService,
         exec: SandboxExec,
-        ledger: ExecutionLedger,
+        seen: SeenSandboxes,
         ws: WorkspaceRef,
-        run_id: UUID,
         spec: SandboxSpec,
-        cancel: CancelSignal | None = None,
         polling: PollingPolicy | None = None,
         output_limit: int = 100_000,
         idle_s: float | None = None,
@@ -270,11 +221,9 @@ class ShellSandbox:
     ) -> None:
         self._native = native
         self._exec = exec
-        self._ledger = ledger
+        self._seen = seen
         self._ws = ws
-        self._run = run_id
         self._spec = spec
-        self._cancel = cancel
         self._poll = polling or PollingPolicy()
         self._limit = output_limit
         self._idle_s = idle_s
@@ -295,61 +244,64 @@ class ShellSandbox:
     def workdir(self) -> str:
         return self._ws.layout().workdir
 
-    def execute(self, command: str, *, timeout: int | None = None, cwd: str | None = None) -> Any:
-        raise NotImplementedError("沙箱只支持异步调用（aexecute）")
-
     async def aexecute(
         self,
         command: str,
         *,
         timeout: int | None = None,
         cwd: str | None = None,
-        exec_id: str | None = None,
+        begin: Begin | None = None,
+        stop: asyncio.Event | None = None,
     ) -> ExecuteResponse:
         with tracer().start_as_current_span("sandbox.exec") as span:
             span.set_attribute("atlas.sandbox.workspace", str(self._ws.root_thread_uuid))
-            started = time.monotonic()
             ref = await self._started()
             notice = await self._notice(ref)
-            submitted = await self._ledger.get(self._run, exec_id) if exec_id else None
-            if submitted is None:
-                if cwd is None:
-                    await self._prepare_workdir(ref)
-                await self._put_credentials(ref)
-                ex = await self._submit(ref, command, cwd or self.workdir, timeout, exec_id)
-            elif submitted.cmd_id is None:
+            if cwd is None:
+                await self._prepare_workdir(ref)
+            await self._put_credentials(ref)
+            ex = await self._submit(ref, command, cwd or self.workdir, timeout, begin)
+            return await self._outcome(ex, span, notice=notice, stop=stop, kept=begin is not None)
+
+    async def aattach(
+        self, mark: Mapping[str, Any], *, stop: asyncio.Event | None = None
+    ) -> ExecuteResponse:
+        with tracer().start_as_current_span("sandbox.attach") as span:
+            span.set_attribute("atlas.sandbox.workspace", str(self._ws.root_thread_uuid))
+            cmd_id = mark.get("cmd")
+            if not cmd_id:
                 raise SandboxUnavailable(_SUBMIT_UNKNOWN, kind="result_unknown")
-            else:
-                logger.info(
-                    "%s:%s 已提交过（%s）→ 接上，不重跑", self._run, exec_id, submitted.cmd_id
-                )
-                ex = CommandExecution(
-                    submitted.sandbox_uuid, submitted.cmd_id, OutputBuffer(self._limit)
-                )
-            span.set_attribute("atlas.sandbox.uuid", str(ex.sandbox_uuid))
-            span.set_attribute("atlas.sandbox.cmd_id", ex.cmd_id)
-            pending = exec_id if submitted is None else None
-            try:
-                if pending:
-                    await self._record(pending, ex)
-                    pending = None
-                if ex.sandbox_uuid != ref.sandbox_uuid:
-                    raise _Gone(ex.cmd_id)
-                exit_code = await self._follow(ex)
-            except _Gone as exc:
-                raise SandboxUnavailable(_GONE, kind="lost") from exc
-            except asyncio.CancelledError:
-                if pending:
-                    _in_background(self._record(pending, ex))
-                if await self._user_cancelled():
-                    self._interrupt_later(ex.sandbox_uuid, ex.cmd_id)
-                raise
-            span.set_attribute("atlas.sandbox.exit_code", -1 if exit_code is None else exit_code)
-            span.set_attribute(
-                "atlas.sandbox.duration_ms", int((time.monotonic() - started) * 1000)
-            )
-            span.set_attribute("atlas.sandbox.output_bytes", ex.out.total)
-        return ex.result(exit_code, notice)
+            ref = await self._started()
+            if str(ref.sandbox_uuid) != str(mark.get("sandbox")):
+                raise SandboxUnavailable(_GONE, kind="lost")
+            logger.info("命令 %s 之前提交过，接上，不重跑", cmd_id)
+            ex = CommandExecution(ref.sandbox_uuid, str(cmd_id), OutputBuffer(self._limit))
+            return await self._outcome(ex, span, stop=stop, kept=True)
+
+    async def _outcome(
+        self,
+        ex: CommandExecution,
+        span: Span,
+        *,
+        stop: asyncio.Event | None,
+        kept: bool,
+        notice: str = "",
+    ) -> ExecuteResponse:
+        started = time.monotonic()
+        span.set_attribute("atlas.sandbox.uuid", str(ex.sandbox_uuid))
+        span.set_attribute("atlas.sandbox.cmd_id", ex.cmd_id)
+        try:
+            exit_code = await self._follow(ex, stop)
+        except _Gone as exc:
+            raise SandboxUnavailable(_GONE, kind="lost") from exc
+        except asyncio.CancelledError:
+            if not kept:
+                _in_background(self._interrupt(ex))
+            raise
+        span.set_attribute("atlas.sandbox.exit_code", -1 if exit_code is None else exit_code)
+        span.set_attribute("atlas.sandbox.duration_ms", int((time.monotonic() - started) * 1000))
+        span.set_attribute("atlas.sandbox.output_bytes", ex.out.total)
+        return ex.result(exit_code, notice, stopped=stop is not None and stop.is_set())
 
     async def _started(self) -> SandboxRef:
         if self._announced:
@@ -407,14 +359,15 @@ class ShellSandbox:
         self._creds_ready = sid
 
     async def _notice(self, ref: SandboxRef) -> str:
-        previous = await self._ledger.remember(self._ws, ref.sandbox_uuid)
+        previous = await self._seen.remember(self._ws, ref.sandbox_uuid)
         return REBUILT if previous is not None and previous != ref.sandbox_uuid else ""
 
     async def _submit(
-        self, ref: SandboxRef, command: str, cwd: str, timeout: int | None, exec_id: str | None
+        self, ref: SandboxRef, command: str, cwd: str, timeout: int | None, begin: Begin | None
     ) -> CommandExecution:
-        if exec_id:
-            await self._ledger.intend(self._run, exec_id, ref.sandbox_uuid)
+        sandbox = str(ref.sandbox_uuid)
+        if begin is not None:
+            await begin({"sandbox": sandbox})
         start = asyncio.ensure_future(
             self._exec.start(
                 ref.sandbox_uuid,
@@ -424,31 +377,45 @@ class ShellSandbox:
         try:
             cmd_id = await asyncio.shield(start)
         except asyncio.CancelledError:
-            stop = False
-            try:
-                stop = await self._user_cancelled()
-            finally:
-                start.add_done_callback(
-                    lambda t: self._settle_cancelled_submit(ref.sandbox_uuid, exec_id, t, stop=stop)
-                )
+            await self._settle_submit(ref.sandbox_uuid, start, begin)
             raise
         except SubmitUnknown as exc:
             raise SandboxUnavailable(_SUBMIT_UNKNOWN, kind="result_unknown") from exc
         except (SandboxGone, ExecdUnreachable, ExecdRejected) as exc:
-            if exec_id:
-                try:
-                    await self._ledger.drop(self._run, exec_id)
-                except Exception:
-                    logger.warning("去掉调用 %s 的「提交中」失败", exec_id, exc_info=True)
             raise SandboxUnavailable(f"沙箱拒绝了命令：{exc}") from exc
+        if begin is not None:
+            await begin({"sandbox": sandbox, "cmd": cmd_id})
         return CommandExecution(ref.sandbox_uuid, cmd_id, OutputBuffer(self._limit))
 
-    async def _follow(self, ex: CommandExecution) -> int | None:
+    async def _settle_submit(
+        self, sandbox_uuid: UUID, start: asyncio.Future[str], begin: Begin | None
+    ) -> None:
+        try:
+            async with asyncio.timeout(_SUBMIT_GRACE_S):
+                cmd_id = await start
+        except Exception:
+            logger.warning("停下的时候命令正在提交，没等到它的编号", exc_info=True)
+            return
+        if begin is not None:
+            await begin({"sandbox": str(sandbox_uuid), "cmd": cmd_id})
+        else:
+            _in_background(
+                self._interrupt(CommandExecution(sandbox_uuid, cmd_id, OutputBuffer(self._limit)))
+            )
+
+    async def _follow(self, ex: CommandExecution, stop: asyncio.Event | None) -> int | None:
         delay, attempts = self._poll.min_s, 0
         stall = StallDetector(self._idle_s, self._stall_pct)
         sid = ex.sandbox_uuid
         next_confirm = 0.0
+        give_up: float | None = None
         while True:
+            if stop is not None and stop.is_set():
+                if give_up is None:
+                    give_up = time.monotonic() + _STOP_GRACE_S
+                    await self._interrupt(ex)
+                elif time.monotonic() >= give_up:
+                    return None
             try:
                 had_output = ex.advance(await self._exec.read(sid, ex.cmd_id, ex.cursor))
                 status = await self._exec.status(sid, ex.cmd_id)
@@ -470,58 +437,30 @@ class ShellSandbox:
                         "判定为卡死，已结束"
                     )
                     await self._exec.interrupt(sid, ex.cmd_id)
-                await asyncio.sleep(delay)
+                await _pause(delay, stop if give_up is None else None)
             except (CommandGone, SandboxGone) as exc:
                 raise _Gone(ex.cmd_id) from exc
             except ExecdUnreachable as exc:
                 attempts += 1
                 logger.info("命令 %s 的连接中断（第 %d 次）：%s", ex.cmd_id, attempts, exc)
-                await asyncio.sleep(self._poll.reconnect_delay(attempts))
+                await _pause(
+                    self._poll.reconnect_delay(attempts), stop if give_up is None else None
+                )
 
-    async def _record(self, exec_id: str, ex: CommandExecution) -> None:
+    async def _interrupt(self, ex: CommandExecution) -> None:
         try:
-            await self._ledger.put(self._run, exec_id, ex.sandbox_uuid, ex.cmd_id)
+            await self._exec.interrupt(ex.sandbox_uuid, ex.cmd_id)
         except Exception:
-            logger.warning("记命令 %s 的执行账本失败", ex.cmd_id, exc_info=True)
+            logger.warning("打断沙箱命令 %s 失败", ex.cmd_id, exc_info=True)
 
-    async def _user_cancelled(self) -> bool:
-        if self._cancel is None:
-            return True
-        try:
-            async with asyncio.timeout(_CANCEL_CHECK_S):
-                return await self._cancel.is_cancelled()
-        except Exception:
-            logger.warning(
-                "run %s 查取消位失败，按未取消处理（不中断命令）", self._run, exc_info=True
-            )
-            return False
 
-    def _settle_cancelled_submit(
-        self, sandbox_uuid: UUID, exec_id: str | None, start: asyncio.Future[str], *, stop: bool
-    ) -> None:
-        if start.cancelled() or start.exception() is not None:
-            return
-        cmd_id = start.result()
-
-        async def settle() -> None:
-            if exec_id:
-                try:
-                    await self._ledger.put(self._run, exec_id, sandbox_uuid, cmd_id)
-                except Exception:
-                    logger.warning("补记命令 %s 的执行账本失败", cmd_id, exc_info=True)
-            if stop:
-                await self._interrupt(sandbox_uuid, cmd_id)
-
-        _in_background(settle())
-
-    def _interrupt_later(self, sandbox_uuid: UUID, cmd_id: str) -> None:
-        _in_background(self._interrupt(sandbox_uuid, cmd_id))
-
-    async def _interrupt(self, sandbox_uuid: UUID, cmd_id: str) -> None:
-        try:
-            await self._exec.interrupt(sandbox_uuid, cmd_id)
-        except Exception:
-            logger.warning("取消沙箱命令 %s 失败", cmd_id, exc_info=True)
+async def _pause(seconds: float, stop: asyncio.Event | None) -> None:
+    if stop is None:
+        await asyncio.sleep(seconds)
+        return
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(seconds):
+            await stop.wait()
 
 
 def _in_background(work: Any) -> None:
@@ -533,7 +472,7 @@ def _in_background(work: Any) -> None:
 async def exec_in_running(
     native: NativeSandboxService,
     exec: SandboxExec,
-    ledger: ExecutionLedger,
+    seen: SeenSandboxes,
     ws: WorkspaceRef,
     *,
     command: str,
@@ -565,9 +504,8 @@ async def exec_in_running(
     sandbox = ShellSandbox(
         native=native,
         exec=exec,
-        ledger=ledger,
+        seen=seen,
         ws=ws,
-        run_id=uuid4(),
         spec=SandboxSpec(profile=actual),
         polling=polling,
         output_limit=output_limit,

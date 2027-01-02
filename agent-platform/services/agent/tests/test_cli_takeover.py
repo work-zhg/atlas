@@ -26,7 +26,15 @@ def _text(events: list[TraceEvent]) -> str:
 
 
 async def _collect(e: Env, segment: Any, run_id: UUID, out: list[TraceEvent]) -> None:
-    async for event in e.runtime.run_turn(segment, run_id=run_id, redis=None, relay=e.relay):
+    turn = e.runtime.run_turn(
+        segment,
+        run_id=run_id,
+        redis=None,
+        relay=e.relay,
+        journal=None,
+        yielding=lambda: False,
+    )
+    async for event in turn:
         out.append(event)
 
 

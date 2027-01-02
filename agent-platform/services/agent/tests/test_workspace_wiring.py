@@ -3,7 +3,6 @@ from __future__ import annotations
 from uuid import uuid4
 
 import boto3
-import pytest
 from atlas_agent.providers.filesystem import Workspace, make_workspace
 from atlas_agent.settings import Settings
 from moto import mock_aws
@@ -33,20 +32,12 @@ def test_each_session_gets_its_own_prefix() -> None:
         assert b.key_of("x.md") == "u1/files/Q3 分析/x.md"
 
 
-@pytest.mark.parametrize("tools", [("filesystem",), ("filesystem", "bash")])
-def test_filesystem_tools_absent_without_workspace(tools: tuple[str, ...]) -> None:
-    from atlas_engine.kernel.middleware.filesystem import FilesystemMiddleware
-
-    middleware = FilesystemMiddleware(filesystem=None)
-    assert middleware.tools == []
-
-
-def test_end_to_end_roundtrip_through_wiring() -> None:
+async def test_end_to_end_roundtrip_through_wiring() -> None:
     with mock_aws():
         boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="atlas-test")
         settings = Settings(oss_bucket="atlas-test")
         fs = make_workspace(settings, uuid4(), uuid4(), "w")
         assert fs is not None
-        fs.write("notes/a.md", "hello")
-        assert fs.read("notes/a.md").file_data["content"] == "hello"
-        assert fs.search("notes/").keys == ["notes/a.md"]
+        await fs.awrite("notes/a.md", "hello")
+        assert (await fs.aread("notes/a.md")).file_data["content"] == "hello"
+        assert (await fs.asearch("notes/")).keys == ["notes/a.md"]

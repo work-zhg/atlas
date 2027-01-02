@@ -5,10 +5,11 @@ import uuid
 from collections.abc import Mapping
 from typing import Any, Protocol
 
+from atlas_base.sse import SSEEvent
+
 from ...i18n import t
 from ...provider import ProviderDialect
 from ...shared.kernel import ErrorCategory, Format, GatewayError, ParamPlan, Usage
-from .sse import SSEEvent
 
 __all__ = ["AnthropicToOpenAI", "Converter", "StreamTranscoder", "anthropic_usage"]
 

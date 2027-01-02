@@ -3,8 +3,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from atlas_engine.contracts import Outcome, ToolEffect
 from atlas_engine.contracts.tool_names import NOTIFY_ME
-from atlas_engine.contracts.tools import ToolResult, ToolSpec
+from atlas_engine.contracts.tools import OnBreak, ToolResult, ToolSpec
 from pydantic import BaseModel, Field, ValidationError
 
 from .notices import Collected, TaskNotices
@@ -12,7 +13,9 @@ from .notices import Collected, TaskNotices
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-__all__ = ["NotifyMeInput", "notify_me_tool", "wrong_arguments"]
+__all__ = ["PLATFORM_TOOL_TIMEOUT_S", "NotifyMeInput", "notify_me_tool", "wrong_arguments"]
+
+PLATFORM_TOOL_TIMEOUT_S = 60
 
 _KEY_MAX = 200
 
@@ -57,7 +60,7 @@ def wrong_arguments(exc: ValidationError) -> ToolResult:
     parts = [
         f"{'.'.join(str(x) for x in e.get('loc', ()))}：{e.get('msg')}" for e in exc.errors()[:3]
     ]
-    return ToolResult(f"参数不对，改好再调用：{'；'.join(parts)}", is_error=True)
+    return ToolResult(f"参数不对，改好再调用：{'；'.join(parts)}", outcome=Outcome.NOT_RUN)
 
 
 def notify_me_tool(sessions: async_sessionmaker[AsyncSession], thread: UUID) -> ToolSpec:
@@ -74,13 +77,15 @@ def notify_me_tool(sessions: async_sessionmaker[AsyncSession], thread: UUID) -> 
             )
             await session.commit()
         notice = {"title": title, "body": asked.body.strip(), "key": key, "state": state}
-        failed = state == "closed"
-        return ToolResult(_TEXT[state], artifact={"notice": notice}, is_error=failed)
+        outcome = Outcome.FAILED if state == "closed" else Outcome.DONE
+        return ToolResult(_TEXT[state], {"notice": notice}, outcome)
 
     return ToolSpec(
         name=NOTIFY_ME,
         description=DESCRIPTION,
         parameters=NotifyMeInput,
         call=call,
-        annotations={"readOnlyHint": True},
+        effect=ToolEffect.PLAN,
+        on_break=OnBreak.RERUN,
+        timeout_s=PLATFORM_TOOL_TIMEOUT_S,
     )

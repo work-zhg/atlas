@@ -15,6 +15,7 @@ class SubAgentSpawner(Protocol):
         name: str,
         task: str,
         *,
+        call_id: str,
         fresh: bool = False,
         approval_mode: ApprovalMode | None = None,
     ) -> str: ...

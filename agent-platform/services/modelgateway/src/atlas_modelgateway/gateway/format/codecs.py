@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from atlas_base import localize
+from atlas_base.sse import SSEEvent
 
 from ...shared.kernel import (
     ErrorCategory,
@@ -14,7 +15,6 @@ from ...shared.kernel import (
     ParamPlan,
     RequestSummary,
 )
-from .sse import SSEEvent
 
 __all__ = [
     "SESSION_HEADER",
@@ -61,6 +61,7 @@ class Peek:
     stop_reason: str | None = None
     drop: bool = False
     output_tokens: float = 0
+    thinking_dropped: tuple[str, ...] = ()
 
 
 class FormatCodec(Protocol):
@@ -129,6 +130,15 @@ def carry_input_usage(event: SSEEvent, started: Mapping[str, Any] | None) -> SSE
     if not missing:
         return event
     return SSEEvent.of({**data, "usage": {**usage, **missing}}, event.event)
+
+
+def dropped_thinking(data: Mapping[str, Any]) -> tuple[str, ...]:
+    done = data.get("input_transformations")
+    return tuple(
+        str(item.get("reason") or "unknown")
+        for item in (done if isinstance(done, list) else [])
+        if isinstance(item, Mapping) and item.get("type") == "thinking_dropped"
+    )
 
 
 def _session(headers: Mapping[str, str], fallback: Any) -> str | None:
@@ -356,12 +366,14 @@ class AnthropicCodec:
                 block = (event.json().get("content_block") or {}).get("type")
                 return Peek(is_content=block in _CONTENT_BLOCKS)
             case "message_start":
-                return Peek(usage=(event.json().get("message") or {}).get("usage"))
+                message = event.json().get("message") or {}
+                return Peek(usage=message.get("usage"), thinking_dropped=dropped_thinking(message))
             case "message_delta":
                 data = event.json()
                 return Peek(
                     usage=data.get("usage"),
                     stop_reason=(data.get("delta") or {}).get("stop_reason"),
+                    thinking_dropped=dropped_thinking(data),
                 )
             case "error":
                 return Peek(error=event.json())

@@ -22,18 +22,20 @@ from atlas_agent.db.session import fetch_one, get_engine, get_sessionmaker
 from atlas_agent.redisx import make_redis
 from atlas_agent.sandbox.exec import PollingPolicy, ShellSandbox
 from atlas_agent.settings import get_settings
+from atlas_engine.contracts import ToolEffect
 from atlas_engine.contracts.events import EventType
-from atlas_engine.contracts.spec import SandboxSpec
-from atlas_engine.kernel.middleware.limits import ToolGovernorMiddleware
+from atlas_engine.contracts.spec import AgentSpec, ModelSpec, SandboxSpec
+from atlas_engine.contracts.tools import OnBreak, ToolResult, ToolSpec
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from httpx import ASGITransport
-from langchain_core.messages import ToolMessage
 from sqlalchemy import event, select
 
 from tests.fake_uc import FakeUC
+from tests.fakes import TurnModel, both, results_of, says, tool_call_chunk
 from tests.opensandbox_fake import FakeOpenSandbox
 from tests.sandbox_env import component, new_workspace
+from tests.turns import run_agent
 
 HOST = "git.corp.example"
 
@@ -504,9 +506,8 @@ async def test_shell_sandbox_writes_credentials_before_the_first_command(
         return ShellSandbox(
             native=comp.native,
             exec=comp.exec,
-            ledger=comp.ledger,
+            seen=comp.seen,
             ws=ws,
-            run_id=uuid4(),
             spec=SandboxSpec(),
             polling=PollingPolicy(0.02, 0.05),
             credentials=creds,
@@ -540,25 +541,39 @@ def _mask() -> tuple[SecretMask, str]:
     return SecretMask.build(lines=[key], values=[]), line
 
 
-async def test_tool_governor_redacts_tool_results() -> None:
+async def test_tool_results_are_redacted_before_they_are_kept() -> None:
     mask, line = _mask()
-    governor = ToolGovernorMiddleware(concurrency=2, redact=mask.redact)
-    request = type("R", (), {"tool_call": {"name": "execute", "id": "x"}})()
+    picture = {"type": "image", "media_type": "image/png", "data": "QUJD"}
 
-    async def text(_: Any) -> ToolMessage:
-        return ToolMessage(content=f"out\n{line}\n", tool_call_id="x", name="execute")
+    async def text() -> str:
+        return f"out\n{line}\n"
 
-    async def blocks(_: Any) -> ToolMessage:
-        return ToolMessage(
-            content=[{"type": "text", "text": line}, {"type": "image", "url": "u"}],
-            tool_call_id="x",
-            name="mcp",
+    async def blocks() -> ToolResult:
+        return ToolResult([{"type": "text", "text": line}, picture])
+
+    def tool(name: str, run: Any) -> ToolSpec:
+        schema = {"type": "object", "properties": {}}
+        return ToolSpec(
+            name, name, schema, run, effect=ToolEffect.READ, on_break=OnBreak.RERUN, timeout_s=5
         )
 
-    first = await governor.awrap_tool_call(request, text)
-    assert line not in str(first.content) and REDACTED in str(first.content)
-    second = await governor.awrap_tool_call(request, blocks)
-    assert second.content[0]["text"] == REDACTED and second.content[1]["type"] == "image"
+    both_called = both(tool_call_chunk("one", "{}", "a"), tool_call_chunk("two", "{}", "b"))
+    model = TurnModel(scripts=[[both_called], [says("好")]])
+    spec = AgentSpec("a", "a", "p", ModelSpec("m"))
+    events = [
+        e
+        async for e in run_agent(
+            spec,
+            model,
+            run_id=uuid4(),
+            input_content="看一下",
+            tools=[tool("one", text), tool("two", blocks)],
+            redact=mask.redact,
+        )
+    ]
+    told_back = results_of(model.seen[1])
+    assert told_back == {"a": f"out\n{REDACTED}\n", "b": REDACTED}
+    assert line not in str([e.data for e in events])
 
 
 def test_cli_translator_redacts_tool_output() -> None:

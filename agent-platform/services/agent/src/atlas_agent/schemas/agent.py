@@ -56,7 +56,6 @@ _LEGACY_MODEL_FIELDS = ("effort", "thinking", "temperature")
 
 class ModelSpecIn(BaseModel):
     model: str
-    provider: Literal["anthropic", "openai"] = "anthropic"
     params: dict[str, ParamValue] = Field(default_factory=dict, max_length=50)
     max_output_tokens: int = Field(default=16_384, gt=0)
     prompt_cache: bool = True
@@ -90,7 +89,6 @@ class ModelSpecIn(BaseModel):
     def to_engine(self) -> ModelSpec:
         return ModelSpec(
             model=self.model,
-            provider=self.provider,
             params=dict(self.params),
             max_output_tokens=self.max_output_tokens,
             prompt_cache=self.prompt_cache,
@@ -124,10 +122,8 @@ class CompactionSpecIn(BaseModel):
     keep_recent_turns: int = Field(default=3, ge=1)
     summarizer_model: str = ""
     clear_ratio: float = Field(default=0.6, gt=0, lt=1)
-    warn_ratio: float = Field(default=0.9, gt=0, lt=1)
     keep_recent_tool_results: int = Field(default=5, ge=0, le=100)
     restore_files: int = Field(default=5, ge=0, le=20)
-    attachment_budget_ratio: float = Field(default=0.1, gt=0, le=0.5)
 
     def to_engine(self) -> CompactionSpec:
         return CompactionSpec(**self.model_dump())
@@ -271,6 +267,7 @@ class KnowledgeSpecIn(BaseModel):
 
 MAX_SUGGESTED_QUESTIONS = 6
 SUGGESTED_QUESTION_CHARS = 60
+COMPLETION_CHARS = 2_000
 
 
 def _tidy_questions(value: list[str]) -> list[str]:
@@ -314,6 +311,11 @@ class AgentSpecIn(BaseModel):
         "空 = 按访问资料的身份：使用者的身份开，智能体自己的身份关",
     )
     suggested_questions: SuggestedQuestions = Field(default_factory=list)
+    completion: str = Field(
+        default="",
+        max_length=COMPLETION_CHARS,
+        description="完成标准：答完之前按它再查一遍，没做到的接着做；空 = 不查",
+    )
 
     @property
     def uses_device(self) -> bool:
@@ -345,6 +347,7 @@ class AgentSpecIn(BaseModel):
             sandbox=self.sandbox.to_engine(),
             browser=self.browser,
             inspect_screenshot=self.inspect_screenshot,
+            completion=self.completion.strip(),
         )
 
 

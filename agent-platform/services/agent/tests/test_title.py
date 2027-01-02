@@ -9,6 +9,7 @@ from atlas_agent.db.session import get_sessionmaker
 from atlas_agent.executor.compose import build_executor
 from atlas_agent.services.title import _clean, fallback_title
 from atlas_agent.settings import get_settings
+from atlas_engine.contracts.spec import ModelSpec
 from httpx import ASGITransport
 
 from tests.fake_uc import AS_USER
@@ -95,10 +96,11 @@ async def test_title_generated_only_once(client: httpx.AsyncClient) -> None:
 async def test_failed_turn_leaves_a_placeholder_title() -> None:
     boom = type("Boom", (Exception,), {})("上游挂了")
     boom.status_code = 500  # type: ignore[attr-defined]
-    models = [raising_model(boom)]
+    down = True
 
-    def build(*_a: object, **_k: object) -> object:
-        return models.pop(0) if models else text_model("生成的标题")
+    def build(spec: ModelSpec, *_a: object, **_k: object) -> object:
+        answers = raising_model(boom) if down else text_model("答完了")
+        return answers if spec.model == "claude-opus-5" else text_model("生成的标题")
 
     app = create_app()
     app.state.executor = build_executor(get_sessionmaker(), get_settings(), model_builder=build)
@@ -112,6 +114,7 @@ async def test_failed_turn_leaves_a_placeholder_title() -> None:
         assert failed["title"] == fallback_title("介绍一下 Atlas 的分层设计")
         assert failed["title_source"] == "pending"
 
+        down = False
         await _run_once(client, thread_id)
         after = (await client.get(f"/v1/threads/{thread_id}")).json()
         assert (after["title"], after["title_source"]) == ("生成的标题", "generated")

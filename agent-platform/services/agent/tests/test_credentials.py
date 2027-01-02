@@ -56,6 +56,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from pydantic import SecretStr
 
+from tests.fakes import says
 from tests.opensandbox_fake import FakeOpenSandbox, FakeSandbox
 
 KINDS = CredentialKinds()
@@ -482,10 +483,9 @@ def test_notice_says_the_browser_itself_gets_no_token() -> None:
 
 async def test_native_system_prompt_carries_the_notice_only_with_a_sandbox() -> None:
     from atlas_engine.contracts.spec import AgentSpec, ModelSpec
-    from langchain_core.messages import AIMessageChunk
 
     from tests.fakes import TurnModel
-    from tests.graphs import run_agent
+    from tests.turns import run_agent
 
     class _Box:
         id = "b"
@@ -505,12 +505,12 @@ async def test_native_system_prompt_carries_the_notice_only_with_a_sandbox() -> 
             model=ModelSpec(model="m"),
             tool_names=tools,
         )
-        model = TurnModel(scripts=[[AIMessageChunk(content="好")]])
+        model = TurnModel(scripts=[[says("好")]])
         async for _ in run_agent(
             spec, model, run_id=uuid4(), input_content="hi", sandbox=sandbox, credentials=hint
         ):
             pass
-        system = str(model.seen[0][0].content)
+        system = model.seen[0].system
         assert (hint in system) is (sandbox is not None), "没有沙箱，凭据进不来，不写"
 
 

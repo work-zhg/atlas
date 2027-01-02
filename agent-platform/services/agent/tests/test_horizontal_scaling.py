@@ -12,33 +12,31 @@ from atlas_agent.api.app import create_app
 from atlas_agent.db.models import Message, Run, RunEvent
 from atlas_agent.db.session import fetch_one, get_sessionmaker
 from atlas_agent.executor.compose import build_executor
-from atlas_agent.executor.continuation import (
-    DanglingCallPolicy,
-    TakeoverRecovery,
-)
+from atlas_agent.executor.continuation import TakeoverRecovery, Unfinished
 from atlas_agent.executor.scheduling import RunWorker
 from atlas_agent.executor.segment_data import Segment
 from atlas_agent.redisx import shared_events_redis
+from atlas_agent.repositories.call import CallRepository
 from atlas_agent.repositories.cli_session import CliSessionRepository
 from atlas_agent.repositories.event_archive import EventArchive
+from atlas_agent.repositories.ledger import LedgerRepository
 from atlas_agent.repositories.run import LeaseLost, RunRepository
 from atlas_agent.repositories.run_queue import RunQueue, Taken, TakeoverReason
 from atlas_agent.repositories.run_record import RunRecordRepository
-from atlas_agent.repositories.thread import ThreadRepository
 from atlas_agent.settings import get_settings
 from atlas_agent.stream.relay import EventRelay
+from atlas_engine.contracts import EntryKind
+from atlas_engine.contracts.calls import CallRecord, ToolCall
 from atlas_engine.contracts.events import EventFactory, EventType
-from atlas_engine.contracts.messages import StoredMessage, dangling_calls, unknown_results
-from atlas_engine.runtime.messages import Transcript
+from atlas_engine.contracts.journal import Started
+from atlas_engine.contracts.ledger import Entry
+from atlas_engine.contracts.model import ModelRequest
 from atlas_jobs import JobContext, NoParams
 from httpx import ASGITransport
-from langchain_core.callbacks import AsyncCallbackManagerForLLMRun
-from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, ToolMessage
-from langchain_core.outputs import ChatGenerationChunk
-from pydantic import PrivateAttr
 from sqlalchemy import select, update
 
 from tests.fake_uc import AS_USER
+from tests.fakes import results_of, says
 
 from .fakes import TurnModel, tool_call_chunk
 
@@ -56,119 +54,30 @@ CLI_SPEC = {
 }
 
 
-def test_checkpoint_flushes_tool_use_before_results_and_batches_results() -> None:
-    t = Transcript()
-    t.extend([AIMessage(content="", tool_calls=[_call("a"), _call("b")])])
-    first = t.checkpoint_rows()
-    assert [r.role for r in first] == ["assistant"], "tool_use 要在工具执行前落库（意图记录）"
-
-    t.extend([ToolMessage(content="ra", tool_call_id="a")])
-    assert t.checkpoint_rows() == [], "一批结果没收齐不落 —— 一批结果要落成一条"
-
-    t.extend([ToolMessage(content="rb", tool_call_id="b")])
-    rows = t.checkpoint_rows()
-    assert len(rows) == 1 and rows[0].kind == "tool_result"
-    assert {b["tool_use_id"] for b in rows[0].content} == {"a", "b"}
-    assert t.checkpoint_rows() == []
+def _told(*told: tuple[EventType, dict[str, Any]]) -> list[Any]:
+    events = EventFactory(uuid4(), lambda: datetime.now(UTC))
+    return [events.make(kind, data) for kind, data in told]
 
 
-def test_checkpoint_does_not_seal_a_running_tool() -> None:
-    t = Transcript()
-    t.extend([AIMessage(content="", tool_calls=[_call("a")])])
-    rows = t.checkpoint_rows()
-    assert all(r.kind != "tool_result" for r in rows)
-
-
-def test_remaining_rows_seal_calls_flushed_in_an_earlier_checkpoint() -> None:
-    t = Transcript()
-    t.extend([AIMessage(content="", tool_calls=[_call("a")])])
-    t.checkpoint_rows()
-    rows = t.remaining_rows()
-    assert len(rows) == 1 and rows[0].kind == "tool_result"
-    assert rows[0].content[0]["tool_use_id"] == "a" and rows[0].content[0]["is_error"]
-
-
-def test_remaining_rows_leave_waiting_calls_dangling() -> None:
-    t = Transcript()
-    t.extend([AIMessage(content="", tool_calls=[_call("a"), _call("b")])])
-    t.checkpoint_rows()
-    rows = t.remaining_rows(waiting={"b"})
-    assert [b["tool_use_id"] for r in rows for b in r.content] == ["a"]
-
-
-def test_remaining_rows_without_checkpoints_equals_to_storage() -> None:
-    t = Transcript()
-    t.extend(
-        [
-            AIMessage(content="", tool_calls=[_call("a")]),
-            ToolMessage(content="ra", tool_call_id="a"),
-            AIMessage(content="done"),
-        ]
+def test_what_was_on_the_page_but_not_in_the_ledger_is_taken_back() -> None:
+    lost = _told(
+        (EventType.THINKING_DELTA, {"text": "想", "block": 1}),
+        (EventType.THINKING_COMPLETED, {"block": 1, "duration_ms": 10}),
+        (EventType.MESSAGE_DELTA, {"text": "半句"}),
+        (EventType.MESSAGE_DELTA, {"text": "话"}),
+        (EventType.TOOL_STARTED, {"call_id": "a"}),
     )
-    assert t.remaining_rows() == Transcript(messages=list(t.messages)).to_storage()
+    left = Unfinished.of(lost, 0)
+    assert (left.chars, left.thinking, left.calls) == (3, 1, ["a"])
 
 
-def test_dangling_calls_for_takeover() -> None:
-    rows = [
-        StoredMessage(role="user", kind="chat", content=[{"type": "text", "text": "q"}]),
-        StoredMessage(
-            role="assistant",
-            kind="chat",
-            content=[
-                {"type": "tool_use", "id": "a", "name": "x", "input": {}},
-                {"type": "tool_use", "id": "b", "name": "y", "input": {}},
-            ],
-        ),
-        StoredMessage(
-            role="user",
-            kind="tool_result",
-            content=[{"type": "tool_result", "tool_use_id": "a", "content": "ok"}],
-        ),
-    ]
-    assert dangling_calls(rows) == [("b", "y")]
-    assert dangling_calls(rows[:1]) == [], "最后是用户的提问：没有悬空"
-    sealing = unknown_results(["b"])
-    assert [b["tool_use_id"] for b in sealing.content] == ["b"]
-    assert "未知" in sealing.content[0]["content"]
-
-
-def test_only_resumable_tools_are_replayed() -> None:
-    policy = DanglingCallPolicy()
-    assert policy.resolve("execute") == "replay"
-    assert [policy.resolve(n) for n in ("write_file", "write_todos", "mcp__x__y", "task")] == [
-        "unknown"
-    ] * 4
-
-
-def test_discarded_chars_counts_only_text_after_the_last_checkpointed_event() -> None:
-    f = EventFactory(uuid4(), lambda: datetime.now(UTC))
-    events = [
-        f.make(EventType.MESSAGE_DELTA, {"text": "前面的话"}),
-        f.make(EventType.TOOL_COMPLETED, {"call_id": "a"}),
-        f.make(EventType.MESSAGE_DELTA, {"text": "半句"}),
-        f.make(EventType.MESSAGE_DELTA, {"text": "话"}),
-    ]
-    assert TakeoverRecovery.discarded_chars(events, 0) == 3
-    assert TakeoverRecovery.discarded_chars(events[:2], 0) == 0
-
-
-def test_discarded_thinking_counts_the_blocks_of_the_call_that_will_be_redone() -> None:
-    f = EventFactory(uuid4(), lambda: datetime.now(UTC))
-    events = [
-        f.make(EventType.THINKING_DELTA, {"text": "旧的", "block": 0}),
-        f.make(EventType.THINKING_COMPLETED, {"block": 0, "duration_ms": 10}),
-        f.make(EventType.TOOL_COMPLETED, {"call_id": "a"}),
-        f.make(EventType.THINKING_DELTA, {"text": "想", "block": 1}),
-        f.make(EventType.THINKING_COMPLETED, {"block": 1, "duration_ms": 10}),
-        f.make(EventType.MESSAGE_DELTA, {"text": "半句"}),
-    ]
-    assert TakeoverRecovery.discarded_thinking(events, 0) == 1
-    assert TakeoverRecovery.discarded_chars(events, 0) == 2
-    assert TakeoverRecovery.discarded_thinking(events[:3], 0) == 0
-
-
-def _call(call_id: str) -> dict[str, Any]:
-    return {"id": call_id, "name": "write_todos", "args": {}, "type": "tool_call"}
+def test_words_already_taken_back_are_not_taken_back_twice() -> None:
+    lost = _told(
+        (EventType.MESSAGE_DELTA, {"text": "说到一半断了"}),
+        (EventType.MESSAGE_RETRACTED, {"thinking_from": 0}),
+        (EventType.MESSAGE_DELTA, {"text": "重说"}),
+    )
+    assert Unfinished.of(lost, 0).chars == 2
 
 
 async def test_take_renew_fence_and_takeover() -> None:
@@ -253,36 +162,24 @@ async def test_candidates_skip_fresh_queued_and_page_by_id() -> None:
 
 
 class HangingModel(TurnModel):
-    hang_from: int = 2
-    _gate: asyncio.Event = PrivateAttr(default_factory=asyncio.Event)
+    def __init__(self, scripts: Any = (), *, hang_from: int = 2) -> None:
+        super().__init__(scripts)
+        self._hang_from = hang_from
 
-    async def _astream(
-        self,
-        messages: list[BaseMessage],
-        stop: list[str] | None = None,
-        run_manager: AsyncCallbackManagerForLLMRun | None = None,
-        **kwargs: Any,
-    ) -> AsyncIterator[ChatGenerationChunk]:
-        script = self._script()
-        if self.call_count >= self.hang_from:
-            await self._gate.wait()
-        for chunk in script:
-            yield ChatGenerationChunk(message=chunk)
+    async def speak(self, request: Any) -> AsyncIterator[Any]:
+        if self.call_count + 1 >= self._hang_from:
+            await asyncio.Event().wait()
+        async for chunk in super().speak(request):
+            yield chunk
 
 
-SEEN: list[list[BaseMessage]] = []
+SEEN: list[ModelRequest] = []
 
 
 class RecordingModel(TurnModel):
-    async def _astream(
-        self,
-        messages: list[BaseMessage],
-        stop: list[str] | None = None,
-        run_manager: AsyncCallbackManagerForLLMRun | None = None,
-        **kwargs: Any,
-    ) -> AsyncIterator[ChatGenerationChunk]:
-        SEEN.append(list(messages))
-        async for chunk in super()._astream(messages, stop, run_manager, **kwargs):
+    async def speak(self, request: Any) -> AsyncIterator[Any]:
+        SEEN.append(request)
+        async for chunk in super().speak(request):
             yield chunk
 
 
@@ -313,7 +210,7 @@ async def test_expired_lease_is_taken_over_from_the_last_checkpoint(
     )
     async with _client(a) as client:
         run_id = await _start(client)
-        await _until(lambda: _messages_of(run_id), lambda rows: len(rows) >= 2)
+        await _until(lambda: _messages_of(run_id), lambda rows: "results" in _spoken(rows))
         _kill(a, run_id)
         await _expire(run_id)
 
@@ -321,137 +218,86 @@ async def test_expired_lease_is_taken_over_from_the_last_checkpoint(
         b = _executor(
             executors,
             "instance-b",
-            lambda *_a, **_k: RecordingModel(scripts=[[AIMessageChunk(content="接着办完了")]]),
+            lambda *_a, **_k: RecordingModel(scripts=[[says("接着办完了")]]),
         )
         await _recover(b)
         run = await _until(lambda: _run(run_id), lambda r: r.status == "succeeded")
 
     assert run.takeovers == 1 and run.owner == "instance-b"
     rows = await _messages_of(run_id)
-    kinds = [(r.role, r.kind) for r in rows]
-    assert kinds == [
-        ("assistant", "chat"),
-        ("user", "tool_result"),
-        ("assistant", "chat"),
-    ], f"工具轮次被重做或丢失：{kinds}"
-    first = SEEN[0]
-    assert any(isinstance(m, ToolMessage) and m.tool_call_id == "c1" for m in first)
+    assert _spoken(rows) == ["user", "reply", "results", "reply"], "做过的步骤被重做或丢失"
+    assert "c1" in results_of(SEEN[0])
     resumed = await _archived(run_id, EventType.RUN_RESUMED)
     assert resumed and resumed[0].data["reason"] == "expired"
     seqs = [e.seq for e in await _archived(run_id)]
     assert len(seqs) == len(set(seqs)), "接管后 run 内序号重号"
 
 
-async def test_takeover_marks_a_tool_that_was_running_as_unknown(
+async def _left_halfway(run_id: UUID, name: str, args: dict[str, Any], **about: Any) -> None:
+    async with get_sessionmaker()() as s:
+        run = await RunRepository(s).get(run_id)
+        assert run is not None
+        block = {"type": "tool_use", "id": "c9", "name": name, "input": args}
+        await LedgerRepository(s).append(
+            run.thread_uuid,
+            [Entry(EntryKind.REPLY, [block], protocol="anthropic", model="fake")],
+            run_id=run_id,
+        )
+        calls = CallRepository(s)
+        await calls.open(run_id, run.thread_uuid, [CallRecord(ToolCall("c9", name, args), **about)])
+        await calls.progress(run_id, [Started("c9")], [])
+        await s.commit()
+
+
+async def test_a_change_that_was_under_way_is_reported_as_unknown_not_redone(
     executors: list[RunWorker],
 ) -> None:
-    a = _executor(
-        executors, "instance-a", lambda *_a, **_k: HangingModel(hang_from=1, scripts=[[]])
-    )
+    a = _executor(executors, "instance-a", lambda *_a, **_k: HangingModel(hang_from=1))
     async with _client(a) as client:
         run_id = await _start(client)
-        await asyncio.sleep(0.3)
-        _kill(a, run_id)
-        async with get_sessionmaker()() as s:
-            run = await RunRepository(s).get(run_id)
-            assert run is not None
-            await ThreadRepository(s).add_messages(
-                thread_id=run.thread_uuid,
-                messages=[
-                    StoredMessage(
-                        role="assistant",
-                        kind="chat",
-                        content=[
-                            {"type": "tool_use", "id": "c9", "name": "write_todos", "input": {}}
-                        ],
-                    )
-                ],
-                run_id=run_id,
-            )
-            await s.commit()
+        await _until(lambda: _run(run_id), lambda r: r.status == "running")
+        await _killed(a, run_id)
+        await _left_halfway(run_id, "mail__send", {"to": "张三"}, changes=True)
         await _expire(run_id)
 
         SEEN.clear()
         b = _executor(
             executors,
             "instance-b",
-            lambda *_a, **_k: RecordingModel(scripts=[[AIMessageChunk(content="我先检查一下")]]),
+            lambda *_a, **_k: RecordingModel(scripts=[[says("我先检查一下")]]),
         )
         await _recover(b)
         await _until(lambda: _run(run_id), lambda r: r.status == "succeeded")
 
-    tool_results = [m for m in SEEN[0] if isinstance(m, ToolMessage) and m.tool_call_id == "c9"]
-    assert len(tool_results) == 1
-    assert "未知" in str(tool_results[0].content) and tool_results[0].status == "error"
+    assert "不知道" in results_of(SEEN[0])["c9"]
+    [stored] = await _results(run_id)
+    assert stored["outcome"] == "unknown" and stored["is_error"]
 
 
-async def test_takeover_replays_a_resumable_tool_with_the_same_call(
-    executors: list[RunWorker], monkeypatch: pytest.MonkeyPatch
+async def test_something_that_can_be_repeated_is_done_again_under_the_same_number(
+    executors: list[RunWorker],
 ) -> None:
-    import dataclasses
-
-    from atlas_engine.runtime import tool_registry
-
-    monkeypatch.setattr(
-        tool_registry.TOOL_REGISTRY,
-        "_tools",
-        tuple(
-            dataclasses.replace(t, resumable=True) if t.name == "write_todos" else t
-            for t in tool_registry.BUILTIN_TOOLS
-        ),
-    )
-    a = _executor(
-        executors, "instance-a", lambda *_a, **_k: HangingModel(hang_from=1, scripts=[[]])
-    )
+    a = _executor(executors, "instance-a", lambda *_a, **_k: HangingModel(hang_from=1))
+    todos = [{"content": "接着做", "status": "pending", "activeForm": "正在接着做"}]
     async with _client(a) as client:
         run_id = await _start(client)
-        await asyncio.sleep(0.3)
-        _kill(a, run_id)
-        async with get_sessionmaker()() as s:
-            run = await RunRepository(s).get(run_id)
-            assert run is not None
-            await ThreadRepository(s).add_messages(
-                thread_id=run.thread_uuid,
-                messages=[
-                    StoredMessage(
-                        role="assistant",
-                        kind="chat",
-                        content=[
-                            {
-                                "type": "tool_use",
-                                "id": "c9",
-                                "name": "write_todos",
-                                "input": {"todos": [{"content": "接着做", "status": "pending"}]},
-                            }
-                        ],
-                    )
-                ],
-                run_id=run_id,
-            )
-            await s.commit()
+        await _until(lambda: _run(run_id), lambda r: r.status == "running")
+        await _killed(a, run_id)
+        await _left_halfway(run_id, "write_todos", {"todos": todos})
         await _expire(run_id)
 
         SEEN.clear()
         b = _executor(
             executors,
             "instance-b",
-            lambda *_a, **_k: RecordingModel(scripts=[[AIMessageChunk(content="继续")]]),
+            lambda *_a, **_k: RecordingModel(scripts=[[says("继续")]]),
         )
         await _recover(b)
         await _until(lambda: _run(run_id), lambda r: r.status == "succeeded")
 
-    results = [m for m in SEEN[0] if isinstance(m, ToolMessage) and m.tool_call_id == "c9"]
-    assert len(results) == 1, results
-    assert "未知" not in str(results[0].content) and "接着做" in str(results[0].content)
-    rows = await _messages_of(run_id)
-    stored = [
-        b
-        for r in rows
-        if r.kind == "tool_result"
-        for b in r.content
-        if b.get("tool_use_id") == "c9"
-    ]
-    assert len(stored) == 1 and not stored[0].get("is_error"), stored
+    assert "接着做" in results_of(SEEN[0])["c9"]
+    [stored] = await _results(run_id)
+    assert stored["tool_use_id"] == "c9" and stored["outcome"] == "done"
 
 
 class ScriptedCli:
@@ -563,7 +409,7 @@ async def test_drain_hands_the_run_to_another_instance(
     )
     async with _client(a) as client:
         run_id = await _start(client)
-        await _until(lambda: _messages_of(run_id), lambda rows: len(rows) >= 2)
+        await _until(lambda: _messages_of(run_id), lambda rows: "results" in _spoken(rows))
         await a.drain()
 
         handed = await _run(run_id)
@@ -572,7 +418,7 @@ async def test_drain_hands_the_run_to_another_instance(
         b = _executor(
             executors,
             "instance-b",
-            lambda *_a, **_k: TurnModel(scripts=[[AIMessageChunk(content="接着办完了")]]),
+            lambda *_a, **_k: TurnModel(scripts=[[says("接着办完了")]]),
         )
         await _recover(b)
         run = await _until(lambda: _run(run_id), lambda r: r.status == "succeeded")
@@ -584,9 +430,7 @@ async def test_drain_hands_the_run_to_another_instance(
 async def test_lost_lease_stops_local_execution_without_touching_the_run(
     executors: list[RunWorker],
 ) -> None:
-    a = _executor(
-        executors, "instance-a", lambda *_a, **_k: HangingModel(hang_from=1, scripts=[[]])
-    )
+    a = _executor(executors, "instance-a", lambda *_a, **_k: HangingModel(hang_from=1))
     async with _client(a) as client:
         run_id = await _start(client)
         await _until(lambda: _run(run_id), lambda r: r.status == "running")
@@ -606,9 +450,7 @@ async def test_lost_lease_stops_local_execution_without_touching_the_run(
 async def test_lease_renewal_keeps_the_cancel_flag_of_a_running_run(
     executors: list[RunWorker], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    a = _executor(
-        executors, "instance-a", lambda *_a, **_k: HangingModel(hang_from=1, scripts=[[]])
-    )
+    a = _executor(executors, "instance-a", lambda *_a, **_k: HangingModel(hang_from=1))
     renewed: list[UUID] = []
 
     async def renew(_self: EventRelay, run_ids: Iterable[UUID]) -> None:
@@ -632,7 +474,7 @@ async def test_a_full_instance_leaves_the_run_for_another_instances_recovery(
     a = _executor(
         executors,
         "instance-a",
-        lambda *_a, **_k: TurnModel(scripts=[[AIMessageChunk(content="不该是我")]]),
+        lambda *_a, **_k: TurnModel(scripts=[[says("不该是我")]]),
         max_concurrent_runs=0,
     )
     async with _client(a) as client:
@@ -647,7 +489,7 @@ async def test_a_full_instance_leaves_the_run_for_another_instances_recovery(
         c = _executor(
             executors,
             "instance-c",
-            lambda *_a, **_k: TurnModel(scripts=[[AIMessageChunk(content="我来办")]]),
+            lambda *_a, **_k: TurnModel(scripts=[[says("我来办")]]),
             run_recovery_queued_s=0.0,
         )
         await _recover(c)
@@ -745,9 +587,25 @@ async def _run(run_id: UUID) -> Run:
         return run
 
 
+def _spoken(rows: list[Message]) -> list[str]:
+    return [row.kind for row in rows if row.kind != EntryKind.NOTICE]
+
+
+async def _results(run_id: UUID) -> list[dict[str, Any]]:
+    rows = await _messages_of(run_id)
+    return [block for row in rows if row.kind == EntryKind.RESULTS for block in row.content]
+
+
+async def _killed(executor: RunWorker, run_id: UUID) -> None:
+    task = executor._slots[run_id].task
+    _kill(executor, run_id)
+    assert task is not None
+    await asyncio.wait([task], timeout=5)
+
+
 async def _messages_of(run_id: UUID) -> list[Message]:
     async with get_sessionmaker()() as s:
-        stmt = select(Message).where(Message.run_uuid == run_id).order_by(Message.created_at)
+        stmt = select(Message).where(Message.run_uuid == run_id).order_by(Message.seq)
         return list((await s.execute(stmt)).scalars())
 
 

@@ -59,6 +59,7 @@
   "grpc.methodsMissing": "描述里没有这些方法：{missing}",
   "grpc.methodsUnsupported": "这些方法不支持转换：{bad}",
   "grpc.noServices": "服务端反射没有返回任何服务",
+  "grpc.notConnected": "连不上 gRPC 服务",
   "grpc.notDescribed": "这个 gRPC 服务还没有接口描述，请重新发现方法",
   "grpc.reflectionEnded": "服务端反射提前结束",
   "grpc.reflectionError": "服务端反射出错：{error_message}",

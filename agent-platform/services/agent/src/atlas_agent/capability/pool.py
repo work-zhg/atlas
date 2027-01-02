@@ -7,17 +7,17 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Protocol
 
 from atlas_engine.contracts import SkillRef
+from atlas_engine.contracts.calls import calls_in
 from atlas_engine.contracts.capability import SelectionResult
 from atlas_engine.contracts.spec import SkillRefSpec
-from atlas_engine.runtime.skill_events import skill_slugs_of
-from atlas_engine.runtime.tools import estimate_text
+from atlas_engine.runtime import estimate_text, skill_slugs_of
 
 from .candidates import Candidates, SkillCandidate, ToolCandidate, called, one_line
 from .loaded import LoadedSet, LoadedSkill
 from .selector import MAX_SKILLS, MAX_TOOLS, CapabilitySelector, Choice, Pick
 
 if TYPE_CHECKING:
-    from atlas_engine.contracts.messages import StoredMessage
+    from atlas_engine.contracts.ledger import Entry
 
 __all__ = ["PoolLimits", "SegmentPool", "recently_used"]
 
@@ -64,13 +64,11 @@ class _Added:
         return not self.skills and not self.tools
 
 
-def recently_used(history: Iterable[StoredMessage]) -> tuple[str, ...]:
+def recently_used(entries: Iterable[Entry]) -> tuple[str, ...]:
     used: dict[str, None] = {}
-    for message in history:
-        for block in message.content if isinstance(message.content, list) else ():
-            if not isinstance(block, dict) or block.get("type") != "tool_use":
-                continue
-            for name in (str(block.get("name") or ""), *skill_slugs_of(block.get("input"))):
+    for entry in entries:
+        for call in calls_in(entry.content):
+            for name in (call.name, *skill_slugs_of(call.args)):
                 used.pop(name, None)
                 used[name] = None
     return tuple(used)
@@ -106,7 +104,7 @@ class SegmentPool:
         self._clock = len(used)
         self._used = {name: turn for turn, name in enumerate(used)}
         self._fresh: set[str] = set()
-        self._prompt = ""
+        self._brought = ""
         self._lock = asyncio.Lock()
 
     @property
@@ -154,7 +152,7 @@ class SegmentPool:
             if skill.body and skill.slug in self._refs:
                 await self._open(self._refs[skill.slug])
         self._make_room(())
-        self._prompt = self._render()
+        self._brought = self._render()
 
     async def select(self, question: str) -> SelectionResult:
         async with self._lock:
@@ -166,7 +164,7 @@ class SegmentPool:
                 await self._open_sure(added.skills[0])
             if added.empty:
                 self._loaded = self._loaded.tried()
-            self._prompt = self._render()
+            self._brought = self._render()
             return self._result(added, choice.via)
 
     async def search(self, need: str) -> SelectionResult:
@@ -205,7 +203,10 @@ class SegmentPool:
             self._used[tool] = self._clock
 
     def prompt(self) -> str:
-        return self._prompt
+        return "" if self.everything else self._candidates.directory()
+
+    def loaded(self) -> str:
+        return self._brought
 
     def opened(self) -> list[dict[str, Any]]:
         return [
@@ -331,7 +332,7 @@ class SegmentPool:
         return True
 
     def _render(self) -> str:
-        parts = [] if self.everything else [self._candidates.directory()]
+        parts: list[str] = []
         slugs = self._skills if self.everything else [s.slug for s in self._loaded.skills]
         refs = [self._refs[slug] for slug in slugs if slug in self._refs]
         if refs:

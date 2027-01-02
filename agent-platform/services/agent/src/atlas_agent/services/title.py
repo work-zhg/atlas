@@ -5,11 +5,10 @@ import logging
 from typing import Any
 
 from atlas_base import localize
-from atlas_engine.contracts.spec import ModelSpec
-from atlas_engine.runtime.models import complete
+from atlas_engine.contracts.model import ModelRequest, user_says
 
-from ..domain.model_builder import ModelBuilder
 from ..i18n import t
+from ..providers.llm.model_builder import ModelBuilder
 from ..services.model_access import ModelResolver
 from ..settings import Settings
 
@@ -94,16 +93,8 @@ class TitleService:
         found = await ModelResolver(self._settings).for_purpose("title")
         if found is None:
             return ""
-        chat = self._build_model(
-            ModelSpec(
-                model=found.model,
-                provider=found.provider,  # type: ignore[arg-type]
-                max_output_tokens=_MAX_OUTPUT_TOKENS,
-                params={"thinking": "off"},
-            ),
-            base_url=found.endpoint.base_url,
-            api_key=found.endpoint.api_key,
-            headers=found.endpoint.headers,
+        model = found.open(
+            self._build_model, max_output=_MAX_OUTPUT_TOKENS, params={"thinking": "off"}
         )
         prompt = _PROMPT.format(question=question, answer=answer[:_ANSWER_LIMIT])
-        return _clean((await complete(chat, prompt)).text)
+        return _clean((await model.ask(ModelRequest([user_says(prompt)]))).text)

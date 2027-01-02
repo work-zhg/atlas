@@ -183,6 +183,15 @@ class RunApprovalGate:
         ).end()
         return "pending"
 
+    async def withdraw(self, approval_ids: Sequence[str]) -> None:
+        if not approval_ids:
+            return
+        async with self._sessionmaker() as session:
+            await ApprovalRepository(session).expire_many(
+                self._run_id, [UUID(approval_id) for approval_id in approval_ids]
+            )
+            await session.commit()
+
 
 class OnlineApprovals:
     def __init__(

@@ -2,11 +2,10 @@ from __future__ import annotations
 
 import builtins
 from collections.abc import Iterable, Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from uuid import UUID
 
 from atlas_base import uuid7
-from atlas_engine.contracts.messages import KIND_CHAT, StoredMessage
 from atlas_servicekit import affected
 from sqlalchemy import Text, and_, cast, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +14,7 @@ from sqlalchemy.orm import load_only
 from ..db.models import Agent, Message, Run, Thread
 from ..db.session import fetch_one
 from ..domain.workspace_layout import DEFAULT_WORKSPACE_DIR
+from .ledger import SPOKEN
 
 _AGENT_BRIEF = (Agent.agent_uuid, Agent.slug, Agent.name, Agent.avatar_key, Agent.status)
 
@@ -74,7 +74,7 @@ class ThreadRepository:
                 select(Message.id)
                 .where(
                     Message.thread_uuid == Thread.thread_uuid,
-                    Message.kind == KIND_CHAT,
+                    Message.kind.in_(SPOKEN),
                     cast(Message.content, Text).ilike(like, escape="\\"),
                 )
                 .exists()
@@ -100,25 +100,6 @@ class ThreadRepository:
             )
         stmt = stmt.order_by(Thread.updated_at.desc(), Thread.thread_uuid.desc()).limit(limit)
         return [(r[0], r[1]) for r in (await self._session.execute(stmt)).all()]
-
-    async def list_messages(
-        self,
-        thread_id: UUID,
-        *,
-        cursor: tuple[datetime, UUID] | None = None,
-        limit: int = 50,
-    ) -> builtins.list[Message]:
-        stmt = select(Message).where(Message.thread_uuid == thread_id, Message.kind == KIND_CHAT)
-        if cursor is not None:
-            ts, last_id = cursor
-            stmt = stmt.where(
-                or_(
-                    Message.created_at < ts,
-                    and_(Message.created_at == ts, Message.message_uuid < last_id),
-                )
-            )
-        stmt = stmt.order_by(Message.created_at.desc(), Message.message_uuid.desc()).limit(limit)
-        return list((await self._session.execute(stmt)).scalars())
 
     async def using_workspace(
         self, owner: UUID, paths: builtins.list[str]
@@ -271,49 +252,6 @@ class ThreadRepository:
         )
         return int((await self._session.execute(stmt)).scalar_one())
 
-    async def add_message(
-        self,
-        *,
-        thread_id: UUID,
-        role: str,
-        content: builtins.list[dict],
-        run_id: UUID | None = None,
-        kind: str = KIND_CHAT,
-    ) -> Message:
-        message = Message(
-            thread_uuid=thread_id, role=role, content=content, run_uuid=run_id, kind=kind
-        )
-        self._session.add(message)
-        await self._session.flush()
-        await self._session.refresh(message)
-        return message
-
-    async def add_messages(
-        self,
-        *,
-        thread_id: UUID,
-        messages: Sequence[StoredMessage],
-        run_id: UUID | None = None,
-    ) -> int:
-        if not messages:
-            return 0
-        base = datetime.now(UTC)
-        self._session.add_all(
-            [
-                Message(
-                    thread_uuid=thread_id,
-                    role=stored.role,
-                    kind=stored.kind,
-                    content=stored.content,
-                    run_uuid=run_id,
-                    created_at=base + timedelta(microseconds=index),
-                )
-                for index, stored in enumerate(messages)
-            ]
-        )
-        await self._session.flush()
-        return len(messages)
-
     async def set_generated_title(self, thread_id: UUID, *, title: str, degraded: bool) -> bool:
         stmt = (
             update(Thread)
@@ -335,14 +273,6 @@ class ThreadRepository:
         )
         result = await self._session.execute(stmt)
         return bool(affected(result))
-
-    async def count_messages(self, thread_id: UUID) -> int:
-        stmt = (
-            select(func.count())
-            .select_from(Message)
-            .where(Message.thread_uuid == thread_id, Message.kind == KIND_CHAT)
-        )
-        return int((await self._session.execute(stmt)).scalar_one())
 
     async def tree_ids(self, thread: Thread) -> builtins.list[UUID]:
         ids = [thread.thread_uuid]
@@ -371,12 +301,13 @@ class ThreadRepository:
             MemoryBackfill,
             Message,
             MessageFeedback,
+            PendingInput,
             Run,
             RunEvent,
             RunState,
-            SandboxExecution,
             ThreadContext,
             ThreadMemory,
+            ToolCallRow,
         )
 
         ids = await self.tree_ids(thread)
@@ -384,7 +315,8 @@ class ThreadRepository:
         for stmt in (
             delete(Approval).where(Approval.run_uuid.in_(run_ids)),
             delete(RunState).where(RunState.run_uuid.in_(run_ids)),
-            delete(SandboxExecution).where(SandboxExecution.run_uuid.in_(run_ids)),
+            delete(ToolCallRow).where(ToolCallRow.thread_uuid.in_(ids)),
+            delete(PendingInput).where(PendingInput.thread_uuid.in_(ids)),
             delete(RunEvent).where(RunEvent.thread_uuid.in_(ids)),
             delete(MessageFeedback).where(MessageFeedback.thread_uuid.in_(ids)),
             delete(Message).where(Message.thread_uuid.in_(ids)),

@@ -8,10 +8,8 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from atlas_engine.contracts.messages import KIND_CHAT
-from atlas_engine.contracts.spec import ModelSpec
-from atlas_engine.runtime.models import complete
-from atlas_engine.runtime.translator import extract_text
+from atlas_engine.contracts.model import ModelRequest, user_says
+from atlas_engine.runtime import extract_text
 from atlas_redislock import LockBusy, RedisLock
 from atlas_tenancy import SystemReason, TenantScope
 from sqlalchemy import or_, select
@@ -19,13 +17,14 @@ from sqlalchemy import or_, select
 from ..db.models import MemoryBackfill, Message, Run, Thread, ThreadMemory
 from ..db.session import fetch_one
 from ..i18n import t
+from ..repositories.ledger import SPOKEN
 from ..services.model_access import ModelResolver
 from .client import MemoryEntry, MemoryRejected, MemoryTopic, MemoryUnavailable, ScopeRef
 from .prompts import EXTRACT_PROMPT, SOURCE_LABELS, SPLIT_PROMPT
 from .runtime import SOURCE_AGENT, SOURCE_BACKFILL, SOURCE_USER, MemoryRuntime
 
 if TYPE_CHECKING:
-    from ..domain.model_builder import ModelBuilder
+    from ..providers.llm.model_builder import ModelBuilder
 
 logger = logging.getLogger(__name__)
 
@@ -188,11 +187,11 @@ class Backfiller:
     async def _new_lines(
         self, thread_id: UUID, *, after: datetime | None
     ) -> tuple[list[_Line], datetime | None]:
-        stmt = select(Message).where(Message.thread_uuid == thread_id, Message.kind == KIND_CHAT)
+        stmt = select(Message).where(Message.thread_uuid == thread_id, Message.kind.in_(SPOKEN))
         if after is not None:
             stmt = stmt.where(Message.created_at > after)
         async with self.runtime.sessionmaker() as session:
-            rows = list((await session.execute(stmt.order_by(Message.created_at))).scalars())
+            rows = list((await session.execute(stmt.order_by(Message.seq))).scalars())
         if not rows:
             return [], None
         lines: list[_Line] = []
@@ -392,17 +391,8 @@ class Backfiller:
         found = await ModelResolver(s).for_purpose("memory_backfill")
         if found is None:
             raise RuntimeError(t("memory.noModel"))
-        chat = self._build_model(
-            ModelSpec(
-                model=found.model,
-                provider=found.provider,  # type: ignore[arg-type]
-                max_output_tokens=2_048,
-            ),
-            base_url=found.endpoint.base_url,
-            api_key=found.endpoint.api_key,
-            headers=found.endpoint.headers,
-        )
-        return _parse_json((await complete(chat, prompt)).text)
+        model = found.open(self._build_model, max_output=2_048)
+        return _parse_json((await model.ask(ModelRequest([user_says(prompt)]))).text)
 
 
 def _int(value: Any) -> int:

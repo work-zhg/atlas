@@ -38,7 +38,7 @@ from atlas_agent.skills import (
 from atlas_agent.skills.client import SkillClient
 from atlas_agent.skills.directory import SkillNotFound
 from atlas_engine.contracts.events import EventType
-from atlas_engine.contracts.spec import AgentSpec, ModelSpec, SkillRefSpec
+from atlas_engine.contracts.spec import SkillRefSpec
 from atlas_engine.runtime.skill_events import SkillLoadTracker, skill_slugs_of
 from atlas_skill.schemas import SkillCatalogItem, SkillVersionBrief, SkillVersionOut
 from atlas_tenancy import TenantScope
@@ -104,27 +104,6 @@ def test_failed_read_and_unknown_skill_are_not_loads() -> None:
 )
 def test_skill_slugs_of(args: Any, slugs: list[str]) -> None:
     assert skill_slugs_of(args) == slugs
-
-
-async def test_runner_emits_notices_right_after_run_started() -> None:
-    from atlas_agent.executor.segment_data import Segment
-    from atlas_engine.runtime.runner import TurnDriver
-
-    from tests.fakes import text_model
-    from tests.graphs import build_graph
-
-    spec = AgentSpec(slug="a", name="A", system_prompt="p", model=ModelSpec(model="claude-opus-5"))
-    notice = (EventType.SKILL_SKIPPED, {"slug": "x", "version": 1, "reason": "revoked"})
-    events = [
-        e
-        async for e in TurnDriver(uuid.uuid4()).run(
-            build_graph(spec, text_model("hi")),
-            Segment(spec=spec, input_content="q", thread=None),  # type: ignore[arg-type]
-            notices=[notice],
-        )
-    ]
-    assert [e.type for e in events[:2]] == [EventType.RUN_STARTED, EventType.SKILL_SKIPPED]
-    assert [e.seq for e in events] == list(range(1, len(events) + 1))
 
 
 OTHER_TENANT = "00000000-0000-0000-0000-00000000000b"

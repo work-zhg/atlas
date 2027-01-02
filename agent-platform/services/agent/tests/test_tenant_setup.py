@@ -63,8 +63,18 @@ async def client(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
 @pytest.fixture
 def models(fake_model_platform: FakeModelPlatform) -> FakeModelPlatform:
     fake_model_platform.catalog = [
-        {"name": "deepseek-chat", "display_name": "DeepSeek", "visibility": "private"},
-        {"name": QWEN, "display_name": "Qwen4 35B-A3B", "visibility": "public"},
+        {
+            "name": "deepseek-chat",
+            "display_name": "DeepSeek",
+            "visibility": "private",
+            "protocol": "openai",
+        },
+        {
+            "name": QWEN,
+            "display_name": "Qwen4 35B-A3B",
+            "visibility": "public",
+            "protocol": "openai",
+        },
     ]
     return fake_model_platform
 
@@ -125,6 +135,7 @@ async def test_opening_builds_the_general_agent_and_service_models(
         ("memory_backfill", "Service", QWEN),
         ("capability_select", "Service", QWEN),
         ("approval_judge", "Service", QWEN),
+        ("completion_check", "Service", QWEN),
     }
 
     assert got["skills"]["status"] == got["mcp_services"]["status"] == "SKIPPED"
@@ -168,7 +179,12 @@ async def test_without_a_public_chat_model_both_items_are_skipped(
     client: httpx.AsyncClient, fake_model_platform: FakeModelPlatform, tenant: UUID, admin: UUID
 ) -> None:
     fake_model_platform.catalog = [
-        {"name": "deepseek-chat", "display_name": "DeepSeek", "visibility": "private"},
+        {
+            "name": "deepseek-chat",
+            "display_name": "DeepSeek",
+            "visibility": "private",
+            "protocol": "openai",
+        },
         {
             "name": "embed",
             "display_name": "向量",

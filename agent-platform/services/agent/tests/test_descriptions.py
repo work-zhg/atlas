@@ -401,7 +401,9 @@ async def test_the_writer_asks_once_more_and_never_goes_over_the_limit() -> None
 
 async def test_the_model_is_the_one_used_in_conversations(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = get_settings()
-    model = CompanyModel(settings, lambda *_a, **kw: text_model(f"回答 {kw['api_key']}"))
+    model = CompanyModel(
+        settings, lambda _spec, _entry, endpoint, **_kw: text_model(f"回答 {endpoint.api_key}")
+    )
     with pytest.raises(ModelNotReady) as missing:
         await model.open()
     assert missing.value.problem == "not_configured"

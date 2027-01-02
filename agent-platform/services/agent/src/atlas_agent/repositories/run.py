@@ -7,11 +7,10 @@ from uuid import UUID
 
 from atlas_base import utcnow
 from atlas_engine.contracts.events import EventType
-from atlas_engine.contracts.messages import KIND_CHAT
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.models import Message, Run
+from ..db.models import Run
 from ..db.session import fetch_one
 
 _TERMINAL = ("succeeded", "failed", "cancelled", "interrupted")
@@ -72,45 +71,6 @@ class RunRepository:
             return {}
         rows = await self._session.scalars(select(Run).where(Run.run_uuid.in_(ids)))
         return {row.run_uuid: row for row in rows}
-
-    async def history(
-        self,
-        thread_id: UUID,
-        *,
-        after: datetime | None = None,
-        limit: int = 2_000,
-    ) -> list[Message]:
-        stmt = select(Message).where(Message.thread_uuid == thread_id)
-        if after is not None:
-            stmt = stmt.where(Message.created_at > after)
-        stmt = stmt.order_by(Message.created_at.desc()).limit(limit)
-        rows = list((await self._session.execute(stmt)).scalars())
-        return list(reversed(rows))
-
-    async def last_before(self, thread_id: UUID, message_id: UUID) -> datetime | None:
-        first = (
-            select(Message.created_at)
-            .where(Message.thread_uuid == thread_id, Message.message_uuid == message_id)
-            .scalar_subquery()
-        )
-        stmt = select(func.max(Message.created_at)).where(
-            Message.thread_uuid == thread_id, Message.created_at < first
-        )
-        return (await self._session.execute(stmt)).scalar_one_or_none()
-
-    async def user_inputs(self, thread_id: UUID, *, limit: int = 100) -> list[Message]:
-        stmt = (
-            select(Message)
-            .where(
-                Message.thread_uuid == thread_id,
-                Message.role == "user",
-                Message.kind == KIND_CHAT,
-            )
-            .order_by(Message.created_at.desc())
-            .limit(limit)
-        )
-        rows = list((await self._session.execute(stmt)).scalars())
-        return list(reversed(rows))
 
     async def active_run_of(self, thread_id: UUID) -> UUID | None:
         stmt = (
@@ -179,47 +139,6 @@ class RunRepository:
                     out[parents[parent_id]]["needs_approval"] = True
         return out
 
-    async def last_assistant_content(self, thread_id: UUID) -> list | None:
-        stmt = (
-            select(Message.content)
-            .where(
-                Message.thread_uuid == thread_id,
-                Message.role == "assistant",
-                Message.kind == KIND_CHAT,
-            )
-            .order_by(Message.created_at.desc())
-            .limit(1)
-        )
-        return (await self._session.execute(stmt)).scalars().one_or_none()
-
-    async def run_outputs(self, run_ids: Iterable[UUID]) -> dict[UUID, tuple[str, int]]:
-        ids = set(run_ids)
-        if not ids:
-            return {}
-        stmt = (
-            select(Message.run_uuid, Message.content)
-            .where(
-                Message.run_uuid.in_(ids),
-                Message.role == "assistant",
-                Message.kind == KIND_CHAT,
-            )
-            .order_by(Message.created_at, Message.id)
-        )
-        out: dict[UUID, tuple[str, int]] = {}
-        for run_id, content in await self._session.execute(stmt):
-            last_text, tool_calls = out.get(run_id, ("", 0))
-            blocks = content if isinstance(content, list) else []
-            tool_calls += sum(
-                1 for b in blocks if isinstance(b, dict) and b.get("type") == "tool_use"
-            )
-            text = "".join(
-                str(b.get("text") or "")
-                for b in blocks
-                if isinstance(b, dict) and b.get("type") == "text"
-            ).strip()
-            out[run_id] = (text or last_text, tool_calls)
-        return out
-
     async def count_active_subruns(self) -> int:
         stmt = (
             select(func.count())
@@ -245,6 +164,7 @@ class RunRepository:
         auth_uid: UUID | None = None,
         auth_subject: str | None = None,
         approval_mode: str | None = None,
+        model: str | None = None,
         locale: str | None = None,
         timezone: str | None = None,
     ) -> Run:
@@ -260,6 +180,7 @@ class RunRepository:
             status="queued",
             queued_at=utcnow(),
             approval_mode=approval_mode,
+            model=model,
             locale=locale,
             timezone=timezone,
         )

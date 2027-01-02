@@ -2935,6 +2935,8 @@ export interface components {
             /** @enum {string} */
             history_thinking: "keep" | "strip";
             off_max_effort: components["schemas"]["EffortCap"] | null;
+            inline_notes: boolean;
+            inline_tools: boolean;
         };
         CapsIOInput: {
             interfaces?: components["schemas"]["Interface"][];
@@ -2947,6 +2949,8 @@ export interface components {
             /** @enum {string} */
             history_thinking?: "keep" | "strip";
             off_max_effort?: components["schemas"]["EffortCap"] | null;
+            inline_notes?: boolean;
+            inline_tools?: boolean;
         };
         ClientKeyCreate: {
             client_type: string;
@@ -3124,6 +3128,7 @@ export interface components {
             interfaces: components["schemas"]["Interface"][];
             params: components["schemas"]["ParamOut"][];
             provider: string;
+            protocol: components["schemas"]["WireProtocol"] | null;
             max_input_tokens: number | null;
             max_output_tokens: number | null;
             supports_vision: boolean;
@@ -3589,6 +3594,8 @@ export interface components {
         ValueType: "enum" | "int" | "float" | "bool" | "string";
         /** @enum {string} */
         Visibility: "public" | "private";
+        /** @enum {string} */
+        WireProtocol: "anthropic" | "openai";
     };
     responses: never;
     parameters: never;
@@ -3695,5 +3702,6 @@ export type ThinkingSupport = components['schemas']['ThinkingSupport'];
 export type UpstreamOut = components['schemas']['UpstreamOut'];
 export type ValueType = components['schemas']['ValueType'];
 export type Visibility = components['schemas']['Visibility'];
+export type WireProtocol = components['schemas']['WireProtocol'];
 export type $defs = Record<string, never>;
 export type operations = Record<string, never>;

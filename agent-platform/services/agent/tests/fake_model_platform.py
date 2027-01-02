@@ -32,7 +32,14 @@ PARAMS = [
 class FakeModelPlatform:
     def __init__(self) -> None:
         self.catalog = [
-            {"name": m, "display_name": m, "provider": "test", "params": PARAMS} for m in MODELS
+            {
+                "name": m,
+                "display_name": m,
+                "provider": "test",
+                "protocol": "anthropic",
+                "params": PARAMS,
+            }
+            for m in MODELS
         ]
 
     def handle(self, request: httpx.Request) -> httpx.Response:
